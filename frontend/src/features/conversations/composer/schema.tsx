@@ -1,7 +1,11 @@
 import { BlockNoteSchema, defaultBlockSpecs, defaultInlineContentSpecs } from '@blocknote/core'
 import { createReactInlineContentSpec } from '@blocknote/react'
 import { useTranslation } from 'react-i18next'
-import { memoryCitation, pageMention } from '@/features/pages/editor/ReferenceChips'
+import {
+  memoryCitation,
+  pageMention,
+  whiteboardMention,
+} from '@/features/pages/editor/ReferenceChips'
 import { useConversation } from '../api'
 import { Mention } from '../message/MessageBody'
 import { usePeopleDirectory } from '../people'
@@ -71,6 +75,7 @@ export const messageSchema = BlockNoteSchema.create({
     channelMention,
     broadcastMention,
     pageMention,
+    whiteboardMention,
     memoryCitation,
   },
 })

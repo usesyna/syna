@@ -81,7 +81,7 @@ export function LevelTag({ level, plain = false, chevron = false, className }: L
       title={t('levels.label')}
     >
       <LevelShield fill={shieldFill(level.rank)} style={{ color: level.color }} />
-      {levelName(level, t)}
+      <span data-level-label>{levelName(level, t)}</span>
       {chevron ? <LevelChevron /> : null}
     </span>
   )

@@ -154,13 +154,13 @@
     "until": "Puoi annullarla fino al {{date}}.",
     "expired": "Il tempo per annullare questa importazione è scaduto.",
     "title": "Annullare questa importazione?",
-    "body_one": "“{{title}}” e la {{formatted}} pagina al suo interno vanno nel cestino di {{project}}.",
-    "body_other": "“{{title}}” e le {{formatted}} pagine al suo interno vanno nel cestino di {{project}}.",
-    "bodyAlone": "“{{title}}” va nel cestino di {{project}}.",
+    "body_one": "«{{title}}» e la {{formatted}} pagina al suo interno vanno nel cestino di {{project}}.",
+    "body_other": "«{{title}}» e le {{formatted}} pagine al suo interno vanno nel cestino di {{project}}.",
+    "bodyAlone": "«{{title}}» va nel cestino di {{project}}.",
     "added": "Vanno nel cestino anche le pagine aggiunte al loro interno dopo l'importazione.",
     "restore": "Non viene cancellato niente: puoi ripristinare tutto dal cestino per 30 giorni.",
     "confirm": "Sposta nel cestino",
-    "done": "“{{title}}” è nel cestino"
+    "done": "«{{title}}» è nel cestino"
   },
   "history": {
     "title": "Importazioni precedenti",
@@ -212,5 +212,26 @@
     "emptyAction": "Importa da Notion o Obsidian",
     "intoPage": "Importa in questa pagina…",
     "intoProject": "Importa da Notion o Obsidian…"
+  },
+  "codes": {
+    "import": {
+      "not_found": "Questa importazione non esiste, oppure non puoi aprirla.",
+      "parent_not_found": "La pagina sotto cui importare non è più in questo progetto. Scegline un'altra.",
+      "parent_not_doc": "Le pagine si possono importare solo sotto una pagina di testo. Scegli un documento, oppure il livello principale.",
+      "level_below_parent": "Una pagina non può essere meno riservata della pagina sotto cui va. Alza il livello, oppure scegli un altro posto.",
+      "target_locked": "Dove vanno le pagine si può cambiare solo prima di confermare l'importazione.",
+      "already_started": "Questa importazione è già partita.",
+      "archive_gone": "Il file caricato non c'è più. Caricalo di nuovo.",
+      "cannot_cancel": "Un'importazione in corso o conclusa non si può annullare.",
+      "cannot_undo_one": "Si può annullare solo un'importazione conclusa nell'ultimo {{count}} giorno.",
+      "cannot_undo_other": "Si può annullare solo un'importazione conclusa negli ultimi {{count}} giorni.",
+      "pages_unreachable": "Le pagine di questa importazione sono state rimosse, o spostate fuori dalla tua portata.",
+      "archive_not_zip": "Questo file non è un archivio ZIP. Esporta di nuovo da Notion o Obsidian in formato ZIP.",
+      "archive_too_many_files": "L'archivio contiene più di {{max_files}} file. Importalo in parti più piccole.",
+      "archive_index_too_large": "L'elenco dei file dell'archivio è troppo grande per il numero di file. Importalo in parti più piccole.",
+      "archive_too_large": "L'archivio, una volta estratto, supera {{limit_mb}} MB. Importalo in parti più piccole.",
+      "archive_suspicious": "L'archivio è compresso in modo sospetto, quindi non è stato aperto.",
+      "stored_too_large": "I file sono collegati da così tante pagine che importarli occuperebbe più di {{limit_mb}} MB. Importalo in parti più piccole."
+    }
   }
 }

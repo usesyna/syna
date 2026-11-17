@@ -2,10 +2,8 @@
   "title": "Ask Syna",
   "welcome": {
     "what": "Ask a question in your own words and Syna answers from the pages and sources of your workspace, with a numbered source after every statement so you can check it. Ask a follow-up and the conversation carries on.",
-    "honest": "Answers come only from what you're allowed to read. When that doesn't cover your question, Syna tells you instead of guessing.",
-    "suggestions": "Recently updated, worth asking about",
-    "about": "What is “{{title}}” about?",
-    "shortcut": "Press {{keys}} anywhere in Syna to come back here."
+    "suggestions": "Recently updated pages",
+    "about": "What is “{{title}}” about?"
   },
   "composer": {
     "stopShort": "Stop",
@@ -201,6 +199,8 @@
     "emptyOtherBody": "Questions you mark as addressed or dismiss are kept here, in case they need another look.",
     "forbiddenTitle": "For admins and editors",
     "forbiddenBody": "Unanswered questions are shown to workspace admins and to the editors of each project. Ask a workspace admin if you need to see them.",
-    "backToAsk": "Back to Ask Syna"
+    "backToAsk": "Back to Ask Syna",
+    "backToProject": "Back to the project",
+    "emptyBodyProject": "When Ask Syna can't answer a question about {{name}}, or someone marks an answer as unhelpful, it shows up here so you can fill the gap."
   }
 }

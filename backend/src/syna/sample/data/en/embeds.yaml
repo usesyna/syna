@@ -44,8 +44,6 @@ pages:
     title: A release in short
     needs: [board-release]
     body: |
-      # A release in short
-
       Every change to Dispatch reaches customers through the same steps: review, a release candidate on staging, the pilot accounts, every account. The full process, with the commands, is in the {{page:release-process}}.
 
       {{whiteboard:board-release}}
@@ -58,8 +56,6 @@ pages:
     title: Work status
     needs: [launch-tasks]
     body: |
-      # Work status
-
       A snapshot of the launch tasks, read straight from the {{page:launch-tasks}} database: when a task changes status, it changes here too.
 
       ## By status

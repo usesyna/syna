@@ -1,6 +1,7 @@
 {
   "title": "Memories",
   "leadShort": "Everything this workspace knows: what your sources bring in, the notes people write and the facts drawn from them.",
+  "leadProject": "Notes, sources, pages and facts in {{name}}.",
   "source": {
     "ingest": "Ingest API",
     "manual": "Written in Syna",
@@ -44,8 +45,8 @@
   },
   "filters": {
     "label": "Filters",
-    "text": "Filter by title or text",
-    "textPlaceholder": "Filter by title or text",
+    "text": "Search memory",
+    "textPlaceholder": "Search memory",
     "any": "Any",
     "project": "Project",
     "kind": "Kind",
@@ -88,13 +89,14 @@
     "factsBody": "Short statements are drawn from what comes in, each linked to where it was said.",
     "viewer": "You can read here but not add: ask an editor of the workspace to connect a source.",
     "filesTitle": "Upload files",
-    "filesBody": "PDFs, Word documents, spreadsheets, notes. Their text is read and findable."
+    "filesBody": "PDFs, Word documents, spreadsheets, notes. Their text is read and findable.",
+    "projectTitle": "Nothing remembered in this project yet",
+    "projectBody": "{{name}} learns from the sources connected to it, the notes and files people add and the facts drawn from them. The more it holds, the better Syna answers about it."
   },
   "noMatch": {
     "title": "Nothing matches",
     "body": "No memory you can read fits these filters. Loosen one or clear them all.",
-    "bodyMore": "Nothing loaded so far fits. Older memories may still match.",
-    "searchOlder": "Look further back"
+    "bodySearch": "Nothing you can read matches these words. Try fewer or different words, or clear the filters."
   },
   "markdown": {
     "image": "Image not loaded",
@@ -111,6 +113,7 @@
     "verifiedDone": "Marked as verified",
     "unverifiedDone": "Verification removed",
     "changeLevel": "Change level",
+    "followsConversation": "Follows its conversation",
     "openIn": "Open in {{source}}",
     "openSource": "Open original",
     "openSourceHint": "Open the original",
@@ -254,5 +257,8 @@
     "verify": "Verify a fact",
     "level": "Change the level",
     "upload": "Upload files"
+  },
+  "search": {
+    "needsApproved": "Search reads approved memory only. Switch to approved items to search."
   }
 }

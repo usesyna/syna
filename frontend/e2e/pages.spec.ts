@@ -168,10 +168,17 @@ test('create a page, write in it, and find the text after a reload', async () =>
   await expect(title).toHaveValue('Onboarding guide')
   await expect(editor(page)).toContainText('Every newcomer gets a buddy for the first two weeks.')
 
-  // The first steps of the workspace know a page was written.
+  // The home knows a page was written: no more three ways to begin. The setup checklist
+  // stays on top while there is something to set up, and what changed is listed below it.
   await page.goto(`/w/${workspaceSlug}`)
-  const step = page.getByRole('listitem').filter({ hasText: 'Write the first page' })
-  await expect(step.getByText('Done', { exact: true })).toBeVisible()
+  const recent = page.getByRole('region', { name: 'Recently updated' })
+  const checklist = page.getByRole('region', { name: 'Set up Syna' })
+  await expect(checklist).toBeVisible()
+  await expect(recent.getByRole('link', { name: /Onboarding guide/ })).toBeVisible()
+  await checklist.getByRole('button', { name: 'Hide' }).click()
+  await expect(checklist).toHaveCount(0)
+  await expect(recent.getByRole('link', { name: /Onboarding guide/ })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Three ways to begin' })).toHaveCount(0)
 })
 
 test('two people edit the same page and converge, each seeing the other', async ({ browser }) => {
@@ -215,7 +222,10 @@ test('a viewer reads the page but cannot change it', async ({ browser }) => {
   await expect(reader.page.getByRole('heading', { name: 'Onboarding guide' })).toBeVisible()
   // No level change and no page actions for a reader.
   await expect(reader.page.getByRole('button', { name: /Confidentiality level/ })).toHaveCount(0)
-  await expect(reader.page.getByRole('button', { name: 'Page actions' })).toHaveCount(0)
+  // Their page menu holds nothing that changes the page: only the way into the graph.
+  await reader.page.getByRole('button', { name: 'Page actions' }).click()
+  await expect(reader.page.getByRole('menuitem')).toHaveText(['Show in graph'])
+  await reader.page.keyboard.press('Escape')
 
   await editor(reader.page).locator('.bn-inline-content').first().click()
   await reader.page.keyboard.type('Linus was here')
@@ -411,4 +421,24 @@ test('move a page under another one, with the keyboard dialog and by dragging', 
   await expect(
     tree.getByRole('button', { name: /(Expand|Collapse) Onboarding guide/ }),
   ).toHaveCount(0)
+})
+
+test('on a phone the title keeps its room in the top bar and the history moves to the menu', async () => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto(pageUrl)
+  const bar = page.getByRole('banner')
+  const title = bar.locator('[aria-current="page"]')
+  await expect(title).toHaveText('Onboarding guide')
+  // The whole title shows, and the bell stays inside the screen.
+  await expect
+    .poll(() => title.evaluate((element) => element.scrollWidth <= element.clientWidth))
+    .toBe(true)
+  const bell = bar.getByRole('button', { name: /^Notifications/ })
+  await expect(bell).toBeVisible()
+  expect((await bell.boundingBox())!.x + (await bell.boundingBox())!.width).toBeLessThanOrEqual(390)
+  await expect(bar.getByRole('button', { name: 'Versions' })).toHaveCount(0)
+  await bar.getByRole('button', { name: 'Page actions' }).click()
+  await expect(page.getByRole('menuitem', { name: 'Versions' })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await page.setViewportSize({ width: 1280, height: 720 })
 })

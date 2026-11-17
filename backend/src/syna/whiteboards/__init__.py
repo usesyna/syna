@@ -12,6 +12,8 @@ It sits at the level of the project, not in the page tree.
 * ``syna.whiteboards.service``: ``visible_whiteboards`` (whiteboards a principal
   can read, as a ``Select`` to compose), ``get_whiteboard``, levels, trash,
   ``store_content``, the memory mirror and ``purge_expired_trash`` (for a scheduler).
+* ``syna.whiteboards.cards``: what each card of a whiteboard (a page, a database
+  or a whiteboard shown on it) is for a reader, and the whiteboards that show a target.
 * ``syna.whiteboards.tasks``: ``whiteboards.mirror`` copies the text of a
   whiteboard into the memory a little after it changed, ``whiteboards.sweep_mirrors``
   enqueues again the ones whose job was lost, ``whiteboards.purge_trash``.

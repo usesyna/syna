@@ -17,6 +17,7 @@ test.describe.configure({ mode: 'serial' })
 let context: BrowserContext
 let page: Page
 let workspaceId: string
+let projectId: string
 let projectSlug: string
 let checklistId: string
 let runbookId: string
@@ -62,6 +63,7 @@ async function seed(browser: Browser, request: APIRequestContext) {
     })
   ).json()
   projectSlug = project.slug
+  projectId = project.id
   // Imported issues, a pull request and facts drawn from them.
   backend('seed_memory.py', project.id)
   const note = await request.post('/api/v1/memory/items', {
@@ -275,4 +277,28 @@ test('model settings show the search index and rebuild it after asking', async (
   await expect(page.getByText('The search index is being rebuilt', { exact: true })).toBeVisible()
   await expect(dialog).toHaveCount(0)
   expect(workspaceId).toBeTruthy()
+})
+
+test('a whiteboard in the results opens the whiteboard, never a page', async () => {
+  const created = await context.request.post(`/api/v1/projects/${projectId}/whiteboards`, {
+    data: { title: 'Quarterly flowchart', level_rank: PUBLIC },
+  })
+  expect(created.ok()).toBe(true)
+  const board = (await created.json()) as { id: string }
+
+  // Its text reaches the search a moment later, in the background.
+  const results = page.getByRole('list', { name: 'Results' })
+  await expect(async () => {
+    await page.goto(`/w/${WORKSPACE}/search?q=flowchart`)
+    await expect(results.getByRole('link', { name: /Quarterly flowchart/ })).toBeVisible({
+      timeout: 2_000,
+    })
+  }).toPass({ timeout: 30_000 })
+  const link = results.getByRole('link', { name: /Quarterly flowchart/ })
+  await expect(link).toHaveAttribute(
+    'href',
+    `/w/${WORKSPACE}/p/${projectSlug}/whiteboards/${board.id}`,
+  )
+  await link.click()
+  await expect(page).toHaveURL(new RegExp(`/whiteboards/${board.id}$`))
 })

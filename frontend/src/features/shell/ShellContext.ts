@@ -12,6 +12,8 @@ export interface ShellContextValue {
   /** True while the sidebar column is collapsed: it floats in only when asked. */
   sidebarCollapsed: boolean
   setSidebarCollapsed: (collapsed: boolean) => void
+  /** Floats the collapsed sidebar in over the page, as the pointer at the edge does. */
+  peekSidebar: () => void
   /** True when the right panel floats over the page instead of docking. */
   panelIsOverlay: boolean
   hasPanel: boolean
@@ -36,6 +38,7 @@ const fallback: ShellContextValue = {
   canCollapseSidebar: false,
   sidebarCollapsed: false,
   setSidebarCollapsed: noop,
+  peekSidebar: noop,
   panelIsOverlay: false,
   hasPanel: false,
   panelOpen: false,

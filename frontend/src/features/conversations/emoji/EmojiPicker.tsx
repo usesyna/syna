@@ -18,6 +18,8 @@ interface EmojiPickerProps {
   onOpenChange?: (open: boolean) => void
   side?: 'top' | 'bottom' | 'left' | 'right'
   align?: 'start' | 'center' | 'end'
+  /** Only standard emoji, without the custom ones of the workspace. */
+  standardOnly?: boolean
 }
 
 /** Chooses an emoji: search in the language of the interface, recent ones first. */
@@ -28,6 +30,7 @@ export function EmojiPicker({
   onOpenChange,
   side = 'top',
   align = 'end',
+  standardOnly = false,
 }: EmojiPickerProps) {
   const [ownOpen, setOwnOpen] = useState(false)
   const isOpen = open ?? ownOpen
@@ -43,6 +46,7 @@ export function EmojiPicker({
       >
         {isOpen ? (
           <EmojiGrid
+            standardOnly={standardOnly}
             onPick={(value) => {
               rememberEmoji(value)
               onPick(value)
@@ -55,9 +59,15 @@ export function EmojiPicker({
   )
 }
 
-function EmojiGrid({ onPick }: { onPick: (value: string) => void }) {
+function EmojiGrid({
+  onPick,
+  standardOnly,
+}: {
+  onPick: (value: string) => void
+  standardOnly: boolean
+}) {
   const { t } = useTranslation('conversations')
-  const sections = useEmojiSections()
+  const sections = useEmojiSections({ standardOnly })
   const [query, setQuery] = useState('')
   const [active, setActive] = useState(0)
   const listRef = useRef<HTMLDivElement>(null)
@@ -69,10 +79,11 @@ function EmojiGrid({ onPick }: { onPick: (value: string) => void }) {
     }
     const byValue = new Map(all.flatMap((section) => section.entries).map((e) => [e.value, e]))
     const recent = [...new Set([...recentEmoji(), ...QUICK_REACTIONS])]
+      .filter((value) => !standardOnly || !value.startsWith(':'))
       .map((value) => byValue.get(value) ?? { value, label: value, shortcodes: [], keywords: [] })
       .slice(0, COLUMNS * 2)
     return [{ id: 'recent', label: t('emoji.recent'), entries: recent }, ...all]
-  }, [sections.data, query, t])
+  }, [sections.data, query, t, standardOnly])
 
   const flat = useMemo(() => shown.flatMap((section) => section.entries), [shown])
   const current = flat[Math.min(active, flat.length - 1)]
@@ -156,9 +167,13 @@ function EmojiGrid({ onPick }: { onPick: (value: string) => void }) {
       <div className="flex h-9 items-center gap-2 border-t border-glass-divider px-3 text-sm text-fg-muted">
         {current ? (
           <>
-            <span aria-hidden className="text-lg leading-none">
-              {current.value}
-            </span>
+            {current.image ? (
+              <img src={current.image} alt="" className="size-5 object-contain" />
+            ) : (
+              <span aria-hidden className="text-lg leading-none">
+                {current.value}
+              </span>
+            )}
             <span className="truncate">{current.label}</span>
             {current.shortcodes[0] ? (
               <span className="ml-auto shrink-0 font-mono text-xs text-fg-subtle">
@@ -173,6 +188,7 @@ function EmojiGrid({ onPick }: { onPick: (value: string) => void }) {
 }
 
 function sectionLabel(section: EmojiSection, t: TFunction<'conversations'>): string {
+  if (section.id === 'custom') return t('emoji.custom')
   if (section.id === 'recent' || section.id === 'results') return section.label
   return t(`emoji.groups.${section.id as 'smileys'}`)
 }

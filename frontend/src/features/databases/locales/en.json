@@ -56,7 +56,7 @@
     "filter": "Filter",
     "sort": "Sort",
     "group": "Group",
-    "groupedBy": "Grouped by {{name}}",
+    "groupedBy": "Group: {{name}}",
     "properties": "Properties",
     "hiddenCount_one": "{{count}} hidden",
     "hiddenCount_other": "{{count}} hidden",
@@ -304,8 +304,8 @@
     "kept_other": "{{count}} values carry over.",
     "lost_one": "{{count}} value can't be read as the new type and will be lost.",
     "lost_other": "{{count}} values can't be read as the new type and will be lost.",
-    "access": "Counted on the rows you can open.",
-    "blocked": "Some rows you can't open have a value that would be lost, so the type can't change. Ask someone with a higher clearance.",
+    "access": "Counted on every row, the trash included.",
+    "blocked": "Some rows are more confidential than this database, so their values need options you name yourself.",
     "confirm_one": "I understand that {{count}} value will be lost",
     "confirm_other": "I understand that {{count}} values will be lost",
     "submit": "Change type",
@@ -480,7 +480,8 @@
     "importRows_one": "Import {{count}} row",
     "importRows_other": "Import {{count}} rows",
     "imported_one": "{{count}} row imported",
-    "imported_other": "{{count}} rows imported"
+    "imported_other": "{{count}} rows imported",
+    "indexing": "Imported rows are being indexed for search. They can take a few minutes to appear in search and in answers."
   },
   "errors": {
     "save": "The change couldn't be saved",
@@ -556,5 +557,48 @@
     "setup": "Add a date property: each row becomes a bar from its start to its end.",
     "help": "Enter opens the row. Alt with left and right moves it by a day; add Shift to change its end.",
     "scrollTo": "Show “{{title}}”"
+  },
+  "calc": {
+    "calculate": "Calculate",
+    "row": "Calculations",
+    "menuLabel": "Calculate {{name}}",
+    "title": "Calculate {{name}}",
+    "none": "None",
+    "tooLargeHelp": "Too many rows or values to compute this here. Narrow the view with a filter to see it.",
+    "noValue": "No value",
+    "days_one": "{{count}} day",
+    "days_other": "{{count}} days",
+    "fn": {
+      "count": "Count",
+      "count_values": "With value",
+      "count_unique": "Unique",
+      "count_empty": "Empty",
+      "percent_empty": "% empty",
+      "percent_not_empty": "% filled",
+      "sum": "Sum",
+      "average": "Average",
+      "median": "Median",
+      "min": "Min",
+      "max": "Max",
+      "range": "Range",
+      "earliest": "Earliest",
+      "latest": "Latest"
+    },
+    "board": "Calculate over the cards",
+    "boardButton": "Calculate over the cards",
+    "remove": "Remove the calculation"
+  },
+  "trash": {
+    "selectRows": "Select all {{count}} rows",
+    "selectLabel": "Select {{title}}",
+    "selection": "{{count}} rows selected",
+    "selected_one": "{{count}} row selected",
+    "selected_other": "{{count}} rows selected",
+    "restoreRows": "Restore",
+    "clear": "Clear",
+    "restoreNone": "No row was restored. One of them was deleted for good, or you can no longer open it. Reload the trash and choose again.",
+    "databaseTrashed": "The database these rows belong to is in the trash. Restore the database first, then its rows.",
+    "restoredBefore_one": "{{count}} row was restored before this.",
+    "restoredBefore_other": "{{count}} rows were restored before this."
   }
 }

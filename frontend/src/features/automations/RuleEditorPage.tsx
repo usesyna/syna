@@ -19,6 +19,7 @@ import { Input, Select } from '@/components/ui/Input'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/Popover'
 import { Skeleton } from '@/components/ui/Skeleton'
 import { useMembers } from '@/features/people/api'
+import { ToolPage } from '@/features/shell/ToolPage'
 import { TopBarSlot, useCurrentWorkspace, usePageTitle } from '@/features/shell/WorkspaceContext'
 import { SourcesFrame, gutter } from '@/features/sources/parts'
 import { cn } from '@/lib/cn'
@@ -37,9 +38,11 @@ import {
 } from './draft'
 import { ActionEditor, ConditionsEditor, TriggerEditor } from './PartEditors'
 import { ruleScopes } from './parts'
+import { paths } from '@/lib/paths'
 import { automationPaths } from './paths'
 import type { Part, SentenceContext } from './sentence'
 import { describeRule, modeOf, ruleName, usesConditions } from './sentence'
+import { MatchPreview } from './MatchPreview'
 import { TestPanel } from './TestPanel'
 import './automations.css'
 import { useSentenceContext } from './useSentence'
@@ -48,12 +51,24 @@ import { useSentenceContext } from './useSentence'
 export function RuleEditorPage() {
   const { t } = useTranslation('automations')
   const { ruleId } = useParams()
+  const [params] = useSearchParams()
   const workspace = useCurrentWorkspace()
   const rule = useRule(ruleId)
   const projects = useProjects(workspace.id)
+  // Started from a project's tab, the path names the project it came from.
+  const startedIn = projects.data?.find((project) => project.id === params.get('project'))
+  const current = ruleId ? t('editor.editTitle') : t('editor.newTitle')
   usePageTitle(
-    { label: t('title'), href: automationPaths.home(workspace.slug) },
-    ruleId ? t('editor.editTitle') : t('editor.newTitle'),
+    ...(startedIn
+      ? [
+          { label: startedIn.name, href: paths.project(workspace.slug, startedIn.slug) },
+          {
+            label: t('title'),
+            href: paths.projectTab(workspace.slug, startedIn.slug, 'automations'),
+          },
+          current,
+        ]
+      : [{ label: t('title'), href: automationPaths.home(workspace.slug) }, current]),
   )
   if ((ruleId && rule.isPending) || projects.isPending) return <EditorSkeleton />
   if (rule.isError) {
@@ -213,6 +228,13 @@ function Editor({
   }
 
   const pending = create.isPending || update.isPending
+  // A new rule started from a project's tab goes back there when cancelled.
+  const startedIn = rule ? undefined : projects.find((project) => project.id === requested)
+  const back = rule
+    ? automationPaths.rule(workspace.slug, rule.id)
+    : startedIn
+      ? paths.projectTab(workspace.slug, startedIn.slug, 'automations')
+      : automationPaths.home(workspace.slug)
   const general = problemFor('general')
   const scopeLabel = (scope: string | null) =>
     scope === null
@@ -222,142 +244,131 @@ function Editor({
         })
 
   return (
-    <SourcesFrame
-      title={rule ? ruleName(rule, t) : t('editor.newTitle')}
-      lead={rule ? undefined : t('editor.lead')}
-      eyebrow={
-        <Link to={automationPaths.home(workspace.slug)} className="hover:text-fg hover:underline">
-          {t('title')}
-        </Link>
-      }
-    >
-      <TopBarSlot slot="actions">
-        <Button asChild size="sm" variant="ghost">
-          <Link
-            to={
-              rule
-                ? automationPaths.rule(workspace.slug, rule.id)
-                : automationPaths.home(workspace.slug)
-            }
-          >
-            {t('editor.cancel')}
-          </Link>
-        </Button>
-        <Button type="submit" form="rule-form" size="sm" variant="primary" loading={pending}>
-          {rule ? t('editor.save') : t('editor.create')}
-        </Button>
-      </TopBarSlot>
-      <form
-        id="rule-form"
-        className={cn(gutter, 'grid max-w-200 gap-8')}
-        onSubmit={(event) => {
-          event.preventDefault()
-          save()
-        }}
+    <ToolPage mode="scroll">
+      <SourcesFrame
+        title={rule ? ruleName(rule, t) : t('editor.newTitle')}
+        lead={rule ? undefined : t('editor.lead')}
       >
-        <div className="grid items-start gap-4 sm:grid-cols-[1fr_minmax(0,16rem)]">
-          <FormField
-            label={t('editor.name')}
-            help={draft.name.trim() ? undefined : t('editor.nameHelp')}
-          >
-            <Input
-              maxLength={120}
-              placeholder={suggested}
-              value={draft.name}
-              onChange={(event) => change({ ...draft, name: event.target.value })}
-            />
-          </FormField>
-          <FormField label={t('editor.scope')}>
-            <Select
-              value={draft.project_id ?? ''}
-              disabled={Boolean(rule)}
-              onChange={(event) => {
-                const project_id = event.target.value || null
-                change({
-                  ...draft,
-                  project_id,
-                  conditions: project_id
-                    ? { ...draft.conditions, project_ids: [] }
-                    : draft.conditions,
-                })
-              }}
-            >
-              {(rule ? [rule.project_id] : scopes).map((scope) => (
-                <option key={scope ?? 'workspace'} value={scope ?? ''}>
-                  {scopeLabel(scope)}
-                </option>
-              ))}
-            </Select>
-          </FormField>
-        </div>
-
-        <section aria-labelledby="rule-sentence" className="grid gap-3">
-          <h2 id="rule-sentence" className="text-sm font-semibold">
-            {t('editor.whatItDoes')}
-          </h2>
-          <div className="rounded-lg border border-border bg-surface px-5 py-5 sm:px-7 sm:py-6">
-            <SentenceBuilder
-              draft={draft}
-              onChange={change}
-              workspace={workspace}
-              ctx={ctx}
-              open={open}
-              onOpenChange={setOpen}
-              timeZone={timeZone}
-              invalid={(part) => Boolean(problemFor(part))}
-            />
-            {(['trigger', 'conditions', 'action'] as const).map((part) => {
-              const problem = problemFor(part)
-              return problem ? (
-                <p
-                  key={part}
-                  role="alert"
-                  className="mt-3 flex items-start gap-1.5 text-sm leading-snug text-danger-text"
-                >
-                  <TriangleAlert aria-hidden className={cn(iconSm, 'mt-0.5 shrink-0')} />
-                  <span>
-                    <span className="font-semibold">{t(`editor.parts.${part}`)}</span>
-                    {' · '}
-                    {message(problem)}
-                  </span>
-                </p>
-              ) : null
-            })}
-          </div>
-          <p className="text-sm text-fg-muted">
-            {!rule
-              ? t('editor.owner.new')
-              : !ownerName
-                ? t('editor.owner.you')
-                : changedBehaviour
-                  ? t('editor.owner.takeOver', { name: ownerName })
-                  : t('editor.owner.other', { name: ownerName })}
-          </p>
-        </section>
-
-        <TestPanel
-          workspace={workspace}
-          draft={draft}
-          rule={rule}
-          name={name}
-          onProblem={(problem) => {
-            setServerProblem(problem)
-            if (problem) setShowProblems(true)
+        <TopBarSlot slot="actions">
+          <Button asChild size="sm" variant="ghost">
+            <Link to={back}>{t('editor.cancel')}</Link>
+          </Button>
+          <Button type="submit" form="rule-form" size="sm" variant="primary" loading={pending}>
+            {rule ? t('editor.save') : t('editor.create')}
+          </Button>
+        </TopBarSlot>
+        <form
+          id="rule-form"
+          className={cn(gutter, 'grid max-w-200 gap-8')}
+          onSubmit={(event) => {
+            event.preventDefault()
+            save()
           }}
-        />
+        >
+          <div className="grid items-start gap-4 sm:grid-cols-[1fr_minmax(0,16rem)]">
+            <FormField
+              label={t('editor.name')}
+              help={draft.name.trim() ? undefined : t('editor.nameHelp')}
+            >
+              <Input
+                maxLength={120}
+                placeholder={suggested}
+                value={draft.name}
+                onChange={(event) => change({ ...draft, name: event.target.value })}
+              />
+            </FormField>
+            <FormField label={t('editor.scope')}>
+              <Select
+                value={draft.project_id ?? ''}
+                disabled={Boolean(rule)}
+                onChange={(event) => {
+                  const project_id = event.target.value || null
+                  change({
+                    ...draft,
+                    project_id,
+                    conditions: project_id
+                      ? { ...draft.conditions, project_ids: [] }
+                      : draft.conditions,
+                  })
+                }}
+              >
+                {(rule ? [rule.project_id] : scopes).map((scope) => (
+                  <option key={scope ?? 'workspace'} value={scope ?? ''}>
+                    {scopeLabel(scope)}
+                  </option>
+                ))}
+              </Select>
+            </FormField>
+          </div>
 
-        {general ? <FormAlert>{message(general)}</FormAlert> : null}
-        {create.isError && !serverProblem ? (
-          <FormAlert>{errorMessage(create.error)}</FormAlert>
-        ) : null}
+          <section aria-labelledby="rule-sentence" className="grid gap-3">
+            <h2 id="rule-sentence" className="text-sm font-semibold">
+              {t('editor.whatItDoes')}
+            </h2>
+            <div className="rounded-lg border border-border bg-surface px-5 py-5 sm:px-7 sm:py-6">
+              <SentenceBuilder
+                draft={draft}
+                onChange={change}
+                workspace={workspace}
+                ctx={ctx}
+                open={open}
+                onOpenChange={setOpen}
+                timeZone={timeZone}
+                invalid={(part) => Boolean(problemFor(part))}
+              />
+              {(['trigger', 'conditions', 'action'] as const).map((part) => {
+                const problem = problemFor(part)
+                return problem ? (
+                  <p
+                    key={part}
+                    role="alert"
+                    className="mt-3 flex items-start gap-1.5 text-sm leading-snug text-danger-text"
+                  >
+                    <TriangleAlert aria-hidden className={cn(iconSm, 'mt-0.5 shrink-0')} />
+                    <span>
+                      <span className="font-semibold">{t(`editor.parts.${part}`)}</span>
+                      {' · '}
+                      {message(problem)}
+                    </span>
+                  </p>
+                ) : null
+              })}
+            </div>
+            {usesConditions(draft) ? <MatchPreview workspace={workspace} draft={draft} /> : null}
+            <p className="text-sm text-fg-muted">
+              {!rule
+                ? t('editor.owner.new')
+                : !ownerName
+                  ? t('editor.owner.you')
+                  : changedBehaviour
+                    ? t('editor.owner.takeOver', { name: ownerName })
+                    : t('editor.owner.other', { name: ownerName })}
+            </p>
+          </section>
 
-        <Switch
-          label={<span className="text-sm">{t('editor.enabled')}</span>}
-          checked={draft.enabled}
-          onCheckedChange={(enabled) => change({ ...draft, enabled })}
-        />
-      </form>
-    </SourcesFrame>
+          <TestPanel
+            workspace={workspace}
+            draft={draft}
+            rule={rule}
+            onProblem={(problem) => {
+              setServerProblem(problem)
+              if (problem) setShowProblems(true)
+            }}
+          />
+
+          {general ? <FormAlert>{message(general)}</FormAlert> : null}
+          {create.isError && !serverProblem ? (
+            <FormAlert>{errorMessage(create.error)}</FormAlert>
+          ) : null}
+
+          <Switch
+            label={<span className="text-sm">{t('editor.enabled')}</span>}
+            checked={draft.enabled}
+            onCheckedChange={(enabled) => change({ ...draft, enabled })}
+          />
+        </form>
+      </SourcesFrame>
+    </ToolPage>
   )
 }
 
@@ -385,7 +396,7 @@ function SentenceBuilder({
   ctx: SentenceContext
   open: Part | null
   onOpenChange: (part: Part | null) => void
-  timeZone: string | null
+  timeZone: string
   invalid: (part: Part) => boolean
 }) {
   const { t } = useTranslation('automations')

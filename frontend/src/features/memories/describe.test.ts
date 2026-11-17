@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   itemLabel,
-  matchesText,
+  metaParts,
   plainText,
   provenanceKind,
   retentionDays,
@@ -21,16 +21,6 @@ describe('itemLabel', () => {
     expect(itemLabel({ title: '  Plan ', excerpt: 'body' })).toBe('Plan')
     expect(itemLabel({ title: null, excerpt: '# Hello *world*' })).toBe('Hello world')
     expect(itemLabel({ title: null, excerpt: 'a'.repeat(120) })).toHaveLength(80)
-  })
-})
-
-describe('matchesText', () => {
-  it('matches the title or the text, ignoring case', () => {
-    const item = { title: 'Support hours', excerpt: 'From **December** on' }
-    expect(matchesText(item, 'SUPPORT')).toBe(true)
-    expect(matchesText(item, 'december')).toBe(true)
-    expect(matchesText(item, 'okta')).toBe(false)
-    expect(matchesText(item, '  ')).toBe(true)
   })
 })
 
@@ -60,5 +50,12 @@ describe('retentionDays', () => {
       retentionDays({ trashed_at: '2026-11-01T10:00:00Z', purge_at: '2026-12-01T10:00:00Z' }),
     ).toBe(30)
     expect(retentionDays({ trashed_at: null, purge_at: null })).toBeNull()
+  })
+})
+
+describe('metaParts', () => {
+  it('says each part once and leaves out the missing ones', () => {
+    expect(metaParts(['Page', 'Page', null, 'Support'])).toEqual(['Page', 'Support'])
+    expect(metaParts(['Fact', 'Webhook', undefined])).toEqual(['Fact', 'Webhook'])
   })
 })

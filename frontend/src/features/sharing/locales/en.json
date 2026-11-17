@@ -23,6 +23,10 @@
       "date": "Until a date…"
     }
   },
+  "stale": {
+    "label": "This changed while you looked.",
+    "body": "What the link would make public is different now. The list above is up to date: check it, then confirm again."
+  },
   "preview": {
     "heading": "Anyone with the link can read this page without signing in.",
     "headingChange": "With this change, anyone with the link can read:",
@@ -47,7 +51,14 @@
     "comments": "Comments always stay private.",
     "headingTakeOver": "Taking over publishes this, as the page is now, under your name:",
     "headingPending": "Publishing them makes this public:",
-    "newOnes": "New to the link: {{what}}."
+    "newOnes": "New to the link: {{what}}.",
+    "whiteboards_one": "{{count}} whiteboard shown in the page",
+    "whiteboards_other": "{{count}} whiteboards shown in the page",
+    "databases_one": "{{count}} database view shown in the page",
+    "databases_other": "{{count}} database views shown in the page",
+    "inlineDatabases_one": "The database kept inside this page is one of its sub-pages, so it is published with them: anyone with the link can read its rows.",
+    "inlineDatabases_other": "The {{count}} databases kept inside this page are among its sub-pages, so they are published with them: anyone with the link can read their rows.",
+    "leftOut": "Left out of the public page, without a trace of what they show:"
   },
   "create": {
     "lead": "Publish a read-only copy of this page on the web. It follows your edits; sub-pages and files added later stay private until you review and publish them. You can stop sharing at any time.",

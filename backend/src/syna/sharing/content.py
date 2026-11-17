@@ -23,7 +23,10 @@ what is served.
   block is left out with everything it holds: it is derived from memory that
   the page's signed-in readers can open, never for anonymous readers. An
   embedded whiteboard or database is left out with its block: no id, title,
-  preview or rows. A link or
+  preview or rows. Columns keep their layout and are made safe like the rest:
+  a column left with nothing (it held only blocks that are left out or
+  emptied) is dropped, a column list left without columns too, and a width
+  that is not a positive number is removed. A link or
   a media address goes through only with an ``http``, ``https`` or ``mailto``
   scheme (a link mark keeps nothing but its ``href``); any other address is
   emptied and a link without a safe address keeps only its text.
@@ -33,9 +36,10 @@ what is served.
   an empty address, whatever the reason, so the reader cannot tell why.
 """
 
+import math
 import re
 import uuid
-from collections.abc import Collection, Iterator
+from collections.abc import Collection
 from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import urlsplit
@@ -68,6 +72,8 @@ NODE_TYPES = frozenset(
         "doc",
         "blockGroup",
         "blockContainer",
+        document.COLUMN_LIST,
+        document.COLUMN,
         "paragraph",
         "heading",
         "quote",
@@ -141,21 +147,10 @@ def _uuid(value: Any) -> uuid.UUID | None:
         return None
 
 
-def _nodes(snapshot: Any) -> Iterator[Json]:
-    pending = [snapshot]
-    while pending:
-        node = pending.pop()
-        if isinstance(node, list):
-            pending.extend(node)
-        elif isinstance(node, dict):
-            yield node
-            pending.append(node.get("content"))
-
-
 def attachment_ids(snapshot: Any) -> set[uuid.UUID]:
     """The attachments a page shows (see "Attachments" in ``syna.pages.document``)."""
     found = set()
-    for node in _nodes(snapshot):
+    for node in document.nodes(snapshot):
         for value in (node.get("attrs") or {}).values():
             if isinstance(value, str):
                 found.update(filter(None, map(_uuid, _ATTACHMENT_URL.findall(value))))
@@ -164,22 +159,26 @@ def attachment_ids(snapshot: Any) -> set[uuid.UUID]:
 
 def living_blocks(snapshot: Any) -> int:
     """How many living blocks a page holds: a public link leaves them out."""
-    return sum(1 for node in _nodes(snapshot) if node.get("type") == LIVING_BLOCK)
+    return sum(1 for node in document.nodes(snapshot) if node.get("type") == LIVING_BLOCK)
 
 
 def embedded_whiteboards(snapshot: Any) -> int:
     """How many whiteboard blocks a page holds: a public link leaves them out."""
-    return sum(1 for node in _nodes(snapshot) if node.get("type") == document.WHITEBOARD_BLOCK)
+    return sum(
+        1 for node in document.nodes(snapshot) if node.get("type") == document.WHITEBOARD_BLOCK
+    )
 
 
 def embedded_databases(snapshot: Any) -> int:
     """How many databases a page shows: a public link leaves them out."""
-    return sum(1 for node in _nodes(snapshot) if node.get("type") == document.DATABASE_VIEW_BLOCK)
+    return sum(
+        1 for node in document.nodes(snapshot) if node.get("type") == document.DATABASE_VIEW_BLOCK
+    )
 
 
 def mentioned_users(snapshot: Any) -> set[uuid.UUID]:
     found = set()
-    for node in _nodes(snapshot):
+    for node in document.nodes(snapshot):
         if node.get("type") == document.USER_MENTION:
             user_id = _uuid((node.get("attrs") or {}).get(document.USER_ATTRIBUTE))
             if user_id is not None:
@@ -311,7 +310,36 @@ def _node(node: Json, context: _Context) -> Json | None:
         kept = [child for child in children if child is not None]
         if kept:
             result["content"] = kept
+    if node_type in (document.COLUMN_LIST, document.COLUMN):
+        return _layout(result)
     return result
+
+
+def _layout(node: Json) -> Json | None:
+    """A column or a column list as the public may read it, or None when nothing is left in it.
+
+    In a column, a container left empty (it held a block the public may not receive) is
+    dropped too: it shows nothing and would keep an empty column open.
+    """
+    if node.get("type") == document.COLUMN:
+        kept = [child for child in node.get("content") or [] if child.get("content")]
+        if kept:
+            node["content"] = kept
+        else:
+            node.pop("content", None)
+    if not node.get("content"):
+        return None
+    width = (node.get("attrs") or {}).pop(document.COLUMN_WIDTH_ATTRIBUTE, None)
+    if (
+        isinstance(width, int | float)
+        and not isinstance(width, bool)
+        and math.isfinite(width)
+        and width > 0
+    ):
+        node["attrs"][document.COLUMN_WIDTH_ATTRIBUTE] = width
+    if node.get("attrs") == {}:
+        del node["attrs"]
+    return node
 
 
 # Blocks left out of a public link with the block that holds them.
@@ -331,7 +359,7 @@ def _holds_left_out_block(node: Json) -> bool:
 
 def placeholders(content: Json | None) -> dict[str, int]:
     counts = dict.fromkeys(PLACEHOLDERS, 0)
-    for node in _nodes(content):
+    for node in document.nodes(content):
         if node.get("type") in counts:
             counts[node["type"]] += 1
     return counts

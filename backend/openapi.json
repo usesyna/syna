@@ -2988,6 +2988,20 @@
         "title": "AutomationRunQueued",
         "type": "object"
       },
+      "AwayUpdate": {
+        "properties": {
+          "away": {
+            "description": "Shown as away while connected, until set back to false.",
+            "title": "Away",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "away"
+        ],
+        "title": "AwayUpdate",
+        "type": "object"
+      },
       "Body_add_custom_emoji": {
         "properties": {
           "image": {
@@ -6509,6 +6523,18 @@
             "title": "Name",
             "type": "string"
           },
+          "notifications_paused_until": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notifications Paused Until"
+          },
           "presence": {
             "enum": [
               "online",
@@ -6539,7 +6565,8 @@
           "name",
           "is_guest",
           "presence",
-          "status"
+          "status",
+          "notifications_paused_until"
         ],
         "title": "Contact",
         "type": "object"
@@ -9759,6 +9786,204 @@
           "error"
         ],
         "title": "FailedJob",
+        "type": "object"
+      },
+      "FavouriteOrder": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "description": "The favourites in their new order. Those left out follow, as they were.",
+            "items": {
+              "$ref": "#/components/schemas/FavouriteTarget"
+            },
+            "maxItems": 100,
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "FavouriteOrder",
+        "type": "object"
+      },
+      "FavouriteOut": {
+        "properties": {
+          "conversation_kind": {
+            "anyOf": [
+              {
+                "enum": [
+                  "channel",
+                  "direct",
+                  "group"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Conversation Kind"
+          },
+          "icon": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The page's own icon, if it has one.",
+            "title": "Icon"
+          },
+          "is_private": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For a conversation.",
+            "title": "Is Private"
+          },
+          "kind": {
+            "enum": [
+              "project",
+              "page",
+              "whiteboard",
+              "conversation"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "page_kind": {
+            "anyOf": [
+              {
+                "enum": [
+                  "doc",
+                  "database",
+                  "whiteboard",
+                  "row"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page Kind"
+          },
+          "path": {
+            "description": "The titles of the pages above it that the caller can open, from the root.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Path",
+            "type": "array"
+          },
+          "project": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FavouriteProject"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where it lives (a project: itself); None for a direct conversation, and for a channel whose project the caller cannot open."
+          },
+          "target_id": {
+            "format": "uuid",
+            "title": "Target Id",
+            "type": "string"
+          },
+          "title": {
+            "description": "Empty for a direct or group conversation: named by its people.",
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "target_id",
+          "title",
+          "icon",
+          "page_kind",
+          "conversation_kind",
+          "is_private",
+          "project",
+          "path"
+        ],
+        "title": "FavouriteOut",
+        "type": "object"
+      },
+      "FavouriteProject": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "slug": {
+            "title": "Slug",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "slug"
+        ],
+        "title": "FavouriteProject",
+        "type": "object"
+      },
+      "FavouriteTarget": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "enum": [
+              "project",
+              "page",
+              "whiteboard",
+              "conversation"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "target_id": {
+            "format": "uuid",
+            "title": "Target Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "target_id"
+        ],
+        "title": "FavouriteTarget",
+        "type": "object"
+      },
+      "FavouritesOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/FavouriteOut"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "FavouritesOut",
         "type": "object"
       },
       "FeatureUsage": {
@@ -14924,6 +15149,46 @@
         "title": "MyCommentThreadPage",
         "type": "object"
       },
+      "MyStatus": {
+        "description": "What the caller shows the people who see them.",
+        "properties": {
+          "away": {
+            "description": "Set as away by hand.",
+            "title": "Away",
+            "type": "boolean"
+          },
+          "notifications_paused_until": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Notifications paused until then (``PATCH /notifications/settings``).",
+            "title": "Notifications Paused Until"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StatusOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "status",
+          "away",
+          "notifications_paused_until"
+        ],
+        "title": "MyStatus",
+        "type": "object"
+      },
       "NodeType": {
         "enum": [
           "page",
@@ -15635,7 +15900,7 @@
         "type": "object"
       },
       "PageBacklink": {
-        "description": "A page that points at something, among the ones the caller can open.",
+        "description": "A page that points at something, or a whiteboard that shows it as a card, among the\nones the caller can open.",
         "properties": {
           "icon": {
             "anyOf": [
@@ -15654,7 +15919,8 @@
             "type": "string"
           },
           "kind": {
-            "$ref": "#/components/schemas/PageKind"
+            "$ref": "#/components/schemas/PageKind",
+            "description": "``whiteboard`` for a whiteboard that shows the target as a card (its ``icon`` is null); the kind of the page otherwise."
           },
           "level_rank": {
             "title": "Level Rank",
@@ -17033,6 +17299,19 @@
       },
       "PresenceOut": {
         "properties": {
+          "notifications_paused_until": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "While set, the person receives no push and no e-mail right away.",
+            "title": "Notifications Paused Until"
+          },
           "presence": {
             "enum": [
               "online",
@@ -17061,7 +17340,8 @@
         "required": [
           "user_id",
           "presence",
-          "status"
+          "status",
+          "notifications_paused_until"
         ],
         "title": "PresenceOut",
         "type": "object"
@@ -19119,6 +19399,20 @@
           "results"
         ],
         "title": "ReviewBatchResult",
+        "type": "object"
+      },
+      "ReviewCount": {
+        "properties": {
+          "count": {
+            "description": "Entries waiting in the inbox, at most 1000.",
+            "title": "Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "count"
+        ],
+        "title": "ReviewCount",
         "type": "object"
       },
       "ReviewDecision": {
@@ -21239,6 +21533,276 @@
         "title": "SetupStepOut",
         "type": "object"
       },
+      "SidebarLayoutData": {
+        "additionalProperties": false,
+        "description": "The order and the hidden entries of a sidebar. An empty list keeps the default.",
+        "properties": {
+          "conversation_groups": {
+            "description": "The groups inside the conversations section in their order.",
+            "items": {
+              "pattern": "^[a-z0-9][a-z0-9_.-]{0,59}$",
+              "type": "string"
+            },
+            "maxItems": 500,
+            "title": "Conversation Groups",
+            "type": "array"
+          },
+          "conversations": {
+            "description": "Conversations in their order.",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 500,
+            "title": "Conversations",
+            "type": "array"
+          },
+          "hidden_conversations": {
+            "description": "Hidden conversations.",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 500,
+            "title": "Hidden Conversations",
+            "type": "array"
+          },
+          "hidden_projects": {
+            "description": "Hidden projects.",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 500,
+            "title": "Hidden Projects",
+            "type": "array"
+          },
+          "hidden_sections": {
+            "description": "Hidden sections.",
+            "items": {
+              "enum": [
+                "tools",
+                "favourites",
+                "conversations",
+                "projects",
+                "sources"
+              ],
+              "type": "string"
+            },
+            "maxItems": 500,
+            "title": "Hidden Sections",
+            "type": "array"
+          },
+          "hidden_tools": {
+            "description": "Hidden tool entries.",
+            "items": {
+              "pattern": "^[a-z0-9][a-z0-9_.-]{0,59}$",
+              "type": "string"
+            },
+            "maxItems": 500,
+            "title": "Hidden Tools",
+            "type": "array"
+          },
+          "projects": {
+            "description": "Projects in their order.",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 500,
+            "title": "Projects",
+            "type": "array"
+          },
+          "sections": {
+            "description": "The sections in their order.",
+            "items": {
+              "enum": [
+                "tools",
+                "favourites",
+                "conversations",
+                "projects",
+                "sources"
+              ],
+              "type": "string"
+            },
+            "maxItems": 500,
+            "title": "Sections",
+            "type": "array"
+          },
+          "tools": {
+            "description": "The tool entries in their order.",
+            "items": {
+              "pattern": "^[a-z0-9][a-z0-9_.-]{0,59}$",
+              "type": "string"
+            },
+            "maxItems": 500,
+            "title": "Tools",
+            "type": "array"
+          }
+        },
+        "required": [
+          "sections",
+          "tools",
+          "hidden_tools",
+          "hidden_sections",
+          "projects",
+          "hidden_projects",
+          "conversations",
+          "hidden_conversations",
+          "conversation_groups"
+        ],
+        "title": "SidebarLayoutData",
+        "type": "object"
+      },
+      "SidebarLayoutDataInput": {
+        "additionalProperties": false,
+        "description": "The order and the hidden entries of a sidebar. An empty list keeps the default.",
+        "properties": {
+          "conversation_groups": {
+            "description": "The groups inside the conversations section in their order.",
+            "items": {
+              "pattern": "^[a-z0-9][a-z0-9_.-]{0,59}$",
+              "type": "string"
+            },
+            "maxItems": 500,
+            "title": "Conversation Groups",
+            "type": "array"
+          },
+          "conversations": {
+            "description": "Conversations in their order.",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 500,
+            "title": "Conversations",
+            "type": "array"
+          },
+          "hidden_conversations": {
+            "description": "Hidden conversations.",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 500,
+            "title": "Hidden Conversations",
+            "type": "array"
+          },
+          "hidden_projects": {
+            "description": "Hidden projects.",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 500,
+            "title": "Hidden Projects",
+            "type": "array"
+          },
+          "hidden_sections": {
+            "description": "Hidden sections.",
+            "items": {
+              "enum": [
+                "tools",
+                "favourites",
+                "conversations",
+                "projects",
+                "sources"
+              ],
+              "type": "string"
+            },
+            "maxItems": 500,
+            "title": "Hidden Sections",
+            "type": "array"
+          },
+          "hidden_tools": {
+            "description": "Hidden tool entries.",
+            "items": {
+              "pattern": "^[a-z0-9][a-z0-9_.-]{0,59}$",
+              "type": "string"
+            },
+            "maxItems": 500,
+            "title": "Hidden Tools",
+            "type": "array"
+          },
+          "projects": {
+            "description": "Projects in their order.",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 500,
+            "title": "Projects",
+            "type": "array"
+          },
+          "sections": {
+            "description": "The sections in their order.",
+            "items": {
+              "enum": [
+                "tools",
+                "favourites",
+                "conversations",
+                "projects",
+                "sources"
+              ],
+              "type": "string"
+            },
+            "maxItems": 500,
+            "title": "Sections",
+            "type": "array"
+          },
+          "tools": {
+            "description": "The tool entries in their order.",
+            "items": {
+              "pattern": "^[a-z0-9][a-z0-9_.-]{0,59}$",
+              "type": "string"
+            },
+            "maxItems": 500,
+            "title": "Tools",
+            "type": "array"
+          }
+        },
+        "title": "SidebarLayoutData",
+        "type": "object"
+      },
+      "SidebarLayoutOut": {
+        "properties": {
+          "layout": {
+            "$ref": "#/components/schemas/SidebarLayoutData"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "None while the default sidebar is in use.",
+            "title": "Updated At"
+          }
+        },
+        "required": [
+          "layout",
+          "updated_at"
+        ],
+        "title": "SidebarLayoutOut",
+        "type": "object"
+      },
+      "SidebarLayoutUpdate": {
+        "additionalProperties": false,
+        "properties": {
+          "layout": {
+            "$ref": "#/components/schemas/SidebarLayoutDataInput"
+          }
+        },
+        "required": [
+          "layout"
+        ],
+        "title": "SidebarLayoutUpdate",
+        "type": "object"
+      },
       "SnippetPartOut": {
         "description": "Plain text: render it as text, emphasising the parts that match.",
         "properties": {
@@ -21409,8 +21973,9 @@
       "StatusUpdate": {
         "properties": {
           "emoji": {
-            "maxLength": 64,
-            "pattern": "^\\S*$",
+            "description": "One standard emoji; the custom emoji of a workspace cannot be used.",
+            "maxLength": 16,
+            "pattern": "^[^\\sA-Za-z:]*$",
             "title": "Emoji",
             "type": "string"
           },
@@ -22792,6 +23357,161 @@
         "title": "WhiteboardAudienceMember",
         "type": "object"
       },
+      "WhiteboardCard": {
+        "description": "What a card of the whiteboard stands for, as the caller may see it.\n\n``available``: the caller can open the target; ``removed``: it is in a trash\nthe caller can read (same fields, ``can_restore`` when the caller may take it\nout); ``restricted``: anything else, the caller cannot open it, it is in\nanother workspace or it does not exist, with nothing but the kind and id the\ncard itself holds.",
+        "properties": {
+          "breadcrumbs": {
+            "description": "The parent page and its ancestors the caller can open, from the root down.",
+            "items": {
+              "$ref": "#/components/schemas/PageBreadcrumb"
+            },
+            "title": "Breadcrumbs",
+            "type": "array"
+          },
+          "can_restore": {
+            "default": false,
+            "title": "Can Restore",
+            "type": "boolean"
+          },
+          "excerpt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The first words of a page's text; null for other kinds.",
+            "title": "Excerpt"
+          },
+          "icon": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Icon"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "description": "The real kind of a target the caller can read; for a restricted one, the kind written on the card.",
+            "enum": [
+              "page",
+              "database",
+              "whiteboard"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "level_rank": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Level Rank"
+          },
+          "project_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Id"
+          },
+          "project_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Name"
+          },
+          "state": {
+            "$ref": "#/components/schemas/ReferenceState"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          }
+        },
+        "required": [
+          "kind",
+          "id",
+          "state",
+          "title",
+          "icon",
+          "level_rank",
+          "project_id",
+          "project_name",
+          "breadcrumbs",
+          "excerpt",
+          "updated_at",
+          "can_restore"
+        ],
+        "title": "WhiteboardCard",
+        "type": "object"
+      },
+      "WhiteboardCards": {
+        "properties": {
+          "cards": {
+            "description": "Each target once, in the order of its first card from back to front.",
+            "items": {
+              "$ref": "#/components/schemas/WhiteboardCard"
+            },
+            "title": "Cards",
+            "type": "array"
+          },
+          "truncated": {
+            "description": "The scene shows more targets than are resolved in one call; the ones beyond the limit are left out.",
+            "title": "Truncated",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "cards",
+          "truncated"
+        ],
+        "title": "WhiteboardCards",
+        "type": "object"
+      },
       "WhiteboardCreate": {
         "properties": {
           "level_rank": {
@@ -23624,6 +24344,23 @@
             "title": "Clearance Rank",
             "type": "integer"
           },
+          "guests": {
+            "anyOf": [
+              {
+                "enum": [
+                  "off",
+                  "admins",
+                  "managers"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who may invite guests and add them to channels (the workspace setting `guests`), so that the conversation screens offer it only to them. Null for a guest.",
+            "title": "Guests"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -23676,7 +24413,8 @@
           "clearance_rank",
           "is_sample",
           "time_zone",
-          "index_direct_messages"
+          "index_direct_messages",
+          "guests"
         ],
         "title": "WorkspaceOut",
         "type": "object"
@@ -25548,6 +26286,87 @@
         ]
       }
     },
+    "/api/v1/auth/me/away": {
+      "put": {
+        "description": "Show the caller as away even while connected, or as active again.",
+        "operationId": "set_my_away",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AwayUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many attempts: retry after `params.retry_after` seconds."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Set My Away",
+        "tags": [
+          "messaging",
+          "auth"
+        ]
+      }
+    },
     "/api/v1/auth/me/password": {
       "post": {
         "description": "Replace the password of the caller and end their other sessions.\n\nThe current password is checked and throttled like a sign-in. With two-step\nverification on, a second step must have been confirmed recently\n(``POST /auth/two-step/confirm``).\n\nAn account created through single sign-on has no password: its owner sets\none without ``current_password``, from a session opened in the last ten\nminutes (otherwise 403 ``auth.recent_sign_in_required``).",
@@ -25617,6 +26436,184 @@
         ],
         "summary": "Change Password",
         "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/me/status": {
+      "delete": {
+        "operationId": "clear_my_status",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many attempts: retry after `params.retry_after` seconds."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Clear My Status",
+        "tags": [
+          "messaging",
+          "auth"
+        ]
+      },
+      "get": {
+        "description": "What the caller shows the people who see them: status, away, notifications paused.",
+        "operationId": "get_my_status",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Get My Status",
+        "tags": [
+          "messaging",
+          "auth"
+        ]
+      },
+      "put": {
+        "description": "Set the status shown next to the caller's name; an empty one clears it.",
+        "operationId": "set_my_status",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StatusUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many attempts: retry after `params.retry_after` seconds."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Set My Status",
+        "tags": [
+          "messaging",
           "auth"
         ]
       }
@@ -42300,7 +43297,7 @@
     },
     "/api/v1/memory/review": {
       "get": {
-        "description": "The review inbox of the projects the caller can edit, newest first.\n\nIt holds the facts waiting for approval, with an excerpt of their evidence,\nand the items somebody reported as wrong or outdated.",
+        "description": "The review inbox of the projects the caller can edit, newest first.\n\nIt holds the facts waiting for approval, with an excerpt of their evidence,\nand the items somebody reported as wrong or outdated. With `project_id`,\nonly that project's: a project the caller cannot edit gives an empty inbox.",
         "operationId": "list_memory_review",
         "parameters": [
           {
@@ -42407,6 +43404,92 @@
           }
         ],
         "summary": "List Memory Review",
+        "tags": [
+          "memory"
+        ]
+      }
+    },
+    "/api/v1/memory/review/count": {
+      "get": {
+        "description": "How many entries wait in the caller's review inbox, as the inbox lists them.\n\nOnly what the caller manages is counted, so the number says nothing about\nwhat they cannot see. It stops at the cap.",
+        "operationId": "count_memory_review",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "workspace_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Workspace Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "project_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Project Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReviewCount"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Count Memory Review",
         "tags": [
           "memory"
         ]
@@ -44212,169 +45295,6 @@
         ]
       }
     },
-    "/api/v1/messaging/status": {
-      "delete": {
-        "operationId": "clear_my_status",
-        "responses": {
-          "204": {
-            "description": "Successful Response"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Not signed in, or the credential is invalid or expired."
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "The caller is not allowed to do this."
-          }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          },
-          {
-            "APIKeyCookie": []
-          }
-        ],
-        "summary": "Clear My Status",
-        "tags": [
-          "messaging"
-        ]
-      },
-      "get": {
-        "operationId": "get_my_status",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/StatusOut"
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ],
-                  "title": "Response Get My Status"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Not signed in, or the credential is invalid or expired."
-          }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          },
-          {
-            "APIKeyCookie": []
-          }
-        ],
-        "summary": "Get My Status",
-        "tags": [
-          "messaging"
-        ]
-      },
-      "put": {
-        "description": "Set the status shown next to the caller's name; an empty one clears it.",
-        "operationId": "set_my_status",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/StatusUpdate"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/StatusOut"
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ],
-                  "title": "Response Set My Status"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Not signed in, or the credential is invalid or expired."
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "The caller is not allowed to do this."
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "The request is not valid."
-          }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          },
-          {
-            "APIKeyCookie": []
-          }
-        ],
-        "summary": "Set My Status",
-        "tags": [
-          "messaging"
-        ]
-      }
-    },
     "/api/v1/notifications": {
       "get": {
         "description": "The caller's notifications, newest first, as they may read them now.",
@@ -45060,7 +45980,7 @@
         ]
       },
       "patch": {
-        "description": "Change the settings present in the body; the others keep their value.\n\n`push_enabled` and `message_text` decide what leaves the server towards devices: a\nbrowser session only (403 `auth.session_required` for an access token).",
+        "description": "Change the settings present in the body; the others keep their value.\n\n`push_enabled` and `message_text` decide what leaves the server towards devices, and\n`paused_until` who is interrupted: a browser session only (403 `auth.session_required`\nfor an access token). A change of `paused_until` is shown to the people who see the\ncaller (`status.changed`) and counts towards the changes of status (429\n`status.rate_limited`).",
         "operationId": "update_notification_settings",
         "requestBody": {
           "content": {
@@ -45112,6 +46032,16 @@
               }
             },
             "description": "The request is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many attempts: retry after `params.retry_after` seconds."
           }
         },
         "security": [
@@ -45426,7 +46356,7 @@
     },
     "/api/v1/pages/{page_id}/backlinks": {
       "get": {
-        "description": "The pages that link to this one and that the caller can open.",
+        "description": "The pages that link to this one and the whiteboards that show it as a card, among the\nones the caller can open, most recently changed first.",
         "operationId": "list_page_backlinks",
         "parameters": [
           {
@@ -50996,7 +51926,7 @@
     },
     "/api/v1/whiteboards/{whiteboard_id}/backlinks": {
       "get": {
-        "description": "The pages that embed the whiteboard (or cite its memory mirror) and that the caller\ncan open, most recently changed first. Empty while the whiteboard is in the trash.",
+        "description": "The pages that embed the whiteboard (or cite its memory mirror) and the whiteboards\nthat show it as a card, among the ones the caller can open, most recently changed first.\nEmpty while the whiteboard is in the trash.",
         "operationId": "list_whiteboard_backlinks",
         "parameters": [
           {
@@ -51055,6 +51985,68 @@
           }
         ],
         "summary": "List Whiteboard Backlinks",
+        "tags": [
+          "whiteboards"
+        ]
+      }
+    },
+    "/api/v1/whiteboards/{whiteboard_id}/cards": {
+      "get": {
+        "description": "What each card of the whiteboard stands for, as the caller may see it.\n\nEach target once, from the scene as stored, including what connected editors\ndrew until now. A target the caller cannot open, of another workspace or that\ndoes not exist answers ``restricted`` with nothing but the kind and id the card\nholds; one in a trash the caller can read answers ``removed``. At most\n``limits.WHITEBOARD_CARDS_RESOLVED`` targets are resolved (``truncated``).",
+        "operationId": "list_whiteboard_cards",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "whiteboard_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Whiteboard Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WhiteboardCards"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "List Whiteboard Cards",
         "tags": [
           "whiteboards"
         ]
@@ -52564,7 +53556,7 @@
     },
     "/api/v1/workspaces/{workspace_id}/automation-overview": {
       "get": {
-        "description": "Rules the caller can see with their last run and failures, and the model budget.",
+        "description": "Rules the caller can see with their last run and failures, and the model budget.\n\nWith `project_id`, only the rules that act in that project, as in the list.",
         "operationId": "get_automation_overview",
         "parameters": [
           {
@@ -52575,6 +53567,23 @@
               "format": "uuid",
               "title": "Workspace Id",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "project_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Project Id"
             }
           }
         ],
@@ -52598,6 +53607,16 @@
               }
             },
             "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
           },
           "422": {
             "content": {
@@ -52626,7 +53645,7 @@
     },
     "/api/v1/workspaces/{workspace_id}/automation-rules": {
       "get": {
-        "description": "The rules on content the caller can read; default rules first.\n\nThe default rules of a workspace created before automations existed are\ncreated on first use.",
+        "description": "The rules on content the caller can read; default rules first.\n\nWith `project_id`, the rules that act in that project: its own, and the\nworkspace-wide rules not limited to other projects. A project the caller\ncannot reach is not found. The default rules of a workspace created before\nautomations existed are created on first use.",
         "operationId": "list_automation_rules",
         "parameters": [
           {
@@ -52637,6 +53656,23 @@
               "format": "uuid",
               "title": "Workspace Id",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "project_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Project Id"
             }
           }
         ],
@@ -52664,6 +53700,16 @@
               }
             },
             "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
           },
           "422": {
             "content": {
@@ -54467,6 +55513,380 @@
         "summary": "Request Export",
         "tags": [
           "exports"
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/favourites": {
+      "get": {
+        "description": "The caller's favourites in their order, as far as the caller can open them now.",
+        "operationId": "list_favourites",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FavouritesOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "List Favourites",
+        "tags": [
+          "favourites"
+        ]
+      },
+      "post": {
+        "description": "Add something the caller can open at the end of their favourites.\n\nAdding what is already a favourite changes nothing and answers 200. At the\nlimit, the favourites the caller can no longer open are deleted first to make\nroom. A browser session only (403 `auth.session_required`).",
+        "operationId": "add_favourite",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FavouriteTarget"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FavouriteOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Add Favourite",
+        "tags": [
+          "favourites"
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/favourites/order": {
+      "put": {
+        "description": "Put the caller's favourites in a new order.\n\nThe ones named come first, in the order given; the others follow as they\nwere, so a favourite added meanwhile from another tab is never lost. Names\nthat are not favourites of the caller are ignored. A browser session only\n(403 `auth.session_required`).",
+        "operationId": "reorder_favourites",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FavouriteOrder"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FavouritesOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Reorder Favourites",
+        "tags": [
+          "favourites"
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/favourites/{kind}/{target_id}": {
+      "delete": {
+        "description": "Remove a favourite of the caller. Removing what is not one changes nothing.\n\nA browser session only (403 `auth.session_required`).",
+        "operationId": "remove_favourite",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "enum": [
+                "project",
+                "page",
+                "whiteboard",
+                "conversation"
+              ],
+              "title": "Kind",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "target_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Target Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Remove Favourite",
+        "tags": [
+          "favourites"
         ]
       }
     },
@@ -58124,6 +59544,251 @@
         "summary": "Update Workspace Settings",
         "tags": [
           "workspaces"
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/sidebar": {
+      "delete": {
+        "description": "Back to the default sidebar.",
+        "operationId": "reset_sidebar_layout",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Reset Sidebar Layout",
+        "tags": [
+          "sidebar"
+        ]
+      },
+      "get": {
+        "description": "The caller's layout as they saved it, or an empty one.",
+        "operationId": "get_sidebar_layout",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SidebarLayoutOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Get Sidebar Layout",
+        "tags": [
+          "sidebar"
+        ]
+      },
+      "put": {
+        "description": "Replace the caller's layout as a whole.",
+        "operationId": "replace_sidebar_layout",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SidebarLayoutUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SidebarLayoutOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Replace Sidebar Layout",
+        "tags": [
+          "sidebar"
         ]
       }
     },

@@ -9,6 +9,7 @@ import { cn } from '@/lib/cn'
 import { formatDateTime, formatRelative } from '@/lib/format'
 import type { Connection, Connector } from './api'
 import { connectorLook } from './connectors'
+import { useSay } from './codes'
 import { HEALTH_TONE, healthKind, pauseReason } from './health'
 import type { HealthKind } from './health'
 
@@ -182,9 +183,15 @@ export function HealthLabel({ connection }: { connection: Connection }) {
 /** The health of a connection in a sentence, in the language of the interface. */
 export function useHealthSentence() {
   const { t } = useTranslation('sources')
+  const say = useSay()
   return (connection: Connection): string => {
     const kind = healthKind(connection)
-    if (kind === 'paused') return pauseReason(connection) ?? t('health.sentence.paused')
+    if (kind === 'paused') {
+      // A pause says why in the reader's language when the engine wrote it; a person's pause says no more.
+      const reason = pauseReason(connection)
+      const { sentence_code: code, sentence_params: params } = connection.health
+      return (reason && say(code, params, reason)) || t('health.sentence.paused')
+    }
     return t(`health.sentence.${kind}`)
   }
 }
@@ -195,11 +202,20 @@ export function ProblemNote({
   className,
   children,
 }: {
-  problem: { code: string; message: string; fix: string | null }
+  problem: {
+    code: string
+    message: string
+    fix: string | null
+    /** The codes of the two sentences and the values they state, to say them in this language. */
+    message_code?: string | null
+    fix_code?: string | null
+    params?: Record<string, unknown> | null
+  }
   className?: string
   children?: ReactNode
 }) {
   const { t } = useTranslation('sources')
+  const say = useSay()
   return (
     <div
       role="note"
@@ -212,13 +228,18 @@ export function ProblemNote({
         <TriangleAlert aria-hidden className={cn(iconSm, 'mt-0.5')} />
         <span>
           {t(`problems.${problem.code}`, { defaultValue: t('problems.source_error') })}
-          {problem.message ? <span className="font-normal text-fg"> {problem.message}</span> : null}
+          {problem.message ? (
+            <span className="font-normal text-fg">
+              {' '}
+              {say(problem.message_code, problem.params, problem.message)}
+            </span>
+          ) : null}
         </span>
       </p>
       {problem.fix ? (
         <p className="flex items-start gap-2 text-fg-muted">
           <Wrench aria-hidden className={cn(iconSm, 'mt-0.5 text-fg-subtle')} />
-          <span>{problem.fix}</span>
+          <span>{say(problem.fix_code, problem.params, problem.fix)}</span>
         </p>
       ) : null}
       {children ? <div className="mt-1.5 flex flex-wrap gap-2 pl-5.5">{children}</div> : null}

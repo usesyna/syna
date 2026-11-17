@@ -1014,3 +1014,44 @@ async def test_suggestions_match_word_prefixes_and_rank_title_starts_first(
     assert await suggested(world.editor.client, "onb:* | !x & (") == []
     assert await suggested(world.editor.client, "!!!") == []
     assert (await world.editor.client.get("/search/suggest", params={"q": ""})).status_code == 422
+
+
+async def test_suggestions_match_words_with_punctuation_inside(
+    db: AsyncSession, world: World
+) -> None:
+    """Version numbers, e-mail addresses and the like are one word of the title."""
+    for title in (
+        "Dispatch 3.0 launch plan",
+        "Release notes v2.1",
+        "C++ style guide",
+        "Discount of 50% for pilots",
+        "Write to ops@example.com",
+        "Feature-flag rollout",
+    ):
+        await note(db, world.editor, world.general, title, "Body")
+
+    async def titles(q: str) -> list[str]:
+        return [item["title"] for item in await suggested(world.editor.client, q)]
+
+    assert await titles("Dispatch 3.0 launch plan") == ["Dispatch 3.0 launch plan"]
+    assert await titles("dispatch 3.") == ["Dispatch 3.0 launch plan"]
+    assert await titles("3.0 launch") == ["Dispatch 3.0 launch plan"]
+    assert await titles("notes v2.1") == ["Release notes v2.1"]
+    assert await titles("v2") == ["Release notes v2.1"]
+    assert await titles("C++ style") == ["C++ style guide"]
+    assert await titles("50% for") == ["Discount of 50% for pilots"]
+    assert await titles("ops@example.com") == ["Write to ops@example.com"]
+    assert await titles("write ops@exam") == ["Write to ops@example.com"]
+    assert await titles("feature-flag") == ["Feature-flag rollout"]
+    assert await titles("flag roll") == ["Feature-flag rollout"]
+    assert await titles("3.1") == []
+
+    # The full search reads the same words as the index does.
+    for query, title in (
+        ("Dispatch 3.0 launch plan", "Dispatch 3.0 launch plan"),
+        ("v2.1", "Release notes v2.1"),
+        ("ops@example.com", "Write to ops@example.com"),
+    ):
+        response = await world.editor.client.get("/search", params={"q": query})
+        assert response.status_code == 200, response.text
+        assert title in [hit["title"] for hit in response.json()["hits"]]

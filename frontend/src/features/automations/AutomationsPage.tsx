@@ -22,8 +22,10 @@ import { Skeleton } from '@/components/ui/Skeleton'
 import { Tooltip } from '@/components/ui/Tooltip'
 import { useShortcuts } from '@/features/memories/keys'
 import { pagePaths } from '@/features/pages/paths'
-import { SourcesFrame, When, gutter, useNow } from '@/features/sources/parts'
-import { TopBarSlot, useCurrentWorkspace, usePageTitle } from '@/features/shell/WorkspaceContext'
+import { When, gutter, useNow } from '@/features/sources/parts'
+import { canEditIn } from '@/features/pages/roles'
+import { useProjectScope, useScopedTitle } from '@/features/projects/scope'
+import { TopBarSlot, useCurrentWorkspace } from '@/features/shell/WorkspaceContext'
 import { cn } from '@/lib/cn'
 import { formatCost, formatNumber } from '@/lib/format'
 import { paths } from '@/lib/paths'
@@ -49,14 +51,17 @@ export function AutomationsPage() {
   const { t } = useTranslation('automations')
   const workspace = useCurrentWorkspace()
   const navigate = useNavigate()
-  const rules = useRules(workspace.id)
+  const scope = useProjectScope()
+  const rules = useRules(workspace.id, scope?.id)
   const projects = useProjects(workspace.id).data ?? []
   const admin = isAdminRole(workspace.role)
-  const overview = useOverview(workspace.id)
-  const canCreate = ruleScopes(workspace, projects).length > 0
+  const overview = useOverview(workspace.id, true, scope?.id)
+  // In a project, its editors write its rules; a new rule starts scoped to it.
+  const canCreate = scope ? canEditIn(scope) : ruleScopes(workspace, projects).length > 0
+  const createPath = automationPaths.create(workspace.slug, scope?.id)
   const ctx = useSentenceContext(workspace, rules.data ?? [])
-  usePageTitle(t('title'))
-  useShortcuts({ c: () => void navigate(automationPaths.create(workspace.slug)) }, canCreate)
+  useScopedTitle(t('title'))
+  useShortcuts({ c: () => void navigate(createPath) }, canCreate)
 
   const list = rules.data ?? []
   const stats = new Map((overview.data?.rules ?? []).map((rule) => [rule.id, rule]))
@@ -65,12 +70,18 @@ export function AutomationsPage() {
   const custom = list.filter((rule) => !rule.is_default && rule.action.type !== 'living_block')
 
   return (
-    <SourcesFrame title={t('title')} lead={t('lead')}>
+    <div className="pb-16">
+      <header className={cn(gutter, 'pt-6')}>
+        <h2 className="sr-only">{t('title')}</h2>
+        <p className="max-w-[62ch] text-sm text-fg-muted">
+          {scope ? t('leadProject', { name: scope.name }) : t('lead')}
+        </p>
+      </header>
       {canCreate ? (
         <TopBarSlot slot="actions">
           <Tooltip content={t('home.create')} shortcut="c">
             <Button asChild variant="primary" size="sm">
-              <Link to={automationPaths.create(workspace.slug)}>
+              <Link to={createPath}>
                 <Plus aria-hidden />
                 {t('home.create')}
               </Link>
@@ -78,40 +89,57 @@ export function AutomationsPage() {
           </Tooltip>
         </TopBarSlot>
       ) : null}
-      {rules.isPending ? (
-        <RowsLoading />
-      ) : rules.isError ? (
-        <div className={gutter}>
-          <LoadError error={rules.error} onRetry={rules.refetch} className="p-0 sm:p-0" />
-        </div>
-      ) : (
-        <div className="grid gap-10">
-          {admin && overview.data ? <OverviewStrip overview={overview.data} /> : null}
-          {!canCreate ? (
-            <p className={cn(gutter, 'text-sm text-fg-subtle')}>{t('home.readOnly')}</p>
-          ) : null}
-          <RuleGroup
-            id="rules-default"
-            title={t('groups.default')}
-            help={t('groups.defaultHelp')}
-            rules={defaults}
-            stats={stats}
-            ctx={ctx}
-          />
-          <CustomRules rules={custom} projects={projects} stats={stats} ctx={ctx} />
-          {blocks.length ? (
+      <div className="mt-6">
+        {rules.isPending ? (
+          <RowsLoading />
+        ) : rules.isError ? (
+          <div className={gutter}>
+            <LoadError error={rules.error} onRetry={rules.refetch} className="p-0 sm:p-0" />
+          </div>
+        ) : (
+          <div className="grid gap-10">
+            {admin && overview.data ? <OverviewStrip overview={overview.data} /> : null}
+            {!admin && overview.data && !overview.data.model_configured ? (
+              // The rules' amber states, said once for the whole page.
+              <p className={cn(gutter, 'text-sm text-fg-muted')}>
+                {t('overview.noModel')} {t('fix.askAdminModel')}
+              </p>
+            ) : null}
+            {!canCreate ? (
+              <p className={cn(gutter, 'text-sm text-fg-subtle')}>
+                {scope ? t('home.readOnlyProject') : t('home.readOnly')}
+              </p>
+            ) : null}
             <RuleGroup
-              id="rules-blocks"
-              title={t('groups.blocks')}
-              help={t('groups.blocksHelp')}
-              rules={blocks}
+              id="rules-default"
+              title={t('groups.default')}
+              help={scope ? t('groups.defaultHelpProject') : t('groups.defaultHelp')}
+              rules={defaults}
               stats={stats}
               ctx={ctx}
             />
-          ) : null}
-        </div>
-      )}
-    </SourcesFrame>
+            <CustomRules
+              rules={custom}
+              projects={projects}
+              stats={stats}
+              ctx={ctx}
+              scope={scope}
+              canCreate={canCreate}
+            />
+            {blocks.length ? (
+              <RuleGroup
+                id="rules-blocks"
+                title={t('groups.blocks')}
+                help={t('groups.blocksHelp')}
+                rules={blocks}
+                stats={stats}
+                ctx={ctx}
+              />
+            ) : null}
+          </div>
+        )}
+      </div>
+    </div>
   )
 }
 
@@ -138,11 +166,11 @@ function RowsLoading() {
 function OverviewStrip({ overview }: { overview: Overview }) {
   const { t, i18n } = useTranslation('automations')
   const workspace = useCurrentWorkspace()
-  const runs = overview.rules.reduce((sum, rule) => sum + rule.runs_24h, 0)
-  const failures = overview.rules.reduce((sum, rule) => sum + rule.failures_24h, 0)
+  const runs = overview.rules.reduce((sum, rule) => sum + (rule.runs_24h ?? 0), 0)
+  const failures = overview.rules.reduce((sum, rule) => sum + (rule.failures_24h ?? 0), 0)
   const used = overview.model_calls_24h
   const budget = overview.model_call_budget
-  const share = budget > 0 ? Math.min(1, used / budget) : 0
+  const share = budget > 0 && used !== null ? Math.min(1, used / budget) : 0
   const cost = overview.cost_usd_24h === null ? null : Number(overview.cost_usd_24h)
   return (
     <section aria-label={t('overview.label')} className={cn(gutter, 'grid gap-3')}>
@@ -164,31 +192,33 @@ function OverviewStrip({ overview }: { overview: Overview }) {
             {formatNumber(failures, i18n.language)}
           </dd>
         </div>
-        <div className="grid min-w-40 gap-0.5">
-          <dt className="text-xs font-semibold text-fg-subtle">{t('overview.modelCalls')}</dt>
-          <dd>
-            <span className="font-display text-xl leading-tight font-semibold tabular-nums">
-              {formatNumber(used, i18n.language)}
-            </span>
-            <span className="ml-1 text-sm text-fg-subtle tabular-nums">
-              {t('overview.ofBudget', { budget: formatNumber(budget, i18n.language) })}
-            </span>
-            <span aria-hidden className="mt-2 block h-1 overflow-hidden rounded-full bg-muted">
-              <span
-                className={cn(
-                  'block h-full rounded-full transition-[width] duration-(--duration-base) ease-out',
-                  share > 0.9 ? 'bg-danger' : 'bg-secondary',
-                )}
-                style={{ width: `${Math.max(share * 100, used > 0 ? 2 : 0)}%` }}
-              />
-            </span>
-            {cost !== null ? (
-              <span className="mt-1.5 block text-xs text-fg-subtle tabular-nums">
-                {t('overview.cost', { cost: formatCost(cost, i18n.language) })}
+        {used === null ? null : (
+          <div className="grid min-w-40 gap-0.5">
+            <dt className="text-xs font-semibold text-fg-subtle">{t('overview.modelCalls')}</dt>
+            <dd>
+              <span className="font-display text-xl leading-tight font-semibold tabular-nums">
+                {formatNumber(used, i18n.language)}
               </span>
-            ) : null}
-          </dd>
-        </div>
+              <span className="ml-1 text-sm text-fg-subtle tabular-nums">
+                {t('overview.ofBudget', { budget: formatNumber(budget, i18n.language) })}
+              </span>
+              <span aria-hidden className="mt-2 block h-1 overflow-hidden rounded-full bg-muted">
+                <span
+                  className={cn(
+                    'block h-full rounded-full transition-[width] duration-(--duration-base) ease-out',
+                    share > 0.9 ? 'bg-danger' : 'bg-secondary',
+                  )}
+                  style={{ width: `${Math.max(share * 100, used > 0 ? 2 : 0)}%` }}
+                />
+              </span>
+              {cost !== null ? (
+                <span className="mt-1.5 block text-xs text-fg-subtle tabular-nums">
+                  {t('overview.cost', { cost: formatCost(cost, i18n.language) })}
+                </span>
+              ) : null}
+            </dd>
+          </div>
+        )}
       </dl>
       {!overview.model_configured ? (
         <p className="flex flex-wrap items-baseline gap-x-2 text-sm text-fg-muted">
@@ -245,15 +275,20 @@ function CustomRules({
   projects,
   stats,
   ctx,
+  scope,
+  canCreate,
 }: {
   rules: Rule[]
   projects: Project[]
   stats: Map<string, OverviewRule>
   ctx: SentenceContext
+  /** A project's tab: its own rules, then the workspace-wide ones that also run in it. */
+  scope: Project | null
+  canCreate: boolean
 }) {
   const { t } = useTranslation('automations')
   const workspace = useCurrentWorkspace()
-  const canCreate = ruleScopes(workspace, projects).length > 0
+  const placeLabel = useScopedPlaceLabel(scope, projects)
   if (!rules.length) {
     return (
       <section aria-labelledby="rules-custom">
@@ -262,12 +297,18 @@ function CustomRules({
           <div className="rounded-lg border border-dashed border-border-strong px-5 py-6">
             <EmptyState
               icon={Workflow}
-              title={t('empty.title')}
-              description={canCreate ? t('empty.body') : t('empty.bodyReadOnly')}
+              title={scope ? t('empty.projectTitle') : t('empty.title')}
+              description={
+                canCreate
+                  ? scope
+                    ? t('empty.projectBody', { name: scope.name })
+                    : t('empty.body')
+                  : t('empty.bodyReadOnly')
+              }
               actions={
                 canCreate ? (
                   <Button asChild variant="secondary">
-                    <Link to={automationPaths.create(workspace.slug)}>
+                    <Link to={automationPaths.create(workspace.slug, scope?.id)}>
                       <Plus aria-hidden />
                       {t('home.create')}
                     </Link>
@@ -280,10 +321,11 @@ function CustomRules({
       </section>
     )
   }
-  const scopes = [null, ...projects.map((project) => project.id)]
-    .map((scope) => ({ scope, rules: rules.filter((rule) => rule.project_id === scope) }))
+  const order = scope ? [scope.id, null] : [null, ...projects.map((project) => project.id)]
+  const scopes = order
+    .map((place) => ({ scope: place, rules: rules.filter((rule) => rule.project_id === place) }))
     .filter((entry) => entry.rules.length > 0)
-  if (scopes.length === 1 && scopes[0]!.scope === null) {
+  if (!scope && scopes.length === 1 && scopes[0]!.scope === null) {
     return (
       <RuleGroup
         id="rules-custom"
@@ -297,10 +339,10 @@ function CustomRules({
   return (
     <section aria-labelledby="rules-custom" className="grid gap-6">
       <GroupHead id="rules-custom" title={t('groups.custom')} />
-      {scopes.map(({ scope, rules: scoped }) => (
-        <section key={scope ?? 'workspace'} aria-label={projectLabel(scope, projects, t)}>
+      {scopes.map(({ scope: place, rules: scoped }) => (
+        <section key={place ?? 'workspace'} aria-label={placeLabel(place)}>
           <h3 className={cn(gutter, 'mb-1 text-xs font-semibold text-fg-subtle')}>
-            {projectLabel(scope, projects, t)}
+            {placeLabel(place)}
           </h3>
           <ul className="border-t border-border-strong">
             {scoped.map((rule) => (
@@ -311,6 +353,17 @@ function CustomRules({
       ))}
     </section>
   )
+}
+
+/** A group of rules in a project's tab says whether they are its own or the workspace's. */
+function useScopedPlaceLabel(scope: Project | null, projects: Project[]) {
+  const { t } = useTranslation('automations')
+  return (place: string | null) =>
+    scope
+      ? place === null
+        ? t('scope.alsoHere')
+        : t('scope.thisProject')
+      : projectLabel(place, projects, t)
 }
 
 function projectLabel(
@@ -342,9 +395,10 @@ function RuleRow({
 
   /** Turns the rule on or off at once; the server confirms behind the scenes. */
   const setEnabled = (enabled: boolean, undoable = true) => {
-    const key = automationKeys.rules(workspace.id)
-    const previous = queryClient.getQueryData<Rule[]>(key)
-    queryClient.setQueryData<Rule[]>(key, (rules) =>
+    // The workspace list and a project's list share the rule: both change at once.
+    const lists = { queryKey: automationKeys.rules(workspace.id) }
+    const previous = queryClient.getQueriesData<Rule[]>(lists)
+    queryClient.setQueriesData<Rule[]>(lists, (rules) =>
       rules?.map((item) =>
         item.id === rule.id
           ? {
@@ -366,7 +420,7 @@ function RuleRow({
           })
         },
         onError: (error) => {
-          queryClient.setQueryData(key, previous)
+          for (const [key, data] of previous) queryClient.setQueryData(key, data)
           notify({ tone: 'error', title: t('toggle.failed'), description: errorMessage(error) })
         },
       },
@@ -409,13 +463,14 @@ function RuleRow({
               {t('meta.nextRun')} <When value={rule.next_run_at} now={now} />
             </span>
           ) : null}
-          {stat && stat.failures_24h > 0 ? (
+          {stat && (stat.failures_24h ?? 0) > 0 ? (
             <span className="text-danger-text">
-              {t('meta.failures', { count: stat.failures_24h })}
+              {t('meta.failures', { count: stat.failures_24h ?? 0 })}
             </span>
           ) : null}
         </div>
-        {rule.state === 'paused' || rule.state === 'waiting_for_model' ? (
+        {/* Waiting for a model is said once for the page, above the list: the status says the rest. */}
+        {rule.state === 'paused' ? (
           <StateNote rule={rule} compact className="relative mt-1.5" />
         ) : null}
         {rule.is_default && rule.edited && rule.can_edit ? (

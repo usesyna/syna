@@ -25,6 +25,7 @@ import { GROUPABLE_TYPES } from '../model/types'
 import type { GroupKey, Property, QueryGroup, Row } from '../model/types'
 import { orderGroups } from '../model/viewState'
 import { useNewRow } from '../useNewRow'
+import { BoardCalculationButton, BoardCalculationLine } from './BoardCalculation'
 import { useViewControls } from '../viewContext'
 
 const PAGE = 50
@@ -361,11 +362,7 @@ export function BoardView() {
     >
       {groupsQuery.isPending
         ? Array.from({ length: 3 }, (_, index) => (
-            <div
-              key={index}
-              className="grid shrink-0 gap-2 rounded-lg bg-subtle p-2"
-              style={{ width }}
-            >
+            <div key={index} className="grid shrink-0 gap-2 p-2" style={{ width }}>
               <Skeleton className="w-24" />
               <Skeleton className="h-16 w-full rounded-md" />
               <Skeleton className="h-16 w-full rounded-md" />
@@ -506,7 +503,8 @@ const BoardColumn = memo(function BoardColumn({
         name: groupName(groupProp, group.key, () => undefined, t as never),
       })}
       className={cn(
-        'flex shrink-0 snap-start flex-col rounded-lg bg-subtle/70 p-1.5 transition-colors duration-(--duration-fast)',
+        // No fill of its own: the cards carry the border, the column only its header.
+        'flex shrink-0 snap-start flex-col rounded-lg p-1.5 transition-colors duration-(--duration-fast)',
         target !== null && dragging?.fromKey !== group.key && 'bg-secondary-soft/50',
       )}
       style={{ width }}
@@ -517,6 +515,7 @@ const BoardColumn = memo(function BoardColumn({
         <span className="flex-1" />
         {canEdit ? (
           <>
+            <BoardCalculationButton />
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <IconButton
@@ -558,6 +557,7 @@ const BoardColumn = memo(function BoardColumn({
           </>
         ) : null}
       </header>
+      <BoardCalculationLine groupKey={group.key} />
       <ol className="grid min-h-12 gap-1.5 pb-1">
         {query.isPending ? (
           <li>

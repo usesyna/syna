@@ -10,6 +10,7 @@ import {
   orderGroups,
   querySpec,
   toggleVisible,
+  unsavedPatch,
   visibleProperties,
 } from './viewState'
 
@@ -66,6 +67,26 @@ describe('unsaved view changes', () => {
       group_by: null,
       search: 'plan',
     })
+  })
+
+  it('save what the link holds, ungrouping and an emptied filter included', () => {
+    const saved = {
+      ...DEFAULT_CONFIG,
+      filter: { and: [{ property: 'a', operator: 'is_empty' }] },
+      group_by: 'a',
+    }
+    const link = `?v=view-1&a=${encodeAdhoc({ filter: null, group_by: null })}`
+    expect(unsavedPatch(saved, link)).toEqual({ filter: null, group_by: null })
+    expect(unsavedPatch(saved, `?a=${encodeAdhoc({ group_by: 'a' })}`)).toBeNull()
+    expect(unsavedPatch(saved, '')).toBeNull()
+  })
+
+  it('name the view the rows are read for, so that a trial equals a save', () => {
+    const filter = { property: 'c', operator: 'is_empty' }
+    const spec = querySpec({ ...DEFAULT_CONFIG, filter }, props, '', 'view-1')
+    expect(spec.view_id).toBe('view-1')
+    expect(spec.filter).toEqual(filter)
+    expect(querySpec(DEFAULT_CONFIG, props, '').view_id).toBeUndefined()
   })
 })
 

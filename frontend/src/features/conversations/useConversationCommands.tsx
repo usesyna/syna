@@ -1,5 +1,6 @@
 import {
   Bookmark,
+  CalendarClock,
   Compass,
   Hash,
   Inbox,
@@ -11,6 +12,7 @@ import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'
 import type { Workspace } from '@/api/hooks'
 import type { PaletteCommand } from '@/features/shell/CommandPalette'
+import { isGuest } from '@/features/guests/access'
 import { paths } from '@/lib/paths'
 import { openDialog } from './manage/dialogs'
 
@@ -74,13 +76,26 @@ export function useConversationCommands(workspace: Workspace | undefined): Palet
       onSelect: go(paths.conversations(ws, 'saved')),
     },
     {
-      id: 'conversations-browse',
-      label: t('palette.browse'),
+      id: 'conversations-scheduled',
+      label: t('scheduled.title'),
       group,
-      icon: <Compass aria-hidden />,
-      keywords: ['channels', 'canali', 'join', 'entra'],
-      onSelect: () => openDialog('browse'),
+      icon: <CalendarClock aria-hidden />,
+      keywords: ['send later', 'schedule', 'programmati', 'invia più tardi'],
+      href: paths.conversations(ws, 'scheduled'),
+      onSelect: go(paths.conversations(ws, 'scheduled')),
     },
+    ...(isGuest(workspace)
+      ? []
+      : [
+          {
+            id: 'conversations-browse',
+            label: t('palette.browse'),
+            group,
+            icon: <Compass aria-hidden />,
+            keywords: ['channels', 'canali', 'join', 'entra'],
+            onSelect: () => openDialog('browse'),
+          },
+        ]),
     {
       id: 'conversations-status',
       label: t('palette.status'),
@@ -90,7 +105,7 @@ export function useConversationCommands(workspace: Workspace | undefined): Palet
       onSelect: () => openDialog('status'),
     },
   ]
-  if (workspace.role !== 'viewer') {
+  if (workspace.role !== 'viewer' && !isGuest(workspace)) {
     commands.push({
       id: 'conversations-new-channel',
       label: t('palette.newChannel'),

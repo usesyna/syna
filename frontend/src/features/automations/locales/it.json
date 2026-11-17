@@ -1,6 +1,7 @@
 {
   "title": "Automazioni",
   "lead": "Regole che tengono in ordine la memoria da sole: riassumono, estraggono fatti, etichettano e scrivono riepiloghi, usando solo ciò che il loro proprietario può leggere.",
+  "leadProject": "Regole che curano la memoria di {{name}}.",
   "nav": "Automazioni",
   "sentence": {
     "event": "Quando <t>{{trigger}}</t>, <a>{{action}}</a>.",
@@ -128,12 +129,16 @@
       "batchMany_female": "assegna a ciascuna le etichette adatte tra {{labels}}"
     },
     "notify": "avvisa {{people}}",
+    "notifyAndPost": "avvisa {{people}} e pubblicane il link {{where}}",
+    "post": "pubblicane il link {{where}}",
+    "inChannel": "in #{{channel}}",
     "connection": "esegui «{{action}}» su {{connection}}",
     "digest": {
       "perProject": "scrivi cosa è cambiato in una pagina «{{title}}» in ogni progetto",
       "page": "scrivi cosa è cambiato in «{{page}}»",
       "somePage": "scrivi cosa è cambiato in una pagina che non puoi aprire",
-      "newPage": "scrivi cosa è cambiato in una nuova pagina «{{title}}»"
+      "newPage": "scrivi cosa è cambiato in una nuova pagina «{{title}}»",
+      "channel": "pubblica cosa è cambiato {{where}}"
     },
     "living": {
       "page": "tieni aggiornato un blocco di «{{page}}» che risponde a «{{instruction}}»",
@@ -153,7 +158,8 @@
   "unknown": {
     "project": "un progetto che non puoi aprire",
     "connection": "una connessione che non puoi aprire",
-    "person": "un ex membro"
+    "person": "una persona non più membro",
+    "channel": "in un canale che non puoi aprire"
   },
   "defaults": {
     "summarise_long_items": "Riassumi gli elementi lunghi",
@@ -163,14 +169,16 @@
   },
   "home": {
     "create": "Nuova regola",
-    "readOnly": "Puoi vedere cosa gira in questo workspace. Gli editor cambiano le regole dei loro progetti, gli admin quelle di tutto il workspace."
+    "readOnly": "Puoi vedere cosa gira in questo workspace. Gli editor cambiano le regole dei loro progetti, gli admin quelle di tutto il workspace.",
+    "readOnlyProject": "Puoi vedere cosa gira in questo progetto. Le sue regole le cambiano i suoi editor; quelle di tutto lo spazio di lavoro, gli amministratori."
   },
   "groups": {
     "default": "Regole predefinite",
     "defaultHelp": "Arrivano con Syna. Puoi modificarle, spegnerle o ripristinarle, non eliminarle.",
     "custom": "Le tue regole",
     "blocks": "Blocchi vivi",
-    "blocksHelp": "Blocchi di pagina che continuano a rispondere a una domanda."
+    "blocksHelp": "Blocchi di pagina che continuano a rispondere a una domanda.",
+    "defaultHelpProject": "Arrivano con Syna per tutto lo spazio di lavoro, quindi girano anche qui. Puoi modificarle, spegnerle o ripristinarle, ma non eliminarle."
   },
   "overview": {
     "label": "Ultime 24 ore",
@@ -184,12 +192,16 @@
   "empty": {
     "title": "Ancora nessuna regola tua",
     "body": "Scrivila come una frase: quando succede qualcosa, cosa farne. Provala su un elemento vero prima che parta.",
-    "bodyReadOnly": "Qui scrivono le regole gli editor e gli admin. Le regole predefinite qui sopra tengono già in ordine la memoria."
+    "bodyReadOnly": "Qui scrivono le regole gli editor e gli admin. Le regole predefinite qui sopra tengono già in ordine la memoria.",
+    "projectTitle": "Ancora nessuna regola per questo progetto",
+    "projectBody": "Scrivila come una frase: quando succede qualcosa in {{name}}, cosa farne. Provala su un elemento vero prima che parta."
   },
   "scope": {
     "workspace": "Tutto il workspace",
     "workspaceLong": "Tutto il workspace",
-    "projectNamed": "Solo {{name}}"
+    "projectNamed": "Solo {{name}}",
+    "thisProject": "Regole di questo progetto",
+    "alsoHere": "Regole di tutto lo spazio di lavoro che girano anche qui"
   },
   "meta": {
     "lastRun": "Ultima esecuzione",
@@ -275,7 +287,10 @@
     "nextRun": "Prossima esecuzione",
     "page": "Pagina",
     "openPage": "Apri la pagina",
-    "runsAsYou": "legge solo ciò che puoi leggere tu, verificato a ogni esecuzione."
+    "runsAsYou": "legge solo ciò che puoi leggere tu, verificato a ogni esecuzione.",
+    "timeZone": "Fuso orario",
+    "timeZoneHelp": "{{zone}}, il fuso orario dello spazio di lavoro: gli orari si intendono in questo fuso.",
+    "channel": "Pubblica in"
   },
   "history": {
     "title": "Storico delle esecuzioni",
@@ -287,8 +302,8 @@
       "skipped": "Saltate",
       "failed": "Non riuscite"
     },
-    "none": "Ancora nessuna esecuzione. Compaiono qui appena la regola parte.",
-    "noneMatching": "Nessuna esecuzione recente con questo esito.",
+    "none": "Ancora nessuna esecuzione che tu possa vedere. Compaiono qui appena la regola gira.",
+    "noneMatching": "Nessuna esecuzione con questo esito.",
     "more": "Mostra esecuzioni precedenti",
     "status": {
       "running": "In corso",
@@ -304,7 +319,8 @@
     },
     "counts": "Letti {{read}} · scritti {{written}}",
     "modelCalls_one": "{{count}} chiamata al modello",
-    "modelCalls_other": "{{count}} chiamate al modello"
+    "modelCalls_other": "{{count}} chiamate al modello",
+    "unchanged": "Invariata"
   },
   "skipped": {
     "confidentiality_one": "{{count}} elemento è sopra il livello che si può inviare a un fornitore di modelli",
@@ -332,7 +348,13 @@
     "outside_page_scope_one": "{{count}} fonte esclusa: non tutti i lettori della pagina possono aprirla",
     "outside_page_scope_other": "{{count}} fonti escluse: non tutti i lettori della pagina possono aprirle",
     "other_one": "{{count}} saltato ({{reason}})",
-    "other_other": "{{count}} saltati ({{reason}})"
+    "other_other": "{{count}} saltati ({{reason}})",
+    "duplicateDelivered_one": "{{count}} elemento era già stato consegnato",
+    "duplicateDelivered_other": "{{count}} elementi erano già stati consegnati",
+    "connection_paused_one": "La connessione è in pausa",
+    "connection_paused_other": "La connessione è in pausa ({{count}})",
+    "channel_unavailable_one": "Il canale è archiviato, non esiste più o è fuori dalla tua portata",
+    "channel_unavailable_other": "Il canale è archiviato, non esiste più o è fuori dalla tua portata ({{count}})"
   },
   "editor": {
     "newTitle": "Nuova regola",
@@ -375,8 +397,14 @@
       "labelsRequired": "Aggiungi almeno un'etichetta tra cui scegliere.",
       "labelsDistinct": "Le etichette devono essere tutte diverse.",
       "labelNone": "«none» è il modo in cui il modello dice che nessuna etichetta va bene: scegli un'altra parola.",
-      "peopleRequired": "Scegli chi avvisare.",
-      "connectionRequired": "Scegli una connessione e una delle sue azioni."
+      "peopleRequired": "Scegli chi avvisare, oppure un canale in cui pubblicare.",
+      "connectionRequired": "Scegli una connessione e una delle sue azioni.",
+      "channelRequired": "Scegli il canale in cui pubblicare.",
+      "channelGuest": "In questo canale c'è un ospite, e gli ospiti non leggono nulla della memoria. Scegli un canale senza ospiti.",
+      "channelProject": "Questo canale lo leggono anche persone che non possono leggere il progetto della regola. Scegli un canale dello stesso progetto.",
+      "channelLevel": "Il livello del canale è più basso di tutti gli elementi che la regola legge. Scegli un canale di livello più alto, oppure abbassa il livello minimo della regola.",
+      "channelTarget": "Le regole pubblicano solo nei canali aperti di questo spazio di lavoro: non nei messaggi diretti né nei canali archiviati.",
+      "channelMissing": "Questo canale non c'è più o non è alla tua portata. Scegline un altro."
     },
     "trigger": {
       "label": "Cosa fa partire la regola",
@@ -428,8 +456,7 @@
       "day": "Giorno",
       "time": "Ora",
       "next": "Prossime esecuzioni",
-      "zone": "Nel fuso orario del workspace, {{zone}}.",
-      "zoneUnknown": "Mostrate in {{zone}}, il tuo fuso orario: la regola segue il fuso del workspace, che vedono solo gli admin."
+      "zone": "Nel fuso orario del workspace, {{zone}}."
     },
     "conditions": {
       "none": "Agisce su ogni elemento che la fa partire. Aggiungi una condizione per restringere.",
@@ -470,8 +497,8 @@
         "summarise": "Un breve riassunto accanto all'elemento.",
         "extract_facts": "Affermazioni brevi con l'elemento come prova.",
         "classify": "Etichette da una lista che scegli tu.",
-        "digest": "Cosa è cambiato, scritto in una pagina con le fonti.",
-        "notify": "Un avviso alle persone che scegli.",
+        "digest": "Cosa è cambiato, con le fonti, in una pagina o in un canale.",
+        "notify": "Un avviso alle persone che scegli, oppure un messaggio in un canale.",
         "connection_action": "Crea una issue, aggiungi un commento…",
         "living_block": "Un blocco che continua a rispondere a una domanda."
       },
@@ -494,12 +521,17 @@
       "perProjectHelp": "Ogni progetto ha la sua pagina.",
       "title": "Titolo della pagina",
       "maxItems": "Al massimo (cambiamenti per riepilogo)",
-      "noModel": "Senza un modello, il riepilogo elenca cosa è cambiato."
+      "noModel": "Senza un modello, il riepilogo elenca cosa è cambiato.",
+      "channel": "In un canale",
+      "channelHelp": "Pubblicato a nome della regola, solo con ciò che ogni lettore del canale può leggere.",
+      "heading": "Titolo del messaggio"
     },
     "notify": {
       "who": "Chi avvisare",
       "help": "Ricevono l'avviso solo le persone che possono leggere l'elemento.",
-      "filter": "Cerca una persona"
+      "filter": "Cerca una persona",
+      "channel": "Pubblica anche in un canale",
+      "channelHelp": "Un link all'elemento, pubblicato a nome della regola quando ogni lettore del canale può leggerlo."
     },
     "connection": {
       "none": "Nessuna connessione di questo workspace può ancora agire su un altro strumento.",
@@ -566,7 +598,8 @@
     "honest": "Usa solo fonti che ogni lettore di questa pagina può aprire: allo stesso livello della pagina o più basso, in questo progetto o in progetti aperti a tutto il workspace, mai conversazioni private.",
     "add": "Aggiungi blocco",
     "addedWaiting": "Blocco vivo aggiunto",
-    "addedWaitingHelp": "Si riempirà quando sarà configurato un modello per le automazioni."
+    "addedWaitingHelp": "Si riempirà quando sarà configurato un modello per le automazioni.",
+    "placeGone": "Il punto scelto non è ancora nella pagina salvata. Aspetta un momento e riprova, oppure scegli un altro punto."
   },
   "pickers": {
     "results": "Risultati",
@@ -575,11 +608,15 @@
     "unavailable": "Una pagina che non puoi aprire",
     "findPage": "Cerca una pagina per titolo",
     "findItem": "Cerca un elemento per titolo",
-    "clear": "Togli"
+    "clear": "Togli",
+    "channel": "Canale",
+    "chooseChannel": "Scegli un canale…",
+    "noChannel": "Nessun canale",
+    "noChannels": "Non c'è nessun canale in cui questa regola possa pubblicare.",
+    "channelUnavailable": "Un canale che non puoi aprire"
   },
   "test": {
-    "copyName": "Prova di {{name}}",
-    "title": "Prova questa regola",
+    "title": "Provala",
     "leadItem": "Guarda cosa scriverebbe su un elemento vero. Non viene salvato nulla.",
     "leadPage": "Guarda cosa scriverebbe adesso. Non viene salvato nulla.",
     "chosen": "Elemento su cui provarla",
@@ -608,7 +645,8 @@
       "notify": "Invierebbe un avviso",
       "connection_action": "Invierebbe questo allo strumento collegato",
       "living_block": "Scriverebbe"
-    }
+    },
+    "unchanged": "Scriverebbe ciò che c'è già, quindi non cambierebbe nulla."
   },
   "palette": {
     "group": "Automazioni",
@@ -645,7 +683,12 @@
     "untitledSource": "Fonte senza titolo",
     "restricted": "Una fonte che non puoi aprire",
     "removed": "Una fonte eliminata",
-    "checked": "Controllato {{time}}"
+    "checked": "Controllato {{time}}",
+    "waitingRefresh": "Questo blocco attende di essere aggiornato.",
+    "refreshNow": "Aggiorna",
+    "failed": "L'ultimo aggiornamento non è riuscito. Quello che vedi risale a prima.",
+    "tryAgain": "Riprova",
+    "off": "La sua regola è disattivata, quindi questo blocco non viene aggiornato."
   },
   "results": {
     "summary": "Riassunto",
@@ -656,5 +699,16 @@
     "labels": "le etichette che scegli",
     "people": "le persone che scegli",
     "connection": "esegui un'azione in uno strumento collegato"
+  },
+  "matches": {
+    "none": "Nessuno degli ultimi elementi corrisponde ancora. Allarga una condizione, o controlla le altre.",
+    "count_one": "1 degli ultimi elementi corrisponderebbe",
+    "count_other": "{{count}} degli ultimi elementi corrisponderebbero",
+    "atLeast_one": "Almeno {{count}} degli ultimi elementi corrisponderebbe",
+    "atLeast_other": "Almeno {{count}} degli ultimi elementi corrisponderebbero",
+    "list": "Esempi di elementi su cui agirebbe",
+    "more_one": "e altri {{count}}",
+    "more_other": "e altri {{count}}",
+    "note": "Sono elencati solo gli elementi che tu e chi possiede la regola potete leggere."
   }
 }

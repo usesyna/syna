@@ -9,7 +9,7 @@ import { CreateChannelDialog } from './manage/CreateChannelDialog'
 import { useConversationDialogs } from './manage/dialogs'
 import { NewMessageDialog } from './manage/NewMessageDialog'
 import { SwitcherDialog } from './manage/SwitcherDialog'
-import { StatusDialog } from './presence/StatusDialog'
+import { StatusDialog } from '@/features/account/status/StatusDialog'
 
 /**
  * What conversations need wherever the person is in a workspace: caches kept

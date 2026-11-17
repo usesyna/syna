@@ -1,6 +1,6 @@
 import { SuggestionMenuController } from '@blocknote/react'
 import type { DefaultReactSuggestionItem, SuggestionMenuProps } from '@blocknote/react'
-import { FileText, Hash, Lock, Megaphone } from 'lucide-react'
+import { Bot, FileText, Hash, Lock, Megaphone } from 'lucide-react'
 import { useCallback, useEffect, useMemo } from 'react'
 import type { ReactElement, ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -11,28 +11,23 @@ import { Spinner } from '@/components/ui/Spinner'
 import { iconSm } from '@/components/ui/icon'
 import { ItemIcon, ItemLevel, useTypeName } from '@/features/memories/marks'
 import { useReferences } from '@/features/pages/editor/references'
-import { suggest } from '@/features/search/api'
+import { BoardIcon } from '@/features/whiteboards/BoardIcon'
+import { suggest, suggestionPlace } from '@/features/search/api'
 import { cn } from '@/lib/cn'
 import type { Conversation } from '../api'
+import { matchCommands, slashQuery } from '../commands/parse'
+import type { CommandInfo } from '../commands/parse'
+import { Glyph } from '../emoji/Glyph'
 import { searchEmoji, useEmojiSections } from '../emoji/data'
 import type { EmojiEntry } from '../emoji/data'
 import { PresenceDot } from '../presence/PresenceDot'
 import type { PeopleDirectory } from '../people'
+import { blocksToMarkdown } from './markdown'
+import type { Block } from './markdown'
 import type { MessageEditor } from './schema'
 
 // Fast enough to follow typing, slow enough to skip most keystrokes.
 const TYPING_MS = 80
-
-/**
- * Commands typed after "/" at the start of a message. None yet: when the
- * backend offers some (bots, reminders), listing them here opens the menu.
- */
-export interface SlashCommand {
-  name: string
-  description: string
-  run: (editor: MessageEditor) => void
-}
-export const slashCommands: SlashCommand[] = []
 
 interface MenuItem extends Omit<DefaultReactSuggestionItem, 'icon'> {
   key: string
@@ -145,11 +140,20 @@ interface MenusProps {
   conversation: Conversation
   /** Channels the person can mention with #. */
   channels: Conversation[]
+  /** What can be typed after "/" at the start: built-in commands and those of the bots. */
+  commands: CommandInfo[]
   onCount: MenuCount
 }
 
 /** The menus opened by typing: @ for people, pages and memories, # for channels, : for emoji. */
-export function ComposerMenus({ editor, people, conversation, channels, onCount }: MenusProps) {
+export function ComposerMenus({
+  editor,
+  people,
+  conversation,
+  channels,
+  commands,
+  onCount,
+}: MenusProps) {
   const { t } = useTranslation('conversations')
   const references = useReferences()
   const typeName = useTypeName()
@@ -174,14 +178,19 @@ export function ComposerMenus({ editor, people, conversation, channels, onCount 
         .slice(0, 8)
         .map((person) => ({
           key: `user-${person.user_id}`,
-          title:
+          title: [
             person.user_id === people.me ? t('composer.you', { name: person.name }) : person.name,
+            people.status(person.user_id)?.emoji,
+          ]
+            .filter(Boolean)
+            .join(' '),
           group,
           icon: (
             <span className="relative">
               <Avatar name={person.name} size="sm" decorative />
               <PresenceDot
                 presence={people.presence(person.user_id)}
+                paused={Boolean(people.paused(person.user_id))}
                 className="absolute -right-0.5 -bottom-0.5"
               />
             </span>
@@ -210,12 +219,19 @@ export function ComposerMenus({ editor, people, conversation, channels, onCount 
       try {
         const results = await suggest({ q: text, workspaceId: people.workspaceId, limit: 6 })
         for (const item of results) {
-          const page = Boolean(item.page_id)
+          const board = Boolean(item.whiteboard_id)
+          const page = Boolean(item.page_id) || board
           found.push({
-            key: page ? `page-${item.page_id}` : `memory-${item.item_id}`,
+            key: board
+              ? `whiteboard-${item.whiteboard_id}`
+              : page
+                ? `page-${item.page_id}`
+                : `memory-${item.item_id}`,
             title: item.title || t('composer.untitled'),
             group: page ? t('composer.pages') : t('composer.memories'),
-            icon: page ? (
+            icon: board ? (
+              <BoardIcon className={cn(iconSm, 'text-fg-subtle')} />
+            ) : page ? (
               <FileText aria-hidden className={cn(iconSm, 'text-fg-subtle')} />
             ) : (
               <ItemIcon
@@ -225,22 +241,27 @@ export function ComposerMenus({ editor, people, conversation, channels, onCount 
             ),
             subtitle: [
               page ? null : typeName({ kind: item.kind, item_type: item.item_type }),
-              projectName(item.project_id),
+              suggestionPlace(item, people.workspaceId),
             ]
               .filter(Boolean)
               .join(' · '),
             trailing: <ItemLevel rank={item.level_rank} plain className="shrink-0 text-xs" />,
             onItemClick: () => {},
             insert: () => {
-              references.remember(page ? item.page_id! : item.item_id, {
-                title: item.title,
-                kind: page ? undefined : item.kind,
-                sourceType: item.source_type,
-              })
+              references.remember(
+                board ? item.whiteboard_id! : page ? item.page_id! : item.item_id,
+                {
+                  title: item.title,
+                  kind: board ? 'whiteboard' : page ? undefined : item.kind,
+                  sourceType: item.source_type,
+                },
+              )
               insert([
-                page
-                  ? { type: 'pageMention', props: { pageId: item.page_id! } }
-                  : { type: 'memoryCitation', props: { itemId: item.item_id } },
+                board
+                  ? { type: 'whiteboardMention', props: { whiteboardId: item.whiteboard_id! } }
+                  : page
+                    ? { type: 'pageMention', props: { pageId: item.page_id! } }
+                    : { type: 'memoryCitation', props: { itemId: item.item_id } },
               ])
             },
           })
@@ -250,7 +271,7 @@ export function ComposerMenus({ editor, people, conversation, channels, onCount 
       }
       return found
     },
-    [people, conversation.kind, references, insert, t, typeName, projectName],
+    [people, conversation.kind, references, insert, t, typeName],
   )
 
   const getChannels = useCallback(
@@ -280,7 +301,11 @@ export function ComposerMenus({ editor, people, conversation, channels, onCount 
         key: entry.value,
         title: entry.label,
         group: '',
-        icon: <span className="text-lg leading-none">{entry.value}</span>,
+        icon: entry.image ? (
+          <img src={entry.image} alt="" className="size-5 object-contain" />
+        ) : (
+          <span className="text-lg leading-none">{entry.value}</span>
+        ),
         trailing: entry.shortcodes[0] ? (
           <span className="font-mono text-xs text-fg-subtle">:{entry.shortcodes[0]}:</span>
         ) : undefined,
@@ -291,19 +316,33 @@ export function ComposerMenus({ editor, people, conversation, channels, onCount 
   )
 
   const getSlash = useCallback(
-    async (query: string): Promise<MenuItem[]> =>
-      slashCommands
-        .filter((command) => command.name.startsWith(query))
-        .map((command) => ({
-          key: command.name,
-          title: `/${command.name}`,
-          subtitle: command.description,
-          group: '',
-          icon: <span className="font-mono text-fg-subtle">/</span>,
-          onItemClick: () => {},
-          insert: () => command.run(editor),
-        })),
-    [editor],
+    async (query: string): Promise<MenuItem[]> => {
+      // A command is the whole start of a message: "/" in the middle of a text is only a slash.
+      const typed = blocksToMarkdown(editor.document as unknown as Block[])
+      if (slashQuery(typed) !== query) return []
+      return matchCommands(commands, query).map((command) => ({
+        key: `${command.source}-${command.name}`,
+        title: `/${command.name}`,
+        subtitle: command.description,
+        group: command.source === 'builtin' ? t('commands.groupBuiltin') : (command.botName ?? ''),
+        icon:
+          command.source === 'bot' ? (
+            command.botAvatar ? (
+              <Glyph value={command.botAvatar} className="text-base" />
+            ) : (
+              <Bot aria-hidden className={cn(iconSm, 'text-fg-subtle')} />
+            )
+          ) : (
+            <span className="font-mono text-fg-subtle">/</span>
+          ),
+        trailing: command.hint ? (
+          <span className="max-w-28 truncate font-mono text-xs text-fg-subtle">{command.hint}</span>
+        ) : undefined,
+        onItemClick: () => {},
+        insert: () => editor.insertInlineContent(`/${command.name} `),
+      }))
+    },
+    [editor, commands, t],
   )
 
   // Stable components: a new one on every render would close the open menu.
@@ -316,6 +355,7 @@ export function ComposerMenus({ editor, people, conversation, channels, onCount 
       people: make(t('composer.mention'), t('composer.nobody')),
       channels: make(t('composer.channels'), t('composer.noChannel')),
       emoji: make(t('composer.emoji'), null),
+      commands: make(t('commands.label'), null),
     }
   }, [t, onCount])
 
@@ -340,14 +380,12 @@ export function ComposerMenus({ editor, people, conversation, channels, onCount 
         onItemClick={(item: MenuItem) => item.insert()}
         suggestionMenuComponent={lists.emoji}
       />
-      {slashCommands.length ? (
-        <SuggestionMenuController
-          triggerCharacter="/"
-          getItems={getSlash}
-          onItemClick={(item: MenuItem) => item.insert()}
-          suggestionMenuComponent={lists.emoji}
-        />
-      ) : null}
+      <SuggestionMenuController
+        triggerCharacter="/"
+        getItems={getSlash}
+        onItemClick={(item: MenuItem) => item.insert()}
+        suggestionMenuComponent={lists.commands}
+      />
     </>
   )
 }

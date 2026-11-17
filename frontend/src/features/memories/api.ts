@@ -1,11 +1,11 @@
-import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query'
+import { keepPreviousData, useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useMemo } from 'react'
 import { api, unwrap } from '@/api/client'
 import type { Schemas } from '@/api/client'
 import { useProjects } from '@/api/hooks'
 import type { Project, Workspace } from '@/api/hooks'
+import { useDebouncedValue } from '@/features/search/api'
 import { useMembers } from '@/features/people/api'
-import { matchesText } from './describe'
 import { kindQuery } from './filters'
 import type { MemoryFilters } from './filters'
 
@@ -20,7 +20,7 @@ const PAGE_SIZE = 50
 
 export const memoryKeys = {
   all: ['memory'] as const,
-  list: (workspaceId: string, filters: Omit<MemoryFilters, 'q'>) =>
+  list: (workspaceId: string, filters: MemoryFilters) =>
     ['memory', 'items', workspaceId, filters] as const,
   item: (itemId: string) => ['memory', 'item', itemId] as const,
   backlinks: (itemId: string) => ['memory', 'item', itemId, 'backlinks'] as const,
@@ -31,13 +31,15 @@ export const memoryKeys = {
 }
 
 /**
- * The memory of a workspace, newest first, one page at a time.
- *
- * The list endpoint has no text search: `q` only narrows what is already
- * loaded. When search lands, this is the one place to send `q` to it.
+ * The memory of a workspace, one page at a time: newest first, or the best matches
+ * first while there is a search (after a short pause in typing, so each word is
+ * not a request). The level and the text are asked of the server, so they cover
+ * everything the person can read, not only what was loaded.
  */
 export function useMemoryItems(workspace: Workspace, filters: MemoryFilters, userId?: string) {
-  const { q, ...serverFilters } = filters
+  const q = useDebouncedValue((filters.q ?? '').trim(), 300)
+  const typed = (filters.q ?? '').trim()
+  const serverFilters = { ...filters, q: q || undefined }
   const project = useProjects(workspace.id).data?.find((item) => item.slug === filters.project)
   const waitForProject = Boolean(filters.project) && !project
   const query = useInfiniteQuery({
@@ -52,6 +54,8 @@ export function useMemoryItems(workspace: Workspace, filters: MemoryFilters, use
               ...kindQuery(filters.kind),
               source_type: filters.source,
               verified: filters.verified,
+              level_rank: filters.level,
+              q: q || undefined,
               author_user_id: filters.mine ? userId : undefined,
               cursor: pageParam,
               limit: PAGE_SIZE,
@@ -62,15 +66,12 @@ export function useMemoryItems(workspace: Workspace, filters: MemoryFilters, use
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (page) => page.next_cursor ?? undefined,
     enabled: !waitForProject && (!filters.mine || Boolean(userId)),
+    // The list stays while the next one loads, so typing does not flash the page.
+    placeholderData: keepPreviousData,
   })
-  const items = useMemo(() => {
-    const all = query.data?.pages.flatMap((page) => page.items) ?? []
-    // The level filter is applied here: the endpoint filters by everything else.
-    const atLevel =
-      filters.level === undefined ? all : all.filter((item) => item.level_rank === filters.level)
-    return q ? atLevel.filter((item) => matchesText(item, q)) : atLevel
-  }, [query.data, filters.level, q])
-  return { ...query, items }
+  const items = useMemo(() => query.data?.pages.flatMap((page) => page.items) ?? [], [query.data])
+  // The search is still catching up with what was typed, or the results are on their way.
+  return { ...query, items, refining: typed !== q || query.isPlaceholderData }
 }
 
 function fetchItem(itemId: string) {

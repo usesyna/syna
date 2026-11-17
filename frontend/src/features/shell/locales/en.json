@@ -1,7 +1,9 @@
 {
   "personal": "Personal",
   "people": "People",
+  "health": "Knowledge health",
   "settings": "Settings",
+  "agents": "Connect an agent",
   "instance": "Instance admin",
   "home": "Home",
   "newWorkspace": {

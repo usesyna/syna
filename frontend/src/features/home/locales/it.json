@@ -1,33 +1,92 @@
 {
   "title": "Home",
   "welcome": "Ciao, {{name}}",
-  "leadPersonal": "Questo è il tuo spazio personale: un secondo cervello che vedi solo tu. Bastano pochi passi per ottenere la prima risposta utile.",
-  "leadCompany": "Questo è {{workspace}}, condiviso con le persone che inviti. Bastano pochi passi perché il tuo team ottenga la prima risposta utile.",
+  "leadPersonal": "Questo è il tuo spazio personale: un secondo cervello che vedi solo tu.",
+  "leadCompany": "Questo è {{workspace}}, condiviso con le persone che inviti.",
   "leadMember": "Questo è {{workspace}}. Ecco da dove cominciare.",
-  "checklist": "Per cominciare",
-  "progress": "{{done}} di {{total}} completati",
-  "done": "Fatto",
-  "steps": {
-    "invite": {
-      "title": "Invita il tuo team",
-      "body": "Manda un link alle persone che devono trovare risposte qui. Decidi tu cosa può vedere ciascuno.",
-      "action": "Invita persone"
+  "firstRun": {
+    "introCompany": "Syna è il posto dove vive la conoscenza della tua azienda: ciò che scrivono le persone e ciò che sanno i tuoi strumenti, tenuti insieme e legati a chi può vederli.",
+    "introPersonal": "Syna è il tuo secondo cervello: ciò che scrivi e ciò che sanno i tuoi strumenti, tenuti insieme e privati finché non decidi altrimenti.",
+    "ask": "Chiedigli qualsiasi cosa a parole tue, e ogni risposta arriva con le fonti da cui nasce.",
+    "title": "Tre modi per iniziare",
+    "waiting": "Qui non è stato ancora aggiunto nulla. Ciò che le persone di questo spazio scrivono e collegano comparirà in questa pagina.",
+    "sample": {
+      "title": "Esplora un'azienda di esempio",
+      "body": "Aggiunge una piccola azienda fittizia con progetti, pagine, fonti e fatti, per vedere Syna al lavoro prima di collegare qualsiasi cosa. Puoi rimuoverla con un clic.",
+      "action": "Carica l'azienda di esempio",
+      "loading": "Sto aggiungendo l'azienda.",
+      "progress": "{{done}} passaggi su {{total}}",
+      "ready": "L'azienda di esempio è pronta da esplorare.",
+      "open": "Apri l'azienda di esempio",
+      "failed": "L'azienda di esempio non ha finito di caricarsi. Ricomincia per cancellarla e riprovare.",
+      "retry": "Ricomincia",
+      "error": "Non è stato possibile caricare l'azienda di esempio"
     },
     "source": {
-      "title": "Collega una fonte",
-      "body": "Porta dentro ticket, pull request o messaggi, così Syna impara dal lavoro mentre succede.",
+      "title": "Collega una prima fonte",
+      "body": "Porta dentro ticket, pull request o messaggi, così Syna impara dal lavoro mentre accade.",
       "action": "Collega una fonte"
     },
     "page": {
-      "title": "Scrivi la prima pagina",
-      "body": "Fissa qualcosa che vale la pena tenere: una decisione, una procedura, chi chiamare per cosa.",
-      "bodyPersonal": "Annota qualcosa che vuoi ricordare: un'idea, una decisione, una procedura.",
+      "title": "Scrivi una prima pagina",
+      "body": "Annota qualcosa che vale la pena conservare: una decisione, una procedura, le persone da chiamare per ogni cosa.",
+      "bodyPersonal": "Scrivi qualcosa che vuoi ricordare: un'idea, una decisione, una procedura.",
       "action": "Apri {{project}}"
-    },
-    "ask": {
-      "title": "Fai la prima domanda",
-      "body": "Chiedi con parole tue e ricevi una risposta breve, con le fonti da cui viene.",
-      "action": "Chiedi a Syna"
     }
+  },
+  "recent": {
+    "title": "Aggiornate di recente",
+    "untitled": "Senza titolo"
+  },
+  "checklist": {
+    "title": "Configura Syna",
+    "progress": "{{done}} di {{total}} completati",
+    "done": "Fatto",
+    "hide": "Nascondi",
+    "steps": {
+      "model": {
+        "title": "Aggiungi un provider di modelli",
+        "body": "Chiedi e i blocchi vivi ne hanno bisogno per scrivere le risposte. La ricerca funziona anche senza.",
+        "action": "Scegli un provider"
+      },
+      "source": {
+        "title": "Collega una fonte",
+        "body": "Porta dentro ticket, pull request o messaggi, così Syna impara dal lavoro mentre accade.",
+        "action": "Collega una fonte"
+      },
+      "invite": {
+        "title": "Invita il tuo team",
+        "body": "Manda un link alle persone che devono trovare risposte qui. Sei tu a decidere cosa può vedere ciascuno.",
+        "action": "Invita persone"
+      },
+      "twoStep": {
+        "title": "Attiva la verifica in due passaggi",
+        "body": "Un codice dal telefono in aggiunta alla password, così una password rubata non basta.",
+        "action": "Attivala"
+      },
+      "agent": {
+        "title": "Collega un agente",
+        "body": "Lascia che il tuo assistente di programmazione cerchi ciò che sai, con solo l'accesso che scegli tu.",
+        "action": "Collega un agente"
+      }
+    }
+  },
+  "sample": {
+    "bannerTitle": "Questo è uno spazio di esempio",
+    "bannerBody": "Tutto ciò che contiene è inventato, quindi puoi guardarti attorno liberamente. Rimuovilo quando hai finito.",
+    "bannerBodyMember": "Tutto ciò che contiene è inventato, quindi puoi guardarti attorno liberamente. Può rimuoverlo il suo proprietario.",
+    "who": "Chi c'è",
+    "whoTitle": "Le persone di questo esempio",
+    "whoLead": "Gli account che appartengono a questo spazio di esempio. Le altre persone citate nelle sue pagine sono inventate e non hanno un account.",
+    "whoFailed": "Non è stato possibile caricare le persone di questo spazio.",
+    "demo": "Account demo",
+    "close": "Chiudi",
+    "remove": "Rimuovilo",
+    "removeTitle": "Rimuovere lo spazio di esempio?",
+    "removeBody": "Questo elimina per sempre l'intero spazio di esempio: progetti, pagine, note e fatti, fonti collegate, risposte salvate, conversazioni, regole e l'accesso di tutti.",
+    "removeSafe": "Nulla al di fuori dell'esempio viene toccato, e potrai caricarlo di nuovo più tardi.",
+    "removeBusy": "L'esempio potrebbe star ancora finendo del lavoro in background. Aspetta un momento e riprova.",
+    "removeConfirm": "Rimuovi l'esempio",
+    "removed": "Spazio di esempio rimosso"
   }
 }

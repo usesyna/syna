@@ -3,21 +3,17 @@ import {
   ChevronRight,
   ChevronsUpDown,
   FileText,
-  LogOut,
-  Moon,
+  FolderTree,
   PanelLeftClose,
   PanelLeftOpen,
   Plug,
   Plus,
   Presentation,
   Search,
-  Settings,
-  Sun,
   Table2,
-  UserRound,
 } from 'lucide-react'
 import { Fragment, useState } from 'react'
-import type { ReactNode } from 'react'
+import type { DragEvent, ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import { Avatar } from '@/components/ui/Avatar'
@@ -40,10 +36,22 @@ import { MarkTile } from '@/components/ui/Mark'
 import { Skeleton } from '@/components/ui/Skeleton'
 import { SOURCE_STYLES } from '@/components/ui/sources'
 import type { SourceKind } from '@/components/ui/sources'
-import { SUPPORTED_LANGUAGES } from '@/i18n'
+import {
+  ArrangeMenu,
+  roomForActions,
+  useRowMenu,
+  yieldsToActions,
+} from '@/features/sidebar/ArrangeMenu'
+import { useSidebarArrangement, WithoutArrangement } from '@/features/sidebar/context'
+import { FavouriteMenuItem } from '@/features/sidebar/FavouriteControls'
+import { useSectionCollapsed } from '@/features/sidebar/collapsed'
+import { SECTION_KEYS } from '@/features/sidebar/layout'
+import type { SectionKey } from '@/features/sidebar/layout'
+import { ArrangeSlot } from '@/features/sidebar/slot'
+import { SectionToggle } from '@/features/sidebar/SectionToggle'
+import { useSortable } from '@/features/sidebar/sortable'
 import { cn } from '@/lib/cn'
-import { useTheme } from '@/lib/theme'
-import type { ThemePreference, TransparencyPreference } from '@/lib/theme'
+import { UserMenu } from '@/features/account/status/UserMenu'
 import { useShell } from './ShellContext'
 
 export interface SidebarNavItem {
@@ -57,6 +65,8 @@ export interface SidebarNavItem {
   countLabel?: string
   /** Trailing detail when there is no count, such as a keyboard shortcut. */
   hint?: ReactNode
+  /** Entries of the same group sit together; a quiet line separates the groups. */
+  group?: string
 }
 
 export type ProjectItemKind = 'page' | 'database' | 'whiteboard'
@@ -114,6 +124,10 @@ interface SidebarProps {
   nav: SidebarNavItem[]
   /** A section of its own under the navigation, such as the conversations of the workspace. */
   conversations?: ReactNode
+  /** The person's favourites; left out while they have none. */
+  favourites?: ReactNode
+  /** The first row of Projects: the workspace-wide page with the tabs of every project. */
+  allProjects?: { href: string; current: boolean; count?: number }
   projects: SidebarProject[]
   onCreateProject?: () => void
   /** Shows placeholder rows while the projects load. */
@@ -125,8 +139,20 @@ interface SidebarProps {
   sourcesCurrent?: boolean
   user: SidebarUser
   onOpenSettings?: () => void
+  onOpenPeople?: () => void
+  onOpenAgents?: () => void
   onOpenAccount?: () => void
   onSignOut?: () => void
+  /** Only the Conversations section, with nothing to arrange (a guest's sidebar). */
+  conversationsOnly?: boolean
+  /** What the person hid, at the bottom of the list. */
+  more?: ReactNode
+}
+
+/** The entries of `items` named by `ids`, in that order. */
+function pick<T extends { id: string }>(items: T[], ids: string[]): T[] {
+  const byId = new Map(items.map((item) => [item.id, item]))
+  return ids.flatMap((id) => byId.get(id) ?? [])
 }
 
 const KIND_ICONS: Record<ProjectItemKind, typeof FileText> = {
@@ -153,6 +179,8 @@ export function Sidebar({
   onCreateWorkspace,
   nav,
   conversations,
+  favourites,
+  allProjects,
   projects,
   onCreateProject,
   projectsLoading = false,
@@ -162,12 +190,46 @@ export function Sidebar({
   sourcesCurrent,
   user,
   onOpenSettings,
+  onOpenPeople,
+  onOpenAgents,
   onOpenAccount,
   onSignOut,
+  conversationsOnly = false,
+  more,
 }: SidebarProps) {
   const { t } = useTranslation()
+  const { t: tSidebar } = useTranslation('sidebar')
   const { openCommandPalette, canCollapseSidebar, sidebarCollapsed, setSidebarCollapsed } =
     useShell()
+  const arranged = useSidebarArrangement()
+  // A guest's sidebar is their conversations, and nothing in it is arranged.
+  const arranging = conversationsOnly ? null : arranged
+  const available = conversationsOnly
+    ? (['conversations'] as SectionKey[])
+    : SECTION_KEYS.filter(
+        (key) =>
+          (key !== 'conversations' || conversations) &&
+          (key !== 'favourites' || favourites) &&
+          // Nothing to show and nothing they may connect: no Sources at all.
+          (key !== 'sources' || sources.length > 0 || onAddSource),
+      )
+  const sections = arranging
+    ? arranging.arrangement.sections.visible.filter((key) => available.includes(key))
+    : available
+  const tools = arranging ? pick(nav, arranging.arrangement.tools.visible) : nav
+  const shownProjects = arranging
+    ? pick(projects, arranging.arrangement.projects.visible)
+    : projects
+  // The quiet groups of the default order; once the person orders entries their way, none.
+  const dividers = !arranging || arranging.arrangement.layout.tools.length === 0
+
+  // Dragging near the top or bottom edge scrolls the list.
+  function scrollNearEdges(event: DragEvent<HTMLDivElement>) {
+    const box = event.currentTarget.getBoundingClientRect()
+    const edge = 40
+    if (event.clientY < box.top + edge) event.currentTarget.scrollBy({ top: -14 })
+    else if (event.clientY > box.bottom - edge) event.currentTarget.scrollBy({ top: 14 })
+  }
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -209,80 +271,100 @@ export function Sidebar({
         </button>
       </div>
 
-      <div className="min-h-0 flex-1 overflow-y-auto px-2 pt-1 pb-3">
-        <nav aria-label={t('shell.nav')} className="grid gap-px">
-          {nav.map((item) => (
-            <Link
-              key={item.id}
-              to={item.href}
-              aria-current={item.current ? 'page' : undefined}
-              className={rowClasses}
-            >
-              {item.icon}
-              <span className="min-w-0 flex-1 truncate">{item.label}</span>
-              {item.count ? (
-                <Count
-                  value={item.count}
-                  tone="accent"
-                  aria-label={item.countLabel ?? String(item.count)}
-                />
+      {/* Vertical only: a row never widens the list, its label truncates instead. */}
+      <div
+        onDragOver={scrollNearEdges}
+        className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-2 pt-1 pb-3"
+      >
+        {/* The person's own order arrives first: never the default order, then a jump. */}
+        {arranging?.status === 'pending' ? (
+          <div aria-busy className="grid gap-3 px-2 py-2">
+            <span className="sr-only">{t('ui.loading')}</span>
+            <Skeleton className="w-3/4" />
+            <Skeleton className="w-1/2" />
+            <Skeleton className="w-2/3" />
+          </div>
+        ) : null}
+        {(arranging?.status === 'pending' ? [] : sections).map((key, index) => (
+          <SectionBlock
+            key={key}
+            id={key}
+            first={index === 0}
+            custom={key === 'conversations' || key === 'favourites'}
+            headless={key === 'tools'}
+            workspaceId={workspace.id}
+            // Folded, Projects still says what waits for review.
+            badge={
+              key === 'projects' && allProjects?.count ? (
+                <ReviewWaiting count={allProjects.count} />
+              ) : null
+            }
+            title={key === 'projects' ? t('shell.projects') : t('shell.sources')}
+            actionLabel={key === 'projects' ? t('shell.newProject') : t('shell.addSource')}
+            onAction={key === 'projects' ? onCreateProject : onAddSource}
+          >
+            {key === 'tools' ? (
+              <nav aria-label={t('shell.nav')} className="grid gap-px">
+                {tools.map((item, index) => (
+                  <Fragment key={item.id}>
+                    {dividers && index > 0 && tools[index - 1]!.group !== item.group ? (
+                      <div aria-hidden className="mx-2 my-1.5 h-px bg-glass-divider" />
+                    ) : null}
+                    <NavRow item={item} />
+                  </Fragment>
+                ))}
+              </nav>
+            ) : key === 'favourites' ? (
+              favourites
+            ) : key === 'conversations' ? (
+              conversationsOnly ? (
+                <WithoutArrangement>{conversations}</WithoutArrangement>
               ) : (
-                item.hint
-              )}
-            </Link>
-          ))}
-        </nav>
-
-        {conversations}
-
-        <SectionHead
-          title={t('shell.projects')}
-          actionLabel={t('shell.newProject')}
-          onAction={onCreateProject}
-        />
-        <div className="grid gap-px">
-          {projectsLoading ? (
-            <div aria-busy className="grid gap-3 px-2 py-2">
-              <span className="sr-only">{t('ui.loading')}</span>
-              <Skeleton className="w-3/4" />
-              <Skeleton className="w-1/2" />
-            </div>
-          ) : (
-            projects.map((project) =>
-              project.node ? (
-                <Fragment key={project.id}>{project.node}</Fragment>
-              ) : (
-                <ProjectTree key={project.id} project={project} />
-              ),
-            )
-          )}
-        </div>
-
-        <SectionHead
-          title={t('shell.sources')}
-          actionLabel={t('shell.addSource')}
-          onAction={onAddSource}
-        />
-        <div className="grid gap-px">
-          {sources.map((source) => (
-            <SourceRow key={source.id} source={source} />
-          ))}
-          {sources.length === 0 && sourcesHref ? (
-            <Link
-              to={sourcesHref}
-              aria-current={sourcesCurrent ? 'page' : undefined}
-              className={rowClasses}
-            >
-              <Plug aria-hidden />
-              <span className="min-w-0 flex-1 truncate">{t('shell.connectSource')}</span>
-            </Link>
-          ) : null}
-        </div>
+                conversations
+              )
+            ) : key === 'projects' ? (
+              <div className="grid gap-px">
+                {allProjects ? <AllProjectsRow {...allProjects} /> : null}
+                {arranging?.arrangement.projects.allHidden ? (
+                  <p className="px-2 py-1 text-xs text-fg-subtle">{tSidebar('allHidden')}</p>
+                ) : null}
+                {projectsLoading ? (
+                  <div aria-busy className="grid gap-3 px-2 py-2">
+                    <span className="sr-only">{t('ui.loading')}</span>
+                    <Skeleton className="w-3/4" />
+                    <Skeleton className="w-1/2" />
+                  </div>
+                ) : (
+                  shownProjects.map((project) => <ProjectSlot key={project.id} project={project} />)
+                )}
+              </div>
+            ) : (
+              <div className="grid gap-px">
+                {sources.map((source) => (
+                  <SourceRow key={source.id} source={source} />
+                ))}
+                {sources.length === 0 && sourcesHref ? (
+                  <Link
+                    to={sourcesHref}
+                    aria-current={sourcesCurrent ? 'page' : undefined}
+                    className={rowClasses}
+                  >
+                    <Plug aria-hidden />
+                    <span className="min-w-0 flex-1 truncate">{t('shell.connectSource')}</span>
+                  </Link>
+                ) : null}
+              </div>
+            )}
+          </SectionBlock>
+        ))}
+        {conversationsOnly || arranging?.status === 'pending' ? null : more}
       </div>
 
-      <UserFooter
+      <UserMenu
         user={user}
         onOpenSettings={onOpenSettings}
+        onOpenPeople={onOpenPeople}
+        onOpenAgents={onOpenAgents}
         onOpenAccount={onOpenAccount}
         onSignOut={onSignOut}
       />
@@ -351,27 +433,259 @@ function WorkspaceSwitcher({
   )
 }
 
-function SectionHead({
+/**
+ * A section of the sidebar: dragged by its header, moved and hidden from its
+ * "…". The tools block has no header: other sections move around it, and its
+ * entries can hide it. Conversations draws its own header, from the slot.
+ */
+function SectionBlock({
+  id,
+  first,
+  headless = false,
+  custom = false,
   title,
   actionLabel,
   onAction,
+  workspaceId,
+  badge,
+  children,
 }: {
+  id: SectionKey
+  first: boolean
+  headless?: boolean
+  custom?: boolean
   title: string
   actionLabel: string
   onAction?: () => void
+  workspaceId: string
+  /** Shown next to the title while the section is folded. */
+  badge?: ReactNode
+  children: ReactNode
 }) {
+  const { t } = useTranslation('sidebar')
+  const [collapsed, toggle] = useSectionCollapsed(workspaceId, id)
+  const bodyId = `sidebar-section-${id}`
+  const arranging = useSidebarArrangement()
+  const menu = useRowMenu()
+  const sections = arranging?.arrangement.sections
+  const sortable = useSortable({
+    kind: 'section',
+    scope: 'sections',
+    id,
+    label: t(`sections.${id}`),
+    enabled: Boolean(arranging?.canDrag),
+    onMove: (key, placement, label) =>
+      arranging?.place('section', sections!, key, placement, label),
+  })
+  const arrangeMenu =
+    arranging && sections ? (
+      <ArrangeMenu
+        open={menu.open}
+        onOpenChange={menu.setOpen}
+        kind="section"
+        list={sections}
+        id={id}
+        name={t(`sections.${id}`)}
+        hideAs="section"
+        section
+        placement="header"
+        touch={false}
+      />
+    ) : null
   return (
-    <div className="mt-4 flex h-6.5 items-center justify-between pr-1 pl-2 text-xs font-semibold text-fg-subtle">
-      <h2>{title}</h2>
-      {onAction ? (
-        <IconButton
-          size="xs"
-          label={actionLabel}
-          icon={<Plus aria-hidden className={iconSm} />}
-          onClick={onAction}
-          className={ghostOnCanvas}
+    <div
+      className={cn('relative min-w-0', !first && 'mt-4', sortable.indicator)}
+      {...sortable.target}
+    >
+      {custom ? (
+        <ArrangeSlot
+          value={{
+            handle: sortable.handle,
+            rowProps: menu.rowProps,
+            menu: arrangeMenu,
+          }}
+        >
+          {children}
+        </ArrangeSlot>
+      ) : (
+        <>
+          {headless ? null : (
+            <div
+              {...(arranging ? menu.rowProps : {})}
+              {...sortable.handle}
+              className="group/row flex h-6.5 items-center justify-between gap-1 pr-1 pl-2 text-xs font-semibold text-fg-subtle"
+            >
+              <h2 className="flex min-w-0 flex-1">
+                <SectionToggle collapsed={collapsed} onToggle={toggle} controls={bodyId}>
+                  {title}
+                </SectionToggle>
+              </h2>
+              {collapsed ? badge : null}
+              {arrangeMenu}
+              {onAction ? (
+                <IconButton
+                  size="xs"
+                  label={actionLabel}
+                  icon={<Plus aria-hidden className={iconSm} />}
+                  onClick={onAction}
+                  className={ghostOnCanvas}
+                />
+              ) : null}
+            </div>
+          )}
+          {headless ? (
+            children
+          ) : (
+            <div id={bodyId} hidden={collapsed}>
+              {children}
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  )
+}
+
+/** What waits for review across the projects, on the header of the folded section. */
+function ReviewWaiting({ count }: { count: number }) {
+  const { t } = useTranslation('projects')
+  return <Count value={count} aria-label={t('tabs.reviewWaiting', { count })} />
+}
+
+/** A tool entry: a link, dragged among the others, with its "…". */
+function NavRow({ item }: { item: SidebarNavItem }) {
+  const { t } = useTranslation('sidebar')
+  const arranging = useSidebarArrangement()
+  const menu = useRowMenu()
+  const list = arranging?.arrangement.tools
+  const sortable = useSortable({
+    kind: 'tool',
+    scope: 'tools',
+    id: item.id,
+    label: item.label,
+    enabled: Boolean(arranging?.canDrag),
+    onMove: (key, placement, label) => arranging?.place('tool', list!, key, placement, label),
+  })
+  const trailing = item.count ? (
+    <Count value={item.count} tone="accent" aria-label={item.countLabel ?? String(item.count)} />
+  ) : (
+    item.hint
+  )
+  return (
+    <div
+      className={cn('group/row relative min-w-0', sortable.indicator)}
+      {...sortable.target}
+      {...(arranging ? menu.rowProps : {})}
+    >
+      <Link
+        to={item.href}
+        aria-current={item.current ? 'page' : undefined}
+        className={cn(rowClasses, arranging && roomForActions)}
+        {...sortable.handle}
+      >
+        {item.icon}
+        <span className="min-w-0 flex-1 truncate">{item.label}</span>
+        {trailing ? (
+          <span
+            className={cn(
+              'inline-flex',
+              arranging && yieldsToActions,
+              // A keyboard shortcut means nothing on a touch screen.
+              !item.count && '[@media(hover:none)]:hidden',
+            )}
+          >
+            {trailing}
+          </span>
+        ) : null}
+      </Link>
+      {arranging && list ? (
+        <ArrangeMenu
+          open={menu.open}
+          onOpenChange={menu.setOpen}
+          kind="tool"
+          list={list}
+          id={item.id}
+          name={item.label}
+          hideAs="tool"
+          sectionOf={{ key: 'tools', name: t('sections.tools') }}
+          touch={false}
         />
       ) : null}
+    </div>
+  )
+}
+
+/**
+ * The first row of Projects, always there: it is not dragged or hidden with the
+ * projects, and the section's header is what moves or hides it.
+ */
+function AllProjectsRow({
+  href,
+  current,
+  count,
+}: {
+  href: string
+  current: boolean
+  count?: number
+}) {
+  const { t } = useTranslation('sidebar')
+  const { t: tProjects } = useTranslation('projects')
+  return (
+    <Link to={href} aria-current={current ? 'page' : undefined} className={rowClasses}>
+      <FolderTree aria-hidden />
+      <span className="min-w-0 flex-1 truncate">{t('allProjects')}</span>
+      {count ? (
+        <>
+          <Count aria-hidden value={count} />
+          <span className="sr-only">{tProjects('tabs.reviewWaiting', { count })}</span>
+        </>
+      ) : null}
+    </Link>
+  )
+}
+
+/** A project: dragged by its row among the other projects, with its "…" in the row. */
+function ProjectSlot({ project }: { project: SidebarProject }) {
+  const arranging = useSidebarArrangement()
+  const menu = useRowMenu()
+  const list = arranging?.arrangement.projects
+  const sortable = useSortable({
+    kind: 'project',
+    scope: 'projects',
+    id: project.id,
+    label: project.name,
+    enabled: Boolean(arranging?.canDrag),
+    onMove: (key, placement, label) => arranging?.place('project', list!, key, placement, label),
+  })
+  const body = project.node ?? <ProjectTree project={project} />
+  if (!arranging || !list) return body
+  return (
+    <div className={cn('relative min-w-0', sortable.indicator)} {...sortable.target}>
+      <ArrangeSlot
+        value={{
+          handle: sortable.handle,
+          rowProps: menu.rowProps,
+          menu: (
+            <ArrangeMenu
+              open={menu.open}
+              onOpenChange={menu.setOpen}
+              kind="project"
+              list={list}
+              id={project.id}
+              name={project.name}
+              hideAs="project"
+              placement="inline"
+            >
+              <FavouriteMenuItem
+                target={{ kind: 'project', target_id: project.id }}
+                name={project.name}
+              />
+            </ArrangeMenu>
+          ),
+        }}
+      >
+        {body}
+      </ArrangeSlot>
     </div>
   )
 }
@@ -481,100 +795,5 @@ function SourceRow({ source }: { source: SidebarSource }) {
         {label}
       </span>
     </Link>
-  )
-}
-
-function UserFooter({
-  user,
-  onOpenSettings,
-  onOpenAccount,
-  onSignOut,
-}: {
-  user: SidebarUser
-  onOpenSettings?: () => void
-  onOpenAccount?: () => void
-  onSignOut?: () => void
-}) {
-  const { t, i18n } = useTranslation()
-  const { theme, resolvedTheme, setTheme, transparency, setTransparency } = useTheme()
-  const next = resolvedTheme === 'dark' ? 'light' : 'dark'
-  return (
-    <div className="flex shrink-0 items-center gap-1 border-t border-glass-divider p-2 text-sm">
-      <div className="flex h-9 min-w-0 flex-1 items-center gap-2 px-1.5">
-        <Avatar name={user.name} identity={user.identity} decorative />
-        <div className="min-w-0 flex-1 leading-tight">
-          <b className="block truncate font-semibold">{user.name}</b>
-          <span className="block truncate text-xs text-fg-subtle">{user.role}</span>
-        </div>
-      </div>
-      <IconButton
-        label={next === 'dark' ? t('shell.switchToDark') : t('shell.switchToLight')}
-        icon={next === 'dark' ? <Moon aria-hidden /> : <Sun aria-hidden />}
-        onClick={() => setTheme(next)}
-        className={ghostOnCanvas}
-      />
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <IconButton
-            label={t('shell.preferences')}
-            icon={<Settings aria-hidden />}
-            className={ghostOnCanvas}
-          />
-        </DropdownMenuTrigger>
-        <DropdownMenuContent side="top" align="end">
-          <DropdownMenuLabel>{t('theme.label')}</DropdownMenuLabel>
-          <DropdownMenuRadioGroup
-            value={theme}
-            onValueChange={(value) => setTheme(value as ThemePreference)}
-          >
-            {(['light', 'dark', 'system'] as const).map((option) => (
-              <DropdownMenuRadioItem key={option} value={option}>
-                {t(`theme.${option}`)}
-              </DropdownMenuRadioItem>
-            ))}
-          </DropdownMenuRadioGroup>
-          <DropdownMenuSeparator />
-          <DropdownMenuLabel>{t('transparency.label')}</DropdownMenuLabel>
-          <DropdownMenuRadioGroup
-            value={transparency}
-            onValueChange={(value) => setTransparency(value as TransparencyPreference)}
-          >
-            {(['system', 'reduced'] as const).map((option) => (
-              <DropdownMenuRadioItem key={option} value={option}>
-                {t(`transparency.${option}`)}
-              </DropdownMenuRadioItem>
-            ))}
-          </DropdownMenuRadioGroup>
-          <DropdownMenuSeparator />
-          <DropdownMenuLabel>{t('language.label')}</DropdownMenuLabel>
-          <DropdownMenuRadioGroup
-            value={i18n.resolvedLanguage ?? 'en'}
-            onValueChange={(value) => void i18n.changeLanguage(value)}
-          >
-            {SUPPORTED_LANGUAGES.map((language) => (
-              <DropdownMenuRadioItem key={language} value={language} lang={language}>
-                {t(`language.${language}`)}
-              </DropdownMenuRadioItem>
-            ))}
-          </DropdownMenuRadioGroup>
-          {onOpenSettings || onOpenAccount || onSignOut ? <DropdownMenuSeparator /> : null}
-          {onOpenAccount ? (
-            <DropdownMenuItem icon={<UserRound aria-hidden />} onSelect={onOpenAccount}>
-              {t('shell.account')}
-            </DropdownMenuItem>
-          ) : null}
-          {onOpenSettings ? (
-            <DropdownMenuItem icon={<Settings aria-hidden />} onSelect={onOpenSettings}>
-              {t('shell.settings')}
-            </DropdownMenuItem>
-          ) : null}
-          {onSignOut ? (
-            <DropdownMenuItem icon={<LogOut aria-hidden />} onSelect={onSignOut}>
-              {t('shell.signOut')}
-            </DropdownMenuItem>
-          ) : null}
-        </DropdownMenuContent>
-      </DropdownMenu>
-    </div>
   )
 }

@@ -70,6 +70,14 @@ ALLOWED = {
     ("GET", "/workspaces/{workspace_id}/scheduled-messages"),
     ("GET", "/workspaces/{workspace_id}/emoji"),
     ("GET", "/workspaces/{workspace_id}/emoji/{emoji_id}/image"),
+    ("GET", "/workspaces/{workspace_id}/sidebar"),
+    ("PUT", "/workspaces/{workspace_id}/sidebar"),
+    ("DELETE", "/workspaces/{workspace_id}/sidebar"),
+    # Favourites are the guest's own, resolved with what the guest may open.
+    ("GET", "/workspaces/{workspace_id}/favourites"),
+    ("POST", "/workspaces/{workspace_id}/favourites"),
+    ("DELETE", "/workspaces/{workspace_id}/favourites/{kind}/{target_id}"),
+    ("PUT", "/workspaces/{workspace_id}/favourites/order"),
 }
 
 
@@ -191,7 +199,8 @@ async def test_a_guest_sees_neither_public_channels_nor_the_directory(
     assert (await guest.client.get(f"/workspaces/{world.acme}/members")).status_code == 403
     contacts = (await guest.client.get(f"/workspaces/{world.acme}/contacts")).json()
     assert {c["user_id"] for c in contacts} == {str(world.editor.id), str(guest.id)}
-    assert all(set(c) == {"user_id", "name", "is_guest", "presence", "status"} for c in contacts)
+    shape = {"user_id", "name", "is_guest", "presence", "status", "notifications_paused_until"}
+    assert all(set(c) == shape for c in contacts)
 
 
 async def test_who_invites_guests_follows_the_workspace_setting(
@@ -218,6 +227,24 @@ async def test_who_invites_guests_follows_the_workspace_setting(
         json={"email": "e@partner.example.com", "role": "guest", "clearance_rank": 0},
     )
     assert general.status_code == 422
+
+
+async def test_every_member_reads_who_may_bring_guests_in(world: World, guest: Actor) -> None:
+    """The conversation screens offer the invitation only to who may send it."""
+
+    async def setting(actor: Actor) -> str | None:
+        workspace = (await actor.client.get(f"/workspaces/{world.acme}")).json()
+        return workspace["guests"]
+
+    assert await setting(world.editor) == "admins"
+    await world.owner.client.patch(
+        f"/workspaces/{world.acme}/settings", json={"guests": "managers"}
+    )
+    assert await setting(world.viewer) == "managers"
+    listed = (await world.editor.client.get("/workspaces")).json()
+    assert {w["id"]: w["guests"] for w in listed}[world.acme] == "managers"
+    # A guest brings nobody in.
+    assert await setting(guest) is None
 
 
 async def test_a_guest_is_added_to_channels_only_within_the_rules(

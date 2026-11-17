@@ -1,5 +1,12 @@
 import { createReactInlineContentSpec } from '@blocknote/react'
-import { ArrowRight, ArrowUpRight, FileText, Lightbulb, TriangleAlert } from 'lucide-react'
+import {
+  ArrowRight,
+  ArrowUpRight,
+  FileText,
+  Lightbulb,
+  Presentation,
+  TriangleAlert,
+} from 'lucide-react'
 import { HoverCard } from 'radix-ui'
 import { useEffect } from 'react'
 import type { MouseEvent, ReactNode } from 'react'
@@ -21,14 +28,16 @@ import {
   useSourceName,
   useTypeName,
 } from '@/features/memories/marks'
+import { mirrorPath } from '@/lib/mirrors'
 import { paths } from '@/lib/paths'
 import { cn } from '@/lib/cn'
+import { whiteboardPaths } from '@/features/whiteboards/paths'
 import { pagePaths } from '../paths'
 import { useReferences } from './references'
 import type { PageCitation } from './references'
 
 // Long titles stop before they take over the line.
-const chipText = 'max-w-[min(24rem,100%)] [&>span]:min-w-0 [&>span]:truncate'
+const chipText = 'max-w-[min(24rem,calc(100%-1ch))] [&>span]:min-w-0 [&>span]:truncate'
 
 /** Opens the target in the app; with ⌘ or Ctrl held, in a new tab. Text editing keeps the click. */
 function useOpen(href: string | null) {
@@ -82,9 +91,9 @@ function AvailableCitation({ citation }: { citation: PageCitation }) {
   const { t } = useTranslation('pages')
   const references = useReferences()!
   const { item } = citation
-  const href = citation.page_id
-    ? pagePaths.page(references.workspace.slug, '-', citation.page_id)
-    : paths.memory(references.workspace.slug, citation.item_id)
+  const href =
+    mirrorPath(references.workspace.slug, '-', citation) ??
+    paths.memory(references.workspace.slug, citation.item_id)
   const open = useOpen(href)
   const total = references.data?.page_readers
   const fewer =
@@ -232,6 +241,34 @@ export function PageMentionView({ pageId }: { pageId: string }) {
   )
 }
 
+export function WhiteboardMentionView({ whiteboardId }: { whiteboardId: string }) {
+  const { t } = useTranslation('pages')
+  const references = useReferences()
+  const board = references?.data?.whiteboards.find((entry) => entry.whiteboard_id === whiteboardId)
+  const href = references
+    ? whiteboardPaths.board(references.workspace.slug, '-', whiteboardId)
+    : null
+  const open = useOpen(href)
+  if (!references) return <CitationUnavailable />
+  if (!board) {
+    return (
+      <PendingChip id={whiteboardId} title={references.known(whiteboardId)?.title} href={href!} />
+    )
+  }
+  if (board.state === 'restricted') return <CitationUnavailable />
+  if (board.state === 'removed') return <CitationUnavailable removed />
+  return (
+    <CitationChip
+      href={href ?? undefined}
+      onClick={open}
+      source="generic"
+      icon={Presentation}
+      citeKey={board.title || t('untitled')}
+      className={chipText}
+    />
+  )
+}
+
 // The chips are atoms inside the text: the editor keeps only the id.
 function Atom({ children }: { children: ReactNode }) {
   return <span className="syna-reference">{children}</span>
@@ -262,6 +299,21 @@ export const pageMention = createReactInlineContentSpec(
     render: ({ inlineContent }) => (
       <Atom>
         <PageMentionView pageId={inlineContent.props.pageId} />
+      </Atom>
+    ),
+  },
+)
+
+export const whiteboardMention = createReactInlineContentSpec(
+  {
+    type: 'whiteboardMention',
+    propSchema: { whiteboardId: { default: '' } },
+    content: 'none',
+  },
+  {
+    render: ({ inlineContent }) => (
+      <Atom>
+        <WhiteboardMentionView whiteboardId={inlineContent.props.whiteboardId} />
       </Atom>
     ),
   },

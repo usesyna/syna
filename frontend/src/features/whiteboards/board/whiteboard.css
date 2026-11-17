@@ -7,6 +7,17 @@
 header:has([data-board-title]) nav [aria-current='page'] {
   display: none;
 }
+/* Short of room, the ancestors give way to the title, never paint under it. */
+header:has([data-board-title]) nav {
+  overflow: hidden;
+}
+header:has([data-board-title]) nav a {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  line-height: 1.625rem;
+}
 
 /*
  * Excalidraw's interface in the product's materials: its islands, menus and
@@ -128,10 +139,9 @@ header:has([data-board-title]) nav [aria-current='page'] {
   border-color: transparent !important;
 }
 
-/* The hint under the toolbar and the welcome lines: the app's quiet text. */
-.syna-board .excalidraw .HintViewer,
-.syna-board .excalidraw .welcome-screen-decor {
-  color: var(--color-fg-subtle);
+/* No running commentary over the drawing: the toolbar is enough. */
+.syna-board .excalidraw .HintViewer {
+  display: none;
 }
 
 /* Only the app's own chrome speaks of people and files here. */
@@ -139,6 +149,20 @@ header:has([data-board-title]) nav [aria-current='page'] {
 .syna-board .excalidraw .UserList__wrapper,
 .syna-board .excalidraw .help-icon {
   display: none;
+}
+
+/*
+ * Cards (pages, databases and whiteboards on the board) are the only embeds: no
+ * web embed tool, no "click to interact" hint, and no link editor over a card,
+ * whose link is the app's own path and is not for editing.
+ */
+.syna-board .excalidraw [data-testid='toolbar-embeddable'],
+.syna-board .excalidraw .excalidraw__embeddable-hint,
+.syna-board[data-card-selected] .excalidraw .excalidraw-hyperlinkContainer {
+  display: none;
+}
+.syna-board .excalidraw .excalidraw__embeddable-container.is-hovered {
+  cursor: move;
 }
 
 /* A calm hand-off between view and edit modes. */

@@ -14,6 +14,7 @@ import {
   postMessage,
   setFollowing,
   setPinned,
+  removeLinkPreview,
   setReaction,
   setSaved,
 } from './api'
@@ -31,7 +32,8 @@ import {
 } from './timeline'
 import type { ThreadState, Timeline, TimelineMessage } from './timeline'
 
-const REFERENCE = /\[\[(?:(user|channel|page|memory):([0-9a-fA-F-]{36})|(everyone|here))\]\]/g
+const REFERENCE =
+  /\[\[(?:(user|channel|page|whiteboard|memory):([0-9a-fA-F-]{36})|(everyone|here))\]\]/g
 
 /** The references of a body, as the server will list them. */
 export function mentionsOf(body: string): Message['mentions'] {
@@ -166,6 +168,9 @@ export function useMessageActions(conversation: Conversation, me: string) {
         conversation_id: conversationId,
         seq: Number.MAX_SAFE_INTEGER,
         author_id: me,
+        author_kind: 'person',
+        integration: null,
+        link_previews: [],
         body,
         mentions: mentionsOf(body),
         thread_root_id: rootId,
@@ -180,6 +185,9 @@ export function useMessageActions(conversation: Conversation, me: string) {
         deleted_at: null,
         pinned_at: null,
         pinned_by_id: null,
+        system: null,
+        withheld: false,
+        withheld_reason: null,
         outgoing: {
           clientId,
           state: 'sending',
@@ -295,6 +303,26 @@ export function useMessageActions(conversation: Conversation, me: string) {
     [queryClient, conversationId, me, fail, t],
   )
 
+  const removePreview = useCallback(
+    (message: Message, url: string) => {
+      const change = (keep: (preview: Message['link_previews'][number]) => boolean) =>
+        changeMessage(queryClient, conversationId, message.id, message.thread_root_id, (item) => ({
+          ...item,
+          link_previews: item.link_previews.filter(keep),
+        }))
+      change((preview) => preview.url !== url)
+      removeLinkPreview(message.id, url).catch((error: unknown) => {
+        // Put back what was taken away, then say why.
+        changeMessage(queryClient, conversationId, message.id, message.thread_root_id, (item) => ({
+          ...item,
+          link_previews: message.link_previews,
+        }))
+        fail(t('actions.previewFailed'))(error)
+      })
+    },
+    [queryClient, conversationId, fail, t],
+  )
+
   const pin = useCallback(
     (message: Message) => {
       const pinned = !message.pinned_at
@@ -367,8 +395,34 @@ export function useMessageActions(conversation: Conversation, me: string) {
   )
 
   return useMemo(
-    () => ({ send, retry, discard, edit, remove, react, pin, save, follow, readUpTo, unreadFrom }),
-    [send, retry, discard, edit, remove, react, pin, save, follow, readUpTo, unreadFrom],
+    () => ({
+      send,
+      retry,
+      discard,
+      edit,
+      remove,
+      react,
+      removePreview,
+      pin,
+      save,
+      follow,
+      readUpTo,
+      unreadFrom,
+    }),
+    [
+      send,
+      retry,
+      discard,
+      edit,
+      remove,
+      react,
+      removePreview,
+      pin,
+      save,
+      follow,
+      readUpTo,
+      unreadFrom,
+    ],
   )
 }
 

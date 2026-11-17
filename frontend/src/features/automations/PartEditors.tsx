@@ -8,6 +8,7 @@ import {
   CalendarClock,
   FileText,
   Hand,
+  Hash,
   Lightbulb,
   ListChecks,
   Newspaper,
@@ -46,8 +47,8 @@ import type { Action, ActionType, Conditions, Trigger, TriggerType } from './api
 import { EVENT_ONLY_ACTIONS, isItemAction } from './api'
 import type { Draft } from './draft'
 import { EDITABLE_ACTIONS, defaultAction, defaultTrigger } from './draft'
-import { PagePicker } from './pickers'
-import { browserTimeZone, formatRun, nextRuns } from './schedule'
+import { ChannelPicker, PagePicker, usePostableChannels } from './pickers'
+import { formatRun, nextRuns } from './schedule'
 import { scheduleText } from './sentence'
 
 export interface PartEditorProps {
@@ -152,7 +153,7 @@ export function TriggerEditor({
   onChange,
   workspace,
   timeZone,
-}: PartEditorProps & { timeZone: string | null }) {
+}: PartEditorProps & { timeZone: string }) {
   const { t } = useTranslation('automations')
   const trigger = draft.trigger
   const living = draft.action.type === 'living_block'
@@ -328,10 +329,10 @@ function ScheduleFields({
 }: {
   trigger: Schedule
   onChange: (trigger: Schedule) => void
-  timeZone: string | null
+  timeZone: string
 }) {
   const { t, i18n } = useTranslation('automations')
-  const zone = timeZone ?? browserTimeZone()
+  const zone = timeZone
   const runs = useMemo(() => nextRuns(trigger, zone, new Date()), [trigger, zone])
   return (
     <div className="grid gap-3">
@@ -404,11 +405,7 @@ function ScheduleFields({
             <li key={run.getTime()}>{formatRun(run, zone, i18n.language)}</li>
           ))}
         </ol>
-        <p className="mt-1.5 text-xs text-fg-subtle">
-          {timeZone
-            ? t('editor.schedule.zone', { zone })
-            : t('editor.schedule.zoneUnknown', { zone })}
-        </p>
+        <p className="mt-1.5 text-xs text-fg-subtle">{t('editor.schedule.zone', { zone })}</p>
       </div>
     </div>
   )
@@ -1001,18 +998,38 @@ function DigestSettings({ draft, onChange, workspace }: PartEditorProps) {
   const { t } = useTranslation('automations')
   const action = draft.action as Extract<Action, { type: 'digest' }>
   const set = (next: typeof action) => onChange({ ...draft, action: next })
-  const where = action.per_project ? 'perProject' : action.page_id ? 'page' : 'new'
+  const { channels } = usePostableChannels(workspace, draft.project_id)
+  const where =
+    action.target === 'channel'
+      ? 'channel'
+      : action.per_project
+        ? 'perProject'
+        : action.page_id
+          ? 'page'
+          : 'new'
   return (
     <div className="grid gap-3">
-      <OptionList<'new' | 'page' | 'perProject'>
+      <OptionList<'new' | 'page' | 'perProject' | 'channel'>
         label={t('editor.digest.where')}
         value={where}
         onChange={(next) =>
-          set({
-            ...action,
-            per_project: next === 'perProject',
-            page_id: next === 'page' ? action.page_id : null,
-          })
+          set(
+            next === 'channel'
+              ? {
+                  ...action,
+                  target: 'channel',
+                  per_project: false,
+                  page_id: null,
+                  conversation_id: action.conversation_id ?? channels[0]?.id ?? null,
+                }
+              : {
+                  ...action,
+                  target: 'page',
+                  conversation_id: null,
+                  per_project: next === 'perProject',
+                  page_id: next === 'page' ? action.page_id : null,
+                },
+          )
         }
         options={[
           {
@@ -1032,9 +1049,33 @@ function DigestSettings({ draft, onChange, workspace }: PartEditorProps) {
                   help: t('editor.digest.perProjectHelp'),
                 },
               ]),
+          {
+            value: 'channel',
+            icon: <Hash aria-hidden />,
+            label: t('editor.digest.channel'),
+            help: channels.length ? t('editor.digest.channelHelp') : t('pickers.noChannels'),
+            disabled: !channels.length && where !== 'channel',
+          },
         ]}
       />
-      {where === 'page' ? (
+      {where === 'channel' ? (
+        <>
+          <ChannelPicker
+            workspace={workspace}
+            projectId={draft.project_id}
+            value={action.conversation_id ?? null}
+            onChange={(conversation_id) => set({ ...action, conversation_id })}
+            label={t('pickers.channel')}
+          />
+          <FormField label={t('editor.digest.heading')}>
+            <Input
+              maxLength={120}
+              value={action.title}
+              onChange={(event) => set({ ...action, title: event.target.value })}
+            />
+          </FormField>
+        </>
+      ) : where === 'page' ? (
         <PagePicker
           workspace={workspace}
           projectId={draft.project_id}
@@ -1103,6 +1144,17 @@ function NotifySettings({ draft, onChange, workspace }: PartEditorProps) {
             },
           })
         }
+      />
+      <ChannelPicker
+        optional
+        workspace={workspace}
+        projectId={draft.project_id}
+        value={action.conversation_id ?? null}
+        onChange={(conversation_id) =>
+          onChange({ ...draft, action: { ...action, conversation_id } })
+        }
+        label={t('editor.notify.channel')}
+        help={t('editor.notify.channelHelp')}
       />
     </Block>
   )

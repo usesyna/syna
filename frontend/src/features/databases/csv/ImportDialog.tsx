@@ -18,6 +18,7 @@ import {
 import { Select } from '@/components/ui/Input'
 import { Skeleton } from '@/components/ui/Skeleton'
 import { invalidateDatabase, invalidateRows } from '../api'
+import { markIndexing } from '../live'
 import { TypeIcon } from '../components/look'
 import { useDatabaseContext } from '../context'
 import { invalidatePages } from '@/features/pages/api'
@@ -92,7 +93,12 @@ export default function ImportDialog({ onClose }: { onClose: () => void }) {
       void invalidateDatabase(queryClient, database.id)
       void invalidateRows(queryClient, database.id)
       void invalidatePages(queryClient)
-      notify({ title: t('csv.imported', { count: outcome?.created ?? 0 }) })
+      const created = outcome?.created ?? 0
+      if (created > 0) markIndexing(database.id)
+      notify({
+        title: t('csv.imported', { count: created }),
+        ...(created > 0 ? { description: t('csv.indexing') } : {}),
+      })
       onClose()
     } catch (failure) {
       setError(failure)

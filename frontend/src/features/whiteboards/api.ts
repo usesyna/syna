@@ -1,7 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useSyncExternalStore } from 'react'
 import type { QueryClient } from '@tanstack/react-query'
 import { api, ApiError, unwrap } from '@/api/client'
 import type { Schemas } from '@/api/client'
+import { moveTreeNode } from '@/features/pages/api'
+import type { MoveTarget } from '@/features/pages/api'
 import type { FileReference } from './board/binding'
 
 export type Whiteboard = Schemas['WhiteboardOut']
@@ -14,6 +17,7 @@ export const whiteboardKeys = {
   list: (projectId: string) => ['whiteboards', 'list', projectId] as const,
   board: (whiteboardId: string) => ['whiteboards', 'board', whiteboardId] as const,
   trash: (projectId: string) => ['whiteboards', 'trash', projectId] as const,
+  cards: (whiteboardId: string) => ['whiteboards', 'cards', whiteboardId] as const,
 }
 
 /** Refreshes every list, board and trash of whiteboards. */
@@ -76,7 +80,25 @@ function patchCached(queryClient: QueryClient, whiteboardId: string, patch: Part
   )
 }
 
+/** Whiteboards nested under a page are listed with its children too. */
+function invalidateBoth(queryClient: QueryClient) {
+  return Promise.all([
+    invalidateWhiteboards(queryClient),
+    queryClient.invalidateQueries({ queryKey: ['pages'] }),
+  ])
+}
+
 function removeCached(queryClient: QueryClient, whiteboardId: string) {
+  for (const [key, list] of queryClient.getQueriesData<{ id: string }[]>({
+    queryKey: ['pages', 'children'],
+  })) {
+    if (list) {
+      queryClient.setQueryData(
+        key,
+        list.filter((node) => node.id !== whiteboardId),
+      )
+    }
+  }
   for (const [key, list] of queryClient.getQueriesData<Whiteboard[]>({
     queryKey: ['whiteboards', 'list'],
   })) {
@@ -92,16 +114,26 @@ function removeCached(queryClient: QueryClient, whiteboardId: string) {
 export function useCreateWhiteboard() {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: ({ projectId, title = '' }: { projectId: string; title?: string }) =>
+    mutationFn: ({
+      projectId,
+      title = '',
+      parentPageId = null,
+    }: {
+      projectId: string
+      title?: string
+      /** The page it is nested under, placed last there; null for the top level. */
+      parentPageId?: string | null
+    }) =>
       unwrap(
         api.POST('/api/v1/projects/{project_id}/whiteboards', {
           params: { path: { project_id: projectId } },
-          body: { title },
+          body: { title, parent_page_id: parentPageId },
         }),
       ),
     onSuccess: (board) => {
       queryClient.setQueryData(whiteboardKeys.board(board.id), board)
-      void invalidateWhiteboards(queryClient)
+      // The page it is nested under shows it in the tree.
+      void invalidateBoth(queryClient)
     },
   })
 }
@@ -121,22 +153,53 @@ export function useRenameWhiteboard() {
       patchCached(queryClient, whiteboardId, { title })
     },
     onSuccess: (board) => queryClient.setQueryData(whiteboardKeys.board(board.id), board),
-    onSettled: () => invalidateWhiteboards(queryClient),
+    onSettled: () => invalidateBoth(queryClient),
   })
 }
 
+function moveBody(target: MoveTarget) {
+  return {
+    project_id: target.projectId ?? null,
+    parent_page_id: target.parentId,
+    before_id: target.beforeId,
+  }
+}
+
+/** What moving the whiteboard would change, without moving it: who gains access across projects. */
+export function previewWhiteboardMove(whiteboardId: string, target: MoveTarget) {
+  return unwrap(
+    api.POST('/api/v1/whiteboards/{whiteboard_id}/move', {
+      params: { path: { whiteboard_id: whiteboardId } },
+      body: { ...moveBody(target), dry_run: true },
+    }),
+  )
+}
+
+/** Moves a whiteboard to a page, the top level of a project, or another place among siblings. */
 export function useMoveWhiteboard() {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: ({ whiteboardId, projectId }: { whiteboardId: string; projectId: string }) =>
+    mutationFn: ({
+      whiteboardId,
+      target,
+      confirmWidening = false,
+    }: {
+      whiteboardId: string
+      target: MoveTarget
+      /** Sent only once the person saw who gains access. */
+      confirmWidening?: boolean
+    }) =>
       unwrap(
         api.POST('/api/v1/whiteboards/{whiteboard_id}/move', {
           params: { path: { whiteboard_id: whiteboardId } },
-          body: { project_id: projectId },
+          body: { ...moveBody(target), confirm_widening: confirmWidening },
         }),
       ),
-    onSuccess: (board) => queryClient.setQueryData(whiteboardKeys.board(board.id), board),
-    onSettled: () => invalidateWhiteboards(queryClient),
+    onMutate: async ({ whiteboardId, target }) => {
+      await queryClient.cancelQueries({ queryKey: ['pages', 'children'] })
+      moveTreeNode(queryClient, whiteboardId, target)
+    },
+    onSettled: () => invalidateBoth(queryClient),
   })
 }
 
@@ -151,9 +214,10 @@ export function useTrashWhiteboard() {
       ),
     onMutate: async (whiteboardId) => {
       await queryClient.cancelQueries({ queryKey: ['whiteboards', 'list'] })
+      await queryClient.cancelQueries({ queryKey: ['pages', 'children'] })
       removeCached(queryClient, whiteboardId)
     },
-    onSettled: () => invalidateWhiteboards(queryClient),
+    onSettled: () => invalidateBoth(queryClient),
   })
 }
 
@@ -166,7 +230,7 @@ export function useRestoreWhiteboard() {
           params: { path: { whiteboard_id: whiteboardId } },
         }),
       ),
-    onSettled: () => invalidateWhiteboards(queryClient),
+    onSettled: () => invalidateBoth(queryClient),
   })
 }
 
@@ -241,9 +305,35 @@ export function fetchScene(whiteboardId: string) {
   )
 }
 
+/*
+ * When this tab last stored a preview of each board. A preview is drawn after the scene was
+ * stored, so the board's version alone can name an image the page already holds from before.
+ */
+const previewsSaved = new Map<string, number>()
+const previewListeners = new Set<() => void>()
+
+function previewSaved(whiteboardId: string) {
+  previewsSaved.set(whiteboardId, Date.now())
+  for (const listener of previewListeners) listener()
+}
+
+function subscribePreviews(listener: () => void) {
+  previewListeners.add(listener)
+  return () => {
+    previewListeners.delete(listener)
+  }
+}
+
 /** Where the preview image of a whiteboard is read; `version` refreshes it after edits. */
-export function previewUrl(board: Pick<Whiteboard, 'id' | 'version'>): string {
-  return `/api/v1/whiteboards/${encodeURIComponent(board.id)}/preview?v=${board.version}`
+export function previewUrl(board: Pick<Whiteboard, 'id' | 'version'>, saved?: number): string {
+  const url = `/api/v1/whiteboards/${encodeURIComponent(board.id)}/preview?v=${board.version}`
+  return saved ? `${url}&s=${saved}` : url
+}
+
+/** The preview's address, which changes as soon as this tab stores a new preview of the board. */
+export function usePreviewUrl(board: Pick<Whiteboard, 'id' | 'version'>): string {
+  const saved = useSyncExternalStore(subscribePreviews, () => previewsSaved.get(board.id))
+  return previewUrl(board, saved)
 }
 
 /**
@@ -291,4 +381,5 @@ export async function uploadPreview(whiteboardId: string, image: Blob): Promise<
     body: image,
   })
   if (!response.ok) throw new ApiError(response.status)
+  previewSaved(whiteboardId)
 }

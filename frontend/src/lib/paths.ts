@@ -14,7 +14,7 @@ export const paths = {
     query ? `/w/${workspace}/search?q=${encodeURIComponent(query)}` : `/w/${workspace}/search`,
   sources: (workspace: string) => `/w/${workspace}/sources`,
   people: (workspace: string) => `/w/${workspace}/people`,
-  conversations: (workspace: string, view?: 'threads' | 'saved' | 'unread') =>
+  conversations: (workspace: string, view?: 'threads' | 'saved' | 'unread' | 'scheduled') =>
     view ? `/w/${workspace}/c/${view}` : `/w/${workspace}/c`,
   /** A conversation; with a message, opened at that message and highlighted. */
   conversation: (workspace: string, conversationId: string, messageId?: string) =>
@@ -22,21 +22,35 @@ export const paths = {
   /** A thread of a conversation, opened next to it. */
   conversationThread: (workspace: string, conversationId: string, rootId: string) =>
     `/w/${workspace}/c/${conversationId}/t/${rootId}`,
+  /** The notification centre as a page: what a phone opens. */
+  notifications: (workspace: string) => `/w/${workspace}/notifications`,
+  /** "All projects": the projects the person can reach, above the workspace-wide tools. */
+  projects: (workspace: string) => `/w/${workspace}/projects`,
   project: (workspace: string, project: string) => `/w/${workspace}/p/${project}`,
+  /** A tab of a project's page: its review inbox, memories, automations, health, graph or settings. */
+  projectTab: (workspace: string, project: string, tab: ProjectTab) =>
+    `/w/${workspace}/p/${project}/${tab}`,
   settings: (workspace: string, section?: SettingsSection) =>
     section ? `/w/${workspace}/settings/${section}` : `/w/${workspace}/settings`,
-  projectSettings: (workspace: string, project: string) =>
-    `/w/${workspace}/settings/projects/${project}`,
+  projectSettings: (workspace: string, project: string) => `/w/${workspace}/p/${project}/settings`,
   account: '/account',
   security: '/account/security',
   /** Two-step enrolment, returning to `next` once the recovery codes are saved. */
   enrolTwoStep: (next?: string) =>
     `/account/security?setup=1${next ? `&next=${encodeURIComponent(next)}` : ''}`,
   tokens: '/account/tokens',
+  /** Guided setup of an agent, in the settings of `workspace` (else of the workspace used last). */
+  connectAgent: (workspace?: string) =>
+    workspace ? `/w/${workspace}/settings/agents` : '/connect-agent',
+  notificationSettings: '/account/notifications',
+  /** The page the one-click link of a notification e-mail opens. */
+  emailUnsubscribe: (token: string) => `/email/unsubscribe?token=${encodeURIComponent(token)}`,
   admin: (section?: AdminSection) => (section ? `/admin/${section}` : '/admin'),
 }
 
-export type SettingsSection = 'projects' | 'access' | 'levels' | 'models' | 'activity' | 'sharing'
+export type SettingsSection =
+  'agents' | 'access' | 'levels' | 'models' | 'activity' | 'sharing' | 'data' | 'emoji' | 'bots'
+export type ProjectTab = 'review' | 'memories' | 'automations' | 'health' | 'graph' | 'settings'
 export type AdminSection = 'sign-in' | 'status' | 'usage' | 'activity'
 
 /**

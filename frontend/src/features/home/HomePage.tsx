@@ -1,20 +1,22 @@
-import { Check } from 'lucide-react'
+import { useQueries } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
-import { isAdminRole, useDefaultProject, useMe } from '@/api/hooks'
+import { isAdminRole, useDefaultProject, useLevels, useMe, useProjects } from '@/api/hooks'
+import type { Workspace } from '@/api/hooks'
+import { LevelTag } from '@/components/LevelTag'
 import { Page } from '@/components/Page'
-import { Badge } from '@/components/ui/Badge'
-import { Button } from '@/components/ui/Button'
-import { iconSm } from '@/components/ui/icon'
 import { Skeleton } from '@/components/ui/Skeleton'
+import { fetchChildren, isPageNode, pageKeys } from '@/features/pages/api'
+import { PageIcon } from '@/features/pages/PageIcon'
+import { pagePaths } from '@/features/pages/paths'
 import { useHasPages } from '@/features/pages/ProjectPages'
-import { useInvites, useMembers } from '@/features/people/api'
+import { timeAgo } from '@/features/pages/time'
 import { useCurrentWorkspace, usePageTitle } from '@/features/shell/WorkspaceContext'
+import { useConnections } from '@/features/sources/api'
 import { useWorkspaceLabel } from '@/features/shell/workspaceLabel'
-import { cn } from '@/lib/cn'
-import { paths } from '@/lib/paths'
-import { buildChecklist } from './checklist'
-import type { Step } from './checklist'
+import { FirstRun } from './FirstRun'
+import { SampleBanner } from './SampleBanner'
+import { SetupChecklist } from './SetupChecklist'
 
 export function HomePage() {
   const { t } = useTranslation('home')
@@ -22,114 +24,105 @@ export function HomePage() {
   const label = useWorkspaceLabel()(workspace)
   const me = useMe().data
   const isPersonal = workspace.kind === 'personal'
-  const canInvite = !isPersonal && isAdminRole(workspace.role)
-  const members = useMembers(workspace.id, canInvite)
-  const invites = useInvites(workspace.id, canInvite)
+  const isAdmin = isAdminRole(workspace.role)
+  const canWrite = isAdmin || workspace.role === 'editor'
   const project = useDefaultProject(workspace.id)
   const hasPages = useHasPages(workspace.id)
+  const connections = useConnections(workspace.id)
   usePageTitle(t('title'))
+  const checklist = isAdmin && !workspace.is_sample
 
   const firstName = me?.user.name.split(/\s+/)[0] ?? ''
-  const lead = isPersonal
-    ? t('leadPersonal')
-    : canInvite
-      ? t('leadCompany', { workspace: label })
-      : t('leadMember', { workspace: label })
-
-  const loading = canInvite && (members.isPending || invites.isPending)
-  const steps = buildChecklist({
-    kind: workspace.kind,
-    canInvite,
-    memberCount: members.data?.length,
-    pendingInvites: invites.data?.length,
-    hasPages,
-  })
-  const done = steps.filter((step) => step.done).length
-  // One primary action: the first step still open.
-  const next = steps.find((step) => !step.done)
-
-  const link = (step: Step): { href?: string; label: string } => {
-    switch (step.id) {
-      case 'invite':
-        return { href: paths.people(workspace.slug), label: t('steps.invite.action') }
-      case 'source':
-        return { href: paths.sources(workspace.slug), label: t('steps.source.action') }
-      case 'page':
-        return {
-          href: project ? paths.project(workspace.slug, project.slug) : undefined,
-          label: t('steps.page.action', { project: project?.name ?? '' }),
-        }
-      case 'ask':
-        return { href: paths.ask(workspace.slug), label: t('steps.ask.action') }
-    }
-  }
+  // Brand new: nothing to read yet, so the home says what Syna is and how to begin.
+  const unknown = hasPages === undefined || connections.isPending
+  const fresh = !unknown && hasPages === false && (connections.data?.length ?? 0) === 0
+  const lead = fresh
+    ? `${isPersonal ? t('firstRun.introPersonal') : t('firstRun.introCompany')} ${t('firstRun.ask')}`
+    : isPersonal
+      ? t('leadPersonal')
+      : isAdmin
+        ? t('leadCompany', { workspace: label })
+        : t('leadMember', { workspace: label })
 
   return (
     <Page title={t('welcome', { name: firstName })} lead={lead}>
-      <section aria-labelledby="checklist-title" className="rounded-lg border border-border">
-        <header className="flex items-baseline justify-between gap-4 border-b border-border px-5 py-3.5">
-          <h2 id="checklist-title" className="font-display text-xl font-semibold tracking-heading">
-            {t('checklist')}
-          </h2>
-          {loading ? (
-            <Skeleton className="w-20" />
-          ) : (
-            <span className="text-sm text-fg-subtle tabular-nums">
-              {t('progress', { done, total: steps.length })}
-            </span>
-          )}
-        </header>
-        <ol>
-          {steps.map((step, index) => {
-            const action = link(step)
-            const body =
-              step.id === 'page' && isPersonal
-                ? t('steps.page.bodyPersonal')
-                : t(`steps.${step.id}.body`)
-            return (
-              <li
-                key={step.id}
-                className="flex flex-wrap items-start gap-x-4 gap-y-3 border-b border-border px-5 py-4 last:border-b-0 sm:flex-nowrap"
-              >
-                <span
-                  aria-hidden
-                  className={cn(
-                    'mt-0.5 grid size-6 shrink-0 place-items-center rounded-full text-xs font-bold tabular-nums',
-                    step.done
-                      ? 'bg-success-soft text-success-text'
-                      : 'border-[1.5px] border-border-control text-fg-subtle',
-                  )}
-                >
-                  {step.done ? <Check className={iconSm} /> : index + 1}
-                </span>
-                <div className="min-w-0 flex-1 basis-60">
-                  <h3
-                    className={cn(
-                      'flex flex-wrap items-center gap-2 font-semibold',
-                      step.done && 'text-fg-muted',
-                    )}
-                  >
-                    {t(`steps.${step.id}.title`)}
-                    {step.done ? <Badge tone="success">{t('done')}</Badge> : null}
-                  </h3>
-                  <p className="mt-0.5 text-fg-muted">{body}</p>
-                </div>
-                {action.href ? (
-                  <Button
-                    asChild
-                    variant={step.done ? 'ghost' : step === next ? 'primary' : 'secondary'}
-                    className="ml-10 sm:ml-0"
-                  >
-                    <Link to={action.href}>{action.label}</Link>
-                  </Button>
-                ) : (
-                  <Skeleton className="ml-10 h-(--control-md) w-28 sm:ml-0" />
-                )}
-              </li>
-            )
-          })}
-        </ol>
-      </section>
+      <div className="grid gap-8">
+        {workspace.is_sample ? <SampleBanner workspace={workspace} /> : null}
+        {unknown ? (
+          <div aria-busy className="grid gap-3">
+            <Skeleton className="h-28 w-full rounded-lg" />
+          </div>
+        ) : fresh ? (
+          <FirstRun workspace={workspace} project={project} canWrite={canWrite} />
+        ) : null}
+        {checklist ? <SetupChecklist workspace={workspace} quiet={fresh} /> : null}
+        {/* What is left to set up comes first; what changed lately follows it. */}
+        {!unknown && !fresh ? <RecentlyUpdated workspace={workspace} /> : null}
+      </div>
     </Page>
+  )
+}
+
+/** How many pages the home lists. */
+const RECENT = 8
+
+/** The pages at the top of every project, most recently updated first: what moved lately. */
+function RecentlyUpdated({ workspace }: { workspace: Workspace }) {
+  const { t, i18n } = useTranslation('home')
+  const projects = useProjects(workspace.id)
+  const levels = useLevels(workspace.id)
+  const roots = useQueries({
+    queries: (projects.data ?? []).map((project) => ({
+      queryKey: pageKeys.children(project.id, null),
+      queryFn: () => fetchChildren(project.id, null),
+      staleTime: 30_000,
+    })),
+  })
+  const pages = (projects.data ?? [])
+    .flatMap((project, index) =>
+      (roots[index]?.data ?? []).filter(isPageNode).map((page) => ({ page, project })),
+    )
+    .sort((a, b) => b.page.updated_at.localeCompare(a.page.updated_at))
+    .slice(0, RECENT)
+  if (pages.length === 0) return null
+  const showLevels = workspace.kind !== 'personal'
+
+  return (
+    <section aria-labelledby="recent-title" className="min-w-0">
+      <h2 id="recent-title" className="font-display text-xl font-semibold tracking-heading">
+        {t('recent.title')}
+      </h2>
+      <ul className="mt-3 border-y border-border">
+        {pages.map(({ page, project }) => {
+          const level = levels.data?.find((item) => item.rank === page.level_rank)
+          return (
+            <li key={page.id} className="border-t border-border first:border-t-0">
+              <Link
+                to={pagePaths.page(workspace.slug, project.slug, page.id)}
+                className="flex items-center gap-3 rounded-sm px-2 py-2.5 transition-colors duration-(--duration-fast) ease-out hover:bg-subtle focus-visible:shadow-focus focus-visible:outline-none"
+              >
+                <PageIcon kind={page.kind} icon={page.icon} className="text-fg-subtle" />
+                <span className="flex min-w-0 flex-1 flex-col sm:flex-row sm:items-center sm:gap-3">
+                  <span
+                    className={
+                      page.title ? 'min-w-0 flex-1 truncate font-medium' : 'flex-1 text-fg-subtle'
+                    }
+                  >
+                    {page.title || t('recent.untitled')}
+                  </span>
+                  <span className="truncate text-xs text-fg-subtle sm:max-w-[40%] sm:text-sm">
+                    {project.name}
+                  </span>
+                </span>
+                {showLevels && level ? <LevelTag level={level} /> : null}
+                <span className="hidden text-xs whitespace-nowrap text-fg-subtle sm:inline">
+                  {timeAgo(page.updated_at, i18n.language)}
+                </span>
+              </Link>
+            </li>
+          )
+        })}
+      </ul>
+    </section>
   )
 }

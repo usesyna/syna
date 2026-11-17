@@ -10,7 +10,7 @@ import { LoadError } from '@/components/LoadError'
 import { Button } from '@/components/ui/Button'
 import { iconSm } from '@/components/ui/icon'
 import { Skeleton } from '@/components/ui/Skeleton'
-import { fetchChildren, pageKeys, usePageChildren } from './api'
+import { fetchChildren, isPageNode, pageKeys, usePageChildren } from './api'
 import { PageIcon } from './PageIcon'
 import { pagePaths } from './paths'
 import { canEditIn } from './roles'
@@ -86,7 +86,7 @@ export function ProjectPages({ workspace, project, empty }: ProjectPagesProps) {
         <div className="border-t border-border pt-6">{empty}</div>
       ) : (
         <ul className="border-y border-border">
-          {pages.data.map((page) => {
+          {pages.data.filter(isPageNode).map((page) => {
             const level = levels.data?.find((item) => item.rank === page.level_rank)
             return (
               <li key={page.id} className="border-b border-border last:border-b-0">

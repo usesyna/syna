@@ -11,7 +11,7 @@ import { Kbd } from '@/components/ui/Kbd'
 import { Spinner } from '@/components/ui/Spinner'
 import { iconSm } from '@/components/ui/icon'
 import { ItemIcon, ItemLevel, useTypeName } from '@/features/memories/marks'
-import { suggest } from '@/features/search/api'
+import { suggest, suggestionPlace } from '@/features/search/api'
 import type { MemoryKind } from '@/features/search/api'
 import { cn } from '@/lib/cn'
 import { pageKeys } from '../api'
@@ -48,6 +48,8 @@ interface ReferenceItem extends DefaultReactSuggestionItem {
   sourceType?: string
   itemType?: string
   projectId?: string
+  /** Where the server says it lives, for results; recent pages use the project list. */
+  place?: string
   levelRank?: number
 }
 
@@ -124,6 +126,7 @@ export function ReferenceMenu() {
                   title: item.title,
                   group: t('references.pages'),
                   projectId: item.project_id,
+                  place: suggestionPlace(item, workspace.id),
                   levelRank: item.level_rank,
                   onItemClick: () => {},
                 }
@@ -137,6 +140,7 @@ export function ReferenceMenu() {
                   sourceType: item.source_type,
                   itemType: item.item_type,
                   projectId: item.project_id,
+                  place: suggestionPlace(item, workspace.id),
                   levelRank: item.level_rank,
                   onItemClick: () => {},
                 },
@@ -208,10 +212,10 @@ function ReferenceList({
             ? t('references.link')
             : t('references.label')
       }
-      className="w-88 max-w-[calc(100vw-1rem)] overflow-hidden rounded-md border border-border-strong bg-raised text-sm text-fg shadow-pop"
+      className="w-88 max-w-[calc(100vw-1rem)] overflow-hidden glass rounded-lg text-sm text-fg"
     >
       {current !== 'all' ? (
-        <div className="border-b border-border px-3 py-2 text-xs font-semibold text-fg-muted">
+        <div className="border-b border-glass-divider px-3 py-2 text-xs font-semibold text-fg-muted">
           {current === 'memory' ? t('references.cite') : t('references.link')}
         </div>
       ) : null}
@@ -236,8 +240,8 @@ function ReferenceList({
                 onMouseDown={(event) => event.preventDefault()}
                 onClick={() => onItemClick?.(item)}
                 className={cn(
-                  'flex min-h-9 cursor-pointer items-center gap-2.5 rounded-sm px-2 py-1 transition-colors duration-(--duration-fast)',
-                  index === selected ? 'bg-muted' : 'hover:bg-subtle',
+                  'flex min-h-9 cursor-pointer items-center gap-2.5 rounded-md px-2 py-1 transition-colors duration-(--duration-fast)',
+                  index === selected ? 'bg-glass-accent' : 'hover:bg-glass-hover',
                 )}
               >
                 {item.target === 'page' ? (
@@ -255,7 +259,7 @@ function ReferenceList({
                       item.target === 'memory'
                         ? typeName({ kind: item.kind, item_type: item.itemType })
                         : null,
-                      item.projectId ? projectName.get(item.projectId) : null,
+                      item.place ?? (item.projectId ? projectName.get(item.projectId) : null),
                     ]
                       .filter(Boolean)
                       .join(' · ')}
@@ -284,7 +288,7 @@ function ReferenceList({
           </div>
         ) : null}
       </div>
-      <div className="flex items-center gap-3 border-t border-border bg-subtle px-3 py-1.5 text-xs text-fg-subtle">
+      <div className="flex items-center gap-3 border-t border-glass-divider px-3 py-1.5 text-xs text-fg-subtle">
         <span className="inline-flex items-center gap-1">
           <Kbd>↑</Kbd>
           <Kbd>↓</Kbd>

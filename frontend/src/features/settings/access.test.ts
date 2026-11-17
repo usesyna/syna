@@ -25,6 +25,7 @@ function member(
 }
 
 const overview: AccessOverview = {
+  seats: { members: 3, guests: 0 },
   projects: [
     {
       id: 'general',

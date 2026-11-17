@@ -36,6 +36,7 @@ import { iconSm } from '@/components/ui/icon'
 import { FileBlock, isFileItem } from '@/features/files/FileBlock'
 import { BacklinkList } from '@/features/pages/Backlinks'
 import { ItemResults } from '@/features/automations/ItemResults'
+import { ShowInGraphItem } from '@/features/graph/ShowInGraph'
 import { useCurrentWorkspace, useIsPersonal } from '@/features/shell/WorkspaceContext'
 import { cn } from '@/lib/cn'
 import { formatDate, formatDateTime, formatRelative } from '@/lib/format'
@@ -51,7 +52,7 @@ import {
   usePeopleNames,
 } from './api'
 import type { MemoryDetail as Detail, RelatedItem } from './api'
-import { itemLabel, plainText, provenanceKind, sourceInfo, sourceVars } from './describe'
+import { itemLabel, metaParts, plainText, provenanceKind, sourceInfo, sourceVars } from './describe'
 import { useShortcuts } from './keys'
 import { LevelDialog } from './LevelDialog'
 import { Markdown } from './Markdown'
@@ -139,10 +140,14 @@ function DetailBody({
   const trashed = Boolean(item.trashed_at)
   const source = sourceInfo(item.source_type)
   const sourceLabel = sourceName(item.source_type)
-  const canEdit = canManage && !trashed && item.kind !== 'page' && !item.connection_id
-  const canRelevel = canManage && !trashed && item.kind !== 'page' && !isPersonal
-  const canVerify =
-    canManage && !trashed && item.kind === 'fact' && item.review_status === 'approved'
+  // What the person may do comes from the item itself, by the rules the actions apply.
+  const can = item.can
+  const canEdit = can.edit
+  // What a conversation contributes takes the level of that conversation, and the server
+  // refuses any other: the level is changed on the conversation.
+  const followsConversation = item.source_type === 'messaging'
+  const canRelevel = can.change_level && !isPersonal && !followsConversation
+  const canVerify = can.verify
 
   const optimistic = useOptimisticItem()
   const failed = (error: unknown) =>
@@ -228,8 +233,7 @@ function DetailBody({
           >
             <ItemIcon item={item} className={iconSm} />
             <span className="truncate">
-              {typeName(item)} · {sourceLabel}
-              {project ? ` · ${project.name}` : ''}
+              {metaParts([typeName(item), sourceLabel, project?.name]).join(' · ')}
             </span>
           </span>
           {variant === 'panel' ? (
@@ -280,6 +284,9 @@ function DetailBody({
           ) : (
             <ItemLevel rank={item.level_rank} />
           )}
+          {followsConversation && !isPersonal ? (
+            <span className="text-xs text-fg-subtle">{t('detail.followsConversation')}</span>
+          ) : null}
           <TrustMark item={item} />
           {item.kind === 'fact' && item.review_status !== 'approved' ? (
             <span className="text-xs font-semibold text-warning-text">
@@ -290,7 +297,7 @@ function DetailBody({
 
         <div className="mt-3 flex flex-wrap items-center gap-1.5">
           {trashed ? (
-            canManage ? (
+            can.restore ? (
               <Button
                 size="sm"
                 variant="primary"
@@ -344,10 +351,15 @@ function DetailBody({
                   <IconButton label={t('detail.more')} icon={<Ellipsis aria-hidden />} />
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end">
+                  {item.kind === 'page' && item.external_id ? (
+                    <ShowInGraphItem type="page" id={item.external_id} />
+                  ) : (
+                    <ShowInGraphItem type="item" id={item.id} />
+                  )}
                   <DropdownMenuItem icon={<Flag aria-hidden />} onSelect={() => setReporting(true)}>
                     {t('detail.report')}
                   </DropdownMenuItem>
-                  {canManage && item.kind !== 'page' ? (
+                  {can.trash ? (
                     <>
                       <DropdownMenuSeparator />
                       <DropdownMenuItem
@@ -393,7 +405,7 @@ function DetailBody({
           </Notice>
         ) : null}
 
-        {isFile ? <FileBlock itemId={item.id} canManage={canManage && !trashed} /> : null}
+        {isFile ? <FileBlock itemId={item.id} canManage={can.edit} /> : null}
 
         <ItemResults workspace={workspace} item={item} />
         {item.body.trim() ? (
@@ -418,7 +430,7 @@ function DetailBody({
 
         <Provenance item={item} />
         {isPersonal ? null : (
-          <WhoCanRead item={item} canManage={canManage} projectName={project?.name} />
+          <WhoCanRead item={item} canSeeAudience={can.change_level} projectName={project?.name} />
         )}
         {item.kind === 'fact' ? (
           <Section title={t('detail.evidence')}>
@@ -555,19 +567,15 @@ function Provenance({ item }: { item: Detail }) {
 /** The level in words and, for editors, how many people that is. */
 function WhoCanRead({
   item,
-  canManage,
+  canSeeAudience,
   projectName,
 }: {
   item: Detail
-  canManage: boolean
+  canSeeAudience: boolean
   projectName?: string
 }) {
   const { t } = useTranslation('memories')
-  const audience = useAudience(
-    item.id,
-    item.level_rank,
-    canManage && !item.trashed_at && item.kind !== 'page',
-  )
+  const audience = useAudience(item.id, item.level_rank, canSeeAudience)
   return (
     <Section title={t('detail.whoCanRead')}>
       <div className="flex flex-wrap items-center gap-2">

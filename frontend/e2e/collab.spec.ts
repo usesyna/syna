@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import type { Browser, BrowserContext, Locator, Page } from '@playwright/test'
+import type { APIRequestContext, Browser, BrowserContext, Locator, Page } from '@playwright/test'
 import { watchConsole } from './support'
 
 // Must match e2e/stack.py and the first account of app.spec.ts.
@@ -112,6 +112,26 @@ async function caretBefore(target: Page, text: string) {
     }
     throw new Error(`Text not found: ${wanted}`)
   }, text)
+}
+
+/** Publishes a page the way the dialog does: the preview first, then exactly what it showed. */
+async function publishLink(request: APIRequestContext, id: string, extra: { expires_at?: string }) {
+  const preview = await (
+    await request.post(`/api/v1/pages/${id}/public-link/preview`, {
+      data: { include_subpages: false },
+    })
+  ).json()
+  return request.post(`/api/v1/pages/${id}/public-link`, {
+    data: {
+      include_subpages: false,
+      confirm: true,
+      page_ids: preview.page_ids,
+      attachment_ids: preview.attachment_ids,
+      level_rank: preview.level_rank,
+      project_id: preview.project_id,
+      ...extra,
+    },
+  })
 }
 
 function rail(target: Page): Locator {
@@ -492,9 +512,7 @@ test('share a page with its preview, read it without signing in, then stop shari
 })
 
 test('the level dialog warns about a public link', async () => {
-  const created = await adaContext.request.post(`/api/v1/pages/${pageId}/public-link`, {
-    data: { include_subpages: false, confirm: true },
-  })
+  const created = await publishLink(adaContext.request, pageId, {})
   expect(created.ok()).toBe(true)
   await page.goto(pageUrl)
   await page.getByRole('button', { name: /Confidentiality level: Internal/ }).click()
@@ -542,9 +560,7 @@ test('a link whose publisher can no longer publish is taken over by someone who 
 }) => {
   // Grace publishes, then loses the editor role: her link stops being served.
   const graceContext = await signedIn(browser, grace)
-  const shared = await graceContext.request.post(`/api/v1/pages/${subpageId}/public-link`, {
-    data: { include_subpages: false, confirm: true },
-  })
+  const shared = await publishLink(graceContext.request, subpageId, {})
   expect(shared.ok()).toBe(true)
   const { link } = (await shared.json()) as { link: { url: string } }
   await graceContext.close()
@@ -612,12 +628,8 @@ test('opening a private project to the workspace shows who gains access first', 
 })
 
 test('an expired link shows the same friendly page', async ({ browser }) => {
-  const created = await adaContext.request.post(`/api/v1/pages/${subpageId}/public-link`, {
-    data: {
-      include_subpages: false,
-      expires_at: new Date(Date.now() + 2_000).toISOString(),
-      confirm: true,
-    },
+  const created = await publishLink(adaContext.request, subpageId, {
+    expires_at: new Date(Date.now() + 2_000).toISOString(),
   })
   expect(created.ok()).toBe(true)
   const { link } = (await created.json()) as { link: { url: string } }

@@ -32,6 +32,9 @@ import type { Draft } from './drafts'
 import { blocksToMarkdown, markdownToBlocks, mentionedUsers } from './markdown'
 import type { Block } from './markdown'
 import { ComposerMenus } from './menus'
+import { useSlashCommands } from '../commands/useSlashCommands'
+import { ScheduleMenu } from '../scheduled/ScheduleMenu'
+import { useScheduleSender } from '../scheduled/useScheduleSender'
 import { messageSchema } from './schema'
 import type { MessageEditor } from './schema'
 import { useAttachments } from './useAttachments'
@@ -128,6 +131,8 @@ function ComposerEditor({
   const [mentioned, setMentioned] = useState(() => mentionedUsers(startBlocks(editing, saved)))
   const [broadcast, setBroadcast] = useState(false)
   const [emojiOpen, setEmojiOpen] = useState(false)
+  const scheduler = useScheduleSender(conversation, rootId)
+  const slash = useSlashCommands(conversation, rootId)
   const menuCount = useRef(0)
   const lastTyping = useRef(0)
   const saveTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
@@ -240,25 +245,58 @@ function ComposerEditor({
 
   const canSend = !attachments.uploading && (!empty || attachments.ready.length > 0)
 
-  function send() {
+  /** What the composer holds, or null when there is nothing to send yet. */
+  function collect(): Outgoing | null {
     if (attachments.uploading) {
       notify({ tone: 'error', title: t('composer.stillUploading') })
-      return
+      return null
     }
     const body = blocksToMarkdown(document())
-    if (!body && !attachments.ready.length) return
+    if (!body && !attachments.ready.length) return null
     const previews: Record<string, string> = {}
     for (const file of attachments.files) {
       if (file.attachment && file.preview) previews[file.attachment.id] = file.preview
     }
-    onSend({ body, attachments: attachments.ready, broadcast, previews })
-    if (editing) return
+    return { body, attachments: attachments.ready, broadcast, previews }
+  }
+
+  function clear() {
     editor.replaceBlocks(editor.document, [{ type: 'paragraph' }])
     attachments.clear()
     setBroadcast(false)
     if (draft) writeDraft(draft, null)
     lastTyping.current = 0
     focus()
+  }
+
+  function send() {
+    const message = collect()
+    if (!message) return
+    if (!editing && !message.attachments.length && message.body.startsWith('/')) {
+      // A command is run, not posted; what it turns out not to be is sent as it is.
+      const sendPlain = (body = message.body) => {
+        onSend({ ...message, body })
+        clear()
+      }
+      void slash
+        .run(message.body, () => sendPlain())
+        .then((result) => {
+          if (result.kind === 'done') clear()
+          else if (result.kind === 'send') sendPlain(result.body)
+        })
+      return
+    }
+    onSend(message)
+    if (editing) return
+    clear()
+  }
+
+  function sendLater(at: Date) {
+    const message = collect()
+    if (!message) return
+    void scheduler.send(message, at).then((scheduled) => {
+      if (scheduled) clear()
+    })
   }
 
   function onKeyDownCapture(event: KeyboardEvent) {
@@ -329,7 +367,7 @@ function ComposerEditor({
           onRetry={attachments.retry}
         />
       ) : null}
-      <div className="max-h-[40dvh] overflow-y-auto px-1 pt-1.5">
+      <div className="max-h-[40dvh] overflow-y-auto px-3 pt-3">
         <BlockNoteView
           editor={editor}
           theme={editorTheme}
@@ -358,6 +396,7 @@ function ComposerEditor({
             people={people}
             conversation={conversation}
             channels={channels}
+            commands={editing ? [] : slash.commands}
             onCount={(count) => {
               menuCount.current = count
             }}
@@ -434,14 +473,17 @@ function ComposerEditor({
             </Button>
           </span>
         ) : (
-          <IconButton
-            variant="primary"
-            label={rootId ? t('composer.sendReply') : t('composer.send')}
-            icon={<ArrowUp aria-hidden className="stroke-2" />}
-            onClick={send}
-            disabled={!canSend}
-            className="ml-auto @xl:ml-0"
-          />
+          <span className="ml-auto inline-flex items-center gap-px @xl:ml-0">
+            <IconButton
+              variant="primary"
+              label={rootId ? t('composer.sendReply') : t('composer.send')}
+              icon={<ArrowUp aria-hidden className="stroke-2" />}
+              onClick={send}
+              disabled={!canSend}
+              className="rounded-r-none"
+            />
+            <ScheduleMenu zone={scheduler.zone} disabled={!canSend} onPick={sendLater} />
+          </span>
         )}
       </div>
     </div>

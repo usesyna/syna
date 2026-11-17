@@ -4,6 +4,7 @@ import type { ComponentProps, ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { cn } from '@/lib/cn'
 import { IconButton } from './Button'
+import { ModalLayer } from './layer'
 
 /** The flat veil behind modal glass: fades in, never blurred. */
 export const veilClasses =
@@ -31,7 +32,7 @@ export function DialogContent({ className, container, children, ...props }: Dial
         )}
         {...props}
       >
-        {children}
+        <ModalLayer>{children}</ModalLayer>
       </DialogPrimitive.Content>
     </DialogPrimitive.Portal>
   )

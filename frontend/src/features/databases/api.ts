@@ -14,6 +14,7 @@ export const databaseKeys = {
     ['databases', databaseId, 'rows', spec, group === undefined ? '*' : group, size] as const,
   row: (rowId: string) => ['databases', 'row', rowId] as const,
   list: (workspaceId: string) => ['databases', 'list', workspaceId] as const,
+  calculations: (databaseId: string) => ['databases', databaseId, 'calculations'] as const,
   picker: (databaseId: string, search: string) =>
     ['databases', databaseId, 'picker', search] as const,
 }
@@ -59,14 +60,57 @@ export function queryRows(
   )
 }
 
-function queryBody(spec: QuerySpec, group: GroupKey | undefined): Schemas['DatabaseQuery'] {
+/** What a spec filters by: with a view, its filter replaces the view's own, so a trial equals a save. */
+function scopeOf(spec: QuerySpec) {
   return {
     filter: (spec.filter as Record<string, unknown> | null) ?? null,
+    ...(spec.view_id ? { view_id: spec.view_id, filter_mode: 'replace' as const } : {}),
+  }
+}
+
+function queryBody(spec: QuerySpec, group: GroupKey | undefined): Schemas['DatabaseQuery'] {
+  return {
+    ...scopeOf(spec),
     sorts: spec.sorts,
     group_by: spec.group_by,
     group: group === undefined || !spec.group_by ? null : { key: group },
     search: spec.search || null,
   }
+}
+
+/**
+ * The calculations under the columns of a view, over the rows its current filter and
+ * search give. The map is the view's saved one, so it is part of the key: choosing a
+ * calculation fetches the new numbers, and the same request serves every column,
+ * group and board column that asks. Nothing is asked for while no column calculates.
+ */
+export function useCalculations(
+  databaseId: string,
+  spec: QuerySpec,
+  calculations: Record<string, string>,
+  enabled = true,
+) {
+  const has = Object.keys(calculations).length > 0
+  return useQuery({
+    queryKey: [...databaseKeys.calculations(databaseId), spec, calculations] as const,
+    queryFn: () =>
+      unwrap(
+        api.POST('/api/v1/databases/{database_id}/calculations', {
+          params: { path: { database_id: databaseId } },
+          body: {
+            ...scopeOf(spec),
+            search: spec.search || null,
+            group_by: spec.group_by,
+            calculations,
+          },
+        }),
+      ),
+    enabled: enabled && has,
+    staleTime: 30_000,
+    // The numbers of the previous choice stay on screen until the new ones arrive.
+    placeholderData: (previous, query) =>
+      previous && query?.queryKey[1] === databaseId ? previous : undefined,
+  })
 }
 
 export interface RowsOptions {
@@ -177,6 +221,7 @@ export function removeRows(queryClient: QueryClient, databaseId: string, rowIds:
     }))
     queryClient.setQueryData<RowPages>(key, { ...data, pages })
   }
+  refreshCalculations(queryClient, databaseId)
 }
 
 function adjustGroups(
@@ -253,10 +298,27 @@ export function insertRow(
     )
     queryClient.setQueryData<RowPages>(key, { ...data, pages })
   }
+  refreshCalculations(queryClient, databaseId)
 }
 
 export function invalidateRows(queryClient: QueryClient, databaseId: string): Promise<void> {
+  refreshCalculations(queryClient, databaseId)
   return queryClient.invalidateQueries({ queryKey: databaseKeys.rows(databaseId) })
+}
+
+const calculationTimers = new Map<string, ReturnType<typeof setTimeout>>()
+
+/** Reads the calculations again soon: edits in a burst cost one request, not one each. */
+export function refreshCalculations(queryClient: QueryClient, databaseId: string): void {
+  const pending = calculationTimers.get(databaseId)
+  if (pending) clearTimeout(pending)
+  calculationTimers.set(
+    databaseId,
+    setTimeout(() => {
+      calculationTimers.delete(databaseId)
+      void queryClient.invalidateQueries({ queryKey: databaseKeys.calculations(databaseId) })
+    }, 400),
+  )
 }
 
 export function invalidateDatabase(queryClient: QueryClient, databaseId: string): Promise<void> {
@@ -281,6 +343,15 @@ const versions = new Map<string, number>()
 
 function rememberVersion(rowId: string, version: number) {
   versions.set(rowId, Math.max(versions.get(rowId) ?? 0, version))
+}
+
+/** The latest version of a row this browser knows, from its writes and its caches; 0 if none. */
+export function knownRowVersion(
+  queryClient: QueryClient,
+  databaseId: string,
+  rowId: string,
+): number {
+  return cachedVersion(queryClient, databaseId, rowId)
 }
 
 function cachedVersion(queryClient: QueryClient, databaseId: string, rowId: string): number {
@@ -382,6 +453,7 @@ export function writeRow(
     }
     rememberVersion(rowId, result.version)
     settle()
+    refreshCalculations(queryClient, databaseId)
     patchRow(queryClient, databaseId, rowId, (row) => replay(serverRow(result)(row)))
     queryClient.setQueryData(databaseKeys.row(rowId), (current: RowDetail | undefined) =>
       current ? { ...current, ...result } : result,
@@ -492,6 +564,7 @@ export function relocateRow(
     }
     queryClient.setQueryData<RowPages>(key, { ...data, pages })
   }
+  refreshCalculations(queryClient, databaseId)
 }
 
 /** The value a row takes when it moves from one group of a property to another. */

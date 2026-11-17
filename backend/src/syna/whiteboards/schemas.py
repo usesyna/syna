@@ -1,9 +1,10 @@
 import uuid
 from datetime import datetime
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
+from syna.memory.access import ReferenceState
 from syna.pages.schemas import PageBreadcrumb
 from syna.workspaces.models import Role
 from syna.workspaces.schemas import ContentMoveChange
@@ -167,3 +168,48 @@ class WhiteboardImage(BaseModel):
     size_bytes: int
     url: str = Field(description="Where the image is read.")
     file: WhiteboardFile
+
+
+CardKind = Literal["page", "database", "whiteboard"]
+
+
+class WhiteboardCard(BaseModel):
+    """What a card of the whiteboard stands for, as the caller may see it.
+
+    ``available``: the caller can open the target; ``removed``: it is in a trash
+    the caller can read (same fields, ``can_restore`` when the caller may take it
+    out); ``restricted``: anything else, the caller cannot open it, it is in
+    another workspace or it does not exist, with nothing but the kind and id the
+    card itself holds.
+    """
+
+    kind: CardKind = Field(
+        description="The real kind of a target the caller can read; for a restricted one, "
+        "the kind written on the card."
+    )
+    id: uuid.UUID
+    state: ReferenceState
+    title: str | None = None
+    icon: str | None = None
+    level_rank: int | None = None
+    project_id: uuid.UUID | None = None
+    project_name: str | None = None
+    breadcrumbs: list[PageBreadcrumb] = Field(
+        default_factory=list,
+        description="The parent page and its ancestors the caller can open, from the root down.",
+    )
+    excerpt: str | None = Field(
+        default=None, description="The first words of a page's text; null for other kinds."
+    )
+    updated_at: datetime | None = None
+    can_restore: bool = False
+
+
+class WhiteboardCards(BaseModel):
+    cards: list[WhiteboardCard] = Field(
+        description="Each target once, in the order of its first card from back to front."
+    )
+    truncated: bool = Field(
+        description="The scene shows more targets than are resolved in one call; the ones "
+        "beyond the limit are left out."
+    )

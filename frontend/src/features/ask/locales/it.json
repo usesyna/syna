@@ -2,10 +2,8 @@
   "title": "Chiedi a Syna",
   "welcome": {
     "what": "Fai una domanda con parole tue: Syna risponde a partire dalle pagine e dalle fonti del tuo spazio di lavoro, con una fonte numerata dopo ogni affermazione così puoi verificarla. Con una domanda successiva la conversazione continua.",
-    "honest": "Le risposte usano solo ciò che hai il permesso di leggere. Quando non basta per rispondere, Syna te lo dice invece di tirare a indovinare.",
-    "suggestions": "Aggiornate di recente, da chiedere",
-    "about": "Di cosa parla «{{title}}»?",
-    "shortcut": "Premi {{keys}} ovunque in Syna per tornare qui."
+    "suggestions": "Pagine aggiornate di recente",
+    "about": "Di cosa parla «{{title}}»?"
   },
   "composer": {
     "stopShort": "Ferma",
@@ -201,6 +199,8 @@
     "emptyOtherBody": "Le domande che segni come risolte o archivi restano qui, nel caso servano di nuovo.",
     "forbiddenTitle": "Per amministratori ed editor",
     "forbiddenBody": "Le domande senza risposta sono visibili agli amministratori dello spazio e agli editor di ciascun progetto. Chiedi a un amministratore se ti servono.",
-    "backToAsk": "Torna a Chiedi a Syna"
+    "backToAsk": "Torna a Chiedi a Syna",
+    "backToProject": "Torna al progetto",
+    "emptyBodyProject": "Quando Chiedi a Syna non sa rispondere a una domanda su {{name}}, o qualcuno segna una risposta come non utile, la domanda compare qui così puoi colmare la lacuna."
   }
 }

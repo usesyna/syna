@@ -1,6 +1,7 @@
 {
   "title": "Automations",
   "lead": "Rules that keep the memory tidy on their own: they summarise, extract facts, label and write digests, using only what their owner can read.",
+  "leadProject": "Rules that tend the memory of {{name}}.",
   "nav": "Automations",
   "sentence": {
     "event": "When <t>{{trigger}}</t>, <a>{{action}}</a>.",
@@ -128,12 +129,16 @@
       "batchMany_female": "label each one with whichever of {{labels}} fit"
     },
     "notify": "notify {{people}}",
+    "notifyAndPost": "notify {{people}} and post it {{where}}",
+    "post": "post it {{where}}",
+    "inChannel": "in #{{channel}}",
     "connection": "run “{{action}}” on {{connection}}",
     "digest": {
       "perProject": "write what changed into a page “{{title}}” in each project",
       "page": "write what changed into “{{page}}”",
       "somePage": "write what changed into a page you can't open",
-      "newPage": "write what changed into a new page “{{title}}”"
+      "newPage": "write what changed into a new page “{{title}}”",
+      "channel": "post what changed {{where}}"
     },
     "living": {
       "page": "keep a block of “{{page}}” answering “{{instruction}}”",
@@ -153,7 +158,8 @@
   "unknown": {
     "project": "a project you can't open",
     "connection": "a connection you can't open",
-    "person": "a former member"
+    "person": "a former member",
+    "channel": "in a channel you can't open"
   },
   "defaults": {
     "summarise_long_items": "Summarise long items",
@@ -163,14 +169,16 @@
   },
   "home": {
     "create": "New rule",
-    "readOnly": "You can see what runs in this workspace. Editors change the rules of their projects; admins change the workspace-wide ones."
+    "readOnly": "You can see what runs in this workspace. Editors change the rules of their projects; admins change the workspace-wide ones.",
+    "readOnlyProject": "You can see what runs in this project. Its editors change its rules; admins change the workspace-wide ones."
   },
   "groups": {
     "default": "Default rules",
     "defaultHelp": "Shipped with Syna. Edit, turn off or restore them; they can't be deleted.",
     "custom": "Your rules",
     "blocks": "Living blocks",
-    "blocksHelp": "Blocks of pages that keep answering a question."
+    "blocksHelp": "Blocks of pages that keep answering a question.",
+    "defaultHelpProject": "Shipped with Syna for the whole workspace, so they run here too. Edit, turn off or restore them; they can't be deleted."
   },
   "overview": {
     "label": "Last 24 hours",
@@ -184,12 +192,16 @@
   "empty": {
     "title": "No rules of your own yet",
     "body": "Write one as a sentence: when something happens, what to do with it. Test it on a real item before it runs.",
-    "bodyReadOnly": "Editors and admins write rules here. The default rules above already keep the memory tidy."
+    "bodyReadOnly": "Editors and admins write rules here. The default rules above already keep the memory tidy.",
+    "projectTitle": "No rules for this project yet",
+    "projectBody": "Write one as a sentence: when something happens in {{name}}, what to do with it. Test it on a real item before it runs."
   },
   "scope": {
     "workspace": "Whole workspace",
     "workspaceLong": "The whole workspace",
-    "projectNamed": "Only {{name}}"
+    "projectNamed": "Only {{name}}",
+    "thisProject": "Rules of this project",
+    "alsoHere": "Workspace-wide rules that also run here"
   },
   "meta": {
     "lastRun": "Last run",
@@ -275,7 +287,10 @@
     "nextRun": "Next run",
     "page": "Page",
     "openPage": "Open the page",
-    "runsAsYou": "it reads only what you can read, checked again on every run."
+    "runsAsYou": "it reads only what you can read, checked again on every run.",
+    "timeZone": "Time zone",
+    "timeZoneHelp": "{{zone}}, the time zone of the workspace: times are read in it.",
+    "channel": "Posts in"
   },
   "history": {
     "title": "Run history",
@@ -287,8 +302,8 @@
       "skipped": "Skipped",
       "failed": "Failed"
     },
-    "none": "No runs yet. They appear here as soon as the rule runs.",
-    "noneMatching": "No runs with this outcome among the latest.",
+    "none": "No runs you can see yet. They appear here as soon as the rule runs.",
+    "noneMatching": "No runs with this outcome.",
     "more": "Show older runs",
     "status": {
       "running": "Running",
@@ -304,7 +319,8 @@
     },
     "counts": "Read {{read}} · wrote {{written}}",
     "modelCalls_one": "{{count}} model call",
-    "modelCalls_other": "{{count}} model calls"
+    "modelCalls_other": "{{count}} model calls",
+    "unchanged": "Unchanged"
   },
   "skipped": {
     "confidentiality_one": "{{count}} item is above what may be sent to a model provider",
@@ -332,7 +348,13 @@
     "outside_page_scope_one": "{{count}} source left out: not every reader of the page can open it",
     "outside_page_scope_other": "{{count}} sources left out: not every reader of the page can open them",
     "other_one": "{{count}} skipped ({{reason}})",
-    "other_other": "{{count}} skipped ({{reason}})"
+    "other_other": "{{count}} skipped ({{reason}})",
+    "duplicateDelivered_one": "{{count}} item was already delivered",
+    "duplicateDelivered_other": "{{count}} items were already delivered",
+    "connection_paused_one": "The connection is paused",
+    "connection_paused_other": "The connection is paused ({{count}})",
+    "channel_unavailable_one": "The channel is archived, gone or out of reach",
+    "channel_unavailable_other": "The channel is archived, gone or out of reach ({{count}})"
   },
   "editor": {
     "newTitle": "New rule",
@@ -375,8 +397,14 @@
       "labelsRequired": "Add at least one label to choose from.",
       "labelsDistinct": "Each label must be different.",
       "labelNone": "“none” is how the model says no label fits: pick another word.",
-      "peopleRequired": "Choose who gets notified.",
-      "connectionRequired": "Choose a connection and one of its actions."
+      "peopleRequired": "Choose who gets notified, or a channel to post in.",
+      "connectionRequired": "Choose a connection and one of its actions.",
+      "channelRequired": "Choose the channel to post in.",
+      "channelGuest": "A guest is in this channel, and guests read nothing of the memory. Choose a channel without guests.",
+      "channelProject": "This channel is read by people who can't read the rule's project. Choose a channel of the same project.",
+      "channelLevel": "The channel's level is lower than every item the rule reads. Choose a channel at a higher level, or lower the rule's lowest level.",
+      "channelTarget": "Rules post only in the open channels of this workspace: not in direct messages or archived channels.",
+      "channelMissing": "This channel is gone or out of your reach. Choose another one."
     },
     "trigger": {
       "label": "What starts the rule",
@@ -428,8 +456,7 @@
       "day": "Day",
       "time": "Time",
       "next": "Next runs",
-      "zone": "In {{zone}}, the time zone of the workspace.",
-      "zoneUnknown": "Shown in {{zone}}, your time zone: the rule runs in the workspace's time zone, which only admins can see."
+      "zone": "In {{zone}}, the time zone of the workspace."
     },
     "conditions": {
       "none": "It acts on every item that starts it. Add a condition to narrow it down.",
@@ -470,8 +497,8 @@
         "summarise": "A short summary next to the item.",
         "extract_facts": "Short statements with the item as evidence.",
         "classify": "Labels from a list you choose.",
-        "digest": "What changed, written into a page with sources.",
-        "notify": "A notification to the people you choose.",
+        "digest": "What changed, with sources, in a page or a channel.",
+        "notify": "A notification to the people you choose, or a post in a channel.",
         "connection_action": "Create an issue, add a comment…",
         "living_block": "A block that keeps answering a question."
       },
@@ -494,12 +521,17 @@
       "perProjectHelp": "Each project gets its own page.",
       "title": "Page title",
       "maxItems": "At most (changes per digest)",
-      "noModel": "Without a model, the digest lists what changed."
+      "noModel": "Without a model, the digest lists what changed.",
+      "channel": "In a channel",
+      "channelHelp": "Posted as the rule, only with what every reader of the channel can read.",
+      "heading": "Heading of the message"
     },
     "notify": {
       "who": "Who to notify",
       "help": "Only people who can read the item get the notification.",
-      "filter": "Find a person"
+      "filter": "Find a person",
+      "channel": "Also post in a channel",
+      "channelHelp": "A link to the item, posted as the rule when every reader of the channel can read it."
     },
     "connection": {
       "none": "No connection in this workspace can act on another tool yet.",
@@ -566,7 +598,8 @@
     "honest": "It uses only sources every reader of this page can open: at or below this page's level, in this project or in projects open to the whole workspace, never private conversations.",
     "add": "Add block",
     "addedWaiting": "Living block added",
-    "addedWaitingHelp": "It will fill once a model is set up for automations."
+    "addedWaitingHelp": "It will fill once a model is set up for automations.",
+    "placeGone": "The place you chose isn't in the saved page yet. Wait a moment and try again, or choose another place."
   },
   "pickers": {
     "results": "Results",
@@ -575,11 +608,15 @@
     "unavailable": "A page you can't open",
     "findPage": "Find a page by title",
     "findItem": "Find an item by title",
-    "clear": "Clear"
+    "clear": "Clear",
+    "channel": "Channel",
+    "chooseChannel": "Choose a channel…",
+    "noChannel": "No channel",
+    "noChannels": "There is no channel this rule can post in.",
+    "channelUnavailable": "A channel you can't open"
   },
   "test": {
-    "copyName": "Test of {{name}}",
-    "title": "Test this rule",
+    "title": "Try it",
     "leadItem": "See what it would write on a real item. Nothing is saved.",
     "leadPage": "See what it would write now. Nothing is saved.",
     "chosen": "Item to test on",
@@ -608,7 +645,8 @@
       "notify": "It would send a notification",
       "connection_action": "It would send this to the connected tool",
       "living_block": "It would write"
-    }
+    },
+    "unchanged": "It would write what is already there, so nothing would change."
   },
   "palette": {
     "group": "Automations",
@@ -645,7 +683,12 @@
     "untitledSource": "Untitled source",
     "restricted": "A source you can't open",
     "removed": "A source that was removed",
-    "checked": "Checked {{time}}"
+    "checked": "Checked {{time}}",
+    "waitingRefresh": "This block is waiting to be refreshed.",
+    "refreshNow": "Refresh",
+    "failed": "The last refresh failed. What you see is from before.",
+    "tryAgain": "Try again",
+    "off": "Its rule is turned off, so this block is not refreshed."
   },
   "results": {
     "summary": "Summary",
@@ -656,5 +699,16 @@
     "labels": "the labels you choose",
     "people": "the people you choose",
     "connection": "run an action in a connected tool"
+  },
+  "matches": {
+    "none": "None of the latest items match yet. Loosen a condition, or check the others.",
+    "count_one": "1 of the latest items would match",
+    "count_other": "{{count}} of the latest items would match",
+    "atLeast_one": "At least {{count}} of the latest items would match",
+    "atLeast_other": "At least {{count}} of the latest items would match",
+    "list": "Examples of items it would act on",
+    "more_one": "and {{count}} more",
+    "more_other": "and {{count}} more",
+    "note": "Only items you and the rule's owner can read are listed."
   }
 }

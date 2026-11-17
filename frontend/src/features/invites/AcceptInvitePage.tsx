@@ -47,18 +47,27 @@ export function AcceptInvitePage() {
   return <InviteForm token={token} invite={invite.data} me={me.data} key={me.data?.user.id} />
 }
 
-function InvalidInvite() {
+function InvalidInvite({ guest = false }: { guest?: boolean }) {
   const { t } = useTranslation('invites')
   return (
     <AuthLayout
       title={t('invalid.title')}
       documentTitle={t('documentTitle')}
-      lead={t('invalid.body')}
+      lead={guest ? t('invalid.guestBody') : t('invalid.body')}
     >
       <Button asChild variant="primary">
         <Link to={paths.root}>{t('invalid.home')}</Link>
       </Button>
     </AuthLayout>
+  )
+}
+
+/** Not found, gone, or an invitation code saying it can no longer be used. */
+function isGone(error: { status: number; code: string | null }): boolean {
+  return (
+    error.status === 404 ||
+    error.status === 410 ||
+    /^invite\.(expired|invalid|unavailable|no_longer|guests_)/.test(error.code ?? '')
   )
 }
 
@@ -83,6 +92,12 @@ function InviteForm({ token, invite, me }: { token: string; invite: InviteInfo; 
       void navigate(workspace ? paths.workspace(workspace.slug) : paths.root, { replace: true })
     },
   })
+
+  // The invitation went stale while the page was open, such as a guest link to a channel that
+  // became private or after guests were switched off: said calmly, with what to do next.
+  if (accept.isError && isApiError(accept.error) && isGone(accept.error)) {
+    return <InvalidInvite guest={invite.role === 'guest'} />
+  }
 
   const role = tCommon(`roles.${invite.role}`)
   const date = new Intl.DateTimeFormat(i18n.language, { dateStyle: 'long' }).format(

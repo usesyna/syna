@@ -3,10 +3,34 @@ import type { components, paths } from './schema'
 
 export type Schemas = components['schemas']
 
+/**
+ * Sends a request, and once more when the database aborted a write the server could not
+ * redo (409 `database.conflict`): that is a collision, not an answer, so the person never
+ * sees it unless the second try fails too. Reads and uploads are never copied.
+ */
+export async function fetchWithRetry(request: Request): Promise<Response> {
+  const method = request.method.toUpperCase()
+  const type = request.headers.get('Content-Type') ?? ''
+  const again =
+    method !== 'GET' && method !== 'HEAD' && (!request.body || type.includes('application/json'))
+      ? request.clone()
+      : null
+  const response = await globalThis.fetch(request)
+  if (!again || response.status !== 409) return response
+  const body: unknown = await response
+    .clone()
+    .json()
+    .catch(() => null)
+  if (errorBody(body).code !== 'database.conflict') return response
+  await new Promise((resolve) => setTimeout(resolve, 150))
+  return globalThis.fetch(again)
+}
+
 export const api = createClient<paths>({
   // Same origin: the dev server and the production proxy both serve /api.
   baseUrl: window.location.origin,
   credentials: 'include',
+  fetch: fetchWithRetry,
 })
 
 /** A failed API call. `status` is 0 when the server could not be reached. */

@@ -309,6 +309,26 @@ export interface paths {
     patch: operations['update_profile']
     trace?: never
   }
+  '/api/v1/auth/me/away': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    /**
+     * Set My Away
+     * @description Show the caller as away even while connected, or as active again.
+     */
+    put: operations['set_my_away']
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/auth/me/password': {
     parameters: {
       query?: never
@@ -332,6 +352,31 @@ export interface paths {
      */
     post: operations['change_password']
     delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/auth/me/status': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Get My Status
+     * @description What the caller shows the people who see them: status, away, notifications paused.
+     */
+    get: operations['get_my_status']
+    /**
+     * Set My Status
+     * @description Set the status shown next to the caller's name; an empty one clears it.
+     */
+    put: operations['set_my_status']
+    post?: never
+    /** Clear My Status */
+    delete: operations['clear_my_status']
     options?: never
     head?: never
     patch?: never
@@ -676,6 +721,29 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/automation-rules/{rule_id}/matches': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Matches Of Automation Rule
+     * @description The latest items the rule matches (its trigger and conditions), newest first.
+     *
+     *     For people who can change the rule. Only items both the caller and the rule's owner
+     *     can read appear, since the rule acts with its owner's access.
+     */
+    get: operations['matches_of_automation_rule']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/automation-rules/{rule_id}/restore-default': {
     parameters: {
       query?: never
@@ -739,7 +807,7 @@ export interface paths {
     }
     /**
      * List Automation Runs
-     * @description The latest runs of a rule, newest first: counts only, never content.
+     * @description The runs of a rule, newest first, a page at a time: counts only, never content.
      */
     get: operations['list_automation_runs']
     put?: never
@@ -765,6 +833,562 @@ export interface paths {
      *     lost access resumes.
      */
     post: operations['take_automation_rule_ownership']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/bots/me': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Get Own Bot
+     * @description The bot calling with its token: its identity and the commands it registered.
+     */
+    get: operations['get_own_bot']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/bots/me/commands': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * List Own Commands
+     * @description The slash commands the calling bot registered.
+     */
+    get: operations['list_own_commands']
+    /**
+     * Replace Own Commands
+     * @description Make the calling bot's slash commands exactly these. Names are unique in the
+     *     workspace (409 `command.name_taken`); a few are reserved (422 `command.reserved`).
+     */
+    put: operations['replace_own_commands']
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/bots/me/conversations': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * List Own Conversations
+     * @description The conversations the calling bot was added to, the most recently active first.
+     */
+    get: operations['list_own_conversations']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/bots/me/users/{user_id}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Get Member Name
+     * @description The display name of a member of one of the calling bot's conversations. Anyone else,
+     *     existing or not, answers the same 404 `user.not_found`.
+     */
+    get: operations['get_member_name']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/bots/{bot_id}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /** Get Bot */
+    get: operations['get_bot']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    /** Update Bot */
+    patch: operations['update_bot']
+    trace?: never
+  }
+  '/api/v1/bots/{bot_id}/commands': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /** List Bot Commands */
+    get: operations['list_bot_commands']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/bots/{bot_id}/conversations': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * List Bot Conversations
+     * @description The conversations of the bot that the caller can read. Private channels and direct
+     *     conversations the caller is not part of are left out, without a count.
+     */
+    get: operations['list_bot_conversations']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/bots/{bot_id}/deactivate': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Deactivate Bot
+     * @description Stop the bot at once: its tokens are refused and its event streams closed. It stays in
+     *     its conversations and keeps its tokens, so it can be reactivated.
+     */
+    post: operations['deactivate_bot']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/bots/{bot_id}/deliveries': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * List Bot Deliveries
+     * @description The latest events sent to the bot, newest first: status, attempts, last answer code
+     *     and error. Never their content.
+     */
+    get: operations['list_bot_deliveries']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/bots/{bot_id}/events': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Get Bot Events
+     * @description Where the bot receives its signed events, and whether they are paused and why.
+     */
+    get: operations['get_bot_events']
+    /**
+     * Configure Bot Events
+     * @description Send the events of the bot's conversations to this address, signed with a secret.
+     *
+     *     The first time, the answer carries the secret, shown once. Requests carry
+     *     `X-Syna-Delivery`, `X-Syna-Event`, `X-Syna-Timestamp` and `X-Syna-Signature`
+     *     (`sha256=` and the hex HMAC-SHA256 of `<timestamp>.<raw body>` keyed with the
+     *     secret); receivers refuse timestamps more than 300 seconds away from their clock.
+     *
+     *     Needs a browser session and, with two-step verification on, a recent second step
+     *     (`POST /auth/two-step/confirm`). A new address drops the events still waiting.
+     */
+    put: operations['configure_bot_events']
+    post?: never
+    /**
+     * Turn Off Bot Events
+     * @description Stop sending events; the address and the secret are forgotten.
+     */
+    delete: operations['turn_off_bot_events']
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/bots/{bot_id}/events/resume': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Resume Bot Events
+     * @description Send events again after an automatic pause. What happened meanwhile is not sent.
+     *     Needs a browser session.
+     */
+    post: operations['resume_bot_events']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/bots/{bot_id}/events/secret': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Rotate Bot Events Secret
+     * @description A new signing secret, shown once: requests are signed with it from now on. Needs a
+     *     browser session and a recent second step, as setting the address does.
+     */
+    post: operations['rotate_bot_events_secret']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/bots/{bot_id}/events/test': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Send Bot Test Event
+     * @description Send a `ping` event now (`data`: `{"bot_id"}`), also while paused, and tell how it went.
+     *     Needs a browser session.
+     */
+    post: operations['send_bot_test_event']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/bots/{bot_id}/reactivate': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Reactivate Bot
+     * @description Bring the bot back with its conversations, private ones included: it takes a browser
+     *     session (403 ``auth.session_required`` for a token).
+     */
+    post: operations['reactivate_bot']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/bots/{bot_id}/tokens': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /** List Bot Tokens */
+    get: operations['list_bot_tokens']
+    put?: never
+    /**
+     * Create Bot Token
+     * @description A token for the bot, shown once. Needs a browser session and, with two-step
+     *     verification on, a recent second step (``POST /auth/two-step/confirm``).
+     */
+    post: operations['create_bot_token']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/bots/{bot_id}/tokens/{token_id}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    post?: never
+    /**
+     * Revoke Bot Token
+     * @description Revoke a token: refused at once, and the streams opened with it are closed.
+     */
+    delete: operations['revoke_bot_token']
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/bots/{bot_id}/tokens/{token_id}/rotate': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Rotate Bot Token
+     * @description A new value for the token, shown once: the previous one stops working at once and
+     *     the streams opened with it are closed.
+     */
+    post: operations['rotate_bot_token']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/capture': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Create Capture
+     * @description Drop a link, selected text, a title or a note into your inbox.
+     *
+     *     A link without selected text is read in the background: follow `fetch.state`.
+     *     A person adds at most a few hundred captures an hour (429 `capture.rate_limited`)
+     *     and has at most 20 pages being read at a time (429 `capture.too_many_pending`).
+     */
+    post: operations['create_capture']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/capture/bookmarklet': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /** Get Capture Bookmarklet */
+    get: operations['get_capture_bookmarklet']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/capture/inbox': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * List Capture Inbox
+     * @description Your captures, newest first. Nobody else sees them.
+     */
+    get: operations['list_capture_inbox']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/capture/tokens': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /** List Capture Tokens */
+    get: operations['list_capture_tokens']
+    put?: never
+    /**
+     * Create Capture Token
+     * @description A token that can only add to your inbox, for a phone shortcut or a script.
+     *
+     *     With two-step verification on, a second step must have been confirmed
+     *     recently (``POST /auth/two-step/confirm``), as for any token.
+     */
+    post: operations['create_capture_token']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/capture/tokens/{token_id}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    post?: never
+    /** Delete Capture Token */
+    delete: operations['delete_capture_token']
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/capture/{capture_id}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /** Get Capture */
+    get: operations['get_capture']
+    put?: never
+    post?: never
+    /** Discard Capture */
+    delete: operations['discard_capture']
+    options?: never
+    head?: never
+    /**
+     * Update Capture
+     * @description Change the title, the selected text or the note; the others keep their value.
+     */
+    patch: operations['update_capture']
+    trace?: never
+  }
+  '/api/v1/capture/{capture_id}/fetch': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Refetch Capture
+     * @description Read the page of the link again, for example after it failed.
+     */
+    post: operations['refetch_capture']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/capture/{capture_id}/file': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * File Capture
+     * @description File into a project as a memory note (the link as its source) or as a page.
+     *
+     *     Needs the editor role in the project and a level within your clearance;
+     *     the capture leaves the inbox.
+     */
+    post: operations['file_capture']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/commands/responses': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Respond To Command
+     * @description A bot answers a command with the handle of its `command.invoked` event, once and
+     *     within 15 minutes: only to the person who invoked it (never stored), or in the
+     *     conversation.
+     */
+    post: operations['respond_to_command']
     delete?: never
     options?: never
     head?: never
@@ -829,7 +1453,8 @@ export interface paths {
     }
     /**
      * List My Comment Threads
-     * @description Open threads the caller opened, replied to or was mentioned in.
+     * @description Threads the caller opened, replied to or was mentioned in, latest activity first, with
+     *     the title of what they are on, the last comment and what the caller has not read.
      */
     get: operations['list_my_comment_threads']
     put?: never
@@ -857,6 +1482,32 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/comment-threads/{thread_id}/anchor': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Anchor Comment Thread
+     * @description Mark the passage of a thread in the page, for someone who can only view it.
+     *
+     *     Whoever opened the thread asks, with the block and the range of the passage they
+     *     quoted (`quote` of the thread must be the text there: 409
+     *     `comment_thread.anchor_mismatch` otherwise, when the page changed meanwhile). The server
+     *     writes the anchor mark through its own write path and changes nothing else in the page.
+     *     Doing it again changes nothing.
+     */
+    post: operations['anchor_comment_thread']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/comment-threads/{thread_id}/comments': {
     parameters: {
       query?: never
@@ -875,6 +1526,26 @@ export interface paths {
      * @description Reply in a thread. Replying to a resolved thread opens it again.
      */
     post: operations['reply_to_comment_thread']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/comment-threads/{thread_id}/read': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Mark Comment Thread Read
+     * @description The caller has read the thread: its comments written so far are no longer unread.
+     */
+    post: operations['mark_comment_thread_read']
     delete?: never
     options?: never
     head?: never
@@ -1350,7 +2021,8 @@ export interface paths {
     /**
      * Update Conversation
      * @description Change the settings of a channel (managers). Lowering the level or making it public
-     *     needs `confirm_widening`.
+     *     needs `confirm_widening`; those and putting it back into the memory need a browser
+     *     session.
      */
     patch: operations['update_conversation']
     trace?: never
@@ -1432,6 +2104,99 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/conversations/{conversation_id}/bots': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * List Conversation Bots
+     * @description The bots in the conversation: what they read, they read in full.
+     */
+    get: operations['list_conversation_bots']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/conversations/{conversation_id}/bots/{bot_id}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    /**
+     * Add Conversation Bot
+     * @description Add a bot of the workspace: managers of a channel (and admins who read it), or a
+     *     participant of a direct conversation. The bot then reads the whole history: it takes a
+     *     browser session (403 `auth.session_required` for a token).
+     */
+    put: operations['add_conversation_bot']
+    post?: never
+    /** Remove Conversation Bot */
+    delete: operations['remove_conversation_bot']
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/conversations/{conversation_id}/can-read': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Check Conversation Readers
+     * @description Whether these people can read the conversation, to warn "they will not see this"
+     *     before a mention is sent. Answers yes or no for the members of the workspace only;
+     *     refused to a guest of the workspace (403 `permission.guest_not_allowed`).
+     */
+    post: operations['check_conversation_readers']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/conversations/{conversation_id}/commands': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * List Conversation Commands
+     * @description The slash commands of the bots in the conversation, for the composer's autocomplete.
+     */
+    get: operations['list_conversation_commands']
+    put?: never
+    /**
+     * Invoke Command
+     * @description Hand `/name arguments` to the bot that registered the command. Nothing is posted.
+     *
+     *     404 `command.unknown`: no such command (offer to send the text as a message).
+     *     409 `command.bot_not_member`: its bot is not in this conversation. The bot
+     *     receives `command.invoked` with a response handle.
+     */
+    post: operations['invoke_command']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/conversations/{conversation_id}/join': {
     parameters: {
       query?: never
@@ -1461,7 +2226,10 @@ export interface paths {
     }
     get?: never
     put?: never
-    /** Leave Conversation */
+    /**
+     * Leave Conversation
+     * @description Leave a channel or a group conversation (which keeps at least two people).
+     */
     post: operations['leave_conversation']
     delete?: never
     options?: never
@@ -1496,11 +2264,22 @@ export interface paths {
     get?: never
     /**
      * Set Conversation Member
-     * @description Add a person to a channel, or change whether they manage it.
+     * @description Add a person to a channel or to a group conversation, or change whether they manage a
+     *     channel.
+     *
+     *     Adding someone to a private channel, adding a guest anywhere and making someone a
+     *     manager need a browser session.
+     *     So does adding someone to a group, where `confirm_widening` states that they read
+     *     everything already said (without it: 409 `conversation.confirmation_required`, with the
+     *     number of `messages`); a group has at most 9 people and anyone in it may add.
      */
     put: operations['set_conversation_member']
     post?: never
-    /** Remove Conversation Member */
+    /**
+     * Remove Conversation Member
+     * @description Remove a person from a channel (its managers) or from a group conversation (who
+     *     started it).
+     */
     delete: operations['remove_conversation_member']
     options?: never
     head?: never
@@ -1523,7 +2302,8 @@ export interface paths {
     /**
      * Post Message
      * @description Post a message. Everyone who can read the conversation can; posting in a public
-     *     channel joins it.
+     *     channel joins it. A mention of the assistant asks it only from a browser session: with
+     *     an access token it stays text.
      */
     post: operations['post_message']
     delete?: never
@@ -1589,6 +2369,32 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/conversations/{conversation_id}/scheduled-messages': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * List Conversation Scheduled Messages
+     * @description The caller's scheduled messages in this conversation.
+     */
+    get: operations['list_conversation_scheduled_messages']
+    put?: never
+    /**
+     * Schedule Message
+     * @description Write a message to be posted later, as the caller, at `send_at`. Scheduled with an
+     *     access token, it is posted only while that token still works (else it fails with
+     *     `no_access`).
+     */
+    post: operations['schedule_message']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/conversations/{conversation_id}/typing': {
     parameters: {
       query?: never
@@ -1641,6 +2447,32 @@ export interface paths {
      * @description Mark a message and everything after it as unread.
      */
     post: operations['mark_conversation_unread']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/conversations/{conversation_id}/webhooks': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * List Channel Webhooks
+     * @description The incoming webhooks of a channel (its managers, and admins who read it).
+     */
+    get: operations['list_channel_webhooks']
+    put?: never
+    /**
+     * Create Channel Webhook
+     * @description Create an address where an external system posts in the channel. The secret is shown
+     *     once. Posts appear as the webhook (`author_kind` `integration`), never as a person. It
+     *     takes a browser session (403 `auth.session_required` for a token).
+     */
+    post: operations['create_channel_webhook']
     delete?: never
     options?: never
     head?: never
@@ -1849,6 +2681,33 @@ export interface paths {
     patch: operations['update_database']
     trace?: never
   }
+  '/api/v1/databases/{database_id}/calculations': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Calculate Database By Get
+     * @description The same as the POST variant, for clients limited to reading (read-only tokens).
+     */
+    get: operations['calculate_database_by_get']
+    put?: never
+    /**
+     * Calculate Database
+     * @description The calculations shown under the columns of a view, for the rows it matches.
+     *
+     *     Only rows and values the caller can read are used. A calculation that would
+     *     take too much has no value and the code `too_large`: never a partial number.
+     */
+    post: operations['calculate_database']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/databases/{database_id}/export': {
     parameters: {
       query?: never
@@ -2048,6 +2907,26 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/databases/{database_id}/rows/bulk-restore': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Bulk Restore Database Rows
+     * @description Take up to 500 rows out of the trash. Answers 404 unless the caller can read all.
+     */
+    post: operations['bulk_restore_database_rows']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/databases/{database_id}/rows/bulk-trash': {
     parameters: {
       query?: never
@@ -2124,6 +3003,48 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/exports/{export_id}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Get Export
+     * @description One of your exports, while you may still export its workspace or project and,
+     *     once ready, still reach everything in it; otherwise 404 `export.not_found`.
+     */
+    get: operations['get_export']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/exports/{export_id}/download': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Download Export
+     * @description Download a ready export: only the person who requested it, with a browser session,
+     *     while they may still export and still reach everything in it (404 otherwise).
+     */
+    get: operations['download_export']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/health': {
     parameters: {
       query?: never
@@ -2138,6 +3059,32 @@ export interface paths {
     get: operations['get_health']
     put?: never
     post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/hooks/channels/{hook_id}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Post To Channel Webhook
+     * @description Public: post a message in the channel of a webhook.
+     *
+     *     Body: `{"text": "<Markdown>", "title": "...", "thread_key": "..."}`. With the
+     *     `signature` authentication, send `X-Syna-Timestamp` (Unix seconds, within 300
+     *     seconds) and `X-Syna-Signature: sha256=<hex HMAC-SHA256 of "<timestamp>." + body>`;
+     *     with `header`, `Authorization: Bearer <secret>`. An unknown address and a failed
+     *     authentication both answer 404. Posts with the same `thread_key` share a thread.
+     */
+    post: operations['post_to_channel_webhook']
     delete?: never
     options?: never
     head?: never
@@ -2518,6 +3465,10 @@ export interface paths {
     /**
      * Update Instance User
      * @description Deactivate or reactivate an account, grant or revoke the instance admin role.
+     *
+     *     Granting the role, or reactivating an account that has it, needs a recent
+     *     second step when the caller has two-step verification on (403
+     *     ``auth.two_step_confirmation_required``: ``POST /auth/two-step/confirm``).
      */
     patch: operations['update_instance_user']
     trace?: never
@@ -2542,6 +3493,11 @@ export interface paths {
      *     it off from their account with their password and a code, or, locked out,
      *     with ``syna admin reset-two-step``. Nothing is revealed: no secret, no
      *     recovery code. Recorded in the audit log.
+     *
+     *     The two-step verification of an instance admin is reset only by an admin who
+     *     has it on too (403 ``two_step.reset_admin_needs_two_step``): a password alone
+     *     never removes an admin's second factor. ``syna admin reset-two-step`` stays
+     *     the way back for an instance whose other admins do not use it.
      */
     post: operations['reset_user_two_step']
     delete?: never
@@ -2582,7 +3538,8 @@ export interface paths {
      * @description What the caller can read in the memory, most recent first.
      *
      *     Without `workspace_id` or `project_id` the list spans every workspace of
-     *     the caller. Results depend on the caller's access.
+     *     the caller. Results depend on the caller's access. With `q` the items are
+     *     those the search finds, best match first, under the same filters.
      */
     get: operations['list_memory_items']
     put?: never
@@ -2850,9 +3807,33 @@ export interface paths {
      * @description The review inbox of the projects the caller can edit, newest first.
      *
      *     It holds the facts waiting for approval, with an excerpt of their evidence,
-     *     and the items somebody reported as wrong or outdated.
+     *     and the items somebody reported as wrong or outdated. With `project_id`,
+     *     only that project's: a project the caller cannot edit gives an empty inbox.
      */
     get: operations['list_memory_review']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/memory/review/count': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Count Memory Review
+     * @description How many entries wait in the caller's review inbox, as the inbox lists them.
+     *
+     *     Only what the caller manages is counted, so the number says nothing about
+     *     what they cannot see. It stops at the cap.
+     */
+    get: operations['count_memory_review']
     put?: never
     post?: never
     delete?: never
@@ -2895,6 +3876,31 @@ export interface paths {
     get: operations['list_memory_trash']
     put?: never
     post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/message-references': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Resolve Message References
+     * @description The people, channels, pages, whiteboards and memory items a page of messages refers
+     *     to, in one call.
+     *
+     *     Each comes once with its name or title, kind, level and state. What the caller
+     *     cannot open is `restricted` without any detail and what is in the trash (or a person
+     *     who left the workspace) is `removed`. Messages the caller cannot read are ignored.
+     */
+    post: operations['resolve_message_references']
     delete?: never
     options?: never
     head?: never
@@ -2962,6 +3968,27 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/messages/{message_id}/previews': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    post?: never
+    /**
+     * Remove Link Preview
+     * @description Remove the preview of a link (the author). Editing the message does not bring it back;
+     *     readers receive `message.updated`.
+     */
+    delete: operations['remove_link_preview']
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/messages/{message_id}/reactions/{emoji}': {
     parameters: {
       query?: never
@@ -2975,6 +4002,31 @@ export interface paths {
     post?: never
     /** Remove Reaction */
     delete: operations['remove_reaction']
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/messages/{message_id}/references': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Get Message References
+     * @description The memory items, pages and whiteboards the message refers to, as the caller may see
+     *     them.
+     *
+     *     An item, a page or a whiteboard the caller cannot open is a placeholder (`restricted` or
+     *     `removed`) without title or excerpt: the citations of an answer of the
+     *     assistant are checked for every reader, also one who joined later.
+     */
+    get: operations['get_message_references']
+    put?: never
+    post?: never
+    delete?: never
     options?: never
     head?: never
     patch?: never
@@ -3047,7 +4099,10 @@ export interface paths {
     }
     /**
      * List Notifications
+     * @deprecated
      * @description Mentions, direct messages and replies in followed threads, newest first.
+     *
+     *     Deprecated: `GET /notifications` lists the same notifications and the others.
      */
     get: operations['list_notifications']
     put?: never
@@ -3067,7 +4122,11 @@ export interface paths {
     }
     get?: never
     put?: never
-    /** Mark Notifications Read */
+    /**
+     * Mark Notifications Read
+     * @deprecated
+     * @description Deprecated: `POST /notifications/read`, which also reads the other notifications.
+     */
     post: operations['mark_notifications_read']
     delete?: never
     options?: never
@@ -3090,31 +4149,220 @@ export interface paths {
     head?: never
     /**
      * Update Notification
-     * @description Mark one notification as read or unread.
+     * @deprecated
+     * @description Mark one notification as read or unread. Deprecated: `PATCH /notifications/{id}`.
      */
     patch: operations['update_notification']
     trace?: never
   }
-  '/api/v1/messaging/status': {
+  '/api/v1/notifications': {
     parameters: {
       query?: never
       header?: never
       path?: never
       cookie?: never
     }
-    /** Get My Status */
-    get: operations['get_my_status']
     /**
-     * Set My Status
-     * @description Set the status shown next to the caller's name; an empty one clears it.
+     * List Notification Centre
+     * @description The caller's notifications, newest first, as they may read them now.
      */
-    put: operations['set_my_status']
+    get: operations['list_notification_centre']
+    put?: never
     post?: never
-    /** Clear My Status */
-    delete: operations['clear_my_status']
+    delete?: never
     options?: never
     head?: never
     patch?: never
+    trace?: never
+  }
+  '/api/v1/notifications/counts': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Count Notifications
+     * @description Unread notifications in total and per workspace.
+     */
+    get: operations['count_notifications']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/notifications/email/test': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Send Sample Email
+     * @description Instance admins: send a test e-mail now, to check the SMTP settings. `sent` false
+     *     comes with what the SMTP server answered.
+     */
+    post: operations['send_sample_email']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/notifications/email/unsubscribe': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Unsubscribe From Emails
+     * @description Public: the one-click link of a notification e-mail turns them off for its person.
+     *
+     *     Also the target of `List-Unsubscribe-Post` (RFC 8058).
+     */
+    post: operations['unsubscribe_from_emails']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/notifications/push/subscriptions': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * List Push Subscriptions
+     * @description The caller's devices that receive push notifications.
+     */
+    get: operations['list_push_subscriptions']
+    put?: never
+    /**
+     * Subscribe To Push
+     * @description Register this device (the browser's push subscription) for the caller. A browser
+     *     session only (403 `auth.session_required`); the device is removed when that session
+     *     ends.
+     */
+    post: operations['subscribe_to_push']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/notifications/push/subscriptions/{subscription_id}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    post?: never
+    /** Remove Push Subscription */
+    delete: operations['remove_push_subscription']
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/notifications/push/subscriptions/{subscription_id}/test': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Test Push Subscription
+     * @description Send a test notification to this device now.
+     */
+    post: operations['test_push_subscription']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/notifications/read': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /** Mark Centre Notifications Read */
+    post: operations['mark_centre_notifications_read']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/notifications/settings': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /** Get Notification Settings */
+    get: operations['get_notification_settings']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    /**
+     * Update Notification Settings
+     * @description Change the settings present in the body; the others keep their value.
+     *
+     *     `push_enabled` and `message_text` decide what leaves the server towards devices, and
+     *     `paused_until` who is interrupted: a browser session only (403 `auth.session_required`
+     *     for an access token). A change of `paused_until` is shown to the people who see the
+     *     caller (`status.changed`) and counts towards the changes of status (429
+     *     `status.rate_limited`).
+     */
+    patch: operations['update_notification_settings']
+    trace?: never
+  }
+  '/api/v1/notifications/{notification_id}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    /**
+     * Update Centre Notification
+     * @description Mark one notification as read or unread.
+     */
+    patch: operations['update_centre_notification']
     trace?: never
   }
   '/api/v1/pages/{page_id}': {
@@ -3151,7 +4399,8 @@ export interface paths {
     }
     /**
      * List Page Backlinks
-     * @description The pages that link to this one and that the caller can open.
+     * @description The pages that link to this one and the whiteboards that show it as a card, among the
+     *     ones the caller can open, most recently changed first.
      */
     get: operations['list_page_backlinks']
     put?: never
@@ -3171,7 +4420,9 @@ export interface paths {
     }
     /**
      * List Page Children
-     * @description Children the caller can open. Others are left out without a trace.
+     * @description Children the caller can open, in order: sub-pages (``node`` ``page``) and the
+     *     whiteboards nested under the page (``node`` ``whiteboard``, always leaves).
+     *     Others are left out without a trace.
      */
     get: operations['list_page_children']
     put?: never
@@ -3248,7 +4499,9 @@ export interface paths {
     put?: never
     /**
      * Create Living Block
-     * @description Add a block at the end of the page that a rule keeps answering, and fill it now.
+     * @description Add a block to the page that a rule keeps answering, and fill it now.
+     *
+     *     It goes after `after_block_id`, at the start (`at_start`) or, by default, at the end.
      */
     post: operations['create_living_block']
     delete?: never
@@ -3292,6 +4545,12 @@ export interface paths {
      *
      *     The target is in the same workspace; another project needs the editor role
      *     there too. Under a more confidential parent the page is raised to its level.
+     *     A move to another project whose readers would gain access to the page or its
+     *     sub-pages (``move_change``, by role and clearance, without names) is
+     *     previewed with ``dry_run`` and needs ``confirm_widening`` and a browser
+     *     session: without it the answer is 409 ``page.widening_confirmation_required``
+     *     with the preview in ``params.move_change``. Moving within a project, or to
+     *     one whose readers already read it, needs nothing more.
      */
     post: operations['move_page']
     delete?: never
@@ -3318,8 +4577,11 @@ export interface paths {
      * Create Public Link
      * @description Publish the page read-only to anyone with the link.
      *
-     *     Requires ``confirm: true`` after showing the preview. Allowed by the
-     *     workspace setting ``public_links`` to admins or editors of the project.
+     *     Requires ``confirm: true`` after showing the preview, with the preview's
+     *     ``page_ids``, ``attachment_ids``, ``level_rank`` and ``project_id``: 409
+     *     ``public_link.preview_stale`` (fresh preview in ``params.preview``) when
+     *     confirming would publish anything else now. Allowed by the workspace setting
+     *     ``public_links`` to admins or editors of the project.
      */
     post: operations['create_public_link']
     /**
@@ -3418,6 +4680,30 @@ export interface paths {
      * @description Take the page out of the trash together with the subtree trashed with it.
      */
     post: operations['restore_page']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/pages/{page_id}/review': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Get Page Review
+     * @description When the page was last confirmed as still accurate, and by whom.
+     */
+    get: operations['get_page_review']
+    put?: never
+    /**
+     * Review Page
+     * @description Mark the page as still accurate (editors): it leaves the stale list for a full period.
+     */
+    post: operations['review_page']
     delete?: never
     options?: never
     head?: never
@@ -3633,6 +4919,26 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/projects/{project_id}/health/stale-pages': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * List Project Stale Pages
+     * @description The stale pages of one project (see the workspace list).
+     */
+    get: operations['list_project_stale_pages']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/projects/{project_id}/imports': {
     parameters: {
       query?: never
@@ -3678,7 +4984,7 @@ export interface paths {
      * Add Project Member
      * @description Add a workspace member to the project, optionally with a role that replaces theirs.
      *
-     *     Making them an admin of the project needs a browser session.
+     *     Needs a browser session: a membership gives access to the project, or a role in it.
      */
     post: operations['add_project_member']
     delete?: never
@@ -3703,7 +5009,7 @@ export interface paths {
     head?: never
     /**
      * Update Project Member
-     * @description Change the role of a project member; making them an admin needs a browser session.
+     * @description Change the role of a project member; a higher role needs a browser session.
      */
     patch: operations['update_project_member']
     trace?: never
@@ -3787,7 +5093,13 @@ export interface paths {
     put?: never
     /**
      * Create Whiteboard
-     * @description Create a whiteboard. Its level defaults to the default level of the project.
+     * @description Create a whiteboard, at the top level of the project or under one of its pages.
+     *
+     *     Its level defaults to the level of the page, or to the default level of the
+     *     project. A page the caller cannot open, of another project or in the trash
+     *     is 404 ``whiteboard.parent_not_found``; a database is 409
+     *     ``whiteboard.parent_not_allowed``; a level below the page's is 409
+     *     ``whiteboard.level_below_parent``.
      */
     post: operations['create_whiteboard']
     delete?: never
@@ -3909,6 +5221,48 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/scheduled-messages/{scheduled_id}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /** Get Scheduled Message */
+    get: operations['get_scheduled_message']
+    put?: never
+    post?: never
+    /** Cancel Scheduled Message */
+    delete: operations['cancel_scheduled_message']
+    options?: never
+    head?: never
+    /**
+     * Update Scheduled Message
+     * @description Edit or reschedule. A failed message scheduled again is pending again.
+     */
+    patch: operations['update_scheduled_message']
+    trace?: never
+  }
+  '/api/v1/scheduled-messages/{scheduled_id}/send': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Send Scheduled Message Now
+     * @description Post it now. When it cannot be posted, it is marked failed with the reason.
+     */
+    post: operations['send_scheduled_message_now']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/search': {
     parameters: {
       query?: never
@@ -3955,6 +5309,72 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/webhooks/{webhook_id}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    post?: never
+    /**
+     * Revoke Channel Webhook
+     * @description Revoke the webhook: its address answers 404 from now on.
+     */
+    delete: operations['revoke_channel_webhook']
+    options?: never
+    head?: never
+    /**
+     * Update Channel Webhook
+     * @description Rename it, change how its posts look, or pause it. Resuming a paused one takes a
+     *     browser session (403 `auth.session_required` for a token).
+     */
+    patch: operations['update_channel_webhook']
+    trace?: never
+  }
+  '/api/v1/webhooks/{webhook_id}/deliveries': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * List Channel Webhook Deliveries
+     * @description The last requests the webhook received, newest first: time, outcome and size.
+     */
+    get: operations['list_channel_webhook_deliveries']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/webhooks/{webhook_id}/secret': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Rotate Channel Webhook Secret
+     * @description A new secret, shown once: the previous one stops working at once. It takes a browser
+     *     session (403 `auth.session_required` for a token).
+     */
+    post: operations['rotate_channel_webhook_secret']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/whiteboards/{whiteboard_id}': {
     parameters: {
       query?: never
@@ -3978,6 +5398,54 @@ export interface paths {
      * @description Rename the whiteboard.
      */
     patch: operations['update_whiteboard']
+    trace?: never
+  }
+  '/api/v1/whiteboards/{whiteboard_id}/backlinks': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * List Whiteboard Backlinks
+     * @description The pages that embed the whiteboard (or cite its memory mirror) and the whiteboards
+     *     that show it as a card, among the ones the caller can open, most recently changed first.
+     *     Empty while the whiteboard is in the trash.
+     */
+    get: operations['list_whiteboard_backlinks']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/whiteboards/{whiteboard_id}/cards': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * List Whiteboard Cards
+     * @description What each card of the whiteboard stands for, as the caller may see it.
+     *
+     *     Each target once, from the scene as stored, including what connected editors
+     *     drew until now. A target the caller cannot open, of another workspace or that
+     *     does not exist answers ``restricted`` with nothing but the kind and id the card
+     *     holds; one in a trash the caller can read answers ``removed``. At most
+     *     ``limits.WHITEBOARD_CARDS_RESOLVED`` targets are resolved (``truncated``).
+     */
+    get: operations['list_whiteboard_cards']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
     trace?: never
   }
   '/api/v1/whiteboards/{whiteboard_id}/images': {
@@ -4037,9 +5505,18 @@ export interface paths {
     put?: never
     /**
      * Move Whiteboard
-     * @description Move the whiteboard to another project of the same workspace, with its images.
+     * @description Move the whiteboard under a page or to the top level, in its project or another
+     *     project of the same workspace, with its images.
      *
-     *     The caller needs the editor role in both projects.
+     *     Under a page (``parent_page_id``, which the caller must be able to open, in
+     *     the target project, not in the trash nor a database) it is placed before
+     *     ``before_id`` or last, and raised to the page's level when that is higher.
+     *     Another project needs the editor role there too. A move whose target
+     *     readers would gain access (``move_change``) is previewed with ``dry_run``
+     *     and needs ``confirm_widening`` and a browser session (409
+     *     ``whiteboard.widening_confirmation_required`` with ``params.move_change``).
+     *     Errors: 404 ``whiteboard.parent_not_found``, 409 ``whiteboard.parent_not_allowed``,
+     *     409 ``whiteboard.before_not_sibling``.
      */
     post: operations['move_whiteboard']
     delete?: never
@@ -4058,6 +5535,11 @@ export interface paths {
     /**
      * Get Whiteboard Preview
      * @description The preview image of the whiteboard, for whoever can open it.
+     *
+     *     Also what a page shows for an embedded whiteboard. The answer carries an
+     *     ``ETag`` of the image: a browser keeps it privately and revalidates it on
+     *     every use (``If-None-Match`` answers 304 when it did not change), so access
+     *     is checked every time and nobody else is served it.
      */
     get: operations['get_whiteboard_preview']
     /**
@@ -4255,7 +5737,9 @@ export interface paths {
     }
     /**
      * List Workspace Audit Events
-     * @description The audit log of the workspace, newest first.
+     * @description The audit log of the workspace, newest first. The events about a conversation, or
+     *     about or referring to content the reader cannot read, are listed only for who can read
+     *     it.
      */
     get: operations['list_workspace_audit_events']
     put?: never
@@ -4276,6 +5760,8 @@ export interface paths {
     /**
      * Get Automation Overview
      * @description Rules the caller can see with their last run and failures, and the model budget.
+     *
+     *     With `project_id`, only the rules that act in that project, as in the list.
      */
     get: operations['get_automation_overview']
     put?: never
@@ -4297,8 +5783,10 @@ export interface paths {
      * List Automation Rules
      * @description The rules on content the caller can read; default rules first.
      *
-     *     The default rules of a workspace created before automations existed are
-     *     created on first use.
+     *     With `project_id`, the rules that act in that project: its own, and the
+     *     workspace-wide rules not limited to other projects. A project the caller
+     *     cannot reach is not found. The default rules of a workspace created before
+     *     automations existed are created on first use.
      */
     get: operations['list_automation_rules']
     put?: never
@@ -4306,9 +5794,82 @@ export interface paths {
      * Create Automation Rule
      * @description Create a rule: editors for a project, admins for the whole workspace.
      *
-     *     The rule runs with the caller's access, checked again on every run.
+     *     The rule runs with the caller's access, checked again on every run: from a browser
+     *     session, not with an access token.
      */
     post: operations['create_automation_rule']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/workspaces/{workspace_id}/automation-rules/dry-run': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Dry Run Unsaved Automation Rule
+     * @description Show what a rule that is not saved yet would write, like the dry run of a saved rule.
+     *
+     *     Needs what creating the rule needs, from a browser session: the caller would be its
+     *     owner. The model is called and its usage counted against the daily budget; no rule, run
+     *     or audit event is recorded.
+     */
+    post: operations['dry_run_unsaved_automation_rule']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/workspaces/{workspace_id}/automation-rules/matches': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Matches Of Unsaved Automation Rule
+     * @description The latest items a rule that is not saved yet would match, to see examples.
+     *
+     *     Needs what creating the rule needs, from a browser session. Only items the caller can
+     *     read appear.
+     */
+    post: operations['matches_of_unsaved_automation_rule']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/workspaces/{workspace_id}/bots': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * List Bots
+     * @description The bots of the workspace, active or not: every member sees who they are.
+     */
+    get: operations['list_bots']
+    put?: never
+    /**
+     * Create Bot
+     * @description Install a bot (admins). It reaches nothing until it is given a token and added to
+     *     conversations: then it reads and writes only those, through the messaging API.
+     */
+    post: operations['create_bot']
     delete?: never
     options?: never
     head?: never
@@ -4381,6 +5942,27 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/workspaces/{workspace_id}/contacts': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * List Contacts
+     * @description The people the caller shares a conversation with, with presence and status. For a
+     *     guest, these are the only people of the workspace they see.
+     */
+    get: operations['list_contacts']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/workspaces/{workspace_id}/conversations': {
     parameters: {
       query?: never
@@ -4441,6 +6023,292 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/workspaces/{workspace_id}/emoji': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * List Custom Emoji
+     * @description The custom emoji of the workspace, for the picker, by name.
+     */
+    get: operations['list_custom_emoji']
+    put?: never
+    /** Add Custom Emoji */
+    post: operations['add_custom_emoji']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/workspaces/{workspace_id}/emoji/{emoji_id}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    post?: never
+    /**
+     * Remove Custom Emoji
+     * @description Remove it (who added it, or an admin). Messages and reactions keep the name as text.
+     */
+    delete: operations['remove_custom_emoji']
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/workspaces/{workspace_id}/emoji/{emoji_id}/image': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /** Get Custom Emoji Image */
+    get: operations['get_custom_emoji_image']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/workspaces/{workspace_id}/exports': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * List Exports
+     * @description Your exports of this workspace, newest first.
+     *
+     *     `download_path` is null for an export that holds something you no longer
+     *     reach (a lower clearance, a private channel you left): it cannot be
+     *     downloaded, and `GET /exports/{id}` answers 404 for it.
+     */
+    get: operations['list_exports']
+    put?: never
+    /**
+     * Request Export
+     * @description Prepare an export of the workspace (owners and admins) or of one project (its admins).
+     *
+     *     It contains what you can read at your clearance when it is built: say so in
+     *     the interface, whatever the workspace holds. At most two exports are prepared
+     *     for a person at a time (409 `export.too_many`), one per workspace or project
+     *     (409 `export.in_progress`). Exports ready to download or being prepared are
+     *     limited per person (409 `export.too_many_ready`) and per workspace (409
+     *     `export.workspace_too_many_ready`), `params.limit` saying how many. Follow it with
+     *     `GET /exports/{id}`; the file is kept for `SYNA_EXPORT_RETENTION_HOURS`.
+     */
+    post: operations['request_export']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/workspaces/{workspace_id}/favourites': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * List Favourites
+     * @description The caller's favourites in their order, as far as the caller can open them now.
+     */
+    get: operations['list_favourites']
+    put?: never
+    /**
+     * Add Favourite
+     * @description Add something the caller can open at the end of their favourites.
+     *
+     *     Adding what is already a favourite changes nothing and answers 200. At the
+     *     limit, the favourites the caller can no longer open are deleted first to make
+     *     room. A browser session only (403 `auth.session_required`).
+     */
+    post: operations['add_favourite']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/workspaces/{workspace_id}/favourites/order': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    /**
+     * Reorder Favourites
+     * @description Put the caller's favourites in a new order.
+     *
+     *     The ones named come first, in the order given; the others follow as they
+     *     were, so a favourite added meanwhile from another tab is never lost. Names
+     *     that are not favourites of the caller are ignored. A browser session only
+     *     (403 `auth.session_required`).
+     */
+    put: operations['reorder_favourites']
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/workspaces/{workspace_id}/favourites/{kind}/{target_id}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    post?: never
+    /**
+     * Remove Favourite
+     * @description Remove a favourite of the caller. Removing what is not one changes nothing.
+     *
+     *     A browser session only (403 `auth.session_required`).
+     */
+    delete: operations['remove_favourite']
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/workspaces/{workspace_id}/graph': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Get Graph Overview
+     * @description The most connected nodes of the workspace, or of one project, with clusters.
+     *
+     *     Ask for the next nodes with `offset`: the edges returned connect them to
+     *     the nodes already received. Only what you can read is part of the graph.
+     */
+    get: operations['get_graph_overview']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/workspaces/{workspace_id}/graph/nodes/{node_id}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Get Graph Neighbourhood
+     * @description A node and its neighbours (`limit` from `offset`), and theirs with `depth=2`.
+     *
+     *     `node_id` is `page:<uuid>`, `whiteboard:<uuid>`, `item:<uuid>`,
+     *     `connection:<uuid>` or `person:<uuid>`. A node you cannot read is not found.
+     */
+    get: operations['get_graph_neighbourhood']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/workspaces/{workspace_id}/guests': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Invite Guests
+     * @description Invite people as guests of some channels: admins, or channel managers when the workspace
+     *     setting `guests` is `managers`, from a browser session. Each invitation link is shown
+     *     once.
+     */
+    post: operations['invite_guests']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/workspaces/{workspace_id}/guests/{user_id}/conversion': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Preview Guest Conversion
+     * @description What a guest would read as a member with this role and clearance.
+     */
+    get: operations['preview_guest_conversion']
+    put?: never
+    /**
+     * Convert Guest
+     * @description Make a guest a member of the workspace. Requires `confirm`, after the preview, and a
+     *     browser session.
+     */
+    post: operations['convert_guest']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/workspaces/{workspace_id}/health/stale-pages': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * List Stale Pages
+     * @description Pages without an edit or a review for longer than the workspace threshold.
+     *
+     *     Only pages of projects where the caller is an editor; ranked by how much
+     *     they are still linked and cited (counted among what the caller can read),
+     *     then oldest first.
+     */
+    get: operations['list_stale_pages']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/workspaces/{workspace_id}/invites': {
     parameters: {
       query?: never
@@ -4458,7 +6326,7 @@ export interface paths {
      * Create Invite
      * @description Invite an email to the workspace. The response carries the invitation link, shown once.
      *
-     *     Inviting an admin or owner, or above the lowest clearance, needs a browser session.
+     *     Any invitation adds a reader of the workspace, so it needs a browser session.
      */
     post: operations['create_invite']
     delete?: never
@@ -4518,7 +6386,7 @@ export interface paths {
      * @description Replace the link of a pending invite, for example when it was lost.
      *
      *     The previous link stops working; the new one is shown once and the invite
-     *     gets a new expiry.
+     *     gets a new expiry. It needs a browser session, like creating it.
      */
     post: operations['regenerate_invite_link']
     delete?: never
@@ -4659,6 +6527,8 @@ export interface paths {
     /**
      * Update Workspace Model
      * @description Use another provider, model or key for a slot in this workspace.
+     *
+     *     It decides where the workspace's content is sent: a browser session is needed.
      */
     put: operations['update_workspace_model']
     post?: never
@@ -4789,7 +6659,9 @@ export interface paths {
      * Remove Sample Workspace
      * @description Delete a sample workspace with all its content, for good. Owners only.
      *
-     *     Refused for any workspace that is not a sample.
+     *     Refused for any workspace that is not a sample. While its content is still being
+     *     written in the background the removal is tried again; 409 `sample.busy` when it
+     *     keeps losing: ask again in a moment.
      */
     delete: operations['remove_sample_workspace']
     options?: never
@@ -4809,6 +6681,26 @@ export interface paths {
      * @description The messages the caller saved, the most recently saved first.
      */
     get: operations['list_saved_messages']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/workspaces/{workspace_id}/scheduled-messages': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * List Scheduled Messages
+     * @description The caller's scheduled messages in the workspace: pending, failed and sent.
+     */
+    get: operations['list_scheduled_messages']
     put?: never
     post?: never
     delete?: never
@@ -4905,6 +6797,55 @@ export interface paths {
     patch: operations['update_workspace_settings']
     trace?: never
   }
+  '/api/v1/workspaces/{workspace_id}/sidebar': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Get Sidebar Layout
+     * @description The caller's layout as they saved it, or an empty one.
+     */
+    get: operations['get_sidebar_layout']
+    /**
+     * Replace Sidebar Layout
+     * @description Replace the caller's layout as a whole.
+     */
+    put: operations['replace_sidebar_layout']
+    post?: never
+    /**
+     * Reset Sidebar Layout
+     * @description Back to the default sidebar.
+     */
+    delete: operations['reset_sidebar_layout']
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/workspaces/{workspace_id}/threads': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * List My Threads
+     * @description The threads the caller wrote, replied in or follows, latest activity first, with their
+     *     unread counts. A thread of a conversation the caller cannot read now is not listed.
+     */
+    get: operations['list_my_threads']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/workspaces/{workspace_id}/usage': {
     parameters: {
       query?: never
@@ -4974,6 +6915,7 @@ export interface components {
       members: components['schemas']['AccessMember'][]
       /** Projects */
       projects: components['schemas']['AccessProject'][]
+      seats: components['schemas']['Seats']
     }
     /** AccessProject */
     AccessProject: {
@@ -5215,6 +7157,11 @@ export interface components {
       url: string | null
       /** Verified */
       verified: boolean | null
+      /**
+       * Whiteboard Id
+       * @description Set for a whiteboard: open it. `page_id` is then null.
+       */
+      whiteboard_id: string | null
       /** Workspace Id */
       workspace_id: string | null
     }
@@ -5234,6 +7181,11 @@ export interface components {
       question: string
       /** Title */
       title: string
+      /**
+       * Whiteboard Id
+       * @description Set when the topic is a whiteboard: `page_id` is then null.
+       */
+      whiteboard_id: string | null
     }
     /**
      * AskSuggestions
@@ -5567,6 +7519,12 @@ export interface components {
        */
       setup_required: boolean
     }
+    /**
+     * AuthorKind
+     * @description Who wrote a message. Text of bots and integrations is untrusted input.
+     * @enum {string}
+     */
+    AuthorKind: 'person' | 'bot' | 'integration' | 'assistant' | 'system'
     /** AuthorOut */
     AuthorOut: {
       /**
@@ -5635,6 +7593,12 @@ export interface components {
       status: 'would_write' | 'nothing_to_do' | 'skipped'
       /** Summary */
       summary: string | null
+      /**
+       * Unchanged
+       * @description What the rule would write is what is there already: nothing would change.
+       * @default false
+       */
+      unchanged: boolean
     }
     /** AutomationDryRunFact */
     AutomationDryRunFact: {
@@ -5661,6 +7625,16 @@ export interface components {
     /** AutomationLivingBlockCreate */
     AutomationLivingBlockCreate: {
       /**
+       * After Block Id
+       * @description The id of the block of the page after which the new block goes; it must be a block of the page outside living blocks. Without it, and without `at_start`, the block goes at the end.
+       */
+      after_block_id?: string | null
+      /**
+       * At Start
+       * @description Put the block first on the page.
+       */
+      at_start?: boolean
+      /**
        * Instruction
        * @description The question or instruction the block answers.
        */
@@ -5677,10 +7651,10 @@ export interface components {
        * @description A schedule, `memory_item` (when sources change) or `manual`.
        */
       trigger?:
-        | components['schemas']['RuleMemoryTriggerInput']
-        | components['schemas']['RulePageTriggerInput']
-        | components['schemas']['RuleScheduleTriggerInput']
-        | components['schemas']['RuleManualTriggerInput']
+        | components['schemas']['RuleMemoryTrigger']
+        | components['schemas']['RulePageTrigger']
+        | components['schemas']['RuleScheduleTrigger']
+        | components['schemas']['RuleManualTrigger']
     }
     /** AutomationLivingBlockOut */
     AutomationLivingBlockOut: {
@@ -5689,6 +7663,12 @@ export interface components {
        * @enum {string}
        */
       action: 'living_block' | 'digest'
+      /**
+       * Content State
+       * @description What the block shows, for clients to translate its text: waiting for its first refresh, emptied and waiting for one, ready, nothing found, or its last refresh failed (what is shown is from before).
+       * @enum {string}
+       */
+      content_state: 'preparing' | 'pending' | 'ready' | 'empty' | 'failed'
       /** Generated At */
       generated_at: string | null
       /** Instruction */
@@ -5713,14 +7693,25 @@ export interface components {
        */
       state: 'active' | 'disabled' | 'paused' | 'waiting_for_model'
     }
+    /**
+     * AutomationMatches
+     * @description The latest items a rule would act on, as the caller may read them.
+     */
+    AutomationMatches: {
+      /** Items */
+      items: components['schemas']['MemoryItemOut'][]
+    }
     /** AutomationOverview */
     AutomationOverview: {
       /** Cost Usd 24H */
       cost_usd_24h: string | null
       /** Model Call Budget */
       model_call_budget: number
-      /** Model Calls 24H */
-      model_calls_24h: number
+      /**
+       * Model Calls 24H
+       * @description Null unless the caller is an admin cleared for every level of the workspace.
+       */
+      model_calls_24h: number | null
       /** Model Configured */
       model_configured: boolean
       /** Rules */
@@ -5730,8 +7721,11 @@ export interface components {
     AutomationOverviewRule: {
       /** Action */
       action: string
-      /** Failures 24H */
-      failures_24h: number
+      /**
+       * Failures 24H
+       * @description Null unless the caller is cleared for all the rule reads (its owner's level).
+       */
+      failures_24h: number | null
       /**
        * Id
        * Format: uuid
@@ -5739,7 +7733,10 @@ export interface components {
       id: string
       /** Is Default */
       is_default: boolean
-      /** Last Run At */
+      /**
+       * Last Run At
+       * @description Null too when the caller is not cleared for all the rule reads.
+       */
       last_run_at: string | null
       /** Last Status */
       last_status: string | null
@@ -5748,7 +7745,7 @@ export interface components {
       /** Project Id */
       project_id: string | null
       /** Runs 24H */
-      runs_24h: number
+      runs_24h: number | null
       /**
        * State
        * @enum {string}
@@ -5761,14 +7758,14 @@ export interface components {
     AutomationRuleCreate: {
       /** Action */
       action:
-        | components['schemas']['RuleSummariseActionInput']
-        | components['schemas']['RuleExtractFactsActionInput']
-        | components['schemas']['RuleClassifyActionInput']
-        | components['schemas']['RuleDigestActionInput']
-        | components['schemas']['RuleNotifyActionInput']
-        | components['schemas']['RuleConnectionActionInput']
-        | components['schemas']['RuleLivingBlockActionInput']
-      conditions?: components['schemas']['RuleConditionsInput']
+        | components['schemas']['RuleSummariseAction']
+        | components['schemas']['RuleExtractFactsAction']
+        | components['schemas']['RuleClassifyAction']
+        | components['schemas']['RuleDigestAction']
+        | components['schemas']['RuleNotifyAction']
+        | components['schemas']['RuleConnectionAction']
+        | components['schemas']['RuleLivingBlockAction']
+      conditions?: components['schemas']['RuleConditions']
       /** Enabled */
       enabled?: boolean
       /** Name */
@@ -5780,13 +7777,16 @@ export interface components {
       project_id?: string | null
       /** Trigger */
       trigger:
-        | components['schemas']['RuleMemoryTriggerInput']
-        | components['schemas']['RulePageTriggerInput']
-        | components['schemas']['RuleScheduleTriggerInput']
-        | components['schemas']['RuleManualTriggerInput']
+        | components['schemas']['RuleMemoryTrigger']
+        | components['schemas']['RulePageTrigger']
+        | components['schemas']['RuleScheduleTrigger']
+        | components['schemas']['RuleManualTrigger']
     }
-    /** AutomationRuleOut */
-    AutomationRuleOut: {
+    /**
+     * AutomationRuleDraft
+     * @description A rule that is not saved: what creating it would take.
+     */
+    AutomationRuleDraft: {
       /** Action */
       action:
         | components['schemas']['RuleSummariseAction']
@@ -5796,12 +7796,65 @@ export interface components {
         | components['schemas']['RuleNotifyAction']
         | components['schemas']['RuleConnectionAction']
         | components['schemas']['RuleLivingBlockAction']
+      conditions?: components['schemas']['RuleConditions']
+      /**
+       * Project Id
+       * @description Null: a workspace-wide rule (admins only).
+       */
+      project_id?: string | null
+      /** Trigger */
+      trigger:
+        | components['schemas']['RuleMemoryTrigger']
+        | components['schemas']['RulePageTrigger']
+        | components['schemas']['RuleScheduleTrigger']
+        | components['schemas']['RuleManualTrigger']
+    }
+    /** AutomationRuleDryRunRequest */
+    AutomationRuleDryRunRequest: {
+      /** Action */
+      action:
+        | components['schemas']['RuleSummariseAction']
+        | components['schemas']['RuleExtractFactsAction']
+        | components['schemas']['RuleClassifyAction']
+        | components['schemas']['RuleDigestAction']
+        | components['schemas']['RuleNotifyAction']
+        | components['schemas']['RuleConnectionAction']
+        | components['schemas']['RuleLivingBlockAction']
+      conditions?: components['schemas']['RuleConditions']
+      /**
+       * Item Id
+       * @description The item to try an item rule on; page rules ignore it.
+       */
+      item_id?: string | null
+      /**
+       * Project Id
+       * @description Null: a workspace-wide rule (admins only).
+       */
+      project_id?: string | null
+      /** Trigger */
+      trigger:
+        | components['schemas']['RuleMemoryTrigger']
+        | components['schemas']['RulePageTrigger']
+        | components['schemas']['RuleScheduleTrigger']
+        | components['schemas']['RuleManualTrigger']
+    }
+    /** AutomationRuleOut */
+    AutomationRuleOut: {
+      /** Action */
+      action:
+        | components['schemas']['RuleSummariseActionOut']
+        | components['schemas']['RuleExtractFactsActionOut']
+        | components['schemas']['RuleClassifyActionOut']
+        | components['schemas']['RuleDigestActionOut']
+        | components['schemas']['RuleNotifyActionOut']
+        | components['schemas']['RuleConnectionActionOut']
+        | components['schemas']['RuleLivingBlockActionOut']
       /**
        * Can Edit
        * @description Whether the caller may change this rule.
        */
       can_edit: boolean
-      conditions: components['schemas']['RuleConditions']
+      conditions: components['schemas']['RuleConditionsOut']
       /**
        * Created At
        * Format: date-time
@@ -5851,10 +7904,10 @@ export interface components {
       state: 'active' | 'disabled' | 'paused' | 'waiting_for_model'
       /** Trigger */
       trigger:
-        | components['schemas']['RuleMemoryTrigger']
-        | components['schemas']['RulePageTrigger']
-        | components['schemas']['RuleScheduleTrigger']
-        | components['schemas']['RuleManualTrigger']
+        | components['schemas']['RuleMemoryTriggerOut']
+        | components['schemas']['RulePageTriggerOut']
+        | components['schemas']['RuleScheduleTriggerOut']
+        | components['schemas']['RuleManualTriggerOut']
       /**
        * Updated At
        * Format: date-time
@@ -5874,16 +7927,16 @@ export interface components {
       /** Action */
       action?:
         | (
-            | components['schemas']['RuleSummariseActionInput']
-            | components['schemas']['RuleExtractFactsActionInput']
-            | components['schemas']['RuleClassifyActionInput']
-            | components['schemas']['RuleDigestActionInput']
-            | components['schemas']['RuleNotifyActionInput']
-            | components['schemas']['RuleConnectionActionInput']
-            | components['schemas']['RuleLivingBlockActionInput']
+            | components['schemas']['RuleSummariseAction']
+            | components['schemas']['RuleExtractFactsAction']
+            | components['schemas']['RuleClassifyAction']
+            | components['schemas']['RuleDigestAction']
+            | components['schemas']['RuleNotifyAction']
+            | components['schemas']['RuleConnectionAction']
+            | components['schemas']['RuleLivingBlockAction']
           )
         | null
-      conditions?: components['schemas']['RuleConditionsInput'] | null
+      conditions?: components['schemas']['RuleConditions'] | null
       /** Enabled */
       enabled?: boolean | null
       /** Name */
@@ -5891,10 +7944,10 @@ export interface components {
       /** Trigger */
       trigger?:
         | (
-            | components['schemas']['RuleMemoryTriggerInput']
-            | components['schemas']['RulePageTriggerInput']
-            | components['schemas']['RuleScheduleTriggerInput']
-            | components['schemas']['RuleManualTriggerInput']
+            | components['schemas']['RuleMemoryTrigger']
+            | components['schemas']['RulePageTrigger']
+            | components['schemas']['RuleScheduleTrigger']
+            | components['schemas']['RuleManualTrigger']
           )
         | null
     }
@@ -5933,7 +7986,7 @@ export interface components {
       rule_id: string
       /**
        * Skipped
-       * @description Reason to count: confidentiality (above the external processing ceiling), no_access, conditions, unchanged, duplicate, rejected_output, too_short, budget, waiting_for_model, page_unavailable, connection_paused.
+       * @description Reason to count: confidentiality (above the external processing ceiling, or not readable by every reader of the target channel), no_access, conditions, unchanged, duplicate, rejected_output, too_short, budget, waiting_for_model, page_unavailable, channel_unavailable, connection_paused.
        */
       skipped: {
         [key: string]: number
@@ -5949,8 +8002,23 @@ export interface components {
       target_type: string | null
       /** Trigger */
       trigger: string
+      /**
+       * Unchanged
+       * @description The run produced what was there already, so it wrote nothing.
+       */
+      readonly unchanged: boolean
       /** Written Count */
       written_count: number
+    }
+    /** AutomationRunPage */
+    AutomationRunPage: {
+      /** Items */
+      items: components['schemas']['AutomationRunOut'][]
+      /**
+       * Next Cursor
+       * @description Pass it as `cursor` to get the next, older page. Null on the last page.
+       */
+      next_cursor: string | null
     }
     /** AutomationRunQueued */
     AutomationRunQueued: {
@@ -5964,6 +8032,27 @@ export interface components {
        * Format: uuid
        */
       rule_id: string
+    }
+    /** AwayUpdate */
+    AwayUpdate: {
+      /**
+       * Away
+       * @description Shown as away while connected, until set back to false.
+       */
+      away: boolean
+    }
+    /** Body_add_custom_emoji */
+    Body_add_custom_emoji: {
+      /**
+       * Image
+       * @description PNG, GIF or WebP, small and square.
+       */
+      image: string
+      /**
+       * Name
+       * @description Like `party-parrot`.
+       */
+      name: string
     }
     /** Body_create_import */
     Body_create_import: {
@@ -6012,6 +8101,520 @@ export interface components {
       /** File */
       file: string
     }
+    /** Bookmarklet */
+    Bookmarklet: {
+      /**
+       * Capture Url
+       * @description The page of the web app the bookmarklet opens.
+       */
+      capture_url: string
+      /**
+       * Source
+       * @description The `javascript:` link to drag to the bookmarks bar.
+       */
+      source: string
+    }
+    /** BotCreate */
+    BotCreate: {
+      /** Avatar */
+      avatar?: string
+      /** Description */
+      description?: string
+      /** Name */
+      name: string
+    }
+    /**
+     * BotDeliveryOut
+     * @description One event sent to a bot. Never its content.
+     */
+    BotDeliveryOut: {
+      /** Attempts */
+      attempts: number
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string
+      /** Delivered At */
+      delivered_at: string | null
+      /**
+       * Error
+       * @description What went wrong with the last attempt.
+       */
+      error: string | null
+      /** Event Type */
+      event_type: string
+      /**
+       * Id
+       * Format: uuid
+       * @description The `X-Syna-Delivery` header of the request.
+       */
+      id: string
+      /** Last Attempt At */
+      last_attempt_at: string | null
+      /** Next Attempt At */
+      next_attempt_at: string | null
+      /**
+       * Response Status
+       * @description The status of the last answer, if any.
+       */
+      response_status: number | null
+      status: components['schemas']['BotDeliveryStatus']
+    }
+    /**
+     * BotDeliveryStatus
+     * @enum {string}
+     */
+    BotDeliveryStatus: 'pending' | 'delivered' | 'failed' | 'dropped'
+    /**
+     * BotEventsOut
+     * @description Where a bot receives its events and how the sending goes.
+     */
+    BotEventsOut: {
+      /**
+       * Active
+       * @description An address is set and the events are not paused.
+       */
+      active: boolean
+      /**
+       * Failing Since
+       * @description Start of the current run of failures.
+       */
+      failing_since: string | null
+      /**
+       * Failure Count
+       * @description Failed attempts in a row.
+       */
+      failure_count: number
+      /**
+       * Pause Reason
+       * @description Why the events were paused, in plain words.
+       */
+      pause_reason: string | null
+      /** Paused At */
+      paused_at: string | null
+      /**
+       * Secret
+       * @description The signing secret, only in the answer that created or rotated it: it is stored encrypted and never shown again.
+       */
+      secret: string | null
+      /**
+       * Url
+       * @description Null when the bot receives no signed events.
+       */
+      url: string | null
+    }
+    /** BotEventsUpdate */
+    BotEventsUpdate: {
+      /**
+       * Url
+       * @description Where the signed events are sent: https on a public address, unless the operator allows the host (`SYNA_BOT_ALLOWED_HOSTS`).
+       */
+      url: string
+    }
+    /** BotOut */
+    BotOut: {
+      /**
+       * Active
+       * @description False once an admin deactivated it.
+       */
+      active: boolean
+      /**
+       * Avatar
+       * @description An emoji, or the `:name:` of a custom one; may be empty.
+       */
+      avatar: string
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string
+      /** Deactivated At */
+      deactivated_at: string | null
+      /** Description */
+      description: string
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      /**
+       * Installed By Id
+       * @description The admin who installed it.
+       */
+      installed_by_id: string | null
+      /** Name */
+      name: string
+      /**
+       * User Id
+       * Format: uuid
+       * @description Its account: the `author_id` of its messages.
+       */
+      user_id: string
+      /**
+       * Workspace Id
+       * Format: uuid
+       */
+      workspace_id: string
+    }
+    /**
+     * BotProfile
+     * @description What every member of the workspace sees of a bot, to tell it from a person.
+     */
+    BotProfile: {
+      /**
+       * Active
+       * @description False once an admin deactivated it.
+       */
+      active: boolean
+      /**
+       * Avatar
+       * @description An emoji, or the `:name:` of a custom one; may be empty.
+       */
+      avatar: string
+      /** Description */
+      description: string
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      /** Name */
+      name: string
+      /**
+       * User Id
+       * Format: uuid
+       * @description Its account: the `author_id` of its messages.
+       */
+      user_id: string
+      /**
+       * Workspace Id
+       * Format: uuid
+       */
+      workspace_id: string
+    }
+    /**
+     * BotSelf
+     * @description The bot as it sees itself through its own token.
+     */
+    BotSelf: {
+      /**
+       * Active
+       * @description False once an admin deactivated it.
+       */
+      active: boolean
+      /**
+       * Avatar
+       * @description An emoji, or the `:name:` of a custom one; may be empty.
+       */
+      avatar: string
+      /**
+       * Commands
+       * @description The slash commands it registered.
+       */
+      commands: components['schemas']['CommandOut'][]
+      /** Description */
+      description: string
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      /** Name */
+      name: string
+      /**
+       * User Id
+       * Format: uuid
+       * @description Its account: the `author_id` of its messages.
+       */
+      user_id: string
+      /**
+       * Workspace Id
+       * Format: uuid
+       */
+      workspace_id: string
+    }
+    /** BotTokenCreate */
+    BotTokenCreate: {
+      /** Expires At */
+      expires_at?: string | null
+      /** Name */
+      name: string
+    }
+    /** BotTokenCreated */
+    BotTokenCreated: {
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string
+      /** Expires At */
+      expires_at: string | null
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      /** Last Used At */
+      last_used_at: string | null
+      /** Name */
+      name: string
+      /**
+       * Token
+       * @description Shown only once: it is stored hashed. Send it as `Authorization: Bearer`.
+       */
+      token: string
+    }
+    /** BotTokenOut */
+    BotTokenOut: {
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string
+      /** Expires At */
+      expires_at: string | null
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      /** Last Used At */
+      last_used_at: string | null
+      /** Name */
+      name: string
+    }
+    /** BotUpdate */
+    BotUpdate: {
+      /** Avatar */
+      avatar?: string | null
+      /** Description */
+      description?: string | null
+      /** Name */
+      name?: string | null
+    }
+    /**
+     * BotUserName
+     * @description A person of one of the bot's conversations, as the bot may name them.
+     */
+    BotUserName: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      /** Name */
+      name: string
+    }
+    /** CaptureCreate */
+    CaptureCreate: {
+      /**
+       * Client
+       * @description bookmarklet, share, or the name of a client.
+       */
+      client?: string | null
+      /** Note */
+      note?: string | null
+      /**
+       * Text
+       * @description Text selected on the page.
+       */
+      text?: string | null
+      /** Title */
+      title?: string | null
+      /** Url */
+      url?: string | null
+    }
+    /** CaptureDetail */
+    CaptureDetail: {
+      /** Client */
+      client: string | null
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string
+      /**
+       * Excerpt
+       * @description The start of the selected text, or of the page's text.
+       */
+      excerpt: string
+      fetch: components['schemas']['CaptureFetch']
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      /** Note */
+      note: string | null
+      /**
+       * Page Text
+       * @description The readable text of the page. Untrusted.
+       */
+      page_text: string | null
+      /** Page Title */
+      page_title: string | null
+      /**
+       * Text
+       * @description The selected text.
+       */
+      text: string | null
+      /**
+       * Title
+       * @description The title given, else the page's, else the link.
+       */
+      title: string | null
+      /**
+       * Updated At
+       * Format: date-time
+       */
+      updated_at: string
+      /** Url */
+      url: string | null
+    }
+    /** CaptureFetch */
+    CaptureFetch: {
+      /**
+       * Error
+       * @description Why the page could not be read, in plain language.
+       */
+      error: string | null
+      /** @description Null: nothing to read. pending, done, or failed with `error`. */
+      state: components['schemas']['FetchState'] | null
+    }
+    /** CaptureFileRequest */
+    CaptureFileRequest: {
+      file_as?: components['schemas']['FileAs']
+      /**
+       * Level Rank
+       * @description Null: the default level of the project.
+       */
+      level_rank?: number | null
+      /**
+       * Parent Page Id
+       * @description Pages only: file under this page of the project.
+       */
+      parent_page_id?: string | null
+      /**
+       * Project Id
+       * Format: uuid
+       */
+      project_id: string
+    }
+    /** CaptureFiled */
+    CaptureFiled: {
+      file_as: components['schemas']['FileAs']
+      /**
+       * Item Id
+       * @description The memory note, when filed as a note.
+       */
+      item_id: string | null
+      /**
+       * Page Id
+       * @description The page, when filed as a page.
+       */
+      page_id: string | null
+      /**
+       * Project Id
+       * Format: uuid
+       */
+      project_id: string
+    }
+    /** CaptureOut */
+    CaptureOut: {
+      /** Client */
+      client: string | null
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string
+      /**
+       * Excerpt
+       * @description The start of the selected text, or of the page's text.
+       */
+      excerpt: string
+      fetch: components['schemas']['CaptureFetch']
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      /** Note */
+      note: string | null
+      /** Page Title */
+      page_title: string | null
+      /**
+       * Text
+       * @description The selected text.
+       */
+      text: string | null
+      /**
+       * Title
+       * @description The title given, else the page's, else the link.
+       */
+      title: string | null
+      /**
+       * Updated At
+       * Format: date-time
+       */
+      updated_at: string
+      /** Url */
+      url: string | null
+    }
+    /** CaptureTokenCreate */
+    CaptureTokenCreate: {
+      /** Name */
+      name: string
+    }
+    /** CaptureTokenCreated */
+    CaptureTokenCreated: {
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      /** Last Used At */
+      last_used_at: string | null
+      /** Name */
+      name: string
+      /**
+       * Token
+       * @description Shown once: `Authorization: Bearer syna_cap_...`.
+       */
+      token: string
+    }
+    /** CaptureTokenOut */
+    CaptureTokenOut: {
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      /** Last Used At */
+      last_used_at: string | null
+      /** Name */
+      name: string
+    }
+    /** CaptureUpdate */
+    CaptureUpdate: {
+      /** Note */
+      note?: string | null
+      /** Text */
+      text?: string | null
+      /** Title */
+      title?: string | null
+    }
     /** ChannelCreate */
     ChannelCreate: {
       /** Description */
@@ -6030,6 +8633,92 @@ export interface components {
       /** Topic */
       topic?: string
     }
+    /** CommandIn */
+    CommandIn: {
+      /**
+       * Argument Hint
+       * @description What to type after the name, e.g. `[environment]`.
+       */
+      argument_hint?: string
+      /** Description */
+      description?: string
+      /**
+       * Name
+       * @description Typed after the slash: lowercase letters, digits, - and _.
+       */
+      name: string
+    }
+    /** CommandInvoke */
+    CommandInvoke: {
+      /**
+       * Text
+       * @description What the person typed, starting with `/name`.
+       */
+      text: string
+      /**
+       * Thread Root Id
+       * @description The thread the command was typed in.
+       */
+      thread_root_id?: string | null
+    }
+    /**
+     * CommandInvoked
+     * @description The command was handed to its bot; nothing was posted.
+     */
+    CommandInvoked: {
+      bot: components['schemas']['BotProfile']
+      /** Command */
+      command: string
+      /**
+       * Expires At
+       * Format: date-time
+       * @description Until when the bot can answer.
+       */
+      expires_at: string
+      /**
+       * Invocation Id
+       * Format: uuid
+       */
+      invocation_id: string
+    }
+    /** CommandOut */
+    CommandOut: {
+      /** Argument Hint */
+      argument_hint: string
+      /** Description */
+      description: string
+      /** Name */
+      name: string
+    }
+    /** CommandResponse */
+    CommandResponse: {
+      /**
+       * Body
+       * @description Markdown, with references as in messages.
+       */
+      body: string
+      /**
+       * Handle
+       * @description The `response_handle` of the `command.invoked` event.
+       */
+      handle: string
+      /**
+       * Visibility
+       * @description `ephemeral`: only the person who invoked the command sees it, live, and it is never stored. `conversation`: a message of the bot, in the thread of the command.
+       * @enum {string}
+       */
+      visibility?: 'ephemeral' | 'conversation'
+    }
+    /** CommandResponseOut */
+    CommandResponseOut: {
+      /** @description The message posted, for `conversation`. */
+      message: components['schemas']['MessageOut'] | null
+      /**
+       * Visibility
+       * @enum {string}
+       */
+      visibility: 'ephemeral' | 'conversation'
+    }
     /** CommentAnchor */
     CommentAnchor: {
       /**
@@ -6037,6 +8726,27 @@ export interface components {
        * @description The passage as it reads now: shown when the anchor is gone.
        */
       quote: string
+    }
+    /**
+     * CommentAnchorWrite
+     * @description Where a thread's passage is in the page, for the server to mark it.
+     */
+    CommentAnchorWrite: {
+      /**
+       * Block Id
+       * @description The `id` of the `blockContainer` of the passage.
+       */
+      block_id: string
+      /**
+       * End
+       * @description Where the passage ends: `end` > `start`.
+       */
+      end: number
+      /**
+       * Start
+       * @description Position of the passage in the text of the block, in UTF-16 units.
+       */
+      start: number
     }
     /** CommentCitation */
     CommentCitation: {
@@ -6511,6 +9221,18 @@ export interface components {
        * @description The state in plain language.
        */
       sentence: string
+      /**
+       * Sentence Code
+       * @description Stable code of the sentence, `connection.health.*`.
+       */
+      sentence_code: string
+      /**
+       * Sentence Params
+       * @description The values the sentence states.
+       */
+      sentence_params: {
+        [key: string]: unknown
+      }
     }
     /** ConnectionOut */
     ConnectionOut: {
@@ -6592,8 +9314,25 @@ export interface components {
       code: string
       /** Fix */
       fix: string | null
+      /**
+       * Fix Code
+       * @description Stable code of the fix.
+       */
+      fix_code: string | null
       /** Message */
       message: string
+      /**
+       * Message Code
+       * @description Stable code of the sentence, to say it in another language: `connection.from_connector` when a connector wrote it (its text is all there is). Null for a problem recorded before codes existed.
+       */
+      message_code: string | null
+      /**
+       * Params
+       * @description The values the sentences state.
+       */
+      params: {
+        [key: string]: unknown
+      }
     }
     /**
      * ConnectionRunOut
@@ -6634,6 +9373,18 @@ export interface components {
       id: string
       /** Message */
       message: string | null
+      /**
+       * Message Code
+       * @description Stable code of the message, to say it in another language: `connection.run.*`, or the code of the problem that failed the run. Null for a run recorded before codes existed.
+       */
+      message_code: string | null
+      /**
+       * Message Params
+       * @description The values the message states.
+       */
+      message_params: {
+        [key: string]: unknown
+      }
       /**
        * Seen
        * @description None when the caller cannot read everything the connection may import (its items at the top level of the workspace included).
@@ -6804,6 +9555,59 @@ export interface components {
       /** Title */
       title: string
     }
+    /** Contact */
+    Contact: {
+      /** Is Guest */
+      is_guest: boolean
+      /** Name */
+      name: string
+      /** Notifications Paused Until */
+      notifications_paused_until: string | null
+      /**
+       * Presence
+       * @enum {string}
+       */
+      presence: 'online' | 'away' | 'offline'
+      status: components['schemas']['StatusOut'] | null
+      /**
+       * User Id
+       * Format: uuid
+       */
+      user_id: string
+    }
+    /**
+     * ContentMoveChange
+     * @description Who gains access when content moves to another project (pages, whiteboards).
+     */
+    ContentMoveChange: {
+      /**
+       * From Project Id
+       * Format: uuid
+       */
+      from_project_id: string
+      /**
+       * Gained Access
+       * @description Members who read some of the moved content only after the move, counted by their role in the target project and their clearance, without names.
+       */
+      gained_access: components['schemas']['AudienceGain'][]
+      /** Gained Total */
+      gained_total: number
+      /**
+       * Items
+       * @description How many pages (the subtree) or whiteboards move.
+       */
+      items: number
+      /**
+       * To Project Id
+       * Format: uuid
+       */
+      to_project_id: string
+      /**
+       * Widening
+       * @description Whether the move needs `confirm_widening`: somebody gains access, or the content leaves a private project for one open to the whole workspace (everyone who joins later gains access too).
+       */
+      widening: boolean
+    }
     /**
      * ConversationAudiencePreview
      * @description Who could read a channel with another level or visibility, before changing it.
@@ -6833,6 +9637,17 @@ export interface components {
        * @description True when the change needs `confirm_widening`.
        */
       widening: boolean
+    }
+    /** ConversationCommandOut */
+    ConversationCommandOut: {
+      /** Argument Hint */
+      argument_hint: string
+      /** @description The bot that answers it. */
+      bot: components['schemas']['BotProfile']
+      /** Description */
+      description: string
+      /** Name */
+      name: string
     }
     /**
      * ConversationKind
@@ -6945,12 +9760,33 @@ export interface components {
       /** Topic */
       topic?: string | null
     }
+    /** CustomEmojiOut */
+    CustomEmojiOut: {
+      /** Created At */
+      created_at: string
+      /** Created By Id */
+      created_by_id: string | null
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      /** Name */
+      name: string
+      /** Url */
+      url: string
+    }
     /** DatabaseBulkOutcome */
     DatabaseBulkOutcome: {
       /**
        * Row Ids
-       * @description Rows changed, or pages trashed.
+       * @description Rows changed, or pages trashed or restored.
        */
+      row_ids: string[]
+    }
+    /** DatabaseBulkRestore */
+    DatabaseBulkRestore: {
+      /** Row Ids */
       row_ids: string[]
     }
     /** DatabaseBulkTrash */
@@ -6966,6 +9802,97 @@ export interface components {
       values: {
         [key: string]: unknown
       }
+    }
+    /** DatabaseCalculation */
+    DatabaseCalculation: {
+      /**
+       * Code
+       * @description `too_large` when computing it would take too much (never a partial number), `not_applicable` when a formula or rollup gives values the function does not fit.
+       */
+      code: string | null
+      /**
+       * Error
+       * @description Why there is no value, in plain English; `code` tells it apart.
+       */
+      error: string | null
+      /** Function */
+      function: string
+      /** Property */
+      property: string
+      /**
+       * Value
+       * @description A number, an ISO date for `earliest` and `latest`, or null: no value to calculate from, or `error` is set.
+       */
+      value: number | string | null
+    }
+    /** DatabaseCalculationGroup */
+    DatabaseCalculationGroup: {
+      /** Count */
+      count: number
+      /** Hidden */
+      hidden: boolean
+      /** Key */
+      key: string | null
+      /**
+       * Results
+       * @description The calculations over the rows of this group, in the order of `results`.
+       */
+      results: components['schemas']['DatabaseCalculation'][]
+    }
+    /**
+     * DatabaseCalculationQuery
+     * @description What to calculate over: a view and, on top of it, an ad-hoc filter, as in a query.
+     */
+    DatabaseCalculationQuery: {
+      /**
+       * Calculations
+       * @description `{property id: function}` to use instead of the `calculations` of the view, to try them before saving them. `none` leaves a property out.
+       */
+      calculations?: {
+        [key: string]: string
+      } | null
+      /**
+       * Filter
+       * @description AND-ed with the filter of the view (see filter_mode).
+       */
+      filter?: {
+        [key: string]: unknown
+      } | null
+      /**
+       * Filter Mode
+       * @enum {string}
+       */
+      filter_mode?: 'and' | 'replace'
+      /**
+       * Group By
+       * @description Replaces the grouping of the view when given.
+       */
+      group_by?: string | null
+      /**
+       * Search
+       * @description Matches titles.
+       */
+      search?: string | null
+      /** View Id */
+      view_id?: string | null
+    }
+    /** DatabaseCalculations */
+    DatabaseCalculations: {
+      /**
+       * Groups
+       * @description When the view is grouped: the groups of a query, each with its results.
+       */
+      groups: components['schemas']['DatabaseCalculationGroup'][] | null
+      /**
+       * Results
+       * @description One per property with a calculation, in display order.
+       */
+      results: components['schemas']['DatabaseCalculation'][]
+      /**
+       * Total
+       * @description Matching rows the caller can read.
+       */
+      total: number
     }
     /** DatabaseCreate */
     DatabaseCreate: {
@@ -7257,11 +10184,17 @@ export interface components {
       cursor?: string | null
       /**
        * Filter
-       * @description AND-ed with the filter of the view.
+       * @description AND-ed with the filter of the view (see filter_mode).
        */
       filter?: {
         [key: string]: unknown
       } | null
+      /**
+       * Filter Mode
+       * @description `replace` ignores the filter of the view for this request and uses `filter` alone (none at all when it is absent), to try a filter before saving it.
+       * @enum {string}
+       */
+      filter_mode?: 'and' | 'replace'
       /** @description Return only the rows of this group (counts cover all). */
       group?: components['schemas']['DatabaseGroupKey'] | null
       /**
@@ -7727,12 +10660,49 @@ export interface components {
       field: string | null
       /** Fix */
       fix: string | null
+      /**
+       * Fix Code
+       * @description Stable code of the fix.
+       */
+      fix_code: string | null
       /** Message */
       message: string
+      /**
+       * Message Code
+       * @description Stable code of the message, to say it in another language: `connection.from_connector` when a connector wrote it.
+       */
+      message_code: string
       /** Ok */
       ok: boolean
+      /**
+       * Params
+       * @description The values the sentences state.
+       */
+      params: {
+        [key: string]: unknown
+      }
       /** Resources */
       resources: components['schemas']['DiscoveredResource'][]
+    }
+    /**
+     * EdgeType
+     * @enum {string}
+     */
+    EdgeType: 'cites' | 'links' | 'evidence' | 'parent' | 'imported_by' | 'authored_by'
+    /** EmailTest */
+    EmailTest: {
+      /**
+       * To
+       * @description The caller's own address by default.
+       */
+      to?: string | null
+    }
+    /** EmailTestResult */
+    EmailTestResult: {
+      /** Detail */
+      detail: string
+      /** Sent */
+      sent: boolean
     }
     /**
      * ErrorResponse
@@ -7763,10 +10733,20 @@ export interface components {
       code: components['schemas']['ProblemCode'] | null
       /** Fix */
       fix: string | null
+      /**
+       * Fix Code
+       * @description Stable code of the fix.
+       */
+      fix_code: string | null
       /** Items */
       items: number | null
       /** Message */
       message: string
+      /**
+       * Message Code
+       * @description Stable code of the message, to say it in another language: `connection.from_connector` when a connector wrote it.
+       */
+      message_code: string
       /**
        * Minutes
        * @description Rough duration of the first import.
@@ -7776,7 +10756,95 @@ export interface components {
       note: string | null
       /** Ok */
       ok: boolean
+      /**
+       * Params
+       * @description The values the sentences state.
+       */
+      params: {
+        [key: string]: unknown
+      }
     }
+    /** ExportCreate */
+    ExportCreate: {
+      /**
+       * Project Id
+       * @description Export only this project (project admins can do this).
+       */
+      project_id?: string | null
+    }
+    /** ExportError */
+    ExportError: {
+      /**
+       * Code
+       * @description no_access, too_large or failed.
+       */
+      code: string
+      /**
+       * Message
+       * @description What happened and what to do, in plain language.
+       */
+      message: string
+    }
+    /** ExportOut */
+    ExportOut: {
+      /**
+       * Counts
+       * @description pages, databases, memory_items, facts, whiteboards, attachments.
+       */
+      counts: {
+        [key: string]: number
+      }
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string
+      /**
+       * Download Path
+       * @description Relative to the API root, with your browser session, while ready.
+       */
+      download_path: string | null
+      error: components['schemas']['ExportError'] | null
+      /**
+       * Expires At
+       * @description Until when the file can be downloaded.
+       */
+      expires_at: string | null
+      /** Finished At */
+      finished_at: string | null
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      /**
+       * Progress
+       * @description Percent done.
+       */
+      progress: number
+      /** Project Id */
+      project_id: string | null
+      /** Size Bytes */
+      size_bytes: number | null
+      /**
+       * Stage
+       * @description While running: pages, memory, attachments, packing.
+       */
+      stage: string | null
+      /** Started At */
+      started_at: string | null
+      status: components['schemas']['ExportStatus']
+      /**
+       * Workspace Id
+       * Format: uuid
+       */
+      workspace_id: string
+    }
+    /**
+     * ExportStatus
+     * @enum {string}
+     */
+    ExportStatus: 'queued' | 'running' | 'ready' | 'failed' | 'expired'
     /**
      * ExtractionState
      * @enum {string}
@@ -7819,6 +10887,83 @@ export interface components {
       /** Task Name */
       task_name: string
     }
+    /** FavouriteOrder */
+    FavouriteOrder: {
+      /**
+       * Items
+       * @description The favourites in their new order. Those left out follow, as they were.
+       */
+      items: components['schemas']['FavouriteTarget'][]
+    }
+    /** FavouriteOut */
+    FavouriteOut: {
+      /** Conversation Kind */
+      conversation_kind: ('channel' | 'direct' | 'group') | null
+      /**
+       * Icon
+       * @description The page's own icon, if it has one.
+       */
+      icon: string | null
+      /**
+       * Is Private
+       * @description For a conversation.
+       */
+      is_private: boolean | null
+      /**
+       * Kind
+       * @enum {string}
+       */
+      kind: 'project' | 'page' | 'whiteboard' | 'conversation'
+      /** Page Kind */
+      page_kind: ('doc' | 'database' | 'whiteboard' | 'row') | null
+      /**
+       * Path
+       * @description The titles of the pages above it that the caller can open, from the root.
+       */
+      path: string[]
+      /** @description Where it lives (a project: itself); None for a direct conversation, and for a channel whose project the caller cannot open. */
+      project: components['schemas']['FavouriteProject'] | null
+      /**
+       * Target Id
+       * Format: uuid
+       */
+      target_id: string
+      /**
+       * Title
+       * @description Empty for a direct or group conversation: named by its people.
+       */
+      title: string
+    }
+    /** FavouriteProject */
+    FavouriteProject: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      /** Name */
+      name: string
+      /** Slug */
+      slug: string
+    }
+    /** FavouriteTarget */
+    FavouriteTarget: {
+      /**
+       * Kind
+       * @enum {string}
+       */
+      kind: 'project' | 'page' | 'whiteboard' | 'conversation'
+      /**
+       * Target Id
+       * Format: uuid
+       */
+      target_id: string
+    }
+    /** FavouritesOut */
+    FavouritesOut: {
+      /** Items */
+      items: components['schemas']['FavouriteOut'][]
+    }
     /** FeatureUsage */
     FeatureUsage: {
       /** Calls */
@@ -7834,6 +10979,16 @@ export interface components {
       /** Unpriced Calls */
       unpriced_calls: number
     }
+    /**
+     * FetchState
+     * @enum {string}
+     */
+    FetchState: 'pending' | 'done' | 'failed'
+    /**
+     * FileAs
+     * @enum {string}
+     */
+    FileAs: 'note' | 'page'
     /** FileExtraction */
     FileExtraction: {
       /**
@@ -7857,6 +11012,188 @@ export interface components {
        * @description The text was cut at the character limit.
        */
       truncated: boolean
+    }
+    /** GainedProject */
+    GainedProject: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      /** Name */
+      name: string
+    }
+    /** GraphCluster */
+    GraphCluster: {
+      /**
+       * Count
+       * @description Nodes you can read, with or without edges.
+       */
+      count: number
+      /** Kind */
+      kind: string
+      node_type: components['schemas']['NodeType']
+      /**
+       * Project Id
+       * Format: uuid
+       */
+      project_id: string
+      /** Project Name */
+      project_name: string
+    }
+    /** GraphEdge */
+    GraphEdge: {
+      /** Source */
+      source: string
+      /** Target */
+      target: string
+      type: components['schemas']['EdgeType']
+    }
+    /** GraphNeighbourhood */
+    GraphNeighbourhood: {
+      /** Center */
+      center: string
+      /** Edges */
+      edges: components['schemas']['GraphEdge'][]
+      /** Limit */
+      limit: number
+      /** Nodes */
+      nodes: components['schemas']['GraphNode'][]
+      /** Offset */
+      offset: number
+      /**
+       * Total Neighbours
+       * @description Visible neighbours of the center, for paging.
+       */
+      total_neighbours: number
+      /**
+       * Truncated
+       * @description Some neighbours of neighbours were left out.
+       */
+      truncated: boolean
+    }
+    /** GraphNode */
+    GraphNode: {
+      /**
+       * Degree
+       * @description Overview only: visible edges of the node.
+       */
+      degree: number | null
+      /**
+       * Id
+       * @description `<type>:<uuid>`, the id used by edges and neighbourhoods.
+       */
+      id: string
+      /**
+       * Item Type
+       * @description Items: issue, pull_request, note, file...
+       */
+      item_type: string | null
+      /**
+       * Kind
+       * @description Pages: doc, database, row. Whiteboards: whiteboard. Items: source or fact. Connections: the connector (github, jira...).
+       */
+      kind: string | null
+      /**
+       * Label
+       * @description Title, name, or the start of the text of an untitled item.
+       */
+      label: string
+      /** Level Rank */
+      level_rank: number | null
+      /**
+       * Project Id
+       * @description For clustering by project.
+       */
+      project_id: string | null
+      /**
+       * Ref Id
+       * Format: uuid
+       * @description The id of the page, whiteboard, item, project, connection or user.
+       */
+      ref_id: string
+      type: components['schemas']['NodeType']
+    }
+    /** GraphOverview */
+    GraphOverview: {
+      /** Clusters */
+      clusters: components['schemas']['GraphCluster'][]
+      /**
+       * Edges
+       * @description Edges among the nodes of this page and of the earlier pages.
+       */
+      edges: components['schemas']['GraphEdge'][]
+      /** Limit */
+      limit: number
+      /**
+       * Nodes
+       * @description The most connected nodes, by degree.
+       */
+      nodes: components['schemas']['GraphNode'][]
+      /** Offset */
+      offset: number
+      /**
+       * Total Nodes
+       * @description Nodes with at least one visible edge.
+       */
+      total_nodes: number
+    }
+    /** GuestConversion */
+    GuestConversion: {
+      /**
+       * Clearance Rank
+       * @description Rank of an existing level.
+       */
+      clearance_rank: number
+      /**
+       * Confirm
+       * @description Required: the person starts reading projects (see the conversion preview).
+       */
+      confirm?: boolean
+      /**
+       * Role
+       * @enum {string}
+       */
+      role: 'admin' | 'editor' | 'viewer'
+    }
+    /**
+     * GuestConversionPreview
+     * @description What a guest would read as a member, beyond their conversations.
+     */
+    GuestConversionPreview: {
+      /**
+       * Channels
+       * @description Public channels they would read.
+       */
+      channels: number
+      /** Clearance Rank */
+      clearance_rank: number
+      /**
+       * Pages
+       * @description Pages they would read in those projects.
+       */
+      pages: number
+      /**
+       * Projects
+       * @description Projects they would reach.
+       */
+      projects: components['schemas']['GainedProject'][]
+      role: components['schemas']['Role']
+    }
+    /** GuestInvite */
+    GuestInvite: {
+      /**
+       * Clearance Rank
+       * @description Highest level of the channels a guest may be added to. Defaults to the highest level among the named channels.
+       */
+      clearance_rank?: number | null
+      /**
+       * Conversation Ids
+       * @description The channels the guests join on acceptance.
+       */
+      conversation_ids: string[]
+      /** Emails */
+      emails: string[]
     }
     /** Health */
     Health: {
@@ -8170,6 +11507,142 @@ export interface components {
       /** Parent Page Id */
       parent_page_id?: string | null
     }
+    /** IncomingWebhookCreate */
+    IncomingWebhookCreate: {
+      /** @description `signature`: `X-Syna-Timestamp` and `X-Syna-Signature` (`sha256=` and the hex HMAC-SHA256 of `<timestamp>.<raw body>`), each signature accepted once. `header`: the secret in `Authorization: Bearer`. */
+      auth?: components['schemas']['WebhookAuth']
+      /**
+       * Display Name
+       * @description Shown as the author of its posts instead of the name.
+       */
+      display_name?: string | null
+      /** Icon */
+      icon?: string
+      /** Name */
+      name: string
+    }
+    /** IncomingWebhookCreated */
+    IncomingWebhookCreated: {
+      auth: components['schemas']['WebhookAuth']
+      /**
+       * Conversation Id
+       * Format: uuid
+       */
+      conversation_id: string
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string
+      /** Created By Id */
+      created_by_id: string | null
+      /** Display Name */
+      display_name: string | null
+      /** Icon */
+      icon: string
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      /** Last Used At */
+      last_used_at: string | null
+      /** Name */
+      name: string
+      /** Paused */
+      paused: boolean
+      /**
+       * Secret
+       * @description Shown only once: it is stored encrypted.
+       */
+      secret: string
+      /**
+       * Url
+       * @description The address to POST to: keep it private.
+       */
+      url: string
+    }
+    /**
+     * IncomingWebhookDeliveryOut
+     * @description A request the webhook received. Never its content.
+     */
+    IncomingWebhookDeliveryOut: {
+      /**
+       * At
+       * Format: date-time
+       */
+      at: string
+      /**
+       * Outcome
+       * @description `posted`, `rejected` (authentication failed), `paused`, `rate_limited`, `invalid` (not a usable payload) or `archived` (the channel is archived).
+       */
+      outcome: string
+      /**
+       * Size
+       * @description Bytes of the body.
+       */
+      size: number
+      /** Status Code */
+      status_code: number
+    }
+    /** IncomingWebhookOut */
+    IncomingWebhookOut: {
+      auth: components['schemas']['WebhookAuth']
+      /**
+       * Conversation Id
+       * Format: uuid
+       */
+      conversation_id: string
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string
+      /** Created By Id */
+      created_by_id: string | null
+      /** Display Name */
+      display_name: string | null
+      /** Icon */
+      icon: string
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      /** Last Used At */
+      last_used_at: string | null
+      /** Name */
+      name: string
+      /** Paused */
+      paused: boolean
+      /**
+       * Url
+       * @description The address to POST to: keep it private.
+       */
+      url: string
+    }
+    /** IncomingWebhookPosted */
+    IncomingWebhookPosted: {
+      /**
+       * Message Id
+       * Format: uuid
+       */
+      message_id: string
+    }
+    /** IncomingWebhookUpdate */
+    IncomingWebhookUpdate: {
+      /** Display Name */
+      display_name?: string | null
+      /** Icon */
+      icon?: string | null
+      /** Name */
+      name?: string | null
+      /**
+       * Paused
+       * @description A paused webhook answers 409 `webhook.paused`.
+       */
+      paused?: boolean | null
+    }
     /** IngestBatch */
     IngestBatch: {
       /** Client Name */
@@ -8279,6 +11752,11 @@ export interface components {
        * @description Where agents connect to the MCP server; null when it is switched off.
        */
       mcp_url: string | null
+      /**
+       * Push Public Key
+       * @description The application server key the browser subscribes to push notifications with; null while push is not set up.
+       */
+      push_public_key: string | null
       /**
        * Services
        * @description Optional services and whether they are configured. Only when authenticated.
@@ -8396,6 +11874,19 @@ export interface components {
       workspace_name: string | null
     }
     /**
+     * IntegrationOut
+     * @description What an integration message shows as its author.
+     */
+    IntegrationOut: {
+      /**
+       * Icon
+       * @description An emoji, or the `:name:` of a custom one; may be empty.
+       */
+      icon: string
+      /** Name */
+      name: string
+    }
+    /**
      * InviteAccept
      * @description Name and password are required only when the caller is not logged in.
      */
@@ -8446,12 +11937,23 @@ export interface components {
       /** Clearance Rank */
       clearance_rank: number
       /**
+       * Conversation Ids
+       * @description Guests: the conversations they join on acceptance.
+       */
+      conversation_ids: string[]
+      /**
        * Created At
        * Format: date-time
        */
       created_at: string
       /** Email */
       email: string
+      /**
+       * Emailed
+       * @description Whether the invitation is being sent by e-mail (SMTP configured and an address that receives e-mail). Otherwise, share the link.
+       * @default false
+       */
+      emailed: boolean
       /**
        * Expires At
        * Format: date-time
@@ -8527,6 +12029,11 @@ export interface components {
       /** Clearance Rank */
       clearance_rank: number
       /**
+       * Conversation Ids
+       * @description Guests: the conversations they join on acceptance.
+       */
+      conversation_ids: string[]
+      /**
        * Created At
        * Format: date-time
        */
@@ -8591,6 +12098,42 @@ export interface components {
        */
       reason: 'already_member'
     }
+    /**
+     * ItemCan
+     * @description What the caller may do with the item, by the rules the actions themselves apply.
+     */
+    ItemCan: {
+      /**
+       * Change Level
+       * @description Change its level: raise it within their clearance, or lower it explicitly. Not a mirror of a page.
+       */
+      change_level: boolean
+      /**
+       * Edit
+       * @description Change its text: not an item imported by a connection or a mirror of a page.
+       */
+      edit: boolean
+      /**
+       * Purge
+       * @description Delete it for good: not offered to anyone, the trash is emptied after 30 days.
+       */
+      purge: boolean
+      /**
+       * Restore
+       * @description Take it out of the trash.
+       */
+      restore: boolean
+      /**
+       * Trash
+       * @description Move it to the trash. Not a mirror of a page.
+       */
+      trash: boolean
+      /**
+       * Verify
+       * @description Mark it as confirmed (or take the mark back): approved facts.
+       */
+      verify: boolean
+    }
     /** ItemCreate */
     ItemCreate: {
       /** Body */
@@ -8641,6 +12184,32 @@ export interface components {
       url?: string | null
     }
     JsonValue: unknown
+    /**
+     * LabelOrigin
+     * @description Who put a label on an item: a person, a rule, or nobody known (it came with the source).
+     */
+    LabelOrigin: {
+      /**
+       * Kind
+       * @enum {string}
+       */
+      kind: 'person' | 'rule' | 'unknown'
+      /**
+       * Rule Id
+       * @description Set for a rule the caller can read; null for any other.
+       */
+      rule_id: string | null
+      /**
+       * Rule Name
+       * @description Set with `rule_id`.
+       */
+      rule_name: string | null
+      /**
+       * User Id
+       * @description Set for a person.
+       */
+      user_id: string | null
+    }
     /** LevelChangeOut */
     LevelChangeOut: {
       audience: components['schemas']['AudienceOut']
@@ -8675,6 +12244,20 @@ export interface components {
       color?: string | null
       /** Name */
       name?: string | null
+    }
+    /**
+     * LinkPreviewOut
+     * @description What an external page says about itself, as plain text. No image.
+     */
+    LinkPreviewOut: {
+      /** Description */
+      description: string | null
+      /** Site Name */
+      site_name: string | null
+      /** Title */
+      title: string | null
+      /** Url */
+      url: string
     }
     /** LoginRequest */
     LoginRequest: {
@@ -8734,7 +12317,15 @@ export interface components {
     }
     /** MemberAdd */
     MemberAdd: {
-      /** Is Manager */
+      /**
+       * Confirm Widening
+       * @description Group conversations: confirm that the person reads everything already said in it. Without it the answer is 409 `conversation.confirmation_required` with the number of `messages` they would read.
+       */
+      confirm_widening?: boolean
+      /**
+       * Is Manager
+       * @description Channels only: a group conversation has no managers.
+       */
       is_manager?: boolean
     }
     /** MemberOut */
@@ -8818,6 +12409,11 @@ export interface components {
       mention_count: number
       /** Muted */
       muted: boolean
+      /**
+       * Muted Until
+       * @description Muted until this time; `muted` mutes for ever.
+       */
+      muted_until: string | null
       notify: components['schemas']['NotifyLevel']
       /**
        * Unread Count
@@ -8866,6 +12462,7 @@ export interface components {
       body: string
       /** Body Format */
       body_format: string
+      can: components['schemas']['ItemCan']
       /** Connection Id */
       connection_id: string | null
       /**
@@ -8908,6 +12505,13 @@ export interface components {
       /** Item Type */
       item_type: string
       kind: components['schemas']['MemoryKind']
+      /**
+       * Label Origins
+       * @description For each label, who put it there.
+       */
+      label_origins: {
+        [key: string]: components['schemas']['LabelOrigin']
+      }
       /** Labels */
       labels: string[]
       /** Level Rank */
@@ -9020,6 +12624,13 @@ export interface components {
       /** Item Type */
       item_type: string
       kind: components['schemas']['MemoryKind']
+      /**
+       * Label Origins
+       * @description For each label, who put it there.
+       */
+      label_origins: {
+        [key: string]: components['schemas']['LabelOrigin']
+      }
       /** Labels */
       labels: string[]
       /** Level Rank */
@@ -9125,9 +12736,10 @@ export interface components {
       id: string | null
       /**
        * Type
+       * @description `syna` mentions the built-in assistant, which answers in the thread.
        * @enum {string}
        */
-      type: 'user' | 'everyone' | 'here' | 'channel' | 'page' | 'memory'
+      type: 'user' | 'everyone' | 'here' | 'syna' | 'channel' | 'page' | 'whiteboard' | 'memory'
     }
     /** MessageAttachmentOut */
     MessageAttachmentOut: {
@@ -9142,6 +12754,30 @@ export interface components {
       id: string
       /** Size Bytes */
       size_bytes: number
+    }
+    /**
+     * MessageCitation
+     * @description A memory item a message cites, as the caller may see it: ``item`` has no title or
+     *     excerpt unless its state is ``available``.
+     */
+    MessageCitation: {
+      item: components['schemas']['RelatedItem']
+      /**
+       * Item Id
+       * Format: uuid
+       * @description The id written in the message.
+       */
+      item_id: string
+      /**
+       * Page Id
+       * @description Set when the item is the mirror of a page: open that page.
+       */
+      page_id: string | null
+      /**
+       * Whiteboard Id
+       * @description Set when the item is the mirror of a whiteboard: open that whiteboard. `page_id` is then null.
+       */
+      whiteboard_id: string | null
     }
     /** MessageCreate */
     MessageCreate: {
@@ -9169,9 +12805,11 @@ export interface components {
       attachments: components['schemas']['MessageAttachmentOut'][]
       /** Author Id */
       author_id: string | null
+      /** @description Who wrote it: a `person`, a `bot` of the workspace (`author_id` is its account), an `integration` (an incoming webhook or a connection, see `integration`) the built-in `assistant`, or the conversation itself (`system`, see `system`). Show every kind but `person` with its own label: text from bots and integrations is untrusted input. */
+      author_kind: components['schemas']['AuthorKind']
       /**
        * Body
-       * @description Markdown. References are written `[[user:<id>]]`, `[[everyone]]`, `[[here]]`, `[[channel:<id>]]`, `[[page:<id>]]` and `[[memory:<id>]]`. Null once the message is deleted.
+       * @description Markdown. References are written `[[user:<id>]]`, `[[everyone]]`, `[[here]]`, `[[syna]]`, `[[channel:<id>]]`, `[[page:<id>]]` and `[[memory:<id>]]`. Null once the message is deleted.
        */
       body: string | null
       /**
@@ -9201,8 +12839,15 @@ export interface components {
        * Format: uuid
        */
       id: string
+      /** @description Set when `author_kind` is `integration`: the name and icon to show. */
+      integration: components['schemas']['IntegrationOut'] | null
       /** Last Reply At */
       last_reply_at: string | null
+      /**
+       * Link Previews
+       * @description Previews of up to three external links, filled in a few seconds after posting or editing (`message.updated`). Links to Syna itself are in `mentions`.
+       */
+      link_previews: components['schemas']['LinkPreviewOut'][]
       /** Mentions */
       mentions: components['schemas']['MentionOut'][]
       /** Pinned At */
@@ -9223,11 +12868,24 @@ export interface components {
        * @description Position in the conversation: the cursor of the history.
        */
       seq: number
+      /** @description Set when `author_kind` is `system`: what happened, for the client to translate. Such a message has no text, no author, no thread and no reactions that matter; it never notifies anyone and does not count as unread. */
+      system: components['schemas']['SystemEventOut'] | null
       /**
        * Thread Root Id
        * @description Set on a reply.
        */
       thread_root_id: string | null
+      /**
+       * Withheld
+       * @description An answer of the assistant written from something the caller cannot read now: `body` is empty and it has no references; show it with `withheld_reason`.
+       * @default false
+       */
+      withheld: boolean
+      /**
+       * Withheld Reason
+       * @description Why the answer is withheld, for the client to translate: `sources_unavailable`.
+       */
+      withheld_reason: string | null
     }
     /** MessagePage */
     MessagePage: {
@@ -9240,6 +12898,24 @@ export interface components {
        * @description Oldest first.
        */
       items: components['schemas']['MessageOut'][]
+    }
+    /** MessageReferences */
+    MessageReferences: {
+      /**
+       * Citations
+       * @description In the order of the message.
+       */
+      citations: components['schemas']['MessageCitation'][]
+      /**
+       * Pages
+       * @description The pages the message links to, databases among them.
+       */
+      pages: components['schemas']['PageMention'][]
+      /**
+       * Whiteboards
+       * @description The whiteboards the message links to, resolved like the pages.
+       */
+      whiteboards: components['schemas']['PageWhiteboard'][]
     }
     /** MessageSearchPage */
     MessageSearchPage: {
@@ -9361,9 +13037,14 @@ export interface components {
     }
     /**
      * MyCommentThread
-     * @description An open thread the caller started, replied to or was mentioned in.
+     * @description A thread the caller started, replied to or was mentioned in, on something they can
+     *     read now.
      */
     MyCommentThread: {
+      /** Anchored */
+      anchored: boolean
+      /** Comment Count */
+      comment_count: number
       /**
        * Id
        * Format: uuid
@@ -9374,15 +13055,147 @@ export interface components {
        * Format: date-time
        */
       last_activity_at: string
-      /** Mentioned */
+      /** @description The latest comment that was not deleted. */
+      last_comment: components['schemas']['CommentOut'] | null
+      /**
+       * Last Read At
+       * @description Up to when the caller has read the thread; null when never.
+       */
+      last_read_at: string | null
+      /**
+       * Mentioned
+       * @description Whether a comment of the thread mentions the caller.
+       */
       mentioned: boolean
+      /**
+       * Quote
+       * @description The passage the thread was opened on, if any.
+       */
+      quote: string | null
+      /**
+       * Status
+       * @enum {string}
+       */
+      status: 'open' | 'resolved'
       /**
        * Target Id
        * Format: uuid
        */
       target_id: string
+      /**
+       * Target Kind
+       * @description The kind of the page (`doc`, `database`, `row`) or of the memory item (`source`, `fact`).
+       */
+      target_kind: string | null
       /** Target Type */
       target_type: string
+      /**
+       * Title
+       * @description The title of the page or item, as the caller may read it.
+       */
+      title: string | null
+      /**
+       * Unread Count
+       * @description Comments of other people written after `last_read_at`, not deleted.
+       */
+      unread_count: number
+      /**
+       * Workspace Id
+       * Format: uuid
+       */
+      workspace_id: string
+    }
+    /** MyCommentThreadPage */
+    MyCommentThreadPage: {
+      /**
+       * Items
+       * @description Latest activity first.
+       */
+      items: components['schemas']['MyCommentThread'][]
+      /**
+       * Next Cursor
+       * @description Pass it as `cursor` for the next page; null on the last one.
+       */
+      next_cursor: string | null
+      /** @description What the last comments mention, resolved for the caller. */
+      references: components['schemas']['CommentReferences']
+      /**
+       * Unread Count
+       * @description How many threads have unread comments, among the 200 threads of the caller most recently active that match `status` and that they can read.
+       */
+      unread_count: number
+    }
+    /**
+     * MyStatus
+     * @description What the caller shows the people who see them.
+     */
+    MyStatus: {
+      /**
+       * Away
+       * @description Set as away by hand.
+       */
+      away: boolean
+      /**
+       * Notifications Paused Until
+       * @description Notifications paused until then (``PATCH /notifications/settings``).
+       */
+      notifications_paused_until: string | null
+      status: components['schemas']['StatusOut'] | null
+    }
+    /**
+     * NodeType
+     * @enum {string}
+     */
+    NodeType: 'page' | 'item' | 'project' | 'connection' | 'person' | 'whiteboard'
+    /** NotificationCounts */
+    NotificationCounts: {
+      /** Total */
+      total: number
+      /** Workspaces */
+      workspaces: components['schemas']['WorkspaceCount'][]
+    }
+    /** NotificationItem */
+    NotificationItem: {
+      /** Actor Id */
+      actor_id: string | null
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string
+      /**
+       * Excerpt
+       * @description The start of the message or comment.
+       */
+      excerpt: string | null
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      /**
+       * Kind
+       * @description `mention`, `direct_message`, `thread_reply`, `message`, `conversation_added`, `comment_mention`, `comment_reply`, `comment_thread_opened`, `comment_thread_resolved`, `scheduled_message_failed`; more may come.
+       */
+      kind: string
+      /**
+       * Path
+       * @description Where the web app opens it, from its root.
+       */
+      path: string
+      /**
+       * Place
+       * @description The name of the place as the caller may see it now (`#channel`, a page title); null for a direct conversation.
+       */
+      place: string | null
+      /** Read At */
+      read_at: string | null
+      /** @description Where it happened: a conversation, a page, ... */
+      source: components['schemas']['RefOut']
+      /** @description What it is about: a message, a comment, ... */
+      target: components['schemas']['RefOut']
+      /** Thread Id */
+      thread_id: string | null
       /**
        * Workspace Id
        * Format: uuid
@@ -9393,7 +13206,23 @@ export interface components {
      * NotificationKind
      * @enum {string}
      */
-    NotificationKind: 'mention' | 'direct_message' | 'thread_reply' | 'message'
+    NotificationKind:
+      'mention' | 'direct_message' | 'thread_reply' | 'message' | 'conversation_added'
+    /** NotificationList */
+    NotificationList: {
+      /** Has More */
+      has_more: boolean
+      /**
+       * Items
+       * @description Newest first.
+       */
+      items: components['schemas']['NotificationItem'][]
+      /**
+       * Unread Count
+       * @description Unread notifications the caller can still open.
+       */
+      unread_count: number
+    }
     /** NotificationOut */
     NotificationOut: {
       /** Actor Id */
@@ -9444,6 +13273,119 @@ export interface components {
        */
       unread_count: number
     }
+    /** NotificationReadCount */
+    NotificationReadCount: {
+      /** Updated */
+      updated: number
+    }
+    /**
+     * NotificationReadFilter
+     * @description Which unread notifications to mark as read: all of them without any filter.
+     */
+    NotificationReadFilter: {
+      /**
+       * Conversation Id
+       * @description Everything about a conversation.
+       */
+      conversation_id?: string | null
+      /**
+       * Page Id
+       * @description Everything about a page.
+       */
+      page_id?: string | null
+      /**
+       * Target Id
+       * @description Everything about one message or comment.
+       */
+      target_id?: string | null
+      /**
+       * Thread Id
+       * @description Everything about a thread (its first message, or a comment thread), for when the person opens it.
+       */
+      thread_id?: string | null
+      /** Workspace Id */
+      workspace_id?: string | null
+    }
+    /** NotificationReadUpdate */
+    NotificationReadUpdate: {
+      /** Read */
+      read: boolean
+    }
+    /** NotificationSettingsOut */
+    NotificationSettingsOut: {
+      /**
+       * Email Available
+       * @description Whether this instance sends e-mails.
+       */
+      email_available: boolean
+      /**
+       * Email Delay Minutes
+       * @default 10
+       */
+      email_delay_minutes: number
+      /**
+       * Email Enabled
+       * @default true
+       */
+      email_enabled: boolean
+      /**
+       * Message Text
+       * @description Whether e-mails and push notifications carry the text: `summary` (who and where), `full`, or null for the default of each workspace, which may also forbid it.
+       */
+      message_text: ('summary' | 'full') | null
+      /**
+       * Paused Until
+       * @description Nothing is sent by e-mail or push until then.
+       */
+      paused_until: string | null
+      /**
+       * Push Available
+       * @description Whether this instance sends push notifications.
+       */
+      push_available: boolean
+      /**
+       * Push Enabled
+       * @default true
+       */
+      push_enabled: boolean
+      /**
+       * Quiet From
+       * @description Do not disturb every day from this time (in `time_zone`).
+       */
+      quiet_from: string | null
+      /**
+       * Quiet Until
+       * @description Until this time; may be the day after.
+       */
+      quiet_until: string | null
+      /**
+       * Time Zone
+       * @default UTC
+       */
+      time_zone: string
+    }
+    /**
+     * NotificationSettingsUpdate
+     * @description The fields present change; ``null`` clears the do-not-disturb hours or the pause.
+     */
+    NotificationSettingsUpdate: {
+      /** Email Delay Minutes */
+      email_delay_minutes?: number | null
+      /** Email Enabled */
+      email_enabled?: boolean | null
+      /** Message Text */
+      message_text?: ('summary' | 'full') | null
+      /** Paused Until */
+      paused_until?: string | null
+      /** Push Enabled */
+      push_enabled?: boolean | null
+      /** Quiet From */
+      quiet_from?: string | null
+      /** Quiet Until */
+      quiet_until?: string | null
+      /** Time Zone */
+      time_zone?: string | null
+    }
     /** NotificationUpdate */
     NotificationUpdate: {
       /** Read */
@@ -9488,7 +13430,8 @@ export interface components {
     }
     /**
      * PageBacklink
-     * @description A page that points at something, among the ones the caller can open.
+     * @description A page that points at something, or a whiteboard that shows it as a card, among the
+     *     ones the caller can open.
      */
     PageBacklink: {
       /** Icon */
@@ -9498,6 +13441,7 @@ export interface components {
        * Format: uuid
        */
       id: string
+      /** @description ``whiteboard`` for a whiteboard that shows the target as a card (its ``icon`` is null); the kind of the page otherwise. */
       kind: components['schemas']['PageKind']
       /** Level Rank */
       level_rank: number
@@ -9556,6 +13500,11 @@ export interface components {
        * @description Editors only, available items only: how many of the people who can read this page can also read the item. Fewer than `page_readers` means that some readers of the page will see a restricted reference.
        */
       readers: number | null
+      /**
+       * Whiteboard Id
+       * @description Set when the cited item is the mirror of a whiteboard: open that whiteboard. `page_id` is then null.
+       */
+      whiteboard_id: string | null
     }
     /**
      * PageContent
@@ -9638,7 +13587,7 @@ export interface components {
       page: components['schemas']['PageOut']
       /**
        * Raised Descendants
-       * @description Pages below this one raised with it so none is less confidential.
+       * @description Pages, and whiteboards under them, below this one raised with it so none is less confidential.
        */
       raised_descendants: number
       /** To Rank */
@@ -9689,6 +13638,16 @@ export interface components {
        */
       before_id?: string | null
       /**
+       * Confirm Widening
+       * @description Needed when the move lets more people read the page or its sub-pages (`move_change.widening`); needs a browser session.
+       */
+      confirm_widening?: boolean
+      /**
+       * Dry Run
+       * @description Change nothing: answer with who would gain access (`move_change`).
+       */
+      dry_run?: boolean
+      /**
        * Parent Id
        * @description Null moves the page to the root.
        */
@@ -9700,13 +13659,35 @@ export interface components {
       project_id?: string | null
     }
     /**
-     * PageNode
-     * @description A page as it appears in the tree.
+     * PageMoved
+     * @description The page after the move, or as it is for a ``dry_run``.
      */
-    PageNode: {
+    PageMoved: {
+      /**
+       * Applied
+       * @description False for a dry run: nothing changed.
+       */
+      applied: boolean
+      /**
+       * Breadcrumbs
+       * @description Ancestors, from the root down.
+       */
+      breadcrumbs: components['schemas']['PageBreadcrumb'][]
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string
+      /** Created By Id */
+      created_by_id: string | null
+      /**
+       * Full Width
+       * @description Whether the page uses the whole width of the window instead of the reading column. Editors choose it; everyone who opens the page sees it.
+       */
+      full_width: boolean
       /**
        * Has Children
-       * @description Whether the page has children the caller can open; load them lazily.
+       * @description Whether the page has children the caller can open, sub-pages or whiteboards; load them lazily.
        */
       has_children: boolean
       /** Icon */
@@ -9719,6 +13700,74 @@ export interface components {
       kind: components['schemas']['PageKind']
       /** Level Rank */
       level_rank: number
+      /** @description Who gains access, for a move to another project; null otherwise. */
+      move_change: components['schemas']['ContentMoveChange'] | null
+      /**
+       * Node
+       * @description What the node is: a page, or a whiteboard under a page.
+       * @default page
+       * @constant
+       */
+      node: 'page'
+      /** Parent Id */
+      parent_id: string | null
+      /**
+       * Project Id
+       * Format: uuid
+       */
+      project_id: string
+      /** @description Role of the caller: viewers open the page read-only. */
+      role: components['schemas']['Role']
+      /**
+       * Title
+       * @description May be empty: the page is untitled.
+       */
+      title: string
+      /** Trashed At */
+      trashed_at: string | null
+      /**
+       * Updated At
+       * Format: date-time
+       */
+      updated_at: string
+      /** Updated By Id */
+      updated_by_id: string | null
+      /**
+       * Version
+       * @description Version of the stored content.
+       */
+      version: number
+      /**
+       * Workspace Id
+       * Format: uuid
+       */
+      workspace_id: string
+    }
+    /**
+     * PageNode
+     * @description A page as it appears in the tree.
+     */
+    PageNode: {
+      /**
+       * Has Children
+       * @description Whether the page has children the caller can open, sub-pages or whiteboards; load them lazily.
+       */
+      has_children: boolean
+      /** Icon */
+      icon: string | null
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      kind: components['schemas']['PageKind']
+      /** Level Rank */
+      level_rank: number
+      /**
+       * @description What the node is: a page, or a whiteboard under a page. (enum property replaced by openapi-typescript)
+       * @enum {string}
+       */
+      node: 'page'
       /** Parent Id */
       parent_id: string | null
       /**
@@ -9758,7 +13807,7 @@ export interface components {
       full_width: boolean
       /**
        * Has Children
-       * @description Whether the page has children the caller can open; load them lazily.
+       * @description Whether the page has children the caller can open, sub-pages or whiteboards; load them lazily.
        */
       has_children: boolean
       /** Icon */
@@ -9771,6 +13820,13 @@ export interface components {
       kind: components['schemas']['PageKind']
       /** Level Rank */
       level_rank: number
+      /**
+       * Node
+       * @description What the node is: a page, or a whiteboard under a page.
+       * @default page
+       * @constant
+       */
+      node: 'page'
       /** Parent Id */
       parent_id: string | null
       /**
@@ -9816,6 +13872,34 @@ export interface components {
        * @description Editors only: how many people can read this page.
        */
       page_readers: number | null
+      /**
+       * Whiteboards
+       * @description Whiteboards embedded in the page, in document order.
+       */
+      whiteboards: components['schemas']['PageWhiteboard'][]
+    }
+    /**
+     * PageReviewOut
+     * @description The last time someone confirmed the page is still accurate.
+     */
+    PageReviewOut: {
+      /**
+       * Page Id
+       * Format: uuid
+       */
+      page_id: string
+      /**
+       * Reviewed At
+       * @description Null: the page was never reviewed.
+       */
+      reviewed_at: string | null
+      /** Reviewed By Id */
+      reviewed_by_id: string | null
+      /**
+       * Reviewed By Name
+       * @description Null when the account no longer exists.
+       */
+      reviewed_by_name: string | null
     }
     /** PageRevisionCreate */
     PageRevisionCreate: {
@@ -9899,6 +13983,38 @@ export interface components {
       /** Title */
       title?: string | null
     }
+    /**
+     * PageWhiteboard
+     * @description A whiteboard embedded in a page. Only an ``available`` one has fields.
+     *
+     *     ``restricted`` stands for a whiteboard the caller cannot open, of another
+     *     workspace or that does not exist (any more): render the same placeholder
+     *     as for a page the caller cannot open. ``removed`` is one in a trash the
+     *     caller can read. The preview of an available one is read from
+     *     ``GET /whiteboards/{whiteboard_id}/preview`` when ``has_preview``.
+     */
+    PageWhiteboard: {
+      /** Has Preview */
+      has_preview: boolean | null
+      /** Level Rank */
+      level_rank: number | null
+      /** Project Id */
+      project_id: string | null
+      state: components['schemas']['ReferenceState']
+      /** Title */
+      title: string | null
+      /**
+       * Version
+       * @description Changes when the scene changes.
+       */
+      version: number | null
+      /**
+       * Whiteboard Id
+       * Format: uuid
+       * @description The id written in the document.
+       */
+      whiteboard_id: string
+    }
     /** PasswordChange */
     PasswordChange: {
       /**
@@ -9911,12 +14027,26 @@ export interface components {
     }
     /** PreferencesUpdate */
     PreferencesUpdate: {
-      /** Muted */
+      /**
+       * Muted
+       * @description Mute for ever, or stop muting.
+       */
       muted?: boolean | null
+      /**
+       * Muted Until
+       * @description Mute until this time. Send null with `muted: false` to stop.
+       */
+      muted_until?: string | null
+      /** @description Defaults: `all` in direct conversations, `mentions` in channels. */
       notify?: components['schemas']['NotifyLevel'] | null
     }
     /** PresenceOut */
     PresenceOut: {
+      /**
+       * Notifications Paused Until
+       * @description While set, the person receives no push and no e-mail right away.
+       */
+      notifications_paused_until: string | null
       /**
        * Presence
        * @enum {string}
@@ -10146,11 +14276,14 @@ export interface components {
       /** User Id */
       user_id: string | null
     }
-    /** PublicLinkCreate */
+    /**
+     * PublicLinkCreate
+     * @description The four fields of the preview are required (422 ``public_link.scope_required``).
+     */
     PublicLinkCreate: {
       /**
        * Attachment Ids
-       * @description The `attachment_ids` of the preview being confirmed; same rule.
+       * @description The `attachment_ids` of the preview.
        */
       attachment_ids?: string[] | null
       /**
@@ -10163,10 +14296,20 @@ export interface components {
       /** Include Subpages */
       include_subpages?: boolean
       /**
+       * Level Rank
+       * @description The `level_rank` of the preview.
+       */
+      level_rank?: number | null
+      /**
        * Page Ids
-       * @description The `page_ids` of the preview being confirmed: pages not in it stay unpublished. Omitted: every page that qualifies at the time of the call.
+       * @description The `page_ids` of the preview. When anything differs from what confirming would publish now, the answer is 409 `public_link.preview_stale` with the fresh preview in `params.preview`: show it and confirm that one.
        */
       page_ids?: string[] | null
+      /**
+       * Project Id
+       * @description The `project_id` of the preview.
+       */
+      project_id?: string | null
     }
     /** PublicLinkInfo */
     PublicLinkInfo: {
@@ -10258,6 +14401,16 @@ export interface components {
        * @description Memory citations shown as a placeholder.
        */
       citations: number
+      /**
+       * Embedded Databases
+       * @description Databases shown inside those pages: they are never public and are left out.
+       */
+      embedded_databases: number
+      /**
+       * Embedded Whiteboards
+       * @description Whiteboards embedded in those pages: they are never public and are left out. Whiteboards nested under the pages are never part of a link either.
+       */
+      embedded_whiteboards: number
       /** Include Subpages */
       include_subpages: boolean
       /** Level Rank */
@@ -10279,7 +14432,7 @@ export interface components {
       new_subpages: number | null
       /**
        * Page Ids
-       * @description The pages confirming publishes, the shared page first: send them back with the confirmation so that nothing else is published.
+       * @description The pages confirming publishes, the shared page first: send them back with the confirmation, with `attachment_ids`, `level_rank` and `project_id`.
        */
       page_ids: string[]
       /**
@@ -10292,6 +14445,11 @@ export interface components {
        * @description Mentions of people shown as a placeholder.
        */
       people: number
+      /**
+       * Project Id
+       * Format: uuid
+       */
+      project_id: string
       /**
        * Subpages
        * @description Sub-pages that would be readable through the link.
@@ -10344,13 +14502,15 @@ export interface components {
      * PublicLinkUpdate
      * @description Fields absent keep their value. A change that shows more needs ``confirm``.
      *
-     *     Resuming and turning sub-pages on confirm again what is published: the pages
-     *     and files of the preview (``page_ids``, ``attachment_ids``), and nothing else.
+     *     Resuming (also to take a link over) and turning sub-pages on confirm again
+     *     what is published: they need the preview's ``page_ids``, ``attachment_ids``,
+     *     ``level_rank`` and ``project_id`` (422 ``public_link.scope_required``
+     *     without them), and publish exactly that.
      */
     PublicLinkUpdate: {
       /**
        * Attachment Ids
-       * @description The `attachment_ids` of the preview being confirmed; same rule.
+       * @description The `attachment_ids` of the preview.
        */
       attachment_ids?: string[] | null
       /** Confirm */
@@ -10360,10 +14520,20 @@ export interface components {
       /** Include Subpages */
       include_subpages?: boolean | null
       /**
+       * Level Rank
+       * @description The `level_rank` of the preview.
+       */
+      level_rank?: number | null
+      /**
        * Page Ids
-       * @description The `page_ids` of the preview being confirmed: pages not in it stay unpublished. Omitted: every page that qualifies at the time of the call.
+       * @description The `page_ids` of the preview. When anything differs from what confirming would publish now, the answer is 409 `public_link.preview_stale` with the fresh preview in `params.preview`: show it and confirm that one.
        */
       page_ids?: string[] | null
+      /**
+       * Project Id
+       * @description The `project_id` of the preview.
+       */
+      project_id?: string | null
       /**
        * Resume
        * @description Confirm the link again for the page as it is now: a suspended link serves again, pending sub-pages and files become public, and the caller becomes who confirmed it. Needs `confirm`.
@@ -10419,6 +14589,13 @@ export interface components {
       /** Title */
       title: string
     }
+    /** PushTestResult */
+    PushTestResult: {
+      /** Delivered */
+      delivered: boolean
+      /** Detail */
+      detail: string
+    }
     /** QueueDepth */
     QueueDepth: {
       /** Failed */
@@ -10436,6 +14613,11 @@ export interface components {
     ReactionOut: {
       /** Count */
       count: number
+      /**
+       * Custom Emoji Id
+       * @description The custom emoji `:name:` stands for; null for a Unicode emoji, or once the custom emoji was removed (show the name as text).
+       */
+      custom_emoji_id: string | null
       /** Emoji */
       emoji: string
       /** User Ids */
@@ -10463,6 +14645,32 @@ export interface components {
       /** Unread Count */
       unread_count: number
     }
+    /** ReaderOut */
+    ReaderOut: {
+      /** Can Read */
+      can_read: boolean
+      /**
+       * User Id
+       * Format: uuid
+       */
+      user_id: string
+    }
+    /** ReadersCheck */
+    ReadersCheck: {
+      /**
+       * User Ids
+       * @description The people about to be mentioned.
+       */
+      user_ids: string[]
+    }
+    /** ReadersOut */
+    ReadersOut: {
+      /**
+       * People
+       * @description Each member of the workspace asked about, once, in the order asked. Anyone else is left out.
+       */
+      people: components['schemas']['ReaderOut'][]
+    }
     /** RecoveryCodes */
     RecoveryCodes: {
       /**
@@ -10470,6 +14678,16 @@ export interface components {
        * @description Shown only once: each one signs in once in place of a code.
        */
       recovery_codes: string[]
+    }
+    /** RefOut */
+    RefOut: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      /** Type */
+      type: string
     }
     /**
      * ReferenceCandidate
@@ -10500,6 +14718,49 @@ export interface components {
       title: string
     }
     /**
+     * ReferenceOut
+     * @description Something a message refers to, as the caller may see it. Only an `available`
+     *     reference has more than its type, id and state.
+     */
+    ReferenceOut: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      /**
+       * Kind
+       * @description `channel`, `whiteboard`, the kind of the page (`database` for a database) or of the memory item.
+       */
+      kind: string | null
+      /** Level Rank */
+      level_rank: number | null
+      /**
+       * Page Id
+       * @description For a memory item that mirrors a page: the page to open.
+       */
+      page_id: string | null
+      /** Project Id */
+      project_id: string | null
+      /** @description `restricted`: out of the caller's reach (or not there at all); `removed`: a page or item in the trash, or a person who left the workspace. */
+      state: components['schemas']['ReferenceState']
+      /**
+       * Title
+       * @description The name of a person or channel, the title of a page or item.
+       */
+      title: string | null
+      /**
+       * Type
+       * @enum {string}
+       */
+      type: 'user' | 'channel' | 'page' | 'whiteboard' | 'memory'
+      /**
+       * Whiteboard Id
+       * @description For a memory item that mirrors a whiteboard: the whiteboard to open (`page_id` is then null).
+       */
+      whiteboard_id: string | null
+    }
+    /**
      * ReferenceState
      * @enum {string}
      */
@@ -10508,7 +14769,23 @@ export interface components {
      * ReferenceTarget
      * @enum {string}
      */
-    ReferenceTarget: 'memory_item' | 'page'
+    ReferenceTarget: 'memory_item' | 'page' | 'whiteboard'
+    /** ReferencesLookup */
+    ReferencesLookup: {
+      /**
+       * Message Ids
+       * @description The messages shown on a page; the ones the caller cannot read are ignored.
+       */
+      message_ids: string[]
+    }
+    /** ReferencesOut */
+    ReferencesOut: {
+      /**
+       * References
+       * @description Each reference once, in the order of the messages and of the text.
+       */
+      references: components['schemas']['ReferenceOut'][]
+    }
     /** ReindexRequest */
     ReindexRequest: {
       /**
@@ -10650,6 +14927,14 @@ export interface components {
       /** Results */
       results: components['schemas']['ReviewBatchOutcome'][]
     }
+    /** ReviewCount */
+    ReviewCount: {
+      /**
+       * Count
+       * @description Entries waiting in the inbox, at most 1000.
+       */
+      count: number
+    }
     /**
      * ReviewDecision
      * @enum {string}
@@ -10714,12 +14999,27 @@ export interface components {
      * Role
      * @enum {string}
      */
-    Role: 'owner' | 'admin' | 'editor' | 'viewer'
+    Role: 'owner' | 'admin' | 'editor' | 'viewer' | 'guest'
     /**
      * RuleClassifyAction
      * @description Assign labels from a closed set; the model may answer that none applies.
      */
     RuleClassifyAction: {
+      /** Labels */
+      labels: string[]
+      /**
+       * Multiple
+       * @description Allow more than one label per item.
+       */
+      multiple?: boolean
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      type: 'classify'
+    }
+    /** RuleClassifyActionOut */
+    RuleClassifyActionOut: {
       /** Labels */
       labels: string[]
       /**
@@ -10735,28 +15035,37 @@ export interface components {
       type: 'classify'
     }
     /**
-     * RuleClassifyAction
-     * @description Assign labels from a closed set; the model may answer that none applies.
-     */
-    RuleClassifyActionInput: {
-      /** Labels */
-      labels: string[]
-      /**
-       * Multiple
-       * @description Allow more than one label per item.
-       */
-      multiple?: boolean
-      /**
-       * @description discriminator enum property added by openapi-typescript
-       * @enum {string}
-       */
-      type: 'RuleClassifyActionInput'
-    }
-    /**
      * RuleConditions
      * @description Typed filters on the item a rule acts on; empty lists match everything.
      */
     RuleConditions: {
+      /** Connection Ids */
+      connection_ids?: string[]
+      /** Exclude Source Types */
+      exclude_source_types?: string[]
+      /** Kinds */
+      kinds?: ('source' | 'fact' | 'page')[]
+      /**
+       * Labels
+       * @description Any of these labels.
+       */
+      labels?: string[]
+      /** Max Level Rank */
+      max_level_rank?: number | null
+      /** Min Level Rank */
+      min_level_rank?: number | null
+      /** Project Ids */
+      project_ids?: string[]
+      /** Source Types */
+      source_types?: string[]
+      /**
+       * Text Contains
+       * @description In the title or the text, ignoring case.
+       */
+      text_contains?: string | null
+    }
+    /** RuleConditionsOut */
+    RuleConditionsOut: {
       /** Connection Ids */
       connection_ids: string[]
       /** Exclude Source Types */
@@ -10783,36 +15092,6 @@ export interface components {
       text_contains: string | null
     }
     /**
-     * RuleConditions
-     * @description Typed filters on the item a rule acts on; empty lists match everything.
-     */
-    RuleConditionsInput: {
-      /** Connection Ids */
-      connection_ids?: string[]
-      /** Exclude Source Types */
-      exclude_source_types?: string[]
-      /** Kinds */
-      kinds?: ('source' | 'fact' | 'page')[]
-      /**
-       * Labels
-       * @description Any of these labels.
-       */
-      labels?: string[]
-      /** Max Level Rank */
-      max_level_rank?: number | null
-      /** Min Level Rank */
-      min_level_rank?: number | null
-      /** Project Ids */
-      project_ids?: string[]
-      /** Source Types */
-      source_types?: string[]
-      /**
-       * Text Contains
-       * @description In the title or the text, ignoring case.
-       */
-      text_contains?: string | null
-    }
-    /**
      * RuleConnectionAction
      * @description Call a write-back action of a connection with inputs templated from the item.
      *
@@ -10833,22 +15112,15 @@ export interface components {
         [key: string]: string
       }
       /** Model Text Inputs */
-      model_text_inputs: string[]
+      model_text_inputs?: string[]
       /**
        * @description discriminator enum property added by openapi-typescript
        * @enum {string}
        */
       type: 'connection_action'
     }
-    /**
-     * RuleConnectionAction
-     * @description Call a write-back action of a connection with inputs templated from the item.
-     *
-     *     Inputs are strings with ``{{item.title}}``-style placeholders, limited to
-     *     whitelisted fields. Text written by a model (``item.summary``, ``item.labels``)
-     *     is interpolated only into the inputs listed in ``model_text_inputs``.
-     */
-    RuleConnectionActionInput: {
+    /** RuleConnectionActionOut */
+    RuleConnectionActionOut: {
       /** Action */
       action: string
       /**
@@ -10861,21 +15133,58 @@ export interface components {
         [key: string]: string
       }
       /** Model Text Inputs */
-      model_text_inputs?: string[]
+      model_text_inputs: string[]
       /**
        * @description discriminator enum property added by openapi-typescript
        * @enum {string}
        */
-      type: 'RuleConnectionActionInput'
+      type: 'connection_action'
     }
     /**
      * RuleDigestAction
-     * @description Write what changed in the scope since the last run into a page, with citations.
+     * @description Write what changed in the scope since the last run, with citations, into a page
+     *     (``target`` ``page``) or post it in a channel (``target`` ``channel``).
      *
-     *     ``target`` is ``page`` for now; posting to a conversation is a later target.
-     *     With ``per_project`` a workspace-wide rule keeps one page per project.
+     *     With ``per_project`` a workspace-wide rule keeps one page per project. In a
+     *     channel the digest is a message of the rule (``author_kind`` ``integration``)
+     *     built only from what every reader of the channel can read; nothing is posted
+     *     when nothing changed.
      */
     RuleDigestAction: {
+      /**
+       * Conversation Id
+       * @description The channel of a `channel` digest.
+       */
+      conversation_id?: string | null
+      /** Max Items */
+      max_items?: number
+      /**
+       * Page Id
+       * @description Null: the rule creates its page on the first run.
+       */
+      page_id?: string | null
+      /** Per Project */
+      per_project?: boolean
+      /**
+       * Target
+       * @enum {string}
+       */
+      target?: 'page' | 'channel'
+      /** Title */
+      title?: string
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      type: 'digest'
+    }
+    /** RuleDigestActionOut */
+    RuleDigestActionOut: {
+      /**
+       * Conversation Id
+       * @description The channel of a `channel` digest.
+       */
+      conversation_id: string | null
       /**
        * Max Items
        * @default 40
@@ -10894,9 +15203,9 @@ export interface components {
       /**
        * Target
        * @default page
-       * @constant
+       * @enum {string}
        */
-      target: 'page'
+      target: 'page' | 'channel'
       /**
        * Title
        * @default Weekly digest
@@ -10909,40 +15218,22 @@ export interface components {
       type: 'digest'
     }
     /**
-     * RuleDigestAction
-     * @description Write what changed in the scope since the last run into a page, with citations.
-     *
-     *     ``target`` is ``page`` for now; posting to a conversation is a later target.
-     *     With ``per_project`` a workspace-wide rule keeps one page per project.
-     */
-    RuleDigestActionInput: {
-      /** Max Items */
-      max_items?: number
-      /**
-       * Page Id
-       * @description Null: the rule creates its page on the first run.
-       */
-      page_id?: string | null
-      /** Per Project */
-      per_project?: boolean
-      /**
-       * Target
-       * @constant
-       */
-      target?: 'page'
-      /** Title */
-      title?: string
-      /**
-       * @description discriminator enum property added by openapi-typescript
-       * @enum {string}
-       */
-      type: 'RuleDigestActionInput'
-    }
-    /**
      * RuleExtractFactsAction
      * @description Propose atomic facts with the item as evidence; the project's review setting applies.
      */
     RuleExtractFactsAction: {
+      /** Max Facts */
+      max_facts?: number
+      /** Min Chars */
+      min_chars?: number
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      type: 'extract_facts'
+    }
+    /** RuleExtractFactsActionOut */
+    RuleExtractFactsActionOut: {
       /**
        * Max Facts
        * @default 8
@@ -10960,25 +15251,32 @@ export interface components {
       type: 'extract_facts'
     }
     /**
-     * RuleExtractFactsAction
-     * @description Propose atomic facts with the item as evidence; the project's review setting applies.
-     */
-    RuleExtractFactsActionInput: {
-      /** Max Facts */
-      max_facts?: number
-      /** Min Chars */
-      min_chars?: number
-      /**
-       * @description discriminator enum property added by openapi-typescript
-       * @enum {string}
-       */
-      type: 'RuleExtractFactsActionInput'
-    }
-    /**
      * RuleLivingBlockAction
      * @description Keep a block of a page answering an instruction, grounded with citations.
      */
     RuleLivingBlockAction: {
+      /** Instruction */
+      instruction: string
+      /** Max Statements */
+      max_statements?: number
+      /**
+       * Page Id
+       * Format: uuid
+       */
+      page_id: string
+      /**
+       * Project Ids
+       * @description Where to look; empty: every project the page allows.
+       */
+      project_ids?: string[]
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      type: 'living_block'
+    }
+    /** RuleLivingBlockActionOut */
+    RuleLivingBlockActionOut: {
       /** Instruction */
       instruction: string
       /**
@@ -11003,31 +15301,6 @@ export interface components {
       type: 'living_block'
     }
     /**
-     * RuleLivingBlockAction
-     * @description Keep a block of a page answering an instruction, grounded with citations.
-     */
-    RuleLivingBlockActionInput: {
-      /** Instruction */
-      instruction: string
-      /** Max Statements */
-      max_statements?: number
-      /**
-       * Page Id
-       * Format: uuid
-       */
-      page_id: string
-      /**
-       * Project Ids
-       * @description Where to look; empty: every project the page allows.
-       */
-      project_ids?: string[]
-      /**
-       * @description discriminator enum property added by openapi-typescript
-       * @enum {string}
-       */
-      type: 'RuleLivingBlockActionInput'
-    }
-    /**
      * RuleManualTrigger
      * @description Only when someone asks: run now.
      */
@@ -11038,22 +15311,31 @@ export interface components {
        */
       type: 'manual'
     }
-    /**
-     * RuleManualTrigger
-     * @description Only when someone asks: run now.
-     */
-    RuleManualTriggerInput: {
+    /** RuleManualTriggerOut */
+    RuleManualTriggerOut: {
       /**
        * @description discriminator enum property added by openapi-typescript
        * @enum {string}
        */
-      type: 'RuleManualTriggerInput'
+      type: 'manual'
     }
     /**
      * RuleMemoryTrigger
      * @description A memory item was created or its content changed (debounced).
      */
     RuleMemoryTrigger: {
+      /** Debounce Seconds */
+      debounce_seconds?: number
+      /** Events */
+      events?: ('created' | 'updated')[]
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      type: 'memory_item'
+    }
+    /** RuleMemoryTriggerOut */
+    RuleMemoryTriggerOut: {
       /**
        * Debounce Seconds
        * @default 30
@@ -11068,25 +15350,34 @@ export interface components {
       type: 'memory_item'
     }
     /**
-     * RuleMemoryTrigger
-     * @description A memory item was created or its content changed (debounced).
+     * RuleNotifyAction
+     * @description When the rule matches, emit a notification for these people (those who can read the
+     *     item) and, with ``conversation_id``, post a reference to the item in that channel.
+     *
+     *     The message is the rule's (``author_kind`` ``integration``) and carries the item's
+     *     id only; it is posted only when every reader of the channel can read the item.
      */
-    RuleMemoryTriggerInput: {
-      /** Debounce Seconds */
-      debounce_seconds?: number
-      /** Events */
-      events?: ('created' | 'updated')[]
+    RuleNotifyAction: {
+      /**
+       * Conversation Id
+       * @description Also post in this channel.
+       */
+      conversation_id?: string | null
       /**
        * @description discriminator enum property added by openapi-typescript
        * @enum {string}
        */
-      type: 'RuleMemoryTriggerInput'
+      type: 'notify'
+      /** User Ids */
+      user_ids?: string[]
     }
-    /**
-     * RuleNotifyAction
-     * @description Emit a notification for these people (those who can read the item) when the rule matches.
-     */
-    RuleNotifyAction: {
+    /** RuleNotifyActionOut */
+    RuleNotifyActionOut: {
+      /**
+       * Conversation Id
+       * @description Also post in this channel.
+       */
+      conversation_id: string | null
       /**
        * @description discriminator enum property added by openapi-typescript
        * @enum {string}
@@ -11096,23 +15387,25 @@ export interface components {
       user_ids: string[]
     }
     /**
-     * RuleNotifyAction
-     * @description Emit a notification for these people (those who can read the item) when the rule matches.
-     */
-    RuleNotifyActionInput: {
-      /**
-       * @description discriminator enum property added by openapi-typescript
-       * @enum {string}
-       */
-      type: 'RuleNotifyActionInput'
-      /** User Ids */
-      user_ids: string[]
-    }
-    /**
      * RulePageTrigger
      * @description A page changed (debounced: edits are continuous). Changes made by rules do not count.
      */
     RulePageTrigger: {
+      /** Debounce Seconds */
+      debounce_seconds?: number
+      /**
+       * Page Id
+       * @description Only this page; null: any page.
+       */
+      page_id?: string | null
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      type: 'page'
+    }
+    /** RulePageTriggerOut */
+    RulePageTriggerOut: {
       /**
        * Debounce Seconds
        * @default 120
@@ -11130,28 +15423,33 @@ export interface components {
       type: 'page'
     }
     /**
-     * RulePageTrigger
-     * @description A page changed (debounced: edits are continuous). Changes made by rules do not count.
-     */
-    RulePageTriggerInput: {
-      /** Debounce Seconds */
-      debounce_seconds?: number
-      /**
-       * Page Id
-       * @description Only this page; null: any page.
-       */
-      page_id?: string | null
-      /**
-       * @description discriminator enum property added by openapi-typescript
-       * @enum {string}
-       */
-      type: 'RulePageTriggerInput'
-    }
-    /**
      * RuleScheduleTrigger
      * @description Daily or weekly at a time of the workspace's time zone, or every few minutes.
      */
     RuleScheduleTrigger: {
+      /**
+       * Every
+       * @enum {string}
+       */
+      every: 'daily' | 'weekly' | 'interval'
+      /** Interval Minutes */
+      interval_minutes?: number | null
+      /**
+       * Time
+       * @description `HH:MM`, for daily and weekly.
+       */
+      time?: string | null
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      type: 'schedule'
+      /** Weekday */
+      weekday?:
+        ('monday' | 'tuesday' | 'wednesday' | 'thursday' | 'friday' | 'saturday' | 'sunday') | null
+    }
+    /** RuleScheduleTriggerOut */
+    RuleScheduleTriggerOut: {
       /**
        * Every
        * @enum {string}
@@ -11174,36 +15472,22 @@ export interface components {
         ('monday' | 'tuesday' | 'wednesday' | 'thursday' | 'friday' | 'saturday' | 'sunday') | null
     }
     /**
-     * RuleScheduleTrigger
-     * @description Daily or weekly at a time of the workspace's time zone, or every few minutes.
-     */
-    RuleScheduleTriggerInput: {
-      /**
-       * Every
-       * @enum {string}
-       */
-      every: 'daily' | 'weekly' | 'interval'
-      /** Interval Minutes */
-      interval_minutes?: number | null
-      /**
-       * Time
-       * @description `HH:MM`, for daily and weekly.
-       */
-      time?: string | null
-      /**
-       * @description discriminator enum property added by openapi-typescript
-       * @enum {string}
-       */
-      type: 'RuleScheduleTriggerInput'
-      /** Weekday */
-      weekday?:
-        ('monday' | 'tuesday' | 'wednesday' | 'thursday' | 'friday' | 'saturday' | 'sunday') | null
-    }
-    /**
      * RuleSummariseAction
      * @description Write a short summary on items longer than ``min_chars``.
      */
     RuleSummariseAction: {
+      /** Max Words */
+      max_words?: number
+      /** Min Chars */
+      min_chars?: number
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      type: 'summarise'
+    }
+    /** RuleSummariseActionOut */
+    RuleSummariseActionOut: {
       /**
        * Max Words
        * @default 60
@@ -11220,23 +15504,13 @@ export interface components {
        */
       type: 'summarise'
     }
-    /**
-     * RuleSummariseAction
-     * @description Write a short summary on items longer than ``min_chars``.
-     */
-    RuleSummariseActionInput: {
-      /** Max Words */
-      max_words?: number
-      /** Min Chars */
-      min_chars?: number
-      /**
-       * @description discriminator enum property added by openapi-typescript
-       * @enum {string}
-       */
-      type: 'RuleSummariseActionInput'
-    }
     /** RunProblem */
     RunProblem: {
+      /**
+       * Code
+       * @description Stable code of the message, `connection.item.*`.
+       */
+      code: string | null
       /**
        * External Id
        * @description Identifier of the item in the source.
@@ -11244,6 +15518,10 @@ export interface components {
       external_id: string | null
       /** Message */
       message: string
+      /** Params */
+      params: {
+        [key: string]: unknown
+      }
     }
     /**
      * RunStatus
@@ -11300,6 +15578,89 @@ export interface components {
        * Format: date-time
        */
       saved_at: string
+    }
+    /** ScheduledCreate */
+    ScheduledCreate: {
+      /** Attachment Ids */
+      attachment_ids?: string[]
+      /** Body */
+      body?: string
+      /** Broadcast */
+      broadcast?: boolean
+      /**
+       * Send At
+       * Format: date-time
+       */
+      send_at: string
+      /** Thread Root Id */
+      thread_root_id?: string | null
+    }
+    /** ScheduledOut */
+    ScheduledOut: {
+      /** Attachment Ids */
+      attachment_ids: string[]
+      /**
+       * Body
+       * @description Empty once sent: the text is then the message's.
+       */
+      body: string
+      /** Broadcast */
+      broadcast: boolean
+      /**
+       * Conversation Id
+       * Format: uuid
+       */
+      conversation_id: string
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string
+      /**
+       * Failure
+       * @description Why it was not sent: `no_access`, `archived`, or the code of the refusal.
+       */
+      failure: string | null
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      /**
+       * Message Id
+       * @description The message once it is sent.
+       */
+      message_id: string | null
+      /**
+       * Send At
+       * Format: date-time
+       */
+      send_at: string
+      state: components['schemas']['ScheduledState']
+      /** Thread Root Id */
+      thread_root_id: string | null
+      /**
+       * Workspace Id
+       * Format: uuid
+       */
+      workspace_id: string
+    }
+    /**
+     * ScheduledState
+     * @enum {string}
+     */
+    ScheduledState: 'pending' | 'sent' | 'failed'
+    /**
+     * ScheduledUpdate
+     * @description The fields present change. A failed message scheduled again is pending again.
+     */
+    ScheduledUpdate: {
+      /** Attachment Ids */
+      attachment_ids?: string[] | null
+      /** Body */
+      body?: string | null
+      /** Send At */
+      send_at?: string | null
     }
     /**
      * SearchFacetsOut
@@ -11377,6 +15738,11 @@ export interface components {
       /** Verified */
       verified: boolean
       /**
+       * Whiteboard Id
+       * @description Set when the item mirrors a whiteboard: open it. `page_id` is then null.
+       */
+      whiteboard_id: string | null
+      /**
        * Workspace Id
        * Format: uuid
        */
@@ -11435,6 +15801,19 @@ export interface components {
        */
       notice: ('no_model' | 'provider_error') | null
     }
+    /** Seats */
+    Seats: {
+      /**
+       * Guests
+       * @description Guests: people who only take part in some conversations.
+       */
+      guests: number
+      /**
+       * Members
+       * @description Members of the workspace, guests excluded.
+       */
+      members: number
+    }
     /** SessionOut */
     SessionOut: {
       /**
@@ -11485,10 +15864,142 @@ export interface components {
       code: components['schemas']['ProblemCode'] | null
       /** Fix */
       fix: string | null
+      /**
+       * Fix Code
+       * @description Stable code of the fix.
+       */
+      fix_code: string | null
       /** Message */
       message: string
+      /**
+       * Message Code
+       * @description Stable code of the message, to say it in another language: `connection.from_connector` when a connector wrote it.
+       */
+      message_code: string
       /** Ok */
       ok: boolean
+      /**
+       * Params
+       * @description The values the sentences state.
+       */
+      params: {
+        [key: string]: unknown
+      }
+    }
+    /**
+     * SidebarLayoutData
+     * @description The order and the hidden entries of a sidebar. An empty list keeps the default.
+     */
+    SidebarLayoutData: {
+      /**
+       * Conversation Groups
+       * @description The groups inside the conversations section in their order.
+       */
+      conversation_groups: string[]
+      /**
+       * Conversations
+       * @description Conversations in their order.
+       */
+      conversations: string[]
+      /**
+       * Hidden Conversations
+       * @description Hidden conversations.
+       */
+      hidden_conversations: string[]
+      /**
+       * Hidden Projects
+       * @description Hidden projects.
+       */
+      hidden_projects: string[]
+      /**
+       * Hidden Sections
+       * @description Hidden sections.
+       */
+      hidden_sections: ('tools' | 'favourites' | 'conversations' | 'projects' | 'sources')[]
+      /**
+       * Hidden Tools
+       * @description Hidden tool entries.
+       */
+      hidden_tools: string[]
+      /**
+       * Projects
+       * @description Projects in their order.
+       */
+      projects: string[]
+      /**
+       * Sections
+       * @description The sections in their order.
+       */
+      sections: ('tools' | 'favourites' | 'conversations' | 'projects' | 'sources')[]
+      /**
+       * Tools
+       * @description The tool entries in their order.
+       */
+      tools: string[]
+    }
+    /**
+     * SidebarLayoutData
+     * @description The order and the hidden entries of a sidebar. An empty list keeps the default.
+     */
+    SidebarLayoutDataInput: {
+      /**
+       * Conversation Groups
+       * @description The groups inside the conversations section in their order.
+       */
+      conversation_groups?: string[]
+      /**
+       * Conversations
+       * @description Conversations in their order.
+       */
+      conversations?: string[]
+      /**
+       * Hidden Conversations
+       * @description Hidden conversations.
+       */
+      hidden_conversations?: string[]
+      /**
+       * Hidden Projects
+       * @description Hidden projects.
+       */
+      hidden_projects?: string[]
+      /**
+       * Hidden Sections
+       * @description Hidden sections.
+       */
+      hidden_sections?: ('tools' | 'favourites' | 'conversations' | 'projects' | 'sources')[]
+      /**
+       * Hidden Tools
+       * @description Hidden tool entries.
+       */
+      hidden_tools?: string[]
+      /**
+       * Projects
+       * @description Projects in their order.
+       */
+      projects?: string[]
+      /**
+       * Sections
+       * @description The sections in their order.
+       */
+      sections?: ('tools' | 'favourites' | 'conversations' | 'projects' | 'sources')[]
+      /**
+       * Tools
+       * @description The tool entries in their order.
+       */
+      tools?: string[]
+    }
+    /** SidebarLayoutOut */
+    SidebarLayoutOut: {
+      layout: components['schemas']['SidebarLayoutData']
+      /**
+       * Updated At
+       * @description None while the default sidebar is in use.
+       */
+      updated_at: string | null
+    }
+    /** SidebarLayoutUpdate */
+    SidebarLayoutUpdate: {
+      layout: components['schemas']['SidebarLayoutDataInput']
     }
     /**
      * SnippetPartOut
@@ -11499,6 +16010,58 @@ export interface components {
       match: boolean
       /** Text */
       text: string
+    }
+    /** StalePageOut */
+    StalePageOut: {
+      /**
+       * Backlinks
+       * @description Pages you can read that link to it or cite it.
+       */
+      backlinks: number
+      /**
+       * Citations
+       * @description Facts you can read that were derived from it.
+       */
+      citations: number
+      /** Icon */
+      icon: string | null
+      kind: components['schemas']['PageKind']
+      /** Level Rank */
+      level_rank: number
+      /**
+       * Page Id
+       * Format: uuid
+       */
+      page_id: string
+      /**
+       * Project Id
+       * Format: uuid
+       */
+      project_id: string
+      /** Reviewed At */
+      reviewed_at: string | null
+      /** Reviewed By Name */
+      reviewed_by_name: string | null
+      /** Title */
+      title: string
+      /**
+       * Updated At
+       * Format: date-time
+       * @description Last edit of the title or the content.
+       */
+      updated_at: string
+    }
+    /** StalePagesOut */
+    StalePagesOut: {
+      /** Items */
+      items: components['schemas']['StalePageOut'][]
+      /**
+       * Threshold Days
+       * @description The workspace setting `stale_page_days`.
+       */
+      threshold_days: number
+      /** Total */
+      total: number
     }
     /** StatusOut */
     StatusOut: {
@@ -11511,7 +16074,10 @@ export interface components {
     }
     /** StatusUpdate */
     StatusUpdate: {
-      /** Emoji */
+      /**
+       * Emoji
+       * @description One standard emoji; the custom emoji of a workspace cannot be used.
+       */
       emoji?: string
       /**
        * Expires At
@@ -11533,6 +16099,49 @@ export interface components {
       disk_total_bytes: number | null
       /** Trashed Bytes */
       trashed_bytes: number
+    }
+    /**
+     * SubscriptionCreate
+     * @description What ``PushSubscription.toJSON()`` gives in the browser, with a name for the device.
+     */
+    SubscriptionCreate: {
+      /** Endpoint */
+      endpoint: string
+      keys: components['schemas']['SubscriptionKeys']
+      /**
+       * Label
+       * @description For example: Firefox on a laptop.
+       */
+      label?: string
+    }
+    /** SubscriptionKeys */
+    SubscriptionKeys: {
+      /** Auth */
+      auth: string
+      /** P256Dh */
+      p256dh: string
+    }
+    /** SubscriptionOut */
+    SubscriptionOut: {
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      /** Label */
+      label: string
+      /** Last Used At */
+      last_used_at: string | null
+      /**
+       * Service
+       * @description The host of the push service.
+       */
+      service: string
     }
     /** SuggestionOut */
     SuggestionOut: {
@@ -11559,6 +16168,8 @@ export interface components {
        * Format: uuid
        */
       project_id: string
+      /** Project Name */
+      project_name: string
       /** Source Type */
       source_type: string
       /** Title */
@@ -11568,10 +16179,17 @@ export interface components {
       /** Verified */
       verified: boolean
       /**
+       * Whiteboard Id
+       * @description Set when the item mirrors a whiteboard: open it. `page_id` is then null.
+       */
+      whiteboard_id: string | null
+      /**
        * Workspace Id
        * Format: uuid
        */
       workspace_id: string
+      /** Workspace Name */
+      workspace_name: string
     }
     /** Suggestions */
     Suggestions: {
@@ -11583,6 +16201,45 @@ export interface components {
      * @enum {string}
      */
     SuspendReason: 'level_raised' | 'trashed' | 'moved' | 'setting_off' | 'cannot_publish'
+    /**
+     * SystemEventOut
+     * @description What happened to the conversation, as data to translate. It carries no text: names
+     *     of channels are never kept in a history.
+     */
+    SystemEventOut: {
+      /**
+       * Actor Id
+       * @description Who did it: the person who joined or left, who added or removed someone, who changed the channel.
+       */
+      actor_id: string | null
+      /**
+       * Event
+       * @enum {string}
+       */
+      event:
+        | 'member.joined'
+        | 'member.left'
+        | 'member.added'
+        | 'member.removed'
+        | 'conversation.renamed'
+        | 'conversation.level_changed'
+        | 'conversation.visibility_changed'
+      /**
+       * From
+       * @description The level rank, or `public` or `private`, before the change.
+       */
+      from: string | number | null
+      /**
+       * To
+       * @description The level rank, or `public` or `private`, after it.
+       */
+      to: string | number | null
+      /**
+       * User Id
+       * @description The person who joined, left, was added or removed.
+       */
+      user_id: string | null
+    }
     /** ThreadOut */
     ThreadOut: {
       /**
@@ -11601,13 +16258,51 @@ export interface components {
       replies: components['schemas']['MessageOut'][]
       root: components['schemas']['MessageOut']
     }
+    /** ThreadSummaryOut */
+    ThreadSummaryOut: {
+      /**
+       * Conversation Id
+       * Format: uuid
+       */
+      conversation_id: string
+      /**
+       * Following
+       * @description Whether the caller is notified of new replies: false for a thread they wrote or replied in without following it explicitly (see `PUT /messages/{id}/follow`).
+       */
+      following: boolean
+      /** @description The newest reply that was not deleted. */
+      last_reply: components['schemas']['MessageOut'] | null
+      /** Last Reply At */
+      last_reply_at: string | null
+      /** Reply Count */
+      reply_count: number
+      root: components['schemas']['MessageOut']
+      /**
+       * Unread Count
+       * @description The caller's unread notifications about replies in the thread: they stop when it is marked as read (`POST /notifications/read` with `thread_id`).
+       */
+      unread_count: number
+    }
+    /** ThreadSummaryPage */
+    ThreadSummaryPage: {
+      /**
+       * Items
+       * @description Latest activity first.
+       */
+      items: components['schemas']['ThreadSummaryOut'][]
+      /**
+       * Next Cursor
+       * @description Pass it as `cursor` for the next page; null on the last one.
+       */
+      next_cursor: string | null
+    }
     /** TokenCreate */
     TokenCreate: {
       /** Expires At */
       expires_at?: string | null
       /**
        * Include Conversations
-       * @description Let the token read content restricted to the participants of a private channel or a direct conversation its owner is part of.
+       * @description Let the token read the conversations its owner reads. Off: the token never receives conversation text, including what public channels contribute to memory.
        */
       include_conversations?: boolean
       /**
@@ -11643,7 +16338,7 @@ export interface components {
       id: string
       /**
        * Include Conversations
-       * @description Whether the token reads the private conversations of its owner.
+       * @description Whether the token receives conversation text; off: none at all.
        */
       include_conversations: boolean
       /** Last Used At */
@@ -11694,7 +16389,7 @@ export interface components {
       id: string
       /**
        * Include Conversations
-       * @description Whether the token reads the private conversations of its owner.
+       * @description Whether the token receives conversation text; off: none at all.
        */
       include_conversations: boolean
       /** Last Used At */
@@ -11917,6 +16612,11 @@ export interface components {
       status: 'accepted' | 'duplicate'
     }
     /**
+     * WebhookAuth
+     * @enum {string}
+     */
+    WebhookAuth: 'header' | 'signature'
+    /**
      * WebhookDeliveryOut
      * @description A request received on the webhook URL: its status only, never its payload.
      */
@@ -11938,6 +16638,18 @@ export interface components {
       id: string
       /** Message */
       message: string | null
+      /**
+       * Message Code
+       * @description Stable code of the message, `connection.delivery.*`, `connection.run.summary` or the code of the problem that rejected it. Null for one recorded before codes existed.
+       */
+      message_code: string | null
+      /**
+       * Message Params
+       * @description The values the message states.
+       */
+      message_params: {
+        [key: string]: unknown
+      }
       /** Processed At */
       processed_at: string | null
       /**
@@ -11957,13 +16669,82 @@ export interface components {
        */
       user_id: string
     }
+    /**
+     * WhiteboardCard
+     * @description What a card of the whiteboard stands for, as the caller may see it.
+     *
+     *     ``available``: the caller can open the target; ``removed``: it is in a trash
+     *     the caller can read (same fields, ``can_restore`` when the caller may take it
+     *     out); ``restricted``: anything else, the caller cannot open it, it is in
+     *     another workspace or it does not exist, with nothing but the kind and id the
+     *     card itself holds.
+     */
+    WhiteboardCard: {
+      /**
+       * Breadcrumbs
+       * @description The parent page and its ancestors the caller can open, from the root down.
+       */
+      breadcrumbs: components['schemas']['PageBreadcrumb'][]
+      /**
+       * Can Restore
+       * @default false
+       */
+      can_restore: boolean
+      /**
+       * Excerpt
+       * @description The first words of a page's text; null for other kinds.
+       */
+      excerpt: string | null
+      /** Icon */
+      icon: string | null
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      /**
+       * Kind
+       * @description The real kind of a target the caller can read; for a restricted one, the kind written on the card.
+       * @enum {string}
+       */
+      kind: 'page' | 'database' | 'whiteboard'
+      /** Level Rank */
+      level_rank: number | null
+      /** Project Id */
+      project_id: string | null
+      /** Project Name */
+      project_name: string | null
+      state: components['schemas']['ReferenceState']
+      /** Title */
+      title: string | null
+      /** Updated At */
+      updated_at: string | null
+    }
+    /** WhiteboardCards */
+    WhiteboardCards: {
+      /**
+       * Cards
+       * @description Each target once, in the order of its first card from back to front.
+       */
+      cards: components['schemas']['WhiteboardCard'][]
+      /**
+       * Truncated
+       * @description The scene shows more targets than are resolved in one call; the ones beyond the limit are left out.
+       */
+      truncated: boolean
+    }
     /** WhiteboardCreate */
     WhiteboardCreate: {
       /**
        * Level Rank
-       * @description Defaults to the default level of the project.
+       * @description Defaults to the level of the parent page, or to the default level of the project. Never below the level of the parent page.
        */
       level_rank?: number | null
+      /**
+       * Parent Page Id
+       * @description A page of the project, not in the trash and not a database, to nest the whiteboard under; it is placed last among the page's children. Null: the top level.
+       */
+      parent_page_id?: string | null
       /** Title */
       title?: string
     }
@@ -12069,14 +16850,46 @@ export interface components {
     /** WhiteboardMove */
     WhiteboardMove: {
       /**
-       * Project Id
-       * Format: uuid
-       * @description Another project of the same workspace.
+       * Before Id
+       * @description A child of the parent page (sub-page or whiteboard) to place the whiteboard before. Null places it last.
        */
-      project_id: string
+      before_id?: string | null
+      /**
+       * Confirm Widening
+       * @description Needed when the move lets more people read the whiteboard (`move_change.widening`); needs a browser session.
+       */
+      confirm_widening?: boolean
+      /**
+       * Dry Run
+       * @description Change nothing: answer with who would gain access (`move_change`).
+       */
+      dry_run?: boolean
+      /**
+       * Parent Page Id
+       * @description A page of the target project to nest the whiteboard under. Null or omitted: the top level of the project. Under a more confidential page the whiteboard is raised to its level.
+       */
+      parent_page_id?: string | null
+      /**
+       * Project Id
+       * @description A project of the same workspace. Omit to stay.
+       */
+      project_id?: string | null
     }
-    /** WhiteboardOut */
-    WhiteboardOut: {
+    /**
+     * WhiteboardMoved
+     * @description The whiteboard after the move, or as it is for a ``dry_run``.
+     */
+    WhiteboardMoved: {
+      /**
+       * Applied
+       * @description False for a dry run: nothing changed.
+       */
+      applied: boolean
+      /**
+       * Breadcrumbs
+       * @description The parent page and its ancestors, from the root down. Only filled when one whiteboard is returned, empty in lists.
+       */
+      breadcrumbs: components['schemas']['PageBreadcrumb'][]
       /**
        * Created At
        * Format: date-time
@@ -12093,6 +16906,135 @@ export interface components {
       id: string
       /** Level Rank */
       level_rank: number
+      /** @description Who gains access, for a move to another project; null otherwise. */
+      move_change: components['schemas']['ContentMoveChange'] | null
+      /**
+       * Parent Page Id
+       * @description The page the whiteboard is nested under; null at the top level of the project.
+       */
+      parent_page_id: string | null
+      /**
+       * Position
+       * @description Order among the children of the parent page (sub-pages and whiteboards); meaningless at the top level.
+       */
+      position: number
+      /**
+       * Project Id
+       * Format: uuid
+       */
+      project_id: string
+      /** @description Role of the caller: viewers open the whiteboard read-only. */
+      role: components['schemas']['Role']
+      /**
+       * Title
+       * @description May be empty: the whiteboard is untitled.
+       */
+      title: string
+      /** Trashed At */
+      trashed_at: string | null
+      /**
+       * Updated At
+       * Format: date-time
+       */
+      updated_at: string
+      /** Updated By Id */
+      updated_by_id: string | null
+      /**
+       * Version
+       * @description Version of the stored content.
+       */
+      version: number
+      /**
+       * Workspace Id
+       * Format: uuid
+       */
+      workspace_id: string
+    }
+    /**
+     * WhiteboardNode
+     * @description A whiteboard nested under a page, as it appears in the tree: always a leaf.
+     */
+    WhiteboardNode: {
+      /**
+       * Has Children
+       * @default false
+       * @constant
+       */
+      has_children: false
+      /** Has Preview */
+      has_preview: boolean
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      /** Level Rank */
+      level_rank: number
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      node: 'whiteboard'
+      /**
+       * Parent Id
+       * Format: uuid
+       * @description The page the whiteboard is nested under.
+       */
+      parent_id: string
+      /**
+       * Project Id
+       * Format: uuid
+       */
+      project_id: string
+      /**
+       * Title
+       * @description May be empty: the whiteboard is untitled.
+       */
+      title: string
+      /**
+       * Updated At
+       * Format: date-time
+       */
+      updated_at: string
+      /**
+       * Version
+       * @description Version of the stored scene.
+       */
+      version: number
+    }
+    /** WhiteboardOut */
+    WhiteboardOut: {
+      /**
+       * Breadcrumbs
+       * @description The parent page and its ancestors, from the root down. Only filled when one whiteboard is returned, empty in lists.
+       */
+      breadcrumbs: components['schemas']['PageBreadcrumb'][]
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string
+      /** Created By Id */
+      created_by_id: string | null
+      /** Has Preview */
+      has_preview: boolean
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      /** Level Rank */
+      level_rank: number
+      /**
+       * Parent Page Id
+       * @description The page the whiteboard is nested under; null at the top level of the project.
+       */
+      parent_page_id: string | null
+      /**
+       * Position
+       * @description Order among the children of the parent page (sub-pages and whiteboards); meaningless at the top level.
+       */
+      position: number
       /**
        * Project Id
        * Format: uuid
@@ -12219,6 +17161,16 @@ export interface components {
       /** Workers */
       workers: components['schemas']['WorkerHeartbeat'][]
     }
+    /** WorkspaceCount */
+    WorkspaceCount: {
+      /** Unread */
+      unread: number
+      /**
+       * Workspace Id
+       * Format: uuid
+       */
+      workspace_id: string
+    }
     /** WorkspaceCreate */
     WorkspaceCreate: {
       /** Name */
@@ -12242,10 +17194,20 @@ export interface components {
        */
       clearance_rank: number
       /**
+       * Guests
+       * @description Who may invite guests and add them to channels (the workspace setting `guests`), so that the conversation screens offer it only to them. Null for a guest.
+       */
+      guests: ('off' | 'admins' | 'managers') | null
+      /**
        * Id
        * Format: uuid
        */
       id: string
+      /**
+       * Index Direct Messages
+       * @description Whether direct and group conversations are mirrored into the memory, which the conversation screens tell everyone about (the other settings are for admins: `/settings`). Null for a guest, who is never in an audience of the memory.
+       */
+      index_direct_messages: boolean | null
       /**
        * Is Sample
        * @description Filled with sample content, to try Syna; it can be removed in one action.
@@ -12258,6 +17220,11 @@ export interface components {
       role: components['schemas']['Role']
       /** Slug */
       slug: string
+      /**
+       * Time Zone
+       * @description IANA time zone of the workspace (`Europe/Rome`), which schedules follow.
+       */
+      time_zone: string
     }
     /** WorkspacePublicLink */
     WorkspacePublicLink: {
@@ -12309,10 +17276,24 @@ export interface components {
     /** WorkspaceSettings */
     WorkspaceSettings: {
       /**
+       * Custom Emoji
+       * @description Who adds custom emoji: every member (guests never), or admins only.
+       * @default everyone
+       * @enum {string}
+       */
+      custom_emoji: 'everyone' | 'admins'
+      /**
        * External Processing Max Rank
        * @description Highest confidentiality level that may be sent to an external model provider. Null: no ceiling.
        */
       external_processing_max_rank: number | null
+      /**
+       * Guests
+       * @description Who may invite guests (external people who only take part in the conversations they are added to) and add them to channels: nobody, admins, or admins and the managers of the channel.
+       * @default admins
+       * @enum {string}
+       */
+      guests: 'off' | 'admins' | 'managers'
       /**
        * Index Direct Messages
        * @description Whether direct and group conversations are mirrored into the memory, where only their participants find them. Turning it off removes what was mirrored.
@@ -12320,12 +17301,38 @@ export interface components {
        */
       index_direct_messages: boolean
       /**
+       * Integration Link Previews
+       * @description Whether links posted by bots and incoming webhooks get a preview too. Off: an integration cannot make the server fetch the addresses it chooses.
+       * @default false
+       */
+      integration_link_previews: boolean
+      /**
+       * Link Previews
+       * @description Whether external links in messages get a preview (title and description, fetched by the server from public addresses).
+       * @default true
+       */
+      link_previews: boolean
+      /**
        * Models
        * @description Model slots configured for this workspace. Read-only here: they are changed through /workspaces/{workspace_id}/models, which also manages their keys.
        */
       models: {
         [key: string]: components['schemas']['ModelOverride']
       }
+      /**
+       * Notification Text
+       * @description What e-mails and push notifications carry by default: `summary` (who and where, no text of messages or comments) or `full`. People may choose otherwise within `notification_text_limit`.
+       * @default summary
+       * @enum {string}
+       */
+      notification_text: 'summary' | 'full'
+      /**
+       * Notification Text Limit
+       * @description The most e-mails and push notifications may carry, whatever people choose: `summary` guarantees that no text of the workspace leaves the server that way.
+       * @default full
+       * @enum {string}
+       */
+      notification_text_limit: 'summary' | 'full'
       /**
        * Public Links
        * @description Who may publish a page with a public link: nobody, admins, or editors and above. Defaults to off in company workspaces and to editors in personal ones. Turning it off suspends every link of the workspace.
@@ -12346,6 +17353,12 @@ export interface components {
        */
       require_two_step: boolean
       /**
+       * Stale Page Days
+       * @description Days without an edit or a review after which a page is listed as stale.
+       * @default 180
+       */
+      stale_page_days: number
+      /**
        * Time Zone
        * @description IANA time zone of the workspace (`Europe/Rome`), used by scheduled rules.
        * @default UTC
@@ -12355,15 +17368,37 @@ export interface components {
     /** WorkspaceSettings */
     WorkspaceSettingsInput: {
       /**
+       * Custom Emoji
+       * @description Who adds custom emoji: every member (guests never), or admins only.
+       * @enum {string}
+       */
+      custom_emoji?: 'everyone' | 'admins'
+      /**
        * External Processing Max Rank
        * @description Highest confidentiality level that may be sent to an external model provider. Null: no ceiling.
        */
       external_processing_max_rank?: number | null
       /**
+       * Guests
+       * @description Who may invite guests (external people who only take part in the conversations they are added to) and add them to channels: nobody, admins, or admins and the managers of the channel.
+       * @enum {string}
+       */
+      guests?: 'off' | 'admins' | 'managers'
+      /**
        * Index Direct Messages
        * @description Whether direct and group conversations are mirrored into the memory, where only their participants find them. Turning it off removes what was mirrored.
        */
       index_direct_messages?: boolean
+      /**
+       * Integration Link Previews
+       * @description Whether links posted by bots and incoming webhooks get a preview too. Off: an integration cannot make the server fetch the addresses it chooses.
+       */
+      integration_link_previews?: boolean
+      /**
+       * Link Previews
+       * @description Whether external links in messages get a preview (title and description, fetched by the server from public addresses).
+       */
+      link_previews?: boolean
       /**
        * Models
        * @description Model slots configured for this workspace. Read-only here: they are changed through /workspaces/{workspace_id}/models, which also manages their keys.
@@ -12371,6 +17406,18 @@ export interface components {
       models?: {
         [key: string]: components['schemas']['ModelOverrideInput']
       }
+      /**
+       * Notification Text
+       * @description What e-mails and push notifications carry by default: `summary` (who and where, no text of messages or comments) or `full`. People may choose otherwise within `notification_text_limit`.
+       * @enum {string}
+       */
+      notification_text?: 'summary' | 'full'
+      /**
+       * Notification Text Limit
+       * @description The most e-mails and push notifications may carry, whatever people choose: `summary` guarantees that no text of the workspace leaves the server that way.
+       * @enum {string}
+       */
+      notification_text_limit?: 'summary' | 'full'
       /**
        * Public Links
        * @description Who may publish a page with a public link: nobody, admins, or editors and above. Defaults to off in company workspaces and to editors in personal ones. Turning it off suspends every link of the workspace.
@@ -12387,6 +17434,11 @@ export interface components {
        * @description Members reach the workspace only with two-step verification on, or signed in through single sign-on. Turning it on requires the caller to satisfy it.
        */
       require_two_step?: boolean
+      /**
+       * Stale Page Days
+       * @description Days without an edit or a review after which a page is listed as stale.
+       */
+      stale_page_days?: number
       /**
        * Time Zone
        * @description IANA time zone of the workspace (`Europe/Rome`), used by scheduled rules.
@@ -13409,6 +18461,66 @@ export interface operations {
       }
     }
   }
+  set_my_away: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['AwayUpdate']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['MyStatus']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Too many attempts: retry after `params.retry_after` seconds. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
   change_password: {
     parameters: {
       query?: never
@@ -13449,6 +18561,142 @@ export interface operations {
       }
       /** @description The request is not valid. */
       422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Too many attempts: retry after `params.retry_after` seconds. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  get_my_status: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['MyStatus']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  set_my_status: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['StatusUpdate']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['MyStatus']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Too many attempts: retry after `params.retry_after` seconds. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  clear_my_status: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['MyStatus']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
         headers: {
           [name: string]: unknown
         }
@@ -14508,6 +19756,75 @@ export interface operations {
           'application/json': components['schemas']['ErrorResponse']
         }
       }
+      /** @description Too many attempts: retry after `params.retry_after` seconds. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  matches_of_automation_rule: {
+    parameters: {
+      query?: {
+        limit?: number
+      }
+      header?: never
+      path: {
+        rule_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['AutomationMatches']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
     }
   }
   restore_automation_rule_default: {
@@ -14715,6 +20032,9 @@ export interface operations {
     parameters: {
       query?: {
         limit?: number
+        cursor?: string | null
+        /** @description Only runs that ended this way; running ones show without a filter. */
+        outcome?: ('done' | 'skipped' | 'failed') | null
       }
       header?: never
       path: {
@@ -14730,7 +20050,7 @@ export interface operations {
           [name: string]: unknown
         }
         content: {
-          'application/json': components['schemas']['AutomationRunOut'][]
+          'application/json': components['schemas']['AutomationRunPage']
         }
       }
       /** @description Not signed in, or the credential is invalid or expired. */
@@ -14811,6 +20131,1974 @@ export interface operations {
       }
       /** @description The request is not valid. */
       422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  get_own_bot: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['BotSelf']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  list_own_commands: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['CommandOut'][]
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  replace_own_commands: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['CommandIn'][]
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['CommandOut'][]
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  list_own_conversations: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ConversationOut'][]
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  get_member_name: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        user_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['BotUserName']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  get_bot: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        bot_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['BotOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  update_bot: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        bot_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['BotUpdate']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['BotOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  list_bot_commands: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        bot_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['CommandOut'][]
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  list_bot_conversations: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        bot_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ConversationOut'][]
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  deactivate_bot: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        bot_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['BotOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  list_bot_deliveries: {
+    parameters: {
+      query?: {
+        limit?: number
+      }
+      header?: never
+      path: {
+        bot_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['BotDeliveryOut'][]
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  get_bot_events: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        bot_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['BotEventsOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  configure_bot_events: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        bot_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['BotEventsUpdate']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['BotEventsOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  turn_off_bot_events: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        bot_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['BotEventsOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  resume_bot_events: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        bot_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['BotEventsOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  rotate_bot_events_secret: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        bot_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['BotEventsOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  send_bot_test_event: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        bot_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['BotDeliveryOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  reactivate_bot: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        bot_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['BotOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  list_bot_tokens: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        bot_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['BotTokenOut'][]
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  create_bot_token: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        bot_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['BotTokenCreate']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['BotTokenCreated']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  revoke_bot_token: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        token_id: string
+        bot_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  rotate_bot_token: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        token_id: string
+        bot_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['BotTokenCreated']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  create_capture: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['CaptureCreate']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['CaptureOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Too many attempts: retry after `params.retry_after` seconds. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  get_capture_bookmarklet: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['Bookmarklet']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  list_capture_inbox: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['CaptureOut'][]
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  list_capture_tokens: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['CaptureTokenOut'][]
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  create_capture_token: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['CaptureTokenCreate']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['CaptureTokenCreated']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  delete_capture_token: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        token_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  get_capture: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        capture_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['CaptureDetail']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  discard_capture: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        capture_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  update_capture: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        capture_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['CaptureUpdate']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['CaptureDetail']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  refetch_capture: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        capture_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['CaptureOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Too many attempts: retry after `params.retry_after` seconds. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  file_capture: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        capture_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['CaptureFileRequest']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['CaptureFiled']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  respond_to_command: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['CommandResponse']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['CommandResponseOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Too many attempts: retry after `params.retry_after` seconds. */
+      429: {
         headers: {
           [name: string]: unknown
         }
@@ -14990,6 +22278,9 @@ export interface operations {
     parameters: {
       query?: {
         workspace_id?: string | null
+        status?: 'open' | 'resolved' | 'all'
+        /** @description `next_cursor` of the last page. */
+        cursor?: string | null
         limit?: number
       }
       header?: never
@@ -15004,11 +22295,20 @@ export interface operations {
           [name: string]: unknown
         }
         content: {
-          'application/json': components['schemas']['MyCommentThread'][]
+          'application/json': components['schemas']['MyCommentThreadPage']
         }
       }
       /** @description Not signed in, or the credential is invalid or expired. */
       401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
         headers: {
           [name: string]: unknown
         }
@@ -15058,6 +22358,86 @@ export interface operations {
       }
       /** @description Not found, or out of the caller's reach. */
       404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  anchor_comment_thread: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        thread_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['CommentAnchorWrite']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['CommentThreadDetail']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The content is too large. */
+      413: {
         headers: {
           [name: string]: unknown
         }
@@ -15152,6 +22532,62 @@ export interface operations {
         content: {
           'application/json': components['schemas']['CommentPosted']
         }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  mark_comment_thread_read: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        thread_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
       }
       /** @description Not signed in, or the credential is invalid or expired. */
       401: {
@@ -16851,6 +24287,371 @@ export interface operations {
       }
     }
   }
+  list_conversation_bots: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        conversation_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['BotProfile'][]
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  add_conversation_bot: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        bot_id: string
+        conversation_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['BotProfile']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  remove_conversation_bot: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        bot_id: string
+        conversation_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  check_conversation_readers: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        conversation_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ReadersCheck']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ReadersOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  list_conversation_commands: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        conversation_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ConversationCommandOut'][]
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  invoke_command: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        conversation_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['CommandInvoke']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      202: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['CommandInvoked']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Too many attempts: retry after `params.retry_after` seconds. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
   join_conversation: {
     parameters: {
       query?: never
@@ -17498,6 +25299,126 @@ export interface operations {
       }
     }
   }
+  list_conversation_scheduled_messages: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        conversation_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ScheduledOut'][]
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  schedule_message: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        conversation_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ScheduledCreate']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ScheduledOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
   send_typing: {
     parameters: {
       query?: never
@@ -17656,6 +25577,144 @@ export interface operations {
         }
         content: {
           'application/json': components['schemas']['ReadStateOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  list_channel_webhooks: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        conversation_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['IncomingWebhookOut'][]
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  create_channel_webhook: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        conversation_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['IncomingWebhookCreate']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['IncomingWebhookCreated']
         }
       }
       /** @description Not signed in, or the credential is invalid or expired. */
@@ -18429,6 +26488,102 @@ export interface operations {
       }
     }
   }
+  calculate_database_by_get: {
+    parameters: {
+      query?: {
+        /** @description The body of the POST variant as JSON, for read-only tokens. */
+        q?: string | null
+      }
+      header?: never
+      path: {
+        database_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['DatabaseCalculations']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  calculate_database: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        database_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['DatabaseCalculationQuery']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['DatabaseCalculations']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
   export_database_csv: {
     parameters: {
       query?: {
@@ -19041,6 +27196,59 @@ export interface operations {
       }
     }
   }
+  bulk_restore_database_rows: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        database_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['DatabaseBulkRestore']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['DatabaseBulkOutcome']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
   bulk_trash_database_rows: {
     parameters: {
       query?: never
@@ -19333,6 +27541,131 @@ export interface operations {
       }
     }
   }
+  get_export: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        export_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ExportOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  download_export: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        export_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description The zip of the export. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/zip': unknown
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
   get_health: {
     parameters: {
       query?: never
@@ -19349,6 +27682,73 @@ export interface operations {
         }
         content: {
           'application/json': components['schemas']['Health']
+        }
+      }
+    }
+  }
+  post_to_channel_webhook: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        hook_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['IncomingWebhookPosted']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The content is too large. */
+      413: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Too many attempts: retry after `params.retry_after` seconds. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
         }
       }
     }
@@ -19440,6 +27840,15 @@ export interface operations {
           'application/json': components['schemas']['ErrorResponse']
         }
       }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
       /** @description The request is not valid. */
       422: {
         headers: {
@@ -19486,6 +27895,24 @@ export interface operations {
       }
       /** @description The caller is not allowed to do this. */
       403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
         headers: {
           [name: string]: unknown
         }
@@ -19542,6 +27969,24 @@ export interface operations {
           'application/json': components['schemas']['ErrorResponse']
         }
       }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
       /** @description The request is not valid. */
       422: {
         headers: {
@@ -19591,6 +28036,24 @@ export interface operations {
           'application/json': components['schemas']['ErrorResponse']
         }
       }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
       /** @description The request is not valid. */
       422: {
         headers: {
@@ -19633,6 +28096,24 @@ export interface operations {
       }
       /** @description The caller is not allowed to do this. */
       403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
         headers: {
           [name: string]: unknown
         }
@@ -20558,8 +29039,12 @@ export interface operations {
   list_memory_items: {
     parameters: {
       query?: {
+        /** @description Words to look for, through the search: every word must match, the best matches come first instead of the most recent, and the other filters apply. Only what the search reads is found, so combined with `review_status` it is `approved`. */
+        q?: string | null
         workspace_id?: string | null
         project_id?: string | null
+        /** @description Items at exactly this confidentiality level. */
+        level_rank?: number | null
         kind?: components['schemas']['MemoryKind'] | null
         source_type?: string | null
         item_type?: string | null
@@ -20576,6 +29061,8 @@ export interface operations {
         review_status?: components['schemas']['ReviewStatus'] | null
         /** @description Facts confirmed by a human, or not. */
         verified?: boolean | null
+        /** @description Items with this label (exact match). */
+        label?: string | null
         cursor?: string | null
         limit?: number
       }
@@ -21333,6 +29820,47 @@ export interface operations {
       }
     }
   }
+  count_memory_review: {
+    parameters: {
+      query?: {
+        workspace_id?: string | null
+        project_id?: string | null
+      }
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ReviewCount']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
   review_memory_facts: {
     parameters: {
       query?: never
@@ -21409,6 +29937,57 @@ export interface operations {
       }
       /** @description Not signed in, or the credential is invalid or expired. */
       401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  resolve_message_references: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ReferencesLookup']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ReferencesOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
         headers: {
           [name: string]: unknown
         }
@@ -21849,6 +30428,65 @@ export interface operations {
       }
     }
   }
+  remove_link_preview: {
+    parameters: {
+      query: {
+        /** @description The link of the preview. */
+        url: string
+      }
+      header?: never
+      path: {
+        message_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
   add_reaction: {
     parameters: {
       query?: never
@@ -21963,6 +30601,55 @@ export interface operations {
       }
       /** @description The request conflicts with the current state. */
       409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  get_message_references: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        message_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['MessageReferences']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
         headers: {
           [name: string]: unknown
         }
@@ -22362,7 +31049,61 @@ export interface operations {
       }
     }
   }
-  get_my_status: {
+  list_notification_centre: {
+    parameters: {
+      query?: {
+        workspace_id?: string | null
+        /** @description Only the unread ones. */
+        unread?: boolean
+        /** @description Notifications older than this one. */
+        before?: string | null
+        limit?: number
+      }
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['NotificationList']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  count_notifications: {
     parameters: {
       query?: never
       header?: never
@@ -22377,7 +31118,7 @@ export interface operations {
           [name: string]: unknown
         }
         content: {
-          'application/json': components['schemas']['StatusOut'] | null
+          'application/json': components['schemas']['NotificationCounts']
         }
       }
       /** @description Not signed in, or the credential is invalid or expired. */
@@ -22391,7 +31132,7 @@ export interface operations {
       }
     }
   }
-  set_my_status: {
+  send_sample_email: {
     parameters: {
       query?: never
       header?: never
@@ -22400,7 +31141,7 @@ export interface operations {
     }
     requestBody: {
       content: {
-        'application/json': components['schemas']['StatusUpdate']
+        'application/json': components['schemas']['EmailTest']
       }
     }
     responses: {
@@ -22410,7 +31151,317 @@ export interface operations {
           [name: string]: unknown
         }
         content: {
-          'application/json': components['schemas']['StatusOut'] | null
+          'application/json': components['schemas']['EmailTestResult']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  unsubscribe_from_emails: {
+    parameters: {
+      query: {
+        token: string
+      }
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  list_push_subscriptions: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['SubscriptionOut'][]
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  subscribe_to_push: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['SubscriptionCreate']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['SubscriptionOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  remove_push_subscription: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        subscription_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  test_push_subscription: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        subscription_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['PushTestResult']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  mark_centre_notifications_read: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['NotificationReadFilter']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['NotificationReadCount']
         }
       }
       /** @description Not signed in, or the credential is invalid or expired. */
@@ -22442,7 +31493,7 @@ export interface operations {
       }
     }
   }
-  clear_my_status: {
+  get_notification_settings: {
     parameters: {
       query?: never
       header?: never
@@ -22452,11 +31503,46 @@ export interface operations {
     requestBody?: never
     responses: {
       /** @description Successful Response */
-      204: {
+      200: {
         headers: {
           [name: string]: unknown
         }
-        content?: never
+        content: {
+          'application/json': components['schemas']['NotificationSettingsOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  update_notification_settings: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['NotificationSettingsUpdate']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['NotificationSettingsOut']
+        }
       }
       /** @description Not signed in, or the credential is invalid or expired. */
       401: {
@@ -22469,6 +31555,86 @@ export interface operations {
       }
       /** @description The caller is not allowed to do this. */
       403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Too many attempts: retry after `params.retry_after` seconds. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  update_centre_notification: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        notification_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['NotificationReadUpdate']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['NotificationItem']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
         headers: {
           [name: string]: unknown
         }
@@ -22675,7 +31841,9 @@ export interface operations {
           [name: string]: unknown
         }
         content: {
-          'application/json': components['schemas']['PageNode'][]
+          'application/json': (
+            components['schemas']['PageNode'] | components['schemas']['WhiteboardNode']
+          )[]
         }
       }
       /** @description Not signed in, or the credential is invalid or expired. */
@@ -23033,7 +32201,7 @@ export interface operations {
           [name: string]: unknown
         }
         content: {
-          'application/json': components['schemas']['PageOut']
+          'application/json': components['schemas']['PageMoved']
         }
       }
       /** @description Not signed in, or the credential is invalid or expired. */
@@ -23047,6 +32215,15 @@ export interface operations {
       }
       /** @description The caller is not allowed to do this. */
       403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
         headers: {
           [name: string]: unknown
         }
@@ -23492,6 +32669,122 @@ export interface operations {
       }
       /** @description The caller is not allowed to do this. */
       403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  get_page_review: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        page_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['PageReviewOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  review_page: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        page_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['PageReviewOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
         headers: {
           [name: string]: unknown
         }
@@ -24265,6 +33558,67 @@ export interface operations {
       }
     }
   }
+  list_project_stale_pages: {
+    parameters: {
+      query?: {
+        limit?: number
+        offset?: number
+      }
+      header?: never
+      path: {
+        project_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['StalePagesOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
   list_imports: {
     parameters: {
       query?: never
@@ -24367,6 +33721,24 @@ export interface operations {
       }
       /** @description Not found, or out of the caller's reach. */
       404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The content is too large. */
+      413: {
         headers: {
           [name: string]: unknown
         }
@@ -24979,6 +34351,15 @@ export interface operations {
           'application/json': components['schemas']['ErrorResponse']
         }
       }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
       /** @description The request is not valid. */
       422: {
         headers: {
@@ -25272,6 +34653,258 @@ export interface operations {
       }
     }
   }
+  get_scheduled_message: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        scheduled_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ScheduledOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  cancel_scheduled_message: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        scheduled_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  update_scheduled_message: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        scheduled_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ScheduledUpdate']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ScheduledOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  send_scheduled_message_now: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        scheduled_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ScheduledOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
   search_memory: {
     parameters: {
       query: {
@@ -25363,6 +34996,240 @@ export interface operations {
       }
       /** @description Not signed in, or the credential is invalid or expired. */
       401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  revoke_channel_webhook: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        webhook_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  update_channel_webhook: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        webhook_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['IncomingWebhookUpdate']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['IncomingWebhookOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  list_channel_webhook_deliveries: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        webhook_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['IncomingWebhookDeliveryOut'][]
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  rotate_channel_webhook_secret: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        webhook_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['IncomingWebhookCreated']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
         headers: {
           [name: string]: unknown
         }
@@ -25521,6 +35388,86 @@ export interface operations {
       }
     }
   }
+  list_whiteboard_backlinks: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        whiteboard_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['PageBacklink'][]
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  list_whiteboard_cards: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        whiteboard_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['WhiteboardCards']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
   upload_whiteboard_image: {
     parameters: {
       query?: never
@@ -25648,7 +35595,7 @@ export interface operations {
           [name: string]: unknown
         }
         content: {
-          'application/json': components['schemas']['WhiteboardOut']
+          'application/json': components['schemas']['WhiteboardMoved']
         }
       }
       /** @description Not signed in, or the credential is invalid or expired. */
@@ -25662,6 +35609,24 @@ export interface operations {
       }
       /** @description The caller is not allowed to do this. */
       403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
         headers: {
           [name: string]: unknown
         }
@@ -26431,7 +36396,9 @@ export interface operations {
   }
   get_automation_overview: {
     parameters: {
-      query?: never
+      query?: {
+        project_id?: string | null
+      }
       header?: never
       path: {
         workspace_id: string
@@ -26458,6 +36425,15 @@ export interface operations {
           'application/json': components['schemas']['ErrorResponse']
         }
       }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
       /** @description The request is not valid. */
       422: {
         headers: {
@@ -26471,7 +36447,9 @@ export interface operations {
   }
   list_automation_rules: {
     parameters: {
-      query?: never
+      query?: {
+        project_id?: string | null
+      }
       header?: never
       path: {
         workspace_id: string
@@ -26491,6 +36469,15 @@ export interface operations {
       }
       /** @description Not signed in, or the credential is invalid or expired. */
       401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
         headers: {
           [name: string]: unknown
         }
@@ -26553,6 +36540,288 @@ export interface operations {
       }
       /** @description Not found, or out of the caller's reach. */
       404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  dry_run_unsaved_automation_rule: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        workspace_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['AutomationRuleDryRunRequest']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['AutomationDryRun']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Too many attempts: retry after `params.retry_after` seconds. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  matches_of_unsaved_automation_rule: {
+    parameters: {
+      query?: {
+        limit?: number
+      }
+      header?: never
+      path: {
+        workspace_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['AutomationRuleDraft']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['AutomationMatches']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  list_bots: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        workspace_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['BotOut'][]
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  create_bot: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        workspace_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['BotCreate']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['BotOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
         headers: {
           [name: string]: unknown
         }
@@ -26768,6 +37037,64 @@ export interface operations {
       }
     }
   }
+  list_contacts: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        workspace_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['Contact'][]
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
   list_conversations: {
     parameters: {
       query?: {
@@ -26908,6 +37235,1022 @@ export interface operations {
         }
         content: {
           'application/json': components['schemas']['ConversationOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  list_custom_emoji: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        workspace_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['CustomEmojiOut'][]
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  add_custom_emoji: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        workspace_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'multipart/form-data': components['schemas']['Body_add_custom_emoji']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['CustomEmojiOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The content is too large. */
+      413: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Too many attempts: retry after `params.retry_after` seconds. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  remove_custom_emoji: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        emoji_id: string
+        workspace_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  get_custom_emoji_image: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        emoji_id: string
+        workspace_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'image/gif': unknown
+          'image/png': unknown
+          'image/webp': unknown
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  list_exports: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        workspace_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ExportOut'][]
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  request_export: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        workspace_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ExportCreate']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ExportOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  list_favourites: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        workspace_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['FavouritesOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  add_favourite: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        workspace_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['FavouriteTarget']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['FavouriteOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  reorder_favourites: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        workspace_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['FavouriteOrder']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['FavouritesOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  remove_favourite: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        kind: 'project' | 'page' | 'whiteboard' | 'conversation'
+        target_id: string
+        workspace_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  get_graph_overview: {
+    parameters: {
+      query?: {
+        project_id?: string | null
+        limit?: number
+        offset?: number
+      }
+      header?: never
+      path: {
+        workspace_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['GraphOverview']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  get_graph_neighbourhood: {
+    parameters: {
+      query?: {
+        depth?: number
+        limit?: number
+        offset?: number
+      }
+      header?: never
+      path: {
+        workspace_id: string
+        node_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['GraphNeighbourhood']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  invite_guests: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        workspace_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['GuestInvite']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['InviteBulkResult']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  preview_guest_conversion: {
+    parameters: {
+      query: {
+        role: 'admin' | 'editor' | 'viewer'
+        clearance_rank: number
+      }
+      header?: never
+      path: {
+        user_id: string
+        workspace_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['GuestConversionPreview']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  convert_guest: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        user_id: string
+        workspace_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['GuestConversion']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['GuestConversionPreview']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  list_stale_pages: {
+    parameters: {
+      query?: {
+        limit?: number
+        offset?: number
+      }
+      header?: never
+      path: {
+        workspace_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['StalePagesOut']
         }
       }
       /** @description Not signed in, or the credential is invalid or expired. */
@@ -28398,6 +39741,64 @@ export interface operations {
       }
     }
   }
+  list_scheduled_messages: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        workspace_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ScheduledOut'][]
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
   search_workspace: {
     parameters: {
       query: {
@@ -28708,6 +40109,244 @@ export interface operations {
       }
       /** @description The request conflicts with the current state. */
       409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  get_sidebar_layout: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        workspace_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['SidebarLayoutOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  replace_sidebar_layout: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        workspace_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['SidebarLayoutUpdate']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['SidebarLayoutOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  reset_sidebar_layout: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        workspace_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  list_my_threads: {
+    parameters: {
+      query?: {
+        /** @description `next_cursor` of the last page. */
+        cursor?: string | null
+        limit?: number
+      }
+      header?: never
+      path: {
+        workspace_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ThreadSummaryPage']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
         headers: {
           [name: string]: unknown
         }

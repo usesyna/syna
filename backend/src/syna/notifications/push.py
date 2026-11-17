@@ -326,7 +326,7 @@ async def _send(session: AsyncSession, user_id: uuid.UUID, notification_ids: lis
         or not chosen.push_enabled
         or not channels.push_available()
         or preferences.held_until(chosen) is not None
-        or (await realtime.presence_of(session, [user_id]))[user_id] == "online"
+        or (await realtime.presence_of(session, [user_id], by_hand=False))[user_id] == "online"
     ):
         return 0
     rows = list(

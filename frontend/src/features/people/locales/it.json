@@ -11,7 +11,7 @@
   "role": "Ruolo",
   "clearance": "Livello di accesso",
   "everything": "Tutto",
-  "you": "Tu",
+  "you": "tu",
   "suspended": "Sospeso",
   "pending": "In attesa di entrare",
   "pendingHelp": "Inviti non ancora accettati.",
@@ -64,7 +64,8 @@
     "owner": "Tutto ciò che fa un amministratore, vede i contenuti di ogni livello e può rendere proprietari altre persone. Uno spazio di lavoro ne ha sempre almeno uno.",
     "admin": "Gestisce persone, progetti, livelli, fonti e impostazioni, e vede i contenuti fino al suo livello di accesso.",
     "editor": "Scrive pagine e aggiunge le proprie fonti, e vede i contenuti fino al suo livello di accesso.",
-    "viewer": "Legge, cerca e fa domande, fino al suo livello di accesso."
+    "viewer": "Legge, cerca e fa domande, fino al suo livello di accesso.",
+    "guest": "Una persona esterna che partecipa solo alle conversazioni a cui è stata aggiunta. Non raggiunge altro."
   },
   "explain": {
     "summary": "Cosa significano ruoli e livelli di accesso",

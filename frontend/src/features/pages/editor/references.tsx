@@ -8,6 +8,7 @@ import type { Workspace } from '@/api/hooks'
 export type PageReferences = Schemas['PageReferences']
 export type PageCitation = Schemas['PageCitation']
 export type PageMentionRef = Schemas['PageMention']
+export type PageWhiteboardRef = Schemas['PageWhiteboard']
 
 /** What the person who inserted a reference already knows of it, until the server confirms. */
 export interface KnownTarget {

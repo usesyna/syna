@@ -9,7 +9,6 @@ import { ListLoading } from '@/components/ListLoading'
 import { Page } from '@/components/Page'
 import { Button, IconButton } from '@/components/ui/Button'
 import { EmptyState } from '@/components/ui/EmptyState'
-import { Avatar } from '@/components/ui/Avatar'
 import { useCurrentWorkspace, usePageTitle } from '@/features/shell/WorkspaceContext'
 import { formatRelative } from '@/lib/format'
 import { cn } from '@/lib/cn'
@@ -25,6 +24,7 @@ import {
 } from '../api'
 import type { Message, SavedMessage } from '../api'
 import { MessageBody } from '../message/MessageBody'
+import { AuthorAvatar, AuthorName, authorOf } from '../message/author'
 import { conversationTitle } from '../names'
 import { usePeopleDirectory } from '../people'
 import type { PeopleDirectory } from '../people'
@@ -32,7 +32,7 @@ import { MessageReferencesProvider, targetsOf } from '../references'
 import { unreadOf } from '../sidebar/ConversationsSection'
 import { ConversationRows } from './ConversationRows'
 
-function useConversationName(people: PeopleDirectory) {
+export function useConversationName(people: PeopleDirectory) {
   const { t } = useTranslation('conversations')
   const workspace = useCurrentWorkspace()
   const list = useConversations(workspace.id).data
@@ -192,18 +192,13 @@ export function ThreadsPage() {
                     ) : null}
                   </span>
                   <span className="flex items-start gap-2.5">
-                    <Avatar
-                      name={people.name(thread.latest.author_id) ?? '?'}
-                      size="md"
-                      decorative
-                    />
+                    <AuthorAvatar author={authorOf(thread.latest, people, '?')} size="md" />
                     <span className="min-w-0 flex-1">
-                      <b className="text-sm font-semibold">
-                        {people.name(thread.latest.author_id) ?? t('people.someone')}
-                      </b>
+                      <AuthorName message={thread.latest} className="text-sm" />
                       {thread.latest.body ? (
                         <MessageBody
                           body={thread.latest.body}
+                          withheld={thread.latest.withheld}
                           me={people.me}
                           className="line-clamp-2 text-sm"
                         />
@@ -275,12 +270,13 @@ export function SavedPage() {
                     <span className="truncate">{nameOf(item.message.conversation_id)}</span>
                     <span>{formatRelative(item.message.created_at, i18n.language)}</span>
                   </span>
-                  <b className="text-sm font-semibold">
-                    {people.name(item.message.author_id) ?? t('people.someone')}
-                  </b>
+                  <span className="flex items-center gap-1.5">
+                    <AuthorName message={item.message} className="text-sm" />
+                  </span>
                   {item.message.body ? (
                     <MessageBody
                       body={item.message.body}
+                      withheld={item.message.withheld}
                       me={people.me}
                       className="line-clamp-3 text-sm"
                     />

@@ -53,6 +53,12 @@ describe('errorMessage', () => {
     expect(errorKey(new ApiError(409, { code: 'member.last_owner' }))).toBe('lastOwner')
   })
 
+  it('says who can convert a property when the caller cannot read every row', () => {
+    const error = new ApiError(403, { code: 'database.conversion_needs_full_access' })
+    expect(errorKey(error)).toBe('conversionNeedsFullAccess')
+    expect(errorMessage(error, t)).toContain('such as a workspace owner')
+  })
+
   it('shows the detail of an unknown code', () => {
     const error = new ApiError(409, { code: 'thing.new_rule', detail: 'A new rule applies' })
     expect(errorMessage(error, t)).toBe('The server refused this: A new rule applies')

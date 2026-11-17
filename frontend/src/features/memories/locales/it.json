@@ -1,6 +1,7 @@
 {
   "title": "Ricordi",
   "leadShort": "Tutto ciò che questo spazio sa: quello che arriva dalle fonti, le note scritte dalle persone e i fatti che se ne ricavano.",
+  "leadProject": "Note, fonti, pagine e fatti di {{name}}.",
   "source": {
     "ingest": "API di importazione",
     "manual": "Scritto in Syna",
@@ -44,8 +45,8 @@
   },
   "filters": {
     "label": "Filtri",
-    "text": "Filtra per titolo o testo",
-    "textPlaceholder": "Filtra per titolo o testo",
+    "text": "Cerca nella memoria",
+    "textPlaceholder": "Cerca nella memoria",
     "any": "Tutti",
     "project": "Progetto",
     "kind": "Tipo",
@@ -88,13 +89,14 @@
     "factsBody": "Da ciò che entra si ricavano frasi brevi, ognuna collegata al punto in cui è stata detta.",
     "viewer": "Qui puoi leggere ma non aggiungere: chiedi a chi modifica lo spazio di collegare una fonte.",
     "filesTitle": "Carica file",
-    "filesBody": "PDF, documenti Word, fogli di calcolo, appunti. Il testo viene letto e reso ricercabile."
+    "filesBody": "PDF, documenti Word, fogli di calcolo, appunti. Il testo viene letto e reso ricercabile.",
+    "projectTitle": "Ancora nessun ricordo in questo progetto",
+    "projectBody": "{{name}} impara dalle fonti collegate, dalle note e dai file che le persone aggiungono e dai fatti ricavati da loro. Più contiene, meglio Syna risponde su questo progetto."
   },
   "noMatch": {
     "title": "Nessun risultato",
     "body": "Nessun ricordo che puoi leggere corrisponde a questi filtri. Allentane uno o azzerali.",
-    "bodyMore": "Tra quelli caricati finora non c'è niente. Potrebbe esserci qualcosa tra i più vecchi.",
-    "searchOlder": "Cerca più indietro"
+    "bodySearch": "Niente di ciò che puoi leggere corrisponde a queste parole. Prova con meno parole o con altre, oppure azzera i filtri."
   },
   "markdown": {
     "image": "Immagine non caricata",
@@ -111,6 +113,7 @@
     "verifiedDone": "Segnato come verificato",
     "unverifiedDone": "Verifica tolta",
     "changeLevel": "Cambia livello",
+    "followsConversation": "Segue la sua conversazione",
     "openIn": "Apri in {{source}}",
     "openSource": "Apri l'originale",
     "openSourceHint": "Apri l'originale",
@@ -254,5 +257,8 @@
     "verify": "Verifica un fatto",
     "level": "Cambia il livello",
     "upload": "Carica file"
+  },
+  "search": {
+    "needsApproved": "La ricerca legge solo la memoria approvata. Passa agli elementi approvati per cercare."
   }
 }

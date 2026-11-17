@@ -1,4 +1,4 @@
-import { CaptureUpdateAction, Excalidraw, MainMenu, WelcomeScreen } from '@excalidraw/excalidraw'
+import { CaptureUpdateAction, Excalidraw, FONT_FAMILY, MainMenu } from '@excalidraw/excalidraw'
 import '@excalidraw/excalidraw/index.css'
 import type { OrderedExcalidrawElement } from '@excalidraw/excalidraw/element/types'
 import type {
@@ -8,18 +8,30 @@ import type {
   ExcalidrawProps,
   UIOptions,
 } from '@excalidraw/excalidraw/types'
-import { Download, FileImage } from 'lucide-react'
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { Download, FileImage, Plus } from 'lucide-react'
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react'
 import { useTranslation } from 'react-i18next'
+import { TargetPicker } from '@/features/embeds/TargetPicker'
 import { realtimeSessions } from '@/features/pages/editor/realtimeSession'
 import type { RealtimeSession } from '@/features/pages/editor/realtimeSession'
 import { watchSync } from '@/features/pages/page/watchSync'
+import { useCurrentWorkspace } from '@/features/shell/WorkspaceContext'
 import { useTheme } from '@/lib/theme'
 import { fetchScene, uploadImage, uploadPreview } from '../api'
 import { attachmentUrl } from './binding'
 import { bindBoard, dataUrlOf } from './bindBoard'
 import type { BoardBinding } from './bindBoard'
 import { canvasBackground } from './canvasColor'
+import { CardsContext } from '../cards/CardView'
+import type { CardKind } from '../cards/links'
+import { useCardsHost } from '../cards/useCardsHost'
 import { exportImage, previewOf } from './images'
 import type { WhiteboardCanvasProps } from './types'
 import './whiteboard.css'
@@ -40,6 +52,16 @@ const sessions = realtimeSessions('whiteboards')
 // The preview is drawn once edits settle, not on every stroke.
 const PREVIEW_DELAY_MS = 4000
 
+// New shapes in the product's hand: straight edges, thin strokes, a sans label.
+// What is already drawn keeps its own style.
+const NEW_ELEMENTS = {
+  appState: {
+    currentItemRoughness: 0,
+    currentItemFontFamily: FONT_FAMILY.Nunito,
+    currentItemStrokeWidth: 1,
+  },
+}
+
 const UI: Partial<UIOptions> = {
   canvasActions: {
     // The board is shared and saved on its own: no files, no local theme, no background
@@ -52,6 +74,12 @@ const UI: Partial<UIOptions> = {
     changeViewBackgroundColor: false,
     clearCanvas: true,
   },
+}
+
+/** The name of a card's kind, which pictures of the board show in place of its title. */
+function useKindName() {
+  const { t } = useTranslation('embeds')
+  return useCallback((kind: CardKind) => t(`cards.kind.${kind}`), [t])
 }
 
 /** The board, bound to its shared document through the realtime endpoint. */
@@ -96,17 +124,24 @@ function useCanvasBackground(excalidraw: ExcalidrawImperativeAPI | null, theme: 
 }
 
 /** A board in the trash: its stored scene to look at, without joining the session. */
-function SnapshotCanvas({ whiteboardId, onStatus, controlsRef }: WhiteboardCanvasProps) {
+function SnapshotCanvas({
+  whiteboardId,
+  onStatus,
+  controlsRef,
+  onOpenCard,
+}: WhiteboardCanvasProps) {
   const { i18n } = useTranslation()
   const { resolvedTheme } = useTheme()
+  const kindName = useKindName()
   const [excalidraw, setExcalidraw] = useState<ExcalidrawImperativeAPI | null>(null)
+  const cards = useCardsHost({ whiteboardId, excalidraw, editable: false, onOpenCard })
   useCanvasBackground(excalidraw, resolvedTheme)
 
   useEffect(() => {
     if (!excalidraw) return
     controlsRef.current = {
       reconnect: () => undefined,
-      exportImage: (kind) => exportImage(excalidraw, kind),
+      exportImage: (kind) => exportImage(excalidraw, kind, kindName),
     }
     let cancelled = false
     void fetchScene(whiteboardId).then(
@@ -131,22 +166,26 @@ function SnapshotCanvas({ whiteboardId, onStatus, controlsRef }: WhiteboardCanva
       cancelled = true
       controlsRef.current = null
     }
-  }, [excalidraw, whiteboardId, onStatus, controlsRef])
+  }, [excalidraw, whiteboardId, onStatus, controlsRef, kindName])
 
   return (
-    <div className="syna-board h-full w-full">
-      <Excalidraw
-        excalidrawAPI={setExcalidraw}
-        viewModeEnabled
-        theme={resolvedTheme}
-        langCode={i18n.resolvedLanguage === 'it' ? 'it-IT' : 'en'}
-        UIOptions={UI}
-      >
-        <MainMenu>
-          <MainMenu.DefaultItems.Help />
-        </MainMenu>
-      </Excalidraw>
-    </div>
+    <CardsContext.Provider value={cards.value}>
+      <div className="syna-board h-full w-full" {...cards.wrapperProps}>
+        <Excalidraw
+          excalidrawAPI={setExcalidraw}
+          {...cards.excalidrawProps}
+          onChange={cards.onChange}
+          viewModeEnabled
+          theme={resolvedTheme}
+          langCode={i18n.resolvedLanguage === 'it' ? 'it-IT' : 'en'}
+          UIOptions={UI}
+        >
+          <MainMenu>
+            <MainMenu.DefaultItems.Help />
+          </MainMenu>
+        </Excalidraw>
+      </div>
+    </CardsContext.Provider>
   )
 }
 
@@ -164,12 +203,17 @@ function BoundCanvas({
   onDownload,
   controlsRef,
   autoFocus,
+  onOpenCard,
 }: WhiteboardCanvasProps & { session: RealtimeSession }) {
   const { t, i18n } = useTranslation('whiteboards')
+  const { t: tEmbeds } = useTranslation('embeds')
+  const workspace = useCurrentWorkspace()
+  const kindName = useKindName()
   const { resolvedTheme } = useTheme()
   const { doc, provider } = session
   const [excalidraw, setExcalidraw] = useState<ExcalidrawImperativeAPI | null>(null)
   const binding = useRef<BoardBinding | null>(null)
+  const cards = useCardsHost({ whiteboardId, excalidraw, editable, onOpenCard })
   const writable = useRef(editable)
   useEffect(() => {
     writable.current = editable
@@ -180,13 +224,13 @@ function BoundCanvas({
     const sync = watchSync(provider, doc, onStatus)
     controlsRef.current = {
       reconnect: sync.reconnect,
-      exportImage: async (kind) => (excalidraw ? exportImage(excalidraw, kind) : null),
+      exportImage: async (kind) => (excalidraw ? exportImage(excalidraw, kind, kindName) : null),
     }
     return () => {
       sync.stop()
       controlsRef.current = null
     }
-  }, [provider, doc, onStatus, controlsRef, excalidraw])
+  }, [provider, doc, onStatus, controlsRef, excalidraw, kindName])
 
   // Images in flight, each with how far it got.
   const uploads = useRef(new Map<string, number>())
@@ -218,13 +262,24 @@ function BoundCanvas({
     [whiteboardId, reportUploads, onUploadFailed],
   )
 
+  // A preview still waiting when the canvas goes away is drawn before the canvas unmounts: by the
+  // time effects are cleaned up, the board has already emptied its scene.
+  const flushPreview = useRef<(() => void) | null>(null)
+  useLayoutEffect(() => () => flushPreview.current?.(), [])
+
   // The binding lives as long as the canvas and the session.
   useEffect(() => {
     if (!excalidraw) return
     let previewTimer: ReturnType<typeof setTimeout> | null = null
+    const flush = () => {
+      if (!previewTimer) return
+      clearTimeout(previewTimer)
+      savePreview()
+    }
+    flushPreview.current = flush
     const savePreview = () => {
       previewTimer = null
-      void previewOf(excalidraw)
+      void previewOf(excalidraw, kindName)
         .then((image) => (image ? uploadPreview(whiteboardId, image) : undefined))
         .then(onPreviewSaved)
         .catch(() => undefined)
@@ -261,14 +316,23 @@ function BoundCanvas({
     return () => {
       window.removeEventListener('pagehide', leave)
       provider.off('sync', fit)
-      if (previewTimer) {
-        clearTimeout(previewTimer)
-        savePreview()
-      }
+      flush()
+      flushPreview.current = null
       bound.destroy()
       binding.current = null
     }
-  }, [excalidraw, doc, provider, user.id, canEdit, upload, onPeople, onPreviewSaved, whiteboardId])
+  }, [
+    excalidraw,
+    doc,
+    provider,
+    user.id,
+    canEdit,
+    upload,
+    onPeople,
+    onPreviewSaved,
+    whiteboardId,
+    kindName,
+  ])
 
   useEffect(() => {
     if (!import.meta.env.DEV || !excalidraw) return
@@ -280,49 +344,87 @@ function BoundCanvas({
 
   useCanvasBackground(excalidraw, resolvedTheme)
 
+  const cardsChange = cards.onChange
+  const cardsPointer = cards.onPointer
   const onChange = useCallback(
-    (elements: readonly OrderedExcalidrawElement[], appState: AppState) =>
-      binding.current?.onChange(elements, appState),
-    [],
+    (elements: readonly OrderedExcalidrawElement[], appState: AppState) => {
+      binding.current?.onChange(elements, appState)
+      cardsChange(elements, appState)
+    },
+    [cardsChange],
   )
   const onPointerUpdate = useCallback<NonNullable<ExcalidrawProps['onPointerUpdate']>>(
-    (payload) => binding.current?.onPointer(payload),
-    [],
+    (payload) => {
+      binding.current?.onPointer(payload)
+      cardsPointer(payload)
+    },
+    [cardsPointer],
+  )
+  const setPicking = cards.setPicking
+  const renderTopRightUI = useCallback(
+    () =>
+      editable ? (
+        <button
+          type="button"
+          data-board-add-card=""
+          aria-label={tEmbeds('cards.add')}
+          onClick={() => setPicking(true)}
+          className="syna-board-add press inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-border bg-raised px-2.5 text-sm sm:px-3 font-medium text-fg shadow-control hover:bg-subtle focus-visible:shadow-focus focus-visible:outline-none"
+        >
+          <Plus aria-hidden className="size-4 text-fg-subtle" />
+          <span className="hidden sm:inline">{tEmbeds('cards.add')}</span>
+        </button>
+      ) : null,
+    [editable, setPicking, tEmbeds],
   )
 
   return (
-    <div className="syna-board h-full w-full">
-      <Excalidraw
-        excalidrawAPI={setExcalidraw}
-        onChange={onChange}
-        onPointerUpdate={onPointerUpdate}
-        isCollaborating
-        viewModeEnabled={!editable}
-        theme={resolvedTheme}
-        langCode={i18n.resolvedLanguage === 'it' ? 'it-IT' : 'en'}
-        UIOptions={UI}
-        autoFocus={autoFocus}
-        handleKeyboardGlobally={false}
+    <CardsContext.Provider value={cards.value}>
+      <div
+        className="syna-board h-full w-full"
+        data-card-selected={cards.cardSelected || undefined}
+        {...cards.wrapperProps}
       >
-        <MainMenu>
-          <MainMenu.DefaultItems.SearchMenu />
-          <MainMenu.DefaultItems.Help />
-          {editable ? <MainMenu.DefaultItems.ClearCanvas /> : null}
-          <MainMenu.Separator />
-          <MainMenu.Item icon={<FileImage aria-hidden />} onSelect={() => onDownload('png')}>
-            {t('board.exportPng')}
-          </MainMenu.Item>
-          <MainMenu.Item icon={<Download aria-hidden />} onSelect={() => onDownload('svg')}>
-            {t('board.exportSvg')}
-          </MainMenu.Item>
-        </MainMenu>
-        {editable ? (
-          <WelcomeScreen>
-            <WelcomeScreen.Hints.ToolbarHint />
-            <WelcomeScreen.Hints.HelpHint />
-          </WelcomeScreen>
+        <Excalidraw
+          excalidrawAPI={setExcalidraw}
+          {...cards.excalidrawProps}
+          initialData={NEW_ELEMENTS}
+          renderTopRightUI={renderTopRightUI}
+          onChange={onChange}
+          onPointerUpdate={onPointerUpdate}
+          isCollaborating
+          viewModeEnabled={!editable}
+          theme={resolvedTheme}
+          langCode={i18n.resolvedLanguage === 'it' ? 'it-IT' : 'en'}
+          UIOptions={UI}
+          autoFocus={autoFocus}
+          handleKeyboardGlobally={false}
+        >
+          <MainMenu>
+            <MainMenu.DefaultItems.SearchMenu />
+            <MainMenu.DefaultItems.Help />
+            {editable ? <MainMenu.DefaultItems.ClearCanvas /> : null}
+            <MainMenu.Separator />
+            <MainMenu.Item icon={<FileImage aria-hidden />} onSelect={() => onDownload('png')}>
+              {t('board.exportPng')}
+            </MainMenu.Item>
+            <MainMenu.Item icon={<Download aria-hidden />} onSelect={() => onDownload('svg')}>
+              {t('board.exportSvg')}
+            </MainMenu.Item>
+          </MainMenu>
+        </Excalidraw>
+        {cards.picking ? (
+          <TargetPicker
+            workspace={workspace}
+            excludeId={whiteboardId}
+            onClose={() => setPicking(false)}
+            onPick={(target) => {
+              setPicking(false)
+              cards.addCards([target])
+            }}
+          />
         ) : null}
-      </Excalidraw>
-    </div>
+      </div>
+    </CardsContext.Provider>
   )
 }

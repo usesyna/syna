@@ -50,7 +50,13 @@ interface CommandPaletteProps {
 }
 
 function isPaletteShortcut(event: globalThis.KeyboardEvent): boolean {
-  return (event.metaKey || event.ctrlKey) && !event.altKey && event.key.toLowerCase() === 'k'
+  // ⌘⇧K belongs to quick capture.
+  return (
+    (event.metaKey || event.ctrlKey) &&
+    !event.altKey &&
+    !event.shiftKey &&
+    event.key.toLowerCase() === 'k'
+  )
 }
 
 const NO_RESULTS: PaletteSearchResults = { commands: [], loading: false }

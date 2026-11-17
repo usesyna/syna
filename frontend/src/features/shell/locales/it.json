@@ -1,7 +1,9 @@
 {
   "personal": "Personale",
   "people": "Persone",
+  "health": "Salute della conoscenza",
   "settings": "Impostazioni",
+  "agents": "Collega un agente",
   "instance": "Amministrazione istanza",
   "home": "Home",
   "newWorkspace": {
@@ -13,7 +15,7 @@
     "nameRequired": "Dai un nome allo spazio di lavoro.",
     "create": "Crea spazio di lavoro",
     "cancel": "Annulla",
-    "created": "Spazio di lavoro “{{name}}” creato"
+    "created": "Spazio di lavoro «{{name}}» creato"
   },
   "notFound": {
     "title": "Qui non c'è niente",

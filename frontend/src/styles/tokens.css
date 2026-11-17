@@ -424,6 +424,7 @@
   --z-bar: 10;
   --z-float: 30;
   --z-modal: 50;
+  --z-menu: 55; /* menus open from modal layers too (dialogs, the phone drawer) */
   --z-toast: 60;
 }
 

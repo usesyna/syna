@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 
 // How far outside the sidebar the pointer may wander before it goes away.
 const SLACK_PX = 12
@@ -38,5 +38,6 @@ export function useSidebarPeek(enabled: boolean) {
     }
   }, [enabled, open])
 
-  return { peeking: enabled && open, panelRef: panel, reveal: () => setOpen(true) }
+  const reveal = useCallback(() => setOpen(true), [])
+  return { peeking: enabled && open, panelRef: panel, reveal }
 }

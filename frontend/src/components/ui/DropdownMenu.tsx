@@ -1,13 +1,15 @@
-import { Check } from 'lucide-react'
+import { Check, ChevronRight } from 'lucide-react'
 import { DropdownMenu as MenuPrimitive } from 'radix-ui'
 import type { ComponentProps, ReactNode } from 'react'
 import { cn } from '@/lib/cn'
 import { Kbd } from './Kbd'
+import { useInModalLayer } from './layer'
 
 export const DropdownMenu = MenuPrimitive.Root
 export const DropdownMenuTrigger = MenuPrimitive.Trigger
 export const DropdownMenuGroup = MenuPrimitive.Group
 export const DropdownMenuRadioGroup = MenuPrimitive.RadioGroup
+export const DropdownMenuSub = MenuPrimitive.Sub
 
 /** A floating menu: float glass, radius 12, growing from the corner it hangs from. */
 export const menuSurfaceClasses = cn(
@@ -25,12 +27,14 @@ export function DropdownMenuContent({
   container,
   ...props
 }: DropdownMenuContentProps) {
+  // Opened from a dialog or the phone drawer, the menu goes above that layer.
+  const inModal = useInModalLayer()
   return (
     <MenuPrimitive.Portal container={container}>
       <MenuPrimitive.Content
         sideOffset={sideOffset}
         collisionPadding={8}
-        className={cn(menuSurfaceClasses, className)}
+        className={cn(menuSurfaceClasses, inModal && 'z-(--z-menu)', className)}
         {...props}
       />
     </MenuPrimitive.Portal>
@@ -117,4 +121,54 @@ export function DropdownMenuSeparator({
   ...props
 }: ComponentProps<typeof MenuPrimitive.Separator>) {
   return <MenuPrimitive.Separator className={cn(menuSeparatorClasses, className)} {...props} />
+}
+
+interface DropdownMenuSubTriggerProps extends ComponentProps<typeof MenuPrimitive.SubTrigger> {
+  icon?: ReactNode
+  /** Trailing detail, such as the current value. */
+  end?: ReactNode
+}
+
+/** An item that opens a submenu: to the side on a pointer, with → or Enter from the keyboard. */
+export function DropdownMenuSubTrigger({
+  icon,
+  end,
+  className,
+  children,
+  ...props
+}: DropdownMenuSubTriggerProps) {
+  return (
+    <MenuPrimitive.SubTrigger
+      className={cn(menuItemClasses, 'data-[state=open]:bg-glass-accent', className)}
+      {...props}
+    >
+      {icon}
+      <span className="min-w-0 flex-1 truncate">{children}</span>
+      {end ? <span className="truncate text-fg-subtle">{end}</span> : null}
+      <ChevronRight aria-hidden className="size-3.5" />
+    </MenuPrimitive.SubTrigger>
+  )
+}
+
+export function DropdownMenuSubContent({
+  className,
+  sideOffset = 6,
+  ...props
+}: ComponentProps<typeof MenuPrimitive.SubContent>) {
+  const inModal = useInModalLayer()
+  return (
+    <MenuPrimitive.Portal>
+      <MenuPrimitive.SubContent
+        sideOffset={sideOffset}
+        collisionPadding={8}
+        className={cn(
+          menuSurfaceClasses,
+          'origin-(--radix-dropdown-menu-content-transform-origin)',
+          inModal && 'z-(--z-menu)',
+          className,
+        )}
+        {...props}
+      />
+    </MenuPrimitive.Portal>
+  )
 }

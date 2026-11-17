@@ -25,6 +25,7 @@ import { Checkbox } from '@/components/ui/Checkbox'
 import { FormField } from '@/components/ui/FormField'
 import { Select, Textarea } from '@/components/ui/Input'
 import { Skeleton } from '@/components/ui/Skeleton'
+import { ServiceNotice } from '@/features/notices/ServiceNotice'
 import { peopleKeys } from './api'
 import { MAX_BULK_INVITES, parseEmails } from './rules'
 
@@ -143,6 +144,7 @@ function InviteForm({
       <DialogHeader title={t('dialog.title', { workspace: workspaceLabel })} />
       <DialogBody className="min-h-0 space-y-5 overflow-y-auto">
         <DialogDescription>{t('dialog.lead')}</DialogDescription>
+        <ServiceNotice kind="email.invite" workspace={workspace} />
         {create.isError ? <FormAlert>{errorMessage(create.error)}</FormAlert> : null}
         <FormField label={t('dialog.emails')} help={t('dialog.emailsHelp')} error={emailError}>
           <Textarea

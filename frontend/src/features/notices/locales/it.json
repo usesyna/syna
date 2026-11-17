@@ -1,0 +1,16 @@
+{
+  "hide": "Nascondi questo avviso",
+  "model": {
+    "ask": "Chiedi a Syna ha bisogno di un provider di modelli per scrivere le risposte, e questa istanza non ne ha ancora uno. La ricerca e la lettura delle fonti continuano a funzionare.",
+    "living": "I blocchi vivi hanno bisogno di un provider di modelli per scrivere, e questa istanza non ne ha ancora uno. Un blocco resta in attesa e si riempie quando ne viene aggiunto uno.",
+    "fix": "Scegli un provider di modelli",
+    "fixAdmin": "Aggiungi un provider di modelli nelle impostazioni dello spazio di lavoro.",
+    "fixOther": "Chiedi a un admin di questo spazio di aggiungerne uno."
+  },
+  "email": {
+    "invite": "Questa istanza non può ancora inviare email, quindi gli inviti non vengono spediti. Avrai un link per ogni persona da condividere tu.",
+    "notifications": "Questa istanza non può ancora inviare email, quindi le notifiche arrivano alle persone solo dentro l'app.",
+    "fixAdmin": "Chi gestisce l'istanza può attivare l'email con le impostazioni SMTP del server.",
+    "fixOther": "Chiedi a chi gestisce questa istanza di attivare l'email."
+  }
+}

@@ -124,7 +124,7 @@ export async function fillSignIn(page: Page, person: { email: string; password: 
 }
 
 export async function signOut(page: Page) {
-  await page.getByRole('button', { name: 'Preferences' }).click()
+  await page.getByRole('button', { name: /^Account menu:/ }).click()
   await page.getByRole('menuitem', { name: 'Sign out' }).click()
   await expect(page).toHaveURL(/\/login$/)
 }

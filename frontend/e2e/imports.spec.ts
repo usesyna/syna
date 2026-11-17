@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test'
 import type { APIRequestContext, BrowserContext, Page } from '@playwright/test'
 import { notionExport, obsidianVault } from './documents'
+import { goTo } from './palette'
 
 // Must match e2e/stack.py and the first account of app.spec.ts.
 const SETUP_TOKEN = 'e2e-setup-token'
@@ -161,7 +162,7 @@ test('review: what is left out and why, who will read it, and where it goes', as
 test('confirming starts it, and leaving does not stop it: the dock keeps it in sight', async () => {
   await page.getByRole('button', { name: /^Import \d+ pages$/ }).click()
   // Straight to another screen, whatever step the import is at.
-  await page.getByRole('link', { name: 'Memories' }).click()
+  await goTo(page, 'Memories')
   await expect(page).toHaveURL(/\/memories/)
   await expect(dock()).toBeVisible()
   await expect(dock().getByText('Import from Obsidian')).toBeVisible()

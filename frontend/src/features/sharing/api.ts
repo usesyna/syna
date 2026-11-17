@@ -1,5 +1,6 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { api, unwrap } from '@/api/client'
+import type { QueryClient } from '@tanstack/react-query'
+import { api, isApiError, unwrap } from '@/api/client'
 import type { Schemas } from '@/api/client'
 import { settingsKeys } from '@/features/settings/api'
 
@@ -58,6 +59,38 @@ export function usePublicLinkPreview(
   })
 }
 
+/** What a confirmation sends back, exactly as the preview that the person saw returned it. */
+export function previewScope(preview: PublicLinkPreview) {
+  return {
+    page_ids: preview.page_ids,
+    attachment_ids: preview.attachment_ids,
+    level_rank: preview.level_rank,
+    project_id: preview.project_id,
+  }
+}
+
+/** The fresh preview of a 409 `public_link.preview_stale`: what the link would show now. */
+export function stalePreview(error: unknown): PublicLinkPreview | null {
+  if (!isApiError(error, 409) || error.code !== 'public_link.preview_stale') return null
+  const preview = error.params.preview
+  return preview && typeof preview === 'object' ? (preview as PublicLinkPreview) : null
+}
+
+/** True when the confirmation went without the preview it must repeat (422). */
+export function scopeMissing(error: unknown): boolean {
+  return isApiError(error, 422) && error.code === 'public_link.scope_required'
+}
+
+/** Puts the fresh preview of a stale confirmation in place of the one the person saw. */
+function showFresh(queryClient: QueryClient, pageId: string, error: unknown) {
+  const fresh = stalePreview(error)
+  if (!fresh) return
+  queryClient.setQueriesData<PublicLinkPreview>(
+    { queryKey: ['sharing', 'preview', pageId] },
+    (old) => (old && old.include_subpages === fresh.include_subpages ? fresh : old),
+  )
+}
+
 export function useCreatePublicLink(pageId: string) {
   const queryClient = useQueryClient()
   return useMutation({
@@ -66,6 +99,8 @@ export function useCreatePublicLink(pageId: string) {
       expires_at: string | null
       page_ids: string[]
       attachment_ids: string[]
+      level_rank: number
+      project_id: string
     }) =>
       unwrap(
         api.POST('/api/v1/pages/{page_id}/public-link', {
@@ -74,7 +109,13 @@ export function useCreatePublicLink(pageId: string) {
         }),
       ),
     onSuccess: (state) => queryClient.setQueryData(sharingKeys.page(pageId), state),
-    onSettled: () => queryClient.invalidateQueries({ queryKey: sharingKeys.all }),
+    onError: (error) => showFresh(queryClient, pageId, error),
+    onSettled: (_data, error) => {
+      // A stale answer already carries the fresh preview: asking again would only race it.
+      if (stalePreview(error))
+        return queryClient.invalidateQueries({ queryKey: sharingKeys.page(pageId) })
+      return queryClient.invalidateQueries({ queryKey: sharingKeys.all })
+    },
   })
 }
 
@@ -86,6 +127,8 @@ export interface LinkChange {
   /** Exactly the pages and files of the preview that was confirmed. */
   page_ids?: string[]
   attachment_ids?: string[]
+  level_rank?: number
+  project_id?: string
 }
 
 export function useUpdatePublicLink(pageId: string) {
@@ -100,7 +143,12 @@ export function useUpdatePublicLink(pageId: string) {
         }),
       ),
     onSuccess: (state) => queryClient.setQueryData(sharingKeys.page(pageId), state),
-    onSettled: () => queryClient.invalidateQueries({ queryKey: sharingKeys.all }),
+    onError: (error) => showFresh(queryClient, pageId, error),
+    onSettled: (_data, error) => {
+      if (stalePreview(error))
+        return queryClient.invalidateQueries({ queryKey: sharingKeys.page(pageId) })
+      return queryClient.invalidateQueries({ queryKey: sharingKeys.all })
+    },
   })
 }
 

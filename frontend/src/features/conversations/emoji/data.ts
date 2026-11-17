@@ -1,5 +1,8 @@
 import { useQuery } from '@tanstack/react-query'
+import { useContext, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
+import { customEntries, useCustomEmojiList } from './custom'
+import { ShellPageContext } from '@/features/shell/WorkspaceContext'
 
 /*
  * Emoji for reactions and for `:name` in the composer. The standard set comes
@@ -82,16 +85,26 @@ async function loadStandard(language: 'en' | 'it'): Promise<EmojiSection[]> {
   }))
 }
 
-/** The sections of the picker: the standard set by group. Custom emoji would come first. */
-export function useEmojiSections() {
+/** The sections of the picker: the workspace's custom emoji first, then the standard set by group. */
+/** `standardOnly`: without the custom emoji of the workspace (a status, which follows the
+ * person across workspaces). */
+export function useEmojiSections({ standardOnly = false }: { standardOnly?: boolean } = {}) {
   const { i18n } = useTranslation()
   const language = i18n.resolvedLanguage === 'it' ? 'it' : 'en'
-  return useQuery({
+  const workspaceId = useContext(ShellPageContext)?.workspace.id
+  const standard = useQuery({
     queryKey: ['emoji', language],
     queryFn: () => loadStandard(language),
     staleTime: Infinity,
     gcTime: Infinity,
   })
+  const custom = useCustomEmojiList(standardOnly ? undefined : workspaceId)
+  const data = useMemo(() => {
+    if (!standard.data) return undefined
+    const entries = standardOnly ? [] : customEntries(custom.data ?? [])
+    return entries.length ? [{ id: 'custom', label: '', entries }, ...standard.data] : standard.data
+  }, [standard.data, custom.data, standardOnly])
+  return { data, isPending: standard.isPending }
 }
 
 function score(entry: EmojiEntry, query: string): number {

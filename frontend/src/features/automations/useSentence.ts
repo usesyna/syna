@@ -4,6 +4,7 @@ import { api, unwrap } from '@/api/client'
 import { useLevels, useMe, useProjects } from '@/api/hooks'
 import type { Workspace } from '@/api/hooks'
 import { levelName } from '@/components/LevelTag'
+import { conversationKeys, fetchConversation } from '@/features/conversations/api'
 import { useSourceName } from '@/features/memories/marks'
 import { pageKeys } from '@/features/pages/api'
 import { useMembers } from '@/features/people/api'
@@ -16,6 +17,17 @@ function pageIds(rules: RuleShape[]): string[] {
   for (const rule of rules) {
     if (rule.trigger.type === 'page' && rule.trigger.page_id) ids.add(rule.trigger.page_id)
     if ('page_id' in rule.action && rule.action.page_id) ids.add(rule.action.page_id)
+  }
+  return [...ids]
+}
+
+/** The channels a rule posts in. */
+function channelIds(rules: RuleShape[]): string[] {
+  const ids = new Set<string>()
+  for (const rule of rules) {
+    if ('conversation_id' in rule.action && rule.action.conversation_id) {
+      ids.add(rule.action.conversation_id)
+    }
   }
   return [...ids]
 }
@@ -40,6 +52,14 @@ export function useSentenceContext(workspace: Workspace, rules: RuleShape[]): Se
       staleTime: 60_000,
     })),
   })
+  const channels = useQueries({
+    queries: channelIds(rules).map((id) => ({
+      queryKey: conversationKeys.one(id),
+      queryFn: () => fetchConversation(id),
+      retry: false,
+      staleTime: 60_000,
+    })),
+  })
   return {
     t,
     language: i18n.resolvedLanguage ?? 'en',
@@ -55,6 +75,7 @@ export function useSentenceContext(workspace: Workspace, rules: RuleShape[]): Se
       const page = pages.find((query) => query.data?.id === id)?.data
       return page ? page.title || tPages('untitled') : undefined
     },
+    channelName: (id) => channels.find((query) => query.data?.id === id)?.data?.name ?? undefined,
     sourceName,
   }
 }

@@ -4,12 +4,15 @@
     "label": "Workspace settings",
     "general": "General",
     "people": "People",
-    "projects": "Projects",
     "access": "Access",
     "levels": "Levels",
-    "models": "Models and usage",
+    "models": "Models",
+    "agents": "Agents",
+    "data": "Data",
     "sharing": "Sharing",
-    "activity": "Activity"
+    "activity": "Activity",
+    "emoji": "Emoji",
+    "bots": "Bots"
   },
   "forbidden": {
     "title": "Only owners and admins can change settings",
@@ -29,18 +32,8 @@
     "securityLead": "Rules for how people reach this workspace."
   },
   "projects": {
-    "title": "Projects",
-    "lead": "Who can see each project, the level new content starts at, and what happens to the facts Syna extracts. Open a project to change it or to manage its members.",
-    "create": "New project",
-    "name": "Project",
-    "visibility": "Who can see it",
-    "level": "New content starts at",
-    "review": "Extracted facts",
-    "default": "Default",
     "everyone": "Everyone in the workspace",
-    "private": "Only its members",
-    "auto": "Used right away",
-    "queue": "Reviewed first"
+    "private": "Only its members"
   },
   "project": {
     "lead": "Change who can open this project and how its content starts out. Owners and admins of the workspace can always open it.",
@@ -105,8 +98,8 @@
     "addSubmit": "Add to project",
     "added": "{{name}} added to {{project}}",
     "cancel": "Cancel",
-    "everyLevel": "every level",
-    "upTo": "up to {{level}}"
+    "forbiddenTitle": "Only the people who manage this project can change it",
+    "forbiddenBody": "A project's settings decide who can open it and where its content starts out. Ask one of its admins, or a workspace admin, if something needs changing."
   },
   "access": {
     "title": "Access",
@@ -330,5 +323,9 @@
     "confirmBody": "From now on, every member without two-step verification loses access to this workspace until they turn it on. That includes their access tokens.",
     "confirmKeep": "Nothing is deleted and nobody's role changes. You can switch this off at any time.",
     "confirm": "Require it"
+  },
+  "data": {
+    "title": "Data",
+    "lead": "What the workspace keeps, and how to take it with you."
   }
 }

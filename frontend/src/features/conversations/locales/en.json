@@ -133,7 +133,8 @@
     "sending": "Sending…",
     "notSent": "Not sent.",
     "retry": "Retry",
-    "discard": "Discard"
+    "discard": "Discard",
+    "withheld": "This answer is not shown because you cannot read everything it was built from."
   },
   "actions": {
     "replyInThread": "Reply in thread",
@@ -162,7 +163,8 @@
     "pinFailed": "Couldn't change the pin",
     "saveFailed": "Couldn't change your saved messages",
     "followFailed": "Couldn't change how you follow the thread",
-    "unreadFailed": "Couldn't mark it unread"
+    "unreadFailed": "Couldn't mark it unread",
+    "previewFailed": "Could not remove the preview"
   },
   "reactions": {
     "add": "Add reaction",
@@ -222,7 +224,8 @@
     "nobody": "Nobody or nothing by that name",
     "noChannel": "No channel by that name",
     "searching": "Searching",
-    "insert": "to insert"
+    "insert": "to insert",
+    "pausedHint": "{{name}} has paused notifications. They'll see your message when they're back."
   },
   "references": {
     "privateChannel": "private channel"
@@ -391,32 +394,8 @@
   "presence": {
     "online": "Online",
     "away": "Away",
-    "offline": "Offline"
-  },
-  "status": {
-    "title": "Set a status",
-    "text": "Status",
-    "emoji": "Choose an emoji",
-    "placeholder": "In a workshop until 3",
-    "clearAfter": "Clear after",
-    "save": "Save status",
-    "saved": "Status set",
-    "clear": "Clear status",
-    "cleared": "Status cleared",
-    "suggestions": {
-      "meeting": "In a meeting",
-      "focus": "Focusing",
-      "sick": "Off sick",
-      "vacation": "On holiday"
-    },
-    "until": {
-      "30m": "30 minutes",
-      "1h": "1 hour",
-      "4h": "4 hours",
-      "today": "Today",
-      "week": "This week",
-      "never": "Don't clear"
-    }
+    "offline": "Offline",
+    "notificationsPaused": "notifications paused"
   },
   "emoji": {
     "label": "Emoji",
@@ -434,7 +413,8 @@
       "objects": "Objects",
       "symbols": "Symbols",
       "flags": "Flags"
-    }
+    },
+    "custom": "Custom"
   },
   "palette": {
     "group": "Conversations",
@@ -465,5 +445,182 @@
     "offHelp": "Direct and group conversations stay out of memory: search and Ask Syna never see them. Channels follow their own setting.",
     "on": "Direct messages are kept in memory",
     "off": "Direct messages are kept out of memory"
+  },
+  "author": {
+    "bot": "Bot",
+    "integration": "Integration",
+    "assistant": "Assistant",
+    "botHelp": "Posted by a bot of this workspace. Its text is not from a person.",
+    "integrationHelp": "Posted by an incoming webhook, a connection or an automation rule. Its text is not from a person.",
+    "assistantHelp": "Written by the assistant of this workspace.",
+    "unnamedBot": "A bot",
+    "system": "Syna",
+    "systemHelp": "A note from Syna about this conversation."
+  },
+  "system": {
+    "joined": "{{name}} joined",
+    "left": "{{name}} left",
+    "added": "{{actor}} added {{name}}",
+    "removed": "{{actor}} removed {{name}}",
+    "renamed": "{{actor}} renamed the channel",
+    "level": "{{actor}} changed the level from {{from}} to {{to}}",
+    "levelChanged": "{{actor}} changed the level",
+    "private": "{{actor}} made the channel private",
+    "public": "{{actor}} made the channel public"
+  },
+  "previews": {
+    "remove": "Remove preview",
+    "removeLabel": "Remove the preview of {{site}}"
+  },
+  "scheduled": {
+    "title": "Scheduled",
+    "lead": "Messages waiting to be sent for you. Times are on the clock of this workspace.",
+    "menu": "Send later",
+    "sendLater": "Send later",
+    "custom": "Pick a date and time…",
+    "dialogTitle": "Send later",
+    "confirm": "Schedule",
+    "cancel": "Cancel",
+    "presets": {
+      "in30": "In 30 minutes",
+      "in3h": "In 3 hours",
+      "tomorrow": "Tomorrow morning",
+      "monday": "Monday morning"
+    },
+    "date": "Date",
+    "time": "Time",
+    "incomplete": "Pick a date and a time.",
+    "tooSoon": "Pick a moment at least a minute from now.",
+    "willSend": "Sends {{when}}, {{zone}} time.",
+    "done": "Scheduled for {{when}}",
+    "view": "View",
+    "failed": "Couldn't schedule the message",
+    "pendingTitle": "Waiting",
+    "nonePending": "Nothing is waiting to be sent.",
+    "failedTitle": "Not sent",
+    "sentTitle": "Sent recently",
+    "emptyTitle": "Nothing scheduled",
+    "emptyBody": "Write a message, then use the arrow beside Send to choose when it goes out. It shows up here until it is sent.",
+    "emptyAction": "Back to conversations",
+    "inThread": "Reply in a thread",
+    "sentAt": "Sent {{when}}",
+    "openMessage": "Open the message",
+    "onlyFiles": "Files only, no text.",
+    "sendNow": "Send now",
+    "sendAgain": "Send now",
+    "edit": "Edit",
+    "reschedule": "Reschedule",
+    "delete": "Delete",
+    "rescheduleTitle": "Reschedule",
+    "rescheduleConfirm": "Reschedule",
+    "deleted": "Scheduled message deleted",
+    "undo": "Undo",
+    "undoFailed": "Couldn't bring it back",
+    "reasons": {
+      "no_access": "This message was not sent: you can no longer write in this conversation. The text is yours to keep.",
+      "archived": "This message was not sent: the channel was archived. The text is yours to keep.",
+      "other": "This message could not be sent ({{code}}). You can send it again or choose another time."
+    }
+  },
+  "commands": {
+    "label": "Commands",
+    "groupBuiltin": "Built in",
+    "onlyYou": "Only you can see this",
+    "onlyYouFrom": "Only you can see this, from {{name}}",
+    "dismiss": "Dismiss",
+    "waiting": "/{{command}} sent to {{bot}}. Its answer will appear here, for you alone.",
+    "helpTitle": "The commands you can use here:",
+    "notMember": "Join the conversation first.",
+    "muted": "Muted. You will not be notified about this conversation.",
+    "unmuted": "Unmuted.",
+    "topicCurrent": "Topic: {{topic}}",
+    "topicNone": "none yet",
+    "topicManagers": "Only the people who manage this channel can change its topic.",
+    "topicSet": "Topic changed",
+    "unknown": "There is no command called /{{name}} here.",
+    "sendAsMessage": "Send it as a message",
+    "botNotMember": "The bot behind /{{name}} is not in this conversation. Ask someone who manages it to add {{bot}}.",
+    "botInactive": "{{bot}}, which offers /{{name}}, was switched off by an admin.",
+    "builtin": {
+      "help": {
+        "description": "List what you can type here"
+      },
+      "shrug": {
+        "description": "Add a shrug to your message",
+        "hint": "[text]"
+      },
+      "topic": {
+        "description": "Show or change the topic of this channel",
+        "hint": "[new topic]"
+      },
+      "mute": {
+        "description": "Mute or unmute this conversation"
+      },
+      "status": {
+        "description": "Set your status"
+      }
+    }
+  },
+  "emojiAdmin": {
+    "title": "Custom emoji",
+    "lead": "Small pictures your team can use in messages and reactions, typed as :name:.",
+    "addTitle": "Add an emoji",
+    "choose": "Choose an image",
+    "name": "Name",
+    "nameHelp": "Lowercase letters, digits, - and _. People type it between colons.",
+    "limits": "PNG, GIF or WebP, up to {{kb}} KB and {{pixels}} by {{pixels}} pixels.",
+    "add": "Add emoji",
+    "added": ":{{name}}: is ready to use",
+    "setTitle": "The set",
+    "emptyTitle": "No custom emoji yet",
+    "emptyBody": "Add one above and everyone in the workspace can use it in messages and as a reaction.",
+    "addedBy": "Added by {{name}}, {{when}}",
+    "remove": "Remove",
+    "removeTitle": "Remove :{{name}}:?",
+    "removeBody": "Messages that use it show its name as text instead, and reactions keep the name without the picture. You would have to upload it again to bring it back.",
+    "removed": ":{{name}}: removed",
+    "whoTitle": "Who can add emoji",
+    "whoHelp": "Guests can use custom emoji but never add them.",
+    "whoEveryone": "Everyone",
+    "whoEveryoneHelp": "Any member can add emoji to the set.",
+    "whoAdmins": "Admins only",
+    "whoAdminsHelp": "Members use the set but only owners and admins change it.",
+    "errors": {
+      "nameRequired": "Give it a name.",
+      "invalidName": "Use lowercase letters, digits, - and _, starting with a letter or digit, up to 48.",
+      "nameTaken": "An emoji already has this name. Choose another.",
+      "standardName": "This name belongs to a standard emoji. Choose another.",
+      "type": "Use a PNG, GIF or WebP image.",
+      "tooLarge": "The image is too large: at most {{kb}} KB.",
+      "tooManyPixels": "The image is too big: at most {{pixels}} by {{pixels}} pixels.",
+      "invalidImage": "This file is not an image Syna can read. Use a PNG, GIF or WebP.",
+      "fileRequired": "Choose an image first.",
+      "notAllowed": "Only admins add emoji in this workspace.",
+      "limit": "This workspace has reached its limit of custom emoji. Remove one you no longer use to add another.",
+      "throttled": "Too many uploads in a short time. Try again in {{seconds}} seconds."
+    }
+  },
+  "outside": {
+    "title": "Notifications and link previews",
+    "lead": "What of the conversations reaches e-mail, phones and other sites.",
+    "limit": "What e-mails and push notifications may show",
+    "default": "What they show unless someone chooses otherwise",
+    "texts": {
+      "summary": "Who and where",
+      "full": "The text too"
+    },
+    "limitHelp": {
+      "summary": "No text of a message or a comment leaves the workspace that way, whatever people choose.",
+      "full": "People may choose to receive the text of what they are notified about."
+    },
+    "defaultHelp": {
+      "summary": "Who wants the text turns it on in their own notification settings.",
+      "full": "Who prefers less turns it off in their own notification settings."
+    },
+    "previews": "Show previews of links",
+    "previewsHelp": "The server fetches the title and description of public pages linked in messages.",
+    "integrationPreviews": "Also for links posted by bots and webhooks",
+    "integrationPreviewsHelp": "Off, an integration cannot make the server fetch the addresses it chooses.",
+    "saved": "Settings saved"
   }
 }

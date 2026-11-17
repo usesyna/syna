@@ -32,6 +32,8 @@ function connection(
     ...overrides,
     health: {
       sentence: 'Up to date.',
+      sentence_code: 'connection.health.up_to_date',
+      sentence_params: {},
       running: false,
       last_success_at: '2026-11-17T00:00:00Z',
       next_sync_at: null,

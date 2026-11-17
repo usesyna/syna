@@ -1,4 +1,4 @@
-import { Archive, Hash, Lock, Users } from 'lucide-react'
+import { Archive, BellOff, Hash, Lock, Users } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'
@@ -19,6 +19,7 @@ import { useMessageActions } from '../actions'
 import { useConversationAction, useConversations, useMembers, useSavedMessages } from '../api'
 import type { Conversation, Message } from '../api'
 import { audienceSentence, useReadable } from '../audience'
+import { EphemeralLines } from '../commands/EphemeralLines'
 import { Composer } from '../composer/Composer'
 import type { ComposerHandle } from '../composer/Composer'
 import { lastOwn, inTimeline } from '../timeline'
@@ -70,6 +71,12 @@ export function ConversationView({ conversation, threadId, target }: Conversatio
   const [pendingTarget, setPendingTarget] = useState<string | null>(target)
   const [missingTarget, setMissingTarget] = useState(false)
   const title = conversationTitle(conversation, people, t)
+  // A direct conversation with someone who paused notifications says so above the composer.
+  const peers = othersOf(conversation, people.me)
+  const pausedPeer =
+    conversation.kind === 'direct' && peers.length === 1 && people.paused(peers[0]!)
+      ? peers[0]!
+      : null
   const ws = workspace.slug
   const archived = Boolean(conversation.archived_at)
   const member = Boolean(conversation.membership)
@@ -191,7 +198,8 @@ export function ConversationView({ conversation, threadId, target }: Conversatio
   })
   useRealtime<{ message: Message }>('message.created', ({ message }) => {
     if (message.conversation_id !== conversation.id || message.author_id === people.me) return
-    if (!inTimeline(message)) return
+    // A system line notifies nobody: it reads in the list, not aloud.
+    if (!inTimeline(message) || message.system) return
     const state = heard.current
     state.count += 1
     state.names.add(people.name(message.author_id) ?? t('people.someone'))
@@ -309,6 +317,7 @@ export function ConversationView({ conversation, threadId, target }: Conversatio
             className="absolute inset-x-2 bottom-2 z-(--z-bar) sm:inset-x-6 sm:bottom-4"
           >
             <div className={cn(COLUMN, 'sm:max-w-[52rem]')}>
+              <EphemeralLines conversationId={conversation.id} me={people.me} className="mb-2" />
               {archived ? (
                 <div className="flex flex-wrap items-center gap-3 glass rounded-xl px-4 py-3 text-sm text-fg-muted">
                   <Archive aria-hidden className="size-4 text-fg-subtle" />
@@ -357,26 +366,36 @@ export function ConversationView({ conversation, threadId, target }: Conversatio
                   </Button>
                 </div>
               ) : (
-                <Composer
-                  conversation={conversation}
-                  people={people}
-                  channels={channels}
-                  placeholder={
-                    conversation.kind === 'channel'
-                      ? t('composer.placeholderChannel', { name: title })
-                      : t('composer.placeholderDirect', { name: title })
-                  }
-                  readable={readable}
-                  // A phone keeps its keyboard down until the person asks for it.
-                  autoFocus={!threadId && !phone}
-                  onEditLast={editLast}
-                  handleRef={(handle) => {
-                    composer.current = handle
-                  }}
-                  onSend={(message) => actions.send(message)}
-                  surface="bar"
-                  className={cn(dragging && 'border-secondary ring-2 ring-focus-soft')}
-                />
+                <>
+                  {pausedPeer ? (
+                    <p className="mb-1.5 flex items-center gap-1.5 px-3 text-xs text-fg-subtle">
+                      <BellOff aria-hidden className="size-3.5 shrink-0" />
+                      <span className="min-w-0 truncate">
+                        {t('composer.pausedHint', { name: people.name(pausedPeer) ?? title })}
+                      </span>
+                    </p>
+                  ) : null}
+                  <Composer
+                    conversation={conversation}
+                    people={people}
+                    channels={channels}
+                    placeholder={
+                      conversation.kind === 'channel'
+                        ? t('composer.placeholderChannel', { name: title })
+                        : t('composer.placeholderDirect', { name: title })
+                    }
+                    readable={readable}
+                    // A phone keeps its keyboard down until the person asks for it.
+                    autoFocus={!threadId && !phone}
+                    onEditLast={editLast}
+                    handleRef={(handle) => {
+                      composer.current = handle
+                    }}
+                    onSend={(message) => actions.send(message)}
+                    surface="bar"
+                    className={cn(dragging && 'border-secondary ring-2 ring-focus-soft')}
+                  />
+                </>
               )}
             </div>
           </div>

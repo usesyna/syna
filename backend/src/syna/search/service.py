@@ -1274,7 +1274,7 @@ async def suggest(
     if prefixes is None or not workspaces:
         return []
     filters = SearchFilters(kinds=tuple(kinds or ()))
-    tsquery = select(func.to_tsquery(literal_column("'simple'::regconfig"), prefixes))
+    tsquery = select(_tsquery(prefixes))
     title = func.lower(func.unaccent(MemoryItem.title))
     rows = await session.scalars(
         _readable_chunks(

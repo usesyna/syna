@@ -150,6 +150,27 @@ the page: the editor reads them through the database query endpoints, which
 filter them for the reader, and they add nothing to the plain text. An inline
 database is a database page created under the page that shows it.
 
+Columns
+-------
+A page can be laid out in columns (the editor's ``@blocknote/xl-multi-column``).
+A ``columnList`` sits among the blocks of a ``blockGroup`` and holds two or more
+``column`` elements, each holding ordinary blocks; ``width`` is the share of
+the row a column takes (a number, 1 by default)::
+
+    blockGroup
+      blockContainer {id} ...
+      columnList {id}
+        column {id, width: 1.4}
+          blockContainer {id} ...
+        column {id, width: 0.6}
+          blockContainer {id} ...
+
+Columns are layout only: every reader of the document sees the blocks inside
+them exactly as at the top level, in reading order (the first column top to
+bottom, then the next). Readers walk the document with :func:`nodes` (the JSON
+snapshot) and :func:`block_containers` (the Yjs document), which go through
+columns like through any other element.
+
 Other kinds of page (whiteboards, databases) lay out their document on their
 own; the server stores and synchronizes it without interpreting it.
 """
@@ -157,6 +178,7 @@ own; the server stores and synchronizes it without interpreting it.
 import hashlib
 import math
 import uuid
+from collections.abc import Iterator
 from typing import Any
 
 from pycrdt import Doc, XmlElement, XmlFragment, XmlText
@@ -177,6 +199,10 @@ WHITEBOARD_ATTRIBUTE = "whiteboardId"
 DATABASE_VIEW_BLOCK = "databaseView"
 DATABASE_ATTRIBUTE = "databaseId"
 VIEW_ATTRIBUTE = "viewId"
+# The layout blocks of columns (see "Columns").
+COLUMN_LIST = "columnList"
+COLUMN = "column"
+COLUMN_WIDTH_ATTRIBUTE = "width"
 # The mark of a passage a comment thread is anchored to (see "Comment anchors").
 COMMENT_ANCHOR = "commentAnchor"
 ANCHOR_ATTRIBUTE = "threadId"
@@ -428,6 +454,23 @@ def _text_nodes(node: XmlText) -> list[Json]:
     return nodes
 
 
+def nodes(snapshot: Any) -> Iterator[Json]:
+    """Every node of a JSON snapshot, depth first in document order.
+
+    Blocks inside columns come in reading order, like any other nested content.
+    """
+    pending: list[Any] = [snapshot]
+    while pending:
+        node = pending.pop()
+        if isinstance(node, list):
+            pending.extend(reversed(node))
+        elif isinstance(node, dict):
+            yield node
+            content = node.get("content")
+            if isinstance(content, list):
+                pending.extend(reversed(content))
+
+
 def references(snapshot: Json | None) -> tuple[set[uuid.UUID], set[uuid.UUID]]:
     """The ids of the memory items cited and of the pages mentioned in a JSON snapshot.
 
@@ -440,12 +483,7 @@ def references(snapshot: Json | None) -> tuple[set[uuid.UUID], set[uuid.UUID]]:
         PAGE_MENTION: (MENTION_ATTRIBUTE, pages),
         DATABASE_VIEW_BLOCK: (DATABASE_ATTRIBUTE, pages),
     }
-    pending: list[Any] = [snapshot]
-    while pending:
-        node = pending.pop()
-        if not isinstance(node, dict):
-            continue
-        pending.extend(node.get("content") or [])
+    for node in nodes(snapshot):
         target = targets.get(node.get("type"))
         if target is None:
             continue
@@ -464,14 +502,7 @@ def block_targets(snapshot: Json | None, block_type: str, attribute: str) -> lis
     An id that is not a UUID is ignored.
     """
     found: dict[uuid.UUID, None] = {}
-    pending: list[Any] = [snapshot]
-    while pending:
-        node = pending.pop()
-        if not isinstance(node, dict):
-            continue
-        content = node.get("content")
-        if isinstance(content, list):
-            pending.extend(reversed(content))
+    for node in nodes(snapshot):
         if node.get("type") != block_type:
             continue
         try:
@@ -569,18 +600,37 @@ LIVING_BLOCK = "livingBlock"
 LIVING_PLACEHOLDER = "This block is waiting to be refreshed."
 
 
-def _living_containers(node: XmlElement | XmlFragment) -> list[XmlElement]:
-    """The containers of the living blocks under ``node``, outermost first."""
-    found = []
-    for child in node.children:
+def block_containers(
+    node: XmlElement | XmlFragment, *, into_living: bool = False
+) -> Iterator[tuple[XmlElement | XmlFragment, int, XmlElement]]:
+    """Every ``blockContainer`` under ``node`` in reading order, with its parent and position.
+
+    Columns are gone through like any other element. What a living block holds
+    (replaced at every refresh) is skipped unless ``into_living``. Collect the
+    results before changing the document.
+    """
+    for index, child in enumerate(node.children):
         if not isinstance(child, XmlElement):
             continue
-        first = next((sub for sub in child.children if isinstance(sub, XmlElement)), None)
-        if child.tag == "blockContainer" and first is not None and first.tag == LIVING_BLOCK:
-            found.append(child)
-        else:
-            found.extend(_living_containers(child))
-    return found
+        if child.tag != "blockContainer":
+            yield from block_containers(child, into_living=into_living)
+            continue
+        yield node, index, child
+        if into_living or not is_living_container(child):
+            yield from block_containers(child, into_living=into_living)
+
+
+def is_living_container(container: XmlElement) -> bool:
+    """Whether a ``blockContainer`` is the container of a living block."""
+    first = next((sub for sub in container.children if isinstance(sub, XmlElement)), None)
+    return first is not None and first.tag == LIVING_BLOCK
+
+
+def _living_containers(node: XmlElement | XmlFragment) -> list[XmlElement]:
+    """The containers of the living blocks under ``node``, outermost first."""
+    return [
+        container for _, _, container in block_containers(node) if is_living_container(container)
+    ]
 
 
 def living_block_elements(doc: Doc) -> list[XmlElement]:

@@ -25,6 +25,9 @@ import { CommentRail, CommentsColumn } from '@/features/comments/CommentRail'
 import { CommentsButton } from '@/features/comments/CommentsButton'
 import { CommentsProvider } from '@/features/comments/CommentsContext'
 import { CommentsPanel } from '@/features/comments/CommentsPanel'
+import { FavouriteMenuItem } from '@/features/sidebar/FavouriteControls'
+import { ShowInGraphItem } from '@/features/graph/ShowInGraph'
+import { PageReviewLine } from '@/features/health/PageReviewLine'
 import { useMembers } from '@/features/people/api'
 import { ShareControl } from '@/features/sharing/ShareControl'
 import { NotFoundPage } from '@/features/shell/NotFoundPage'
@@ -35,6 +38,7 @@ import { useToast } from '@/lib/toast'
 import { PHONE, useMediaQuery } from '@/lib/useMediaQuery'
 import { pageKeys, usePage, useRestorePage, useUpdatePage } from '../api'
 import type { PageOut } from '../api'
+import { EmbeddedList } from '@/features/embeds/EmbeddedList'
 import { BacklinkList, usePageBacklinks } from '../Backlinks'
 import { PageReferencesProvider } from '../editor/references'
 import type { EditorControls, PagePerson } from '../editor/types'
@@ -52,6 +56,7 @@ import { SyncIndicator } from './SyncIndicator'
 import { hasPendingWork, isStopped } from './syncStatus'
 import { uploadAttachment } from './upload'
 import type { SyncStatus } from './syncStatus'
+import { holdTyping } from './holdTyping'
 import { TitleField } from './TitleField'
 import { VersionsPanel } from './VersionsPanel'
 
@@ -171,7 +176,8 @@ function PageView({
   }
   const controlsRef = useRef<EditorControls | null>(null)
   // Enter in the title before the editor has loaded still lands in the text.
-  const focusWhenReady = useRef(false)
+  // Enter in the title before the text was ready: what was typed since, for the text.
+  const focusWhenReady = useRef<(() => string) | null>(null)
   const [status, setStatus] = useState<SyncStatus>({ kind: 'loading' })
   const [people, setPeople] = useState<PagePerson[]>([])
   const [titlePending, setTitlePending] = useState(false)
@@ -238,13 +244,18 @@ function PageView({
   const onStatus = useCallback((next: SyncStatus) => setStatus(next), [])
   const onPeople = useCallback((next: PagePerson[]) => setPeople(next), [])
   const onReady = useCallback(() => {
-    if (!focusWhenReady.current) return
-    focusWhenReady.current = false
-    controlsRef.current?.focusStart()
+    const typed = focusWhenReady.current
+    if (!typed) return
+    focusWhenReady.current = null
+    controlsRef.current?.focusStart(typed)
   }, [])
+  // Leaving before the text was ready lets go of the keys.
+  useEffect(() => () => void focusWhenReady.current?.(), [])
   const focusText = () => {
-    if (controlsRef.current) controlsRef.current.focusStart()
-    else focusWhenReady.current = true
+    // Until the text takes the cursor, keys go to it, never back into the title.
+    const typed = holdTyping()
+    if (controlsRef.current) controlsRef.current.focusStart(typed)
+    else focusWhenReady.current = typed
   }
 
   const nameOf = (id: string | null) => {
@@ -293,46 +304,72 @@ function PageView({
       <TopBarSlot slot="actions">
         {trashed ? null : <ShareControl workspace={workspace} page={page} />}
         <CommentsButton />
-        <IconButton
-          label={t('versions.title')}
-          icon={<History aria-hidden />}
-          onClick={() => setVersionsOpen(true)}
-        />
-        {canEdit ? (
+        {/* On a phone the history is in the menu: the title needs the room. */}
+        {phone ? null : (
+          <IconButton
+            label={t('versions.title')}
+            icon={<History aria-hidden />}
+            onClick={() => setVersionsOpen(true)}
+          />
+        )}
+        {
           <DropdownMenu onOpenChange={() => setWidthFailed(false)}>
             <DropdownMenuTrigger asChild>
               <IconButton label={tCommon('page.actions')} icon={<Ellipsis aria-hidden />} />
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
-              {phone ? null : (
+              {phone ? (
+                <FavouriteMenuItem
+                  target={{ kind: 'page', target_id: page.id }}
+                  name={page.title || t('untitled')}
+                />
+              ) : null}
+              <ShowInGraphItem type="page" id={page.id} />
+              {phone && !canEdit ? (
+                <DropdownMenuItem
+                  icon={<History aria-hidden />}
+                  onSelect={() => setVersionsOpen(true)}
+                >
+                  {t('versions.title')}
+                </DropdownMenuItem>
+              ) : null}
+              {canEdit ? (
                 <>
-                  <FullWidthItem
-                    checked={page.full_width}
-                    onCheckedChange={setFullWidth}
-                    failed={widthFailed}
-                  />
                   <DropdownMenuSeparator />
+                  {phone ? null : (
+                    <>
+                      <FullWidthItem
+                        checked={page.full_width}
+                        onCheckedChange={setFullWidth}
+                        failed={widthFailed}
+                      />
+                      <DropdownMenuSeparator />
+                    </>
+                  )}
+                  <DropdownMenuItem
+                    icon={<FolderInput aria-hidden />}
+                    onSelect={() => setMoving(true)}
+                  >
+                    {t('tree.moveTo')}
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    icon={<History aria-hidden />}
+                    onSelect={() => setVersionsOpen(true)}
+                  >
+                    {t('versions.title')}
+                  </DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem
+                    icon={<Trash2 aria-hidden />}
+                    onSelect={() => actions.trashPage(page)}
+                  >
+                    {t('tree.trash')}
+                  </DropdownMenuItem>
                 </>
-              )}
-              <DropdownMenuItem icon={<FolderInput aria-hidden />} onSelect={() => setMoving(true)}>
-                {t('tree.moveTo')}
-              </DropdownMenuItem>
-              <DropdownMenuItem
-                icon={<History aria-hidden />}
-                onSelect={() => setVersionsOpen(true)}
-              >
-                {t('versions.title')}
-              </DropdownMenuItem>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem
-                icon={<Trash2 aria-hidden />}
-                onSelect={() => actions.trashPage(page)}
-              >
-                {t('tree.trash')}
-              </DropdownMenuItem>
+              ) : null}
             </DropdownMenuContent>
           </DropdownMenu>
-        ) : null}
+        }
       </TopBarSlot>
 
       <CommentsColumn
@@ -403,6 +440,9 @@ function PageView({
               />
             </>
           ) : null}
+          {page.kind === 'doc' && !trashed ? (
+            <PageReviewLine pageId={page.id} canEdit={canEdit && !closed} />
+          ) : null}
           <DotSeparator className="mx-1.5 align-middle" />
           <SyncIndicator status={shownStatus} readOnly={!canEdit} uploadProgress={uploadProgress} />
         </p>
@@ -467,6 +507,7 @@ function PageView({
             </Suspense>
           </div>
         </PageReferencesProvider>
+        <EmbeddedList workspace={workspace} pageId={page.id} />
         <PageBacklinks workspace={workspace} pageId={page.id} />
         <CommentRail />
       </CommentsColumn>

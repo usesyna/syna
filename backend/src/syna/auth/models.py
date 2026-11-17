@@ -46,6 +46,8 @@ class User(UpdatedAtMixin, Base):
     is_active: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
     # Language of the interface ("en", "it"); NULL follows the browser.
     language: Mapped[str | None] = mapped_column(String(8))
+    # Set as away by hand: shown as away while connected, until set active again.
+    away: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
     # Two-step verification (``syna.auth.two_step``). The secret is encrypted with
     # ``syna.crypto``; it is set and inactive while the person is setting it up.
     totp_secret: Mapped[str | None] = mapped_column(Text)

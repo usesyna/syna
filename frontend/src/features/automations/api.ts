@@ -1,7 +1,6 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, unwrap } from '@/api/client'
 import type { Schemas } from '@/api/client'
-import { isAdminRole } from '@/api/hooks'
 import type { Workspace } from '@/api/hooks'
 
 export type Rule = Schemas['AutomationRuleOut']
@@ -17,40 +16,22 @@ export type ActionType = Action['type']
 export type TriggerType = Trigger['type']
 export type RuleState = Rule['state']
 
-/*
- * The request shapes as the API reads them. The generated request types name
- * each trigger and action after its schema ("RuleMemoryTriggerInput") instead
- * of its `type`, because the discriminator of the OpenAPI document maps to the
- * response schemas: the shapes are the same, so the responses' types are used.
- */
-export type RuleCreate = Omit<
-  Schemas['AutomationRuleCreate'],
-  'trigger' | 'conditions' | 'action'
-> & {
-  trigger: Trigger
-  conditions?: Conditions
-  action: Action
-}
-export type RuleUpdate = Omit<
-  Schemas['AutomationRuleUpdate'],
-  'trigger' | 'conditions' | 'action'
-> & {
-  trigger?: Trigger
-  conditions?: Conditions
-  action?: Action
-}
-export type LivingBlockCreate = Omit<Schemas['AutomationLivingBlockCreate'], 'trigger'> & {
-  trigger?: Trigger
-}
+export type RuleCreate = Schemas['AutomationRuleCreate']
+export type RuleUpdate = Schemas['AutomationRuleUpdate']
+export type LivingBlockCreate = Schemas['AutomationLivingBlockCreate']
 
 export const automationKeys = {
   all: ['automations'] as const,
-  rules: (workspaceId: string) => ['automations', 'rules', workspaceId] as const,
-  overview: (workspaceId: string) => ['automations', 'overview', workspaceId] as const,
+  /** Every list of rules of a workspace; with a project, the rules that act in it. */
+  rules: (workspaceId: string, projectId?: string) =>
+    projectId
+      ? (['automations', 'rules', workspaceId, projectId] as const)
+      : (['automations', 'rules', workspaceId] as const),
+  overview: (workspaceId: string, projectId?: string) =>
+    ['automations', 'overview', workspaceId, projectId ?? 'all'] as const,
   rule: (ruleId: string) => ['automations', 'rule', ruleId] as const,
   runs: (ruleId: string, limit: number) => ['automations', 'rule', ruleId, 'runs', limit] as const,
   blocks: (pageId: string) => ['automations', 'blocks', pageId] as const,
-  timeZone: (workspaceId: string) => ['automations', 'time-zone', workspaceId] as const,
 }
 
 /** Actions that act on one memory item at a time; the others write a page region. */
@@ -75,25 +56,26 @@ export function isItemAction(type: ActionType): boolean {
   return ITEM_ACTIONS.includes(type)
 }
 
-export function useRules(workspaceId: string) {
+/** The rules the person can see; with a project, those that act in it. */
+export function useRules(workspaceId: string, projectId?: string) {
   return useQuery({
-    queryKey: automationKeys.rules(workspaceId),
+    queryKey: automationKeys.rules(workspaceId, projectId),
     queryFn: () =>
       unwrap(
         api.GET('/api/v1/workspaces/{workspace_id}/automation-rules', {
-          params: { path: { workspace_id: workspaceId } },
+          params: { path: { workspace_id: workspaceId }, query: { project_id: projectId } },
         }),
       ),
   })
 }
 
-export function useOverview(workspaceId: string, enabled = true) {
+export function useOverview(workspaceId: string, enabled = true, projectId?: string) {
   return useQuery({
-    queryKey: automationKeys.overview(workspaceId),
+    queryKey: automationKeys.overview(workspaceId, projectId),
     queryFn: () =>
       unwrap(
         api.GET('/api/v1/workspaces/{workspace_id}/automation-overview', {
-          params: { path: { workspace_id: workspaceId } },
+          params: { path: { workspace_id: workspaceId }, query: { project_id: projectId } },
         }),
       ),
     enabled,
@@ -114,47 +96,46 @@ export function useRule(ruleId: string | undefined) {
   })
 }
 
-/** The latest runs of a rule, newest first. The API pages by size only. */
-export function useRuns(ruleId: string, limit: number, enabled = true) {
-  return useQuery({
-    queryKey: automationKeys.runs(ruleId, limit),
-    queryFn: () =>
+/** The runs of a rule, newest first, a page at a time. */
+export type RunOutcome = 'done' | 'skipped' | 'failed'
+
+export function useRuns(
+  ruleId: string,
+  pageSize: number,
+  enabled = true,
+  outcome: RunOutcome | null = null,
+) {
+  return useInfiniteQuery({
+    queryKey: [...automationKeys.runs(ruleId, pageSize), outcome ?? 'all'] as const,
+    initialPageParam: null as string | null,
+    queryFn: ({ pageParam }) =>
       unwrap(
         api.GET('/api/v1/automation-rules/{rule_id}/runs', {
-          params: { path: { rule_id: ruleId }, query: { limit } },
+          params: {
+            path: { rule_id: ruleId },
+            query: {
+              limit: pageSize,
+              ...(outcome ? { outcome } : {}),
+              ...(pageParam ? { cursor: pageParam } : {}),
+            },
+          },
         }),
       ),
+    getNextPageParam: (last) => last.next_cursor,
     enabled,
-    placeholderData: (previous) => previous,
     // A queued run shows up within seconds; nothing moving: once in a while.
     refetchInterval: (query) =>
-      query.state.data?.some((run) => run.status === 'running') ? 2_000 : 15_000,
+      query.state.data?.pages.some((page) => page.items.some((run) => run.status === 'running'))
+        ? 2_000
+        : 15_000,
   })
 }
 
-/**
- * The time zone scheduled rules run in. Only admins can read the workspace
- * settings; for everyone else it is unknown and the caller falls back.
- */
-export function useTimeZone(workspace: Workspace): string | null {
-  const admin = isAdminRole(workspace.role)
-  const query = useQuery({
-    queryKey: automationKeys.timeZone(workspace.id),
-    queryFn: async () =>
-      (
-        await unwrap(
-          api.GET('/api/v1/workspaces/{workspace_id}/settings', {
-            params: { path: { workspace_id: workspace.id } },
-          }),
-        )
-      ).time_zone,
-    enabled: admin,
-    staleTime: 5 * 60_000,
-  })
-  return admin ? (query.data ?? null) : null
+/** The time zone scheduled rules run in: the workspace's, which every member can read. */
+export function useTimeZone(workspace: Workspace): string {
+  return workspace.time_zone
 }
 
-/** Keeps every list, overview and detail of rules in step after a change. */
 export function useInvalidateRules() {
   const queryClient = useQueryClient()
   return () => queryClient.invalidateQueries({ queryKey: automationKeys.all })
@@ -165,8 +146,9 @@ export function usePutRule() {
   const queryClient = useQueryClient()
   return (rule: Rule) => {
     queryClient.setQueryData(automationKeys.rule(rule.id), rule)
-    queryClient.setQueryData<Rule[]>(automationKeys.rules(rule.workspace_id), (rules) =>
-      rules?.map((item) => (item.id === rule.id ? rule : item)),
+    queryClient.setQueriesData<Rule[]>(
+      { queryKey: automationKeys.rules(rule.workspace_id) },
+      (rules) => rules?.map((item) => (item.id === rule.id ? rule : item)),
     )
   }
 }
@@ -267,6 +249,46 @@ export async function dryRun(ruleId: string, itemId: string | null): Promise<Dry
       body: { item_id: itemId },
     }),
   )
+}
+
+/** Tries a rule that is not saved yet: what it would write, with nothing created and no owner taken. */
+export async function dryRunUnsaved(
+  workspaceId: string,
+  body: Schemas['AutomationRuleDraft'],
+  itemId: string | null,
+): Promise<DryRun> {
+  return unwrap(
+    api.POST('/api/v1/workspaces/{workspace_id}/automation-rules/dry-run', {
+      params: { path: { workspace_id: workspaceId } },
+      body: { ...body, item_id: itemId } as unknown as Schemas['AutomationRuleDryRunRequest'],
+    }),
+  )
+}
+
+/**
+ * The latest items a rule being written would match, newest first, among those
+ * the person and the rule's owner can read. The server gives the items, not a count.
+ */
+export function useMatches(
+  workspaceId: string,
+  body: Schemas['AutomationRuleDraft'],
+  limit: number,
+  enabled = true,
+) {
+  return useQuery({
+    queryKey: ['automations', 'matches', workspaceId, body, limit] as const,
+    queryFn: () =>
+      unwrap(
+        api.POST('/api/v1/workspaces/{workspace_id}/automation-rules/matches', {
+          params: { path: { workspace_id: workspaceId }, query: { limit } },
+          body,
+        }),
+      ),
+    enabled,
+    retry: false,
+    staleTime: 30_000,
+    placeholderData: (previous) => previous,
+  })
 }
 
 // --- Living blocks --------------------------------------------------------------

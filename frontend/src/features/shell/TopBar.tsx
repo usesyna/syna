@@ -1,5 +1,5 @@
 import { Menu, PanelLeftOpen, PanelRightOpen } from 'lucide-react'
-import { Fragment } from 'react'
+import { Fragment, useEffect, useRef } from 'react'
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
@@ -8,6 +8,7 @@ import type { Level } from '@/components/ui/Badge'
 import { IconButton } from '@/components/ui/Button'
 import { modKeyLabel } from '@/components/ui/Kbd'
 import { cn } from '@/lib/cn'
+import { EDGE_INTENT_MS } from './edgeIntent'
 import { useShell } from './ShellContext'
 
 export interface Crumb {
@@ -26,24 +27,39 @@ interface TopBarProps {
   presence?: ReactNode
   /** Page actions on the right, such as Share and a menu. */
   actions?: ReactNode
+  /** The star that makes what is open a favourite, before the actions. */
+  star?: ReactNode
+  /** The notification bell, last before the panel toggle. */
+  bell?: ReactNode
 }
 
 /**
  * The glass bar over the top of the sheet. Content scrolls under it; its hairline
  * appears only then (the sheet carries data-scrolled).
  */
-export function TopBar({ breadcrumb, level, levelControl, presence, actions }: TopBarProps) {
+export function TopBar({
+  breadcrumb,
+  level,
+  levelControl,
+  presence,
+  actions,
+  star,
+  bell,
+}: TopBarProps) {
   const { t } = useTranslation()
   const {
     sidebarIsDrawer,
     setSidebarOpen,
     sidebarCollapsed,
     setSidebarCollapsed,
+    peekSidebar,
     hasPanel,
     panelOpen,
     setPanelOpen,
     panelLabel,
   } = useShell()
+  const peekTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  useEffect(() => () => clearTimeout(peekTimer.current), [])
   const ancestors = breadcrumb.slice(0, -1)
   const current = breadcrumb.at(-1)
 
@@ -68,7 +84,17 @@ export function TopBar({ breadcrumb, level, levelControl, presence, actions }: T
           label={t('shell.showSidebar')}
           shortcut={`${modKeyLabel()}\\`}
           icon={<PanelLeftOpen aria-hidden />}
-          onClick={() => setSidebarCollapsed(false)}
+          onClick={() => {
+            clearTimeout(peekTimer.current)
+            setSidebarCollapsed(false)
+          }}
+          // Resting on it floats the sidebar in; a click keeps it open.
+          onPointerEnter={(event) => {
+            if (event.pointerType === 'touch') return
+            clearTimeout(peekTimer.current)
+            peekTimer.current = setTimeout(peekSidebar, EDGE_INTENT_MS)
+          }}
+          onPointerLeave={() => clearTimeout(peekTimer.current)}
         />
       ) : null}
 
@@ -102,12 +128,24 @@ export function TopBar({ breadcrumb, level, levelControl, presence, actions }: T
         ) : null}
       </nav>
 
-      {level ? <LevelBadge level={level} className="shrink-0" /> : null}
-      {levelControl}
+      {/* On a phone the level is its shield alone: the title is what says where you are. */}
+      {level || levelControl ? (
+        <div className="contents max-sm:[&_[data-level-label]]:sr-only">
+          {level ? <LevelBadge level={level} className="shrink-0" /> : null}
+          {levelControl}
+        </div>
+      ) : null}
 
       <div className="ml-auto flex shrink-0 items-center gap-2">
         {presence ? <div className="hidden sm:contents">{presence}</div> : null}
-        {actions ? <div className="flex items-center gap-1">{actions}</div> : null}
+        {star || actions ? (
+          <div className="flex items-center gap-1">
+            {/* On a phone the star is in the "…" menu of what is open: the title needs the room. */}
+            {star ? <div className="hidden sm:contents">{star}</div> : null}
+            {actions}
+          </div>
+        ) : null}
+        {bell}
         {hasPanel && !panelOpen ? (
           <IconButton
             label={t('shell.showPanel', { name: panelLabel })}

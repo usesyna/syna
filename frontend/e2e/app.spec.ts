@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test'
 import type { Browser, BrowserContext, Page } from '@playwright/test'
 import { watchConsole } from './support'
+import { goTo } from './palette'
 
 // Must match e2e/stack.py.
 const SETUP_TOKEN = 'e2e-setup-token'
@@ -30,7 +31,7 @@ async function signIn(target: Page, person: { email: string; password: string })
 }
 
 async function openUserMenu(target: Page) {
-  await target.getByRole('button', { name: 'Preferences' }).click()
+  await target.getByRole('button', { name: /^Account menu:/ }).click()
 }
 
 async function newPage(browser: Browser): Promise<[BrowserContext, Page]> {
@@ -106,14 +107,16 @@ test('create a company workspace and a project in it', async () => {
   await projectDialog
     .getByLabel('Default confidentiality level')
     .selectOption({ label: 'Restricted' })
-  await projectDialog.getByRole('radio', { name: /Review them first/ }).check()
+  // How extracted facts are used waits for the project's settings: there are no sources yet.
+  await expect(projectDialog.getByRole('radio', { name: /Review them first/ })).toHaveCount(0)
   await projectDialog.getByRole('button', { name: 'Create project' }).click()
 
   await expect(page).toHaveURL(/\/w\/acme-corp\/p\/atlas$/)
   await expect(page.getByRole('heading', { name: 'Atlas', level: 1 })).toBeVisible()
   await expect(page.getByText('Private', { exact: true })).toBeVisible()
   await expect(page.getByText('Restricted', { exact: true })).toBeVisible()
-  await expect(page.getByText('Facts reviewed first')).toBeVisible()
+  // Only what differs from the defaults: facts are used right away, so nothing says it.
+  await expect(page.getByText('Facts reviewed first')).toHaveCount(0)
   await expect(page.getByRole('link', { name: 'Atlas' })).toHaveAttribute('aria-current', 'page')
 })
 
@@ -173,20 +176,26 @@ test('create an access token, use it, and revoke it', async ({ request }) => {
 
   const dialog = page.getByRole('dialog', { name: 'Create an access token' })
   await dialog.getByRole('textbox', { name: 'Name' }).fill('Laptop script')
-  await dialog.getByLabel('Workspaces').selectOption({ label: 'Acme Corp' })
+  await dialog.getByLabel('Workspace', { exact: true }).selectOption({ label: 'Acme Corp' })
+  await dialog.getByRole('radio', { name: 'Only some projects' }).click()
   await dialog.getByRole('checkbox', { name: 'Atlas' }).click()
-  await dialog.getByLabel('Highest level it can see').selectOption({ label: 'Internal' })
-  await dialog.getByLabel('Expires').selectOption({ label: 'In 30 days' })
-  await dialog.getByRole('button', { name: 'Create token' }).click()
+  await dialog.getByRole('radio', { name: 'Internal' }).click()
+  await dialog.getByRole('radio', { name: '30 days' }).click()
+  await dialog.getByRole('button', { name: 'Review' }).click()
+  const review = page.getByRole('dialog', { name: 'Review before you create' })
+  await expect(review.getByRole('heading', { name: 'It will never be able to' })).toBeVisible()
+  await review.getByRole('button', { name: 'Create token' }).click()
 
   const shown = page.getByRole('dialog', { name: 'Your new token' })
   const token = await shown.getByRole('textbox', { name: 'Access token' }).inputValue()
   expect(token).toMatch(/^syna_pat_/)
   await shown.getByRole('button', { name: "I've copied it" }).click()
 
-  const row = page.getByRole('row', { name: /Laptop script/ })
+  const row = page.getByRole('listitem').filter({ hasText: 'Laptop script' })
   await expect(row).toContainText('Read only')
-  await expect(row).toContainText('Acme Corp, 1 project, up to Internal')
+  await expect(row).toContainText(
+    "Reads in Acme Corp, only the project Atlas, up to Internal. Can't change anything.",
+  )
 
   const auth = { Authorization: `Bearer ${token}` }
   expect((await request.get('/api/v1/auth/me', { headers: auth })).status()).toBe(200)
@@ -204,11 +213,14 @@ test('an expired session sends to sign in, and back to the same page', async () 
   await page.waitForLoadState('networkidle')
   await context.clearCookies()
 
-  await page.getByRole('link', { name: 'People', exact: true }).click()
-  await expect(page).toHaveURL(/\/login\?next=%2Fw%2Facme-corp%2Fpeople$/)
+  // A link of the sidebar: the palette would ask the server while typing.
+  await page
+    .getByRole('complementary', { name: 'Workspace' })
+    .getByRole('link', { name: 'General', exact: true })
+    .click()
+  await expect(page).toHaveURL(/\/login\?next=%2Fw%2Facme-corp%2Fp%2Fgeneral$/)
   await signIn(page, ada)
-  await expect(page).toHaveURL(/\/w\/acme-corp\/people$/)
-  await expect(page.getByRole('heading', { name: 'People', level: 1 })).toBeVisible()
+  await expect(page).toHaveURL(/\/w\/acme-corp\/p\/general$/)
 })
 
 // --- Administration -----------------------------------------------------------
@@ -222,9 +234,9 @@ async function memberAction(name: string, action: string) {
   await page.getByRole('menuitem', { name: action }).click()
 }
 
-test('workspace settings open from the sidebar, people first', async () => {
+test('workspace settings open from the palette, people first', async () => {
   await page.goto('/w/acme-corp')
-  await page.getByRole('link', { name: 'Settings', exact: true }).click()
+  await goTo(page, 'Settings')
   await expect(page).toHaveURL(/\/w\/acme-corp\/settings$/)
   await expect(page.getByRole('heading', { name: 'General', level: 1 })).toBeVisible()
 
@@ -309,9 +321,17 @@ test('add a confidentiality level and rename it', async () => {
 })
 
 test('change the settings and the members of a project', async () => {
-  await page.goto('/w/acme-corp/settings/projects')
-  await page.getByRole('table').getByRole('link', { name: 'Atlas' }).click()
-  await expect(page).toHaveURL(/\/settings\/projects\/atlas$/)
+  // Projects are listed under "All projects"; their settings are a tab of their page.
+  await page.goto('/w/acme-corp/projects')
+  await page
+    .getByRole('list', { name: 'All projects' })
+    .getByRole('link', { name: 'Atlas' })
+    .click()
+  await page
+    .getByRole('navigation', { name: 'Sections of Atlas' })
+    .getByRole('link', { name: 'Settings' })
+    .click()
+  await expect(page).toHaveURL(/\/p\/atlas\/settings$/)
 
   // Opening a private project shows who gains access before it happens.
   await page.getByRole('radio', { name: /^Everyone in/ }).check()
@@ -419,7 +439,7 @@ test('rename the workspace', async () => {
 })
 
 test('instance admin: deactivate and reactivate an account', async () => {
-  await page.getByRole('link', { name: 'Instance admin' }).click()
+  await goTo(page, 'Instance admin')
   await expect(page).toHaveURL(/\/admin$/)
   await expect(page.getByRole('heading', { name: 'Users', level: 1 })).toBeVisible()
   await expect(page.getByText(/gives no access to the content of any workspace/)).toBeVisible()

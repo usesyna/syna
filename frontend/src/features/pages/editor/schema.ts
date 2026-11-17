@@ -1,6 +1,9 @@
 import { BlockNoteSchema, defaultBlockSpecs, defaultInlineContentSpecs } from '@blocknote/core'
+import { withMultiColumn } from '@blocknote/xl-multi-column'
 import { commentAnchors } from '@/features/comments/anchor'
 import { livingBlockSpec } from '@/features/automations/living/LivingBlock'
+import { databaseViewBlockSpec } from '@/features/embeds/DatabaseViewBlock'
+import { whiteboardBlockSpec } from '@/features/embeds/WhiteboardBlock'
 import { calloutBlock } from './CalloutBlock'
 import { memoryCitation, pageMention } from './ReferenceChips'
 
@@ -40,11 +43,23 @@ const textBlocks = {
  * reads (backend pages/document.py): they keep only an id, and show what the
  * reader may see of their target (see ReferenceChips). The "@" menu that
  * inserts them is ReferenceMenu.
+ *
+ * `columnList` and `column` lay blocks out side by side (see columns.tsx). Every
+ * editor and renderer of a page uses this one schema, so all of them know columns.
  */
-export const pageSchema = BlockNoteSchema.create({
-  blockSpecs: { ...textBlocks, callout: calloutBlock(), livingBlock: livingBlockSpec() },
-  inlineContentSpecs: { ...defaultInlineContentSpecs, memoryCitation, pageMention },
-})
+export const pageSchema = withMultiColumn(
+  BlockNoteSchema.create({
+    blockSpecs: {
+      ...textBlocks,
+      callout: calloutBlock(),
+      livingBlock: livingBlockSpec(),
+      // A whiteboard or a database shown in the page, by id (see features/embeds).
+      whiteboard: whiteboardBlockSpec(),
+      databaseView: databaseViewBlockSpec(),
+    },
+    inlineContentSpecs: { ...defaultInlineContentSpecs, memoryCitation, pageMention },
+  }),
+)
 
 export type PageEditor = typeof pageSchema.BlockNoteEditor
 export type PageBlock = typeof pageSchema.PartialBlock

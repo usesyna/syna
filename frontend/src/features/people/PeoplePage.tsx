@@ -11,7 +11,7 @@ import { LoadError } from '@/components/LoadError'
 import { Page } from '@/components/Page'
 import { StackedField, StackedItem, StackedList } from '@/components/StackedList'
 import { Avatar } from '@/components/ui/Avatar'
-import { Badge } from '@/components/ui/Badge'
+import { Badge, LevelShield, levelTagClasses } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
 import { EmptyState } from '@/components/ui/EmptyState'
 import {
@@ -22,12 +22,19 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/Table'
+import { cn } from '@/lib/cn'
 import { useCurrentWorkspace, usePageTitle } from '@/features/shell/WorkspaceContext'
 import { useWorkspaceLabel } from '@/features/shell/workspaceLabel'
+import { GuestsSetting } from '@/features/guests/GuestsSetting'
 import { SettingsPage } from '@/features/settings/SettingsPage'
 import { formatDate, formatRelative } from '@/lib/format'
 import { useToast } from '@/lib/toast'
 import { NARROW_SCREEN, useMediaQuery } from '@/lib/useMediaQuery'
+import { activeUntil } from '@/features/account/status/api'
+import { PersonName } from '@/features/account/status/PersonStatus'
+import { usePresence } from '@/features/conversations/api'
+import type { PresenceEntry } from '@/features/conversations/api'
+import { PresenceDot } from '@/features/conversations/presence/PresenceDot'
 import { peopleKeys, useInvites, useMembers } from './api'
 import type { Invite, Member } from './api'
 import { InviteDialog } from './InviteDialog'
@@ -38,7 +45,8 @@ export function PeoplePage() {
   const { t } = useTranslation('people')
   const workspace = useCurrentWorkspace()
   const { t: tSettings } = useTranslation('settings')
-  // For owners and admins of a company workspace, People is part of the settings.
+  // In a company workspace People is a section of the settings for those who manage it;
+  // for every other member it is simply the list of the people they work with.
   const inSettings = workspace.kind === 'company' && isAdminRole(workspace.role)
   usePageTitle(...(inSettings ? [tSettings('title'), t('title')] : [t('title')]))
 
@@ -68,6 +76,7 @@ function CompanyPeople() {
     <>
       <MembersSection />
       {isAdmin ? <InvitesSection /> : null}
+      {isAdmin ? <GuestsSetting /> : null}
       {isAdmin ? (
         <InviteDialog
           workspace={workspace}
@@ -86,7 +95,7 @@ function CompanyPeople() {
       </Page>
     )
   }
-  // For owners and admins, People is the first section of the workspace settings.
+  // For owners and admins, People is where members are invited and managed.
   return (
     <SettingsPage
       title={t('title')}
@@ -132,6 +141,8 @@ function MembersSection() {
   const workspace = useCurrentWorkspace()
   const me = useMe().data
   const members = useMembers(workspace.id)
+  const presence = usePresence(workspace.id).data
+  const shown = new Map(presence?.map((entry) => [entry.user_id, entry]))
   const narrow = useMediaQuery(NARROW_SCREEN)
   const isAdmin = isAdminRole(workspace.role)
 
@@ -149,7 +160,13 @@ function MembersSection() {
           {members.data.map((member) => (
             <StackedItem
               key={member.user_id}
-              title={<MemberName member={member} isSelf={member.user_id === me?.user.id} />}
+              title={
+                <MemberName
+                  member={member}
+                  isSelf={member.user_id === me?.user.id}
+                  shown={shown.get(member.user_id)}
+                />
+              }
               actions={
                 isAdmin ? (
                   <MemberActions
@@ -189,7 +206,11 @@ function MembersSection() {
               {members.data.map((member) => (
                 <TableRow key={member.user_id}>
                   <TableCell className="py-2">
-                    <MemberName member={member} isSelf={member.user_id === me?.user.id} />
+                    <MemberName
+                      member={member}
+                      isSelf={member.user_id === me?.user.id}
+                      shown={shown.get(member.user_id)}
+                    />
                   </TableCell>
                   <TableCell>
                     <MemberRole member={member} />
@@ -217,20 +238,48 @@ function MembersSection() {
   )
 }
 
-function MemberName({ member, isSelf }: { member: Member; isSelf: boolean }) {
+function MemberName({
+  member,
+  isSelf,
+  shown,
+}: {
+  member: Member
+  isSelf: boolean
+  /** Presence, status and pause, as everyone in the workspace sees them. */
+  shown?: PresenceEntry
+}) {
   const { t } = useTranslation('people')
+  const paused = activeUntil(shown?.notifications_paused_until)
   return (
-    <span className="flex items-center gap-2.5">
-      <Avatar name={member.name} decorative />
-      <span className="grid leading-snug">
-        <span className="font-medium text-fg">
-          {member.name}
-          {isSelf ? <span className="ml-1.5 font-regular text-fg-subtle">({t('you')})</span> : null}
+    <span className="flex min-w-0 items-center gap-2.5">
+      <span className="relative inline-flex shrink-0">
+        <Avatar name={member.name} decorative />
+        {shown ? (
+          <PresenceDot
+            presence={shown.presence}
+            paused={Boolean(paused)}
+            className="absolute -right-0.5 -bottom-0.5"
+          />
+        ) : null}
+      </span>
+      <span className="grid min-w-0 leading-snug">
+        <span className="flex min-w-0 items-center gap-1.5 font-medium text-fg">
+          <PersonName name={member.name} status={currentStatus(shown?.status)} />
+          {isSelf ? (
+            <span className="shrink-0 font-regular text-fg-subtle">({t('you')})</span>
+          ) : null}
         </span>
-        <span className="text-xs text-fg-subtle">{member.email}</span>
+        <span className="truncate text-xs text-fg-subtle">{member.email}</span>
       </span>
     </span>
   )
+}
+
+/** A status past its end is gone, even before the next refresh says so. */
+function currentStatus(status: PresenceEntry['status'] | undefined) {
+  return status && !(status.expires_at && Date.parse(status.expires_at) < Date.now())
+    ? status
+    : null
 }
 
 function MemberRole({ member }: { member: Member }) {
@@ -249,7 +298,14 @@ function MemberClearance({ member }: { member: Member }) {
   const { t } = useTranslation('people')
   const workspace = useCurrentWorkspace()
   const level = useLevels(workspace.id).data?.find((item) => item.rank === member.clearance_rank)
-  if (member.role === 'owner') return <>{t('everything')}</>
+  if (member.role === 'owner') {
+    return (
+      <span className={cn(levelTagClasses, 'bg-muted text-fg-muted')}>
+        <LevelShield fill={3} />
+        {t('everything')}
+      </span>
+    )
+  }
   return level ? <LevelTag level={level} /> : null
 }
 

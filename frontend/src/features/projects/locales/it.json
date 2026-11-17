@@ -1,4 +1,5 @@
 {
+  "defaultName": "Generale",
   "create": {
     "title": "Nuovo progetto",
     "lead": "Un progetto raccoglie le pagine e le fonti di un argomento, un team o un cliente.",
@@ -12,32 +13,46 @@
     "privateHelp": "Proprietari e amministratori dello spazio lo vedono sempre. Puoi aggiungere persone dopo averlo creato.",
     "level": "Livello di riservatezza predefinito",
     "levelHelp": "Le nuove pagine e gli elementi importati partono da questo livello. Ognuno vede i contenuti fino al proprio livello di accesso: più è alto, meno persone li leggono.",
-    "review": "Fatti che Syna estrae dalle fonti",
-    "reviewHelp": "Syna può ricavare brevi fatti da ticket, messaggi e documenti. Scegli cosa farne.",
-    "auto": "Usali subito",
-    "autoHelp": "Compaiono subito nelle risposte, segnati come estratti automaticamente finché qualcuno non li controlla.",
-    "queue": "Prima revisionali",
-    "queueHelp": "Aspettano nella casella da revisionare e si usano solo dopo che qualcuno li ha approvati.",
     "submit": "Crea progetto",
     "cancel": "Annulla",
-    "created": "Progetto “{{name}}” creato"
+    "created": "Progetto «{{name}}» creato"
   },
   "home": {
-    "eyebrow": "Progetto",
     "default": "Ogni spazio di lavoro parte con questo progetto. Usalo per tutto ciò che non appartiene a un progetto più specifico.",
-    "everyone": "Tutti nello spazio di lavoro",
     "private": "Privato",
     "visibilityLabel": "Chi può vederlo",
-    "auto": "Fatti usati subito",
-    "queue": "Fatti revisionati prima",
+    "queue": "Fatti con revisione",
     "reviewLabel": "Fatti estratti",
     "levelLabel": "I nuovi contenuti partono da",
     "emptyTitle": "Ancora nessuna pagina",
     "emptyBody": "Qui troverai le pagine e i database di questo progetto, insieme alle fonti che lo alimentano.",
     "source": "Collega una fonte",
     "ask": "Chiedi a Syna",
-    "notFound": "Questo progetto non esiste, oppure non hai accesso.",
-    "settings": "Impostazioni del progetto",
     "askAbout": "Chiedi su questo progetto"
+  },
+  "tabs": {
+    "projectLabel": "Sezioni di {{name}}",
+    "allLabel": "Sezioni di tutti i progetti",
+    "overview": "Panoramica",
+    "review": "Da revisionare",
+    "memories": "Ricordi",
+    "automations": "Automazioni",
+    "health": "Salute",
+    "graph": "Grafo",
+    "settings": "Impostazioni",
+    "reviewWaiting_one": "{{count}} in attesa",
+    "reviewWaiting_other": "{{count}} in attesa"
+  },
+  "all": {
+    "title": "Tutti i progetti",
+    "count_one": "{{formatted}} progetto che puoi aprire",
+    "count_other": "{{formatted}} progetti che puoi aprire",
+    "create": "Nuovo progetto",
+    "default": "Predefinito",
+    "toReview_one": "{{count}} da revisionare",
+    "toReview_other": "{{count}} da revisionare",
+    "emptyTitle": "Ancora nessun progetto da aprire",
+    "emptyBody": "Un progetto raccoglie le pagine e le fonti di un argomento, un team o un cliente. Crea il primo per cominciare.",
+    "emptyBodyMember": "Non fai ancora parte di nessun progetto. Può aggiungerti un proprietario o un amministratore dello spazio di lavoro."
   }
 }

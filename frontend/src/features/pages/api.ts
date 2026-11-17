@@ -1,9 +1,14 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { QueryClient } from '@tanstack/react-query'
-import { api, unwrap } from '@/api/client'
+import { api, isApiError, unwrap } from '@/api/client'
 import type { Schemas } from '@/api/client'
 
 export type PageNode = Schemas['PageNode']
+export type WhiteboardNode = Schemas['WhiteboardNode']
+/** What the tree holds under a page: sub-pages and whiteboards (leaves). */
+export type TreeNode = PageNode | WhiteboardNode
+
+export const isPageNode = (node: TreeNode): node is PageNode => node.node === 'page'
 export type PageOut = Schemas['PageOut']
 export type PageKind = Schemas['PageKind']
 export type TrashedPage = Schemas['TrashedPage']
@@ -27,7 +32,7 @@ export const pageKeys = {
 export async function fetchChildren(
   projectId: string,
   parentId: string | null,
-): Promise<PageNode[]> {
+): Promise<TreeNode[]> {
   if (parentId === null) {
     return unwrap(
       api.GET('/api/v1/projects/{project_id}/pages', {
@@ -70,15 +75,15 @@ export function invalidatePages(queryClient: QueryClient): Promise<void> {
 // The tree answers at once; the server's answer replaces the guess when it
 // arrives, and an error puts the server's state back.
 
-type ChildLists = [readonly unknown[], PageNode[] | undefined][]
+type ChildLists = [readonly unknown[], TreeNode[] | undefined][]
 
 function childLists(queryClient: QueryClient): ChildLists {
-  return queryClient.getQueriesData<PageNode[]>({ queryKey: ['pages', 'children'] })
+  return queryClient.getQueriesData<TreeNode[]>({ queryKey: ['pages', 'children'] })
 }
 
-function findNode(queryClient: QueryClient, pageId: string): PageNode | undefined {
+function findNode(queryClient: QueryClient, nodeId: string): TreeNode | undefined {
   for (const [, list] of childLists(queryClient)) {
-    const found = list?.find((node) => node.id === pageId)
+    const found = list?.find((node) => node.id === nodeId)
     if (found) return found
   }
   return undefined
@@ -86,7 +91,7 @@ function findNode(queryClient: QueryClient, pageId: string): PageNode | undefine
 
 function updateLists(
   queryClient: QueryClient,
-  change: (list: PageNode[], key: readonly unknown[]) => PageNode[],
+  change: (list: TreeNode[], key: readonly unknown[]) => TreeNode[],
 ): void {
   for (const [key, list] of childLists(queryClient)) {
     if (list) queryClient.setQueryData(key, change(list, key))
@@ -96,26 +101,30 @@ function updateLists(
 /** Renames and icon changes show in the tree and the page before the server confirms. */
 function patchNode(queryClient: QueryClient, pageId: string, patch: Partial<PageNode>): void {
   updateLists(queryClient, (list) =>
-    list.map((node) => (node.id === pageId ? { ...node, ...patch } : node)),
+    list.map((node) => (node.id === pageId && isPageNode(node) ? { ...node, ...patch } : node)),
   )
   queryClient.setQueryData<PageOut>(pageKeys.page(pageId), (page) =>
     page ? { ...page, ...patch } : page,
   )
 }
 
-/** Moves a node between the cached lists, as the server will. */
-function moveNode(queryClient: QueryClient, pageId: string, target: MoveTarget): void {
-  const node = findNode(queryClient, pageId)
+/** Moves a page or a nested whiteboard between the cached lists, as the server will. */
+export function moveTreeNode(queryClient: QueryClient, nodeId: string, target: MoveTarget): void {
+  const node = findNode(queryClient, nodeId)
   if (!node) return
   const projectId = target.projectId ?? node.project_id
-  const moved = { ...node, project_id: projectId, parent_id: target.parentId }
+  const moved = { ...node, project_id: projectId, parent_id: target.parentId } as TreeNode
   updateLists(queryClient, (list, key) => {
-    const without = list.filter((item) => item.id !== pageId)
-    const isTarget = key[2] === projectId && key[3] === (target.parentId ?? 'root')
+    const without = list.filter((item) => item.id !== nodeId)
+    // Whiteboards at the top level of a project are listed on their own, not with the pages.
+    const isTarget =
+      key[2] === projectId &&
+      key[3] === (target.parentId ?? 'root') &&
+      (isPageNode(node) || target.parentId !== null)
     if (!isTarget) {
       // The new parent shows its chevron even if its children are not loaded.
       return without.map((item) =>
-        item.id === target.parentId ? { ...item, has_children: true } : item,
+        item.id === target.parentId && isPageNode(item) ? { ...item, has_children: true } : item,
       )
     }
     const index = target.beforeId ? without.findIndex((item) => item.id === target.beforeId) : -1
@@ -165,23 +174,77 @@ export interface MoveTarget {
   beforeId: string | null
 }
 
+function moveBody(target: MoveTarget) {
+  return {
+    project_id: target.projectId ?? null,
+    parent_id: target.parentId,
+    before_id: target.beforeId,
+  }
+}
+
+/** What moving the page would change, without moving it: who gains access across projects. */
+export function previewMove(pageId: string, target: MoveTarget) {
+  return unwrap(
+    api.POST('/api/v1/pages/{page_id}/move', {
+      params: { path: { page_id: pageId } },
+      body: { ...moveBody(target), dry_run: true },
+    }),
+  )
+}
+
+/** The dry run of a move to another project, shown before the person confirms it. */
+export function useMovePreview(
+  pageId: string,
+  target: MoveTarget | null,
+  /** The same preview for a whiteboard, nested or not. */
+  previewOf: (
+    id: string,
+    target: MoveTarget,
+  ) => Promise<{
+    move_change?: Schemas['ContentMoveChange'] | null
+  }> = previewMove,
+) {
+  return useQuery({
+    queryKey: ['pages', 'move-preview', pageId, target] as const,
+    queryFn: () => previewOf(pageId, target!),
+    enabled: target !== null,
+    staleTime: 0,
+    gcTime: 0,
+    retry: false,
+  })
+}
+
+/** The change a refused move carries (409 `page.widening_confirmation_required`), if any. */
+export function wideningOf(error: unknown): Schemas['ContentMoveChange'] | null {
+  if (!isApiError(error, 409) || !String(error.code).endsWith('.widening_confirmation_required')) {
+    return null
+  }
+  const change = error.params.move_change
+  return change && typeof change === 'object' ? (change as Schemas['ContentMoveChange']) : null
+}
+
 export function useMovePage() {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: ({ pageId, target }: { pageId: string; target: MoveTarget }) =>
+    mutationFn: ({
+      pageId,
+      target,
+      confirmWidening = false,
+    }: {
+      pageId: string
+      target: MoveTarget
+      /** Sent only once the person saw who gains access. */
+      confirmWidening?: boolean
+    }) =>
       unwrap(
         api.POST('/api/v1/pages/{page_id}/move', {
           params: { path: { page_id: pageId } },
-          body: {
-            project_id: target.projectId ?? null,
-            parent_id: target.parentId,
-            before_id: target.beforeId,
-          },
+          body: { ...moveBody(target), confirm_widening: confirmWidening },
         }),
       ),
     onMutate: async ({ pageId, target }) => {
       await queryClient.cancelQueries({ queryKey: pageKeys.all })
-      moveNode(queryClient, pageId, target)
+      moveTreeNode(queryClient, pageId, target)
     },
     onSettled: () => invalidatePages(queryClient),
   })

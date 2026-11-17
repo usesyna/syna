@@ -1,7 +1,7 @@
 import { useQueries } from '@tanstack/react-query'
 import { api, unwrap } from '@/api/client'
 import { queryKeys, useWorkspaces } from '@/api/hooks'
-import { pagePaths } from '@/features/pages/paths'
+import { mirrorPath } from '@/lib/mirrors'
 import { paths } from '@/lib/paths'
 
 interface Target {
@@ -9,6 +9,7 @@ interface Target {
   workspace_id: string
   project_id: string
   page_id?: string | null
+  whiteboard_id?: string | null
 }
 
 // The page route follows a page to its project, so a link made before the
@@ -16,7 +17,7 @@ interface Target {
 const ANY_PROJECT = '-'
 
 /**
- * Where a result leads: the page it mirrors, or the memory item on its own
+ * Where a result leads: the page or whiteboard it mirrors, or the memory item on its own
  * page. Resolves the slugs of the workspaces and projects the results live in.
  */
 export function useTargetLinks(workspaceIds: string[]) {
@@ -43,10 +44,9 @@ export function useTargetLinks(workspaceIds: string[]) {
   return (target: Target): string | null => {
     const workspace = workspaceSlug.get(target.workspace_id)
     if (!workspace) return null
-    if (target.page_id) {
-      const project = projectSlug.get(target.project_id) ?? ANY_PROJECT
-      return pagePaths.page(workspace, project, target.page_id)
-    }
+    const project = projectSlug.get(target.project_id) ?? ANY_PROJECT
+    const mirror = mirrorPath(workspace, project, target)
+    if (mirror) return mirror
     return paths.memory(workspace, target.item_id)
   }
 }

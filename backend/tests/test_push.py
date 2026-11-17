@@ -239,6 +239,41 @@ async def test_no_push_to_people_in_the_app_or_who_lost_access(
     assert service.requests == []
 
 
+async def test_paused_notifications_are_recorded_but_not_pushed(
+    db: AsyncSession, world: World, service: PushService
+) -> None:
+    subscription, _ = device()
+    await subscribe(world.admin, subscription)
+    channel = await create_channel(world.editor, world.general, "launch")
+    await join(world.admin, channel)
+    until = (datetime.now(UTC) + timedelta(hours=1)).isoformat()
+    await world.admin.client.patch("/notifications/settings", json={"paused_until": until})
+    await post(world.editor, channel, f"{mention(world.admin)} while you rest")
+
+    assert await run_push(db, world.admin) == 0
+    assert (await world.admin.client.get("/notifications/counts")).json()["total"] == 1
+    assert service.requests == []
+    # Resumed by hand: what comes next is pushed again.
+    await world.admin.client.patch("/notifications/settings", json={"paused_until": None})
+    assert await run_push(db, world.admin) == 1
+
+
+async def test_away_by_hand_in_the_app_still_gets_no_push(
+    db: AsyncSession, world: World, service: PushService
+) -> None:
+    subscription, _ = device()
+    await subscribe(world.admin, subscription)
+    channel = await create_channel(world.editor, world.general, "launch")
+    await join(world.admin, channel)
+    db.add(RealtimeConnection(hub_id=uuid.uuid4(), user_id=world.admin.id, active=True))
+    await db.commit()
+    await world.admin.client.put("/auth/me/away", json={"away": True})
+    await post(world.editor, channel, f"{mention(world.admin)} you are here anyway")
+    # Shown as away to others, the person is still in the app: it is there for them.
+    assert await run_push(db, world.admin) == 0
+    assert service.requests == []
+
+
 async def test_a_gone_subscription_is_removed_and_a_failure_blocks_nothing(
     db: AsyncSession, world: World, service: PushService
 ) -> None:

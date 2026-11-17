@@ -1,7 +1,8 @@
 """Presence, derived from the live connections of every API process.
 
 A person is ``online`` while one of their connections is active, ``away`` while
-they are connected but idle everywhere, ``offline`` otherwise. Each process
+they are connected but idle everywhere or set themselves as away by hand
+(``User.away``), ``offline`` otherwise. Each process
 refreshes the rows of its own connections; a row that is no longer refreshed
 (a process that died) stops counting after :data:`PRESENCE_TTL`.
 """
@@ -15,10 +16,11 @@ from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import permissions
+from syna.auth.models import User
 from syna.auth.principal import Principal
 from syna.realtime.models import RealtimeConnection
 from syna.realtime.publishing import publish_ephemeral
-from syna.realtime.recipients import to_workspace
+from syna.realtime.recipients import to_person
 
 Presence = Literal["online", "away", "offline"]
 
@@ -33,19 +35,27 @@ _LIVE = RealtimeConnection.last_seen_at > func.now() - PRESENCE_TTL
 
 
 async def presence_of(
-    session: AsyncSession, user_ids: Collection[uuid.UUID]
+    session: AsyncSession, user_ids: Collection[uuid.UUID], *, by_hand: bool = True
 ) -> dict[uuid.UUID, Presence]:
-    """The presence of each of these users."""
+    """The presence of each of these users.
+
+    ``by_hand=False``: from their connections alone, leaving out who set themselves as
+    away (whether they are in the app, for e-mail and push).
+    """
     presence: dict[uuid.UUID, Presence] = dict.fromkeys(user_ids, "offline")
     if not user_ids:
         return presence
+    active = func.bool_or(RealtimeConnection.active)
+    if by_hand:
+        active = active & ~func.bool_or(User.away)
     rows = await session.execute(
-        select(RealtimeConnection.user_id, func.bool_or(RealtimeConnection.active))
+        select(RealtimeConnection.user_id, active)
+        .join(User, User.id == RealtimeConnection.user_id)
         .where(RealtimeConnection.user_id.in_(user_ids), _LIVE)
         .group_by(RealtimeConnection.user_id)
     )
-    for user_id, active in rows:
-        presence[user_id] = "online" if active else "away"
+    for user_id, online in rows:
+        presence[user_id] = "online" if online else "away"
     return presence
 
 
@@ -62,7 +72,7 @@ async def _presence_before_change(session: AsyncSession, user_id: uuid.UUID) -> 
 
 
 async def _announce_change(session: AsyncSession, user_id: uuid.UUID, before: Presence) -> None:
-    """Tell the people sharing a workspace with the user when their presence changed."""
+    """Tell the people who see the user when their presence changed."""
     after = (await presence_of(session, [user_id]))[user_id]
     if after == before:
         return
@@ -72,7 +82,7 @@ async def _announce_change(session: AsyncSession, user_id: uuid.UUID, before: Pr
             session,
             "presence.changed",
             {"user_id": user_id, "presence": after},
-            to_workspace(workspace_id),
+            to_person(workspace_id, user_id),
         )
 
 
@@ -100,6 +110,13 @@ async def set_active(
 async def disconnect(session: AsyncSession, connection_id: uuid.UUID, user_id: uuid.UUID) -> None:
     before = await _presence_before_change(session, user_id)
     await session.execute(delete(RealtimeConnection).where(RealtimeConnection.id == connection_id))
+    await _announce_change(session, user_id, before)
+
+
+async def set_away(session: AsyncSession, user_id: uuid.UUID, away: bool) -> None:
+    """Show the user as away while connected (``away``), or as their connections say."""
+    before = await _presence_before_change(session, user_id)
+    await session.execute(update(User).where(User.id == user_id).values(away=away))
     await _announce_change(session, user_id, before)
 
 

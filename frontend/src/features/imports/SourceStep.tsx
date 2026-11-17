@@ -3,7 +3,6 @@ import { useEffect, useRef, useState } from 'react'
 import type { ChangeEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'
-import { errorMessage } from '@/api/errors'
 import { isAbort } from '@/api/upload'
 import type { Project } from '@/api/hooks'
 import { ChoiceList } from '@/components/ChoiceList'
@@ -17,6 +16,7 @@ import { formatBytes } from '@/lib/format'
 import { useCreateImport } from './api'
 import type { ImportFormat } from './api'
 import { importPaths } from './paths'
+import { importErrorMessage } from './codes'
 
 /** The server's default; a larger archive is refused there, with the same sentence. */
 const MAX_ARCHIVE_MB = 500
@@ -102,7 +102,7 @@ export function SourceStep({
           }),
         onError: (error) => {
           setUpload({ phase: 'idle' })
-          if (!isAbort(error)) setProblem(errorMessage(error))
+          if (!isAbort(error)) setProblem(importErrorMessage(error))
         },
       },
     )

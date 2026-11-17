@@ -28,6 +28,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/Table'
+import { isCancelled, TwoStepConfirmProvider, useConfirmed } from '@/features/account/confirmation'
 import { formatDate } from '@/lib/format'
 import { paths } from '@/lib/paths'
 import { useToast } from '@/lib/toast'
@@ -150,7 +151,9 @@ export function UsersPage() {
           {t('users.more')}
         </Button>
       ) : null}
-      <ChangeDialog pending={pending} onClose={() => setPending(null)} />
+      <TwoStepConfirmProvider>
+        <ChangeDialog pending={pending} onClose={() => setPending(null)} />
+      </TwoStepConfirmProvider>
       <ResetTwoStepDialog user={resetting} onClose={() => setResetting(null)} />
     </AdminPage>
   )
@@ -269,13 +272,17 @@ function ChangeDialog({
   const { t } = useTranslation('admin')
   const queryClient = useQueryClient()
   const notify = useToast()
+  // Granting administration, or reactivating an administrator, may ask for a fresh code.
+  const confirmed = useConfirmed()
   const update = useMutation({
     mutationFn: ({ user, change }: { user: InstanceUser; change: Change }) =>
-      unwrap(
-        api.PATCH('/api/v1/instance/users/{user_id}', {
-          params: { path: { user_id: user.id } },
-          body: BODIES[change],
-        }),
+      confirmed(() =>
+        unwrap(
+          api.PATCH('/api/v1/instance/users/{user_id}', {
+            params: { path: { user_id: user.id } },
+            body: BODIES[change],
+          }),
+        ),
       ),
     onSuccess: async (_, { user, change }) => {
       await queryClient.invalidateQueries({ queryKey: adminKeys.allUsers })
@@ -298,7 +305,7 @@ function ChangeDialog({
       confirmLabel={t(`users.${change}.confirm`)}
       destructive={change === 'deactivate' || change === 'revoke'}
       pending={update.isPending}
-      error={update.isError ? update.error : undefined}
+      error={update.isError && !isCancelled(update.error) ? update.error : undefined}
       onConfirm={() => pending && update.mutate(pending)}
     >
       <p>{t(`users.${change}.body`, { name })}</p>

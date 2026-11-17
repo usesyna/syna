@@ -2,7 +2,6 @@ import { ChevronRight, CircleCheck, CircleX, FileText, Undo2 } from 'lucide-reac
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from 'react-router'
-import { errorMessage } from '@/api/errors'
 import type { Project, Workspace } from '@/api/hooks'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { FormAlert } from '@/components/FormAlert'
@@ -17,6 +16,7 @@ import type { Import } from './api'
 import { Counts } from './Counts'
 import { disclosureRow, Issues } from './Issues'
 import { importPaths } from './paths'
+import { importErrorMessage } from './codes'
 
 interface ReportStepProps {
   row: Import
@@ -142,7 +142,6 @@ function DoneReport({ row, workspace, project }: ReportStepProps) {
         confirmLabel={t('undo.confirm')}
         destructive
         pending={undo.isPending}
-        error={undo.error}
         onConfirm={doUndo}
       >
         <p>
@@ -155,6 +154,7 @@ function DoneReport({ row, workspace, project }: ReportStepProps) {
         </p>
         <p>{t('undo.added')}</p>
         <p>{t('undo.restore')}</p>
+        {undo.error ? <FormAlert>{importErrorMessage(undo.error)}</FormAlert> : null}
       </ConfirmDialog>
     </div>
   )
@@ -233,7 +233,7 @@ function FailedReport({ row, workspace, project }: ReportStepProps) {
           <span lang="en">{row.error}</span>
         </Callout>
       ) : null}
-      {error ? <FormAlert>{errorMessage(error)}</FormAlert> : null}
+      {error ? <FormAlert>{importErrorMessage(error)}</FormAlert> : null}
       <div className="flex flex-wrap gap-2">
         <Button variant="primary" loading={confirm.isPending} onClick={() => confirm.mutate()}>
           {t('report.retry')}

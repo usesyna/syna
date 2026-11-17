@@ -9,6 +9,7 @@ import { useProjects } from '@/api/hooks'
 import type { Workspace } from '@/api/hooks'
 import { ListLoading } from '@/components/ListLoading'
 import { iconSm } from '@/components/ui/icon'
+import { whiteboardPaths } from '@/features/whiteboards/paths'
 import { cn } from '@/lib/cn'
 import { PageIcon } from './PageIcon'
 import { pagePaths } from './paths'
@@ -42,6 +43,7 @@ export function BacklinkList({
   empty?: string
 }) {
   const { t, i18n } = useTranslation('pages')
+  const { t: tBoards } = useTranslation('whiteboards')
   const projects = useProjects(workspace.id).data ?? []
   if (backlinks.isPending) return <ListLoading rows={1} className="py-0" />
   if (backlinks.isError) return <p className="text-fg-subtle">{errorMessage(backlinks.error)}</p>
@@ -50,10 +52,13 @@ export function BacklinkList({
     <ul className="-mx-2 grid">
       {backlinks.data.map((page) => {
         const project = projects.find((entry) => entry.id === page.project_id)
+        // A whiteboard that shows this as a card is listed with the pages that link here.
+        const board = page.kind === 'whiteboard'
+        const paths = board ? whiteboardPaths.board : pagePaths.page
         return (
           <li key={page.id}>
             <Link
-              to={pagePaths.page(workspace.slug, project?.slug ?? '-', page.id)}
+              to={paths(workspace.slug, project?.slug ?? '-', page.id)}
               className={cn(
                 'flex h-8 items-center gap-2 rounded-sm px-2 text-sm',
                 'transition-colors duration-(--duration-fast) ease-out hover:bg-subtle focus-visible:bg-subtle',
@@ -65,7 +70,7 @@ export function BacklinkList({
                 className={cn(iconSm, 'text-fg-subtle')}
               />
               <span className={cn('min-w-0 truncate font-medium', !page.title && 'text-fg-muted')}>
-                {page.title || t('untitled')}
+                {page.title || (board ? tBoards('untitled') : t('untitled'))}
               </span>
               {project ? (
                 <span className="min-w-0 truncate text-xs text-fg-subtle">{project.name}</span>

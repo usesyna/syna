@@ -3,6 +3,7 @@ import type { QueryClient } from '@tanstack/react-query'
 import { useRef } from 'react'
 import { api, unwrap } from '@/api/client'
 import type { Schemas } from '@/api/client'
+import { useReadsWorkspace } from '@/api/hooks'
 
 export type Connector = Schemas['ConnectorOut']
 export type ConnectorAction = Schemas['ConnectorActionSpec']
@@ -110,7 +111,7 @@ export function useConnections(workspaceId: string | undefined) {
           params: { path: { workspace_id: workspaceId! } },
         }),
       ),
-    enabled: Boolean(workspaceId),
+    enabled: useReadsWorkspace(workspaceId),
     refetchInterval: (query) => interval(query.state.data),
   })
 }

@@ -124,8 +124,16 @@ function ruleRow(name: string) {
 
 test('the default rules are listed, waiting for a model, with the way to set one up', async () => {
   await page.goto(`/w/${WORKSPACE}`)
-  await page.getByRole('link', { name: 'Automations' }).click()
-  await expect(page.getByRole('heading', { name: 'Automations', level: 1 })).toBeVisible()
+  // From the sidebar's "All projects" row, then its Automations tab.
+  await page
+    .getByRole('complementary', { name: 'Workspace' })
+    .getByRole('link', { name: 'All projects' })
+    .click()
+  await page
+    .getByRole('navigation', { name: 'Sections of all projects' })
+    .getByRole('link', { name: 'Automations' })
+    .click()
+  await expect(page.getByRole('heading', { name: 'Automations', level: 2 })).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Default rules' })).toBeVisible()
   for (const name of [
     'Summarise long items',
@@ -139,10 +147,9 @@ test('the default rules are listed, waiting for a model, with the way to set one
     "When an item is added or changes and it doesn't come from Conversations, summarise it if it is longer than 1,500 characters.",
   )
   await expect(ruleRow('Classify by type')).toContainText('Waiting for a model')
-  await expect(ruleRow('Classify by type')).toContainText('It needs a model and none is set up')
-  await expect(
-    ruleRow('Classify by type').getByRole('link', { name: 'Set up a model' }),
-  ).toBeVisible()
+  // The missing model is said once, for the page; each rule only shows its status.
+  await expect(ruleRow('Classify by type')).not.toContainText('It needs a model')
+  await expect(page.getByRole('link', { name: 'Set up a model' })).toHaveCount(1)
   // The digest writes pages: it ships turned off and needs no model.
   await expect(ruleRow('Weekly digest per project')).toContainText('Off')
   await expect(page.getByRole('heading', { name: 'No rules of your own yet' })).toBeVisible()
@@ -188,7 +195,7 @@ test('a default rule, once edited, says so and can be restored', async () => {
 
 test('a labelling rule written as a sentence, tested, saved and seen at work', async () => {
   await page.goto(`/w/${WORKSPACE}/automations`)
-  await page.getByRole('link', { name: 'New rule' }).click()
+  await page.getByRole('banner').getByRole('link', { name: 'New rule' }).click()
   await expect(page.getByRole('heading', { name: 'New rule', level: 1 })).toBeVisible()
 
   const sentence = page.getByRole('region', { name: 'What it does' })
@@ -215,16 +222,22 @@ test('a labelling rule written as a sentence, tested, saved and seen at work', a
   await page.getByRole('textbox', { name: 'Name' }).fill('Security or billing')
 
   // Try it before saving: nothing is written.
-  const test = page.getByRole('region', { name: 'Test this rule' })
+  const test = page.getByRole('region', { name: 'Try it' })
   await expect(test.getByText('Most recent item it would act on')).toBeVisible()
   await test.getByRole('button', { name: 'Run the test' }).click()
   await expect(test.getByText('It would add these labels')).toBeVisible()
   await expect(test.getByRole('list', { name: 'Labels it would add' })).toContainText('security')
+  // Examples while writing the conditions, and no temporary copy of the rule anywhere.
+  await expect(page.getByText(/of the latest items would match/)).toBeVisible()
+  const listed = await json<{ name: string }[]>(
+    await context.request.get(`/api/v1/workspaces/${ids.workspace}/automation-rules`),
+  )
+  expect(listed.some((rule) => rule.name.startsWith('Test of'))).toBe(false)
 
   await page.getByRole('button', { name: 'Create rule' }).click()
   await expect(page.getByRole('heading', { name: 'Security or billing', level: 1 })).toBeVisible()
   await expect(page.getByText('Runs as', { exact: true })).toBeVisible()
-  await expect(page.getByText('No runs yet.')).toBeVisible()
+  await expect(page.getByText('No runs you can see yet.')).toBeVisible()
 
   // A note about billing arrives; the rule labels it.
   const note = await json(
@@ -243,10 +256,41 @@ test('a labelling rule written as a sentence, tested, saved and seen at work', a
   await expect(runs).toContainText('Done')
   await expect(runs).toContainText('Read 1 · wrote 1')
   await expect(runs).toContainText('after a change in memory')
+  ids.labelRule = page.url().split('/').pop()!
 
   await page.goto(`/w/${WORKSPACE}/memories/${note.id}`)
   const tags = page.getByRole('list', { name: 'Labels' })
   await expect(tags).toContainText('billing')
+})
+
+test('the run history comes a page at a time, with older runs on request', async () => {
+  const rule = ids.labelRule
+  const first = await json<{ items: Record<string, unknown>[] }>(
+    await context.request.get(`/api/v1/automation-rules/${rule}/runs`),
+  )
+  const run = first.items[0]!
+  // The stack has too few runs to fill a page: the API's answer is cut in two.
+  const runsUrl = (url: URL) => url.pathname === `/api/v1/automation-rules/${rule}/runs`
+  await page.route(runsUrl, (route) => {
+    const cursor = new URL(route.request().url()).searchParams.get('cursor')
+    return route.fulfill({
+      json: cursor
+        ? { items: [{ ...run, id: crypto.randomUUID() }], next_cursor: null }
+        : { items: [run], next_cursor: 'older' },
+    })
+  })
+  await page.goto(`/w/${WORKSPACE}/automations/${rule}`)
+  const runs = page.getByRole('list', { name: 'Run history' })
+  await expect(runs.getByRole('listitem')).toHaveCount(1)
+  await page.getByRole('button', { name: 'Show older runs' }).click()
+  await expect(runs.getByRole('listitem')).toHaveCount(2)
+  await expect(page.getByRole('button', { name: 'Show older runs' })).toBeHidden()
+
+  // The outcome is asked of the server, so every page of the history is of that kind.
+  const filtered = page.waitForRequest((request) => request.url().includes('outcome=failed'))
+  await page.getByRole('radio', { name: 'Failed' }).click()
+  await filtered
+  await page.unroute(runsUrl)
 })
 
 test('a paused rule says why, and an admin takes it over', async ({ browser }) => {
@@ -345,7 +389,7 @@ test('a living block fills itself, live for everyone, and becomes text when deta
   const editor = page.locator('.syna-editor [contenteditable="true"]')
   await editor.click()
   await page.keyboard.type('/living')
-  await expect(page.getByText('Answers a question from memory')).toBeVisible()
+  await expect(page.getByRole('option', { name: 'Living block' })).toBeVisible()
   await page.keyboard.press('Enter')
 
   const dialog = page.getByRole('dialog', { name: 'Add a living block' })
@@ -394,4 +438,37 @@ test('a living block fills itself, live for everyone, and becomes text when deta
   await expect(bobPage.locator('.syna-living')).toHaveCount(0)
   await expect(bobEditor).toContainText('Signing keys rotate every 90 days')
   await bobContext.close()
+})
+
+test('a digest posted in a channel, run now, arrives there as the rule', async () => {
+  const channel = await json(
+    await context.request.post(`/api/v1/projects/${ids.atlas}/channels`, {
+      data: { name: 'atlas-digest', level_rank: 10 },
+    }),
+  )
+  await page.goto(`/w/${WORKSPACE}/automations/new?project=${ids.atlas}`)
+  const sentence = page.getByRole('region', { name: 'What it does' })
+  await page.getByRole('button', { name: /^When:/ }).click()
+  await page.getByText('Only when run by hand', { exact: true }).click()
+  await page.keyboard.press('Escape')
+  await page.getByRole('button', { name: /^Then:/ }).click()
+  await page.getByText('Write a digest', { exact: true }).click()
+  await page.getByText('In a channel', { exact: true }).click()
+  await page.getByRole('combobox', { name: 'Channel' }).selectOption({ label: '#atlas-digest' })
+  await page.keyboard.press('Escape')
+  await expect(sentence).toContainText('post what changed in #atlas-digest.')
+  await page.getByRole('textbox', { name: 'Name' }).fill('Atlas digest')
+  await page.getByRole('button', { name: 'Create rule' }).click()
+
+  await expect(page.getByRole('heading', { name: 'Atlas digest', level: 1 })).toBeVisible()
+  await expect(page.getByText('post what changed in #atlas-digest.')).toBeVisible()
+  await expect(page.getByRole('link', { name: '#atlas-digest' })).toBeVisible()
+  await page.getByRole('button', { name: 'Run now' }).click()
+  runJobs()
+
+  await page.getByRole('link', { name: '#atlas-digest' }).click()
+  await expect(page).toHaveURL(new RegExp(`/c/${channel.id}`))
+  const message = page.getByRole('article').filter({ hasText: 'Atlas digest' }).first()
+  await expect(message).toBeVisible()
+  await expect(message.getByText('Integration', { exact: true })).toBeVisible()
 })

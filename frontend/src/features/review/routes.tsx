@@ -1,10 +1,15 @@
+import type { RouteObject } from 'react-router'
 import type { FeatureRoutes } from '@/app/featureRoutes'
 
-export default {
-  workspace: [
-    {
-      path: 'review',
-      lazy: async () => ({ Component: (await import('./ReviewPage')).ReviewPage }),
-    },
-  ],
-} satisfies FeatureRoutes
+const review: RouteObject = {
+  path: 'review',
+  lazy: async () => ({ Component: (await import('./ReviewPage')).ReviewPage }),
+}
+
+/**
+ * The review inbox is a tab of "All projects" and of each project: the projects
+ * feature mounts these routes under its two layouts.
+ */
+export const reviewTool = { workspace: [review], project: [review] }
+
+export default {} satisfies FeatureRoutes

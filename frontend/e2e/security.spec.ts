@@ -151,8 +151,10 @@ test('creating a token asks for a fresh code, then goes on by itself', async () 
   await page.goto('/account/tokens')
   await page.getByRole('button', { name: 'Create token' }).first().click()
   const create = page.getByRole('dialog', { name: 'Create an access token' })
+  const review = page.getByRole('dialog', { name: 'Review before you create' })
   await create.getByRole('textbox', { name: 'Name' }).fill('Laptop script')
-  await create.getByRole('button', { name: 'Create token' }).click()
+  await create.getByRole('button', { name: 'Review' }).click()
+  await review.getByRole('button', { name: 'Create token' }).click()
 
   const confirm = page.getByRole('dialog', { name: "Confirm it's you" })
   await expect(confirm).toBeVisible()
@@ -165,12 +167,13 @@ test('creating a token asks for a fresh code, then goes on by itself', async () 
   await expect(created).toBeVisible()
   await expect(created.getByRole('textbox', { name: 'Access token' })).toHaveValue(/.+/)
   await created.getByRole('button', { name: "I've copied it" }).click()
-  await expect(page.getByRole('cell', { name: 'Laptop script', exact: true })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Laptop script', level: 3 })).toBeVisible()
 
   // Confirmed a moment ago: a second token needs no new code.
   await page.getByRole('button', { name: 'Create token' }).first().click()
   await create.getByRole('textbox', { name: 'Name' }).fill('Second script')
-  await create.getByRole('button', { name: 'Create token' }).click()
+  await create.getByRole('button', { name: 'Review' }).click()
+  await review.getByRole('button', { name: 'Create token' }).click()
   await expect(page.getByRole('dialog', { name: 'Your new token' })).toBeVisible()
   await expect(confirm).toHaveCount(0)
   await page.getByRole('button', { name: "I've copied it" }).click()
@@ -344,6 +347,29 @@ test('an administrator with two-step verification adds a code to a reset and to 
   await confirm.getByRole('textbox', { name: 'Recovery code' }).fill(codes[1]!)
   await confirm.getByRole('button', { name: 'Confirm and continue' }).click()
   await expect(adminPage.getByRole('row', { name: /Guarded IdP/ })).toBeVisible()
+
+  // Granting instance administration asks for a fresh code too, then goes on by itself.
+  backend('age_confirmation.py', mia.email)
+  await adminPage.goto('/admin')
+  await adminPage.getByRole('button', { name: 'Actions for Pia Costa' }).click()
+  await adminPage.getByRole('menuitem', { name: 'Make instance admin' }).click()
+  const grant = adminPage.getByRole('dialog', { name: /Make Pia Costa an instance admin/ })
+  await grant.getByRole('button', { name: 'Make instance admin' }).click()
+  const second = adminPage.getByRole('dialog', { name: "Confirm it's you" })
+  await second.getByRole('button', { name: 'Use a recovery code instead' }).click()
+  await second.getByRole('textbox', { name: 'Recovery code' }).fill(codes[2]!)
+  await second.getByRole('button', { name: 'Confirm and continue' }).click()
+  await expect(
+    adminPage.getByText('Pia Costa is now an instance admin', { exact: true }),
+  ).toBeVisible()
+  const piaUser = (await (await adminContext.request.get('/api/v1/instance/users')).json()) as {
+    id: string
+    email: string
+  }[]
+  await adminContext.request.patch(
+    `/api/v1/instance/users/${piaUser.find((user) => user.email === pia.email)!.id}`,
+    { data: { is_instance_admin: false } },
+  )
 
   // Leave the instance as the single sign-on tests expect it.
   const providers = (await (

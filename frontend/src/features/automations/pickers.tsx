@@ -2,13 +2,17 @@ import { FileText, X } from 'lucide-react'
 import { useState } from 'react'
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useProjects } from '@/api/hooks'
 import type { Workspace } from '@/api/hooks'
+import { FormField } from '@/components/ui/FormField'
 import { iconSm, iconXs } from '@/components/ui/icon'
-import { SearchField } from '@/components/ui/Input'
+import { SearchField, Select } from '@/components/ui/Input'
 import { Spinner } from '@/components/ui/Spinner'
+import { useBrowseChannels, useConversation, useConversations } from '@/features/conversations/api'
+import type { Conversation } from '@/features/conversations/api'
 import { ItemIcon } from '@/features/memories/marks'
 import { usePage } from '@/features/pages/api'
-import { useDebouncedValue, useSuggestions } from '@/features/search/api'
+import { suggestionPlace, useDebouncedValue, useSuggestions } from '@/features/search/api'
 import type { MemoryKind, Suggestion } from '@/features/search/api'
 import { cn } from '@/lib/cn'
 
@@ -74,6 +78,11 @@ function TitlePicker({
                   >
                     <ItemIcon item={item} className={cn(iconSm, 'shrink-0')} />
                     <span className="min-w-0 flex-1 truncate">{item.title}</span>
+                    {projectId ? null : (
+                      <span className="max-w-[40%] shrink-0 truncate text-xs text-fg-subtle">
+                        {suggestionPlace(item, workspace.id)}
+                      </span>
+                    )}
                   </button>
                 </li>
               ))}
@@ -182,5 +191,84 @@ export function ItemPicker({
       }
       onClear={() => onChange(null)}
     />
+  )
+}
+
+/**
+ * The open channels a rule of this scope may post in, as the person sees them: the ones
+ * they joined and the public ones, of the rule's project when it has one. Whether every
+ * reader of the channel may read what the rule posts is checked by the server on saving.
+ */
+export function usePostableChannels(workspace: Workspace, projectId: string | null) {
+  const joined = useConversations(workspace.id)
+  const browsed = useBrowseChannels(workspace.id)
+  const byId = new Map<string, Conversation>()
+  for (const channel of [...(joined.data ?? []), ...(browsed.data ?? [])]) {
+    if (channel.kind !== 'channel' || channel.archived_at) continue
+    if (projectId && channel.project_id !== projectId) continue
+    byId.set(channel.id, channel)
+  }
+  const channels = [...byId.values()].sort((a, b) => (a.name ?? '').localeCompare(b.name ?? ''))
+  return { channels, isLoading: joined.isLoading || browsed.isLoading }
+}
+
+/** A channel to post in, chosen from the ones of the rule's scope. */
+export function ChannelPicker({
+  workspace,
+  projectId,
+  value,
+  onChange,
+  label,
+  help,
+  optional = false,
+}: {
+  workspace: Workspace
+  projectId: string | null
+  value: string | null
+  onChange: (conversationId: string | null) => void
+  label: string
+  help?: string
+  /** Offer "no channel" as a choice. */
+  optional?: boolean
+}) {
+  const { t } = useTranslation('automations')
+  const { channels, isLoading } = usePostableChannels(workspace, projectId)
+  const projects = useProjects(workspace.id).data ?? []
+  const chosen = useConversation(value ?? undefined)
+  const listed = channels.some((channel) => channel.id === value)
+  const place = (channel: Conversation) =>
+    projectId ? null : projects.find((project) => project.id === channel.project_id)?.name
+  if (!isLoading && channels.length === 0 && !value) {
+    return (
+      <FormField label={label} help={help}>
+        <p className="text-sm text-fg-subtle">{t('pickers.noChannels')}</p>
+      </FormField>
+    )
+  }
+  return (
+    <FormField label={label} help={help}>
+      <Select
+        value={value ?? ''}
+        onChange={(event) => onChange(event.target.value || null)}
+        data-testid="rule-channel"
+      >
+        <option value="" disabled={!optional}>
+          {optional ? t('pickers.noChannel') : t('pickers.chooseChannel')}
+        </option>
+        {value && !listed ? (
+          <option value={value}>
+            {chosen.data?.name ? `#${chosen.data.name}` : t('pickers.channelUnavailable')}
+          </option>
+        ) : null}
+        {channels.map((channel) => {
+          const project = place(channel)
+          return (
+            <option key={channel.id} value={channel.id}>
+              {`#${channel.name ?? ''}${project ? ` · ${project}` : ''}`}
+            </option>
+          )
+        })}
+      </Select>
+    </FormField>
   )
 }

@@ -11,6 +11,8 @@ export interface DropRow {
   ancestorIds: string[]
   /** The sibling right after this row; null for the last one. */
   nextSiblingId: string | null
+  /** What the row is: a whiteboard is a leaf, and only rows go inside a database. */
+  kind?: 'page' | 'database' | 'whiteboard'
 }
 
 /** Where a pointer over a row drops: the top and bottom quarters go between rows. */
@@ -28,6 +30,10 @@ export function dropTarget(
 ): MoveTarget | null {
   // A page never goes inside itself or one of its own children.
   if (row.id === source.id || row.ancestorIds.includes(source.id)) return null
+  // Nothing nests under a whiteboard, and a database holds rows only.
+  if (position === 'inside' && (row.kind === 'whiteboard' || row.kind === 'database')) return null
+  // A whiteboard sits under a page; at the top level the project lists boards on their own.
+  if (source.kind === 'whiteboard' && position !== 'inside' && row.parentId === null) return null
   const projectId = row.projectId !== source.projectId ? row.projectId : undefined
   const sameParent = !projectId && row.parentId === source.parentId
   switch (position) {

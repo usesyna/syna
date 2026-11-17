@@ -7,11 +7,12 @@ from fastapi import APIRouter, Depends, Query, status
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 
-from syna import events, mail
+from syna import events, mail, permissions
 from syna.auth.models import User
 from syna.auth.principal import PrincipalDep
 from syna.db import SessionDep
 from syna.errors import ApiError, responses
+from syna.messaging import presence, throttle
 from syna.notifications import channels, email, preferences, push, service
 from syna.notifications.preferences import NotificationSettingsOut, NotificationSettingsUpdate
 from syna.notifications.service import NotificationCounts, NotificationItem, NotificationList
@@ -105,17 +106,29 @@ async def get_notification_settings(
     return NotificationSettingsOut(**found.model_dump(), **channels.available())
 
 
-@router.patch("/settings", responses=responses(403, 422))
+@router.patch("/settings", responses=responses(403, 422, 429))
 async def update_notification_settings(
     payload: NotificationSettingsUpdate, principal: PrincipalDep, session: SessionDep
 ) -> NotificationSettingsOut:
     """Change the settings present in the body; the others keep their value.
 
-    `push_enabled` and `message_text` decide what leaves the server towards devices: a
-    browser session only (403 `auth.session_required` for an access token)."""
+    `push_enabled` and `message_text` decide what leaves the server towards devices, and
+    `paused_until` who is interrupted: a browser session only (403 `auth.session_required`
+    for an access token). A change of `paused_until` is shown to the people who see the
+    caller (`status.changed`) and counts towards the changes of status (429
+    `status.rate_limited`)."""
+    if payload.model_fields_set & preferences.SESSION_ONLY:
+        # Before anything is counted or announced.
+        permissions.ensure_browser_session(principal)
+    before = await preferences.get_preferences(session, principal.user_id)
+    pausing = "paused_until" in payload.model_fields_set
+    if pausing and payload.paused_until != before.paused_until:
+        throttle.admit_status_change(principal.user_id)
     updated = await preferences.update_preferences(
         session, principal.user_id, payload, principal=principal
     )
+    if pausing and updated.paused_until != before.paused_until:
+        await presence.announce(session, principal.user_id)
     await session.commit()
     return NotificationSettingsOut(**updated.model_dump(), **channels.available())
 

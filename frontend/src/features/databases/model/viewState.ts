@@ -74,6 +74,22 @@ export function normalizeAdhoc(config: ViewConfig, adhoc: Adhoc): Adhoc {
   return next
 }
 
+/**
+ * What "Save for everyone" writes into the view: the unsaved changes of a link
+ * (its query string), or null when it holds none. Read from the link as it is at
+ * that moment, not as the last render saw it, so that a change made just before
+ * the click (ungrouping, say) is saved too.
+ */
+export function unsavedPatch(config: ViewConfig, search: string): Partial<ViewConfig> | null {
+  const adhoc = normalizeAdhoc(config, decodeAdhoc(new URLSearchParams(search).get('a')))
+  if (isAdhocEmpty(adhoc)) return null
+  return {
+    ...(adhoc.filter !== undefined ? { filter: toApiFilter(adhoc.filter) } : {}),
+    ...(adhoc.sorts !== undefined ? { sorts: adhoc.sorts } : {}),
+    ...(adhoc.group_by !== undefined ? { group_by: adhoc.group_by } : {}),
+  }
+}
+
 function sameJson(a: unknown, b: unknown): boolean {
   return JSON.stringify(a ?? null) === JSON.stringify(b ?? null)
 }
@@ -83,13 +99,24 @@ export interface QuerySpec {
   sorts: Sort[]
   group_by: string | null
   search: string
+  /**
+   * The view the rows are read for. When it is set, `filter` takes the place of the
+   * view's own for this query (`filter_mode: "replace"`), so what is shown while a
+   * filter is only being tried is exactly what saving it would give.
+   */
+  view_id?: string
 }
 
 /**
  * The query sent for a configuration. Conditions on deleted properties and
  * sorts that the API refuses are left out, so a stale view still loads.
  */
-export function querySpec(config: ViewConfig, properties: Property[], search: string): QuerySpec {
+export function querySpec(
+  config: ViewConfig,
+  properties: Property[],
+  search: string,
+  viewId?: string,
+): QuerySpec {
   const known = new Map(properties.map((prop) => [prop.id, prop]))
   const prune = (node: FilterNode | null): FilterNode | null => {
     if (!node) return null
@@ -109,6 +136,7 @@ export function querySpec(config: ViewConfig, properties: Property[], search: st
     }),
     group_by: groupProp && GROUPABLE_TYPES.has(groupProp.type) ? groupProp.id : null,
     search: search.trim(),
+    ...(viewId ? { view_id: viewId } : {}),
   }
 }
 

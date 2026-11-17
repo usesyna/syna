@@ -23,6 +23,7 @@ test.describe.configure({ mode: 'serial' })
 let workspaceId: string
 let slug: string
 let projectId: string
+let projectSlug: string
 let channelId: string
 let adaContext: BrowserContext
 let graceContext: BrowserContext
@@ -126,6 +127,7 @@ test.beforeAll(async ({ browser }) => {
     })
   ).json()
   projectId = project.id
+  projectSlug = project.slug
   await invite(adaContext, browser, grace, 'editor', CONFIDENTIAL)
   await invite(adaContext, browser, linus, 'viewer', INTERNAL)
   graceContext = await signedIn(browser, grace)
@@ -394,6 +396,35 @@ test('a draft survives a reload and is marked in the sidebar', async () => {
   await expect(sidebar(ada1).getByRole('link', { name: /^launch.*Draft/ })).toBeVisible()
 })
 
+test('the name of the channel keeps its room in the top bar, next to a long topic', async () => {
+  const topic = 'Dispatch 3.0, from the go/no-go to general availability, and the weeks after'
+  const set = await adaContext.request.patch(`/api/v1/conversations/${channelId}`, {
+    data: { topic },
+  })
+  expect(set.ok()).toBe(true)
+  const name = ada1.getByRole('navigation', { name: 'Breadcrumb' }).locator('[aria-current=page]')
+  for (const width of [1440, 1100, 1020, 900]) {
+    await ada1.setViewportSize({ width, height: 800 })
+    await ada1.goto(`/w/${slug}/c/${channelId}`)
+    await expect(name).toHaveText('#launch')
+    await expect(ada1.getByRole('button', { name: topic })).toBeAttached()
+    // Not cut, not even by a fraction of a pixel (which already shows an ellipsis).
+    const room = await name.evaluate((node) => {
+      const range = document.createRange()
+      range.selectNodeContents(node)
+      const style = getComputedStyle(node)
+      const inner =
+        node.getBoundingClientRect().width -
+        parseFloat(style.paddingLeft) -
+        parseFloat(style.paddingRight)
+      return inner - range.getBoundingClientRect().width
+    })
+    expect(room, `at ${width} px`).toBeGreaterThanOrEqual(0)
+  }
+  await ada1.setViewportSize({ width: 1280, height: 800 })
+  await adaContext.request.patch(`/api/v1/conversations/${channelId}`, { data: { topic: null } })
+})
+
 test('on a phone: the list, the conversation and its thread, one after the other', async () => {
   await grace1.setViewportSize({ width: 390, height: 844 })
   await grace1.goto(`/w/${slug}/c`)
@@ -436,6 +467,40 @@ test('a conversation with many unread messages opens at the first of them', asyn
   await latest.click()
   await expect(messages(ada1).getByText('Backlog line 24 ', { exact: false })).toBeVisible()
   await expect(latest).toBeHidden()
+})
+
+test('whiteboards in messages are chips that open the board; unreadable ones stay restricted', async ({
+  browser,
+}) => {
+  const board = async (title: string, level: number) =>
+    (await (
+      await adaContext.request.post(`/api/v1/projects/${projectId}/whiteboards`, {
+        data: { title, level_rank: level },
+      })
+    ).json()) as { id: string }
+  const open = await board('Rollout map', INTERNAL)
+  const secret = await board('Layoff scenarios', CONFIDENTIAL)
+  const origin = new URL(grace1.url()).origin
+  await post(adaContext, channelId, `Map: [[whiteboard:${open.id}]]`)
+  await post(adaContext, channelId, `Secret: [[whiteboard:${secret.id}]]`)
+  await post(adaContext, channelId, `${origin}/w/${slug}/p/${projectSlug}/whiteboards/${open.id}`)
+
+  await grace1.goto(`/w/${slug}/c/${channelId}`)
+  const chips = messages(grace1).getByRole('link', { name: 'Rollout map' })
+  await expect(chips).toHaveCount(2)
+  await expect(chips.first()).toHaveAttribute('href', new RegExp(`/whiteboards/${open.id}$`))
+  await expect(messages(grace1).getByRole('link', { name: 'Layoff scenarios' })).toBeVisible()
+
+  const alan = await signedIn(browser, linus)
+  const alanPage = await alan.newPage()
+  await alanPage.goto(`/w/${slug}/c/${channelId}`)
+  await expect(messages(alanPage).getByRole('link', { name: 'Rollout map' })).toHaveCount(2)
+  await expect(messages(alanPage).getByText('Not available to you')).toBeVisible()
+  await expect(messages(alanPage).getByText('Layoff scenarios')).toHaveCount(0)
+  await alan.close()
+
+  await chips.first().click()
+  await expect(grace1).toHaveURL(new RegExp(`/p/${projectSlug}/whiteboards/${open.id}$`))
 })
 
 test('in Italian', async () => {

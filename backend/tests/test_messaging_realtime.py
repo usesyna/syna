@@ -4,6 +4,7 @@ resume and revocation."""
 import asyncio
 import json
 import uuid
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from sqlalchemy import select
@@ -24,6 +25,7 @@ from syna.realtime.models import RealtimeEvent
 
 from .conftest import FRAME_TIMEOUT, PASSWORD, Actor, Api, Stream, Streams, World
 from .messaging import add_member, create_channel, join, mention, open_direct, post
+from .test_guests import invite_guest
 from .test_two_step import enrol
 
 SKIPPED = {"presence.changed", "test.end"}
@@ -473,7 +475,7 @@ async def test_a_suspended_member_receives_nothing_more_from_the_workspace(
     )
     await post(world.editor, channel, "in the channel")
     await post(world.editor, direct, "in the direct conversation")
-    await world.editor.client.put("/messaging/status", json={"text": "Busy"})
+    await world.editor.client.put("/auth/me/status", json={"text": "Busy"})
 
     frames = await received(db, connected)
     assert types(frames["peer"]) == ["access.changed"]
@@ -570,28 +572,105 @@ async def test_the_earlier_text_of_an_edited_message_is_not_replayed(
     assert "hunter2" not in str(stored.all())
 
 
-async def test_status_changes_reach_the_people_of_the_same_workspaces(
-    world: World, streams: Streams, db: AsyncSession
+async def test_status_changes_reach_exactly_the_people_who_see_the_person(
+    api: Api, world: World, streams: Streams, db: AsyncSession
 ) -> None:
-    people = (world.admin, world.outsider, world.viewer)
+    channel = await create_channel(world.editor, world.general, "project-x")
+    guest = await invite_guest(api, world.owner, world.acme, "gina@partner.example.com", channel)
+    elsewhere = await create_channel(world.admin, world.general, "elsewhere")
+    stranger = await invite_guest(
+        api, world.owner, world.acme, "sam@partner.example.com", elsewhere
+    )
+    people = (world.admin, world.outsider, world.viewer, guest, stranger)
     connected = await connect(streams, *people)
     await world.owner.client.delete(f"/workspaces/{world.acme}/members/{world.viewer.id}")
 
     # The editor belongs to Acme and to the other workspace.
-    await world.editor.client.put("/messaging/status", json={"text": "Lunch", "emoji": "🍜"})
-    await world.editor.client.delete("/messaging/status")
+    await world.editor.client.put("/auth/me/status", json={"text": "Lunch", "emoji": "🍜"})
+    until = datetime.now(UTC) + timedelta(hours=1)
+    await world.editor.client.patch(
+        "/notifications/settings", json={"paused_until": until.isoformat()}
+    )
+    await world.editor.client.delete("/auth/me/status")
 
     frames = await received(db, connected)
-    for name in ("admin", "outsider"):
+    for name in ("admin", "outsider", "gina"):
         statuses = [frame["data"] for frame in frames[name] if frame["type"] == "status.changed"]
         assert statuses == [
             {
                 "user_id": str(world.editor.id),
                 "status": {"text": "Lunch", "emoji": "🍜", "expires_at": None},
+                "notifications_paused_until": None,
             },
-            {"user_id": str(world.editor.id), "status": None},
+            {
+                "user_id": str(world.editor.id),
+                "status": {"text": "Lunch", "emoji": "🍜", "expires_at": None},
+                "notifications_paused_until": until.isoformat().replace("+00:00", "Z"),
+            },
+            {
+                "user_id": str(world.editor.id),
+                "status": None,
+                "notifications_paused_until": until.isoformat().replace("+00:00", "Z"),
+            },
+        ], name
+    for name in ("viewer", "sam"):
+        assert "status.changed" not in types(frames[name]), name
+    # Nothing of it is kept for a client that resumes.
+    stored = await db.scalars(select(RealtimeEvent.type))
+    assert not {"status.changed", "presence.changed"} & set(stored.all())
+
+
+async def test_a_guest_who_can_no_longer_read_the_channel_gets_nothing_of_its_people(
+    api: Api, world: World, streams: Streams, db: AsyncSession
+) -> None:
+    channel = await create_channel(world.editor, world.general, "project-x")
+    guest = await invite_guest(api, world.owner, world.acme, "gina@partner.example.com", channel)
+    # Raised above the guest's clearance: the membership stays, the reading does not.
+    raised = await world.admin.client.patch(
+        f"/conversations/{channel['id']}", json={"level_rank": 20}
+    )
+    assert raised.status_code == 200, raised.text
+    await join(world.admin, channel)
+    connected = await connect(streams, world.owner, guest)
+
+    await world.editor.client.put("/auth/me/status", json={"text": "Lunch"})
+    await world.admin.client.put("/auth/me/status", json={"text": "Travelling"})
+
+    frames = await received(db, connected)
+    changed = [f["data"]["user_id"] for f in frames["owner"] if f["type"] == "status.changed"]
+    assert set(changed) == {str(world.editor.id), str(world.admin.id)}
+    assert "status.changed" not in types(frames["gina"])
+
+
+async def test_away_by_hand_is_announced_as_presence(
+    api: Api, world: World, streams: Streams, db: AsyncSession
+) -> None:
+    channel = await create_channel(world.editor, world.general, "project-x")
+    guest = await invite_guest(api, world.owner, world.acme, "gina@partner.example.com", channel)
+    elsewhere = await create_channel(world.admin, world.general, "elsewhere")
+    stranger = await invite_guest(
+        api, world.owner, world.acme, "sam@partner.example.com", elsewhere
+    )
+    watchers = {"admin": world.admin, "gina": guest, "sam": stranger}
+    connected = {name: await streams.connect(actor) for name, actor in watchers.items()}
+    await streams.connect(world.editor)
+
+    await world.editor.client.put("/auth/me/away", json={"away": True})
+    await world.editor.client.put("/auth/me/away", json={"away": False})
+
+    await realtime.publish(
+        db, "test.end", {}, realtime.to_users(actor.id for actor in watchers.values())
+    )
+    await db.commit()
+    for name, stream in connected.items():
+        seen = [
+            frame["data"]["presence"]
+            for frame in await stream.until("test.end")
+            if frame["type"] == "presence.changed"
+            and frame["data"]["user_id"] == str(world.editor.id)
         ]
-    assert "status.changed" not in types(frames["viewer"])
+        expected = [] if name == "sam" else ["online", "away", "online"]
+        assert seen == expected, name
 
 
 async def test_a_session_without_two_step_gets_nothing_of_a_workspace_that_requires_it(

@@ -1,0 +1,122 @@
+{
+  "nav": "Catture",
+  "countLabel_one": "{{count}} cattura in attesa",
+  "countLabel_other": "{{count}} catture in attesa",
+  "title": "Catture",
+  "lead": "Quello che hai tenuto mentre facevi altro. Archivialo in un progetto quando hai un momento. Solo tu vedi questa casella.",
+  "new": "Nuova cattura",
+  "palette": {
+    "group": "Cattura",
+    "new": "Cattura un link o una nota",
+    "inbox": "Apri le tue catture"
+  },
+  "dialog": {
+    "title": "Cattura",
+    "lead": "Tienilo adesso, archivialo dopo. Ne basta uno solo di questi campi."
+  },
+  "form": {
+    "url": "Link",
+    "urlHelp": "Syna legge la pagina per te in background.",
+    "title": "Titolo",
+    "titlePlaceholder": "Di cosa si tratta?",
+    "text": "Testo",
+    "textHelp": "Testo incollato o selezionato.",
+    "note": "Nota",
+    "notePlaceholder": "Perché lo stai tenendo",
+    "tooFast": "Stai catturando troppo in fretta. Riprova tra un momento.",
+    "shortcut": "per salvare",
+    "save": "Salva nella casella"
+  },
+  "saved": {
+    "title": "Salvato nelle tue catture",
+    "fileNow": "Archivia ora"
+  },
+  "empty": {
+    "title": "Niente in attesa",
+    "body": "Quando trovi qualcosa che vale la pena tenere, catturalo qui senza lasciare quello che stai facendo. Usa la scorciatoia ovunque in Syna, oppure il bookmarklet da qualsiasi pagina web.",
+    "bookmarklet": "Ottieni il bookmarklet"
+  },
+  "reading": "Lettura della pagina…",
+  "readFailed": "Non è stato possibile leggere questa pagina. Puoi comunque archiviarla con la tua nota e il link.",
+  "retry": "Riprova",
+  "via": {
+    "bookmarklet": "Dal bookmarklet",
+    "share": "Condiviso"
+  },
+  "edit": {
+    "action": "Modifica",
+    "title": "Modifica cattura",
+    "save": "Salva le modifiche"
+  },
+  "delete": "Elimina",
+  "deleted": "Cattura eliminata",
+  "deleteFailed": "Non è stato possibile eliminare la cattura",
+  "undo": "Annulla",
+  "undoFailed": "Non è stato possibile ripristinare la cattura",
+  "file": {
+    "action": "Archivia",
+    "title": "Archivia questa cattura",
+    "workspace": "Spazio di lavoro",
+    "project": "Progetto",
+    "noProject": "Non puoi aggiungere nulla a questo spazio di lavoro. Scegline un altro, oppure chiedi a un amministratore di renderti editor di un progetto.",
+    "as": "Archivia come",
+    "note": "Nota di memoria",
+    "page": "Pagina",
+    "noteHelp": "Entra in ciò che Syna ricorda del progetto, con il link come fonte.",
+    "pageHelp": "Una pagina del progetto in cui puoi continuare a scrivere.",
+    "projectDefault": "(predefinito del progetto)",
+    "who": "Chi in {{project}} può leggere questo livello potrà leggerla.",
+    "whoPrivate": "Solo i membri di {{project}} che possono leggere questo livello potranno leggerla.",
+    "whoPersonal": "Solo tu potrai leggerla.",
+    "submit": "Archivia"
+  },
+  "filed": {
+    "title": "Archiviata in {{project}}",
+    "open": "Apri"
+  },
+  "settings": {
+    "crumb": "Account",
+    "title": "Cattura"
+  },
+  "bookmarklet": {
+    "title": "Bookmarklet",
+    "lead": "Cattura qualsiasi pagina web in due clic.",
+    "how": "Trascina il pulsante qui sotto sulla barra dei preferiti. Su qualsiasi pagina, cliccalo per mandare la pagina, o il testo che hai selezionato, alle tue catture.",
+    "name": "Cattura in Syna"
+  },
+  "tokens": {
+    "title": "Token di cattura",
+    "lead": "Per una scorciatoia del telefono o uno script che aggiunge alle tue catture.",
+    "emptyTitle": "Nessun token di cattura",
+    "emptyBody": "Un token di cattura può solo aggiungere alla tua casella. Non può leggere le tue pagine né la tua memoria, quindi è sicuro metterlo in una scorciatoia.",
+    "create": "Nuovo token di cattura",
+    "createTitle": "Nuovo token di cattura",
+    "name": "Nome",
+    "nameHelp": "Dove lo userai, così sai quale revocare.",
+    "namePlaceholder": "Scorciatoia iPhone",
+    "createSubmit": "Crea token",
+    "cancel": "Annulla",
+    "createdTitle": "Il tuo token di cattura",
+    "createdLead": "Copialo adesso. Per la tua sicurezza viene mostrato una sola volta.",
+    "tokenLabel": "Token di cattura",
+    "usage": "Invialo come Bearer token nell'intestazione Authorization di una POST a /api/v1/capture, con un corpo JSON come {\"url\": \"https://…\"}.",
+    "done": "Fatto",
+    "created": "Creato il {{date}}",
+    "lastUsed": "ultimo uso {{date}}",
+    "neverUsed": "mai usato",
+    "revoke": "Revoca",
+    "revokeLabel": "Revoca {{name}}",
+    "revokeTitle": "Revocare «{{name}}»?",
+    "revokeBody": "Ciò che usa ancora questo token non potrà più aggiungere catture. Non si può annullare.",
+    "revokeConfirm": "Revoca token",
+    "revoked": "«{{name}}» revocato"
+  },
+  "popup": {
+    "app": "Syna",
+    "title": "Cattura",
+    "savedTitle": "Salvato",
+    "savedBody": "È nelle tue catture, pronto da archiviare.",
+    "close": "Chiudi questa finestra",
+    "openInbox": "Apri le tue catture"
+  }
+}

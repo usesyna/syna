@@ -285,16 +285,25 @@ test('filter, sort and group, then save the view for everyone', async () => {
   await page.getByRole('button', { name: 'Save for everyone' }).click()
   await expect(page).not.toHaveURL(/[?&]a=/)
   await page.goto(databaseUrl)
-  await expect(page.getByRole('button', { name: 'Grouped by Priority' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Group: Priority' })).toBeVisible()
   await expect(grid(page).locator('[role=row][data-row-id]')).toHaveCount(2)
 
   // Back to all the rows, saved again.
   await page.getByRole('button', { name: 'Filter 1' }).click()
   await page.getByRole('dialog').getByRole('button', { name: 'Remove all filters' }).click()
   await page.keyboard.press('Escape')
-  await page.getByRole('button', { name: 'Grouped by Priority' }).click()
+  await page.getByRole('button', { name: 'Group: Priority' }).click()
   await page.getByRole('menuitem', { name: "Don't group" }).click()
+  const stored = page.waitForResponse(
+    (response) =>
+      response.url().includes('/database-views/') && response.request().method() === 'PATCH',
+  )
   await page.getByRole('button', { name: 'Save for everyone' }).click()
+  expect((await stored).ok()).toBe(true)
+  await expect(grid(page).locator('[role=row][data-row-id]')).toHaveCount(5)
+  // Everyone sees it ungrouped, without the filter.
+  await page.goto(databaseUrl)
+  await expect(page.getByRole('button', { name: 'Group', exact: true })).toBeVisible()
   await expect(grid(page).locator('[role=row][data-row-id]')).toHaveCount(5)
 })
 
@@ -556,6 +565,97 @@ test('move rows to the trash together, then undo', async () => {
   await expect(rows).toHaveCount(6)
   await page.reload()
   await expect(rows).toHaveCount(6)
+})
+
+test('a calculation under a column is saved with the view, and a reader cannot change it', async ({
+  browser,
+}) => {
+  await page.goto(databaseUrl)
+  const row = page.getByRole('row', { name: 'Calculations' })
+  await row.getByRole('button', { name: 'Calculate Estimate' }).click()
+  await page.getByRole('menuitemradio', { name: 'Sum' }).click()
+  await expect(row).toContainText('Sum')
+  await expect(row).toContainText(/\d/)
+
+  await page.reload()
+  await expect(page.getByRole('row', { name: 'Calculations' })).toContainText('Sum')
+
+  const reader = await signedIn(browser, alan)
+  const readerPage = await reader.newPage()
+  await readerPage.goto(databaseUrl)
+  const readerRow = readerPage.getByRole('row', { name: 'Calculations' })
+  await expect(readerRow).toContainText('Sum')
+  await expect(readerRow.getByRole('button')).toHaveCount(0)
+  await reader.close()
+})
+
+test('a filter that is only being tried replaces the view filter and drops with Reset', async () => {
+  // Request bodies cannot be read from the outside: note what the page asks for the rows.
+  await page.addInitScript(() => {
+    const asked: string[] = []
+    ;(window as unknown as { __queries: string[] }).__queries = asked
+    const original = window.fetch.bind(window)
+    window.fetch = async (input, init) => {
+      if (input instanceof Request && input.url.includes('/query')) {
+        asked.push(await input.clone().text())
+      }
+      return original(input, init)
+    }
+  })
+  await page.goto(databaseUrl)
+  const rows = grid(page).locator('[role=row][data-row-id]')
+  await expect(rows.first()).toBeVisible()
+  const before = await rows.count()
+  await page.getByRole('button', { name: 'Filter', exact: true }).click()
+  await page.getByRole('button', { name: 'Add a condition' }).click()
+  await page
+    .getByRole('combobox', { name: 'Property', exact: true })
+    .selectOption({ label: 'Status' })
+  await page
+    .getByRole('combobox', { name: 'Value', exact: true })
+    .selectOption({ label: 'In progress' })
+  await page.keyboard.press('Escape')
+  await expect.poll(() => rows.count()).toBeLessThan(before)
+  // The rows are asked of the server for the view, its own filter replaced by this one.
+  const last = await page.evaluate(
+    () => (window as unknown as { __queries: string[] }).__queries.at(-1) ?? '',
+  )
+  expect(last).toContain('"filter_mode":"replace"')
+
+  await page.getByRole('button', { name: 'Reset' }).click()
+  await expect(rows).toHaveCount(before)
+  await page.reload()
+  await expect(rows).toHaveCount(before)
+  await expect(page.getByRole('button', { name: 'Filter', exact: true })).toBeVisible()
+})
+
+test('rows in the trash come back together from the trash of the project', async () => {
+  await page.goto(databaseUrl)
+  const rows = grid(page).locator('[role=row][data-row-id]')
+  await expect(rows.first()).toBeVisible()
+  const before = await rows.count()
+  for (const title of ['Book the venue', 'Record the demo']) {
+    const row = rows.filter({ hasText: title })
+    await row.hover()
+    await row.getByRole('checkbox').click()
+  }
+  await page
+    .getByRole('toolbar', { name: '2 rows selected' })
+    .getByRole('button', { name: 'Move to trash' })
+    .click()
+  await expect(rows).toHaveCount(before - 2)
+
+  await page.goto(`${projectPath}/trash`)
+  await page.getByRole('checkbox', { name: 'Select Book the venue' }).check()
+  await page.getByRole('checkbox', { name: 'Select Record the demo' }).check()
+  await page
+    .getByRole('toolbar', { name: '2 rows selected' })
+    .getByRole('button', { name: 'Restore' })
+    .click()
+  await expect(page.getByText('2 rows restored').first()).toBeVisible()
+
+  await page.goto(databaseUrl)
+  await expect(rows).toHaveCount(before)
 })
 
 test('import rows from a CSV file and export them again', async () => {

@@ -12,6 +12,7 @@ import { Skeleton } from '@/components/ui/Skeleton'
 import { useConversations, useMessageSearch } from '../api'
 import type { Conversation, Message } from '../api'
 import { MessageBody } from '../message/MessageBody'
+import { AuthorName } from '../message/author'
 import { conversationTitle } from '../names'
 import type { PeopleDirectory } from '../people'
 import { formatTime } from '../time'
@@ -116,9 +117,7 @@ export function SearchPanel({
                   className="block w-full cursor-pointer px-4 py-3 text-left transition-colors duration-(--duration-fast) hover:bg-glass-hover"
                 >
                   <span className="flex items-baseline gap-2 text-xs text-fg-subtle">
-                    <b className="truncate font-semibold text-fg">
-                      {people.name(message.author_id) ?? t('people.someone')}
-                    </b>
+                    <AuthorName message={message} className="text-fg" />
                     {scope === 'all' && nameOf(message.conversation_id) ? (
                       <span className="truncate">{nameOf(message.conversation_id)}</span>
                     ) : null}
@@ -132,6 +131,7 @@ export function SearchPanel({
                   {message.body ? (
                     <MessageBody
                       body={message.body}
+                      withheld={message.withheld}
                       me={people.me}
                       className="mt-1 line-clamp-4 text-sm"
                     />

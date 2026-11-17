@@ -35,7 +35,6 @@ export const conversationKeys = {
   saved: (workspaceId: string) => ['messaging', 'saved', workspaceId] as const,
   revisions: (messageId: string) => ['messaging', 'revisions', messageId] as const,
   presence: (workspaceId: string) => ['messaging', 'presence', workspaceId] as const,
-  status: ['messaging', 'status'] as const,
   people: (workspaceId: string) => ['messaging', 'people', workspaceId] as const,
   search: (workspaceId: string, q: string, conversationId: string | null) =>
     ['messaging', 'search', workspaceId, q, conversationId] as const,
@@ -409,6 +408,15 @@ export function setReaction(messageId: string, emoji: string, present: boolean) 
   )
 }
 
+/** Removes the preview of one link of a message (its author). */
+export function removeLinkPreview(messageId: string, url: string) {
+  return unwrap(
+    api.DELETE('/api/v1/messages/{message_id}/previews', {
+      params: { path: { message_id: messageId }, query: { url } },
+    }),
+  )
+}
+
 export function setPinned(messageId: string, pinned: boolean) {
   const options = { params: { path: { message_id: messageId } } }
   return unwrap(
@@ -499,6 +507,9 @@ export function useRevisions(messageId: string, enabled: boolean) {
   })
 }
 
+/** Lists of what people wrote leave out the system lines of a history. */
+const written = (message: Message) => !message.system
+
 export function usePins(conversationId: string, enabled: boolean) {
   return useQuery({
     queryKey: conversationKeys.pins(conversationId),
@@ -508,6 +519,7 @@ export function usePins(conversationId: string, enabled: boolean) {
           params: { path: { conversation_id: conversationId } },
         }),
       ),
+    select: (messages: Message[]) => messages.filter(written),
     enabled,
   })
 }
@@ -521,6 +533,7 @@ export function useSavedMessages(workspaceId: string) {
           params: { path: { workspace_id: workspaceId }, query: { limit: 200 } },
         }),
       ),
+    select: (items: SavedMessage[]) => items.filter((item) => written(item.message)),
     staleTime: 30_000,
   })
 }
@@ -542,6 +555,7 @@ export function useMessageSearch(
           },
         }),
       ),
+    select: (page) => ({ ...page, items: page.items.filter(written) }),
     enabled: enabled && q.trim().length > 0,
     staleTime: 15_000,
   })
@@ -576,27 +590,5 @@ export function usePresence(workspaceId: string | undefined) {
     // Events keep it current; a slow refresh catches statuses that expired.
     staleTime: 60_000,
     refetchInterval: 5 * 60_000,
-  })
-}
-
-export function useMyStatus() {
-  return useQuery({
-    queryKey: conversationKeys.status,
-    queryFn: () => unwrap(api.GET('/api/v1/messaging/status')),
-    staleTime: 60_000,
-  })
-}
-
-export function useSetStatus() {
-  const queryClient = useQueryClient()
-  return useMutation({
-    mutationFn: (body: Schemas['StatusUpdate'] | null) =>
-      body
-        ? unwrap(api.PUT('/api/v1/messaging/status', { body }))
-        : unwrap(api.DELETE('/api/v1/messaging/status')).then(() => null),
-    onSuccess: (status) => {
-      queryClient.setQueryData(conversationKeys.status, status ?? null)
-      void queryClient.invalidateQueries({ queryKey: ['messaging', 'presence'] })
-    },
   })
 }

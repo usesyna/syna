@@ -1,6 +1,7 @@
 import { useBlockNoteEditor } from '@blocknote/react'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { findBlock } from '@/features/pages/editor/blocks'
 import { useReferences } from '@/features/pages/editor/references'
 import type { PageEditor } from '@/features/pages/editor/schema'
 import { useToast } from '@/lib/toast'
@@ -19,6 +20,39 @@ function isEmptyParagraph(block: AnyBlock | undefined): boolean {
     block.content.length === 0 &&
     block.children.length === 0
   )
+}
+
+type Transaction = Parameters<Parameters<PageEditor['transact']>[0]>[0]
+
+/**
+ * Takes the empty line away as a plain node. The editor's own removal tidies the layout around
+ * it, and a column list whose other columns are still empty would dissolve. A line alone in its
+ * column stays: the column needs it.
+ */
+function removeLine(tr: Transaction, id: string) {
+  let at: number | null = null
+  tr.doc.descendants((node, pos) => {
+    if (at !== null) return false
+    if (node.type.name === 'blockContainer' && node.attrs.id === id) {
+      at = pos
+      return false
+    }
+    return true
+  })
+  if (at === null) return
+  const node = tr.doc.nodeAt(at)
+  if (node && tr.doc.resolve(at).parent.childCount > 1) tr.delete(at, at + node.nodeSize)
+}
+
+/** The block itself, or the living block it is inside of: the server places blocks among the page's own. */
+function outsideLivingBlocks(editor: PageEditor, id: string): string {
+  let current: AnyBlock | undefined = editor.getBlock(id)
+  let anchor = id
+  while (current) {
+    if (current.type === 'livingBlock') anchor = current.id
+    current = editor.getParentBlock(current.id) as AnyBlock | undefined
+  }
+  return anchor
 }
 
 function scrollToBlock(id: string) {
@@ -40,7 +74,7 @@ export function LivingBlockHost() {
   const references = useReferences()
   const notify = useToast()
   const [request, setRequest] = useState<OpenRequest | null>(null)
-  const placing = useRef<{ ruleId: string; anchorId?: string } | null>(null)
+  const placing = useRef<{ ruleId: string; emptyId?: string } | null>(null)
   const placeNow = useRef<() => void>(() => {})
   const canEdit = references?.canEdit ?? false
 
@@ -56,35 +90,26 @@ export function LivingBlockHost() {
     [canEdit, notify, t],
   )
 
+  // The server puts the block where the cursor was. What is left to do here: an empty line the
+  // slash menu was opened on is taken away once the block has arrived, and the block is shown.
   useEffect(() => {
     const place = () => {
       const target = placing.current
       if (!target) return
-      const found = editor.document.find(
+      // Anywhere in the page: the place may be inside a column.
+      const found = findBlock(
+        editor.document,
         (block) =>
           block.type === 'livingBlock' &&
           (block.props as { ruleId?: string }).ruleId === target.ruleId,
       )
       if (!found) return
       placing.current = null
-      const anchor = target.anchorId ? editor.getBlock(target.anchorId) : undefined
-      if (!anchor || anchor.id === found.id) {
-        scrollToBlock(found.id)
-        return
+      const empty = target.emptyId ? editor.getBlock(target.emptyId) : undefined
+      if (empty && isEmptyParagraph(empty)) {
+        asOwnChange(() => editor.transact((tr) => removeLine(tr, empty.id)))
       }
-      const copy = { type: found.type, props: found.props, children: found.children } as Parameters<
-        PageEditor['insertBlocks']
-      >[0][number]
-      let placed: AnyBlock[] = []
-      asOwnChange(() =>
-        editor.transact(() => {
-          editor.removeBlocks([found.id])
-          placed = isEmptyParagraph(anchor)
-            ? editor.replaceBlocks([anchor.id], [copy]).insertedBlocks
-            : editor.insertBlocks([copy], anchor.id, 'after')
-        }),
-      )
-      if (placed[0]) scrollToBlock(placed[0].id)
+      scrollToBlock(found.id)
     }
     placeNow.current = place
     const unsubscribe = editor.onChange(place)
@@ -92,6 +117,9 @@ export function LivingBlockHost() {
       unsubscribe?.()
     }
   }, [editor])
+
+  // Where the cursor is, as the server knows the page: a block of its own, never one a living block wrote.
+  const afterBlockId = request?.anchorId ? outsideLivingBlocks(editor, request.anchorId) : null
 
   if (!references) return null
   return (
@@ -102,8 +130,9 @@ export function LivingBlockHost() {
         onOpenChange={(open) => !open && setRequest(null)}
         pageId={references.pageId}
         workspace={references.workspace}
+        afterBlockId={afterBlockId}
         onCreated={(ruleId) => {
-          placing.current = { ruleId, anchorId: request?.anchorId }
+          placing.current = { ruleId, emptyId: request?.anchorId }
           setRequest(null)
           // The block may have arrived before the answer did.
           setTimeout(() => placeNow.current(), 0)

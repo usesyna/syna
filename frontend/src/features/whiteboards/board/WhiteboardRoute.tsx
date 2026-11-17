@@ -1,7 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { Ellipsis, Eye, FileImage, FolderInput, Download, Link2, Trash2 } from 'lucide-react'
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
-import { Trans, useTranslation } from 'react-i18next'
+import { useTranslation } from 'react-i18next'
 import { Link, Navigate, useLocation, useParams } from 'react-router'
 import { isApiError } from '@/api/client'
 import { errorMessage } from '@/api/errors'
@@ -10,7 +10,6 @@ import type { Project, Workspace } from '@/api/hooks'
 import { LoadError } from '@/components/LoadError'
 import { Presence } from '@/components/ui/Avatar'
 import { Button, IconButton } from '@/components/ui/Button'
-import { DotSeparator } from '@/components/ui/Citation'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -32,12 +31,13 @@ import {
 import { SyncIndicator } from '@/features/pages/page/SyncIndicator'
 import { hasPendingWork, isStopped } from '@/features/pages/page/syncStatus'
 import type { SyncStatus } from '@/features/pages/page/syncStatus'
+import { pagePaths } from '@/features/pages/paths'
 import { canEdit as roleCanEdit } from '@/features/pages/roles'
-import { shortDate, timeAgo } from '@/features/pages/time'
-import { useMembers } from '@/features/people/api'
+import { shortDate } from '@/features/pages/time'
 import { NotFoundPage } from '@/features/shell/NotFoundPage'
 import { ToolPage } from '@/features/shell/ToolPage'
 import { useShell } from '@/features/shell/ShellContext'
+import { ShowInGraphItem } from '@/features/graph/ShowInGraph'
 import { TopBarSlot, useCurrentWorkspace, usePageTitle } from '@/features/shell/WorkspaceContext'
 import { cn } from '@/lib/cn'
 import { paths } from '@/lib/paths'
@@ -47,6 +47,8 @@ import type { Whiteboard } from '../api'
 import { MoveWhiteboardDialog } from '../MoveWhiteboardDialog'
 import { whiteboardPaths } from '../paths'
 import { useWhiteboardActions } from '../useWhiteboardActions'
+import { CardPeek } from '../cards/CardPeek'
+import type { CardTarget } from '../cards/links'
 import type { BoardPerson } from './binding'
 import { BoardTitle } from './BoardTitle'
 import { download } from './download'
@@ -64,6 +66,7 @@ const TRASH_DAYS = 30
 /** /w/:workspace/p/:project/whiteboards/:whiteboardId */
 export function WhiteboardRoute() {
   const { t } = useTranslation('whiteboards')
+  const { t: tPages } = useTranslation('pages')
   const { project: slug, whiteboardId } = useParams()
   const workspace = useCurrentWorkspace()
   const projects = useProjects(workspace.id)
@@ -74,6 +77,11 @@ export function WhiteboardRoute() {
   const projectHref = project ? paths.project(workspace.slug, project.slug) : undefined
   usePageTitle(
     ...(project && projectHref ? [{ label: project.name, href: projectHref }] : []),
+    // Nested under a page: the page and its ancestors, as for a sub-page.
+    ...(board.data?.breadcrumbs.map((crumb) => ({
+      label: [crumb.icon, crumb.title || tPages('untitled')].filter(Boolean).join(' '),
+      href: project ? pagePaths.page(workspace.slug, project.slug, crumb.id) : undefined,
+    })) ?? []),
     board.data ? board.data.title || t('untitled') : '',
   )
 
@@ -122,7 +130,6 @@ function BoardView({
   const notify = useToast()
   const queryClient = useQueryClient()
   const me = useMe().data!
-  const members = useMembers(workspace.id, workspace.kind !== 'personal')
   const actions = useWhiteboardActions(workspace, project)
   const restore = useRestoreWhiteboard()
   const controlsRef = useRef<BoardControls | null>(null)
@@ -131,6 +138,8 @@ function BoardView({
   const [people, setPeople] = useState<BoardPerson[]>([])
   const [uploadProgress, setUploadProgress] = useState<number | null>(null)
   const [moving, setMoving] = useState(false)
+  // A page or a database of a card, open beside the board.
+  const [peek, setPeek] = useState<CardTarget | null>(null)
 
   const isPersonal = workspace.kind === 'personal'
   const trashed = board.trashed_at !== null
@@ -196,12 +205,6 @@ function BoardView({
   const focusCanvas = () =>
     canvasRef.current?.querySelector<HTMLElement>('.excalidraw-container, .excalidraw')?.focus()
 
-  const nameOf = (id: string | null) => {
-    if (!id) return null
-    if (id === me.user.id) return me.user.name
-    return members.data?.find((member) => member.user_id === id)?.name ?? null
-  }
-  const editedBy = nameOf(board.updated_by_id)
   const editors = people.filter((person) => person.canEdit)
   const presenceLabel =
     editors.length === people.length
@@ -296,33 +299,20 @@ function BoardView({
         </TopBarSlot>
       ) : null}
       <TopBarSlot slot="actions">
-        <span className="mr-1 hidden items-center text-xs text-fg-subtle sm:flex [&_b]:font-medium [&_b]:text-fg-muted">
-          <span className="hidden truncate xl:inline">
-            {editedBy ? (
-              <Trans
-                t={tCommon}
-                i18nKey="page.edited"
-                values={{ time: timeAgo(board.updated_at, i18n.language), name: editedBy }}
-                components={{ b: <b /> }}
-              />
-            ) : (
-              t('board.edited', { time: timeAgo(board.updated_at, i18n.language) })
-            )}
+        {/* Readers have nothing to save: the view-only note says it, unless something went wrong. */}
+        {canEdit || trashed || !quiet ? (
+          <span className="mr-1 hidden items-center text-xs text-fg-subtle sm:flex">
+            <SyncIndicator status={status} readOnly={!canEdit} uploadProgress={uploadProgress} />
           </span>
-          {/* Readers have nothing to save: the view-only note says it, unless something went wrong. */}
-          {canEdit || trashed || !quiet ? (
-            <>
-              <DotSeparator className="mx-1.5 hidden align-middle xl:inline-block" />
-              <SyncIndicator status={status} readOnly={!canEdit} uploadProgress={uploadProgress} />
-            </>
-          ) : null}
-        </span>
+        ) : null}
         <IconButton label={t('board.copyLink')} icon={<Link2 aria-hidden />} onClick={copyLink} />
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <IconButton label={t('board.actions')} icon={<Ellipsis aria-hidden />} />
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
+            <ShowInGraphItem type="whiteboard" id={board.id} />
+            <DropdownMenuSeparator />
             <DropdownMenuItem
               icon={<FileImage aria-hidden />}
               onSelect={() => void onDownload('png')}
@@ -385,6 +375,7 @@ function BoardView({
               onPreviewSaved={onPreviewSaved}
               onDownload={onDownload}
               controlsRef={controlsRef}
+              onOpenCard={setPeek}
             />
           </Suspense>
           <CanvasLoading label={t('board.opening')} hidden={status.kind !== 'loading'} />
@@ -399,6 +390,18 @@ function BoardView({
         </div>
       </ToolPage>
 
+      {peek ? (
+        <CardPeek
+          key={peek.id}
+          target={peek}
+          workspace={workspace}
+          onClose={() => {
+            setPeek(null)
+            // What was written beside the board shows on its card.
+            void queryClient.invalidateQueries({ queryKey: whiteboardKeys.cards(board.id) })
+          }}
+        />
+      ) : null}
       {moving ? (
         <MoveWhiteboardDialog
           workspace={workspace}

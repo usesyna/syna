@@ -17,7 +17,7 @@ import {
 } from '@/components/ui/Dialog'
 import { Skeleton } from '@/components/ui/Skeleton'
 import { cn } from '@/lib/cn'
-import { usePageChildren } from '@/features/pages/api'
+import { isPageNode, usePageChildren } from '@/features/pages/api'
 import type { PageNode } from '@/features/pages/api'
 import { PageIcon } from '@/features/pages/PageIcon'
 
@@ -111,6 +111,7 @@ function Pages({
   }
   // Pages go under documents: a whiteboard or a table cannot hold them.
   return children.data
+    .filter(isPageNode)
     .filter((page) => page.kind === 'doc')
     .map((page) => <Row key={page.id} page={page} depth={depth} projectId={projectId} />)
 }

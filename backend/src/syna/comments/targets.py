@@ -151,15 +151,7 @@ async def readers(
 def anchors(snapshot: object) -> set[str]:
     """The thread ids of the comment anchors in a page snapshot."""
     found: set[str] = set()
-    pending = [snapshot]
-    while pending:
-        node = pending.pop()
-        if isinstance(node, list):
-            pending.extend(node)
-            continue
-        if not isinstance(node, dict):
-            continue
-        pending.append(node.get("content"))
+    for node in document.nodes(snapshot):
         for mark in node.get("marks") or []:
             if isinstance(mark, dict) and document.is_comment_anchor(mark.get("type")):
                 thread_id = (mark.get("attrs") or {}).get(document.ANCHOR_ATTRIBUTE)

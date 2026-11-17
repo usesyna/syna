@@ -43,7 +43,7 @@ import { useDatabase } from './api'
 import { Announcer } from './components/Announcer'
 import { DatabaseContext, useDatabaseContext } from './context'
 import type { DatabaseContextValue } from './context'
-import { defaultLeaf, toApiFilter } from './model/filters'
+import { defaultLeaf } from './model/filters'
 import { viewConfig } from './model/types'
 import type { Database, FilterNode, Property, Row, Sort, View, ViewConfig } from './model/types'
 import type { PasteContext } from './model/values'
@@ -51,13 +51,14 @@ import {
   decodeAdhoc,
   effectiveConfig,
   encodeAdhoc,
-  isAdhocEmpty,
   normalizeAdhoc,
   querySpec,
+  unsavedPatch,
   visibleProperties,
 } from './model/viewState'
 import type { Adhoc } from './model/viewState'
 import { RowPeek } from './row/RowPeek'
+import { useIndexing, useLiveRows } from './live'
 import { useDatabaseActions } from './useDatabaseActions'
 import { ViewControlsContext } from './viewContext'
 import type { ViewControls } from './viewContext'
@@ -105,6 +106,8 @@ function DatabaseView({
   const me = useMe().data!.user
   const members = useMembers(workspace.id, workspace.kind !== 'personal')
   const actions = useDatabaseActions(database)
+  // Rows other people create, change, trash or restore show up without a reload.
+  useLiveRows(database.id)
   const pageActions = usePageActions(workspace, project)
   // The width of the page is the editors' choice, as for any page; a phone has nothing to choose.
   const phoneScreen = useMediaQuery(PHONE)
@@ -169,9 +172,12 @@ function DatabaseView({
   const adhoc = useMemo(() => normalizeAdhoc(saved, decodeAdhoc(params.get('a'))), [saved, params])
   const config = useMemo(() => effectiveConfig(saved, adhoc), [saved, adhoc])
   const search = params.get('q') ?? ''
+  // Rows are read for the view, so that a filter being tried gives what saving it would. Ungrouping
+  // a grouped view is the one thing the view cannot be told, so then the rows are read without it.
+  const viewScope = adhoc.group_by === null && saved.group_by ? undefined : view.id
   const spec = useMemo(
-    () => querySpec(config, database.properties, search),
-    [config, database.properties, search],
+    () => querySpec(config, database.properties, search, viewScope),
+    [config, database.properties, search, viewScope],
   )
   const visible = useMemo(
     () => visibleProperties(database.properties, config),
@@ -190,10 +196,6 @@ function DatabaseView({
   )
 
   const [filterOpen, setFilterOpen] = useState(false)
-  const latestParams = useRef(params)
-  useEffect(() => {
-    latestParams.current = params
-  }, [params])
 
   const controls = useMemo<ViewControls>(() => {
     // Merged with the link as it is now, so that quick changes in a row never undo each other.
@@ -237,15 +239,10 @@ function DatabaseView({
       filterOpen,
       setFilterOpen,
       saveAdhoc: () => {
-        const current = normalizeAdhoc(saved, decodeAdhoc(latestParams.current.get('a')))
-        if (isAdhocEmpty(current)) return
-        void actions.updateView(view.id, {
-          config: {
-            ...(current.filter !== undefined ? { filter: toApiFilter(current.filter) } : {}),
-            ...(current.sorts !== undefined ? { sorts: current.sorts } : {}),
-            ...(current.group_by !== undefined ? { group_by: current.group_by } : {}),
-          },
-        })
+        // The link is updated at once, the render that follows a change only later.
+        const patch = unsavedPatch(saved, window.location.search)
+        if (!patch) return
+        void actions.updateView(view.id, { config: patch })
         setAdhoc({ filter: undefined, sorts: undefined, group_by: undefined })
       },
     }
@@ -402,6 +399,7 @@ function DatabaseView({
                 <ViewTabs view={view} onSelect={selectView} />
                 <Toolbar />
                 <AdhocBar />
+                <IndexingNote databaseId={database.id} />
               </div>
             </div>
             <div className={cn('mx-auto pb-24 sm:px-12', column)}>
@@ -542,6 +540,17 @@ function Header({ database, canEdit }: { database: Database; canEdit: boolean })
       ) : null}
     </header>
   )
+}
+
+/** After an import: the rows are in the table at once but reach search a few minutes later. */
+function IndexingNote({ databaseId }: { databaseId: string }) {
+  const { t } = useTranslation('databases')
+  const indexing = useIndexing(databaseId)
+  return indexing ? (
+    <p role="status" className="pt-1 text-xs text-fg-subtle">
+      {t('csv.indexing')}
+    </p>
+  ) : null
 }
 
 function DatabaseSkeleton() {

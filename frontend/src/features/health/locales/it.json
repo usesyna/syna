@@ -1,0 +1,65 @@
+{
+  "nav": {
+    "label": "Salute della conoscenza",
+    "pages": "Pagine da rivedere",
+    "questions": "Domande senza risposta",
+    "item": "Salute della conoscenza"
+  },
+  "title": "Salute della conoscenza",
+  "forbidden": {
+    "title": "Per editor e amministratori",
+    "body": "La salute della conoscenza è visibile agli editor e agli amministratori di uno spazio di lavoro, che si occupano di mantenerne affidabili le pagine.",
+    "back": "Torna alla home",
+    "backProject": "Torna al progetto"
+  },
+  "untitled": "Senza titolo",
+  "pages": {
+    "title": "Pagine da rivedere",
+    "lead": "Pagine ferme da troppo tempo.",
+    "threshold_one": "Una pagina viene elencata dopo {{count}} giorno senza modifiche né revisioni.",
+    "threshold_other": "Una pagina viene elencata dopo {{count}} giorni senza modifiche né revisioni.",
+    "thresholdLoading": "Controllo della soglia…",
+    "change": "Cambiala nelle impostazioni",
+    "project": "Progetto",
+    "allProjects": "Tutti i progetti",
+    "total_one": "{{formatted}} pagina",
+    "total_other": "{{formatted}} pagine",
+    "edited": "Modificata {{time}}",
+    "reviewedBy": "Rivista il {{date}} da {{name}}",
+    "reviewedOn": "Rivista il {{date}}",
+    "neverReviewed": "Mai rivista",
+    "unused": "Nessun collegamento porta qui e nessun ricordo ne deriva.",
+    "linkedFrom_one": "Collegata da {{count}} pagina",
+    "linkedFrom_other": "Collegata da {{count}} pagine",
+    "citedBy_one": "{{count}} fatto in memoria deriva da qui",
+    "citedBy_other": "{{count}} fatti in memoria derivano da qui",
+    "stillAccurate": "Ancora corretta",
+    "reviewed": "«{{title}}» confermata come corretta",
+    "reviewedAgain_one": "Verrà elencata di nuovo dopo {{count}} giorno senza modifiche.",
+    "reviewedAgain_other": "Verrà elencata di nuovo dopo {{count}} giorni senza modifiche.",
+    "reviewFailed": "Non è stato possibile segnare la pagina come rivista",
+    "more": "Mostra altre",
+    "showing": "{{shown}} di {{total}}",
+    "emptyTitle": "Tutto aggiornato",
+    "emptyBody_one": "Nessuna pagina è rimasta un giorno senza modifiche né revisioni.",
+    "emptyBody_other": "Nessuna pagina è rimasta {{count}} giorni senza modifiche né revisioni. Compariranno qui quando succederà.",
+    "emptyBodyProject_one": "Nessuna pagina di {{name}} è rimasta un giorno senza modifiche né revisioni.",
+    "emptyBodyProject_other": "Nessuna pagina di {{name}} è rimasta {{count}} giorni senza modifiche né revisioni. Compariranno qui quando succederà."
+  },
+  "line": {
+    "reviewed": "Rivista {{time}}",
+    "reviewedBy": "Rivista {{time}} da {{name}}",
+    "mark": "Segna come rivista",
+    "done": "Segnata come rivista",
+    "failed": "Non è stato possibile segnare la pagina come rivista"
+  },
+  "threshold": {
+    "title": "Salute della conoscenza",
+    "lead": "Le pagine che nessuno modifica o rivede da un po' vengono elencate perché gli editor le controllino.",
+    "label": "Giorni prima che una pagina vada rivista",
+    "help": "Da 1 a 3650 giorni. Segnare una pagina come rivista fa ripartire il conteggio.",
+    "invalid": "Inserisci un numero intero di giorni, da 1 a {{max}}.",
+    "save": "Salva",
+    "saved": "Soglia di revisione salvata"
+  }
+}

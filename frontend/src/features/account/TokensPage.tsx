@@ -1,12 +1,12 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { KeyRound, Plus } from 'lucide-react'
+import { Bot, KeyRound, Plus } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
 import { api, unwrap } from '@/api/client'
+import { hasCapability, useInstance } from '@/api/hooks'
 import { errorMessage } from '@/api/errors'
-import { useLevels, useWorkspaces } from '@/api/hooks'
 import { FormAlert } from '@/components/FormAlert'
-import { DEFAULT_NAMES, defaultLevelKey } from '@/components/LevelTag'
 import { LoadError } from '@/components/LoadError'
 import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
@@ -21,24 +21,18 @@ import {
 } from '@/components/ui/Dialog'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { Skeleton } from '@/components/ui/Skeleton'
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/Table'
 import { usePageTitle } from '@/features/shell/WorkspaceContext'
-import { useWorkspaceLabel } from '@/features/shell/workspaceLabel'
+import { lastWorkspace, paths } from '@/lib/paths'
 import { useToast } from '@/lib/toast'
 import { CreateTokenDialog } from './CreateTokenDialog'
+import { TokenReach } from './TokenReach'
 import { isExpired, tokenKeys, useTokens } from './tokens'
 import type { Token } from './tokens'
 
 export function TokensPage() {
   const { t } = useTranslation('account')
   const tokens = useTokens()
+  const instance = useInstance()
   const [creating, setCreating] = useState(false)
   const [revoking, setRevoking] = useState<Token | null>(null)
   usePageTitle(t('title'), t('tokens.title'))
@@ -50,6 +44,15 @@ export function TokensPage() {
     </Button>
   )
 
+  const connectLink = hasCapability(instance.data, 'mcp') ? (
+    <Button asChild>
+      <Link to={paths.connectAgent(lastWorkspace() ?? undefined)}>
+        <Bot aria-hidden />
+        {t('tokens.connect')}
+      </Link>
+    </Button>
+  ) : null
+
   return (
     <section aria-labelledby="tokens-title">
       <div className="flex flex-wrap items-start justify-between gap-4">
@@ -60,7 +63,12 @@ export function TokensPage() {
           <p className="mt-1 text-fg-muted">{t('tokens.lead')}</p>
           <p className="mt-2 text-sm text-fg-subtle">{t('tokens.warning')}</p>
         </div>
-        {tokens.data?.length ? createButton : null}
+        {tokens.data?.length ? (
+          <div className="flex flex-wrap gap-2">
+            {connectLink}
+            {createButton}
+          </div>
+        ) : null}
       </div>
 
       <div className="mt-6">
@@ -77,31 +85,20 @@ export function TokensPage() {
             titleAs="h3"
             title={t('tokens.emptyTitle')}
             description={t('tokens.emptyBody')}
-            actions={createButton}
+            actions={
+              <>
+                {createButton}
+                {connectLink}
+              </>
+            }
             className="max-w-none rounded-lg border border-dashed border-border-strong p-6"
           />
         ) : (
-          <div className="relative overflow-x-auto">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>{t('tokens.name')}</TableHead>
-                  <TableHead>{t('tokens.access')}</TableHead>
-                  <TableHead>{t('tokens.scope')}</TableHead>
-                  <TableHead>{t('tokens.lastUsed')}</TableHead>
-                  <TableHead>{t('tokens.expires')}</TableHead>
-                  <TableHead>
-                    <span className="sr-only">{t('tokens.revoke')}</span>
-                  </TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {tokens.data.map((token) => (
-                  <TokenRow key={token.id} token={token} onRevoke={() => setRevoking(token)} />
-                ))}
-              </TableBody>
-            </Table>
-          </div>
+          <ul aria-label={t('tokens.list')} className="border-y border-border">
+            {tokens.data.map((token) => (
+              <TokenRow key={token.id} token={token} onRevoke={() => setRevoking(token)} />
+            ))}
+          </ul>
         )}
       </div>
 
@@ -113,73 +110,51 @@ export function TokensPage() {
 
 function TokenRow({ token, onRevoke }: { token: Token; onRevoke: () => void }) {
   const { t, i18n } = useTranslation('account')
-  const workspaces = useWorkspaces()
-  const label = useWorkspaceLabel()
   const date = (value: string) =>
     new Intl.DateTimeFormat(i18n.language, { dateStyle: 'medium' }).format(new Date(value))
-
-  const workspace = workspaces.find((item) => item.id === token.workspace_id)
-  const scope = [
-    token.workspace_id === null
-      ? t('tokens.allWorkspaces')
-      : workspace
-        ? label(workspace)
-        : t('tokens.unknownWorkspace'),
-    token.project_ids ? t('tokens.projects', { count: token.project_ids.length }) : null,
-  ]
-    .filter(Boolean)
-    .join(', ')
+  const expired = isExpired(token)
 
   return (
-    <TableRow>
-      <TableCell className="font-semibold text-fg">{token.name}</TableCell>
-      <TableCell>
-        <Badge tone={token.read_only ? 'neutral' : 'info'}>
-          {token.read_only ? t('tokens.readOnly') : t('tokens.readWrite')}
-        </Badge>
-      </TableCell>
-      <TableCell className="text-fg-muted">
-        {scope}
-        {token.max_level_rank !== null ? (
-          <MaxLevel rank={token.max_level_rank} workspaceId={token.workspace_id} />
-        ) : null}
-        {token.include_conversations ? <>, {t('tokens.withConversations')}</> : null}
-      </TableCell>
-      <TableCell variant="date">
-        {token.last_used_at ? date(token.last_used_at) : t('tokens.never')}
-      </TableCell>
-      <TableCell variant="date">
-        {isExpired(token) ? (
-          <Badge tone="warning">{t('tokens.expired')}</Badge>
-        ) : token.expires_at ? (
-          date(token.expires_at)
-        ) : (
-          t('tokens.noExpiry')
-        )}
-      </TableCell>
-      <TableCell className="text-right">
-        <Button
-          size="sm"
-          variant="ghost"
-          aria-label={t('tokens.revokeLabel', { name: token.name })}
-          onClick={onRevoke}
-        >
-          {t('tokens.revoke')}
-        </Button>
-      </TableCell>
-    </TableRow>
+    <li className="flex flex-wrap items-start gap-x-4 gap-y-2 border-b border-border py-4 last:border-b-0">
+      <div className="min-w-0 flex-1 basis-72">
+        <div className="flex flex-wrap items-center gap-2">
+          <h3 className="font-semibold text-fg">{token.name}</h3>
+          <Badge tone={token.read_only ? 'neutral' : 'info'}>
+            {token.read_only ? t('tokens.readOnly') : t('tokens.readWrite')}
+          </Badge>
+          {expired ? <Badge tone="warning">{t('tokens.expired')}</Badge> : null}
+        </div>
+        <p className="mt-1 max-w-(--measure) text-fg-muted">
+          <TokenReach token={token} />
+        </p>
+        <p className="mt-1.5 flex flex-wrap gap-x-3 text-xs text-fg-subtle">
+          <span>
+            {token.last_used_at
+              ? t('tokens.lastUsed', { date: date(token.last_used_at) })
+              : t('tokens.neverUsed')}
+          </span>
+          <span>
+            {token.expires_at && !expired
+              ? t('tokens.expires', { date: date(token.expires_at) })
+              : expired
+                ? null
+                : t('tokens.noExpiry')}
+          </span>
+          {token.mcp_calls > 0 ? (
+            <span>{t('tokens.calls', { count: token.mcp_calls })}</span>
+          ) : null}
+        </p>
+      </div>
+      <Button
+        size="sm"
+        variant="ghost"
+        aria-label={t('tokens.revokeLabel', { name: token.name })}
+        onClick={onRevoke}
+      >
+        {t('tokens.revoke')}
+      </Button>
+    </li>
   )
-}
-
-/** "up to Internal": the level of the token's workspace, or the default level of that rank. */
-function MaxLevel({ rank, workspaceId }: { rank: number; workspaceId: string | null }) {
-  const { t } = useTranslation('account')
-  const { t: tCommon } = useTranslation()
-  const levels = useLevels(workspaceId ?? undefined)
-  const level = levels.data?.find((item) => item.rank === rank)
-  const key = defaultLevelKey({ rank, name: level?.name ?? DEFAULT_NAMES[rank] ?? '' })
-  const name = level && !key ? level.name : key ? tCommon(`levels.${key}`) : String(rank)
-  return <>, {t('tokens.upTo', { level: name })}</>
 }
 
 function RevokeDialog({ token, onClose }: { token: Token | null; onClose: () => void }) {

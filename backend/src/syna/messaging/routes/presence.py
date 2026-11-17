@@ -4,12 +4,12 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, status
 
-from syna.auth.principal import PrincipalDep
+from syna.auth.principal import PrincipalDep, SessionPrincipalDep
 from syna.db import SessionDep
 from syna.errors import responses
 from syna.messaging import presence
 from syna.messaging.access import ConversationDep
-from syna.messaging.schemas import PresenceOut, StatusOut, StatusUpdate, TypingIn
+from syna.messaging.schemas import AwayUpdate, MyStatus, PresenceOut, StatusUpdate, TypingIn
 from syna.permissions import Role, WorkspaceAccess, require_workspace_role
 
 router = APIRouter()
@@ -24,25 +24,45 @@ async def list_presence(
     return await presence.list_presence(session, access.workspace_id)
 
 
-@router.get("/messaging/status")
-async def get_my_status(principal: PrincipalDep, session: SessionDep) -> StatusOut | None:
-    return await presence.get_status(session, principal.user_id)
+# The person's own status lives with their account; only a browser session changes it.
 
 
-@router.put("/messaging/status", responses=responses(422))
+@router.get("/auth/me/status", tags=["auth"])
+async def get_my_status(principal: PrincipalDep, session: SessionDep) -> MyStatus:
+    """What the caller shows the people who see them: status, away, notifications paused."""
+    shown = await presence.my_status(session, principal.user_id)
+    await session.commit()
+    return shown
+
+
+@router.put("/auth/me/status", tags=["auth"], responses=responses(403, 422, 429))
 async def set_my_status(
-    payload: StatusUpdate, principal: PrincipalDep, session: SessionDep
-) -> StatusOut | None:
+    payload: StatusUpdate, principal: SessionPrincipalDep, session: SessionDep
+) -> MyStatus:
     """Set the status shown next to the caller's name; an empty one clears it."""
-    status_out = await presence.set_status(session, principal.user_id, payload)
+    await presence.set_status(session, principal.user_id, payload)
+    shown = await presence.my_status(session, principal.user_id)
     await session.commit()
-    return status_out
+    return shown
 
 
-@router.delete("/messaging/status", status_code=status.HTTP_204_NO_CONTENT)
-async def clear_my_status(principal: PrincipalDep, session: SessionDep) -> None:
+@router.delete("/auth/me/status", tags=["auth"], responses=responses(403, 429))
+async def clear_my_status(principal: SessionPrincipalDep, session: SessionDep) -> MyStatus:
     await presence.clear_status(session, principal.user_id)
+    shown = await presence.my_status(session, principal.user_id)
     await session.commit()
+    return shown
+
+
+@router.put("/auth/me/away", tags=["auth"], responses=responses(403, 429))
+async def set_my_away(
+    payload: AwayUpdate, principal: SessionPrincipalDep, session: SessionDep
+) -> MyStatus:
+    """Show the caller as away even while connected, or as active again."""
+    await presence.set_away(session, principal.user_id, payload.away)
+    shown = await presence.my_status(session, principal.user_id)
+    await session.commit()
+    return shown
 
 
 @router.post(

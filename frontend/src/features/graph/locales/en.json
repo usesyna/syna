@@ -1,0 +1,140 @@
+{
+  "title": "Knowledge graph",
+  "nav": "Knowledge graph",
+  "action": {
+    "showInGraph": "Show in graph"
+  },
+  "crumbs": {
+    "label": "Where you are in the graph",
+    "all": "All projects"
+  },
+  "search": {
+    "label": "Find something in the graph",
+    "placeholder": "Find a page or a memory…",
+    "none": "Nothing found. Results depend on what you can access.",
+    "searching": "Searching…",
+    "kind": "Open its graph"
+  },
+  "depth": {
+    "label": "How far to look",
+    "one": "Direct",
+    "two": "Two steps"
+  },
+  "canvas": {
+    "role": "graph",
+    "clusters": "Projects of the workspace",
+    "project": "Items of {{name}} and how they connect",
+    "focus": "{{name}} and its neighbours",
+    "zoomIn": "Zoom in",
+    "zoomOut": "Zoom out",
+    "fit": "Fit to screen"
+  },
+  "overview": {
+    "items_one": "{{formatted}} item",
+    "items_other": "{{formatted}} items",
+    "hint": "Each bubble is a project, as large as what it holds. Open one to see how things connect.",
+    "projectHint": "Pick an item to see what surrounds it.",
+    "bridges": "Lines between bubbles are links between projects.",
+    "emptyTitle": "Nothing to map yet",
+    "emptyBody": "The graph shows how pages, memories, sources and people are linked, as soon as there are some. It only shows what you can access."
+  },
+  "project": {
+    "showing": "Showing the {{shown}} most connected of {{total}} items",
+    "more": "Show more"
+  },
+  "neighbours": {
+    "showing": "Showing {{shown}} of {{total}} neighbours",
+    "more": "Load more",
+    "truncated": "Some links of the neighbours are left out. Explore a neighbour to see all of its links.",
+    "none": "Nothing else is connected to this yet."
+  },
+  "kinds": {
+    "doc_one": "{{formatted}} page",
+    "doc_other": "{{formatted}} pages",
+    "database_one": "{{formatted}} database",
+    "database_other": "{{formatted}} databases",
+    "row_one": "{{formatted}} row",
+    "row_other": "{{formatted}} rows",
+    "whiteboard_one": "{{formatted}} whiteboard",
+    "whiteboard_other": "{{formatted}} whiteboards",
+    "fact_one": "{{formatted}} fact",
+    "fact_other": "{{formatted}} facts",
+    "source_one": "{{formatted}} source",
+    "source_other": "{{formatted}} sources",
+    "other_one": "{{formatted}} other",
+    "other_other": "{{formatted}} other"
+  },
+  "shapes": {
+    "page": "Page",
+    "whiteboard": "Whiteboard",
+    "fact": "Fact",
+    "source": "Source",
+    "connection": "Connection",
+    "person": "Person",
+    "project": "Project"
+  },
+  "edges": {
+    "links": "Links to",
+    "cites": "Cites",
+    "evidence": "Comes from",
+    "parent": "Is inside",
+    "imported_by": "Imported through",
+    "authored_by": "Written by"
+  },
+  "relations": {
+    "links_out": "Links to",
+    "links_in": "Linked from",
+    "cites_out": "Cites",
+    "cites_in": "Cited by",
+    "evidence_out": "Comes from",
+    "evidence_in": "Backs up",
+    "parent_out": "Is inside",
+    "parent_in": "Contains",
+    "imported_by_out": "Imported through",
+    "imported_by_in": "Imported items",
+    "authored_by_out": "Written by",
+    "authored_by_in": "Wrote"
+  },
+  "legend": {
+    "title": "Legend",
+    "show": "Show or hide “{{name}}” lines",
+    "hidden": "hidden"
+  },
+  "panel": {
+    "label": "Details of the selected item",
+    "close": "Close details",
+    "open": "Open",
+    "explore": "Explore from here",
+    "centre": "Centre of the view",
+    "noPage": "This has no page of its own to open.",
+    "degree_one": "{{count}} connection",
+    "degree_other": "{{count}} connections",
+    "degreeShown_one": "{{count}} connection in view",
+    "degreeShown_other": "{{count}} connections in view",
+    "level": "Level",
+    "connections": "Connections",
+    "noConnections": "Nothing in view is connected to it.",
+    "inProject": "In {{name}}",
+    "showInside": "See inside",
+    "openProject": "Open the project",
+    "projectLead": "{{formatted}} items across {{kinds}}"
+  },
+  "hint": "Arrows move between neighbours · Space explores · Enter opens · Esc goes back",
+  "announce": {
+    "selected": "{{name}}, {{kind}}"
+  },
+  "list": {
+    "projects": "Projects",
+    "mostConnected": "Most connected",
+    "centre": "Centre",
+    "back": "Back",
+    "explore": "Explore"
+  },
+  "error": {
+    "notFoundTitle": "That item isn't in the graph",
+    "notFoundBody": "It may have been deleted, or you may not have access to it. The graph only shows what you can access.",
+    "back": "Back to all projects",
+    "projectNodeTitle": "A project is opened from the overview",
+    "projectNodeBody": "Pick the project's bubble to see what is inside it."
+  }
+}

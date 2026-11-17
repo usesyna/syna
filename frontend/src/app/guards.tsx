@@ -1,11 +1,12 @@
 import { Navigate, Outlet, useLocation } from 'react-router'
-import { personalWorkspace, useInstance, useMe } from '@/api/hooks'
+import { useInstance, useMe } from '@/api/hooks'
 import { RealtimeProvider } from '@/api/RealtimeProvider'
 import { BootSkeleton } from '@/components/BootSkeleton'
 import { LoadError } from '@/components/LoadError'
-import { lastWorkspace, paths } from '@/lib/paths'
+import { landingWorkspace } from '@/features/shell/landing'
+import { paths } from '@/lib/paths'
 
-/** `/`: first-time setup, sign in, or the workspace used last. */
+/** `/`: first-time setup, sign in, or the workspace to land in. */
 export function RootRedirect() {
   const instance = useInstance()
   const me = useMe()
@@ -15,10 +16,7 @@ export function RootRedirect() {
   if (me.isError) return <LoadError error={me.error} onRetry={me.refetch} />
   if (!me.data) return <Navigate to={paths.login()} replace />
   const { workspaces } = me.data
-  const target =
-    workspaces.find((workspace) => workspace.slug === lastWorkspace()) ??
-    personalWorkspace(workspaces) ??
-    workspaces[0]
+  const target = landingWorkspace(workspaces)
   return <Navigate to={target ? paths.workspace(target.slug) : paths.account} replace />
 }
 

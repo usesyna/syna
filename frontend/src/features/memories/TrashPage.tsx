@@ -16,7 +16,7 @@ import { paths } from '@/lib/paths'
 import { useToast } from '@/lib/toast'
 import { memoryKeys, useInvalidateMemory } from './api'
 import type { MemoryItem } from './api'
-import { itemLabel, retentionDays } from './describe'
+import { itemLabel, metaParts, retentionDays } from './describe'
 import { ItemIcon, useSourceName, useTypeName } from './marks'
 import { MemoryListSkeleton } from './MemoryList'
 
@@ -92,9 +92,9 @@ export function TrashPage() {
           <ArrowLeft aria-hidden />
           {t('detail.back')}
         </Link>
-        <h1 className="font-display text-3xl leading-tight font-bold tracking-display">
+        <h2 className="font-display text-2xl leading-tight font-bold tracking-display">
           {t('trash.title')}
-        </h1>
+        </h2>
         <p className="mt-1.5 max-w-(--measure) text-fg-muted">
           {days ? t('trash.leadDays', { count: days }) : t('trash.lead')}
         </p>
@@ -115,9 +115,11 @@ export function TrashPage() {
               <div className="min-w-0 flex-1">
                 <p className="truncate font-medium">{itemLabel(item) || t('list.untitled')}</p>
                 <p className="truncate text-xs text-fg-subtle">
-                  {[typeName(item), sourceName(item.source_type), projectName.get(item.project_id)]
-                    .filter(Boolean)
-                    .join(' · ')}
+                  {metaParts([
+                    typeName(item),
+                    sourceName(item.source_type),
+                    projectName.get(item.project_id),
+                  ]).join(' · ')}
                 </p>
               </div>
               <div className="hidden text-right text-xs text-fg-subtle sm:block">

@@ -1,3 +1,4 @@
+import { EyeOff } from 'lucide-react'
 import { memo } from 'react'
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -5,26 +6,54 @@ import ReactMarkdown, { defaultUrlTransform } from 'react-markdown'
 import type { Components } from 'react-markdown'
 import { Link } from 'react-router'
 import remarkGfm from 'remark-gfm'
-import { MemoryCitationView, PageMentionView } from '@/features/pages/editor/ReferenceChips'
+import {
+  MemoryCitationView,
+  PageMentionView,
+  WhiteboardMentionView,
+} from '@/features/pages/editor/ReferenceChips'
+import { iconSm } from '@/components/ui/icon'
 import { cn } from '@/lib/cn'
 import { paths } from '@/lib/paths'
+import { useCustomEmoji, withCustomEmoji } from '../emoji/custom'
 import { usePeopleDirectory } from '../people'
 import { useChannelName } from '../names'
 
 /*
  * The text of a message: Markdown, with references written `[[user:<id>]]`,
- * `[[channel:<id>]]`, `[[page:<id>]]`, `[[memory:<id>]]`, `[[everyone]]` and
+ * `[[channel:<id>]]`, `[[page:<id>]]`, `[[whiteboard:<id>]]`, `[[memory:<id>]]`, `[[everyone]]` and
  * `[[here]]` (backend messaging/references.py). References become links with
  * a `syna:` address before the Markdown is read, and are drawn as chips.
  * Raw HTML is dropped and images are not loaded from the text.
  */
 
-const REFERENCE = /\[\[(?:(user|channel|page|memory):([0-9a-fA-F-]{36})|(everyone|here))\]\]/g
+const REFERENCE =
+  /\[\[(?:(user|channel|page|whiteboard|memory):([0-9a-fA-F-]{36})|(everyone|here))\]\]/g
 
 export function withReferenceLinks(body: string): string {
   return body.replace(REFERENCE, (_, kind: string | undefined, id: string, broadcast) =>
     kind ? `[${kind}](syna:${kind}/${id})` : `[${broadcast}](syna:${broadcast})`,
   )
+}
+
+const OWN_LINK = /^\/w\/[^/]+\/p\/[^/]+\/(pages|whiteboards)\/([0-9a-fA-F-]{36})\/?$/
+
+/**
+ * A link pasted as it is to a page or a whiteboard of this app: the server lists it among
+ * the references of the message, and it is drawn as the same chip as `[[page:<id>]]`.
+ */
+export function ownLink(
+  href: string | undefined,
+): { kind: 'page' | 'whiteboard'; id: string } | null {
+  if (!href) return null
+  try {
+    const url = new URL(href, window.location.origin)
+    if (url.origin !== window.location.origin) return null
+    const match = OWN_LINK.exec(url.pathname)
+    if (!match) return null
+    return { kind: match[1] === 'pages' ? 'page' : 'whiteboard', id: match[2]!.toLowerCase() }
+  } catch {
+    return null
+  }
 }
 
 function urlTransform(url: string): string {
@@ -66,7 +95,7 @@ function ChannelMention({ conversationId }: { conversationId: string }) {
   )
 }
 
-function makeComponents(me: string): Components {
+function makeComponents(me: string, emojiById: Map<string, { url: string }>): Components {
   return {
     a: ({ href, children }) => {
       if (href?.startsWith('syna:')) {
@@ -74,9 +103,26 @@ function makeComponents(me: string): Components {
         if (kind === 'user' && id) return <UserMention userId={id} me={me} />
         if (kind === 'channel' && id) return <ChannelMention conversationId={id} />
         if (kind === 'page' && id) return <PageMentionView pageId={id} />
+        if (kind === 'whiteboard' && id) return <WhiteboardMentionView whiteboardId={id} />
         if (kind === 'memory' && id) return <MemoryCitationView itemId={id} />
         if (kind === 'everyone' || kind === 'here') return <Mention>@{kind}</Mention>
+        if (kind === 'emoji' && id) {
+          const emoji = emojiById.get(id)
+          return emoji ? (
+            <img
+              src={emoji.url}
+              alt={String(children)}
+              title={String(children)}
+              className="inline-block size-[1.3em] object-contain align-[-0.3em]"
+            />
+          ) : (
+            <>{children}</>
+          )
+        }
       }
+      const own = typeof children === 'string' && children === href ? ownLink(href) : null
+      if (own?.kind === 'page') return <PageMentionView pageId={own.id} />
+      if (own?.kind === 'whiteboard') return <WhiteboardMentionView whiteboardId={own.id} />
       return (
         <a
           href={href}
@@ -108,21 +154,34 @@ const prose = cn(
 export const MessageBody = memo(function MessageBody({
   body,
   me,
+  withheld = false,
   className,
 }: {
   body: string
   me: string
+  /** An answer built from something the person cannot read now: a quiet line, never an empty bubble. */
+  withheld?: boolean
   className?: string
 }) {
+  const custom = useCustomEmoji()
+  const { t } = useTranslation('conversations')
+  if (withheld) {
+    return (
+      <p className={cn('flex items-start gap-1.5 text-sm text-fg-subtle', className)}>
+        <EyeOff aria-hidden className={cn(iconSm, 'mt-0.5 shrink-0')} />
+        <span>{t('message.withheld')}</span>
+      </p>
+    )
+  }
   return (
     <div className={cn(prose, className)}>
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
         skipHtml
         urlTransform={urlTransform}
-        components={makeComponents(me)}
+        components={makeComponents(me, custom.byId)}
       >
-        {withReferenceLinks(body)}
+        {withCustomEmoji(withReferenceLinks(body), custom.byValue)}
       </ReactMarkdown>
     </div>
   )

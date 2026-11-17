@@ -26,7 +26,8 @@
   "invalid": {
     "title": "Questo invito non si può usare",
     "body": "È scaduto, è già stato usato oppure è stato ritirato. Chiedi a chi ti ha invitato di mandarti un nuovo link.",
-    "home": "Vai a Syna"
+    "home": "Vai a Syna",
+    "guestBody": "Il canale potrebbe essere diventato privato, o gli ospiti potrebbero essere stati disattivati, da quando il link è stato inviato. Chiedi a chi ti ha invitato di controllare e di mandarti un nuovo link."
   },
   "alreadyMember": "Fai già parte di questo spazio di lavoro.",
   "open": "Apri {{workspace}}"

@@ -145,7 +145,7 @@ export function LevelBadge({ level, plain = false, chevron = false, className }:
       title={t('levels.label')}
     >
       <LevelShield fill={LEVEL_FILL[level]} />
-      {label}
+      <span data-level-label>{label}</span>
       {chevron ? <LevelChevron /> : null}
     </span>
   )

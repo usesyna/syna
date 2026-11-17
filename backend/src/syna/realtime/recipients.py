@@ -76,6 +76,16 @@ def to_workspace(workspace_id: uuid.UUID) -> Recipients:
     return Recipients("workspace", workspace_id=workspace_id)
 
 
+# Resolved by the domain that knows who shares a conversation with whom (``syna.messaging``).
+PERSON = "person"
+
+
+def to_person(workspace_id: uuid.UUID, user_id: uuid.UUID) -> Recipients:
+    """The people who see this person in the workspace: its members, and the guests who
+    share a conversation with the person."""
+    return Recipients(PERSON, workspace_id=workspace_id, id=user_id)
+
+
 def to_project(workspace_id: uuid.UUID, project_id: uuid.UUID, level_rank: int) -> Recipients:
     """Everyone who sees content of the project at this confidentiality level."""
     return Recipients("project", workspace_id=workspace_id, id=project_id, level_rank=level_rank)

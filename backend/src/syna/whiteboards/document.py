@@ -43,18 +43,37 @@ Every time the document is stored, the server computes:
   Excalidraw stores as text elements bound to their container) and the names of
   frames, one line each, top to bottom then left to right. It feeds the memory
   mirror, hence search.
+* the **cards** (:func:`cards`): the pages, databases and whiteboards the scene
+  shows, kept in ``whiteboard_references``.
+
+Cards
+-----
+A card is an Excalidraw ``embeddable`` element that stands for a page, a
+database or another whiteboard. It carries the target's kind and id and the
+app's own path to it, never its title or text: the scene is one document read by
+people with different rights, and each of them sees the target as they may
+(``GET /whiteboards/{id}/cards``)::
+
+    {"type": "embeddable", "link": "/pages/<id>",
+     "customData": {"syna": {"kind": "page", "id": "<id>"}}, ...}
+
+``kind`` is ``page`` or ``database`` (link ``/pages/<id>``) or ``whiteboard``
+(link ``/whiteboards/<id>``). Any other embeddable, an external address above
+all, is not a card: the server reads nothing from it and fetches nothing.
 
 An entry that does not have this shape (a client wrote something else) is
 skipped, never an error: the state is still stored and synchronized. A value
 nested deeper than `MAX_DEPTH` is left out of the scene.
 
 A scene replaced over HTTP is checked first (:func:`element_problem`): the
-fields the server reads have their type, and every value is one a document
-and PostgreSQL can hold.
+fields the server reads have their type, card metadata has the form above, and
+every value is one a document and PostgreSQL can hold.
 """
 
 import contextlib
 import math
+import uuid
+from dataclasses import dataclass
 from typing import Any
 
 from pycrdt import Doc, Map
@@ -153,7 +172,26 @@ def element_problem(element: Json) -> tuple[str, str] | None:
     for field, value in element.items():
         if not _storable(field) or not _storable(value, 1):
             return field, f"holds values nested deeper than {MAX_DEPTH} or that JSON cannot hold"
+    if _card_metadata_problem(element.get("customData")):
+        return "customData", "the card needs a kind among page, database, whiteboard and an id"
     return None
+
+
+def _card_metadata_problem(data: Any) -> bool:
+    """Whether ``customData.syna`` (the app's card metadata) is there without the card's form."""
+    if not isinstance(data, dict) or "syna" not in data:
+        return False
+    syna = data["syna"]
+    if not isinstance(syna, dict):
+        return True
+    kind, raw = syna.get("kind"), syna.get("id")
+    if not isinstance(kind, str) or kind not in CARD_PATHS or not isinstance(raw, str):
+        return True
+    try:
+        uuid.UUID(raw)
+    except ValueError:
+        return True
+    return False
 
 
 # --- Reading ----------------------------------------------------------------
@@ -215,6 +253,52 @@ def text_of(elements: list[Json]) -> str:
             found.append((_number(element.get("y")), _number(element.get("x")), text.strip()))
     found.sort(key=lambda entry: entry[:2])
     return "\n".join(text for _, _, text in found)[:MAX_TEXT_CHARS]
+
+
+@dataclass(frozen=True, slots=True)
+class Card:
+    """What a card on a whiteboard stands for, as written in the scene."""
+
+    kind: str
+    id: uuid.UUID
+
+
+# The kinds of card and the app's own path to each, without workspace or project:
+# a slug in the scene would tell every reader of the board where the target lives.
+CARD_PATHS = {"page": "/pages/", "database": "/pages/", "whiteboard": "/whiteboards/"}
+
+
+def card_of(element: Json) -> Card | None:
+    """The target of an element when it is a card, else None."""
+    if element.get("type") != "embeddable" or element.get("isDeleted"):
+        return None
+    data = element.get("customData")
+    syna = data.get("syna") if isinstance(data, dict) else None
+    if not isinstance(syna, dict):
+        return None
+    kind, raw, link = syna.get("kind"), syna.get("id"), element.get("link")
+    # Types first: a client may have written anything, unhashable values included.
+    if not isinstance(kind, str) or not isinstance(raw, str) or not isinstance(link, str):
+        return None
+    if kind not in CARD_PATHS:
+        return None
+    try:
+        target = uuid.UUID(raw)
+    except ValueError:
+        return None
+    if link.strip() != f"{CARD_PATHS[kind]}{target}":
+        return None
+    return Card(kind, target)
+
+
+def cards(elements: list[Json]) -> list[Card]:
+    """The cards of a scene in z-order, each target once (the kind of its first card)."""
+    found: dict[uuid.UUID, Card] = {}
+    for element in elements:
+        card = card_of(element) if isinstance(element, dict) else None
+        if card is not None and card.id not in found:
+            found[card.id] = card
+    return list(found.values())
 
 
 def _number(value: Any) -> float:

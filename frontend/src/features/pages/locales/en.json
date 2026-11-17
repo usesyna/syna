@@ -13,7 +13,7 @@
     "collapse": "Collapse {{name}}",
     "newPageIn": "New page in {{name}}",
     "addTo": "Add to {{name}}",
-    "newSubpage": "New page inside {{title}}",
+    "newSubpage": "Add inside {{title}}",
     "actions": "Actions for {{title}}",
     "addSubpage": "New page inside",
     "rename": "Rename",
@@ -135,11 +135,12 @@
     "restoreHelp": "Restoring makes the page look like this version again. It is saved as a new version: what the page says now stays in the list, so nothing is lost.",
     "restoreThis": "Restore this version",
     "restored": "The page is back to the version of {{when}}",
+    "tooLarge": "This version is too large to restore",
     "closePreview": "Close"
   },
   "trash": {
     "title": "Trash",
-    "lead": "Pages and whiteboards moved to the trash stay here for 30 days, then they are deleted for good. Restoring a page brings back the pages that were inside it too.",
+    "lead": "Pages and whiteboards moved to the trash stay here for 30 days, then they are deleted for good. Restoring a page brings back the pages and whiteboards that were inside it too.",
     "listLabel": "Pages and whiteboards in the trash, most recent first",
     "loading": "Loading the trash",
     "emptyTitle": "The trash is empty",
@@ -159,7 +160,9 @@
     "undo": "Undo",
     "restored": "“{{title}}” restored",
     "failed": "The page couldn't be moved to the trash",
-    "restoreFailed": "The page couldn't be restored"
+    "restoreFailed": "The page couldn't be restored",
+    "movedWithBoards_one": "The whiteboard inside it went too. Restoring the page within 30 days brings both back.",
+    "movedWithBoards_other": "The {{count}} whiteboards inside it went too. Restoring the page within 30 days brings them all back."
   },
   "purge": {
     "title": "Delete “{{title}}” for good?",
@@ -170,6 +173,7 @@
     "done": "“{{title}}” deleted for good"
   },
   "editor": {
+    "blocks": "Blocks",
     "callout": "Callout",
     "calloutHelp": "A note, a decision or a warning that must not be missed",
     "calloutTone": "Callout: {{tone}}. Change the type",
@@ -179,7 +183,13 @@
       "warning": "warning"
     },
     "turnInto": "Turn into",
-    "duplicate": "Duplicate"
+    "duplicate": "Duplicate",
+    "columns": {
+      "two": "2 columns",
+      "twoHelp": "Two blocks side by side",
+      "three": "3 columns",
+      "threeHelp": "Three blocks side by side"
+    }
   },
   "upload": {
     "failed": "“{{name}}” couldn't be uploaded"

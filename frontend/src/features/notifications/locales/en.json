@@ -1,0 +1,166 @@
+{
+  "title": "Notifications",
+  "lead": "Mentions, replies and messages for you, in every conversation and page you can read.",
+  "bell": "Notifications",
+  "bellUnread_one": "Notifications, {{count}} unread",
+  "bellUnread_other": "Notifications, {{count}} unread",
+  "someone": "Someone",
+  "unread": "Unread",
+  "view": {
+    "label": "Show",
+    "all": "All",
+    "unread": "Unread"
+  },
+  "markAll": "Mark all as read",
+  "more": "Show earlier",
+  "settings": {
+    "inApp": {
+      "title": "In the app",
+      "lead": "Always on",
+      "body": "Mentions, replies and direct messages always reach the bell. Below you choose what also finds you outside the app, and when to be left alone."
+    },
+    "saveFailed": "Couldn't save that change",
+    "email": {
+      "title": "Email",
+      "lead": "For what you haven't seen",
+      "switch": "Send me emails about notifications",
+      "delay": "Wait before emailing",
+      "delayHelp": "An email goes out only if the notification is still unread after this time.",
+      "minutes_one": "{{count}} minute",
+      "minutes_other": "{{count}} minutes",
+      "hours_one": "{{count}} hour",
+      "hours_other": "{{count}} hours",
+      "offNote": "No emails are sent. Notifications still reach the bell.",
+      "unavailable": "This server doesn't send email, so there is nothing to set here."
+    },
+    "push": {
+      "title": "Push",
+      "lead": "On this device",
+      "checking": "Checking this device",
+      "state": {
+        "unsupported": "This browser can't receive push",
+        "unavailable": "Push isn't set up on this server",
+        "blocked": "Notifications are blocked in this browser",
+        "on": "Push is on for this device",
+        "off": "Push is off on this device"
+      },
+      "body": {
+        "unsupported": "On iPhone and iPad, add Syna to the Home Screen first, then open it from there. Other browsers that lack push support can't use it at all.",
+        "unavailable": "An administrator has to set the push keys of the server before devices can subscribe. Email and the bell still work.",
+        "blocked": "You blocked notifications for this site. Allow them in the site settings of your browser, then come back and turn push on.",
+        "on": "Notifications reach this device even when Syna is closed, except during your quiet hours or a pause.",
+        "off": "Turn it on to get mentions and messages on this device when Syna is closed. Your browser will ask for permission."
+      },
+      "failure": {
+        "blocked": "Your browser blocked notifications for this site. Allow them in its site settings.",
+        "dismissed": "No permission was given, so push stays off. You can try again whenever you like.",
+        "unsupported": "This browser can't receive push.",
+        "failed": "Couldn't subscribe this device. Try again in a moment."
+      },
+      "turnOn": "Turn on",
+      "turnOff": "Turn off",
+      "offFailed": "Couldn't turn push off",
+      "test": "Send a test",
+      "testSent": "Test sent to the device",
+      "testFailed": "The test didn't arrive",
+      "others": "Other devices",
+      "unnamed": "Unnamed device",
+      "lastUsed": "used {{when}}",
+      "remove": "Remove"
+    },
+    "quiet": {
+      "title": "Quiet hours",
+      "lead": "Left alone",
+      "switch": "Do not disturb every day",
+      "from": "From",
+      "until": "Until",
+      "save": "Save hours",
+      "overnight": "Nothing is emailed or pushed from {{from}} until {{until}} the next morning.",
+      "sameDay": "Nothing is emailed or pushed from {{from}} to {{until}}.",
+      "problem": {
+        "incomplete": "Give both a start and an end.",
+        "same": "The start and the end can't be the same time.",
+        "invalid": "Use a time such as 22:00."
+      },
+      "zone": "Time zone",
+      "zoneHelp": "Quiet hours and scheduled messages follow this zone."
+    },
+    "pause": {
+      "title": "Pause",
+      "help": "Stop emails and push for a while. The bell keeps collecting.",
+      "hour": "For an hour",
+      "tomorrow": "Until tomorrow morning",
+      "week": "For a week",
+      "until": "Paused until {{when}}.",
+      "resume": "Resume now"
+    },
+    "text": {
+      "title": "Message text",
+      "lead": "Outside the app",
+      "legend": "What emails and push carry",
+      "default": "Follow the workspace",
+      "defaultHelp": "Use what each workspace decided.",
+      "summary": "Who and where only",
+      "summaryHelp": "No text of messages or comments leaves Syna.",
+      "full": "Include the text",
+      "fullHelp": "The start of the message, so you can answer without opening it.",
+      "ceiling": "A workspace can set a ceiling: where it allows summaries only, that wins over this choice."
+    },
+    "levels": {
+      "title": "Conversations",
+      "lead": "One by one",
+      "body": "What each conversation of {{name}} notifies you about. Direct messages default to everything, channels to mentions.",
+      "empty": "You haven't joined any conversation here yet.",
+      "muted": "Muted",
+      "for": "Notify me about {{name}}",
+      "all": "Every message",
+      "mentions": "Mentions",
+      "nothing": "Nothing"
+    }
+  },
+  "elsewhere_one": "{{count}} unread in another workspace",
+  "elsewhere_other": "{{count}} unread in other workspaces",
+  "empty": {
+    "title": "Nothing yet",
+    "body": "When someone mentions you, replies in a thread you follow or writes to you, it shows up here.",
+    "unreadTitle": "You're all caught up",
+    "unreadBody": "Nothing unread. Mentions and replies will appear here as they come."
+  },
+  "kinds": {
+    "mention": "mentioned you",
+    "mention_place": "mentioned you in {{place}}",
+    "direct_message": "sent you a message",
+    "direct_message_place": "sent you a message",
+    "thread_reply": "replied in a thread",
+    "thread_reply_place": "replied in a thread in {{place}}",
+    "message": "posted",
+    "message_place": "posted in {{place}}",
+    "conversation_added": "added you to a conversation",
+    "conversation_added_place": "added you to {{place}}",
+    "comment_mention": "mentioned you in a comment",
+    "comment_mention_place": "mentioned you in a comment on {{place}}",
+    "comment_reply": "replied to a comment",
+    "comment_reply_place": "replied to a comment on {{place}}",
+    "comment_thread_opened": "started a discussion",
+    "comment_thread_opened_place": "started a discussion on {{place}}",
+    "comment_thread_resolved": "resolved a discussion",
+    "comment_thread_resolved_place": "resolved a discussion on {{place}}",
+    "scheduled_message_failed": "A scheduled message could not be sent. Open it to fix or send it now.",
+    "scheduled_message_failed_place": "A scheduled message for {{place}} could not be sent. Open it to fix or send it now.",
+    "other": "has new activity for you",
+    "other_place": "has new activity for you in {{place}}"
+  },
+  "unsubscribe": {
+    "documentTitle": "Email notifications",
+    "workingTitle": "Turning off emails",
+    "doneTitle": "Notification emails are off",
+    "doneBody": "You will no longer get emails about mentions, replies and messages.",
+    "stillOn": "In-app notifications and push notifications on your devices are not affected. You can turn emails back on in your notification settings.",
+    "settings": "Notification settings",
+    "home": "Go to Syna",
+    "failedTitle": "This link did not work",
+    "failedBody": "It may be incomplete or no longer valid. Sign in and turn emails off in your notification settings instead.",
+    "retry": "Try again"
+  },
+  "settingsLink": "Notification settings"
+}

@@ -105,13 +105,29 @@ def document_vector(title: object, body: object, labels: object = "") -> ColumnE
 
 
 def prefix_query(text: str) -> str | None:
-    """A ``to_tsquery('simple', ...)`` string: every typed word as a prefix of a title word.
+    """A ``tsquery`` in text form: every typed word as a prefix of a title word.
 
-    Only letters and digits reach it, so what a person types cannot change the
-    query syntax. None when nothing is left.
+    The parser of the index keeps some words with punctuation inside whole
+    (``3.0``, ``v2.1``, ``ops@example.com``) and splits others (``x_y``), so a
+    word typed with punctuation inside matches either way: as one prefix, or as
+    the prefixes of its pieces. Each word is a quoted lexeme, so what a person
+    types cannot change the query syntax. None when nothing is left.
     """
-    words = _PREFIX_WORD.findall(fold(text))[:MAX_PREFIX_WORDS]
-    return " & ".join(f"{word}:*A" for word in words) or None
+    words: list[str] = []
+    for chunk in fold(text).split():
+        pieces = _PREFIX_WORD.findall(chunk)
+        if not pieces:
+            continue
+        whole = chunk[chunk.find(pieces[0]) : chunk.rfind(pieces[-1]) + len(pieces[-1])]
+        alone = " & ".join(_prefix(piece) for piece in pieces)
+        words.append(alone if len(pieces) == 1 else f"({_prefix(whole)} | ({alone}))")
+    return " & ".join(words[:MAX_PREFIX_WORDS]) or None
+
+
+def _prefix(lexeme: str) -> str:
+    """A lexeme of a title, quoted for a ``tsquery``, matched as a prefix."""
+    escaped = lexeme.replace("\\", "\\\\").replace("'", "''")
+    return f"'{escaped}':*A"
 
 
 def text_query(query: object) -> ColumnElement:
