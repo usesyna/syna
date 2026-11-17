@@ -432,6 +432,8 @@ async def add_bookmark(self, ctx, input: AddBookmark) -> AddedBookmark:
     return AddedBookmark(id=response.json()["id"])
 ```
 
+An action that changes an object the connection imports, such as commenting on an issue, says which one with `target`: a function of the input returning a `Target`, with the `external_id` of the item, `metadata` values it carries or its `title` (plus its `type` when other items share them), or a list of equivalent targets. Syna finds that item and refuses the action, without calling the connector, to anyone who cannot read it: `@action(description="Comment on an issue.", target=lambda input: Target(metadata={"key": input.issue}, type="issue"))`. An action that only creates something has no target.
+
 ## Versions
 
 `Manifest.sdk_version` records the SDK version a connector was written for; it defaults to the installed one. Syna loads a connector when `is_compatible(manifest.sdk_version)` holds: same major version, and a minor version not newer than the running SDK. Until 1.0 the minor version must match exactly, so pin the dependency as `syna-connector-sdk>=0.1,<0.2`.

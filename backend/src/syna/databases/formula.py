@@ -1,0 +1,876 @@
+"""The formula language of database properties.
+
+A formula is parsed by the hand-written tokenizer and recursive-descent parser
+below and evaluated by walking the tree: nothing reaches ``eval``, attribute
+access or imports, and only the functions of :data:`FUNCTIONS` can be called.
+
+Syntax
+------
+* Literals: numbers (``3``, ``2.5``, ``1e3``), text in double or single quotes
+  with ``\\"``, ``\\'``, ``\\\\``, ``\\n`` and ``\\t`` escapes, ``true``, ``false``.
+* Property values: ``prop("Name")``; the name must be a literal.
+* Operators, from the loosest to the tightest: ``or`` / ``||``, ``and`` /
+  ``&&``, ``not`` / ``!``, comparisons ``== != < <= > >=``, ``+ -``,
+  ``* / %``, unary ``-``, ``^`` (power, right-associative). ``+`` joins text
+  when either side is text.
+* Calls: ``name(arg, ...)``.
+
+Values are empty (``null``), numbers, text, booleans, dates (a day, or an
+instant in UTC) and lists (multi-select, people, relations, files). An empty
+operand makes arithmetic empty; text functions read it as ``""``.
+
+Evaluation is budgeted: the source length, the number of nodes, the nesting
+depth, the steps of one evaluation and the length of text results are bounded.
+Any problem raises :class:`FormulaError`, which the caller turns into the error
+value of one cell.
+"""
+
+import math
+import re
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
+from datetime import UTC, date, datetime, timedelta
+from typing import Any
+
+MAX_SOURCE = 2000
+MAX_NODES = 500
+MAX_DEPTH = 40
+MAX_STEPS = 10_000
+MAX_TEXT = 10_000
+MAX_LIST = 1000
+
+type Value = bool | float | str | date | datetime | list[Any] | None
+
+
+@dataclass(frozen=True, slots=True)
+class Failed:
+    """A property value that could not be computed: a formula that reads it fails."""
+
+    message: str
+
+
+class FormulaError(Exception):
+    def __init__(
+        self, message: str, position: int | None = None, *, code: str | None = None
+    ) -> None:
+        super().__init__(message)
+        self.message = message
+        self.position = position
+        # Set when the caller tells this error apart: ``too_large`` (see ``compute``).
+        self.code = code
+
+
+# --- Tokens -----------------------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class Token:
+    kind: str  # number, string, name, op, end
+    value: Any
+    position: int
+    end: int
+
+
+_NUMBER = re.compile(r"(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?")
+_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+_OPERATORS = ("==", "!=", "<=", ">=", "&&", "||", "+", "-", "*", "/", "%", "^", "<", ">", "!")
+_PUNCTUATION = ("(", ")", ",")
+_ESCAPES = {'"': '"', "'": "'", "\\": "\\", "n": "\n", "t": "\t"}
+
+
+def tokenize(source: str) -> list[Token]:
+    if len(source) > MAX_SOURCE:
+        raise FormulaError(f"A formula is limited to {MAX_SOURCE} characters")
+    tokens: list[Token] = []
+    index = 0
+    while index < len(source):
+        char = source[index]
+        if char.isspace():
+            index += 1
+            continue
+        start = index
+        if char in "\"'":
+            index += 1
+            parts: list[str] = []
+            while True:
+                if index >= len(source):
+                    raise FormulaError("Text is not closed", start)
+                current = source[index]
+                if current == char:
+                    index += 1
+                    break
+                if current == "\\":
+                    escaped = source[index + 1 : index + 2]
+                    if escaped not in _ESCAPES:
+                        raise FormulaError("Unknown escape in text", index)
+                    parts.append(_ESCAPES[escaped])
+                    index += 2
+                    continue
+                parts.append(current)
+                index += 1
+            tokens.append(Token("string", "".join(parts), start, index))
+            continue
+        number = _NUMBER.match(source, index)
+        if number:
+            value = float(number.group())
+            if not math.isfinite(value):
+                raise FormulaError("Number too large", start)
+            index = number.end()
+            tokens.append(Token("number", value, start, index))
+            continue
+        name = _NAME.match(source, index)
+        if name:
+            index = name.end()
+            tokens.append(Token("name", name.group(), start, index))
+            continue
+        symbol = next(
+            (op for op in (*_OPERATORS, *_PUNCTUATION) if source.startswith(op, index)), None
+        )
+        if symbol is None:
+            raise FormulaError(f"Unexpected character {char!r}", start)
+        index += len(symbol)
+        tokens.append(Token("op", symbol, start, index))
+    tokens.append(Token("end", None, len(source), len(source)))
+    return tokens
+
+
+# --- Syntax tree ------------------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class Literal:
+    value: Value
+
+
+@dataclass(frozen=True, slots=True)
+class Prop:
+    name: str
+    position: int
+
+
+@dataclass(frozen=True, slots=True)
+class Unary:
+    op: str
+    operand: "Node"
+    position: int
+
+
+@dataclass(frozen=True, slots=True)
+class Binary:
+    op: str
+    left: "Node"
+    right: "Node"
+    position: int
+
+
+@dataclass(frozen=True, slots=True)
+class Call:
+    name: str
+    args: tuple["Node", ...]
+    position: int
+
+
+type Node = Literal | Prop | Unary | Binary | Call
+
+_COMPARISONS = ("==", "!=", "<", "<=", ">", ">=")
+
+
+class _Parser:
+    def __init__(self, tokens: list[Token]) -> None:
+        self.tokens = tokens
+        self.index = 0
+        self.nodes = 0
+        self.depth = 0
+
+    @property
+    def current(self) -> Token:
+        return self.tokens[self.index]
+
+    def advance(self) -> Token:
+        token = self.tokens[self.index]
+        self.index += 1
+        return token
+
+    def at(self, *values: str) -> bool:
+        token = self.current
+        return (token.kind == "op" and token.value in values) or (
+            token.kind == "name" and token.value in values
+        )
+
+    def expect(self, value: str) -> Token:
+        if not (self.current.kind == "op" and self.current.value == value):
+            raise FormulaError(f"Expected {value!r}", self.current.position)
+        return self.advance()
+
+    def node(self, node: Node) -> Node:
+        self.nodes += 1
+        if self.nodes > MAX_NODES:
+            raise FormulaError("This formula is too long")
+        return node
+
+    def nested(self, parse: Callable[[], Node]) -> Node:
+        self.depth += 1
+        if self.depth > MAX_DEPTH:
+            raise FormulaError("This formula is nested too deeply", self.current.position)
+        try:
+            return parse()
+        finally:
+            self.depth -= 1
+
+    def parse(self) -> Node:
+        if self.current.kind == "end":
+            raise FormulaError("The formula is empty", 0)
+        node = self.expression()
+        if self.current.kind != "end":
+            raise FormulaError(
+                "Unexpected text after the end of the formula", self.current.position
+            )
+        return node
+
+    def expression(self) -> Node:
+        return self.nested(self.disjunction)
+
+    def disjunction(self) -> Node:
+        left = self.conjunction()
+        while self.at("or", "||") and not self._is_call():
+            token = self.advance()
+            left = self.node(Binary("or", left, self.conjunction(), token.position))
+        return left
+
+    def conjunction(self) -> Node:
+        left = self.negation()
+        while self.at("and", "&&") and not self._is_call():
+            token = self.advance()
+            left = self.node(Binary("and", left, self.negation(), token.position))
+        return left
+
+    def negation(self) -> Node:
+        if self.at("not", "!"):
+            token = self.advance()
+            return self.node(Unary("not", self.nested(self.negation), token.position))
+        return self.comparison()
+
+    def comparison(self) -> Node:
+        left = self.additive()
+        while self.current.kind == "op" and self.current.value in _COMPARISONS:
+            token = self.advance()
+            left = self.node(Binary(token.value, left, self.additive(), token.position))
+        return left
+
+    def additive(self) -> Node:
+        left = self.multiplicative()
+        while self.at("+", "-"):
+            token = self.advance()
+            left = self.node(Binary(token.value, left, self.multiplicative(), token.position))
+        return left
+
+    def multiplicative(self) -> Node:
+        left = self.unary()
+        while self.at("*", "/", "%"):
+            token = self.advance()
+            left = self.node(Binary(token.value, left, self.unary(), token.position))
+        return left
+
+    def unary(self) -> Node:
+        if self.at("-"):
+            token = self.advance()
+            return self.node(Unary("-", self.nested(self.unary), token.position))
+        if self.at("+"):
+            self.advance()
+            return self.nested(self.unary)
+        return self.power()
+
+    def power(self) -> Node:
+        base = self.primary()
+        if self.at("^"):
+            token = self.advance()
+            return self.node(Binary("^", base, self.nested(self.unary), token.position))
+        return base
+
+    def _is_call(self) -> bool:
+        following = self.tokens[self.index + 1]
+        return following.kind == "op" and following.value == "("
+
+    def primary(self) -> Node:
+        token = self.current
+        if token.kind in ("number", "string"):
+            self.advance()
+            return self.node(Literal(token.value))
+        if token.kind == "op" and token.value == "(":
+            self.advance()
+            inner = self.expression()
+            self.expect(")")
+            return inner
+        if token.kind == "name":
+            if token.value in ("true", "false"):
+                self.advance()
+                return self.node(Literal(token.value == "true"))
+            if self._is_call():
+                return self.call()
+            raise FormulaError(
+                f'Unknown name {token.value!r}: use prop("{token.value}") for a property',
+                token.position,
+            )
+        if token.kind == "end":
+            raise FormulaError("The formula ends too early", token.position)
+        raise FormulaError(f"Unexpected {token.value!r}", token.position)
+
+    def call(self) -> Node:
+        name = self.advance()
+        self.expect("(")
+        args: list[Node] = []
+        if not self.at(")"):
+            args.append(self.expression())
+            while self.at(","):
+                self.advance()
+                args.append(self.expression())
+        self.expect(")")
+        if name.value == "prop":
+            if (
+                len(args) != 1
+                or not isinstance(args[0], Literal)
+                or not isinstance(args[0].value, str)
+            ):
+                raise FormulaError("prop() takes the name of a property in quotes", name.position)
+            return self.node(Prop(args[0].value, name.position))
+        function = FUNCTIONS.get(name.value)
+        if function is None:
+            raise FormulaError(f"Unknown function {name.value!r}", name.position)
+        low, high = function.arity
+        if len(args) < low or (high is not None and len(args) > high):
+            raise FormulaError(f"Wrong number of arguments for {name.value}()", name.position)
+        return self.node(Call(name.value, tuple(args), name.position))
+
+
+def parse(source: str) -> Node:
+    """The syntax tree of a formula; raises :class:`FormulaError` with a position."""
+    return _Parser(tokenize(source)).parse()
+
+
+def references(node: Node) -> list[str]:
+    """Names of the properties a formula reads, in order of appearance, once each."""
+    found: list[str] = []
+
+    def walk(current: Node) -> None:
+        if isinstance(current, Prop):
+            if current.name not in found:
+                found.append(current.name)
+        elif isinstance(current, Unary):
+            walk(current.operand)
+        elif isinstance(current, Binary):
+            walk(current.left)
+            walk(current.right)
+        elif isinstance(current, Call):
+            for arg in current.args:
+                walk(arg)
+
+    walk(node)
+    return found
+
+
+def rename_references(source: str, old: str, new: str) -> str:
+    """The formula with ``prop("old")`` rewritten as ``prop("new")``.
+
+    Works on tokens, so text that merely contains the name is left alone. A
+    formula that does not tokenize is returned unchanged.
+    """
+    try:
+        tokens = tokenize(source)
+    except FormulaError:
+        return source
+    quoted = '"' + new.replace("\\", "\\\\").replace('"', '\\"') + '"'
+    result, last = [], 0
+    for index, token in enumerate(tokens[:-3]):
+        argument = tokens[index + 2]
+        if (
+            token.kind == "name"
+            and token.value == "prop"
+            and tokens[index + 1].value == "("
+            and argument.kind == "string"
+            and argument.value == old
+            and tokens[index + 3].value == ")"
+        ):
+            result.append(source[last : argument.position])
+            result.append(quoted)
+            last = argument.end
+    result.append(source[last:])
+    return "".join(result)
+
+
+# --- Values -----------------------------------------------------------------
+
+
+def type_name(value: Value) -> str:
+    if value is None:
+        return "empty"
+    if isinstance(value, bool):
+        return "boolean"
+    if isinstance(value, int | float):
+        return "number"
+    if isinstance(value, str):
+        return "text"
+    if isinstance(value, date):
+        return "date"
+    return "list"
+
+
+def to_json(value: Value) -> dict[str, Any]:
+    """The typed JSON of a result: ``{"type": ..., "value": ...}``."""
+    return {"type": type_name(value), "value": json_value(value)}
+
+
+def json_value(value: Value) -> Any:
+    if isinstance(value, float):
+        return int(value) if value.is_integer() and abs(value) < 2**53 else value
+    if isinstance(value, datetime):
+        return value.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    if isinstance(value, date):
+        return value.isoformat()
+    if isinstance(value, list):
+        return [json_value(item) for item in value]
+    return value
+
+
+def format_value(value: Value) -> str:
+    """A value as text, the way ``format()`` and text concatenation show it."""
+    if value is None:
+        return ""
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, float):
+        if value.is_integer() and abs(value) < 1e15:
+            return str(int(value))
+        return repr(value)
+    if isinstance(value, int):
+        return str(value)
+    if isinstance(value, datetime):
+        return value.astimezone(UTC).strftime("%Y-%m-%d %H:%M")
+    if isinstance(value, date):
+        return value.isoformat()
+    if isinstance(value, list):
+        return ", ".join(format_value(item) for item in value)
+    return value
+
+
+def is_empty(value: Value) -> bool:
+    return value is None or value == "" or value == [] or value is False or value == 0
+
+
+def as_datetime(value: date) -> datetime:
+    if isinstance(value, datetime):
+        return value
+    return datetime(value.year, value.month, value.day, tzinfo=UTC)
+
+
+# --- Evaluation -------------------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class Function:
+    arity: tuple[int, int | None]
+    implementation: Callable[..., Value]
+    # Lazy functions receive the unevaluated arguments and the evaluator.
+    lazy: bool = False
+
+
+class _Evaluator:
+    def __init__(self, props: Mapping[str, Value | Failed], now: datetime) -> None:
+        self.props = props
+        self.now = now
+        self.steps = 0
+
+    def eval(self, node: Node) -> Value:
+        self.steps += 1
+        if self.steps > MAX_STEPS:
+            raise FormulaError("This formula takes too long to evaluate")
+        if isinstance(node, Literal):
+            return node.value
+        if isinstance(node, Prop):
+            if node.name not in self.props:
+                raise FormulaError(f"Unknown property {node.name!r}", node.position)
+            value = self.props[node.name]
+            if isinstance(value, Failed):
+                raise FormulaError(value.message, node.position)
+            return value
+        if isinstance(node, Unary):
+            operand = self.eval(node.operand)
+            if node.op == "not":
+                return not _truthy(operand)
+            if operand is None:
+                return None
+            return -_number(operand, "-")
+        if isinstance(node, Binary):
+            return self.binary(node)
+        function = FUNCTIONS[node.name]
+        if function.lazy:
+            return function.implementation(self, node.args)
+        args = [self.eval(arg) for arg in node.args]
+        try:
+            return _checked(function.implementation(self, *args))
+        except FormulaError:
+            raise
+        except (OverflowError, ValueError, ZeroDivisionError) as error:
+            raise FormulaError(f"{node.name}(): {error}", node.position) from error
+
+    def binary(self, node: Binary) -> Value:
+        if node.op == "and":
+            return _truthy(self.eval(node.left)) and _truthy(self.eval(node.right))
+        if node.op == "or":
+            return _truthy(self.eval(node.left)) or _truthy(self.eval(node.right))
+        left, right = self.eval(node.left), self.eval(node.right)
+        if node.op in _COMPARISONS:
+            return _compare(node.op, left, right)
+        if node.op == "+" and (isinstance(left, str) or isinstance(right, str)):
+            return _text(format_value(left) + format_value(right))
+        if left is None or right is None:
+            return None
+        a, b = _number(left, node.op), _number(right, node.op)
+        try:
+            if node.op == "+":
+                result = a + b
+            elif node.op == "-":
+                result = a - b
+            elif node.op == "*":
+                result = a * b
+            elif node.op == "/":
+                result = a / b
+            elif node.op == "%":
+                result = math.fmod(a, b)
+            else:
+                result = math.pow(a, b)
+        except ZeroDivisionError as error:
+            raise FormulaError("Division by zero", node.position) from error
+        except (OverflowError, ValueError) as error:
+            raise FormulaError("The result is not a valid number", node.position) from error
+        return _checked(result)
+
+
+def _checked(value: Value) -> Value:
+    if isinstance(value, float) and not math.isfinite(value):
+        raise FormulaError("The result is not a valid number")
+    if isinstance(value, str) and len(value) > MAX_TEXT:
+        raise FormulaError(f"Text results are limited to {MAX_TEXT} characters")
+    if isinstance(value, list) and len(value) > MAX_LIST:
+        raise FormulaError(f"Lists are limited to {MAX_LIST} items")
+    return value
+
+
+def _text(value: str) -> str:
+    return _checked(value)  # type: ignore[return-value]
+
+
+def _truthy(value: Value) -> bool:
+    if isinstance(value, bool):
+        return value
+    return not is_empty(value)
+
+
+def _number(value: Value, where: str) -> float:
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        raise FormulaError(f"{where} expects numbers, not {type_name(value)}")
+    return float(value)
+
+
+def _comparable(left: Value, right: Value) -> tuple[Any, Any] | None:
+    if isinstance(left, bool) or isinstance(right, bool):
+        if isinstance(left, bool) and isinstance(right, bool):
+            return left, right
+        return None
+    if isinstance(left, int | float) and isinstance(right, int | float):
+        return left, right
+    if isinstance(left, str) and isinstance(right, str):
+        return left, right
+    if isinstance(left, date) and isinstance(right, date):
+        return as_datetime(left), as_datetime(right)
+    return None
+
+
+def _compare(op: str, left: Value, right: Value) -> bool:
+    pair = _comparable(left, right)
+    if op in ("==", "!="):
+        equal = pair[0] == pair[1] if pair else (left == right if left is None else False)
+        if pair is None and isinstance(left, list) and isinstance(right, list):
+            equal = left == right
+        return equal if op == "==" else not equal
+    if left is None or right is None:
+        return False
+    if pair is None:
+        raise FormulaError(f"Cannot compare {type_name(left)} with {type_name(right)}")
+    a, b = pair
+    return {"<": a < b, "<=": a <= b, ">": a > b, ">=": a >= b}[op]
+
+
+def evaluate(
+    node: Node, props: Mapping[str, Value | Failed], *, now: datetime | None = None
+) -> Value:
+    """Evaluate a parsed formula with the values of the properties it reads, by name."""
+    return _checked(_Evaluator(props, now or datetime.now(UTC)).eval(node))
+
+
+# --- Functions --------------------------------------------------------------
+
+
+def _if(evaluator: _Evaluator, args: Sequence[Node]) -> Value:
+    return evaluator.eval(args[1] if _truthy(evaluator.eval(args[0])) else args[2])
+
+
+def _and(evaluator: _Evaluator, args: Sequence[Node]) -> Value:
+    return all(_truthy(evaluator.eval(arg)) for arg in args)
+
+
+def _or(evaluator: _Evaluator, args: Sequence[Node]) -> Value:
+    return any(_truthy(evaluator.eval(arg)) for arg in args)
+
+
+def _string(value: Value, function: str) -> str:
+    if value is None:
+        return ""
+    if isinstance(value, str):
+        return value
+    raise FormulaError(f"{function}() expects text, not {type_name(value)}")
+
+
+def _concat(_: _Evaluator, *args: Value) -> Value:
+    if args and all(isinstance(arg, list) for arg in args):
+        return [item for arg in args for item in arg]  # type: ignore[union-attr]
+    return _text("".join(format_value(arg) for arg in args))
+
+
+def _length(_: _Evaluator, value: Value) -> Value:
+    if value is None:
+        return 0.0
+    if isinstance(value, str | list):
+        return float(len(value))
+    raise FormulaError(f"length() expects text or a list, not {type_name(value)}")
+
+
+def _contains(_: _Evaluator, haystack: Value, needle: Value) -> Value:
+    if isinstance(haystack, list):
+        return any(_compare("==", item, needle) for item in haystack)
+    return format_value(needle) in _string(haystack, "contains")
+
+
+def _replace(_: _Evaluator, value: Value, old: Value, new: Value) -> Value:
+    text, old_text, new_text = (_string(v, "replace") for v in (value, old, new))
+    if not old_text:
+        return text
+    growth = text.count(old_text) * (len(new_text) - len(old_text))
+    if len(text) + growth > MAX_TEXT:
+        raise FormulaError(f"Text results are limited to {MAX_TEXT} characters")
+    return text.replace(old_text, new_text)
+
+
+def _numbers(args: Sequence[Value], function: str) -> list[float]:
+    flat: list[Value] = []
+    for arg in args:
+        flat.extend(arg if isinstance(arg, list) else [arg])
+    return [_number(value, f"{function}()") for value in flat if value is not None]
+
+
+def _round(_: _Evaluator, value: Value, digits: Value = 0.0) -> Value:
+    if value is None:
+        return None
+    places = int(_number(digits, "round()"))
+    if not 0 <= places <= 10:
+        raise FormulaError("round() keeps between 0 and 10 decimal places")
+    scale = 10.0**places
+    number = _number(value, "round()")
+    return math.copysign(math.floor(abs(number) * scale + 0.5) / scale, number)
+
+
+def _unary_number(function: Callable[[float], float], name: str) -> Callable[..., Value]:
+    def implementation(_: _Evaluator, value: Value) -> Value:
+        if value is None:
+            return None
+        return float(function(_number(value, f"{name}()")))
+
+    return implementation
+
+
+def _extreme(choose: Callable[..., Any], name: str) -> Callable[..., Value]:
+    def implementation(_: _Evaluator, *args: Value) -> Value:
+        flat: list[Value] = []
+        for arg in args:
+            flat.extend(arg if isinstance(arg, list) else [arg])
+        flat = [value for value in flat if value is not None]
+        if not flat:
+            return None
+        if all(isinstance(value, date) for value in flat):
+            return choose(flat, key=as_datetime)
+        return choose(_numbers(flat, name))
+
+    return implementation
+
+
+def _date(value: Value, function: str) -> date:
+    if isinstance(value, date):
+        return value
+    raise FormulaError(f"{function}() expects a date, not {type_name(value)}")
+
+
+_UNITS = ("years", "quarters", "months", "weeks", "days", "hours", "minutes", "seconds")
+
+
+def _unit(value: Value, function: str) -> str:
+    unit = _string(value, function).lower()
+    if not unit.endswith("s"):
+        unit += "s"
+    if unit not in _UNITS:
+        raise FormulaError(f"{function}() units are {', '.join(_UNITS)}")
+    return unit
+
+
+def _add_months(value: date, months: int) -> date:
+    total = value.year * 12 + value.month - 1 + months
+    year, month = divmod(total, 12)
+    if not 1 <= year <= 9999:
+        raise FormulaError("The date is out of range")
+    days = [31, 29 if year % 4 == 0 and (year % 100 or year % 400 == 0) else 28, 31, 30, 31, 30]
+    days += [31, 31, 30, 31, 30, 31]
+    return value.replace(year=year, month=month + 1, day=min(value.day, days[month]))
+
+
+def _date_add(_: _Evaluator, value: Value, amount: Value, unit: Value) -> Value:
+    if value is None:
+        return None
+    start, count, name = (
+        _date(value, "dateAdd"),
+        _number(amount, "dateAdd()"),
+        _unit(unit, "dateAdd"),
+    )
+    if abs(count) > 1e7:
+        raise FormulaError("The date is out of range")
+    try:
+        if name in ("years", "quarters", "months"):
+            months = int(count) * {"years": 12, "quarters": 3, "months": 1}[name]
+            return _add_months(start, months)
+        seconds = {"weeks": 604800, "days": 86400, "hours": 3600, "minutes": 60, "seconds": 1}
+        delta = timedelta(seconds=count * seconds[name])
+        if name in ("weeks", "days") and not isinstance(start, datetime) and count.is_integer():
+            return start + delta
+        return as_datetime(start) + delta
+    except OverflowError as error:
+        raise FormulaError("The date is out of range") from error
+
+
+def _date_between(_: _Evaluator, first: Value, second: Value, unit: Value) -> Value:
+    if first is None or second is None:
+        return None
+    a = as_datetime(_date(first, "dateBetween"))
+    b = as_datetime(_date(second, "dateBetween"))
+    name = _unit(unit, "dateBetween")
+    if name in ("years", "quarters", "months"):
+        months = (a.year - b.year) * 12 + a.month - b.month
+        later, earlier, sign = (a, b, 1) if a >= b else (b, a, -1)
+        if (later.day, later.time()) < (earlier.day, earlier.time()):
+            months -= sign
+        return float(int(months / {"years": 12, "quarters": 3, "months": 1}[name]))
+    seconds = {"weeks": 604800, "days": 86400, "hours": 3600, "minutes": 60, "seconds": 1}
+    return float(int((a - b).total_seconds() / seconds[name]))
+
+
+_MONTHS = (
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+    "December",
+)
+_DAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+_DATE_TOKENS = re.compile(r"\[[^\]]*\]|YYYY|YY|MMMM|MMM|MM|M|DD|D|dddd|ddd|HH|H|hh|h|mm|ss|A")
+
+
+def _format_date(_: _Evaluator, value: Value, pattern: Value = None) -> Value:
+    if value is None:
+        return ""
+    moment = _date(value, "formatDate")
+    has_time = isinstance(moment, datetime)
+    if pattern is None:
+        pattern = "YYYY-MM-DD HH:mm" if has_time else "YYYY-MM-DD"
+    text = _string(pattern, "formatDate")
+    if len(text) > 100:
+        raise FormulaError("formatDate() patterns are limited to 100 characters")
+    if has_time:
+        moment = moment.astimezone(UTC)  # type: ignore[union-attr]
+
+    def token(match: re.Match[str]) -> str:
+        code = match.group()
+        if code.startswith("["):
+            return code[1:-1]
+        hour = moment.hour if has_time else 0  # type: ignore[union-attr]
+        minute = moment.minute if has_time else 0  # type: ignore[union-attr]
+        second = moment.second if has_time else 0  # type: ignore[union-attr]
+        return {
+            "YYYY": f"{moment.year:04d}",
+            "YY": f"{moment.year % 100:02d}",
+            "MMMM": _MONTHS[moment.month - 1],
+            "MMM": _MONTHS[moment.month - 1][:3],
+            "MM": f"{moment.month:02d}",
+            "M": str(moment.month),
+            "DD": f"{moment.day:02d}",
+            "D": str(moment.day),
+            "dddd": _DAYS[moment.weekday()],
+            "ddd": _DAYS[moment.weekday()][:3],
+            "HH": f"{hour:02d}",
+            "H": str(hour),
+            "hh": f"{(hour % 12) or 12:02d}",
+            "h": str((hour % 12) or 12),
+            "mm": f"{minute:02d}",
+            "ss": f"{second:02d}",
+            "A": "AM" if hour < 12 else "PM",
+        }[code]
+
+    return _DATE_TOKENS.sub(token, text)
+
+
+def _to_number(_: _Evaluator, value: Value) -> Value:
+    if value is None:
+        return None
+    if isinstance(value, bool):
+        return 1.0 if value else 0.0
+    if isinstance(value, int | float):
+        return float(value)
+    if isinstance(value, date):
+        return float(int(as_datetime(value).timestamp() * 1000))
+    if isinstance(value, str):
+        try:
+            number = float(value.strip().replace(",", ""))
+        except ValueError:
+            return None
+        return number if math.isfinite(number) else None
+    raise FormulaError("toNumber() cannot read a list")
+
+
+FUNCTIONS: dict[str, Function] = {
+    "if": Function((3, 3), _if, lazy=True),
+    "and": Function((1, None), _and, lazy=True),
+    "or": Function((1, None), _or, lazy=True),
+    "not": Function((1, 1), lambda _, value: not _truthy(value)),
+    "concat": Function((1, None), _concat),
+    "length": Function((1, 1), _length),
+    "contains": Function((2, 2), _contains),
+    "lower": Function((1, 1), lambda _, value: _string(value, "lower").lower()),
+    "upper": Function((1, 1), lambda _, value: _text(_string(value, "upper").upper())),
+    "replace": Function((3, 3), _replace),
+    "round": Function((1, 2), _round),
+    "floor": Function((1, 1), _unary_number(math.floor, "floor")),
+    "ceil": Function((1, 1), _unary_number(math.ceil, "ceil")),
+    "abs": Function((1, 1), _unary_number(abs, "abs")),
+    "min": Function((1, None), _extreme(min, "min")),
+    "max": Function((1, None), _extreme(max, "max")),
+    "now": Function((0, 0), lambda evaluator: evaluator.now),
+    "today": Function((0, 0), lambda evaluator: evaluator.now.astimezone(UTC).date()),
+    "dateAdd": Function((3, 3), _date_add),
+    "dateBetween": Function((3, 3), _date_between),
+    "formatDate": Function((1, 2), _format_date),
+    "empty": Function((1, 1), lambda _, value: is_empty(value)),
+    "toNumber": Function((1, 1), _to_number),
+    "format": Function((1, 1), lambda _, value: _text(format_value(value))),
+}

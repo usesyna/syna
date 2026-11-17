@@ -1,5 +1,6 @@
 """Helpers of the search tests: a deterministic embedding provider and content builders."""
 
+import asyncio
 import hashlib
 import json
 import math
@@ -49,22 +50,43 @@ def fake_vector(text: str, dimensions: int) -> list[float]:
 
 
 class FakeEmbeddings:
-    """An OpenAI-compatible embeddings endpoint that records what it is sent."""
+    """An OpenAI-compatible embeddings endpoint that records what it is sent.
+
+    :meth:`hold` keeps one request open at the provider until :meth:`release`,
+    so a test can change something while the request is in flight.
+    """
 
     def __init__(self) -> None:
         self.inputs: list[str] = []
         self.models: list[str] = []
         self.status = 200
+        self.requests = 0
+        self.held = asyncio.Event()
+        self._hold_at: int | None = None
+        self._gate = asyncio.Event()
 
     def sent(self, fragment: str) -> bool:
         return any(fragment in text for text in self.inputs)
 
-    def handle(self, request: httpx2.Request) -> httpx2.Response:
+    def hold(self, at: int = 1) -> None:
+        """Keep the ``at``-th next request waiting, once received, until :meth:`release`."""
+        self._hold_at = self.requests + at
+        self.held = asyncio.Event()
+        self._gate = asyncio.Event()
+
+    def release(self) -> None:
+        self._gate.set()
+
+    async def handle(self, request: httpx2.Request) -> httpx2.Response:
         body = json.loads(request.content)
         if self.status != 200:
             return httpx2.Response(self.status, json={"error": {"message": "unavailable"}})
+        self.requests += 1
         self.inputs += body["input"]
         self.models.append(body["model"])
+        if self.requests == self._hold_at:
+            self.held.set()
+            await self._gate.wait()
         data = [
             {"object": "embedding", "index": i, "embedding": fake_vector(text, body["dimensions"])}
             for i, text in enumerate(body["input"])

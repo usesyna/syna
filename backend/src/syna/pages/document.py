@@ -48,6 +48,35 @@ The editor lets a person pick the target with ``GET /references/lookup``.
 The server finds them again on every stored change (:func:`references`) and
 keeps them in ``page_references``. An id that is not a UUID is ignored.
 
+``userMention {userId: "<user id>"}`` mentions a person, with the same shape
+(``{"type": "userMention", "attrs": {"userId": ...}}`` in the snapshot): only
+the id, and nothing in the plain text. Comments use the same three shapes.
+
+Comment anchors
+---------------
+A comment thread anchored to a passage (``syna.comments``) marks that passage
+with the formatting attribute ``commentAnchor`` on its text runs, holding the
+thread id as a string::
+
+    paragraph
+      text ("Due ", then "Friday" with {"commentAnchor": {"threadId": "<thread id>"}})
+
+In the snapshot it reads as a mark: ``{"type": "text", "text": "Friday",
+"marks": [{"type": "commentAnchor", "attrs": {"threadId": ...}}]}``. Threads can
+overlap: a mark that does not exclude itself is stored by y-prosemirror under
+the key ``commentAnchor--<hash>``, one per thread, and is read the same way
+(:func:`is_comment_anchor`). The mark carries no comment text, adds
+nothing to the plain text and so never reaches the memory mirror; public share
+links strip it. When it disappears from the document the thread stays, shown
+as detached with the passage quoted when it was created.
+
+Attachments
+-----------
+A media block (``image``, ``file``, ``video``, ``audio``) that shows an
+attachment of ``syna.storage`` has the attachment's download path in its
+``url`` attribute: ``/api/v1/attachments/<attachment id>/content``, relative or
+prefixed with the public base URL.
+
 Other kinds of page (whiteboards, databases) lay out their document on their
 own; the server stores and synchronizes it without interpreting it.
 """
@@ -65,6 +94,11 @@ MEMORY_CITATION = "memoryCitation"
 CITATION_ATTRIBUTE = "itemId"
 PAGE_MENTION = "pageMention"
 MENTION_ATTRIBUTE = "pageId"
+USER_MENTION = "userMention"
+USER_ATTRIBUTE = "userId"
+# The mark of a passage a comment thread is anchored to (see "Comment anchors").
+COMMENT_ANCHOR = "commentAnchor"
+ANCHOR_ATTRIBUTE = "threadId"
 
 # Attributes that hold text a reader sees, on nodes without text content (media blocks).
 _TEXT_ATTRIBUTES = ("caption",)
@@ -79,6 +113,13 @@ _PARAGRAPH_ATTRIBUTES = {
 
 type Json = dict[str, Any]
 type _Node = XmlElement | XmlFragment | XmlText
+
+
+def is_comment_anchor(mark_type: Any) -> bool:
+    """Whether a mark of the snapshot is a comment anchor (see "Comment anchors")."""
+    return isinstance(mark_type, str) and (
+        mark_type == COMMENT_ANCHOR or mark_type.startswith(f"{COMMENT_ANCHOR}--")
+    )
 
 
 def load(state: bytes | None) -> Doc:

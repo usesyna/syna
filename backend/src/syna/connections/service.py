@@ -22,11 +22,12 @@ from typing import Any, Literal
 import httpx
 from fastapi import HTTPException, status
 from pydantic import ValidationError
-from sqlalchemy import func, select
+from sqlalchemy import ColumnElement, and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from syna_connector_sdk import Capability, Connector, Estimate, Resource
+from syna_connector_sdk import Capability, Connector, Estimate, Resource, Target
 
 from syna import events, jobs, permissions
+from syna.audiences.models import AudienceMember
 from syna.audiences.service import create_audience
 from syna.config import get_settings
 from syna.connections import engine, registry, tasks
@@ -48,10 +49,12 @@ from syna.connections.models import (
     RunStatus,
     RunTrigger,
 )
+from syna.errors import ApiError
 from syna.memory import access as memory_access
 from syna.memory import service as memory
+from syna.memory.errors import ItemNotFound
 from syna.memory.models import MemoryItem
-from syna.permissions import Principal, Role, WorkspaceAccess
+from syna.permissions import Principal, ProjectAccess, Role
 from syna.workspaces.models import ConfidentialityLevel, Project
 from syna.workspaces.service import ensure_level_exists
 
@@ -153,24 +156,27 @@ def _running(connection: Connection) -> bool:
 def _can_see(
     connection: Connection,
     principal: Principal,
-    workspace: WorkspaceAccess,
-    editable_projects: set[uuid.UUID],
+    project: ProjectAccess | None,
+    audiences: set[uuid.UUID],
 ) -> bool:
+    """Seen like the content it imports (project, level, audience), then by role."""
+    if project is None or project.clearance_rank < connection.level_rank:
+        return False
+    if connection.audience_id is not None and connection.audience_id not in audiences:
+        return False
     if connection.scope is ConnectionScope.PERSONAL:
         return connection.owner_id == principal.user_id
-    return workspace.role.at_least(Role.ADMIN) or connection.project_id in editable_projects
+    return project.role.at_least(Role.EDITOR)
 
 
-async def _editable_projects(
-    session: AsyncSession, principal: Principal, workspace_id: uuid.UUID | None
-) -> set[uuid.UUID]:
-    return {
-        access.project_id
-        for access in await permissions.list_project_access(
-            session, principal, workspace_id=workspace_id
-        )
-        if access.role.at_least(Role.EDITOR)
-    }
+async def _audiences(session: AsyncSession, principal: Principal) -> set[uuid.UUID]:
+    """The audiences whose content the credential reaches (see ``permissions.audience_visible``)."""
+    if principal.token_id is not None and not principal.include_conversations:
+        return set()
+    rows = await session.scalars(
+        select(AudienceMember.audience_id).where(AudienceMember.user_id == principal.user_id)
+    )
+    return set(rows)
 
 
 async def get_connection(
@@ -190,12 +196,8 @@ async def get_connection(
     workspace = await permissions.get_workspace_access(session, principal, connection.workspace_id)
     if workspace is None:
         raise _not_found()
-    editable = (
-        await _editable_projects(session, principal, connection.workspace_id)
-        if connection.scope is ConnectionScope.SHARED
-        else set()
-    )
-    if not _can_see(connection, principal, workspace, editable):
+    project = await permissions.get_project_access(session, principal, connection.project_id)
+    if not _can_see(connection, principal, project, await _audiences(session, principal)):
         raise _not_found()
     if manage:
         if connection.scope is ConnectionScope.PERSONAL:
@@ -221,7 +223,8 @@ async def list_connections(
     }
     if not workspaces:
         return []
-    editable = await _editable_projects(session, principal, workspace_id)
+    projects = await _project_access(session, principal, workspace_id)
+    audiences = await _audiences(session, principal)
     rows = await session.scalars(
         select(Connection)
         .where(Connection.workspace_id.in_(workspaces))
@@ -230,16 +233,52 @@ async def list_connections(
     return [
         connection
         for connection in rows
-        if _can_see(connection, principal, workspaces[connection.workspace_id], editable)
+        if _can_see(connection, principal, projects.get(connection.project_id), audiences)
     ]
+
+
+async def _project_access(
+    session: AsyncSession, principal: Principal, workspace_id: uuid.UUID | None
+) -> dict[uuid.UUID, ProjectAccess]:
+    return {
+        access.project_id: access
+        for access in await permissions.list_project_access(
+            session, principal, workspace_id=workspace_id
+        )
+    }
 
 
 # --- Settings ---------------------------------------------------------------
 
 
+def _single_choice(connector: Connector, config: dict[str, Any]) -> dict[str, Any]:
+    """A wizard writes the chosen resources as a list; a field that takes one keeps a string."""
+    field = connector.manifest.discovery_field
+    value = config.get(field) if field else None
+    if not isinstance(value, list) or len(value) != 1:
+        return config
+    if (
+        connector.manifest.config_model.model_json_schema()["properties"][field].get("type")
+        == "string"
+    ):
+        return {**config, field: value[0]}
+    return config
+
+
+def chosen_resources(connector: Connector | None, config: Mapping[str, Any]) -> set[str]:
+    """The ids saved in the discovery field: a list of them, or one id as a string."""
+    field = connector.manifest.discovery_field if connector else None
+    value = config.get(field) if field else None
+    if not value:
+        return set()
+    return {value} if isinstance(value, str) else set(value)
+
+
 def _validate_config(connector: Connector, config: Mapping[str, Any] | None) -> dict[str, Any]:
     try:
-        model = connector.manifest.config_model.model_validate(dict(config or {}))
+        model = connector.manifest.config_model.model_validate(
+            _single_choice(connector, dict(config or {}))
+        )
     except ValidationError as exc:
         raise _invalid(describe_validation(exc)) from None
     return model.model_dump(mode="json")
@@ -393,6 +432,8 @@ async def update_connection(
     field to value, None clears), ``project_id``, ``level_rank``, ``private``.
     New settings make the next sync a full one. A new target applies to what is
     imported from then on; it is audited with the audience before and after.
+    Either stops a running sync before its next write: what it had not committed
+    yet is imported again by the sync that follows, with the new settings.
     """
     connection = await get_connection(session, principal, connection_id, manage=True, lock=True)
     if connection.state is ConnectionState.DISABLED:
@@ -411,6 +452,7 @@ async def update_connection(
             connection.config = config
             connection.cursor = {}
             connection.full_sync_started_at = None
+            engine.release_lease(connection)
             changed.append("config")
             if connection.state is ConnectionState.ACTIVE:
                 await _schedule_now(session, connection, RunTrigger.MANUAL)
@@ -466,6 +508,9 @@ async def _retarget(
         "gained": after.total - before.total,
     }
     connection.project_id, connection.level_rank = project_id, level_rank
+    if engine.release_lease(connection) and connection.state is ConnectionState.ACTIVE:
+        # The sync that was running stops; another goes on with the new target.
+        await _schedule_now(session, connection, RunTrigger.MANUAL)
     await session.flush()
     await _emit(session, "retarget", connection, **metadata)
 
@@ -824,12 +869,14 @@ async def run_action(
     """Run a write-back action and return its output as JSON.
 
     The single entry point for the interface, automations and MCP. The caller
-    must be an editor of the target project, and the owner for a personal
-    connection. Every attempt is audited (``connection.run_action``); a
-    failure raises ``ConnectionFailure`` carrying the problem, after the
-    failure event is emitted, so the caller commits before letting it through.
+    must see the connection (so read at its level; the owner for a personal
+    one) and edit its target project. An action that changes an existing
+    object also needs a caller who can read the item imported for it (see
+    :func:`_require_target`). Every attempt that reaches the connector is
+    audited (``connection.run_action``); a failure raises ``ConnectionFailure``
+    carrying the problem, after the failure event is emitted, so the caller
+    commits before letting it through.
     """
-    # A personal connection is visible to its owner only.
     connection = await get_connection(session, principal, connection_id)
     await permissions.require_project_access(session, principal, connection.project_id, Role.EDITOR)
     if connection.state not in (ConnectionState.ACTIVE, ConnectionState.ERROR):
@@ -846,6 +893,7 @@ async def run_action(
         payload = spec.input_model.model_validate(dict(data))
     except ValidationError as exc:
         raise _invalid(describe_validation(exc)) from None
+    await _require_target(session, principal, connection, spec.targets(payload))
     try:
         async with engine.connection_context(connection, transport=transport) as (connector, ctx):
             output = await connector.run_action(ctx, name, payload)
@@ -862,6 +910,60 @@ async def run_action(
         raise ConnectionFailure(problem) from None
     await _emit(session, "run_action", connection, action=name)
     return output.model_dump(mode="json")
+
+
+def _target_not_found() -> ApiError:
+    return ApiError(
+        status.HTTP_404_NOT_FOUND,
+        "connection.action_target_not_found",
+        "Not found in what this connection imported",
+    )
+
+
+def _matches(target: Target) -> ColumnElement[bool]:
+    conditions = []
+    if target.external_id is not None:
+        conditions.append(MemoryItem.external_id == target.external_id)
+    if target.title is not None:
+        conditions.append(func.lower(MemoryItem.title) == target.title.lower())
+    if target.type is not None:
+        conditions.append(MemoryItem.item_type == target.type)
+    for key, value in (target.metadata or {}).items():
+        if isinstance(value, str):
+            conditions.append(func.lower(MemoryItem.meta[key].astext) == value.lower())
+        else:
+            conditions.append(MemoryItem.meta.contains({key: value}))
+    return and_(*conditions)
+
+
+async def _require_target(
+    session: AsyncSession,
+    principal: Principal,
+    connection: Connection,
+    targets: Sequence[Target],
+) -> None:
+    """The object an action changes must be an item of this connection the caller reads.
+
+    Not imported and not readable are the same answer, given before the source
+    is asked anything, so an action never reveals what the caller cannot see.
+    """
+    if not targets:
+        return
+    found = list(
+        await session.scalars(
+            select(MemoryItem.id).where(
+                MemoryItem.connection_id == connection.id,
+                or_(*(_matches(target) for target in targets)),
+            )
+        )
+    )
+    if not found:
+        raise _target_not_found()
+    for item_id in found:
+        try:
+            await memory_access.get_readable(session, principal, item_id)
+        except ItemNotFound:
+            raise _target_not_found() from None
 
 
 # --- Items the source no longer restricts -----------------------------------
@@ -961,15 +1063,18 @@ def health_sentence(connection: Connection) -> str:
 
 
 async def item_counts(
-    session: AsyncSession, connection_ids: Sequence[uuid.UUID]
+    session: AsyncSession, principal: Principal, connection_ids: Sequence[uuid.UUID]
 ) -> dict[uuid.UUID, int]:
-    """Items each connection imported that are not in the trash."""
+    """Items each connection imported that the caller can read (the trash excluded)."""
     if not connection_ids:
         return {}
+    readable = (
+        memory_access.readable_items(principal)
+        .where(MemoryItem.connection_id.in_(connection_ids))
+        .subquery()
+    )
     rows = await session.execute(
-        select(MemoryItem.connection_id, func.count())
-        .where(MemoryItem.connection_id.in_(connection_ids), MemoryItem.trashed_at.is_(None))
-        .group_by(MemoryItem.connection_id)
+        select(readable.c.connection_id, func.count()).group_by(readable.c.connection_id)
     )
     return dict(rows.all())
 
@@ -987,24 +1092,33 @@ async def workspace_overview(
 ) -> WorkspaceOverview:
     """For admins: shared connections by state and those that need attention.
 
-    Personal connections are only counted: they belong to their owners.
+    Only connections within the caller's projects and clearance count. Personal
+    connections are only counted: they belong to their owners.
     """
     await permissions.require_workspace_access(session, principal, workspace_id, Role.ADMIN)
-    connections = list(
-        await session.scalars(
+    projects = await _project_access(session, principal, workspace_id)
+    audiences = await _audiences(session, principal)
+    connections = [
+        connection
+        for connection in await session.scalars(
             select(Connection)
             .where(Connection.workspace_id == workspace_id)
             .order_by(Connection.created_at, Connection.id)
         )
-    )
-    shared = [c for c in connections if c.scope is ConnectionScope.SHARED]
+        if connection.project_id in projects
+        and projects[connection.project_id].clearance_rank >= connection.level_rank
+    ]
+    shared = [
+        c
+        for c in connections
+        if c.scope is ConnectionScope.SHARED
+        and _can_see(c, principal, projects[c.project_id], audiences)
+    ]
     failed = await session.scalar(
         select(func.count())
         .select_from(ConnectionRun)
-        .join(Connection, Connection.id == ConnectionRun.connection_id)
         .where(
-            ConnectionRun.workspace_id == workspace_id,
-            Connection.scope == ConnectionScope.SHARED,
+            ConnectionRun.connection_id.in_([c.id for c in shared]),
             ConnectionRun.status == RunStatus.FAILED,
             ConnectionRun.created_at > _now() - timedelta(hours=24),
         )
@@ -1050,4 +1164,44 @@ async def _pause_for_owner(session: AsyncSession, event: events.Event) -> None:
 
 events.subscribe(
     _pause_for_owner, actions=("user.deactivate", "member.remove", "member.change_status")
+)
+
+
+async def _check_owners(session: AsyncSession, event: events.Event) -> None:
+    """A change of role, clearance or project access: owners who can no longer feed their
+    personal connections see them paused, once the change is committed.
+
+    Until then, pulls and webhook deliveries check the owner themselves. A workspace that
+    starts requiring two-step verification checks every owner in it.
+    """
+    if event.workspace_id is None or event.target_id is None:
+        return
+    if event.action == "workspace.change_settings":
+        if not event.metadata.get("changes", {}).get("require_two_step", {}).get("to"):
+            return
+        user_id = project_id = None
+    elif event.target_type == "user":
+        user_id, project_id = event.target_id, None
+    else:
+        user_id, project_id = event.metadata.get("user_id"), event.target_id
+    await jobs.enqueue(
+        session,
+        tasks.check_owners,
+        workspace_id=event.workspace_id,
+        user_id=user_id,
+        project_id=project_id,
+        idempotency_key=f"connection-owners:{event.workspace_id}:{user_id}:{project_id}",
+    )
+
+
+events.subscribe(
+    _check_owners,
+    actions=(
+        "member.change_role",
+        "member.change_clearance",
+        "project_member.change_role",
+        "project_member.remove",
+        "project.change_visibility",
+        "workspace.change_settings",
+    ),
 )

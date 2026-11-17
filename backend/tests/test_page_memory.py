@@ -167,11 +167,12 @@ async def test_every_page_has_a_mirror_with_its_project_level_and_title(
 ) -> None:
     pages = {
         kind: await create(world.editor, world.general, f"A {kind}", kind=kind)
-        for kind in ("doc", "database", "whiteboard", "row")
+        # Rows are created in their database (see test_database_memory).
+        for kind in ("doc", "database", "whiteboard")
     }
     board = await create(world.owner, world.general, "Board", level_rank=30)
 
-    assert await mirrors(db) == 5
+    assert await mirrors(db) == 4
     for kind, page in pages.items():
         item = await mirror_of(db, page["id"])
         assert (item.title, item.kind, item.source_type, item.item_type) == (
@@ -828,6 +829,10 @@ async def test_citations_of_removed_items_say_so(db: AsyncSession, world: World)
     cited = await note(owner, world.general, "Soon gone", level_rank=0)
     purged_item = await note(owner, world.general, "Gone for good", level_rank=0)
     mentioned = await create(owner, world.general, "Mentioned page", level_rank=0)
+    hidden = await create(owner, world.general, "Hidden page", level_rank=20)
+    hidden_item = await note(owner, world.general, "Hidden note", level_rank=20)
+    elsewhere = await create(world.outsider, world.other_general, "Other page", level_rank=0)
+    elsewhere_item = await note(world.outsider, world.other_general, "Other note")
     never = uuid.uuid4()
     await settle(
         page["id"],
@@ -835,28 +840,41 @@ async def test_citations_of_removed_items_say_so(db: AsyncSession, world: World)
             ("cite", cited["id"]),
             ("cite", purged_item["id"]),
             ("cite", never),
+            ("cite", hidden_item["id"]),
+            ("cite", elsewhere_item["id"]),
             ("mention", mentioned["id"]),
             ("mention", never),
+            ("mention", hidden["id"]),
+            ("mention", elsewhere["id"]),
         ],
     )
-    placeholder = {"state": "removed"} | {
+    blank = {
         key: None
         for key in by_item(await references_of_page(owner, page["id"]))[cited["id"]]["item"]
         if key != "state"
     }
+    removed, restricted = {"state": "removed"} | blank, {"state": "restricted"} | blank
 
     await owner.client.delete(f"/memory/items/{cited['id']}")
     await memory.purge_item(db, purged_item["id"] and uuid.UUID(purged_item["id"]))
     await db.commit()
     await owner.client.delete(f"/pages/{mentioned['id']}")
     result = await references_of_page(world.editor, page["id"])
-    assert by_item(result)[cited["id"]]["item"] == placeholder
-    assert by_item(result)[purged_item["id"]]["item"] == placeholder
-    assert by_item(result)[str(never)]["item"] == placeholder
+    # In a trash the reader can see: removed.
+    assert by_item(result)[cited["id"]]["item"] == removed
     assert by_page(result)[mentioned["id"]]["state"] == "removed"
     assert by_page(result)[mentioned["id"]]["title"] is None
-    assert by_page(result)[str(never)]["state"] == "removed"
+    # Purged, never there, above the reader's clearance or in another workspace: one
+    # placeholder, so that a reference never tells whether something exists.
+    for item_id in (purged_item["id"], str(never), hidden_item["id"], elsewhere_item["id"]):
+        assert by_item(result)[item_id]["item"] == restricted
+    for page_id in (str(never), hidden["id"], elsewhere["id"]):
+        assert by_page(result)[page_id]["state"] == "restricted"
     assert "Soon gone" not in str(result)
+    # Even for the person who can read the other workspace.
+    seen_by_owner = await references_of_page(world.owner, page["id"])
+    assert by_page(seen_by_owner)[elsewhere["id"]]["state"] == "restricted"
+    assert by_item(seen_by_owner)[elsewhere_item["id"]]["item"] == restricted
 
     # Back from the trash, the citation works again.
     await owner.client.post(f"/memory/items/{cited['id']}/restore")
@@ -864,8 +882,8 @@ async def test_citations_of_removed_items_say_so(db: AsyncSession, world: World)
     result = await references_of_page(world.editor, page["id"])
     assert by_item(result)[cited["id"]]["item"]["title"] == "Soon gone"
     assert by_page(result)[mentioned["id"]]["title"] == "Mentioned page"
-    # Purged for good, the page and the item still hold the id and show a placeholder.
-    assert by_item(result)[purged_item["id"]]["item"]["state"] == "removed"
+    # Purged for good, the page still holds the id and shows a placeholder.
+    assert by_item(result)[purged_item["id"]]["item"]["state"] == "restricted"
 
 
 async def test_a_citation_of_a_page_mirror_names_the_page(db: AsyncSession, world: World) -> None:

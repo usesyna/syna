@@ -1,0 +1,363 @@
+"""Public links: managing the link of a page, the workspace listing and the public reader."""
+
+import logging
+import re
+import uuid
+from collections.abc import Awaitable, Callable
+from typing import Annotated
+from urllib.parse import quote
+
+from fastapi import APIRouter, Depends, Request, Response, status
+from fastapi.responses import StreamingResponse
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from syna.auth.principal import PrincipalDep, SessionPrincipalDep
+from syna.db import SessionDep
+from syna.errors import ApiError, responses
+from syna.pages import service as pages
+from syna.pages.service import PageAccess
+from syna.permissions import Principal, Role, WorkspaceAccess, require_workspace_role
+from syna.sharing import service
+from syna.sharing.limits import public_limiter
+from syna.sharing.models import PublicLink
+from syna.sharing.schemas import (
+    PublicLinkCreate,
+    PublicLinkPreview,
+    PublicLinkPreviewRequest,
+    PublicLinkState,
+    PublicLinkUpdate,
+    PublicPage,
+    PublicPageNode,
+    WorkspacePublicLink,
+)
+from syna.storage.backend import BlobNotFound, get_storage
+from syna.storage.models import Attachment
+from syna.storage.router import INLINE_TYPES
+from syna.storage.service import DEFAULT_CONTENT_TYPE
+
+router = APIRouter(tags=["public links"])
+
+
+# --- The link of a page -----------------------------------------------------
+
+
+def _page(minimum: Role = Role.VIEWER) -> Callable[..., Awaitable[PageAccess]]:
+    async def dependency(
+        page_id: uuid.UUID, principal: PrincipalDep, session: SessionDep
+    ) -> PageAccess:
+        return await pages.get_page(session, principal, page_id, minimum)
+
+    return dependency
+
+
+async def _publishable(
+    page_id: uuid.UUID, principal: SessionPrincipalDep, session: SessionDep
+) -> PageAccess:
+    """A page to publish: widening the audience needs a browser session, never a token."""
+    return await pages.get_page(session, principal, page_id)
+
+
+Readable = Annotated[PageAccess, Depends(_page())]
+Publishable = Annotated[PageAccess, Depends(_publishable)]
+
+
+async def _state(session: AsyncSession, principal: Principal, found: PageAccess) -> PublicLinkState:
+    state = await service.share_state(session, found.page.id)
+    # Like creating a link, managing it needs a browser session.
+    manager = principal.token_id is None and await service.can_manage(session, found)
+    return PublicLinkState(
+        page_id=found.page.id,
+        published=state.published,
+        published_via_page_id=state.via_page_id,
+        link=await service.link_info(session, state.link, manager=manager) if state.link else None,
+        can_manage=manager,
+    )
+
+
+@router.get("/pages/{page_id}/public-link")
+async def get_public_link(
+    found: Readable, principal: PrincipalDep, session: SessionDep
+) -> PublicLinkState:
+    """Whether the page is public. Every reader of the page may know it; only who can
+    manage the link gets its address."""
+    return await _state(session, principal, found)
+
+
+@router.post("/pages/{page_id}/public-link/preview", responses=responses(403, 404, 409))
+async def preview_public_link(
+    payload: PublicLinkPreviewRequest, found: Publishable, session: SessionDep
+) -> PublicLinkPreview:
+    """Exactly what confirming a link would make public now: show it before creating,
+    resuming or turning sub-pages on, and send its ``page_ids`` and ``attachment_ids`` back
+    with the confirmation. With a link, also what it does not serve yet."""
+    link = await service.live_link(session, found.page.id)
+    return await service.preview(
+        session, found, include_subpages=payload.include_subpages, link=link
+    )
+
+
+@router.post(
+    "/pages/{page_id}/public-link",
+    status_code=status.HTTP_201_CREATED,
+    responses=responses(403, 404, 409, 422),
+)
+async def create_public_link(
+    payload: PublicLinkCreate,
+    found: Publishable,
+    principal: SessionPrincipalDep,
+    session: SessionDep,
+) -> PublicLinkState:
+    """Publish the page read-only to anyone with the link.
+
+    Requires ``confirm: true`` after showing the preview. Allowed by the
+    workspace setting ``public_links`` to admins or editors of the project.
+    """
+    await service.create_link(
+        session,
+        found,
+        include_subpages=payload.include_subpages,
+        expires_at=payload.expires_at,
+        confirm=payload.confirm,
+        page_ids=payload.page_ids,
+        attachment_ids=payload.attachment_ids,
+    )
+    await session.commit()
+    return await _state(session, principal, found)
+
+
+@router.patch("/pages/{page_id}/public-link", responses=responses(403, 404, 409, 422))
+async def update_public_link(
+    payload: PublicLinkUpdate,
+    found: Publishable,
+    principal: SessionPrincipalDep,
+    session: SessionDep,
+) -> PublicLinkState:
+    """Change or confirm again the link. Including sub-pages, extending or removing the expiry
+    and resuming need ``confirm: true``; resuming also publishes what is pending."""
+    link = await service.live_link(session, found.page.id, lock=True)
+    if link is None:
+        raise service.not_found()
+    changes = {
+        name: getattr(payload, name)
+        for name in ("include_subpages", "expires_at")
+        if name in payload.model_fields_set
+    }
+    if changes.get("include_subpages", False) is None:
+        del changes["include_subpages"]
+    await service.update_link(
+        session,
+        found,
+        link,
+        changes,
+        resume=payload.resume,
+        confirm=payload.confirm,
+        page_ids=payload.page_ids,
+        attachment_ids=payload.attachment_ids,
+    )
+    await session.commit()
+    return await _state(session, principal, found)
+
+
+@router.delete(
+    "/pages/{page_id}/public-link",
+    status_code=status.HTTP_204_NO_CONTENT,
+    responses=responses(404),
+)
+async def revoke_public_link(
+    found: Annotated[PageAccess, Depends(_page(Role.EDITOR))], session: SessionDep
+) -> None:
+    """End the link for good. Any editor of the page may take it offline."""
+    link = await service.live_link(session, found.page.id, lock=True)
+    if link is None:
+        raise service.not_found()
+    await service.revoke(session, link)
+    await session.commit()
+
+
+# --- Administration ---------------------------------------------------------
+
+AsAdmin = Annotated[WorkspaceAccess, Depends(require_workspace_role(Role.ADMIN))]
+
+
+@router.get("/workspaces/{workspace_id}/public-links")
+async def list_workspace_public_links(
+    access: AsAdmin, principal: PrincipalDep, session: SessionDep
+) -> list[WorkspacePublicLink]:
+    """The links of the workspace that are not revoked, with who created it and when.
+
+    Only links of pages the caller can open (project and level) are listed.
+    """
+    return await service.workspace_links(session, principal, access.workspace_id)
+
+
+@router.delete(
+    "/workspaces/{workspace_id}/public-links/{link_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    responses=responses(404),
+)
+async def revoke_workspace_public_link(
+    link_id: uuid.UUID, access: AsAdmin, principal: PrincipalDep, session: SessionDep
+) -> None:
+    """Revoke a link of the workspace listing: only of a page the caller can open."""
+    link = await session.scalar(
+        service.manageable_links(principal, access.workspace_id)
+        .where(PublicLink.id == link_id)
+        .with_for_update(of=PublicLink)
+    )
+    if link is None:
+        raise service.not_found()
+    await service.revoke(session, link)
+    await session.commit()
+
+
+# --- The public reader --------------------------------------------------------
+# No session, no cookie. Every failure is the same 404, whatever the reason.
+
+PUBLIC_HEADERS = {
+    "X-Robots-Tag": "noindex, nofollow",
+    # A revoked link must not survive in a cache.
+    "Cache-Control": "no-store",
+    # The token is in the address: never send it to another site.
+    "Referrer-Policy": "no-referrer",
+    "X-Content-Type-Options": "nosniff",
+}
+
+
+def _gone() -> ApiError:
+    return ApiError(
+        status.HTTP_404_NOT_FOUND,
+        "public_link.not_found",
+        "This link does not exist or is no longer available",
+        headers=PUBLIC_HEADERS,
+    )
+
+
+async def _public(request: Request, response: Response) -> None:
+    response.headers.update(PUBLIC_HEADERS)
+    wait = public_limiter.hit(request.client.host if request.client else "unknown")
+    if wait is not None:
+        raise ApiError(
+            status.HTTP_429_TOO_MANY_REQUESTS,
+            "public_link.throttled",
+            "Too many requests",
+            params={"retry_after": wait},
+            headers={**PUBLIC_HEADERS, "Retry-After": str(wait)},
+        )
+
+
+Public = Depends(_public)
+
+
+def _uuid(value: str) -> uuid.UUID:
+    try:
+        return uuid.UUID(value)
+    except ValueError:
+        raise _gone() from None
+
+
+async def _read(session: AsyncSession, token: str, page_id: str | None) -> PublicPage:
+    opened = await service.open_link(session, token)
+    if opened is None:
+        raise _gone()
+    publication = opened.publication
+    wanted = publication.root.id if page_id is None else _uuid(page_id)
+    page = next((page for page in publication.pages if page.id == wanted), None)
+    if page is None:
+        raise _gone()
+    rendered = await service.render(session, opened, {page.id}, token)
+    await service.record_view(session, opened.link)
+    await session.commit()
+    return PublicPage(
+        id=page.id,
+        title=page.title,
+        kind=page.kind,
+        content=rendered.get(page.id),
+        workspace_name=opened.workspace_name,
+        pages=[
+            PublicPageNode(
+                id=shared.id,
+                parent_id=None if shared.id == publication.root.id else shared.parent_id,
+                title=shared.title,
+                kind=shared.kind,
+            )
+            for shared in publication.pages
+        ],
+    )
+
+
+@router.get("/public/shares/{token}", dependencies=[Public], responses=responses(404, 429))
+async def read_public_page(token: str, session: SessionDep) -> PublicPage:
+    """The page a public link publishes, as stored (no realtime), with nothing beyond it."""
+    return await _read(session, token, None)
+
+
+@router.get(
+    "/public/shares/{token}/pages/{page_id}",
+    dependencies=[Public],
+    responses=responses(404, 429),
+)
+async def read_public_subpage(token: str, page_id: str, session: SessionDep) -> PublicPage:
+    """A sub-page of a link that includes them."""
+    return await _read(session, token, page_id)
+
+
+def _disposition(file_name: str, inline: bool) -> str:
+    fallback = file_name.encode("ascii", "ignore").decode().replace('"', "") or "file"
+    kind = "inline" if inline else "attachment"
+    return f"{kind}; filename=\"{fallback}\"; filename*=UTF-8''{quote(file_name, safe='')}"
+
+
+@router.get(
+    "/public/shares/{token}/attachments/{attachment_id}",
+    dependencies=[Public],
+    response_class=StreamingResponse,
+    responses={200: {"content": {"application/octet-stream": {}}}, **responses(404, 429)},
+)
+async def download_public_attachment(
+    token: str, attachment_id: str, session: SessionDep
+) -> StreamingResponse:
+    """A file shown in a page of the link; no other file is reachable this way."""
+    opened = await service.open_link(session, token)
+    if opened is None:
+        raise _gone()
+    wanted = _uuid(attachment_id)
+    if not await service.served_attachment(session, opened, wanted):
+        raise _gone()
+    attachment = await session.get_one(Attachment, wanted)
+    try:
+        chunks = await get_storage().open(attachment.storage_key)
+    except BlobNotFound:
+        raise _gone() from None
+    inline = attachment.content_type in INLINE_TYPES
+    return StreamingResponse(
+        chunks,
+        media_type=attachment.content_type if inline else DEFAULT_CONTENT_TYPE,
+        headers={
+            **PUBLIC_HEADERS,
+            "Content-Length": str(attachment.size_bytes),
+            "Content-Disposition": _disposition(attachment.file_name, inline),
+            "Content-Security-Policy": "default-src 'none'; sandbox",
+        },
+    )
+
+
+# --- Logs -------------------------------------------------------------------
+
+_TOKEN_IN_PATH = re.compile(r"(/public/shares/)[^/?#\s]+")
+
+
+class RedactShareTokens(logging.Filter):
+    """Keeps tokens of public links out of the access log of the server."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        if isinstance(record.args, tuple):
+            record.args = tuple(
+                _TOKEN_IN_PATH.sub(r"\1<token>", arg) if isinstance(arg, str) else arg
+                for arg in record.args
+            )
+        elif isinstance(record.msg, str):
+            record.msg = _TOKEN_IN_PATH.sub(r"\1<token>", record.msg)
+        return True
+
+
+logging.getLogger("uvicorn.access").addFilter(RedactShareTokens())

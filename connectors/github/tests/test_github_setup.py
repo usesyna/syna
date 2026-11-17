@@ -16,7 +16,8 @@ def test_manifest_describes_the_setup_form():
     assert config["issues"]["default"] is True
     assert config["api_url"]["default"] == "https://api.github.com"
     assert "required" not in described["config_schema"]
-    assert described["secrets_schema"]["required"] == ["access_token"]
+    # The token is optional: public repositories can be read without one.
+    assert "required" not in described["secrets_schema"]
 
 
 def test_configuration_is_validated():
@@ -98,8 +99,18 @@ async def test_discover_lists_every_page_of_readable_repositories():
     run = connect(source, repositories=[])
     resources = await run.discover()
     assert [(r.id, r.name, r.description, r.url) for r in resources] == [
-        ("octo/app", "octo/app", "About octo/app", "https://github.com/octo/app"),
-        ("octo/docs", "octo/docs", "About octo/docs", "https://github.com/octo/docs"),
+        (
+            "octo/app",
+            "octo/app",
+            "Public, default branch main. About octo/app",
+            "https://github.com/octo/app",
+        ),
+        (
+            "octo/docs",
+            "octo/docs",
+            "Public, default branch main. About octo/docs",
+            "https://github.com/octo/docs",
+        ),
     ]
     assert len(source.requests) == 2
     run.assert_no_secret_leaked(resources)

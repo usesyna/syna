@@ -5,6 +5,10 @@ Tests run against a dedicated PostgreSQL database on the server of
 ``syna_test``), so several suites can run at the same time on different
 databases. The schema is dropped and rebuilt with the Alembic migrations once
 per run, and every table is truncated after each test.
+
+Workers started by tests never defer the periodic tasks of the domains: which
+of them are due depends on the wall clock, and their jobs would mix with those
+of the test. A test that needs them asks for the ``periodic_tasks`` fixture.
 """
 
 import asyncio
@@ -21,6 +25,7 @@ from alembic import command
 from alembic.config import Config
 from argon2 import PasswordHasher
 from httpx import ASGITransport, AsyncClient, Response
+from procrastinate.worker import Worker
 from psycopg import sql
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy import make_url, text
@@ -84,14 +89,29 @@ def _database() -> None:
     command.upgrade(Config(BACKEND_DIR / "alembic.ini"), "head")
 
 
+_JOB_TABLES = ["procrastinate_jobs", "procrastinate_periodic_defers", "procrastinate_workers"]
+
+
+async def _no_periodic_deferrer(self: Worker) -> None:
+    await asyncio.Event().wait()  # idle until the worker cancels its side tasks
+
+
+@pytest.fixture
+def periodic_tasks() -> None:
+    """Let the workers of this test defer the periodic tasks that are due."""
+
+
 @pytest.fixture(autouse=True)
-async def _clean_state() -> AsyncIterator[None]:
+async def _clean_state(
+    request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
+) -> AsyncIterator[None]:
+    if "periodic_tasks" not in request.fixturenames:
+        monkeypatch.setattr(Worker, "_periodic_deferrer", _no_periodic_deferrer)
+    async with engine.begin() as conn:
+        await conn.execute(text(f"TRUNCATE {', '.join(_JOB_TABLES)} CASCADE"))
     yield
     login_throttle.clear()
-    tables = ", ".join(
-        [table.name for table in Base.metadata.sorted_tables]
-        + ["procrastinate_jobs", "procrastinate_periodic_defers", "procrastinate_workers"]
-    )
+    tables = ", ".join([table.name for table in Base.metadata.sorted_tables] + _JOB_TABLES)
     async with engine.begin() as conn:
         # The audit log rejects TRUNCATE; only the test cleanup lifts that, in its transaction.
         await conn.execute(

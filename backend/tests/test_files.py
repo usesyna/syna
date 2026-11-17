@@ -7,11 +7,12 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
+from pypdf import PageObject
 from sqlalchemy import select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.config import get_settings
-from syna.files import service, tasks
+from syna.files import extract, service, tasks
 from syna.files.extract import ExtractionState, FileType, extract_text, html_to_text
 from syna.files.models import MemoryFile
 from syna.memory import service as memory
@@ -284,6 +285,97 @@ def test_a_word_file_that_unpacks_into_a_bomb_is_not_opened() -> None:
 
     assert result.state is ExtractionState.FAILED
     assert "suspiciously" in result.detail
+
+
+def test_pdf_extraction_stops_once_it_has_enough_text(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls = []
+    extract_page = PageObject.extract_text
+
+    def counting(page, *args, **kwargs):
+        calls.append(page)
+        return extract_page(page, *args, **kwargs)
+
+    monkeypatch.setattr(PageObject, "extract_text", counting)
+    result = _extract(make_pdf(["word " * 200] * 50), "long.pdf", max_chars=100)
+
+    assert result.state is ExtractionState.DONE
+    assert result.truncated
+    assert len(result.text) == 100
+    assert len(calls) == 1
+
+
+def test_html_csv_and_text_stop_once_they_have_enough_text(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fed = []
+    feed = extract._HtmlText.feed
+
+    def counting(parser, data):
+        fed.append(len(data))
+        return feed(parser, data)
+
+    monkeypatch.setattr(extract._HtmlText, "feed", counting)
+    page = b"<html><body>" + b"<p>Some words here</p>" * 100_000 + b"</body></html>"
+    html = _extract(page, "page.html", max_chars=100)
+    assert html.truncated
+    assert html.text.startswith("Some words here")
+    assert sum(fed) < len(page) // 10
+
+    table = _extract(b"a,b\n" * 100_000, "big.csv", max_chars=100)
+    assert table.truncated
+    assert len(table.text) == 100
+
+    decoded = []
+    decode = extract.decode
+    monkeypatch.setattr(extract, "decode", lambda data: decoded.append(len(data)) or decode(data))
+    text = _extract("é".encode() * 500_000, "big.txt", max_chars=100)
+    assert text.text == "é" * 100
+    assert text.truncated
+    assert max(decoded) < 1000
+
+
+def test_word_parts_are_bounded_before_they_are_parsed(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(extract, "DOCX_MAX_XML_BYTES", 1000)
+    large = _extract(make_docx(), "plan.docx")
+    assert large.state is ExtractionState.TOO_LARGE
+
+    parts = io.BytesIO()
+    with zipfile.ZipFile(parts, "w") as archive:
+        archive.writestr("word/document.xml", "<w:document/>")
+        for index in range(extract.DOCX_MAX_ENTRIES + 1):
+            archive.writestr(f"word/d{index}/", "")
+    data = parts.getvalue()
+
+    def refuse(*args, **kwargs):
+        raise AssertionError("the file was opened")
+
+    monkeypatch.setattr(extract.zipfile, "ZipFile", refuse)
+    many = _extract(data, "parts.docx", max_bytes=50 * 2**20)
+    assert many.state is ExtractionState.FAILED
+    assert many.detail == "The Word file contains too many parts"
+
+
+async def test_an_extraction_that_takes_too_long_is_stopped(
+    world: World, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    created = await upload_one(world.editor, world.general, "report.pdf", make_pdf(["Hello"]))
+    monkeypatch.setattr(get_settings(), "extract_timeout_seconds", 0.01)
+    await extract_all(db)
+
+    found = await file_of(world.editor, created["item"]["id"])
+    assert found["extraction"]["state"] == "too_large"
+    assert found["extraction"]["detail"] == (
+        "Extracting the text took too long: the file is too complex"
+    )
+
+    monkeypatch.setattr(get_settings(), "extract_timeout_seconds", 60)
+    retried = await world.editor.client.post(
+        f"/memory/items/{created['item']['id']}/file/extraction"
+    )
+    assert retried.status_code == 200, retried.text
+    await extract_all(db)
+    found = await file_of(world.editor, created["item"]["id"])
+    assert found["extraction"]["state"] == "done"
 
 
 async def test_types_without_text_are_stored_and_found_by_name(

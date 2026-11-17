@@ -38,6 +38,10 @@ class Settings(BaseSettings):
     extract_max_mb: int = Field(default=20, gt=0)
     extract_max_pages: int = Field(default=1000, gt=0)
     extract_max_chars: int = Field(default=1_000_000, gt=0)
+    # Extraction runs in a separate process: stopped after this many seconds,
+    # and limited to this much memory where the system enforces it (Linux).
+    extract_timeout_seconds: float = Field(default=60, gt=0)
+    extract_memory_mb: int = Field(default=1024, gt=0)
     # Notion and Obsidian imports: size of the archive, number of files and
     # total size once unpacked.
     import_max_mb: int = Field(default=500, gt=0)
@@ -48,13 +52,29 @@ class Settings(BaseSettings):
     realtime_max_update_bytes: int = Field(default=4 * 1024 * 1024, gt=0)
     realtime_max_document_bytes: int = Field(default=16 * 1024 * 1024, gt=0)
     realtime_max_messages_per_second: int = Field(default=200, gt=0)
+    # Presence (cursors, selections): the largest state of one client, and how many
+    # awareness clients one connection may announce while it is open.
+    realtime_max_awareness_bytes: int = Field(default=64 * 1024, gt=0)
+    realtime_max_awareness_clients: int = Field(default=4, gt=0)
     # Largest request body accepted outside the upload routes.
     request_max_mb: int = Field(default=8, gt=0)
     # Hosts and CIDR ranges a workspace may point a model endpoint at although they
     # are not public (a model server on this machine or the LAN), over http too.
     llm_allowed_hosts: Annotated[list[str], NoDecode] = []
+    # The same for the identity providers of single sign-on (one on the LAN), over http too.
+    oidc_allowed_hosts: Annotated[list[str], NoDecode] = []
+    # The same for the sources of connections (an internal Jira, a GitHub Enterprise Server).
+    connector_allowed_hosts: Annotated[list[str], NoDecode] = []
+    # Lets workspaces publish pages with public links; false forbids them on the instance.
+    public_links_enabled: bool = True
 
-    @field_validator("cors_origins", "llm_allowed_hosts", mode="before")
+    @field_validator(
+        "cors_origins",
+        "llm_allowed_hosts",
+        "oidc_allowed_hosts",
+        "connector_allowed_hosts",
+        mode="before",
+    )
     @classmethod
     def _split_origins(cls, value: object) -> object:
         if isinstance(value, str):

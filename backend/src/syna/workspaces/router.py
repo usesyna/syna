@@ -6,6 +6,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, status
 
 from syna import permissions
+from syna.auth import two_step
 from syna.auth.principal import PrincipalDep
 from syna.db import SessionDep
 from syna.errors import ApiError, responses
@@ -78,12 +79,36 @@ async def get_workspace_settings(access: AsAdmin, session: SessionDep) -> Worksp
     return settings.get_settings(workspace)
 
 
-@workspaces_router.patch("/{workspace_id}/settings")
+@workspaces_router.patch("/{workspace_id}/settings", responses=responses(409))
 async def update_workspace_settings(
-    payload: WorkspaceSettings, access: AsAdmin, session: SessionDep
+    payload: WorkspaceSettings, access: AsAdmin, principal: PrincipalDep, session: SessionDep
 ) -> WorkspaceSettings:
-    """Change the settings present in the body; the others keep their value."""
+    """Change the settings present in the body; the others keep their value.
+
+    Turning ``require_two_step`` off needs a browser session and, with two-step
+    verification on for the caller, a second step confirmed recently
+    (``POST /auth/two-step/confirm``). Widening ``public_links`` or raising
+    ``external_processing_max_rank`` needs a browser session too.
+    """
+    if payload.require_two_step and not principal.two_step_verified:
+        # The caller would lose access to the workspace with the next request.
+        raise ApiError(
+            status.HTTP_409_CONFLICT,
+            "settings.two_step_not_set_up",
+            "Turn on two-step verification for your own account before requiring it",
+        )
     workspace = await service.get_workspace(session, access.workspace_id)
+    turning_off = "require_two_step" in payload.model_fields_set and not payload.require_two_step
+    if turning_off and settings.get_settings(workspace).require_two_step:
+        if principal.token_id is not None:
+            raise ApiError(
+                status.HTTP_403_FORBIDDEN,
+                "auth.session_required",
+                "This endpoint requires a browser session",
+            )
+        await two_step.ensure_recently_confirmed(session, principal)
+    if settings.widens(settings.get_settings(workspace), payload):
+        permissions.ensure_browser_session(principal)
     updated = await settings.update_settings(session, access, workspace, payload)
     await session.commit()
     return updated
@@ -99,9 +124,16 @@ async def list_members(access: AsMember, session: SessionDep) -> list[MemberOut]
 
 @workspaces_router.patch("/{workspace_id}/members/{user_id}", responses=responses(409))
 async def update_member(
-    user_id: uuid.UUID, payload: MemberUpdate, access: AsAdmin, session: SessionDep
+    user_id: uuid.UUID,
+    payload: MemberUpdate,
+    access: AsAdmin,
+    principal: PrincipalDep,
+    session: SessionDep,
 ) -> MemberOut:
-    """Change the role, the clearance or the status (active or suspended) of a member."""
+    """Change the role, the clearance or the status (active or suspended) of a member.
+
+    Making someone an admin or owner, or raising their clearance, needs a browser session.
+    """
     member = await service.update_member(
         session,
         access,
@@ -109,6 +141,7 @@ async def update_member(
         role=payload.role,
         clearance_rank=payload.clearance_rank,
         status=payload.status,
+        principal=principal,
     )
     await session.commit()
     return member

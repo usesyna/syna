@@ -2,8 +2,12 @@
 
 A first sync walks the chosen folders and shared drives. Later syncs read the Drive change
 log (one per shared drive involved, plus one for My Drive) from the page token saved in the
-cursor, and re-walk a folder only when it was renamed, moved, trashed or had its access
-changed.
+cursor, and re-walk a folder only when it was renamed, moved or had its access changed.
+
+Every file names its folder as its parent, and the cursor keeps the parent of every folder
+below the chosen ones (folders only, never files). A folder trashed, moved out, deleted or no
+longer visible is then removed with all the folders below it, and the engine removes the
+files they hold, without listing them: the source may no longer allow it.
 """
 
 import hashlib
@@ -189,9 +193,14 @@ class GoogleDriveConnector(Connector[DriveConfig, DriveSecrets]):
         stored = ctx.cursor
         state: dict[str, Any] = {
             # Roots already walked; one that became unreadable is walked again when it returns.
-            "roots": [root for root in stored.get("roots", []) if root in roots],
+            # A cursor saved before folders had parents walks them again, to record them.
+            "roots": [
+                root for root in stored.get("roots", []) if root in roots and "parents" in stored
+            ],
             "feeds": dict(stored.get("feeds", {})),
             "folders": dict(stored.get("folders", {})),
+            # The folder each folder below a chosen one sits in.
+            "parents": dict(stored.get("parents", {})),
         }
         if "walk" in stored:
             state["walk"] = stored["walk"]
@@ -237,18 +246,17 @@ class GoogleDriveConnector(Connector[DriveConfig, DriveSecrets]):
         del state["walk"]
 
     async def _subtree(
-        self, ctx: DriveContext, entry: Entry, state: dict[str, Any], *, remove: bool
+        self, ctx: DriveContext, entry: Entry, state: dict[str, Any]
     ) -> AsyncIterator[Event]:
-        """Everything below a folder again: imported, or removed when ``remove`` is set."""
+        """Everything below a folder, imported again."""
         queue = [entry]
         while queue:
             current = queue.pop(0)
             token = None
             while True:
-                # The children of a trashed folder are in the trash too.
-                page = await self._children(ctx, current, token, trashed=remove)
+                page = await self._children(ctx, current, token)
                 async for event in self._page_events(
-                    ctx, current, page.get("files") or [], state, queue, remove=remove
+                    ctx, current, page.get("files") or [], state, queue
                 ):
                     yield event
                 token = page.get("nextPageToken")
@@ -262,19 +270,12 @@ class GoogleDriveConnector(Connector[DriveConfig, DriveSecrets]):
         files: list[dict[str, Any]],
         state: dict[str, Any],
         queue: list[Entry],
-        *,
-        remove: bool = False,
     ) -> AsyncIterator[Event]:
         for child in files:
             if child["mimeType"] == FOLDER:
-                if remove:
-                    state["folders"].pop(child["id"], None)
-                else:
-                    state["folders"][child["id"]] = _digest(child)
+                state["folders"][child["id"]] = _digest(child)
+                state["parents"][child["id"]] = parent["id"]
                 queue.append(_child(parent, child))
-            elif remove:
-                if setting_for(child["mimeType"]):
-                    yield ItemDelete(child["id"])
             else:
                 async for event in self._file_events(ctx, child, _location(parent)):
                     yield event
@@ -374,10 +375,10 @@ class GoogleDriveConnector(Connector[DriveConfig, DriveSecrets]):
             return
         file = change.get("file")
         if change.get("removed") or file is None:
-            # Deleted for good, or no longer visible to the account. Below a folder, what
-            # it contained is removed by the next full sync.
-            state["folders"].pop(change["fileId"], None)
-            yield ItemDelete(change["fileId"])
+            # Deleted for good, or no longer visible to the account: a folder goes with
+            # everything below it.
+            for gone in _forget(state, change["fileId"]):
+                yield ItemDelete(gone)
             return
         if file["mimeType"] == FOLDER:
             found[file["id"]] = file
@@ -415,18 +416,16 @@ class GoogleDriveConnector(Connector[DriveConfig, DriveSecrets]):
         if location is None:
             # Trashed or moved out of scope: what it holds goes too, if it was imported.
             if known is not None:
-                del state["folders"][folder["id"]]
-                entry = {"id": folder["id"], "drive": folder.get("driveId"), "path": []}
-                async for event in self._subtree(
-                    ctx, {**entry, "restricted": False}, state, remove=True
-                ):
-                    yield event
+                for gone in _forget(state, folder["id"]):
+                    yield ItemDelete(gone)
             return
         digest = _digest(folder)
         if known == digest:
             # Only its content changed: those files are reported by their own changes.
             return
         state["folders"][folder["id"]] = digest
+        if folder["id"] not in roots:
+            state["parents"][folder["id"]] = folder["parents"][0]
         if folder["id"] in roots:
             entry = roots[folder["id"]].entry()
             if roots[folder["id"]].drive_id != folder["id"]:
@@ -439,7 +438,7 @@ class GoogleDriveConnector(Connector[DriveConfig, DriveSecrets]):
                 "restricted": location.restricted
                 or bool(folder.get("inheritedPermissionsDisabled")),
             }
-        async for event in self._subtree(ctx, entry, state, remove=False):
+        async for event in self._subtree(ctx, entry, state):
             yield event
 
     async def _locate(
@@ -542,20 +541,11 @@ class GoogleDriveConnector(Connector[DriveConfig, DriveSecrets]):
         return response.json()["startPageToken"]
 
     async def _children(
-        self,
-        ctx: DriveContext,
-        entry: Entry,
-        token: str | None,
-        *,
-        trashed: bool = False,
-        fields: str | None = None,
+        self, ctx: DriveContext, entry: Entry, token: str | None, *, fields: str | None = None
     ) -> dict[str, Any]:
         """One page of the content of a folder, folders first, by name."""
-        query = f"'{entry['id']}' in parents"
-        if not trashed:
-            query += " and trashed = false"
         params: dict[str, Any] = {
-            "q": query,
+            "q": f"'{entry['id']}' in parents and trashed = false",
             "orderBy": "folder,name",
             "pageSize": PAGE_SIZE,
             "fields": fields or f"nextPageToken,files({FILE_FIELDS})",
@@ -597,6 +587,24 @@ def _child(parent: Entry, folder: dict[str, Any]) -> Entry:
         "path": [*parent["path"], folder.get("name") or "Untitled folder"],
         "restricted": parent["restricted"] or bool(folder.get("inheritedPermissionsDisabled")),
     }
+
+
+def _forget(state: dict[str, Any], removed: str) -> list[str]:
+    """A removed file or folder, with every folder known below it, dropped from the cursor.
+
+    Deleting a folder that was never imported removes the files naming it as their parent.
+    """
+    below: dict[str, list[str]] = {}
+    for child, parent in state["parents"].items():
+        below.setdefault(parent, []).append(child)
+    gone, queue = [], [removed]
+    while queue:
+        current = queue.pop(0)
+        gone.append(current)
+        state["folders"].pop(current, None)
+        state["parents"].pop(current, None)
+        queue.extend(below.get(current, []))
+    return gone
 
 
 def _location(entry: Entry) -> Location:

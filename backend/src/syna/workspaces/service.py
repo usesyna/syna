@@ -11,7 +11,7 @@ import unicodedata
 import uuid
 
 from fastapi import status
-from sqlalchemy import ColumnElement, delete, or_, select
+from sqlalchemy import ColumnElement, delete, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import InstrumentedAttribute
@@ -37,9 +37,11 @@ from syna.workspaces.schemas import (
     AccessMember,
     AccessOverview,
     AccessProject,
+    AudienceGain,
     MemberOut,
     ProjectMemberOut,
     ProjectOut,
+    ProjectVisibilityChange,
     WorkspaceOut,
 )
 
@@ -473,10 +475,17 @@ async def update_member(
     role: Role | None,
     clearance_rank: int | None,
     status: MembershipStatus | None,
+    principal: Principal | None = None,
 ) -> MemberOut:
+    """``principal``: the caller, who needs a browser session to make someone an admin or
+    owner or to raise their clearance (None from the command line)."""
     member, is_last_owner = await _lock_member(session, actor.workspace_id, user_id)
     permissions.ensure_can_modify_member(actor, member.role)
     permissions.ensure_can_grant(actor, role=role, clearance_rank=clearance_rank)
+    promoting = role in (Role.ADMIN, Role.OWNER) and role is not member.role
+    raising = clearance_rank is not None and clearance_rank > member.clearance_rank
+    if principal is not None and (promoting or raising):
+        permissions.ensure_browser_session(principal)
     user = await session.get_one(User, user_id)
 
     async def record(action: str, old: object, new: object, **extra: object) -> None:
@@ -656,6 +665,26 @@ async def create_project(
     return project
 
 
+async def _visibility_gain(session: AsyncSession, project: Project) -> list[AudienceGain]:
+    """Active members of the workspace who do not reach the project now, by role and
+    clearance: those a ``workspace`` visibility lets in."""
+    overview = permissions.workspace_access_overview(project.workspace_id).subquery()
+    reaching = select(overview.c.user_id).where(overview.c.project_id == project.id)
+    rows = await session.execute(
+        select(WorkspaceMember.role, WorkspaceMember.clearance_rank, func.count())
+        .join(User, User.id == WorkspaceMember.user_id)
+        .where(
+            WorkspaceMember.workspace_id == project.workspace_id,
+            WorkspaceMember.status == MembershipStatus.ACTIVE,
+            User.is_active,
+            WorkspaceMember.user_id.not_in(reaching),
+        )
+        .group_by(WorkspaceMember.role, WorkspaceMember.clearance_rank)
+        .order_by(WorkspaceMember.role, WorkspaceMember.clearance_rank.desc())
+    )
+    return [AudienceGain(role=role, clearance_rank=rank, count=count) for role, rank, count in rows]
+
+
 async def update_project(
     session: AsyncSession,
     actor: ProjectAccess,
@@ -664,24 +693,70 @@ async def update_project(
     visibility: ProjectVisibility | None,
     default_level_rank: int | None,
     fact_review_mode: FactReviewMode | None,
-) -> Project:
-    project = await session.get_one(Project, actor.project_id)
+    confirm_widening: bool = False,
+    dry_run: bool = False,
+    principal: Principal | None = None,
+) -> tuple[Project, ProjectVisibilityChange | None, bool]:
+    """Change a project; returns it, the visibility change and whether anything was applied.
 
-    async def record(action: str, old: object, new: object) -> None:
+    Giving a ``private`` project the ``workspace`` visibility widens its audience:
+    ``dry_run`` returns who would gain access, and applying it needs
+    ``confirm_widening`` (409 ``project.widening_confirmation_required`` carries the
+    preview). The audience is computed again under a lock when applying, and audited.
+    """
+    project = await session.get_one(
+        Project, actor.project_id, with_for_update=True, populate_existing=True
+    )
+    change = None
+    if visibility is not None and visibility is not project.visibility:
+        gained = (
+            await _visibility_gain(session, project)
+            if visibility is ProjectVisibility.WORKSPACE
+            else []
+        )
+        change = ProjectVisibilityChange(
+            from_visibility=project.visibility,
+            to_visibility=visibility,
+            gained_total=sum(group.count for group in gained),
+            gained_access=gained,
+        )
+    if dry_run:
+        return project, change, False
+    # Even when nobody gains access now, everyone who joins the workspace later will.
+    widening = change is not None and change.to_visibility is ProjectVisibility.WORKSPACE
+    if widening and not confirm_widening:
+        raise _conflict(
+            "project.widening_confirmation_required",
+            "Giving the project the workspace visibility lets more people in: preview it, "
+            "then confirm",
+            visibility_change=change.model_dump(mode="json"),
+        )
+    if widening and principal is not None:
+        permissions.ensure_browser_session(principal)
+
+    async def record(action: str, old: object, new: object, **extra: object) -> None:
         await events.emit(
             session,
             action,
             workspace_id=actor.workspace_id,
             target_type="project",
             target_id=project.id,
-            metadata={"name": project.name, "from": old, "to": new},
+            metadata={"name": project.name, "from": old, "to": new, **extra},
         )
 
     if name is not None and name != project.name:
         await record("project.rename", project.name, name)
         project.name = name
-    if visibility is not None and visibility is not project.visibility:
-        await record("project.change_visibility", project.visibility, visibility)
+    if change is not None:
+        await record(
+            "project.change_visibility",
+            project.visibility,
+            visibility,
+            gained_access=change.gained_total,
+            gained_by_role_and_clearance=[
+                group.model_dump(mode="json") for group in change.gained_access
+            ],
+        )
         project.visibility = visibility
     if default_level_rank is not None and default_level_rank != project.default_level_rank:
         await ensure_level_exists(session, actor.workspace_id, default_level_rank)
@@ -692,7 +767,7 @@ async def update_project(
         await record("project.change_fact_review_mode", project.fact_review_mode, fact_review_mode)
         project.fact_review_mode = fact_review_mode
     await session.flush()
-    return project
+    return project, change, True
 
 
 # --- Project members --------------------------------------------------------

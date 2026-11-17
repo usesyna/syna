@@ -15,7 +15,7 @@ from syna import events, permissions
 from syna.errors import ApiError
 from syna.permissions import UNLIMITED_CLEARANCE, WorkspaceAccess
 from syna.workspaces import service
-from syna.workspaces.models import Workspace
+from syna.workspaces.models import Workspace, WorkspaceKind
 
 
 class ModelOverride(BaseModel):
@@ -38,6 +38,13 @@ class WorkspaceSettings(BaseModel):
             "Null: no ceiling."
         ),
     )
+    require_two_step: bool = Field(
+        default=False,
+        description=(
+            "Members reach the workspace only with two-step verification on, or signed in "
+            "through single sign-on. Turning it on requires the caller to satisfy it."
+        ),
+    )
     models: dict[Literal["chat", "fast", "embedding"], ModelOverride] = Field(
         default_factory=dict,
         description=(
@@ -45,10 +52,39 @@ class WorkspaceSettings(BaseModel):
             "through /workspaces/{workspace_id}/models, which also manages their keys."
         ),
     )
+    public_links: Literal["off", "admins", "editors"] = Field(
+        default="off",
+        description=(
+            "Who may publish a page with a public link: nobody, admins, or editors and above. "
+            "Defaults to off in company workspaces and to editors in personal ones. Turning it "
+            "off suspends every link of the workspace."
+        ),
+    )
+    public_links_show_workspace: bool = Field(
+        default=False, description="Whether public pages show the name of the workspace."
+    )
 
 
 def get_settings(workspace: Workspace) -> WorkspaceSettings:
-    return WorkspaceSettings.model_validate(workspace.settings)
+    defaults = {"public_links": "editors" if workspace.kind is WorkspaceKind.PERSONAL else "off"}
+    return WorkspaceSettings.model_validate({**defaults, **workspace.settings})
+
+
+_PUBLIC_LINKS_ORDER = ("off", "admins", "editors")
+
+
+def widens(current: WorkspaceSettings, patch: WorkspaceSettings) -> bool:
+    """Whether ``patch`` lets more people publish or sends more content to model providers."""
+    fields = patch.model_fields_set
+    if "public_links" in fields and _PUBLIC_LINKS_ORDER.index(
+        patch.public_links
+    ) > _PUBLIC_LINKS_ORDER.index(current.public_links):
+        return True
+    if "external_processing_max_rank" in fields:
+        before, after = current.external_processing_max_rank, patch.external_processing_max_rank
+        if before is not None and (after is None or after > before):
+            return True
+    return False
 
 
 async def update_settings(
