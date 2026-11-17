@@ -1,0 +1,646 @@
+import { useMutation } from '@tanstack/react-query'
+import {
+  ArrowUpRight,
+  BadgeCheck,
+  Ellipsis,
+  FileText,
+  Inbox,
+  Flag,
+  Maximize2,
+  Pencil,
+  RotateCcw,
+  Shield,
+  ShieldOff,
+  Trash2,
+  TriangleAlert,
+  X,
+} from 'lucide-react'
+import { useState } from 'react'
+import type { ReactNode } from 'react'
+import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
+import { api, unwrap } from '@/api/client'
+import { errorMessage } from '@/api/errors'
+import { useMe, useProjects } from '@/api/hooks'
+import { ListLoading } from '@/components/ListLoading'
+import { LoadError } from '@/components/LoadError'
+import { Button, IconButton, buttonVariants } from '@/components/ui/Button'
+import { Tooltip } from '@/components/ui/Tooltip'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/DropdownMenu'
+import { iconSm } from '@/components/ui/icon'
+import { useCurrentWorkspace, useIsPersonal } from '@/features/shell/WorkspaceContext'
+import { cn } from '@/lib/cn'
+import { formatDate, formatDateTime, formatRelative } from '@/lib/format'
+import { paths } from '@/lib/paths'
+import { useToast } from '@/lib/toast'
+import {
+  useAudience,
+  useBacklinks,
+  useCanManage,
+  useInvalidateMemory,
+  useMemoryItem,
+  useOptimisticItem,
+  usePeopleNames,
+} from './api'
+import type { MemoryDetail as Detail, RelatedItem } from './api'
+import { itemLabel, plainText, provenanceKind, sourceInfo, sourceVars } from './describe'
+import { useShortcuts } from './keys'
+import { LevelDialog } from './LevelDialog'
+import { Markdown } from './Markdown'
+import { ItemIcon, ItemLevel, TrustMark, useSourceName, useTypeName } from './marks'
+import { NoteDialog } from './NoteDialog'
+import { ReportDialog } from './ReportDialog'
+
+interface MemoryDetailProps {
+  itemId: string
+  /** In the side panel of the list, or as a page of its own. */
+  variant: 'panel' | 'page'
+  /** Where a related item opens: in the panel, or as its page. */
+  hrefFor: (itemId: string) => string
+  onClose?: () => void
+  /** Called as soon as the item goes to the trash, to offer an undo. */
+  onTrashed?: (item: Detail) => void
+  /** Whether single-key shortcuts act on this item. */
+  shortcutsEnabled?: boolean
+}
+
+export function MemoryDetail({ itemId, ...props }: MemoryDetailProps) {
+  const query = useMemoryItem(itemId)
+  if (query.isPending) return <DetailSkeleton variant={props.variant} />
+  if (query.isError) {
+    return <LoadError error={query.error} onRetry={() => void query.refetch()} />
+  }
+  return <DetailBody item={query.data} {...props} />
+}
+
+/** The shape of the detail while it loads: header, a few lines of text, a section. */
+function DetailSkeleton({ variant }: { variant: 'panel' | 'page' }) {
+  const { t } = useTranslation()
+  return (
+    <div aria-busy className={cn('grid gap-3', variant === 'panel' ? 'px-5 pt-4' : '')}>
+      <span className="sr-only">{t('ui.loading')}</span>
+      <span className="h-3 w-40 rounded-xs bg-muted" />
+      <span className={cn('rounded-xs bg-muted', variant === 'page' ? 'h-8 w-3/4' : 'h-6 w-4/5')} />
+      <span className="h-5 w-24 rounded-xs bg-muted" />
+      <span className="mt-4 h-3 w-full rounded-xs bg-muted" />
+      <span className="h-3 w-11/12 rounded-xs bg-muted" />
+      <span className="h-3 w-3/5 rounded-xs bg-muted" />
+    </div>
+  )
+}
+
+function Section({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section className="border-t border-border pt-4">
+      <h3 className="mb-2 text-xs font-semibold text-fg-subtle">{title}</h3>
+      <div className="text-sm text-fg">{children}</div>
+    </section>
+  )
+}
+
+function DetailBody({
+  item,
+  variant,
+  hrefFor,
+  onClose,
+  onTrashed,
+  shortcutsEnabled = true,
+}: Omit<MemoryDetailProps, 'itemId'> & { item: Detail }) {
+  const me = useMe().data
+  const { t, i18n } = useTranslation('memories')
+  const workspace = useCurrentWorkspace()
+  const isPersonal = useIsPersonal()
+  const notify = useToast()
+  const invalidate = useInvalidateMemory()
+  const sourceName = useSourceName()
+  const typeName = useTypeName()
+  const canManage = useCanManage(workspace, item.project_id)
+  const project = useProjects(workspace.id).data?.find((entry) => entry.id === item.project_id)
+  const [editing, setEditing] = useState(false)
+  const [leveling, setLeveling] = useState(false)
+  const [reporting, setReporting] = useState(false)
+
+  const isNote = item.kind === 'source' && item.source_type === 'manual'
+  const trashed = Boolean(item.trashed_at)
+  const source = sourceInfo(item.source_type)
+  const sourceLabel = sourceName(item.source_type)
+  const canEdit = canManage && !trashed && item.kind !== 'page' && !item.connection_id
+  const canRelevel = canManage && !trashed && item.kind !== 'page' && !isPersonal
+  const canVerify =
+    canManage && !trashed && item.kind === 'fact' && item.review_status === 'approved'
+
+  const optimistic = useOptimisticItem()
+  const failed = (error: unknown) =>
+    notify({ tone: 'error', title: t('detail.failed'), description: errorMessage(error) })
+
+  const verify = useMutation({
+    mutationFn: (verified: boolean) =>
+      unwrap(
+        api.PUT('/api/v1/memory/items/{item_id}/verified', {
+          params: { path: { item_id: item.id } },
+          body: { verified },
+        }),
+      ),
+    onMutate: (verified) =>
+      optimistic(item.id, {
+        verified,
+        verified_by_id: verified ? (me?.user.id ?? null) : null,
+        verified_at: verified ? new Date().toISOString() : null,
+      }),
+    onError: (error, _, rollback) => {
+      void rollback?.()
+      failed(error)
+    },
+    onSettled: () => invalidate(),
+  })
+  const trash = useMutation({
+    mutationFn: () =>
+      unwrap(
+        api.DELETE('/api/v1/memory/items/{item_id}', { params: { path: { item_id: item.id } } }),
+      ),
+    onMutate: async () => {
+      const rollback = await optimistic(item.id, 'remove')
+      onTrashed?.(item)
+      return rollback
+    },
+    onError: (error, _, rollback) => {
+      rollback?.()
+      failed(error)
+    },
+    onSettled: () => invalidate(),
+  })
+  const restore = useMutation({
+    mutationFn: () =>
+      unwrap(
+        api.POST('/api/v1/memory/items/{item_id}/restore', {
+          params: { path: { item_id: item.id } },
+        }),
+      ),
+    onMutate: () => optimistic(item.id, { trashed_at: null, purge_at: null }),
+    onSuccess: () => notify({ title: t('detail.restored') }),
+    onError: (error, _, rollback) => {
+      rollback?.()
+      failed(error)
+    },
+    onSettled: () => invalidate(),
+  })
+
+  useShortcuts(
+    {
+      e: () => canEdit && isNote && setEditing(true),
+      l: () => canRelevel && setLeveling(true),
+      v: () => canVerify && verify.mutate(!item.verified),
+      o: () => item.url && window.open(item.url, '_blank', 'noopener,noreferrer'),
+      Escape: () => onClose?.(),
+    },
+    shortcutsEnabled,
+  )
+
+  const label = itemLabel(item)
+  const TitleTag = variant === 'page' ? 'h1' : 'h2'
+
+  return (
+    <article aria-labelledby="memory-title" className="flex min-h-full flex-col">
+      <header className={cn(variant === 'panel' ? 'px-5 pt-3' : 'pt-0')}>
+        <div className="flex h-9 items-center gap-1.5 text-xs text-fg-subtle">
+          <span
+            className={cn(sourceVars(item.source_type), 'inline-flex min-w-0 items-center gap-1.5')}
+          >
+            <ItemIcon item={item} className={iconSm} />
+            <span className="truncate">
+              {typeName(item)} · {sourceLabel}
+              {project ? ` · ${project.name}` : ''}
+            </span>
+          </span>
+          {variant === 'panel' ? (
+            <span className="ml-auto flex shrink-0 items-center">
+              <Tooltip content={t('detail.openPage')}>
+                <Link
+                  to={paths.memory(workspace.slug, item.id)}
+                  aria-label={t('detail.openPage')}
+                  className={buttonVariants({ variant: 'ghost', size: 'sm', iconOnly: true })}
+                >
+                  <Maximize2 aria-hidden />
+                </Link>
+              </Tooltip>
+              {onClose ? (
+                <IconButton
+                  label={t('detail.close')}
+                  shortcut="Esc"
+                  icon={<X aria-hidden />}
+                  onClick={onClose}
+                />
+              ) : null}
+            </span>
+          ) : null}
+        </div>
+        <TitleTag
+          id="memory-title"
+          className={cn(
+            'font-display font-semibold tracking-heading text-balance',
+            variant === 'page' ? 'mt-1 text-3xl leading-tight' : 'mt-1 text-xl leading-snug',
+            !item.title && 'text-fg-muted',
+          )}
+        >
+          {label || t('list.untitled')}
+        </TitleTag>
+        <div className="mt-2 flex flex-wrap items-center gap-2">
+          {isPersonal ? null : <ItemLevel rank={item.level_rank} />}
+          <TrustMark item={item} />
+          {item.kind === 'fact' && item.review_status !== 'approved' ? (
+            <span className="text-xs font-semibold text-warning-text">
+              {t(`review.${item.review_status ?? 'pending'}`)}
+            </span>
+          ) : null}
+        </div>
+
+        <div className="mt-3 flex flex-wrap items-center gap-1.5">
+          {trashed ? (
+            canManage ? (
+              <Button
+                size="sm"
+                variant="primary"
+                loading={restore.isPending}
+                onClick={() => restore.mutate()}
+              >
+                <RotateCcw aria-hidden />
+                {t('detail.restore')}
+              </Button>
+            ) : null
+          ) : (
+            <>
+              {canEdit && isNote ? (
+                <Tooltip content={t('detail.edit')} shortcut="E">
+                  <Button size="sm" onClick={() => setEditing(true)}>
+                    <Pencil aria-hidden />
+                    {t('detail.edit')}
+                  </Button>
+                </Tooltip>
+              ) : null}
+              {canVerify ? (
+                <Tooltip
+                  content={item.verified ? t('detail.unverify') : t('detail.verify')}
+                  shortcut="V"
+                >
+                  <Button
+                    size="sm"
+                    variant={item.verified ? 'secondary' : 'primary'}
+                    onClick={() => verify.mutate(!item.verified)}
+                  >
+                    <BadgeCheck aria-hidden />
+                    {item.verified ? t('detail.unverify') : t('detail.verify')}
+                  </Button>
+                </Tooltip>
+              ) : null}
+              {canRelevel ? (
+                <Tooltip content={t('detail.changeLevel')} shortcut="L">
+                  <Button size="sm" onClick={() => setLeveling(true)}>
+                    <Shield aria-hidden />
+                    {t('detail.changeLevel')}
+                  </Button>
+                </Tooltip>
+              ) : null}
+              {item.url ? (
+                <Tooltip content={t('detail.openSourceHint')} shortcut="O">
+                  <Button asChild size="sm" variant="ghost">
+                    <a href={item.url} target="_blank" rel="noopener noreferrer nofollow">
+                      {source.brand
+                        ? t('detail.openIn', { source: source.brand })
+                        : t('detail.openSource')}
+                      <ArrowUpRight aria-hidden />
+                    </a>
+                  </Button>
+                </Tooltip>
+              ) : null}
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <IconButton label={t('detail.more')} icon={<Ellipsis aria-hidden />} />
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end">
+                  <DropdownMenuItem icon={<Flag aria-hidden />} onSelect={() => setReporting(true)}>
+                    {t('detail.report')}
+                  </DropdownMenuItem>
+                  {canManage && item.kind !== 'page' ? (
+                    <>
+                      <DropdownMenuSeparator />
+                      <DropdownMenuItem
+                        danger
+                        icon={<Trash2 aria-hidden />}
+                        onSelect={() => trash.mutate()}
+                      >
+                        {t('detail.trash')}
+                      </DropdownMenuItem>
+                    </>
+                  ) : null}
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </>
+          )}
+        </div>
+      </header>
+
+      <div className={cn('grid gap-5 pb-8', variant === 'panel' ? 'px-5 pt-5' : 'pt-6')}>
+        {trashed && item.purge_at ? (
+          <Notice icon={<Trash2 aria-hidden />}>
+            {t('detail.inTrash', { date: formatDate(item.purge_at, i18n.language) })}
+          </Notice>
+        ) : null}
+        {item.kind === 'fact' && item.review_status === 'pending' && canManage ? (
+          <Notice icon={<Inbox aria-hidden />}>
+            {t('detail.pending')}{' '}
+            <Link
+              to={paths.review(workspace.slug)}
+              className="font-semibold text-secondary-text hover:underline"
+            >
+              {t('detail.goReview')}
+            </Link>
+          </Notice>
+        ) : null}
+        {item.evidence_lost ? (
+          <Notice warning icon={<TriangleAlert aria-hidden />}>
+            {t('detail.evidenceLost')}
+          </Notice>
+        ) : item.evidence_changed ? (
+          <Notice warning icon={<TriangleAlert aria-hidden />}>
+            {t('detail.evidenceChanged')}
+          </Notice>
+        ) : null}
+
+        {item.body.trim() ? (
+          item.body_format === 'markdown' ? (
+            <Markdown>{item.body}</Markdown>
+          ) : (
+            <p className="text-md leading-relaxed whitespace-pre-wrap">{item.body}</p>
+          )
+        ) : (
+          <p className="text-fg-subtle">{t('detail.noText')}</p>
+        )}
+
+        <Provenance item={item} />
+        {isPersonal ? null : (
+          <WhoCanRead item={item} canManage={canManage} projectName={project?.name} />
+        )}
+        {item.kind === 'fact' ? (
+          <Section title={t('detail.evidence')}>
+            <RelatedList items={item.evidence} hrefFor={hrefFor} empty={t('detail.noEvidence')} />
+          </Section>
+        ) : item.kind !== 'page' ? (
+          <Section title={t('detail.facts')}>
+            <RelatedList items={item.facts} hrefFor={hrefFor} empty={t('detail.noFacts')} />
+          </Section>
+        ) : null}
+        {item.kind === 'fact' && item.review_status !== 'approved' ? null : (
+          <Backlinks itemId={item.id} />
+        )}
+        <p className="text-xs text-fg-subtle">
+          {t('detail.added', {
+            date: formatDateTime(item.created_at, i18n.language),
+          })}
+          {item.updated_at !== item.created_at
+            ? ` · ${t('detail.changed', { time: formatRelative(item.updated_at, i18n.language) })}`
+            : ''}
+        </p>
+      </div>
+
+      {isNote ? <NoteDialog open={editing} onOpenChange={setEditing} note={item} /> : null}
+      <LevelDialog item={item} open={leveling} onOpenChange={setLeveling} />
+      <ReportDialog itemId={item.id} open={reporting} onOpenChange={setReporting} />
+    </article>
+  )
+}
+
+function Notice({
+  icon,
+  warning = false,
+  children,
+}: {
+  icon: ReactNode
+  warning?: boolean
+  children: ReactNode
+}) {
+  return (
+    <p
+      className={cn(
+        'flex items-start gap-2 rounded-md px-3 py-2 text-sm leading-snug',
+        warning ? 'bg-warning-soft text-warning-text' : 'bg-subtle text-fg-muted',
+        '[&>svg]:mt-px [&>svg]:shrink-0',
+      )}
+    >
+      {icon}
+      <span>{children}</span>
+    </p>
+  )
+}
+
+/** Where the item comes from, said in a sentence, with who verified it. */
+function Provenance({ item }: { item: Detail }) {
+  const { t, i18n } = useTranslation('memories')
+  const workspace = useCurrentWorkspace()
+  const names = usePeopleNames(workspace)
+  const me = useMe().data
+  const sourceName = useSourceName()
+  const kind = provenanceKind(item)
+  const ago = formatRelative(item.created_at, i18n.language)
+  const nameOf = (userId: string | null | undefined) =>
+    userId ? (userId === me?.user.id ? t('detail.you') : names.get(userId)) : undefined
+  const writer = nameOf(item.provenance.user_id) ?? item.author?.name ?? undefined
+  const client = item.provenance.client_name
+
+  let sentence: string
+  switch (kind) {
+    case 'imported':
+      sentence = t('provenance.imported', { source: sourceName(item.source_type), time: ago })
+      break
+    case 'written':
+      sentence = writer
+        ? t('provenance.writtenBy', { name: writer, time: ago })
+        : t('provenance.written', { time: ago })
+      break
+    case 'extracted':
+      sentence = t('provenance.extracted', { time: ago })
+      break
+    case 'mirrored':
+      sentence = t('provenance.mirrored')
+      break
+    case 'agent':
+      sentence = client
+        ? t('provenance.agentNamed', { client, time: ago })
+        : t('provenance.agent', { time: ago })
+      break
+    case 'automation':
+      sentence = t('provenance.automation', { time: ago })
+      break
+    default:
+      sentence = client
+        ? t('provenance.ingestedBy', { client, time: ago })
+        : writer
+          ? t('provenance.ingestedPerson', { name: writer, time: ago })
+          : t('provenance.ingested', { time: ago })
+  }
+  const verifier = nameOf(item.verified_by_id)
+
+  return (
+    <Section title={t('detail.from')}>
+      <p>{sentence}</p>
+      {kind === 'imported' && item.author?.name ? (
+        <p className="mt-1 text-fg-muted">
+          {t('provenance.author', { name: item.author.name, source: sourceName(item.source_type) })}
+          {item.source_updated_at
+            ? ` · ${t('provenance.updatedThere', { time: formatRelative(item.source_updated_at, i18n.language) })}`
+            : ''}
+        </p>
+      ) : null}
+      {item.kind === 'fact' && item.verified && item.verified_at ? (
+        <p className="mt-1 flex items-center gap-1.5 text-secondary-text">
+          <BadgeCheck aria-hidden className={iconSm} />
+          {verifier
+            ? t('provenance.verifiedBy', {
+                name: verifier,
+                date: formatDate(item.verified_at, i18n.language),
+              })
+            : t('provenance.verifiedOn', { date: formatDate(item.verified_at, i18n.language) })}
+        </p>
+      ) : item.kind === 'fact' && item.origin === 'auto' ? (
+        <p className="mt-1 text-fg-muted">{t('provenance.notVerified')}</p>
+      ) : null}
+    </Section>
+  )
+}
+
+/** The level in words and, for editors, how many people that is. */
+function WhoCanRead({
+  item,
+  canManage,
+  projectName,
+}: {
+  item: Detail
+  canManage: boolean
+  projectName?: string
+}) {
+  const { t } = useTranslation('memories')
+  const audience = useAudience(
+    item.id,
+    item.level_rank,
+    canManage && !item.trashed_at && item.kind !== 'page',
+  )
+  return (
+    <Section title={t('detail.whoCanRead')}>
+      <div className="flex flex-wrap items-center gap-2">
+        <ItemLevel rank={item.level_rank} />
+        <span className="text-fg-muted">
+          {item.audience_id
+            ? t('audience.private')
+            : t('audience.project', { project: projectName ?? '' })}
+        </span>
+      </div>
+      {audience.data ? (
+        <p className="mt-1.5 flex items-center gap-1.5 text-fg-muted">
+          {t('audience.count', { count: audience.data.before })}
+        </p>
+      ) : null}
+    </Section>
+  )
+}
+
+/** Related items; what the reader cannot open is one placeholder, with no title or count. */
+export function RelatedList({
+  items,
+  hrefFor,
+  empty,
+}: {
+  items: RelatedItem[]
+  hrefFor: (itemId: string) => string
+  empty: string
+}) {
+  const { t } = useTranslation('memories')
+  if (!items.length) return <p className="text-fg-subtle">{empty}</p>
+  return (
+    <ul className="grid gap-1.5">
+      {items.map((related, index) => (
+        <li key={related.id ?? `${related.state}-${index}`}>
+          {related.state === 'available' && related.id ? (
+            <Link
+              to={hrefFor(related.id)}
+              className="block rounded-md border border-border bg-surface px-3 py-2 transition-colors duration-(--duration-fast) hover:border-border-strong hover:bg-subtle"
+            >
+              <span className="flex items-center gap-2">
+                <ItemIcon item={related} className={cn(iconSm, 'shrink-0')} />
+                <span className="min-w-0 flex-1 truncate font-medium">
+                  {itemLabel(related) || t('list.untitled')}
+                </span>
+                <TrustMark item={related} compact />
+              </span>
+              {related.title && related.excerpt ? (
+                <span className="mt-0.5 line-clamp-2 text-xs text-fg-muted">
+                  {plainText(related.excerpt)}
+                </span>
+              ) : null}
+              {related.changed ? (
+                <span className="mt-1 flex items-center gap-1 text-xs font-medium text-warning-text">
+                  <TriangleAlert aria-hidden className="size-3" />
+                  {t('detail.changedSince')}
+                </span>
+              ) : null}
+            </Link>
+          ) : (
+            <span className="flex items-center gap-2 rounded-md border border-dashed border-border px-3 py-2 text-fg-subtle">
+              {related.state === 'restricted' ? (
+                <ShieldOff aria-hidden className={iconSm} />
+              ) : (
+                <Trash2 aria-hidden className={iconSm} />
+              )}
+              {related.state === 'restricted' ? t('detail.restricted') : t('detail.removed')}
+            </span>
+          )}
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+/** The pages that cite this item, among the ones the reader can open. */
+function Backlinks({ itemId }: { itemId: string }) {
+  const { t } = useTranslation('memories')
+  const workspace = useCurrentWorkspace()
+  const projects = useProjects(workspace.id).data ?? []
+  const backlinks = useBacklinks(itemId)
+  return (
+    <Section title={t('detail.citedIn')}>
+      {backlinks.isPending ? (
+        <ListLoading rows={1} className="py-0" />
+      ) : backlinks.isError ? (
+        <p className="text-fg-subtle">{errorMessage(backlinks.error)}</p>
+      ) : backlinks.data.length ? (
+        <ul className="grid gap-1">
+          {backlinks.data.map((page) => {
+            const project = projects.find((entry) => entry.id === page.project_id)
+            const title = page.title || t('detail.untitledPage')
+            return (
+              <li key={page.id} className="flex items-center gap-2">
+                <FileText aria-hidden className={cn(iconSm, 'text-fg-subtle')} />
+                {project ? (
+                  <Link
+                    to={`${paths.project(workspace.slug, project.slug)}/pages/${page.id}`}
+                    className="truncate font-medium text-secondary-text hover:underline"
+                  >
+                    {title}
+                  </Link>
+                ) : (
+                  <span className="truncate">{title}</span>
+                )}
+              </li>
+            )
+          })}
+        </ul>
+      ) : (
+        <p className="text-fg-subtle">{t('detail.noBacklinks')}</p>
+      )}
+    </Section>
+  )
+}

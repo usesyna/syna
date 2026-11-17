@@ -6,6 +6,7 @@ import {
   KeyRound,
   LogOut,
   MessageCircle,
+  PenLine,
   ServerCog,
   Settings,
   UserRound,
@@ -181,6 +182,17 @@ export function ShellLayout() {
       icon: item.icon,
       onSelect: () => void navigate(item.href),
     })),
+    ...(workspace.role === 'viewer'
+      ? []
+      : [
+          {
+            id: 'write-note',
+            label: tShell('palette.writeNote'),
+            group: tShell('palette.create'),
+            icon: <PenLine aria-hidden />,
+            onSelect: () => void navigate(`${paths.memories(ws)}?new=note`),
+          },
+        ]),
     ...sidebarProjects.map((project) => ({
       id: `project-${project.id}`,
       label: project.name,
