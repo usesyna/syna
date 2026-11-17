@@ -272,7 +272,8 @@ export const MessageRow = memo(function MessageRow({
         'transition-colors duration-(--duration-fast) ease-out hover:bg-subtle focus-visible:bg-subtle',
         'focus-visible:shadow-[inset_2px_0_0_var(--color-focus)]',
         grouped ? 'py-0.5' : 'pt-2 pb-1',
-        compact && 'grid-cols-[1.5rem_minmax(0,1fr)] gap-x-2.5 px-0 sm:px-0',
+        compact &&
+          'grid-cols-[1.5rem_minmax(0,1fr)] gap-x-2.5 px-0 hover:bg-transparent focus-visible:bg-transparent sm:px-0',
         mentionsMe && !mine && 'bg-accent-soft/40 shadow-[inset_2px_0_0_var(--color-accent)]',
         highlighted && 'bg-secondary-soft',
         outgoing && 'text-fg-muted',
@@ -317,7 +318,7 @@ export const MessageRow = memo(function MessageRow({
               title={fullMoment(message.created_at, i18n.language)}
               className="shrink-0 text-xs text-fg-subtle tabular-nums"
             >
-              {time}
+              {outgoing?.state === 'sending' ? t('message.sending') : time}
             </time>
             {message.broadcast ? (
               <span className="text-xs text-fg-subtle">{t('message.fromThread')}</span>
@@ -351,7 +352,12 @@ export const MessageRow = memo(function MessageRow({
             />
           </>
         )}
-        {outgoing ? <OutgoingState message={message} context={context} /> : null}
+        {outgoing?.state === 'failed' ? (
+          <OutgoingState message={message} context={context} />
+        ) : outgoing ? (
+          // Said in the time slot above: a line here would shift the list when it settles.
+          <span className="sr-only">{t('message.sending')}</span>
+        ) : null}
         {!compact && message.reply_count > 0 && context.openThread ? (
           <ThreadLink message={message} context={context} />
         ) : null}
@@ -426,13 +432,6 @@ function EditedMark({ message }: { message: Message }) {
 function OutgoingState({ message, context }: { message: TimelineMessage; context: RowContext }) {
   const { t } = useTranslation('conversations')
   const outgoing = message.outgoing!
-  if (outgoing.state === 'sending') {
-    return (
-      <p className="mt-0.5 text-xs text-fg-subtle" aria-live="off">
-        {t('message.sending')}
-      </p>
-    )
-  }
   return (
     <p role="alert" className="mt-1 flex flex-wrap items-center gap-x-2 text-xs text-danger-text">
       <span>
