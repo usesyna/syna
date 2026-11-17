@@ -224,6 +224,8 @@ The `syna` command line covers recovery, from the `backend` environment (`uv run
 
 Background work goes through `syna.jobs` (Procrastinate on PostgreSQL): a domain declares its tasks in `tasks.py` and enqueues them in the transaction of the change. Work that must eventually happen keeps a state column on its rows and a sweeper that enqueues stale rows again; the module docstring describes the pattern. Model calls go through `syna.llm`, files through `syna.storage`, secrets through `syna.crypto`.
 
+What connected clients must see live goes through `syna.realtime`: a domain publishes an event to an audience (people, a workspace, a project at a level, or an audience kind it registers) in the transaction of the change, and every API process delivers it over the WebSocket stream at `/api/v1/realtime` to the connected people who belong to that audience at that moment. The protocol (envelope, cursor, resume, close codes) is in the module docstring; the events of messaging are listed in `syna.messaging`.
+
 Other targets:
 
 - `make test` runs the backend tests against a separate database on the same PostgreSQL service. The database is created on the first run and rebuilt from the migrations on every run. Its name is `syna_test` unless `SYNA_TEST_DATABASE` says otherwise, so two suites can run at the same time: `SYNA_TEST_DATABASE=syna_test_pages make test`.
