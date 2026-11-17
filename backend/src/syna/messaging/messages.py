@@ -102,7 +102,7 @@ async def _mentions(
     """Parse the references, keeping the people only when they are in the workspace."""
     mentions = parse_mentions(body)
     people = await permissions.members_with_access(
-        session, conversation.workspace_id, mentioned_users(mentions)
+        session, conversation.workspace_id, mentioned_users(mentions), guests=True
     )
     return [
         mention

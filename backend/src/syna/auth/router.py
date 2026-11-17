@@ -52,7 +52,7 @@ from syna.instance import setup as instance_setup
 from syna.security import hash_token
 from syna.workspaces import invites
 from syna.workspaces import service as workspaces
-from syna.workspaces.models import Project, Workspace
+from syna.workspaces.models import Project, Role, Workspace
 from syna.workspaces.schemas import InviteProject
 
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -759,7 +759,10 @@ async def accept_invite(
     # Two invites of the same new person can be accepted at the same time.
     with raise_on_unique({"uq_users_email": _account_exists}):
         user = await provision_user(
-            session, _local_identity(invite.email, payload.name), {"password": payload.password}
+            session,
+            _local_identity(invite.email, payload.name),
+            # A guest takes part in some conversations: no personal workspace of their own.
+            {"password": payload.password, "personal_workspace": invite.role is not Role.GUEST},
         )
     await invites.accept_invite(session, invite, user)
     return await _log_in(session, response, user.id)

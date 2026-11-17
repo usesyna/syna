@@ -67,6 +67,7 @@ def _invite_out(invite: Invite, invited_by_name: str | None) -> InviteOut:
         role=invite.role,
         clearance_rank=invite.clearance_rank,
         projects=[InviteProject.model_validate(entry) for entry in invite.project_memberships],
+        conversation_ids=[uuid.UUID(value) for value in invite.conversation_ids],
         invited_by_name=invited_by_name,
         created_at=invite.created_at,
         expires_at=invite.expires_at,
@@ -81,12 +82,20 @@ async def create_invites(
     role: Role,
     clearance_rank: int,
     projects: list[InviteProject],
+    conversation_ids: list[uuid.UUID] | None = None,
 ) -> InviteBulkResult:
     """Invite each email with the same role, clearance and projects.
 
     Emails that already belong to a member are skipped. A new invite replaces
-    the pending ones of the same email.
+    the pending ones of the same email. Guests are invited to conversations
+    (``conversation_ids``, checked by ``syna.messaging.guests``), never to projects.
     """
+    if (role is Role.GUEST) != (conversation_ids is not None) or (role is Role.GUEST and projects):
+        raise ApiError(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "invite.guest_role",
+            "Guests are invited to conversations, not to projects: use the guest invitation",
+        )
     # Invites of a workspace are created one transaction at a time, so a replaced
     # pending invite is always seen and deleted by the next one.
     workspace = await session.scalar(
@@ -148,6 +157,7 @@ async def create_invites(
             role=role,
             clearance_rank=clearance_rank,
             project_memberships=[entry.model_dump(mode="json") for entry in projects],
+            conversation_ids=[str(value) for value in conversation_ids or ()],
             token_hash=hash_token(token),
             invited_by_id=actor.user_id,
             expires_at=expires_at,
@@ -165,6 +175,8 @@ async def create_invites(
                 "role": role,
                 "clearance_rank": clearance_rank,
                 "project_ids": sorted(str(project_id) for project_id in project_ids),
+                # Guests: how many channels they join, never which.
+                **({"channels": len(conversation_ids)} if conversation_ids is not None else {}),
             },
         )
         result.invites.append(

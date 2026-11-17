@@ -117,6 +117,9 @@ class InviteOut(BaseModel):
     role: Role
     clearance_rank: int
     projects: list[InviteProject]
+    conversation_ids: list[uuid.UUID] = Field(
+        default_factory=list, description="Guests: the conversations they join on acceptance."
+    )
     invited_by_name: str | None
     created_at: datetime
     expires_at: datetime
@@ -212,8 +215,14 @@ class AccessMember(BaseModel):
     )
 
 
+class Seats(BaseModel):
+    members: int = Field(description="Members of the workspace, guests excluded.")
+    guests: int = Field(description="Guests: people who only take part in some conversations.")
+
+
 class AccessOverview(BaseModel):
     """Who reaches what: read it by member or by project."""
 
     projects: list[AccessProject]
     members: list[AccessMember]
+    seats: Seats

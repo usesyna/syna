@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from fastapi import status
-from sqlalchemy import ScalarSelect, func, literal, or_, select
+from sqlalchemy import ScalarSelect, and_, func, literal, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, permissions, realtime
@@ -45,7 +45,7 @@ from syna.messaging.schemas import (
     ConversationUpdate,
     MembershipOut,
 )
-from syna.permissions import Principal, ProjectAccess, WorkspaceAccess
+from syna.permissions import Principal, ProjectAccess, Role, WorkspaceAccess
 from syna.workspaces import service as workspaces
 from syna.workspaces.models import Project, WorkspaceMember
 
@@ -463,6 +463,22 @@ async def create_channel(
     )
 
 
+async def shared_with(
+    session: AsyncSession, workspace_id: uuid.UUID, user_id: uuid.UUID
+) -> set[uuid.UUID]:
+    """The people who are in a conversation of the workspace with this person."""
+    mine = select(ConversationMember.conversation_id).where(
+        ConversationMember.workspace_id == workspace_id, ConversationMember.user_id == user_id
+    )
+    return set(
+        await session.scalars(
+            select(ConversationMember.user_id)
+            .where(ConversationMember.conversation_id.in_(mine))
+            .distinct()
+        )
+    )
+
+
 def direct_key(participant_ids: list[uuid.UUID]) -> str:
     return hashlib.sha256(
         ",".join(sorted(str(user_id) for user_id in participant_ids)).encode()
@@ -491,7 +507,13 @@ async def open_direct(
             f"A group conversation has at most {MAX_DIRECT_PARTICIPANTS} people",
             max=MAX_DIRECT_PARTICIPANTS,
         )
-    present = await permissions.members_with_access(session, workspace.workspace_id, participants)
+    present = await permissions.members_with_access(
+        session, workspace.workspace_id, participants, guests=True
+    )
+    if workspace.role is Role.GUEST:
+        # A guest writes only to the people they already share a conversation with.
+        present &= await shared_with(session, workspace.workspace_id, principal.user_id)
+        present.add(principal.user_id)
     if len(present) < len(participants):
         raise ApiError(
             status.HTTP_404_NOT_FOUND,
@@ -841,13 +863,18 @@ async def set_member(
             raise _forbidden("membership_required", "Join the channel before adding people to it")
         if conversation.archived_at is not None:
             raise _conflict("archived", "This channel is archived")
-        allowed = await permissions.readers_of(
-            session,
-            conversation.workspace_id,
-            conversation.project_id,
-            conversation.level_rank,
-            [user_id],
-        )
+        from syna.messaging import guests
+
+        if await guests.is_guest(session, conversation.workspace_id, user_id):
+            allowed = await guests.ensure_can_add(session, access, user_id, is_manager=is_manager)
+        else:
+            allowed = await permissions.readers_of(
+                session,
+                conversation.workspace_id,
+                conversation.project_id,
+                conversation.level_rank,
+                [user_id],
+            )
         if not allowed:
             raise _unprocessable(
                 "member_not_eligible",
@@ -892,13 +919,23 @@ async def _ensure_not_last_manager(
     """A manager of a private channel steps down only once someone else manages it."""
     if not (conversation.is_private and member.is_manager):
         return
+    # Guests cannot take over: only the other members who are not guests count.
     others = await session.execute(
         select(
             func.count().filter(ConversationMember.is_manager),
             func.count(),
-        ).where(
+        )
+        .join(
+            WorkspaceMember,
+            and_(
+                WorkspaceMember.workspace_id == ConversationMember.workspace_id,
+                WorkspaceMember.user_id == ConversationMember.user_id,
+            ),
+        )
+        .where(
             ConversationMember.conversation_id == conversation.id,
             ConversationMember.user_id != member.user_id,
+            WorkspaceMember.role != Role.GUEST,
         )
     )
     managers, members = others.one()
@@ -958,9 +995,18 @@ async def _after_departure(
     """
     if not (conversation.is_private and _is_channel(conversation)):
         return None
+    in_conversation = ConversationMember.conversation_id == conversation.id
+    # Guests never manage a channel: the longest-standing member who is not a guest.
     first = await session.scalar(
         select(ConversationMember)
-        .where(ConversationMember.conversation_id == conversation.id)
+        .join(
+            WorkspaceMember,
+            and_(
+                WorkspaceMember.workspace_id == ConversationMember.workspace_id,
+                WorkspaceMember.user_id == ConversationMember.user_id,
+            ),
+        )
+        .where(in_conversation, WorkspaceMember.role != Role.GUEST)
         .order_by(
             ConversationMember.is_manager.desc(),
             ConversationMember.created_at,
@@ -969,6 +1015,8 @@ async def _after_departure(
         .limit(1)
     )
     if first is None:
+        if await session.scalar(select(ConversationMember.id).where(in_conversation).limit(1)):
+            return None
         if conversation.archived_at is None:
             conversation.archived_at = func.now()
             await session.flush()

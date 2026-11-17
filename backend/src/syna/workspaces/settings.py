@@ -63,6 +63,14 @@ class WorkspaceSettings(BaseModel):
     public_links_show_workspace: bool = Field(
         default=False, description="Whether public pages show the name of the workspace."
     )
+    guests: Literal["off", "admins", "managers"] = Field(
+        default="admins",
+        description=(
+            "Who may invite guests (external people who only take part in the conversations "
+            "they are added to) and add them to channels: nobody, admins, or admins and the "
+            "managers of the channel."
+        ),
+    )
     index_direct_messages: bool = Field(
         default=True,
         description=(

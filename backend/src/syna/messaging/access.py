@@ -5,6 +5,9 @@
 * A private channel adds a condition: being one of its members.
 * A direct or group conversation is readable by its participants while their
   membership of the workspace gives access.
+* A guest of the workspace reads the channels they are a member of, up to their
+  clearance, and their direct conversations; nothing else, public channels
+  included.
 
 Nothing else opens a conversation: workspace owners and admins and instance
 admins read the private channels and direct conversations they are part of,
@@ -84,9 +87,24 @@ def readable_conversations(
         scope.c.project_id.is_not(None),
         or_(~Conversation.is_private, is_member if reaches_private(principal) else false()),
     )
+    # Guests reach no project: the channels they were added to, up to their clearance.
+    guests = permissions.guest_scope(principal, workspace_id=workspace_id).subquery()
+    guest_channel = and_(
+        Conversation.kind == ConversationKind.CHANNEL,
+        is_member,
+        or_(~Conversation.is_private, reaches_private(principal)),
+        select(guests.c.workspace_id)
+        .where(
+            guests.c.workspace_id == Conversation.workspace_id,
+            guests.c.clearance_rank >= Conversation.level_rank,
+        )
+        .exists(),
+    )
     direct = false()
     if reaches_direct(principal):
-        workspaces = permissions.workspace_scope(principal, workspace_id=workspace_id).subquery()
+        workspaces = permissions.workspace_scope(
+            principal, workspace_id=workspace_id, guests=True
+        ).subquery()
         direct = and_(
             Conversation.kind != ConversationKind.CHANNEL,
             is_member,
@@ -107,7 +125,7 @@ def readable_conversations(
                 ConversationMember.user_id == principal.user_id,
             ),
         )
-        .where(or_(channel, direct))
+        .where(or_(channel, guest_channel, direct))
     )
     if workspace_id is not None:
         stmt = stmt.where(Conversation.workspace_id == workspace_id)
@@ -159,7 +177,11 @@ async def member_ids(
 async def readers(
     session: AsyncSession, conversation: Conversation, user_ids: Collection[uuid.UUID]
 ) -> set[uuid.UUID]:
-    """The users among ``user_ids`` who can read the conversation, signed in with a session."""
+    """The users among ``user_ids`` who can read the conversation, signed in with a session.
+
+    Guests who are in the conversation are readers like anyone else; a principal
+    of a guest has no access to any content beyond the conversations.
+    """
     if not user_ids:
         return set()
     if conversation.kind is ConversationKind.CHANNEL:
@@ -170,13 +192,21 @@ async def readers(
             conversation.level_rank,
             user_ids,
         )
+        guests = await permissions.guests_with_access(
+            session, conversation.workspace_id, conversation.level_rank, set(user_ids) - allowed
+        )
+        if guests:
+            guests &= await member_ids(session, conversation.id, guests)
         if not conversation.is_private:
-            return allowed
+            return allowed | guests
     else:
         allowed = await permissions.members_with_access(
-            session, conversation.workspace_id, user_ids
+            session, conversation.workspace_id, user_ids, guests=True
         )
-    return allowed & await member_ids(session, conversation.id, allowed) if allowed else set()
+        guests = set()
+    if not allowed:
+        return guests
+    return (allowed & await member_ids(session, conversation.id, allowed)) | guests
 
 
 @declares(404)

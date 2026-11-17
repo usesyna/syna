@@ -31,6 +31,8 @@ from syna.permissions import (
 router = APIRouter()
 
 AsWorkspaceMember = Annotated[WorkspaceAccess, Depends(require_workspace_role(Role.VIEWER))]
+# Guests too: what they reach is decided by ``syna.messaging.access``.
+AsWorkspaceGuest = Annotated[WorkspaceAccess, Depends(require_workspace_role(Role.GUEST))]
 AsProjectEditor = Annotated[ProjectAccess, Depends(require_project_role(Role.EDITOR))]
 
 
@@ -50,7 +52,7 @@ async def create_channel(
 
 @router.get("/workspaces/{workspace_id}/conversations")
 async def list_conversations(
-    access: AsWorkspaceMember,
+    access: AsWorkspaceGuest,
     principal: PrincipalDep,
     session: SessionDep,
     include_archived: bool = False,
@@ -87,7 +89,7 @@ async def browse_channels(
 @router.post("/workspaces/{workspace_id}/direct-conversations", responses=responses(403, 404, 422))
 async def open_direct_conversation(
     payload: DirectOpen,
-    access: AsWorkspaceMember,
+    access: AsWorkspaceGuest,
     principal: PrincipalDep,
     session: SessionDep,
     response: Response,
