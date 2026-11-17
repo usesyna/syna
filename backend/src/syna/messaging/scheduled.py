@@ -23,6 +23,7 @@ from datetime import UTC, datetime, timedelta
 from fastapi import status
 from pydantic import AwareDatetime, BaseModel, Field
 from sqlalchemy import ColumnElement, Select, func, select
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import jobs, weblinks
@@ -52,6 +53,8 @@ from syna.permissions import Principal, reaches_conversations
 from syna.workspaces.models import Workspace
 
 logger = logging.getLogger("syna.messaging")
+# The state Postgres gives the transaction it ends to settle a deadlock.
+DEADLOCK = "40P01"
 
 SEND_TASK = "messaging.send_scheduled"
 # How far ahead a message may be scheduled.
@@ -403,8 +406,18 @@ async def send_due(scheduled_id: uuid.UUID) -> None:
             or row.send_at > datetime.now(UTC) + timedelta(seconds=1)
         ):
             return
-        await send(session, row)
-        await session.commit()
+        try:
+            await send(session, row)
+            await session.commit()
+        except DBAPIError as error:
+            if getattr(error.orig, "sqlstate", None) != DEADLOCK:
+                raise
+            # The send takes the conversation, then the token; removing a member revokes
+            # their tokens, then takes the private channels. When the two cross, the
+            # database ends the send, which waited first: nothing is posted, the message
+            # stays pending and the sweep sends it again.
+            await session.rollback()
+            logger.info("Scheduled message %s lost a deadlock: it is sent again", scheduled_id)
 
 
 async def sweep(session: AsyncSession) -> int:

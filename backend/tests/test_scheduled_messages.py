@@ -6,7 +6,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import delete, func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.auth.models import PersonalAccessToken
@@ -420,5 +420,42 @@ async def test_a_token_expiring_while_the_send_waits_posts_nothing(
         await sending
 
     assert (await history(world.editor, channel))["items"] == []
+    failed = (await world.editor.client.get(f"/scheduled-messages/{scheduled_id}")).json()
+    assert (failed["state"], failed["failure"]) == ("failed", "no_access")
+
+
+async def test_a_send_that_loses_a_deadlock_stays_pending_and_is_sent_again(
+    api: Api, db: AsyncSession, world: World
+) -> None:
+    """Removing a member revokes the tokens bound to the workspace, then locks its private
+    channels; a send locks its conversation, then the token. When the two cross, the
+    database ends the send, which waited first: nothing is posted, the message stays
+    pending and the next attempt decides."""
+    channel = await create_channel(world.editor, world.general, "core", is_private=True)
+    scheduled_id, token_id = await _scheduled_with_a_token(api, world, channel)
+
+    async with SessionLocal() as holder:
+        await holder.execute(text("SET LOCAL deadlock_timeout = '10s'"))
+        await holder.execute(
+            delete(PersonalAccessToken).where(PersonalAccessToken.id == uuid.UUID(token_id))
+        )
+        await _due(db, scheduled_id)
+        sending = asyncio.create_task(scheduled.send_due(uuid.UUID(scheduled_id)))
+        await wait_until_blocked(sending)
+        assert not sending.done()
+        await holder.execute(
+            select(Conversation.id)
+            .where(Conversation.id == uuid.UUID(channel["id"]))
+            .with_for_update(key_share=True)
+        )
+        await sending
+        row = await db.scalar(
+            select(ScheduledMessage.state).where(ScheduledMessage.id == uuid.UUID(scheduled_id))
+        )
+        assert row is ScheduledState.PENDING
+        await holder.commit()
+
+    assert (await history(world.editor, channel))["items"] == []
+    await scheduled.send_due(uuid.UUID(scheduled_id))
     failed = (await world.editor.client.get(f"/scheduled-messages/{scheduled_id}")).json()
     assert (failed["state"], failed["failure"]) == ("failed", "no_access")
