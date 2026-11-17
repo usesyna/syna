@@ -183,6 +183,9 @@ function PageView({
   const [titlePending, setTitlePending] = useState(false)
   const [versionsOpen, setVersionsOpen] = useState(false)
   const [moving, setMoving] = useState(false)
+  const [iconOpen, setIconOpen] = useState(false)
+  // Chosen in the page's menu: the picker opens once the menu has let go of the focus.
+  const iconFromMenu = useRef(false)
   // Uploads in flight, each with how far it got.
   const [uploads, setUploads] = useState<Map<number, number>>(() => new Map())
   const levelRef = useRef(page.level_rank)
@@ -317,7 +320,15 @@ function PageView({
             <DropdownMenuTrigger asChild>
               <IconButton label={tCommon('page.actions')} icon={<Ellipsis aria-hidden />} />
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
+            <DropdownMenuContent
+              align="end"
+              onCloseAutoFocus={(event) => {
+                if (!iconFromMenu.current) return
+                iconFromMenu.current = false
+                event.preventDefault()
+                setIconOpen(true)
+              }}
+            >
               {phone ? (
                 <FavouriteMenuItem
                   target={{ kind: 'page', target_id: page.id }}
@@ -345,6 +356,16 @@ function PageView({
                       />
                       <DropdownMenuSeparator />
                     </>
+                  )}
+                  {closed ? null : (
+                    <DropdownMenuItem
+                      icon={<SmilePlus aria-hidden />}
+                      onSelect={() => {
+                        iconFromMenu.current = true
+                      }}
+                    >
+                      {page.icon ? t('icon.change') : t('icon.add')}
+                    </DropdownMenuItem>
                   )}
                   <DropdownMenuItem
                     icon={<FolderInput aria-hidden />}
@@ -384,11 +405,16 @@ function PageView({
         <div className="group/header relative">
           {page.icon ? (
             canEdit && !closed ? (
-              <IconPicker value={page.icon} onChange={setIcon}>
+              <IconPicker
+                value={page.icon}
+                onChange={setIcon}
+                open={iconOpen}
+                onOpenChange={setIconOpen}
+              >
                 <button
                   type="button"
                   aria-label={t('icon.change')}
-                  className="mb-2 -ml-1 grid size-14 cursor-pointer place-items-center rounded-md text-4xl leading-none transition-colors duration-(--duration-fast) ease-out hover:bg-muted"
+                  className="mb-2 -ml-1 grid size-14 cursor-pointer place-items-center rounded-md text-4xl leading-none transition-colors duration-(--duration-fast) ease-out hover:bg-muted focus-visible:shadow-focus focus-visible:outline-none"
                 >
                   {page.icon}
                 </button>
@@ -399,25 +425,32 @@ function PageView({
               </span>
             )
           ) : canEdit && !closed ? (
-            <IconPicker value={null} onChange={setIcon}>
+            <IconPicker value={null} onChange={setIcon} open={iconOpen} onOpenChange={setIconOpen}>
               <Button
                 size="xs"
                 variant="ghost"
-                className="absolute -top-8 -left-2 opacity-0 transition-opacity duration-(--duration-fast) group-hover/header:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100 data-[state=open]:opacity-100"
+                className={cn(
+                  'absolute -top-8 -left-2 text-fg-subtle transition-opacity duration-(--duration-fast)',
+                  // Quiet until the header is pointed at or focused; a page without a title yet
+                  // shows it, so a person meets it when the page is new.
+                  page.title
+                    ? 'opacity-0 group-focus-within/header:opacity-100 group-hover/header:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100 data-[state=open]:opacity-100'
+                    : 'opacity-100',
+                )}
               >
                 <SmilePlus aria-hidden className={iconSm} />
                 {t('icon.add')}
               </Button>
             </IconPicker>
           ) : null}
+          <TitleField
+            page={page}
+            editable={canEdit && !closed}
+            autoFocus={created}
+            onEnter={focusText}
+            onPendingChange={setTitlePending}
+          />
         </div>
-        <TitleField
-          page={page}
-          editable={canEdit && !closed}
-          autoFocus={created}
-          onEnter={focusText}
-          onPendingChange={setTitlePending}
-        />
         <p className="mt-3 text-sm leading-normal text-fg-subtle [&_b]:font-medium [&_b]:text-fg-muted">
           {editedBy ? (
             <Trans
