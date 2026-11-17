@@ -6,6 +6,8 @@ import {
   KeyRound,
   LogOut,
   MessageCircle,
+  ServerCog,
+  Settings,
   UserRound,
   Users,
 } from 'lucide-react'
@@ -107,6 +109,26 @@ export function ShellLayout() {
             href: paths.people(ws),
           },
         ]),
+    ...(isAdminRole(workspace.role)
+      ? [
+          {
+            id: 'settings',
+            label: tShell('settings'),
+            icon: <Settings aria-hidden />,
+            href: paths.settings(ws),
+          },
+        ]
+      : []),
+    ...(me.user.is_instance_admin
+      ? [
+          {
+            id: 'admin',
+            label: tShell('instance'),
+            icon: <ServerCog aria-hidden />,
+            href: paths.admin(),
+          },
+        ]
+      : []),
   ]
   const nav: SidebarNavItem[] = navItems.map(({ exact, ...item }) => ({
     ...item,
@@ -200,6 +222,9 @@ export function ShellLayout() {
               role: isPersonal ? me.user.email : t(`roles.${workspace.role}`),
             }}
             onOpenAccount={() => void navigate(paths.account)}
+            onOpenSettings={
+              isAdminRole(workspace.role) ? () => void navigate(paths.settings(ws)) : undefined
+            }
             onSignOut={doSignOut}
           />
         }
