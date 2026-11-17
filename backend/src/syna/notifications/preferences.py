@@ -22,6 +22,8 @@ from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from syna import permissions
+from syna.auth.principal import Principal
 from syna.errors import ApiError
 from syna.notifications.models import NotificationSettings
 from syna.workspaces import settings as workspace_settings
@@ -88,11 +90,25 @@ async def get_preferences(session: AsyncSession, user_id: uuid.UUID) -> Notifica
     return NotificationPreferences.model_validate(row, from_attributes=True)
 
 
+# What decides whether text leaves the server towards a device: a person at a browser only.
+SESSION_ONLY = frozenset({"push_enabled", "message_text"})
+
+
 async def update_preferences(
-    session: AsyncSession, user_id: uuid.UUID, patch: NotificationSettingsUpdate
+    session: AsyncSession,
+    user_id: uuid.UUID,
+    patch: NotificationSettingsUpdate,
+    *,
+    principal: Principal | None,
 ) -> NotificationPreferences:
+    """``principal``: the caller, None for the server itself (the unsubscribe link), which
+    never changes :data:`SESSION_ONLY`."""
     current = await get_preferences(session, user_id)
     changes = patch.model_dump(exclude_unset=True)
+    if changes.keys() & SESSION_ONLY:
+        if principal is None:
+            raise RuntimeError("Only a person changes what their devices receive")
+        permissions.ensure_browser_session(principal)
     for name in ("email_enabled", "email_delay_minutes", "push_enabled", "time_zone"):
         if name in changes and changes[name] is None:
             del changes[name]

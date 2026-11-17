@@ -105,12 +105,17 @@ async def get_notification_settings(
     return NotificationSettingsOut(**found.model_dump(), **channels.available())
 
 
-@router.patch("/settings", responses=responses(422))
+@router.patch("/settings", responses=responses(403, 422))
 async def update_notification_settings(
     payload: NotificationSettingsUpdate, principal: PrincipalDep, session: SessionDep
 ) -> NotificationSettingsOut:
-    """Change the settings present in the body; the others keep their value."""
-    updated = await preferences.update_preferences(session, principal.user_id, payload)
+    """Change the settings present in the body; the others keep their value.
+
+    `push_enabled` and `message_text` decide what leaves the server towards devices: a
+    browser session only (403 `auth.session_required` for an access token)."""
+    updated = await preferences.update_preferences(
+        session, principal.user_id, payload, principal=principal
+    )
     await session.commit()
     return NotificationSettingsOut(**updated.model_dump(), **channels.available())
 
@@ -173,13 +178,15 @@ async def send_sample_email(
 
 
 @router.post(
-    "/push/subscriptions", status_code=status.HTTP_201_CREATED, responses=responses(409, 422)
+    "/push/subscriptions", status_code=status.HTTP_201_CREATED, responses=responses(403, 409, 422)
 )
 async def subscribe_to_push(
     payload: push.SubscriptionCreate, principal: PrincipalDep, session: SessionDep
 ) -> push.SubscriptionOut:
-    """Register this device (the browser's push subscription) for the caller."""
-    row = await push.subscribe(session, principal.user_id, payload)
+    """Register this device (the browser's push subscription) for the caller. A browser
+    session only (403 `auth.session_required`); the device is removed when that session
+    ends."""
+    row = await push.subscribe(session, principal, payload)
     await session.commit()
     return push.subscription_out(row)
 
