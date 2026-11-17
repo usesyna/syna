@@ -75,7 +75,7 @@ describe('systemSentence', () => {
 
   it('reads in Italian without a gendered form', () => {
     expect(sentence(event({ event: 'member.joined' }), 'it')).toBe(
-      'Ada Lovelace ha raggiunto il canale',
+      'Ada Lovelace è nel canale',
     )
     expect(sentence(event({ event: 'member.left' }), 'it')).toBe(
       'Ada Lovelace ha lasciato la conversazione',

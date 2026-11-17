@@ -103,10 +103,10 @@
     "new": "Nuovi messaggi",
     "newMessages": "Da qui i messaggi nuovi",
     "jumpToLatest": "Vai agli ultimi",
-    "joined_one": "{{names}} si è unito",
-    "joined_other": "{{names}} si sono uniti",
-    "joinedMany_one": "{{names}} e un'altra persona si sono uniti",
-    "joinedMany_other": "{{names}} e altre {{count}} persone si sono uniti",
+    "joined_one": "{{names}} è nel canale",
+    "joined_other": "{{names}} sono nel canale",
+    "joinedMany_one": "{{names}} e un'altra persona sono nel canale",
+    "joinedMany_other": "{{names}} e altre {{count}} persone sono nel canale",
     "targetMissing": "Quel messaggio non c'è più, oppure non puoi leggerlo."
   },
   "live": {
@@ -458,7 +458,7 @@
     "systemHelp": "Una nota di Syna su questa conversazione."
   },
   "system": {
-    "joined": "{{name}} ha raggiunto il canale",
+    "joined": "{{name}} è nel canale",
     "left": "{{name}} ha lasciato la conversazione",
     "added": "{{actor}} ha aggiunto {{name}}",
     "removed": "{{actor}} ha rimosso {{name}}",
