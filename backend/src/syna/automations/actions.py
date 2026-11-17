@@ -494,9 +494,7 @@ async def connection_action(ctx: RunContext, item: MemoryItem) -> None:
     if (
         item.level_rank > connection.level_rank
         or item.audience_id not in (None, connection.audience_id)
-        or not await within_connection_audience(
-            ctx.session, connection.project_id, item.project_id
-        )
+        or not await within_connection_audience(ctx.session, connection.project_id, item.project_id)
     ):
         return ctx.skip("confidentiality")
     inputs = render_inputs(action, item)

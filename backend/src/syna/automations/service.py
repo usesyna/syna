@@ -256,9 +256,7 @@ async def _check_references(
         sources = {project_id} if project_id else set()
         sources.update(definition.conditions.project_ids)
         for source in sources:
-            if not await actions.within_connection_audience(
-                session, connection.project_id, source
-            ):
+            if not await actions.within_connection_audience(session, connection.project_id, source):
                 raise _invalid(
                     "connection_audience",
                     "The connection is read by people who cannot read this project: choose a "
