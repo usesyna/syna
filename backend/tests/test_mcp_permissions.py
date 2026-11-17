@@ -274,6 +274,9 @@ INTERNAL_TOOLS = {
     "read_thread",
     "search_messages",
     "post_message",
+    # Syna's own whiteboards.
+    "list_whiteboards",
+    "get_whiteboard",
 }
 
 

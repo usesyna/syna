@@ -44,6 +44,8 @@ READ_TOOLS = {
     "get_page",
     "find_related",
     "recent_changes",
+    "list_whiteboards",
+    "get_whiteboard",
 }
 INITIALIZE = {
     "jsonrpc": "2.0",
@@ -248,6 +250,10 @@ async def test_no_tool_reaches_a_privilege_path(
 
     monkeypatch.setattr(permissions, "ensure_browser_session", recording)
     item = await note(db, world.owner, world.general, "Pump maintenance", "Replace the seals")
+    board = await world.owner.client.post(
+        f"/projects/{world.general}/whiteboards", json={"title": "Pumps"}
+    )
+    board_id = board.json()["id"]
     since = (datetime.now(UTC) - timedelta(days=1)).isoformat()
     async with connect(await token(api, world.owner)) as client:
         listed = {tool.name for tool in (await client.list_tools()).tools}
@@ -266,6 +272,8 @@ async def test_no_tool_reaches_a_privilege_path(
             "create_note": {"project_id": world.general, "text": "Check the seals"},
             "add_fact": {"project_id": world.general, "text": "Seals last a year."},
             "update_page": {"id": page_id, "markdown": "More.", "mode": "append"},
+            "list_whiteboards": {"project_id": world.general},
+            "get_whiteboard": {"id": board_id},
         }
         assert listed == set(calls) | {"create_page"}
         for name, arguments in calls.items():
