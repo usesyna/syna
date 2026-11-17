@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, unwrap } from '@/api/client'
 import type { Schemas } from '@/api/client'
 import { isAdminRole } from '@/api/hooks'
@@ -92,21 +92,27 @@ export function useRule(ruleId: string | undefined) {
   })
 }
 
-/** The latest runs of a rule, newest first. The API pages by size only. */
-export function useRuns(ruleId: string, limit: number, enabled = true) {
-  return useQuery({
-    queryKey: automationKeys.runs(ruleId, limit),
-    queryFn: () =>
+/** The runs of a rule, newest first, a page at a time. */
+export function useRuns(ruleId: string, pageSize: number, enabled = true) {
+  return useInfiniteQuery({
+    queryKey: automationKeys.runs(ruleId, pageSize),
+    initialPageParam: null as string | null,
+    queryFn: ({ pageParam }) =>
       unwrap(
         api.GET('/api/v1/automation-rules/{rule_id}/runs', {
-          params: { path: { rule_id: ruleId }, query: { limit } },
+          params: {
+            path: { rule_id: ruleId },
+            query: { limit: pageSize, ...(pageParam ? { cursor: pageParam } : {}) },
+          },
         }),
       ),
+    getNextPageParam: (last) => last.next_cursor,
     enabled,
-    placeholderData: (previous) => previous,
     // A queued run shows up within seconds; nothing moving: once in a while.
     refetchInterval: (query) =>
-      query.state.data?.some((run) => run.status === 'running') ? 2_000 : 15_000,
+      query.state.data?.pages.some((page) => page.items.some((run) => run.status === 'running'))
+        ? 2_000
+        : 15_000,
   })
 }
 

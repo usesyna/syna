@@ -37,7 +37,6 @@ import { describeRule, ruleName } from './sentence'
 import { useSentenceContext } from './useSentence'
 
 const PAGE = 25
-const MAX = 200
 type Outcome = 'all' | 'succeeded' | 'skipped' | 'failed'
 
 /** /w/:workspace/automations/:ruleId: what a rule does, who it runs as, and what it did. */
@@ -254,9 +253,8 @@ function RuleDetail({ rule, name }: { rule: Rule; name: string }) {
 
 function RunHistory({ rule }: { rule: Rule }) {
   const { t } = useTranslation('automations')
-  const [limit, setLimit] = useState(PAGE)
   const [outcome, setOutcome] = useState<Outcome>('all')
-  const runs = useRuns(rule.id, limit, rule.can_edit)
+  const runs = useRuns(rule.id, PAGE, rule.can_edit)
   const now = useNow()
   if (!rule.can_edit) {
     return (
@@ -266,9 +264,8 @@ function RunHistory({ rule }: { rule: Rule }) {
       </section>
     )
   }
-  const all = runs.data ?? []
+  const all = runs.data?.pages.flatMap((page) => page.items) ?? []
   const shown = outcome === 'all' ? all : all.filter((run) => run.status === outcome)
-  const more = all.length >= limit && limit < MAX
   return (
     <section aria-labelledby="rule-runs" className="grid gap-3">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -301,13 +298,13 @@ function RunHistory({ rule }: { rule: Rule }) {
           ))}
         </ol>
       )}
-      {more ? (
+      {runs.hasNextPage ? (
         <Button
           variant="ghost"
           size="sm"
           className="justify-self-start"
-          onClick={() => setLimit((value) => Math.min(MAX, value + PAGE * 2))}
-          loading={runs.isFetching}
+          onClick={() => void runs.fetchNextPage()}
+          loading={runs.isFetchingNextPage}
         >
           {t('history.more')}
         </Button>
