@@ -24,6 +24,7 @@ dependencies = [
     "sqlalchemy[asyncio]",
     # Connectors: the SDK and the first-party connector packages of this workspace.
     "syna-connector-confluence",
+    "syna-connector-git",
     "syna-connector-github",
     "syna-connector-gmail",
     "syna-connector-google-drive",
@@ -50,6 +51,7 @@ dev = [
 
 [tool.uv.sources]
 syna-connector-confluence = { workspace = true }
+syna-connector-git = { workspace = true }
 syna-connector-github = { workspace = true }
 syna-connector-gmail = { workspace = true }
 syna-connector-google-drive = { workspace = true }
