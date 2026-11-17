@@ -26,6 +26,7 @@ __all__ = [
     "counts",
     "list_notifications",
     "mark_read",
+    "publish_read",
     "set_read",
     "unread_ids",
     "visible",
@@ -80,11 +81,11 @@ def _not_found() -> ApiError:
 
 
 def visible(
-    principal: Principal, workspace_id: uuid.UUID | None = None
+    principal: Principal, workspace_id: uuid.UUID | None = None, *, only: str | None = None
 ) -> list[ColumnElement[bool]]:
-    """One condition per source: the caller's notifications about a source of that kind
-    they can read now. Each one is queried on its own (the sources build their SQL on the
-    same access scope)."""
+    """One condition per source (or the source named ``only``): the caller's notifications
+    about a source of that kind they can read now. Each one is queried on its own (the
+    sources build their SQL on the same access scope)."""
     mine = [Notification.user_id == principal.user_id]
     if workspace_id is not None:
         mine.append(Notification.workspace_id == workspace_id)
@@ -95,6 +96,7 @@ def visible(
             Notification.source_id.in_(source.readable(principal, workspace_id).scalar_subquery()),
         )
         for source in registry.sources()
+        if only is None or source.name == only
     ]
 
 
@@ -211,7 +213,7 @@ async def counts(session: AsyncSession, principal: Principal) -> NotificationCou
     )
 
 
-async def _publish_read(
+async def publish_read(
     session: AsyncSession, user_id: uuid.UUID, changed: list[Notification]
 ) -> None:
     """Tell the other devices of the person: their lists and counts are loaded again. One
@@ -244,7 +246,7 @@ async def set_read(
     if (notification.read_at is not None) != read:
         notification.read_at = datetime.now(UTC) if read else None
         await session.flush()
-        await _publish_read(session, principal.user_id, [notification])
+        await publish_read(session, principal.user_id, [notification])
     return item(notification, shown[notification.id])
 
 
@@ -285,5 +287,5 @@ async def mark_read(
     )
     changed = list(await session.scalars(stmt.execution_options(synchronize_session=False)))
     if changed:
-        await _publish_read(session, principal.user_id, changed)
+        await publish_read(session, principal.user_id, changed)
     return len(changed)

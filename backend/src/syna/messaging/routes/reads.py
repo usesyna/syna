@@ -61,7 +61,11 @@ async def mark_conversation_unread(
     return state
 
 
-@router.get("/messaging/notifications", responses=responses(404))
+# The first notifications list, a view of the notification centre limited to messages:
+# deprecated for ``/notifications``, kept while the web app moves to it.
+
+
+@router.get("/messaging/notifications", responses=responses(404), deprecated=True)
 async def list_notifications(
     principal: PrincipalDep,
     session: SessionDep,
@@ -72,7 +76,9 @@ async def list_notifications(
     ] = None,
     limit: Annotated[int, Query(ge=1, le=100)] = 30,
 ) -> NotificationPage:
-    """Mentions, direct messages and replies in followed threads, newest first."""
+    """Mentions, direct messages and replies in followed threads, newest first.
+
+    Deprecated: `GET /notifications` lists the same notifications and the others."""
     return await reads.list_notifications(
         session,
         principal,
@@ -83,14 +89,16 @@ async def list_notifications(
     )
 
 
-@router.patch("/messaging/notifications/{notification_id}", responses=responses(404))
+@router.patch(
+    "/messaging/notifications/{notification_id}", responses=responses(404), deprecated=True
+)
 async def update_notification(
     notification_id: uuid.UUID,
     payload: NotificationUpdate,
     principal: PrincipalDep,
     session: SessionDep,
 ) -> NotificationOut:
-    """Mark one notification as read or unread."""
+    """Mark one notification as read or unread. Deprecated: `PATCH /notifications/{id}`."""
     notification = await reads.set_notification_read(
         session, principal, notification_id, payload.read
     )
@@ -98,10 +106,11 @@ async def update_notification(
     return notification
 
 
-@router.post("/messaging/notifications/read")
+@router.post("/messaging/notifications/read", deprecated=True)
 async def mark_notifications_read(
     payload: NotificationsRead, principal: PrincipalDep, session: SessionDep
 ) -> NotificationsMarked:
+    """Deprecated: `POST /notifications/read`, which also reads the other notifications."""
     updated = await reads.mark_notifications_read(
         session,
         principal,
