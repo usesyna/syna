@@ -162,8 +162,11 @@ async def list_pending_invites(session: AsyncSession, workspace_id: uuid.UUID) -
 async def delete_invite(
     session: AsyncSession, workspace_id: uuid.UUID, invite_id: uuid.UUID
 ) -> None:
+    # Locked like an acceptance does: an invite accepted meanwhile is no longer pending.
     invite = await session.scalar(
-        select(Invite).where(Invite.id == invite_id, Invite.workspace_id == workspace_id, *_PENDING)
+        select(Invite)
+        .where(Invite.id == invite_id, Invite.workspace_id == workspace_id, *_PENDING)
+        .with_for_update()
     )
     if invite is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Invite not found")

@@ -4,11 +4,14 @@ import asyncio
 import uuid
 
 from httpx import AsyncClient
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import permissions
+from syna.auth.models import User
 from syna.permissions import UNLIMITED_CLEARANCE, Role
 from syna.workspaces import invites
+from syna.workspaces.models import Invite
 
 from .conftest import Actor, Api, World, wait_until_blocked
 
@@ -673,6 +676,24 @@ async def test_concurrent_invites_of_the_same_email_leave_one_pending(
     assert [(invite["email"], invite["role"]) for invite in pending] == [
         ("new@example.com", "viewer")
     ]
+
+
+async def test_revoking_an_invite_while_it_is_accepted_does_not_report_success(
+    api: Api, db: AsyncSession, world: World
+) -> None:
+    token = await api.invite(world.owner, world.acme, world.outsider.email, role="viewer")
+    invite = await invites.get_pending_invite(db, token, lock=True)
+    await invites.accept_invite(db, invite, await db.get_one(User, world.outsider.id))
+
+    revoke = asyncio.create_task(
+        world.owner.client.delete(f"/workspaces/{world.acme}/invites/{invite.id}")
+    )
+    await wait_until_blocked(revoke)
+    await db.commit()
+
+    assert (await revoke).status_code == 404
+    assert (await world.outsider.client.get(f"/workspaces/{world.acme}")).status_code == 200
+    assert await db.scalar(select(Invite.accepted_at).where(Invite.id == invite.id)) is not None
 
 
 async def test_bulk_invite_skips_members_and_returns_a_token_each(world: World) -> None:
