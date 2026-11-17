@@ -628,7 +628,9 @@ class ListPages(Arguments):
     description=(
         "List pages you can open: the root pages of a project (project_id) or the sub-pages of "
         "a page (parent_id). has_children tells whether a page has sub-pages to list. The rows "
-        "of a database are listed only with the database as parent_id."
+        "of a database are listed only with the database as parent_id. The whiteboards kept "
+        "under a page are listed among its sub-pages with node 'whiteboard': get_page does "
+        "not read them."
     ),
 )
 async def list_pages(call: Call, args: ListPages) -> Outcome:
@@ -645,17 +647,26 @@ async def list_pages(call: Call, args: ListPages) -> Outcome:
     else:
         raise ToolError("request.invalid", "Give project_id or parent_id")
     nodes = await pages.list_children(
-        call.session, call.principal, project_id=project_id, parent_id=parent_id
+        call.session, call.principal, project_id=project_id, parent_id=parent_id, whiteboards=True
     )
     workspace_id = await call.session.scalar(
         select(Project.workspace_id).where(Project.id == project_id)
     )
     names = await Names.load(call.session, [workspace_id], [project_id])
+    # A whiteboard kept under the page is one of its children, told apart by ``node``.
+    kinds = {node.id: getattr(node, "kind", "whiteboard") for node in nodes}
+    uris = {
+        node.id: content.whiteboard_uri(node.id)
+        if node.node == "whiteboard"
+        else content.page_uri(node.id)
+        for node in nodes
+    }
     out = [
         {
             "id": node.id,
-            "uri": content.page_uri(node.id),
-            "kind": node.kind,
+            "node": node.node,
+            "uri": uris[node.id],
+            "kind": kinds[node.id],
             "title": node.title,
             "level": names.level(workspace_id, node.level_rank),
             "has_children": node.has_children,
@@ -664,10 +675,10 @@ async def list_pages(call: Call, args: ListPages) -> Outcome:
         for node in nodes
     ]
     lines = [
-        f"- {node.title or '(untitled)'} [{node.kind}, "
-        f"{names.level_name(workspace_id, node.level_rank)}] {content.page_uri(node.id)}"
+        f"- {node.title or '(untitled)'} [{kinds[node.id]}, "
+        f"{names.level_name(workspace_id, node.level_rank)}] {uris[node.id]}"
         + (
-            (" (has rows)" if node.kind is PageKind.DATABASE else " (has sub-pages)")
+            (" (has rows)" if kinds[node.id] is PageKind.DATABASE else " (has sub-pages)")
             if node.has_children
             else ""
         )

@@ -9,6 +9,7 @@ from syna.memory.models import MemoryItem
 from syna.whiteboards.models import Whiteboard
 
 from .conftest import Actor, Api, World
+from .mcp_support import connect, ok
 
 
 async def page(actor: Actor, project_id: str, title: str = "Page", **fields) -> dict:
@@ -388,3 +389,34 @@ async def test_moving_a_whiteboard_under_a_page_of_another_project_is_confirmed(
     other_page = await page(world.owner, world.secret, "Elsewhere", level_rank=0)
     wrong = await world.owner.client.post(url, json={"parent_page_id": other_page["id"]})
     assert (wrong.status_code, wrong.json()["code"]) == (404, "whiteboard.parent_not_found")
+
+
+# --- The agent server -------------------------------------------------------
+
+
+async def test_the_agent_server_lists_nested_whiteboards_among_the_children(
+    api: Api, world: World
+) -> None:
+    owner = world.owner
+    parent = await page(owner, world.general, "Handbook", level_rank=0)
+    child = await page(owner, world.general, "Intro", parent_id=parent["id"])
+    sketch = await board(owner, world.general, "Sketch", parent_page_id=parent["id"])
+    hidden = await board(owner, world.general, "Reorg", parent_page_id=parent["id"], level_rank=30)
+    _, created = await api.token(world.editor, read_only=True)
+
+    async with connect(created["token"]) as client:
+        listed = await ok(client, "list_pages", parent_id=parent["id"])
+        roots = await ok(client, "list_pages", project_id=world.general)
+
+    assert [(node["node"], node["kind"], node["id"]) for node in listed.data["pages"]] == [
+        ("page", "doc", child["id"]),
+        ("whiteboard", "whiteboard", sketch["id"]),
+    ]
+    nested = listed.data["pages"][1]
+    assert nested["uri"] == f"syna://whiteboard/{sketch['id']}"
+    assert (nested["title"], nested["has_children"]) == ("Sketch", False)
+    assert f"- Sketch [whiteboard, Public] syna://whiteboard/{sketch['id']}" in listed.text
+    assert "Reorg" not in listed.dump()
+    assert hidden["id"] not in listed.dump()
+    # A whiteboard at the top of a project is not a page of its tree.
+    assert {node["node"] for node in roots.data["pages"]} == {"page"}
