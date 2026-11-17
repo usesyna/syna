@@ -1,0 +1,1017 @@
+"""Pages over REST: the tree, confidentiality, moves, trash, content and revisions."""
+
+import asyncio
+import json
+import uuid
+from datetime import UTC, datetime, timedelta
+
+import pytest
+from httpx import AsyncClient
+from pycrdt import XmlElement, XmlFragment, XmlText
+from sqlalchemy import select, update
+from sqlalchemy.exc import DBAPIError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from syna import events, jobs
+from syna.config import get_settings
+from syna.events import Event
+from syna.extensions import registry
+from syna.pages import document, service, tasks
+from syna.pages.models import Page, PageRevision
+
+from .conftest import Actor, Api, World, wait_until_blocked
+
+
+async def create(actor: Actor, project_id: str, title: str = "Page", **fields) -> dict:
+    response = await actor.client.post(
+        f"/projects/{project_id}/pages", json={"title": title, **fields}
+    )
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
+async def titles(client: AsyncClient, url: str) -> list[str]:
+    response = await client.get(url)
+    assert response.status_code == 200, response.text
+    return [page["title"] for page in response.json()]
+
+
+async def level_of(actor: Actor, page: dict) -> int:
+    return (await actor.client.get(f"/pages/{page['id']}")).json()["level_rank"]
+
+
+async def write(actor: Actor, page: dict, text: str) -> dict:
+    """Replace the content over HTTP, from the version currently stored."""
+    current = (await actor.client.get(f"/pages/{page['id']}/content")).json()
+    response = await actor.client.put(
+        f"/pages/{page['id']}/content", json={"base_version": current["version"], "text": text}
+    )
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+# --- Tree -------------------------------------------------------------------
+
+
+async def test_new_pages_take_the_level_of_the_project_then_of_their_parent(world: World) -> None:
+    root = await create(world.editor, world.general, "Handbook", icon="📘")
+    confidential = await create(world.owner, world.general, "Board", level_rank=30)
+    child = await create(world.owner, world.general, "Minutes", parent_id=confidential["id"])
+
+    assert (root["level_rank"], root["kind"], root["icon"]) == (10, "doc", "📘")
+    assert (root["created_by_id"], root["role"]) == (str(world.editor.id), "editor")
+    assert (root["version"], root["has_children"], root["breadcrumbs"]) == (0, False, [])
+    # The project default is 10; under a parent, the parent decides.
+    assert child["level_rank"] == 30
+    assert child["breadcrumbs"] == [{"id": confidential["id"], "title": "Board", "icon": None}]
+
+
+async def test_tree_is_loaded_level_by_level_in_order(world: World) -> None:
+    first = await create(world.editor, world.general, "First")
+    await create(world.editor, world.general, "Second")
+    await create(world.editor, world.general, "Child A", parent_id=first["id"])
+    child_b = await create(world.editor, world.general, "Child B", parent_id=first["id"])
+    grandchild = await create(world.editor, world.general, "Grandchild", parent_id=child_b["id"])
+
+    roots = (await world.editor.client.get(f"/projects/{world.general}/pages")).json()
+    assert [(page["title"], page["has_children"]) for page in roots] == [
+        ("First", True),
+        ("Second", False),
+    ]
+    children = await titles(world.editor.client, f"/pages/{first['id']}/children")
+    assert children == ["Child A", "Child B"]
+    assert [crumb["title"] for crumb in grandchild["breadcrumbs"]] == ["First", "Child B"]
+
+
+async def test_every_kind_of_page_can_be_stored(world: World) -> None:
+    for kind in ("doc", "database", "whiteboard", "row"):
+        assert (await create(world.editor, world.general, kind, kind=kind))["kind"] == kind
+
+    unknown = await world.editor.client.post(
+        f"/projects/{world.general}/pages", json={"title": "x", "kind": "slides"}
+    )
+    assert unknown.status_code == 422
+
+
+async def test_rename_and_icon(world: World) -> None:
+    page = await create(world.editor, world.general, "Draft", icon="📝")
+    url = f"/pages/{page['id']}"
+
+    renamed = await world.admin.client.patch(url, json={"title": "  Final  "})
+    assert (renamed.json()["title"], renamed.json()["icon"]) == ("Final", "📝")
+    assert renamed.json()["updated_by_id"] == str(world.admin.id)
+    without_icon = await world.editor.client.patch(url, json={"icon": None})
+    assert (without_icon.json()["title"], without_icon.json()["icon"]) == ("Final", None)
+
+
+# --- Who can do what --------------------------------------------------------
+
+
+async def test_pages_require_authentication_and_project_access(
+    world: World, anonymous: AsyncClient
+) -> None:
+    page = await create(world.owner, world.general, "Public", level_rank=0)
+    secret = await create(world.owner, world.secret, "Plan", level_rank=0)
+
+    assert (await anonymous.get(f"/pages/{page['id']}")).status_code == 401
+    assert (await anonymous.get(f"/projects/{world.general}/pages")).status_code == 401
+    # Another workspace, and a private project without membership: not found, not forbidden.
+    for stranger in (world.outsider, world.editor):
+        target = page if stranger is world.outsider else secret
+        assert (await stranger.client.get(f"/pages/{target['id']}")).status_code == 404
+        assert (await stranger.client.get(f"/pages/{target['id']}/content")).status_code == 404
+        assert (await stranger.client.get(f"/pages/{target['id']}/children")).status_code == 404
+        assert (await stranger.client.get(f"/pages/{target['id']}/revisions")).status_code == 404
+        assert (
+            await stranger.client.patch(f"/pages/{target['id']}", json={"title": "x"})
+        ).status_code == 404
+        assert (
+            await stranger.client.get(f"/projects/{target['project_id']}/pages")
+        ).status_code == 404
+    # Workspace admins reach private projects.
+    assert await titles(world.admin.client, f"/projects/{world.secret}/pages") == ["Plan"]
+
+
+async def test_viewers_read_but_never_write(world: World) -> None:
+    page = await create(world.owner, world.general, "Public", level_rank=0)
+    viewer, url = world.viewer.client, f"/pages/{page['id']}"
+
+    assert (await viewer.get(url)).json()["role"] == "viewer"
+    assert (await viewer.get(f"{url}/content")).status_code == 200
+    assert (await viewer.get(f"{url}/revisions")).status_code == 200
+    create_ = await viewer.post(f"/projects/{world.general}/pages", json={"title": "Mine"})
+    writes = [
+        create_,
+        await viewer.patch(url, json={"title": "Mine"}),
+        await viewer.put(f"{url}/level", json={"level_rank": 0}),
+        await viewer.post(f"{url}/move", json={"parent_id": None}),
+        await viewer.put(f"{url}/content", json={"base_version": 0, "text": "x"}),
+        await viewer.post(f"{url}/revisions", json={}),
+        await viewer.delete(url),
+        await viewer.get(f"/projects/{world.general}/trash"),
+    ]
+    assert [response.status_code for response in writes] == [403] * len(writes)
+    assert (await viewer.get(url)).json()["title"] == "Public"
+
+
+async def test_pages_above_the_clearance_do_not_exist_for_the_caller(world: World) -> None:
+    page = await create(world.owner, world.general, "Restricted", level_rank=20)
+    url = f"/pages/{page['id']}"
+
+    assert (await world.admin.client.get(url)).status_code == 200
+    for actor in (world.editor, world.viewer):
+        assert (await actor.client.get(url)).status_code == 404
+        assert (await actor.client.get(f"{url}/content")).status_code == 404
+        assert await titles(actor.client, f"/projects/{world.general}/pages") == []
+    for request in (
+        world.editor.client.patch(url, json={"title": "x"}),
+        world.editor.client.delete(url),
+        world.editor.client.put(f"{url}/content", json={"base_version": 0, "text": "x"}),
+        world.editor.client.put(f"{url}/level", json={"level_rank": 10, "confirm_lowering": True}),
+    ):
+        assert (await request).status_code == 404
+
+
+async def test_hidden_children_leave_no_trace(world: World) -> None:
+    parent = await create(world.owner, world.general, "Team")
+    await create(world.owner, world.general, "Open notes", parent_id=parent["id"])
+    hidden = await create(
+        world.owner, world.general, "Layoffs", parent_id=parent["id"], level_rank=30
+    )
+    lonely = await create(world.owner, world.general, "Lonely")
+    await create(world.owner, world.general, "Bonus plan", parent_id=lonely["id"], level_rank=30)
+
+    for actor, expected in (
+        (world.owner, ["Open notes", "Layoffs"]),
+        (world.editor, ["Open notes"]),
+    ):
+        assert await titles(actor.client, f"/pages/{parent['id']}/children") == expected
+    # No flag, count or breadcrumb tells the editor that something is there.
+    roots = (await world.editor.client.get(f"/projects/{world.general}/pages")).json()
+    assert [(page["title"], page["has_children"]) for page in roots] == [
+        ("Team", True),
+        ("Lonely", False),
+    ]
+    assert (await world.editor.client.get(f"/pages/{lonely['id']}")).json()["has_children"] is False
+    assert (await world.owner.client.get(f"/pages/{lonely['id']}")).json()["has_children"] is True
+    assert (await world.editor.client.get(f"/pages/{hidden['id']}")).status_code == 404
+    # A hidden page cannot be used as a parent or as a position either.
+    under_hidden = await world.editor.client.post(
+        f"/projects/{world.general}/pages", json={"title": "x", "parent_id": hidden["id"]}
+    )
+    before_hidden = await world.editor.client.post(
+        f"/pages/{lonely['id']}/move", json={"parent_id": parent["id"], "before_id": hidden["id"]}
+    )
+    assert (under_hidden.status_code, before_hidden.status_code) == (404, 404)
+
+
+async def test_tokens_keep_their_limits_on_pages(api: Api, world: World) -> None:
+    internal = await create(world.owner, world.general, "Internal")
+    public = await create(world.owner, world.general, "Public", level_rank=0)
+    secret = await create(world.owner, world.secret, "Plan")
+
+    read_only, _ = await api.token(world.owner, read_only=True)
+    assert (await read_only.get(f"/pages/{internal['id']}")).json()["role"] == "viewer"
+    assert (await read_only.get(f"/pages/{internal['id']}/content")).status_code == 200
+    for response in (
+        await read_only.post(f"/projects/{world.general}/pages", json={"title": "x"}),
+        await read_only.patch(f"/pages/{internal['id']}", json={"title": "x"}),
+        await read_only.put(
+            f"/pages/{internal['id']}/content", json={"base_version": 0, "text": ""}
+        ),
+        await read_only.delete(f"/pages/{internal['id']}"),
+    ):
+        assert response.status_code == 403
+
+    capped, _ = await api.token(world.owner, max_level_rank=0)
+    assert await titles(capped, f"/projects/{world.general}/pages") == ["Public"]
+    assert (await capped.get(f"/pages/{internal['id']}")).status_code == 404
+    # The cap also limits the level the token may assign.
+    too_high = await capped.post(f"/projects/{world.general}/pages", json={"title": "x"})
+    raised = await capped.put(f"/pages/{public['id']}/level", json={"level_rank": 10})
+    assert (too_high.status_code, raised.status_code) == (403, 403)
+
+    one_project, _ = await api.token(world.owner, project_ids=[world.secret])
+    assert (await one_project.get(f"/pages/{secret['id']}")).status_code == 200
+    assert (await one_project.get(f"/pages/{internal['id']}")).status_code == 404
+    assert (await one_project.get(f"/projects/{world.general}/pages")).status_code == 404
+    moved = await one_project.post(
+        f"/pages/{secret['id']}/move", json={"project_id": world.general, "parent_id": None}
+    )
+    assert moved.status_code == 404
+
+    other_workspace, _ = await api.token(world.owner, workspace_id=world.other)
+    assert (await other_workspace.get(f"/pages/{internal['id']}")).status_code == 404
+
+
+async def test_suspended_and_removed_members_lose_their_pages(world: World) -> None:
+    page = await create(world.editor, world.general, "Mine")
+    member = f"/workspaces/{world.acme}/members/{world.editor.id}"
+
+    await world.owner.client.patch(member, json={"status": "suspended"})
+    assert (await world.editor.client.get(f"/pages/{page['id']}")).status_code == 404
+    assert (await world.editor.client.get(f"/projects/{world.general}/pages")).status_code == 404
+    await world.owner.client.patch(member, json={"status": "active"})
+    assert (await world.editor.client.get(f"/pages/{page['id']}")).status_code == 200
+    await world.owner.client.delete(member)
+    assert (await world.editor.client.get(f"/pages/{page['id']}")).status_code == 404
+
+
+async def test_scope_policies_of_extensions_apply_to_pages(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    parent = await create(world.owner, world.general, "Parent", level_rank=0)
+    await create(world.owner, world.general, "Child", parent_id=parent["id"], level_rank=10)
+    monkeypatch.setattr(registry, "scope_policies", [lambda target: target.level_rank < 10])
+
+    roots = (await world.owner.client.get(f"/projects/{world.general}/pages")).json()
+    assert [(page["title"], page["has_children"]) for page in roots] == [("Parent", False)]
+    assert await titles(world.owner.client, f"/pages/{parent['id']}/children") == []
+
+
+# --- Confidentiality levels -------------------------------------------------
+
+
+async def test_a_level_must_exist_within_clearance_and_not_below_the_parent(world: World) -> None:
+    parent = await create(world.admin, world.general, "Restricted", level_rank=20)
+    pages = f"/projects/{world.general}/pages"
+
+    above_clearance = await world.editor.client.post(pages, json={"title": "x", "level_rank": 20})
+    unknown_level = await world.owner.client.post(pages, json={"title": "x", "level_rank": 15})
+    below_parent = await world.admin.client.post(
+        pages, json={"title": "x", "parent_id": parent["id"], "level_rank": 10}
+    )
+    assert (above_clearance.status_code, unknown_level.status_code) == (403, 422)
+    assert below_parent.status_code == 409
+    assert "less confidential than its parent" in below_parent.json()["detail"]
+    # The admin has clearance 20: Confidential is out of reach, also on an existing page.
+    raised = await world.admin.client.put(f"/pages/{parent['id']}/level", json={"level_rank": 30})
+    assert raised.status_code == 403
+    assert await level_of(world.admin, parent) == 20
+
+
+async def test_default_level_above_the_clearance_is_not_assigned_silently(
+    api: Api, world: World
+) -> None:
+    vault = await api.create_project(world.owner, world.acme, "Vault", default_level_rank=30)
+
+    refused = await world.admin.client.post(f"/projects/{vault['id']}/pages", json={"title": "x"})
+    explicit = await world.admin.client.post(
+        f"/projects/{vault['id']}/pages", json={"title": "x", "level_rank": 20}
+    )
+    assert (refused.status_code, explicit.status_code) == (403, 201)
+
+
+async def test_raising_a_page_raises_the_descendants_that_would_fall_below(world: World) -> None:
+    root = await create(world.owner, world.general, "Root", level_rank=0)
+    low = await create(world.owner, world.general, "Low", parent_id=root["id"], level_rank=10)
+    lower = await create(world.owner, world.general, "Lower", parent_id=low["id"])
+    high = await create(world.owner, world.general, "High", parent_id=root["id"], level_rank=30)
+    sibling = await create(world.owner, world.general, "Sibling", level_rank=0)
+    assert [await level_of(world.owner, page) for page in (low, lower)] == [10, 10]
+
+    response = await world.owner.client.put(f"/pages/{root['id']}/level", json={"level_rank": 20})
+
+    assert response.status_code == 200, response.text
+    change = response.json()
+    assert (change["applied"], change["from_rank"], change["to_rank"]) == (True, 0, 20)
+    assert (change["raised_descendants"], change["page"]["level_rank"]) == (2, 20)
+    assert change["gained_access"] == []
+    # The viewer (0) and the editor (10) no longer reach it; admin and owner still do.
+    assert sorted(member["name"] for member in change["lost_access"]) == ["Editor", "Viewer"]
+    levels = [await level_of(world.owner, page) for page in (root, low, lower, high, sibling)]
+    assert levels == [20, 20, 20, 30, 0]
+
+
+async def test_lowering_is_refused_below_the_parent(world: World) -> None:
+    parent = await create(world.owner, world.general, "Parent", level_rank=20)
+    child = await create(world.owner, world.general, "Child", parent_id=parent["id"])
+    url = f"/pages/{child['id']}/level"
+
+    raised = await world.owner.client.put(url, json={"level_rank": 30})
+    below = await world.owner.client.put(url, json={"level_rank": 10, "confirm_lowering": True})
+    back = await world.owner.client.put(url, json={"level_rank": 20, "confirm_lowering": True})
+
+    assert (raised.status_code, below.status_code, back.status_code) == (200, 409, 200)
+    assert await level_of(world.owner, child) == 20
+
+
+async def test_lowering_is_explicit_previewed_and_audited(api: Api, world: World) -> None:
+    page = await create(world.owner, world.general, "Salaries", level_rank=30)
+    child = await create(world.owner, world.general, "2026", parent_id=page["id"])
+    url = f"/pages/{page['id']}/level"
+
+    unconfirmed = await world.owner.client.put(url, json={"level_rank": 10})
+    assert unconfirmed.status_code == 409
+    assert "confirm" in unconfirmed.json()["detail"]
+    preview = (await world.owner.client.put(url, json={"level_rank": 10, "dry_run": True})).json()
+    assert preview["applied"] is False
+    # Admin (20) and editor (10) would gain access; the viewer (0) would not.
+    assert sorted(member["name"] for member in preview["gained_access"]) == ["Admin", "Editor"]
+    assert await level_of(world.owner, page) == 30
+    assert (await world.editor.client.get(f"/pages/{page['id']}")).status_code == 404
+
+    confirmed = await world.owner.client.put(url, json={"level_rank": 10, "confirm_lowering": True})
+
+    assert confirmed.status_code == 200
+    assert confirmed.json()["applied"] is True
+    assert len(confirmed.json()["gained_access"]) == 2
+    assert (await world.editor.client.get(f"/pages/{page['id']}")).status_code == 200
+    # Lowering a page never lowers what is below it.
+    assert await level_of(world.owner, child) == 30
+    recorded = (await api.audit(world.owner, world.acme, action="page.change_level"))[0]
+    assert recorded["target_id"] == page["id"]
+    assert recorded["actor"]["user_id"] == str(world.owner.id)
+    assert recorded["metadata"] == {
+        "from": 30,
+        "to": 10,
+        "gained_access": 2,
+        "lost_access": 0,
+        "raised_descendants": 0,
+    }
+
+
+async def raise_without_committing(db: AsyncSession, owner: Actor, page: dict, level: int) -> None:
+    """Raise a page in a transaction the test keeps open: it holds the lock of the tree."""
+    found = await service.get_page(db, owner.principal, uuid.UUID(page["id"]))
+    await service.change_level(
+        db, owner.principal, found, level, confirm_lowering=False, dry_run=False
+    )
+
+
+async def test_a_change_waiting_for_the_tree_is_checked_again_against_the_page_as_it_is_now(
+    world: World, db: AsyncSession
+) -> None:
+    page = await create(world.owner, world.general, "Plan", level_rank=0)
+    url = f"/pages/{page['id']}"
+    await raise_without_committing(db, world.owner, page, 30)
+
+    lowering = asyncio.create_task(
+        world.editor.client.put(f"{url}/level", json={"level_rank": 0, "confirm_lowering": True})
+    )
+    await wait_until_blocked(lowering)
+    await db.commit()
+
+    assert (await lowering).status_code == 404
+    assert await level_of(world.owner, page) == 30
+
+
+async def test_a_content_write_waiting_for_the_tree_is_checked_again(
+    world: World, db: AsyncSession
+) -> None:
+    page = await create(world.owner, world.general, "Plan", level_rank=0)
+    await raise_without_committing(db, world.owner, page, 30)
+
+    writing = asyncio.create_task(
+        world.editor.client.put(
+            f"/pages/{page['id']}/content", json={"base_version": 0, "text": "Overwritten"}
+        )
+    )
+    await wait_until_blocked(writing)
+    await db.commit()
+
+    assert (await writing).status_code == 404
+    content = (await world.owner.client.get(f"/pages/{page['id']}/content")).json()
+    assert (content["version"], content["text"]) == (0, "")
+
+
+async def test_audience_of_a_level_change_counts_only_who_reaches_the_project(
+    world: World,
+) -> None:
+    page = await create(world.owner, world.secret, "Plan", level_rank=30)
+
+    preview = await world.owner.client.put(
+        f"/pages/{page['id']}/level", json={"level_rank": 0, "dry_run": True}
+    )
+
+    # The project is private: only the admin reaches it, the editor and the viewer do not.
+    assert [member["name"] for member in preview.json()["gained_access"]] == ["Admin"]
+
+
+# --- Moving -----------------------------------------------------------------
+
+
+async def test_reorder_among_siblings(world: World) -> None:
+    a, b, c = [await create(world.editor, world.general, title) for title in "ABC"]
+    roots = f"/projects/{world.general}/pages"
+
+    first = await world.editor.client.post(
+        f"/pages/{c['id']}/move", json={"parent_id": None, "before_id": a["id"]}
+    )
+    assert first.status_code == 200
+    assert await titles(world.editor.client, roots) == ["C", "A", "B"]
+    await world.editor.client.post(f"/pages/{c['id']}/move", json={"parent_id": None})
+    assert await titles(world.editor.client, roots) == ["A", "B", "C"]
+    await world.editor.client.post(
+        f"/pages/{a['id']}/move", json={"parent_id": b["id"], "before_id": None}
+    )
+    assert await titles(world.editor.client, roots) == ["B", "C"]
+    assert await titles(world.editor.client, f"/pages/{b['id']}/children") == ["A"]
+    not_a_sibling = await world.editor.client.post(
+        f"/pages/{c['id']}/move", json={"parent_id": None, "before_id": a["id"]}
+    )
+    assert not_a_sibling.status_code == 409
+
+
+async def test_moving_under_a_more_confidential_parent_raises_the_subtree(world: World) -> None:
+    page = await create(world.owner, world.general, "Notes")
+    child = await create(world.owner, world.general, "Child", parent_id=page["id"])
+    high_child = await create(
+        world.owner, world.general, "High", parent_id=page["id"], level_rank=30
+    )
+    vault = await create(world.owner, world.general, "Vault", level_rank=20)
+
+    moved = await world.owner.client.post(
+        f"/pages/{page['id']}/move", json={"parent_id": vault["id"]}
+    )
+
+    assert moved.status_code == 200
+    assert (moved.json()["parent_id"], moved.json()["level_rank"]) == (vault["id"], 20)
+    assert [crumb["title"] for crumb in moved.json()["breadcrumbs"]] == ["Vault"]
+    assert [await level_of(world.owner, p) for p in (page, child, high_child)] == [20, 20, 30]
+    # Back at the root nothing is lowered implicitly.
+    await world.owner.client.post(f"/pages/{page['id']}/move", json={"parent_id": None})
+    assert [await level_of(world.owner, p) for p in (page, child)] == [20, 20]
+
+
+async def test_a_page_cannot_be_moved_inside_itself(world: World, db: AsyncSession) -> None:
+    page = await create(world.editor, world.general, "Page")
+    child = await create(world.editor, world.general, "Child", parent_id=page["id"])
+    grandchild = await create(world.editor, world.general, "Grandchild", parent_id=child["id"])
+
+    for target in (page, child, grandchild):
+        response = await world.editor.client.post(
+            f"/pages/{page['id']}/move", json={"parent_id": target["id"]}
+        )
+        assert response.status_code == 409
+    # The database refuses a cycle even when the service is bypassed.
+    with pytest.raises(DBAPIError, match="cannot contain itself"):
+        await db.execute(
+            update(Page)
+            .where(Page.id == uuid.UUID(page["id"]))
+            .values(parent_id=uuid.UUID(grandchild["id"]))
+        )
+
+
+async def test_moving_to_another_project_needs_the_editor_role_in_both(
+    api: Api, world: World
+) -> None:
+    lab = await api.create_project(world.owner, world.acme, "Lab")
+    page = await create(world.editor, world.general, "Idea")
+    child = await create(world.editor, world.general, "Detail", parent_id=page["id"])
+    move = f"/pages/{page['id']}/move"
+    await world.owner.client.post(
+        f"/projects/{lab['id']}/members", json={"user_id": str(world.editor.id), "role": "viewer"}
+    )
+
+    as_viewer_there = await world.editor.client.post(
+        move, json={"project_id": lab["id"], "parent_id": None}
+    )
+    unreachable = await world.editor.client.post(
+        move, json={"project_id": world.secret, "parent_id": None}
+    )
+    assert (as_viewer_there.status_code, unreachable.status_code) == (403, 404)
+
+    await world.owner.client.patch(
+        f"/projects/{lab['id']}/members/{world.editor.id}", json={"role": "editor"}
+    )
+    moved = await world.editor.client.post(move, json={"project_id": lab["id"], "parent_id": None})
+
+    assert moved.status_code == 200
+    assert (moved.json()["project_id"], moved.json()["parent_id"]) == (lab["id"], None)
+    # The subtree follows.
+    assert (await world.editor.client.get(f"/pages/{child['id']}")).json()["project_id"] == lab[
+        "id"
+    ]
+    assert await titles(world.editor.client, f"/projects/{world.general}/pages") == []
+    assert await titles(world.editor.client, f"/projects/{lab['id']}/pages") == ["Idea"]
+    # A parent must be in the project the page goes to.
+    other_root = await create(world.editor, world.general, "Elsewhere")
+    wrong_parent = await world.editor.client.post(move, json={"parent_id": other_root["id"]})
+    assert wrong_parent.status_code == 404
+
+
+async def test_a_subtree_with_pages_beyond_the_caller_stays_where_it_is(
+    api: Api, world: World
+) -> None:
+    lab = await api.create_project(world.owner, world.acme, "Lab")
+    team = await create(world.owner, world.general, "Team")
+    hidden = await create(
+        world.owner, world.general, "Layoffs", parent_id=team["id"], level_rank=30
+    )
+    url = f"/pages/{team['id']}"
+
+    moved = await world.editor.client.post(
+        f"{url}/move", json={"project_id": lab["id"], "parent_id": None}
+    )
+    trashed = await world.editor.client.delete(url)
+
+    assert (moved.status_code, trashed.status_code) == (403, 403)
+    assert "sub-pages you cannot access" in moved.json()["detail"]
+    assert "Layoffs" not in moved.text + trashed.text
+    stored = (await world.owner.client.get(f"/pages/{hidden['id']}")).json()
+    assert (stored["project_id"], stored["trashed_at"]) == (world.general, None)
+    # Inside the project the subtree can still be reordered: nobody gains access.
+    reordered = await world.editor.client.post(f"{url}/move", json={"parent_id": None})
+    assert reordered.status_code == 200
+    # Restore and purge take hidden pages along too.
+    assert (await world.owner.client.delete(url)).status_code == 204
+    restored = await world.editor.client.post(f"{url}/restore")
+    purged = await world.admin.client.post(f"{url}/purge")
+    assert (restored.status_code, purged.status_code) == (403, 403)
+    assert (await world.owner.client.get(f"/pages/{hidden['id']}")).json()["trashed_at"]
+    assert (await world.owner.client.post(f"{url}/purge")).status_code == 204
+
+
+async def test_pages_never_move_across_workspaces(world: World) -> None:
+    page = await create(world.owner, world.general, "Acme only")
+
+    response = await world.owner.client.post(
+        f"/pages/{page['id']}/move", json={"project_id": world.other_general, "parent_id": None}
+    )
+
+    assert response.status_code == 409
+    assert "another workspace" in response.json()["detail"]
+    assert (await world.owner.client.get(f"/pages/{page['id']}")).json()["project_id"] == (
+        world.general
+    )
+
+
+# --- Trash ------------------------------------------------------------------
+
+
+async def test_trash_and_restore_take_the_subtree(world: World) -> None:
+    page = await create(world.editor, world.general, "Project")
+    child = await create(world.editor, world.general, "Child", parent_id=page["id"])
+    early = await create(world.editor, world.general, "Trashed earlier", parent_id=page["id"])
+    roots = f"/projects/{world.general}/pages"
+    assert (await world.editor.client.delete(f"/pages/{early['id']}")).status_code == 204
+
+    assert (await world.editor.client.delete(f"/pages/{page['id']}")).status_code == 204
+
+    assert await titles(world.editor.client, roots) == []
+    trashed = (await world.editor.client.get(f"/pages/{child['id']}")).json()
+    assert trashed["trashed_at"] is not None
+    # One entry per subtree trashed together, newest first.
+    trash = (await world.editor.client.get(f"/projects/{world.general}/trash")).json()
+    assert [entry["title"] for entry in trash] == ["Project", "Trashed earlier"]
+    purge_at = datetime.fromisoformat(trash[0]["purge_at"])
+    assert purge_at - datetime.fromisoformat(trash[0]["trashed_at"]) == timedelta(days=30)
+    # In the trash a page can be read, not changed.
+    url = f"/pages/{child['id']}"
+    for response in (
+        await world.editor.client.patch(url, json={"title": "x"}),
+        await world.editor.client.put(f"{url}/content", json={"base_version": 0, "text": "x"}),
+        await world.editor.client.post(f"{url}/move", json={"parent_id": None}),
+        await world.editor.client.delete(url),
+        await world.editor.client.post(
+            f"/projects/{world.general}/pages", json={"title": "x", "parent_id": child["id"]}
+        ),
+    ):
+        assert response.status_code in (404, 409), response.text
+
+    restored = await world.editor.client.post(f"/pages/{page['id']}/restore")
+
+    assert restored.status_code == 200
+    assert restored.json()["trashed_at"] is None
+    assert await titles(world.editor.client, roots) == ["Project"]
+    # What was trashed on its own before stays in the trash.
+    assert await titles(world.editor.client, f"/pages/{page['id']}/children") == ["Child"]
+    again = await world.editor.client.post(f"/pages/{page['id']}/restore")
+    assert again.status_code == 409
+
+
+async def test_restoring_a_child_of_a_trashed_page_brings_it_to_the_root(world: World) -> None:
+    page = await create(world.editor, world.general, "Project")
+    child = await create(world.editor, world.general, "Child", parent_id=page["id"])
+    await world.editor.client.delete(f"/pages/{page['id']}")
+
+    restored = await world.editor.client.post(f"/pages/{child['id']}/restore")
+
+    assert (restored.json()["parent_id"], restored.json()["trashed_at"]) == (None, None)
+    assert await titles(world.editor.client, f"/projects/{world.general}/pages") == ["Child"]
+    trash = (await world.editor.client.get(f"/projects/{world.general}/trash")).json()
+    assert [entry["title"] for entry in trash] == ["Project"]
+
+
+async def test_trash_lists_only_what_the_caller_can_open(world: World) -> None:
+    await world.owner.client.delete(
+        f"/pages/{(await create(world.owner, world.general, 'Open'))['id']}"
+    )
+    await world.owner.client.delete(
+        f"/pages/{(await create(world.owner, world.general, 'Hidden', level_rank=30))['id']}"
+    )
+
+    assert await titles(world.editor.client, f"/projects/{world.general}/trash") == ["Open"]
+    assert set(await titles(world.owner.client, f"/projects/{world.general}/trash")) == {
+        "Open",
+        "Hidden",
+    }
+
+
+async def test_only_admins_purge_and_only_from_the_trash(world: World, db: AsyncSession) -> None:
+    page = await create(world.editor, world.general, "Project")
+    child = await create(world.editor, world.general, "Child", parent_id=page["id"])
+    purge = f"/pages/{page['id']}/purge"
+
+    assert (await world.admin.client.post(purge)).status_code == 409
+    await world.editor.client.delete(f"/pages/{page['id']}")
+    assert (await world.editor.client.post(purge)).status_code == 403
+
+    assert (await world.admin.client.post(purge)).status_code == 204
+
+    assert (await world.admin.client.get(f"/pages/{child['id']}")).status_code == 404
+    assert (await db.scalars(select(Page.id))).all() == []
+
+
+async def test_expired_trash_is_purged_by_the_scheduler_function(
+    world: World, db: AsyncSession
+) -> None:
+    old = await create(world.editor, world.general, "Old")
+    await create(world.editor, world.general, "Old child", parent_id=old["id"])
+    recent = await create(world.editor, world.general, "Recent")
+    await create(world.editor, world.general, "Kept")
+    for page in (old, recent):
+        await world.editor.client.delete(f"/pages/{page['id']}")
+    received: list[Event] = []
+
+    async def on_purge(session: AsyncSession, event: Event) -> None:
+        received.append(event)
+
+    events.subscribe(on_purge, actions={"page.purge"})
+    try:
+        assert await service.purge_expired_trash(db) == 0
+        # Thirty days and an hour later, when "Recent" has been in the trash for a day less.
+        await db.execute(
+            update(Page)
+            .where(Page.id == uuid.UUID(recent["id"]))
+            .values(trashed_at=datetime.now(UTC) + timedelta(days=1))
+        )
+        later = datetime.now(UTC) + timedelta(days=30, hours=1)
+        purged = await service.purge_expired_trash(db, now=later)
+        await db.commit()
+    finally:
+        events.unsubscribe(on_purge)
+
+    assert purged == 2
+    assert set((await db.scalars(select(Page.title))).all()) == {"Recent", "Kept"}
+    assert {event.metadata["reason"] for event in received} == {"expired"}
+    assert {event.workspace_id for event in received} == {uuid.UUID(world.acme)}
+
+
+async def test_the_trash_is_purged_on_a_schedule_after_the_retention_of_the_instance(
+    world: World, db: AsyncSession
+) -> None:
+    old = await create(world.editor, world.general, "Old")
+    await world.editor.client.delete(f"/pages/{old['id']}")
+    retention = timedelta(days=get_settings().trash_retention_days)
+    trash = (await world.editor.client.get(f"/projects/{world.general}/trash")).json()
+    assert (
+        datetime.fromisoformat(trash[0]["purge_at"])
+        - datetime.fromisoformat(trash[0]["trashed_at"])
+        == retention
+    )
+
+    await tasks.purge_trash.func()
+    assert (await db.scalars(select(Page.title))).all() == ["Old"]
+    await db.execute(update(Page).values(trashed_at=Page.trashed_at - retention))
+    await db.commit()
+    await tasks.purge_trash.func()
+
+    assert (await db.scalars(select(Page.title))).all() == []
+    jobs.load_tasks()
+    assert ("pages.purge_trash", "") in jobs.app.periodic_registry.periodic_tasks
+
+
+# --- Content over HTTP ------------------------------------------------------
+
+
+async def test_content_is_written_with_a_version_check(world: World) -> None:
+    page = await create(world.editor, world.general, "Notes")
+    url = f"/pages/{page['id']}/content"
+    assert (await world.editor.client.get(url)).json() == {
+        "version": 0,
+        "text": "",
+        "content": None,
+    }
+
+    first = await world.editor.client.put(
+        url, json={"base_version": 0, "text": "First line\n\nSecond line"}
+    )
+
+    assert first.status_code == 200, first.text
+    assert (first.json()["version"], first.json()["text"]) == (1, "First line\nSecond line")
+    blocks = first.json()["content"]["content"][0]["content"]
+    assert [block["type"] for block in blocks] == ["blockContainer"] * 3
+    assert blocks[0]["content"][0]["content"] == [{"type": "text", "text": "First line"}]
+    # A writer that read version 0 is told, and nothing is overwritten.
+    stale = await world.admin.client.put(url, json={"base_version": 0, "text": "Overwrite"})
+    assert stale.status_code == 409
+    assert "version 1" in stale.json()["detail"]
+    assert (await world.admin.client.get(url)).json()["text"] == "First line\nSecond line"
+    second = await world.admin.client.put(url, json={"base_version": 1, "text": "Rewritten"})
+    assert (second.json()["version"], second.json()["text"]) == (2, "Rewritten")
+    stored = (await world.editor.client.get(f"/pages/{page['id']}")).json()
+    assert (stored["version"], stored["updated_by_id"]) == (2, str(world.admin.id))
+
+
+async def test_only_doc_pages_take_text_over_http(world: World) -> None:
+    board = await create(world.editor, world.general, "Board", kind="whiteboard")
+
+    response = await world.editor.client.put(
+        f"/pages/{board['id']}/content", json={"base_version": 0, "text": "x"}
+    )
+
+    assert response.status_code == 409
+    assert (await world.editor.client.get(f"/pages/{board['id']}/content")).status_code == 200
+
+
+# --- Revisions --------------------------------------------------------------
+
+
+async def test_save_a_version_and_restore_it(world: World) -> None:
+    page = await create(world.editor, world.general, "Spec")
+    url = f"/pages/{page['id']}/revisions"
+    await write(world.editor, page, "Version one")
+
+    saved = await world.editor.client.post(url, json={"label": "Approved"})
+
+    assert saved.status_code == 201, saved.text
+    assert (saved.json()["kind"], saved.json()["label"]) == ("manual", "Approved")
+    assert (saved.json()["title"], saved.json()["created_by_name"]) == ("Spec", "Editor")
+    await write(world.admin, page, "Version two, not saved by anyone")
+    detail = (await world.editor.client.get(f"{url}/{saved.json()['id']}")).json()
+    assert detail["text"] == "Version one"
+    assert detail["content"]["type"] == "doc"
+
+    restored = await world.editor.client.post(f"{url}/{saved.json()['id']}/restore")
+
+    assert restored.status_code == 201, restored.text
+    assert (restored.json()["kind"], restored.json()["restored_from_id"]) == (
+        "restore",
+        saved.json()["id"],
+    )
+    content = (await world.editor.client.get(f"/pages/{page['id']}/content")).json()
+    assert (content["text"], content["version"]) == ("Version one", 3)
+    # The restore is a new revision, and what it replaced was kept first: nothing is lost.
+    listed = (await world.editor.client.get(url)).json()
+    assert [revision["kind"] for revision in listed] == ["restore", "auto", "manual"]
+    replaced = (await world.editor.client.get(f"{url}/{listed[1]['id']}")).json()
+    assert replaced["text"] == "Version two, not saved by anyone"
+    assert replaced["created_by_id"] == str(world.admin.id)
+
+
+async def test_revisions_belong_to_their_page_and_follow_its_access(world: World) -> None:
+    page = await create(world.owner, world.general, "Open", level_rank=0)
+    other = await create(world.owner, world.general, "Other", level_rank=0)
+    await write(world.owner, page, "Text")
+    revision = (await world.owner.client.post(f"/pages/{page['id']}/revisions", json={})).json()
+
+    through_other_page = await world.owner.client.get(
+        f"/pages/{other['id']}/revisions/{revision['id']}"
+    )
+    restore_elsewhere = await world.owner.client.post(
+        f"/pages/{other['id']}/revisions/{revision['id']}/restore"
+    )
+    assert (through_other_page.status_code, restore_elsewhere.status_code) == (404, 404)
+    # A viewer reads the history but does not restore it.
+    viewer_url = f"/pages/{page['id']}/revisions/{revision['id']}"
+    assert (await world.viewer.client.get(viewer_url)).json()["text"] == "Text"
+    assert (await world.viewer.client.post(f"{viewer_url}/restore")).status_code == 403
+    await world.owner.client.put(f"/pages/{page['id']}/level", json={"level_rank": 30})
+    assert (await world.viewer.client.get(viewer_url)).status_code == 404
+    assert (await world.admin.client.get(f"/pages/{page['id']}/revisions")).status_code == 404
+
+
+async def test_revisions_keep_the_level_the_page_had_when_they_were_kept(
+    api: Api, world: World
+) -> None:
+    page = await create(world.owner, world.general, "Merger", level_rank=30)
+    revisions = f"/pages/{page['id']}/revisions"
+    await write(world.owner, page, "Target: Initech at 40M")
+    secret = (await world.owner.client.post(revisions, json={})).json()
+    await world.owner.client.patch(f"/pages/{page['id']}", json={"title": "Plans"})
+    await write(world.owner, page, "Nothing to see")
+    lowered = await world.owner.client.put(
+        f"/pages/{page['id']}/level", json={"level_rank": 0, "confirm_lowering": True}
+    )
+    assert lowered.status_code == 200
+    public = (await world.owner.client.post(revisions, json={})).json()
+    capped, _ = await api.token(world.owner, max_level_rank=0)
+
+    for reader in (world.viewer.client, capped):
+        listed = await reader.get(revisions)
+        assert [revision["id"] for revision in listed.json()] == [public["id"]]
+        assert "Merger" not in listed.text
+        assert (await reader.get(f"{revisions}/{secret['id']}")).status_code == 404
+    assert len((await world.owner.client.get(revisions)).json()) == 2
+    # Who cannot read a revision cannot restore it either.
+    refused = await world.admin.client.post(f"{revisions}/{secret['id']}/restore")
+    assert refused.status_code == 404
+
+    restored = await world.owner.client.post(f"{revisions}/{secret['id']}/restore")
+
+    # The page goes back to the level of the revision: the old text never reaches more people.
+    assert restored.status_code == 201, restored.text
+    assert await level_of(world.owner, page) == 30
+    assert (await world.viewer.client.get(f"/pages/{page['id']}")).status_code == 404
+    change = (await api.audit(world.owner, world.acme, action="page.change_level"))[0]
+    assert (change["metadata"]["from"], change["metadata"]["to"]) == (0, 30)
+    content = (await world.owner.client.get(f"/pages/{page['id']}/content")).json()
+    assert content["text"] == "Target: Initech at 40M"
+
+
+async def test_automatic_revisions_keep_what_an_edit_replaces_at_most_every_ten_minutes(
+    world: World, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    page = await create(world.editor, world.general, "Journal")
+    for text in ("one", "two", "three"):
+        await write(world.editor, page, text)
+    assert (await db.scalars(select(PageRevision.id))).all() == []
+
+    # Ten minutes later the next edit keeps the state it replaces, once.
+    monkeypatch.setattr(service, "AUTO_REVISION_INTERVAL", timedelta(0))
+    await write(world.editor, page, "four")
+    monkeypatch.undo()
+    await write(world.editor, page, "five")
+
+    revisions = (await world.editor.client.get(f"/pages/{page['id']}/revisions")).json()
+    assert [revision["kind"] for revision in revisions] == ["auto"]
+    detail = await world.editor.client.get(f"/pages/{page['id']}/revisions/{revisions[0]['id']}")
+    assert detail.json()["text"] == "three"
+
+
+# --- Events -----------------------------------------------------------------
+
+
+async def test_events_carry_content_to_subscribers_and_never_to_the_audit_log(
+    api: Api, world: World
+) -> None:
+    received: list[Event] = []
+
+    async def on_event(session: AsyncSession, event: Event) -> None:
+        received.append(event)
+
+    events.subscribe(on_event)
+    try:
+        page = await create(world.editor, world.general, "Secret title")
+        child = await create(world.editor, world.general, "Child", parent_id=page["id"])
+        await world.editor.client.patch(f"/pages/{page['id']}", json={"title": "New secret title"})
+        await write(world.editor, page, "Body text")
+        await world.editor.client.post(f"/pages/{page['id']}/revisions", json={})
+        await world.owner.client.put(f"/pages/{page['id']}/level", json={"level_rank": 20})
+        await world.owner.client.post(f"/pages/{child['id']}/move", json={"parent_id": None})
+        await world.owner.client.delete(f"/pages/{page['id']}")
+        await world.owner.client.post(f"/pages/{page['id']}/restore")
+        await world.owner.client.delete(f"/pages/{page['id']}")
+        await world.owner.client.post(f"/pages/{page['id']}/purge")
+    finally:
+        events.unsubscribe(on_event)
+
+    emitted = [event for event in received if event.action.startswith("page")]
+    assert [event.action for event in emitted] == [
+        "page.create",
+        "page.create",
+        "page.rename",
+        "page.change_content",
+        "page_revision.create",
+        "page.change_level",
+        "page.move",
+        "page.trash",
+        "page.restore",
+        "page.trash",
+        "page.purge",
+    ]
+    by_action = {event.action: event for event in emitted}
+    assert {event.workspace_id for event in emitted} == {uuid.UUID(world.acme)}
+    assert by_action["page.rename"].payload == {"title": "New secret title"}
+    assert by_action["page.change_content"].payload == {
+        "text": "Body text",
+        "text_changed": True,
+        "version": 1,
+    }
+    assert by_action["page.change_content"].actor_user_id == world.editor.id
+    assert by_action["page.change_level"].payload == {
+        "page_ids": [uuid.UUID(page["id"]), uuid.UUID(child["id"])]
+    }
+    assert by_action["page.purge"].payload == {"page_ids": [uuid.UUID(page["id"])]}
+
+    audit = await api.audit(world.owner, world.acme)
+    recorded = [entry for entry in audit if entry["action"].startswith("page")]
+    # Frequent content signals are not audited; titles and text are never stored there.
+    assert "page.change_content" not in {entry["action"] for entry in recorded}
+    assert len(recorded) == len(emitted) - 1
+    assert "ecret title" not in str(recorded)
+    assert "Body text" not in str(recorded)
+
+
+# --- What the server derives from a document --------------------------------
+
+
+def test_text_extraction_is_tolerant_of_unknown_nodes() -> None:
+    doc = document.load(None)
+    fragment = doc.get(document.FRAGMENT, type=XmlFragment)
+    with doc.transaction():
+        group = fragment.children.append(XmlElement("blockGroup"))
+        block = group.children.append(XmlElement("blockContainer", {"id": "1"}))
+        paragraph = block.children.append(XmlElement("paragraph"))
+        text = paragraph.children.append(XmlText())
+        text.insert(len(text), "Plain ")
+        text.insert(len(text), "bold", {"bold": {}})
+        paragraph.children.append(XmlElement("hardBreak"))
+        paragraph.children.append(XmlElement("futureMention", {"id": "m-1"})).children.append(
+            XmlText("@someone")
+        )
+        paragraph.children.append(XmlText(" after"))
+        # A block type this server has never heard of, nested in unknown containers.
+        widget = group.children.append(XmlElement("futureWidget", {"caption": "Its caption"}))
+        cell = widget.children.append(XmlElement("futureRow")).children.append(
+            XmlElement("futureCell")
+        )
+        cell.children.append(XmlText("Deep text"))
+        group.children.append(XmlElement("blockContainer")).children.append(XmlElement("paragraph"))
+
+    assert document.plain_text(doc) == "Plain bold\n@someone after\nDeep text\nIts caption"
+    snapshot = document.to_json(doc)
+    paragraph_json = snapshot["content"][0]["content"][0]["content"][0]
+    assert paragraph_json["content"][:2] == [
+        {"type": "text", "text": "Plain "},
+        {"type": "text", "text": "bold", "marks": [{"type": "bold"}]},
+    ]
+    # The snapshot holds everything needed to rebuild the document, unknown nodes included.
+    copy = document.load(None)
+    document.replace_content(copy, snapshot)
+    assert document.to_json(copy) == snapshot
+    assert document.plain_text(copy) == document.plain_text(doc)
+
+
+def test_values_that_json_cannot_hold_never_block_storing() -> None:
+    doc = document.load(None)
+    fragment = doc.get(document.FRAGMENT, type=XmlFragment)
+    with doc.transaction():
+        node = fragment.children.append(XmlElement("paragraph"))
+        node.attributes["level"] = 2.0
+        node.attributes["ratio"] = float("nan")
+        node.attributes["blob"] = b"\x00\x01"
+        node.attributes["name"] = "nul\x00byte"
+        node.children.append(XmlText("a\x00b"))
+        deep = fragment.children.append(XmlElement("deep"))
+        for _ in range(3000):
+            deep = deep.children.append(XmlElement("deep"))
+
+    # Too deep to walk: nothing is derived, and the document can still be stored.
+    assert document.derive(doc) == ("", None)
+    with doc.transaction():
+        del fragment.children[1]
+    text, snapshot = document.derive(doc)
+    assert text == "ab"
+    assert json.loads(json.dumps(snapshot, allow_nan=False)) == {
+        "type": "doc",
+        "content": [
+            {
+                "type": "paragraph",
+                "attrs": {"level": 2, "name": "nulbyte"},
+                "content": [{"type": "text", "text": "ab"}],
+            }
+        ],
+    }

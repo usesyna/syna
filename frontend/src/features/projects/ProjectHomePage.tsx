@@ -1,8 +1,8 @@
-import { FileText, Globe, Lock, ShieldCheck, Sparkles } from 'lucide-react'
+import { FileText, Globe, Lock, Settings, ShieldCheck, Sparkles } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useParams } from 'react-router'
-import { useLevels, useProjects } from '@/api/hooks'
+import { isAdminRole, useLevels, useProjects } from '@/api/hooks'
 import { LevelTag } from '@/components/LevelTag'
 import { LoadError } from '@/components/LoadError'
 import { Page } from '@/components/Page'
@@ -34,6 +34,16 @@ export function ProjectHomePage() {
       eyebrow={<span>{t('home.eyebrow')}</span>}
       title={project.name}
       lead={project.is_default ? t('home.default') : undefined}
+      actions={
+        !isPersonal && isAdminRole(project.role) ? (
+          <Button asChild>
+            <Link to={paths.projectSettings(workspace.slug, project.slug)}>
+              <Settings aria-hidden />
+              {t('home.settings')}
+            </Link>
+          </Button>
+        ) : undefined
+      }
     >
       <dl className="grid gap-x-8 gap-y-4 border-y border-border py-4 text-sm sm:grid-cols-3">
         {isPersonal ? null : (

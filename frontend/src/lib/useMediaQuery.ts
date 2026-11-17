@@ -13,3 +13,6 @@ export function useMediaQuery(query: string): boolean {
     () => false,
   )
 }
+
+/** Phone width: tables turn into stacked lists below this. */
+export const NARROW_SCREEN = '(max-width: 39.99rem)'

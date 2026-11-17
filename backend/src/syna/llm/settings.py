@@ -11,12 +11,14 @@ key of its own uses the instance key, only for the instance's own endpoint.
 import uuid
 from typing import Literal
 
-from fastapi import HTTPException, status
+from fastapi import status
 from pydantic import BaseModel, Field, SecretStr, field_validator
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from syna import crypto, events
+from syna import crypto, events, net
+from syna.errors import ApiError
 from syna.llm import config
 from syna.llm.models import LlmApiKey
 from syna.llm.types import SLOTS, ModelConfig, NotConfigured, ProviderName, Slot
@@ -31,7 +33,9 @@ class ModelSlotUpdate(BaseModel):
     base_url: str | None = Field(
         default=None,
         max_length=500,
-        description="Required to be https. Null: the provider's public endpoint.",
+        description="An https URL on a public address, unless the operator allows the host "
+        "(SYNA_LLM_ALLOWED_HOSTS), which may then use http too. Null: the provider's public "
+        "endpoint.",
     )
     api_key: SecretStr | None = Field(
         default=None,
@@ -41,10 +45,7 @@ class ModelSlotUpdate(BaseModel):
 
     @field_validator("base_url")
     @classmethod
-    def _https_only(cls, value: str | None) -> str | None:
-        # Workspace admins must not point the server at internal addresses over plain http.
-        if value is not None and not value.startswith("https://"):
-            raise ValueError("The base URL must start with https://")
+    def _strip_slash(cls, value: str | None) -> str | None:
         return value.rstrip("/") if value else value
 
 
@@ -129,10 +130,19 @@ async def update_slot(
     session: AsyncSession, workspace_id: uuid.UUID, slot: Slot, payload: ModelSlotUpdate
 ) -> Workspace:
     if slot == "embedding" and payload.provider != "openai_compatible":
-        raise HTTPException(
+        raise ApiError(
             status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "models.embedding_provider",
             "Embeddings come from an OpenAI-compatible provider",
         )
+    if payload.base_url is not None:
+        # Workspace admins must not point the server at its own network.
+        try:
+            await net.check_destination(payload.base_url, allow=config.endpoint_allowlist())
+        except net.BlockedDestination as exc:
+            raise ApiError(
+                status.HTTP_422_UNPROCESSABLE_CONTENT, "models.endpoint_blocked", str(exc)
+            ) from None
     workspace = await workspaces.get_workspace(session, workspace_id)
     models = dict(get_settings(workspace).models)
     previous = models.get(slot)
@@ -148,10 +158,16 @@ async def update_slot(
     )
     if payload.api_key is not None:
         ciphertext = crypto.encrypt(payload.api_key.get_secret_value())
-        if stored is None:
-            session.add(LlmApiKey(workspace_id=workspace_id, slot=slot, ciphertext=ciphertext))
-        else:
-            stored.ciphertext = ciphertext
+        # An upsert: a concurrent request may store a key for the slot meanwhile.
+        upsert = insert(LlmApiKey).values(
+            workspace_id=workspace_id, slot=slot, ciphertext=ciphertext
+        )
+        await session.execute(
+            upsert.on_conflict_do_update(
+                index_elements=[LlmApiKey.workspace_id, LlmApiKey.slot],
+                set_={"ciphertext": upsert.excluded.ciphertext, "updated_at": func.now()},
+            )
+        )
         key_change = "replaced" if stored else "set"
     elif stored is not None and endpoint_changed:
         await session.delete(stored)

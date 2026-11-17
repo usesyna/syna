@@ -4,7 +4,6 @@ from collections import Counter
 
 from alembic.config import Config
 from alembic.script import ScriptDirectory
-from fastapi.routing import APIRoute
 
 from syna import domains, models  # noqa: F401
 from syna.db import Base
@@ -15,26 +14,47 @@ from .conftest import BACKEND_DIR
 
 def test_every_domain_is_discovered() -> None:
     assert domains.names() == [
+        "audiences",
         "audit",
         "auth",
+        "connections",
+        "files",
+        "imports",
         "instance",
         "jobs",
         "llm",
+        "memory",
         "messaging",
+        "pages",
         "realtime",
+        "search",
         "status",
         "storage",
+        "whiteboards",
         "workspaces",
     ]
-    assert len(domains.routers()) == 9
-    assert {"audit_events", "users", "instance_settings", "workspaces", "projects"} <= set(
-        Base.metadata.tables
-    )
+    assert len(domains.routers()) == 16
+    assert {
+        "audit_events",
+        "users",
+        "instance_settings",
+        "workspaces",
+        "projects",
+        "pages",
+        "page_revisions",
+        "whiteboards",
+        "memory_items",
+    } <= set(Base.metadata.tables)
 
 
 def test_operation_ids_are_unique() -> None:
-    names = Counter(route.name for route in app.routes if isinstance(route, APIRoute))
+    names = Counter(
+        operation["operationId"]
+        for path in app.openapi()["paths"].values()
+        for operation in path.values()
+    )
 
+    assert names
     assert [name for name, count in names.items() if count > 1] == []
 
 
@@ -43,3 +63,10 @@ def test_migrations_have_a_single_head() -> None:
     script = ScriptDirectory.from_config(Config(BACKEND_DIR / "alembic.ini"))
 
     assert len(script.get_heads()) == 1, "run `alembic merge heads -m 'merge ...'`"
+
+
+def test_schema_names_are_unique_across_domains() -> None:
+    """Two models sharing a name get module-qualified names, which breaks generated clients."""
+    schemas = app.openapi()["components"]["schemas"]
+
+    assert [name for name in schemas if "__" in name] == []

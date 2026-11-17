@@ -10,13 +10,15 @@ import secrets
 import unicodedata
 import uuid
 
-from fastapi import HTTPException, status
+from fastapi import status
 from sqlalchemy import ColumnElement, delete, or_, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import InstrumentedAttribute
 
 from syna import events, permissions
 from syna.auth.models import PersonalAccessToken, User
+from syna.errors import ApiError, raise_on_unique, unique_constraint
 from syna.permissions import Principal, ProjectAccess, WorkspaceAccess
 from syna.workspaces.models import (
     ConfidentialityLevel,
@@ -52,14 +54,28 @@ DEFAULT_PROJECT_NAME = "General"
 DEFAULT_PROJECT_LEVEL_RANK = 10
 
 _SLUG_MAX_LENGTH = 63
+# Derived slugs taken by concurrent requests before giving up.
+_SLUG_ATTEMPTS = 3
 
 
-def _conflict(detail: str) -> HTTPException:
-    return HTTPException(status.HTTP_409_CONFLICT, detail)
+def _conflict(code: str, detail: str, **params: object) -> ApiError:
+    return ApiError(status.HTTP_409_CONFLICT, code, detail, params=params)
 
 
-def _not_found(detail: str) -> HTTPException:
-    return HTTPException(status.HTTP_404_NOT_FOUND, detail)
+def _not_found(code: str, detail: str) -> ApiError:
+    return ApiError(status.HTTP_404_NOT_FOUND, code, detail)
+
+
+def _slug_taken(target: str) -> ApiError:
+    return _conflict(f"{target}.slug_taken", "This slug is already in use")
+
+
+def _level_rank_taken() -> ApiError:
+    return _conflict("level.rank_taken", "A level with this rank already exists")
+
+
+def _level_name_taken() -> ApiError:
+    return _conflict("level.name_taken", "A level with this name already exists")
 
 
 def slugify(value: str, fallback: str) -> str:
@@ -68,7 +84,7 @@ def slugify(value: str, fallback: str) -> str:
     return slug[:_SLUG_MAX_LENGTH].strip("-") or fallback
 
 
-async def _slug_taken(
+async def _slug_in_use(
     session: AsyncSession,
     column: InstrumentedAttribute[str],
     slug: str,
@@ -84,17 +100,58 @@ async def _resolve_slug(
     requested: str | None,
     name: str,
     fallback: str,
+    target: str,
 ) -> str:
     """Use the requested slug if it is free, otherwise derive a free one from the name."""
     if requested is not None:
-        if await _slug_taken(session, column, requested, *scope):
-            raise _conflict("This slug is already in use")
+        if await _slug_in_use(session, column, requested, *scope):
+            raise _slug_taken(target)
         return requested
     base = slugify(name, fallback)
     slug = base
-    while await _slug_taken(session, column, slug, *scope):
+    while await _slug_in_use(session, column, slug, *scope):
         slug = f"{base[: _SLUG_MAX_LENGTH - 5]}-{secrets.token_hex(2)}"
     return slug
+
+
+async def _add_with_slug(
+    session: AsyncSession,
+    row: Workspace | Project,
+    column: InstrumentedAttribute[str],
+    *scope: ColumnElement[bool],
+    requested: str | None,
+    name: str,
+    fallback: str,
+    target: str,
+    constraint: str,
+) -> None:
+    """Insert ``row`` with a free slug.
+
+    A concurrent request can take the slug between the check and the insert: a
+    requested slug is then a conflict, a derived one is derived again.
+    """
+    for attempt in range(_SLUG_ATTEMPTS):
+        row.slug = await _resolve_slug(
+            session,
+            column,
+            *scope,
+            requested=requested,
+            name=name,
+            fallback=fallback,
+            target=target,
+        )
+        try:
+            async with session.begin_nested():
+                session.add(row)
+                await session.flush()
+            return
+        except IntegrityError as exc:
+            if unique_constraint(exc) != constraint:
+                raise
+            if requested is not None:
+                raise _slug_taken(target) from exc
+            if attempt == _SLUG_ATTEMPTS - 1:
+                raise
 
 
 # --- Workspaces -------------------------------------------------------------
@@ -109,12 +166,17 @@ async def create_workspace(
     slug: str | None = None,
 ) -> Workspace:
     """Create a workspace with the default levels, its owner and the default project."""
-    slug = await _resolve_slug(
-        session, Workspace.slug, requested=slug, name=name, fallback="workspace"
+    workspace = Workspace(name=name, kind=kind)
+    await _add_with_slug(
+        session,
+        workspace,
+        Workspace.slug,
+        requested=slug,
+        name=name,
+        fallback="workspace",
+        target="workspace",
+        constraint="uq_workspaces_slug",
     )
-    workspace = Workspace(name=name, slug=slug, kind=kind)
-    session.add(workspace)
-    await session.flush()
     session.add_all(
         ConfidentialityLevel(workspace_id=workspace.id, name=level, rank=rank, color=color)
         for level, rank, color in DEFAULT_LEVELS
@@ -177,7 +239,7 @@ def workspace_out(workspace: Workspace, role: Role, clearance_rank: int) -> Work
 async def get_workspace(session: AsyncSession, workspace_id: uuid.UUID) -> Workspace:
     workspace = await session.get(Workspace, workspace_id)
     if workspace is None:
-        raise _not_found("Workspace not found")
+        raise _not_found("workspace.not_found", "Workspace not found")
     return workspace
 
 
@@ -189,11 +251,12 @@ async def update_workspace(
         changes["name"] = {"from": workspace.name, "to": name}
         workspace.name = name
     if slug is not None and slug != workspace.slug:
-        if await _slug_taken(session, Workspace.slug, slug):
-            raise _conflict("This slug is already in use")
+        if await _slug_in_use(session, Workspace.slug, slug):
+            raise _slug_taken("workspace")
         changes["slug"] = {"from": workspace.slug, "to": slug}
         workspace.slug = slug
-    await session.flush()
+    with raise_on_unique({"uq_workspaces_slug": lambda: _slug_taken("workspace")}):
+        await session.flush()
     if changes:
         await events.emit(
             session,
@@ -224,8 +287,11 @@ async def ensure_level_exists(session: AsyncSession, workspace_id: uuid.UUID, ra
         )
     )
     if level_id is None:
-        raise HTTPException(
-            status.HTTP_422_UNPROCESSABLE_CONTENT, f"No confidentiality level has rank {rank}"
+        raise ApiError(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "level.not_found",
+            f"No confidentiality level has rank {rank}",
+            params={"rank": rank},
         )
 
 
@@ -238,7 +304,7 @@ async def _ensure_level_name_free(
     if except_id is not None:
         stmt = stmt.where(ConfidentialityLevel.id != except_id)
     if await session.scalar(stmt) is not None:
-        raise _conflict("A level with this name already exists")
+        raise _level_name_taken()
 
 
 async def create_level(
@@ -250,11 +316,17 @@ async def create_level(
         )
     )
     if rank_taken is not None:
-        raise _conflict("A level with this rank already exists")
+        raise _level_rank_taken()
     await _ensure_level_name_free(session, workspace_id, name)
     level = ConfidentialityLevel(workspace_id=workspace_id, name=name, rank=rank, color=color)
     session.add(level)
-    await session.flush()
+    with raise_on_unique(
+        {
+            "uq_confidentiality_levels_workspace_id_rank": _level_rank_taken,
+            "uq_confidentiality_levels_workspace_id_name": _level_name_taken,
+        }
+    ):
+        await session.flush()
     await events.emit(
         session,
         "level.create",
@@ -280,7 +352,7 @@ async def update_level(
         )
     )
     if level is None:
-        raise _not_found("Level not found")
+        raise _not_found("level.not_found", "Level not found")
     changes = {}
     if name is not None and name != level.name:
         await _ensure_level_name_free(session, workspace_id, name, except_id=level.id)
@@ -290,7 +362,8 @@ async def update_level(
         changes["color"] = {"from": level.color, "to": color}
         level.color = color
     if changes:
-        await session.flush()
+        with raise_on_unique({"uq_confidentiality_levels_workspace_id_name": _level_name_taken}):
+            await session.flush()
         await events.emit(
             session,
             "level.update",
@@ -355,7 +428,7 @@ async def _lock_member(
     ).all()
     found = next(((row, active) for row, active in rows if row.user_id == user_id), None)
     if found is None:
-        raise _not_found("Member not found")
+        raise _not_found("member.not_found", "Member not found")
 
     def is_acting_owner(row: WorkspaceMember, account_active: bool) -> bool:
         return row.role is Role.OWNER and row.status is MembershipStatus.ACTIVE and account_active
@@ -422,12 +495,20 @@ async def update_member(
         member.clearance_rank = clearance_rank
     if role is not None and role is not member.role:
         if is_last_owner:
-            raise _conflict("The last owner of a workspace cannot be demoted")
+            raise _conflict(
+                "member.last_owner",
+                "The last owner of a workspace cannot be demoted",
+                action="demote",
+            )
         await record("member.change_role", member.role, role)
         member.role = role
     if status is not None and status is not member.status:
         if is_last_owner:
-            raise _conflict("The last owner of a workspace cannot be suspended")
+            raise _conflict(
+                "member.last_owner",
+                "The last owner of a workspace cannot be suspended",
+                action="suspend",
+            )
         extra = {}
         if status is MembershipStatus.SUSPENDED:
             extra["revoked_tokens"] = await _revoke_workspace_tokens(
@@ -446,7 +527,9 @@ async def remove_member(session: AsyncSession, actor: WorkspaceAccess, user_id: 
         permissions.ensure_role(actor, Role.ADMIN)
         permissions.ensure_can_modify_member(actor, member.role)
     if is_last_owner:
-        raise _conflict("The last owner of a workspace cannot be removed")
+        raise _conflict(
+            "member.last_owner", "The last owner of a workspace cannot be removed", action="remove"
+        )
     user = await session.get_one(User, user_id)
     role = member.role
     # Project memberships go with it (composite foreign key, ON DELETE CASCADE).
@@ -540,24 +623,24 @@ async def create_project(
 ) -> Project:
     await ensure_level_exists(session, actor.workspace_id, default_level_rank)
     permissions.ensure_can_assign_level(actor, default_level_rank)
-    slug = await _resolve_slug(
+    project = Project(
+        workspace_id=actor.workspace_id,
+        name=name,
+        visibility=visibility,
+        default_level_rank=default_level_rank,
+        fact_review_mode=fact_review_mode,
+    )
+    await _add_with_slug(
         session,
+        project,
         Project.slug,
         Project.workspace_id == actor.workspace_id,
         requested=slug,
         name=name,
         fallback="project",
+        target="project",
+        constraint="uq_projects_workspace_id_slug",
     )
-    project = Project(
-        workspace_id=actor.workspace_id,
-        name=name,
-        slug=slug,
-        visibility=visibility,
-        default_level_rank=default_level_rank,
-        fact_review_mode=fact_review_mode,
-    )
-    session.add(project)
-    await session.flush()
     await events.emit(
         session,
         "project.create",
@@ -640,8 +723,14 @@ async def _get_project_member(
         )
     )
     if member is None:
-        raise _not_found("Project member not found")
+        raise _not_found("project_member.not_found", "Project member not found")
     return member
+
+
+def _project_member_exists() -> ApiError:
+    return _conflict(
+        "project_member.already_member", "This user is already a member of the project"
+    )
 
 
 async def _record_project_member(
@@ -666,19 +755,22 @@ async def add_project_member(
         .where(WorkspaceMember.workspace_id == actor.workspace_id, User.id == user_id)
     )
     if user is None:
-        raise _not_found("This user is not a member of the workspace")
+        raise _not_found(
+            "project_member.not_workspace_member", "This user is not a member of the workspace"
+        )
     already_member = await session.scalar(
         select(ProjectMember.id).where(
             ProjectMember.project_id == actor.project_id, ProjectMember.user_id == user_id
         )
     )
     if already_member is not None:
-        raise _conflict("This user is already a member of the project")
+        raise _project_member_exists()
     member = ProjectMember(
         workspace_id=actor.workspace_id, project_id=actor.project_id, user_id=user_id, role=role
     )
     session.add(member)
-    await session.flush()
+    with raise_on_unique({"uq_project_members_project_id_user_id": _project_member_exists}):
+        await session.flush()
     await _record_project_member(session, "project_member.add", actor, user, role=role)
     return _project_member_out(member, user)
 

@@ -20,8 +20,9 @@ from syna.config import Settings
 from syna.instance import users as instance_users
 from syna.permissions import UNLIMITED_CLEARANCE, Role
 from syna.security import hash_token
+from syna.workspaces import invites
 from syna.workspaces import service as workspaces_service
-from syna.workspaces.models import Invite
+from syna.workspaces.models import Invite, Project
 
 from .conftest import PASSWORD, SETUP_TOKEN, Api, World, wait_until_blocked
 
@@ -191,9 +192,12 @@ async def test_invited_person_creates_an_account_and_joins(
     info = await anonymous.get(f"/auth/invites/{token}")
     assert info.status_code == 200
     assert info.json() == {
+        "workspace_id": acme["id"],
+        "workspace_slug": "acme",
         "workspace_name": "Acme",
         "email": "new.person@example.com",
         "role": "editor",
+        "projects": [],
         "invited_by_name": "Olivia Owner",
         "expires_at": info.json()["expires_at"],
         "account_exists": False,
@@ -209,6 +213,7 @@ async def test_invited_person_creates_an_account_and_joins(
         "email": "new.person@example.com",
         "name": "Nia New",
         "is_instance_admin": False,
+        "language": None,
     }
     by_kind = {workspace["kind"]: workspace for workspace in body["workspaces"]}
     assert by_kind["personal"]["role"] == "owner"
@@ -364,6 +369,202 @@ async def test_personal_workspace_cannot_have_other_members(api: Api) -> None:
     )
 
     assert response.status_code == 409
+
+
+async def test_invite_describes_the_workspace_and_projects_it_grants(
+    api: Api, anonymous: AsyncClient, db: AsyncSession, world: World
+) -> None:
+    removed = await api.create_project(world.owner, world.acme, "Gone")
+    created = await world.owner.client.post(
+        f"/workspaces/{world.acme}/invites",
+        json={
+            "email": world.outsider.email,
+            "role": "viewer",
+            "clearance_rank": 0,
+            "projects": [
+                {"project_id": world.secret, "role": "editor"},
+                {"project_id": removed["id"]},
+            ],
+        },
+    )
+    token = created.json()["token"]
+    assert created.json()["link"] == f"http://localhost:5180/invite/{token}"
+    await db.delete(await db.get_one(Project, uuid.UUID(removed["id"])))
+    await db.commit()
+
+    info = (await anonymous.get(f"/auth/invites/{token}")).json()
+
+    assert (info["workspace_id"], info["workspace_slug"], info["workspace_name"]) == (
+        world.acme,
+        "acme",
+        "Acme",
+    )
+    assert info["projects"] == [{"id": world.secret, "name": "Secret", "role": "editor"}]
+    assert info["account_exists"] is True
+
+
+async def test_invite_errors_have_codes(api: Api, anonymous: AsyncClient, world: World) -> None:
+    token = await api.invite(world.owner, world.acme, "someone@example.com")
+    taken = await api.invite(world.owner, world.acme, world.outsider.email)
+
+    wrong_account = await world.outsider.client.post(f"/auth/invites/{token}/accept", json={})
+    no_details = await anonymous.post(f"/auth/invites/{token}/accept", json={})
+    must_log_in = await anonymous.post(
+        f"/auth/invites/{taken}/accept", json={"name": "M", "password": PASSWORD}
+    )
+    unknown = await anonymous.get("/auth/invites/unknown")
+
+    assert wrong_account.json()["code"] == "invite.email_mismatch"
+    assert no_details.json()["code"] == "invite.account_details_required"
+    assert must_log_in.json()["code"] == "invite.account_exists"
+    assert unknown.json()["code"] == "invite.not_found"
+
+
+async def test_one_person_accepting_two_invites_at_once_gets_a_conflict(
+    api: Api, anonymous: AsyncClient, db: AsyncSession, world: World
+) -> None:
+    """Both acceptances create the account: the one that loses the race is told to log in."""
+    token = await api.invite(world.owner, world.acme, "new@example.com")
+    other_token = await api.invite(world.owner, world.other, "new@example.com")
+    invite = await invites.get_pending_invite(db, other_token, lock=True)
+    user = await provision_user(
+        db,
+        Identity("local", "new@example.com", "new@example.com", "New"),
+        {"password": PASSWORD},
+    )
+    await invites.accept_invite(db, invite, user)
+
+    racing = asyncio.create_task(
+        anonymous.post(f"/auth/invites/{token}/accept", json={"name": "New", "password": PASSWORD})
+    )
+    await wait_until_blocked(racing)
+    await db.commit()
+
+    response = await racing
+    assert (response.status_code, response.json()["code"]) == (409, "invite.account_exists")
+    assert (await anonymous.get(f"/auth/invites/{token}")).status_code == 200
+
+
+# --- Profile and sessions ---------------------------------------------------
+
+
+async def test_profile_name_and_language_can_be_changed(api: Api) -> None:
+    owner = await api.setup()
+    assert (await owner.client.get("/auth/me")).json()["user"]["language"] is None
+
+    renamed = await owner.client.patch("/auth/me", json={"name": "  Olivia O.  ", "language": "it"})
+    assert renamed.status_code == 200
+    user = renamed.json()["user"]
+    assert (user["name"], user["language"]) == ("Olivia O.", "it")
+
+    kept = (await owner.client.patch("/auth/me", json={})).json()["user"]
+    assert (kept["name"], kept["language"]) == ("Olivia O.", "it")
+    reset = (await owner.client.patch("/auth/me", json={"language": None})).json()["user"]
+    assert (reset["name"], reset["language"]) == ("Olivia O.", None)
+    unsupported = await owner.client.patch("/auth/me", json={"language": "fr"})
+    assert unsupported.status_code == 422
+
+    [event, *_] = await api.audit(owner, action="user.update_profile")
+    assert event["metadata"]["changes"] == {"language": {"from": "it", "to": None}}
+
+
+async def test_profile_is_changed_only_from_a_browser_session(api: Api) -> None:
+    owner = await api.setup()
+    token_client, _ = await api.token(owner)
+
+    for response in (
+        await token_client.patch("/auth/me", json={"name": "Bot"}),
+        await token_client.post(
+            "/auth/me/password",
+            json={"current_password": PASSWORD, "new_password": "another-password"},
+        ),
+        await token_client.get("/auth/sessions"),
+        await token_client.delete("/auth/sessions"),
+    ):
+        assert (response.status_code, response.json()["code"]) == (403, "auth.session_required")
+
+
+async def test_changing_the_password_ends_the_other_sessions(api: Api) -> None:
+    owner = await api.setup()
+    other = api.client()
+    login = {"email": owner.email, "password": PASSWORD}
+    assert (await other.post("/auth/login", json=login)).status_code == 200
+    token_client, _ = await api.token(owner)
+
+    changed = await owner.client.post(
+        "/auth/me/password",
+        json={"current_password": PASSWORD, "new_password": "another-password"},
+    )
+
+    assert changed.status_code == 204
+    assert (await owner.client.get("/auth/me")).status_code == 200
+    assert (await other.get("/auth/me")).status_code == 401
+    # Tokens are not sessions: they keep working.
+    assert (await token_client.get("/auth/me")).status_code == 200
+    relogin = api.client()
+    assert (await relogin.post("/auth/login", json=login)).status_code == 401
+    assert (
+        await relogin.post("/auth/login", json={**login, "password": "another-password"})
+    ).status_code == 200
+    [event] = await api.audit(owner, action="user.change_password")
+    assert (event["outcome"], event["metadata"]) == ("success", {"ended_sessions": 1})
+
+
+async def test_changing_the_password_needs_the_current_one(api: Api) -> None:
+    owner = await api.setup()
+
+    for _ in range(5):
+        wrong = await owner.client.post(
+            "/auth/me/password",
+            json={"current_password": "not-the-password", "new_password": "another-password"},
+        )
+        assert (wrong.status_code, wrong.json()["code"]) == (422, "auth.wrong_password")
+    throttled = await owner.client.post(
+        "/auth/me/password",
+        json={"current_password": PASSWORD, "new_password": "another-password"},
+    )
+
+    assert (throttled.status_code, throttled.json()["code"]) == (429, "auth.throttled")
+    assert throttled.json()["params"]["retry_after"] > 0
+    events = await api.audit(owner, action="user.change_password")
+    assert {event["outcome"] for event in events} == {"failure"}
+    assert len(events) == 5
+    weak = await owner.client.post(
+        "/auth/me/password", json={"current_password": PASSWORD, "new_password": "short"}
+    )
+    assert weak.json()["code"] == "request.invalid"
+
+
+async def test_sessions_can_be_listed_and_ended(api: Api, world: World) -> None:
+    owner = world.outsider
+    second, third = api.client(), api.client()
+    for client in (second, third):
+        login = {"email": owner.email, "password": PASSWORD}
+        assert (await client.post("/auth/login", json=login)).status_code == 200
+
+    sessions = (await owner.client.get("/auth/sessions")).json()
+    assert len(sessions) == 3
+    assert [session["current"] for session in sessions].count(True) == 1
+    [current] = [session for session in sessions if session["current"]]
+    second_id = next(
+        session["id"]
+        for session in (await second.get("/auth/sessions")).json()
+        if session["current"]
+    )
+
+    assert (await owner.client.delete(f"/auth/sessions/{second_id}")).status_code == 204
+    assert (await second.get("/auth/me")).status_code == 401
+    again = await owner.client.delete(f"/auth/sessions/{second_id}")
+    assert (again.status_code, again.json()["code"]) == (404, "session.not_found")
+    # Nobody ends the session of someone else.
+    foreign = await world.editor.client.delete(f"/auth/sessions/{current['id']}")
+    assert foreign.status_code == 404
+
+    assert (await owner.client.delete("/auth/sessions")).status_code == 204
+    assert (await third.get("/auth/me")).status_code == 401
+    assert [s["id"] for s in (await owner.client.get("/auth/sessions")).json()] == [current["id"]]
+    actions = [event["action"] for event in await api.audit(world.owner)]
+    assert {"session.end", "session.end_others"} <= set(actions)
 
 
 # --- Personal access tokens -------------------------------------------------

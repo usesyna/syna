@@ -4,28 +4,26 @@ import hashlib
 import re
 import unicodedata
 import uuid
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Collection
 from datetime import timedelta
 from typing import Protocol
 
-from fastapi import HTTPException, Request, status
+from fastapi import status
 from pydantic import BaseModel
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from syna import events, permissions
+from syna import events, jobs, permissions
 from syna.config import get_settings
+from syna.errors import ApiError
 from syna.permissions import Principal, ProjectAccess, Role
 from syna.storage.backend import CHUNK_SIZE, get_storage
 from syna.storage.models import Attachment
 from syna.workspaces import service as workspaces
 from syna.workspaces.models import Project
 
-TRASH_RETENTION = timedelta(days=30)
+TRASH_RETENTION = timedelta(days=get_settings().trash_retention_days)
 DEFAULT_CONTENT_TYPE = "application/octet-stream"
-
-# Room for the multipart envelope around the file.
-_MULTIPART_OVERHEAD = 64 * 1024
 
 _CONTENT_TYPE = re.compile(r"[a-z0-9][a-z0-9!#$&^_.+-]*/[a-z0-9][a-z0-9!#$&^_.+-]*")
 _UNSAFE_NAME_CHARS = re.compile(r'[\x00-\x1f\x7f/\\:*?"<>|]')
@@ -47,13 +45,6 @@ def upload_limit_bytes() -> int:
     return get_settings().upload_max_mb * 1024 * 1024
 
 
-def reject_oversized_body(request: Request) -> None:
-    """Dependency of upload routes: refuse early a body announced larger than the limit."""
-    length = request.headers.get("content-length")
-    if length and length.isdigit() and int(length) > upload_limit_bytes() + _MULTIPART_OVERHEAD:
-        raise too_large_error()
-
-
 def safe_file_name(name: str | None) -> str:
     """A display name without directories, control or reserved characters."""
     name = unicodedata.normalize("NFC", name or "")
@@ -73,10 +64,13 @@ def safe_content_type(value: str | None) -> str:
     return value if _CONTENT_TYPE.fullmatch(value) and len(value) <= 127 else DEFAULT_CONTENT_TYPE
 
 
-def too_large_error() -> HTTPException:
-    return HTTPException(
+def too_large_error(limit_bytes: int | None = None) -> ApiError:
+    limit = get_settings().upload_max_mb if limit_bytes is None else limit_bytes // 2**20
+    return ApiError(
         status.HTTP_413_CONTENT_TOO_LARGE,
-        f"The file is larger than the limit of {get_settings().upload_max_mb} MB",
+        "attachment.too_large",
+        f"The file is larger than the limit of {limit} MB",
+        params={"limit_mb": limit},
     )
 
 
@@ -90,9 +84,10 @@ async def _store(
     level_rank: int | None,
     file_name: str | None,
     content_type: str | None,
+    limit_bytes: int | None = None,
 ) -> Attachment:
     """Stream an upload into the blob store, within the size limit, and add its row."""
-    limit = upload_limit_bytes()
+    limit = upload_limit_bytes() if limit_bytes is None else limit_bytes
     digest = hashlib.sha256()
     size = 0
 
@@ -101,7 +96,7 @@ async def _store(
         while chunk := await upload.read(CHUNK_SIZE):
             size += len(chunk)
             if size > limit:
-                raise too_large_error()
+                raise too_large_error(limit)
             digest.update(chunk)
             yield chunk
 
@@ -131,7 +126,9 @@ async def create_attachment(
     file_name: str | None,
     content_type: str | None,
     level_rank: int | None,
+    limit_bytes: int | None = None,
 ) -> Attachment:
+    """Store an upload. ``limit_bytes`` replaces the upload limit for larger files (imports)."""
     project = await session.get_one(Project, access.project_id)
     level = project.default_level_rank if level_rank is None else level_rank
     permissions.ensure_can_assign_level(access, level)
@@ -145,6 +142,7 @@ async def create_attachment(
         level_rank=level,
         file_name=file_name,
         content_type=content_type,
+        limit_bytes=limit_bytes,
     )
     await events.emit(
         session,
@@ -207,7 +205,7 @@ async def get_visible(
         )
     ).one_or_none()
     if row is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Attachment not found")
+        raise ApiError(status.HTTP_404_NOT_FOUND, "attachment.not_found", "Attachment not found")
     return row[0], Role(row[1])
 
 
@@ -231,7 +229,12 @@ async def list_visible(
 
 async def trash(session: AsyncSession, attachment: Attachment, role: Role) -> None:
     if not role.at_least(Role.EDITOR):
-        raise HTTPException(status.HTTP_403_FORBIDDEN, "This action requires the editor role")
+        raise ApiError(
+            status.HTTP_403_FORBIDDEN,
+            "permission.role_required",
+            "This action requires the editor role",
+            params={"role": Role.EDITOR.value},
+        )
     attachment.trashed_at = func.now()
     await session.flush()
     await events.emit(
@@ -244,22 +247,111 @@ async def trash(session: AsyncSession, attachment: Attachment, role: Role) -> No
     )
 
 
-async def purge_trashed(session: AsyncSession, *, limit: int = 500) -> list[str]:
-    """Delete the rows of attachments trashed for longer than the retention.
+async def align_attachments(
+    session: AsyncSession,
+    attachment_ids: Collection[uuid.UUID],
+    *,
+    project_id: uuid.UUID,
+    level_rank: int,
+) -> None:
+    """Put attachments in a project, at least as confidential as ``level_rank``.
 
-    Returns their storage keys: the caller deletes the blobs once the deletion is
-    committed, so a failure leaves an orphan blob rather than a row without content.
+    For content that owns its attachments (a whiteboard): they follow it when it
+    moves to another project of the workspace or its level is raised. A level is
+    never lowered here.
+    """
+    if not attachment_ids:
+        return
+    await session.execute(
+        update(Attachment)
+        .where(Attachment.id.in_(attachment_ids))
+        .values(
+            project_id=project_id,
+            level_rank=func.greatest(Attachment.level_rank, level_rank),
+        )
+        .execution_options(synchronize_session=False)
+    )
+
+
+async def set_attachment_level(
+    session: AsyncSession, attachment_ids: Collection[uuid.UUID], *, level_rank: int
+) -> None:
+    """Give attachments exactly ``level_rank``: the explicit lowering of content that owns them."""
+    if not attachment_ids:
+        return
+    await session.execute(
+        update(Attachment)
+        .where(Attachment.id.in_(attachment_ids))
+        .values(level_rank=level_rank)
+        .execution_options(synchronize_session=False)
+    )
+
+
+async def purge_trashed(session: AsyncSession, *, limit: int = 500) -> int:
+    """Delete for good the attachments trashed for longer than the retention, blob first.
+
+    A row is deleted only once its blob is gone: when the store fails, the row
+    stays in the trash, hidden as before, for the next run (deleting a blob is
+    idempotent). The other attachments of the batch are deleted all the same,
+    then the error is raised. Commit in any case, also after an error. Returns
+    the number of attachments deleted.
     """
     expired = (
-        select(Attachment.id)
-        .where(Attachment.trashed_at < func.now() - TRASH_RETENTION)
-        .limit(limit)
-        .scalar_subquery()
-    )
-    keys = await session.scalars(
-        delete(Attachment).where(Attachment.id.in_(expired)).returning(Attachment.storage_key)
-    )
-    return list(keys)
+        await session.execute(
+            select(Attachment.id, Attachment.storage_key)
+            .where(Attachment.trashed_at < func.now() - TRASH_RETENTION)
+            .order_by(Attachment.trashed_at)
+            .limit(limit)
+            .with_for_update(skip_locked=True)
+        )
+    ).all()
+    storage = get_storage()
+    deleted: list[uuid.UUID] = []
+    failure: Exception | None = None
+    for attachment_id, storage_key in expired:
+        try:
+            await storage.delete(storage_key)
+        except Exception as exc:
+            failure = exc
+            continue
+        deleted.append(attachment_id)
+    if deleted:
+        await session.execute(delete(Attachment).where(Attachment.id.in_(deleted)))
+    if failure is not None:
+        raise failure
+    return len(deleted)
+
+
+async def purge_attachments(session: AsyncSession, attachment_ids: Collection[uuid.UUID]) -> int:
+    """Delete attachments for good, for the content that owns them and is itself deleted.
+
+    The attachments are hidden at once, as trash whose time is over, and deleted
+    by the ``storage.purge`` job through :func:`purge_trashed` once this
+    transaction is committed: blob first, then row, so a blob the store fails to
+    delete keeps its row for the next run. Returns how many were marked.
+    """
+    if not attachment_ids:
+        return 0
+    rows = (
+        await session.execute(
+            update(Attachment)
+            .where(Attachment.id.in_(attachment_ids))
+            .values(trashed_at=func.now() - TRASH_RETENTION - timedelta(seconds=1))
+            .returning(Attachment.id, Attachment.workspace_id)
+            .execution_options(synchronize_session=False)
+        )
+    ).all()
+    for row in rows:
+        await events.emit(
+            session,
+            "attachment.purge",
+            workspace_id=row.workspace_id,
+            target_type="attachment",
+            target_id=row.id,
+        )
+    if rows:
+        await jobs.enqueue(session, "storage.purge")
+    return len(rows)
 
 
 async def usage(session: AsyncSession) -> StorageUsage:

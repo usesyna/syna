@@ -1,6 +1,8 @@
 {
   "personal": "Personale",
   "people": "Persone",
+  "settings": "Impostazioni",
+  "instance": "Amministrazione istanza",
   "home": "Home",
   "newWorkspace": {
     "title": "Crea uno spazio di lavoro aziendale",

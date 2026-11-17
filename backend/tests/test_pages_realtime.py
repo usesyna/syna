@@ -1,0 +1,830 @@
+"""Realtime collaboration: Yjs clients connected through the real WebSocket endpoint.
+
+A uvicorn server runs the application on a local port inside the test event
+loop; the clients are pycrdt documents that speak the y-websocket protocol.
+"""
+
+import asyncio
+import contextlib
+import json
+import uuid
+from collections.abc import AsyncIterator, Callable
+from typing import Any, Self
+
+import pytest
+import uvicorn
+from pycrdt import (
+    Decoder,
+    Doc,
+    Map,
+    XmlElement,
+    XmlFragment,
+    XmlText,
+    YMessageType,
+    YSyncMessageType,
+    create_awareness_message,
+    create_sync_message,
+    create_update_message,
+    handle_sync_message,
+    read_message,
+    write_var_uint,
+)
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+from websockets.asyncio.client import ClientConnection, connect
+from websockets.exceptions import ConnectionClosed, InvalidStatus
+
+from syna import events
+from syna.auth.principal import SESSION_COOKIE
+from syna.config import get_settings
+from syna.events import Event
+from syna.main import app
+from syna.pages import document, realtime
+from syna.pages.models import Page
+from syna.pages.realtime import rooms
+
+from .conftest import Actor, World
+from .test_pages import create, write
+
+QUERY_AWARENESS = 3
+
+
+def stamped(actor: Actor, name: str) -> dict:
+    """The awareness state of a client whose own state is only its cursor: the server adds who."""
+    color = realtime.COLORS[actor.id.int % len(realtime.COLORS)]
+    return {"user": {"id": str(actor.id), "name": name, "color": color}}
+
+
+async def eventually(condition: Callable[[], bool]) -> None:
+    """Wait until the condition holds; fail the test when it does not within five seconds."""
+    for _ in range(500):
+        if condition():
+            return
+        await asyncio.sleep(0.01)
+    raise AssertionError("The condition did not become true in time")
+
+
+class Server:
+    """The API on a local port. `restart` stops it and starts a new one."""
+
+    def __init__(self) -> None:
+        self.url = ""
+        self._server: uvicorn.Server | None = None
+        self._task: asyncio.Task[None] | None = None
+
+    async def start(self) -> None:
+        config = uvicorn.Config(app, host="127.0.0.1", port=0, lifespan="off", log_level="error")
+        self._server = uvicorn.Server(config)
+        self._task = asyncio.create_task(self._server.serve())
+        await eventually(lambda: self._server.started)
+        port = self._server.servers[0].sockets[0].getsockname()[1]
+        self.url = f"ws://127.0.0.1:{port}/api/v1/realtime/pages"
+
+    async def stop(self) -> None:
+        assert self._server is not None
+        assert self._task is not None
+        self._server.should_exit = True
+        await self._task
+
+    async def restart(self) -> None:
+        await self.stop()
+        # Nothing of the old process survives but the database.
+        assert rooms.open_pages == set()
+        await self.start()
+
+
+@pytest.fixture
+async def server(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[Server]:
+    # Fast enough for tests, slow enough to tell a debounced store from an immediate one.
+    monkeypatch.setattr(realtime, "SAVE_DEBOUNCE_SECONDS", 0.2)
+    monkeypatch.setattr(realtime, "ACCESS_RECHECK_SECONDS", 0.2)
+    running = Server()
+    await running.start()
+    yield running
+    await running.stop()
+    await rooms.shutdown()
+
+
+class Collaborator:
+    """A Yjs client: a document kept in sync with the server over a WebSocket."""
+
+    def __init__(self, socket: ClientConnection) -> None:
+        self.socket = socket
+        self.doc: Doc = Doc()
+        self.synced = asyncio.Event()
+        # Awareness states as last relayed by the server, this client's own included.
+        self.awareness: dict[int, Any] = {}
+        self._clock = 0
+        self._reader = asyncio.create_task(self._read())
+
+    @classmethod
+    async def join(
+        cls, server: Server, actor: Actor | None, page: dict | str, **options: Any
+    ) -> Self:
+        page_id = page if isinstance(page, str) else page["id"]
+        headers = dict(options.pop("headers", {}))
+        if actor is not None:
+            headers["Cookie"] = f"{SESSION_COOKIE}={actor.client.cookies[SESSION_COOKIE]}"
+        socket = await connect(f"{server.url}/{page_id}", additional_headers=headers, **options)
+        client = cls(socket)
+        # A refused connection may already be closed: the test reads the close code.
+        with contextlib.suppress(ConnectionClosed):
+            await socket.send(create_sync_message(client.doc))
+        return client
+
+    async def _read(self) -> None:
+        with contextlib.suppress(ConnectionClosed):
+            async for message in self.socket:
+                if message[0] == YMessageType.SYNC:
+                    reply = handle_sync_message(message[1:], self.doc)
+                    if reply is not None:
+                        await self.socket.send(reply)
+                    if message[1] == YSyncMessageType.SYNC_STEP2:
+                        self.synced.set()
+                elif message[0] == YMessageType.AWARENESS:
+                    decoder = Decoder(read_message(message[1:]))
+                    for _ in range(decoder.read_var_uint()):
+                        client_id, _clock = decoder.read_var_uint(), decoder.read_var_uint()
+                        state = json.loads(decoder.read_var_string())
+                        if state is None:
+                            self.awareness.pop(client_id, None)
+                        else:
+                            self.awareness[client_id] = state
+
+    @property
+    def fragment(self) -> XmlFragment:
+        return self.doc.get(document.FRAGMENT, type=XmlFragment)
+
+    @property
+    def text(self) -> str:
+        return document.plain_text(self.doc)
+
+    @property
+    def others(self) -> dict[int, Any]:
+        """Awareness states of the other clients."""
+        return {
+            client: state
+            for client, state in self.awareness.items()
+            if client != self.doc.client_id
+        }
+
+    async def edit(self, change: Callable[[Doc], None]) -> None:
+        """Change the local document and send the update, as an editor does."""
+        before = self.doc.get_state()
+        change(self.doc)
+        await self.socket.send(create_update_message(self.doc.get_update(before)))
+        await self.delivered()
+
+    async def delivered(self) -> None:
+        """Wait until the server has handled, in order, everything this client sent.
+
+        It also means that everything the server sent before has been received.
+        """
+        marker = uuid.uuid4().hex
+        await self.announce({"marker": marker})
+        own = self.doc.client_id
+        await eventually(lambda: self.awareness.get(own, {}).get("marker") == marker)
+
+    async def type(self, line: str) -> None:
+        """Append a paragraph block, in the structure BlockNote writes."""
+
+        def append(doc: Doc) -> None:
+            with doc.transaction():
+                if len(self.fragment.children) == 0:
+                    self.fragment.children.append(XmlElement("blockGroup"))
+                group = self.fragment.children[0]
+                block = group.children.append(
+                    XmlElement("blockContainer", {"id": str(uuid.uuid4())})
+                )
+                paragraph = block.children.append(XmlElement("paragraph"))
+                paragraph.children.append(XmlText(line))
+
+        await self.edit(append)
+
+    async def announce(self, state: dict | None) -> None:
+        """Send this client's awareness state (who and where they are)."""
+        self._clock += 1
+        body = json.dumps(state).encode()
+        update = (
+            write_var_uint(1)
+            + write_var_uint(self.doc.client_id)
+            + write_var_uint(self._clock)
+            + write_var_uint(len(body))
+            + body
+        )
+        await self.socket.send(create_awareness_message(update))
+
+    async def closed(self) -> int:
+        """Wait for the server to close the connection; returns the close code."""
+        async with asyncio.timeout(5):
+            await self._reader
+            await self.socket.wait_closed()
+        return self.socket.close_code
+
+    async def leave(self) -> None:
+        await self.socket.close()
+        await self._reader
+
+
+async def stored_text(actor: Actor, page: dict) -> str:
+    return (await actor.client.get(f"/pages/{page['id']}/content")).json()["text"]
+
+
+# --- Convergence ------------------------------------------------------------
+
+
+async def test_two_editors_converge_and_the_server_derives_the_text(
+    world: World, server: Server
+) -> None:
+    page = await create(world.editor, world.general, "Shared")
+    alice = await Collaborator.join(server, world.editor, page)
+    bob = await Collaborator.join(server, world.admin, page)
+    await alice.synced.wait()
+    await bob.synced.wait()
+
+    await alice.type("Hello from Alice")
+    await eventually(lambda: bob.text == "Hello from Alice")
+    await bob.type("Hello from Bob")
+    await alice.type("Alice again")
+    expected = {"Hello from Alice", "Hello from Bob", "Alice again"}
+    await eventually(lambda: set(alice.text.splitlines()) == expected)
+    await eventually(lambda: alice.text == bob.text)
+
+    # The content endpoint reflects what editors typed, without waiting for the debounce.
+    content = (await world.owner.client.get(f"/pages/{page['id']}/content")).json()
+    assert content["text"] == alice.text
+    assert content["version"] >= 1
+    assert content["content"]["content"][0]["type"] == "blockGroup"
+    # A client that joins later receives the whole document.
+    carol = await Collaborator.join(server, world.owner, page)
+    await carol.synced.wait()
+    assert carol.text == alice.text
+    for client in (alice, bob, carol):
+        await client.leave()
+    await eventually(lambda: rooms.open_pages == set())
+    stored = (await world.owner.client.get(f"/pages/{page['id']}")).json()
+    assert stored["updated_by_id"] in (str(world.editor.id), str(world.admin.id))
+
+
+async def test_awareness_is_relayed_and_removed_when_a_client_leaves(
+    world: World, server: Server
+) -> None:
+    page = await create(world.editor, world.general, "Shared")
+    alice = await Collaborator.join(server, world.editor, page)
+    await alice.synced.wait()
+    await alice.announce({"user": {"name": "Alice", "color": "#ff0000"}})
+
+    bob = await Collaborator.join(server, world.admin, page)
+    await bob.announce({"user": {"name": "Bob"}})
+
+    # Bob learns about Alice on arrival, Alice about Bob when he announces himself.
+    await eventually(lambda: alice.doc.client_id in bob.others)
+    # The server says who they are, whatever they announced.
+    assert bob.others[alice.doc.client_id] == stamped(world.editor, "Editor")
+    await eventually(lambda: alice.others == {bob.doc.client_id: stamped(world.admin, "Admin")})
+    # Each client hears its own state back: the y-websocket provider takes a silent
+    # connection for a dead one and reconnects.
+    assert alice.awareness[alice.doc.client_id] == stamped(world.editor, "Editor")
+    carol = await Collaborator.join(server, world.owner, page)
+    await carol.socket.send(bytes([QUERY_AWARENESS]))
+    await eventually(lambda: set(carol.others) == {alice.doc.client_id, bob.doc.client_id})
+    await bob.leave()
+    await eventually(lambda: alice.others == {} and set(carol.others) == {alice.doc.client_id})
+    await alice.leave()
+    await carol.leave()
+
+
+async def test_a_client_cannot_speak_for_the_awareness_of_another_user(
+    world: World, server: Server
+) -> None:
+    page = await create(world.editor, world.general, "Shared")
+    alice = await Collaborator.join(server, world.editor, page)
+    bob = await Collaborator.join(server, world.admin, page)
+    await alice.announce({"user": {"name": "Alice"}})
+    await eventually(lambda: alice.doc.client_id in bob.others)
+
+    async def forge(state: dict | None, clock: int) -> None:
+        body = json.dumps(state).encode()
+        update = (
+            write_var_uint(1)
+            + write_var_uint(alice.doc.client_id)
+            + write_var_uint(clock)
+            + write_var_uint(len(body))
+            + body
+        )
+        await bob.socket.send(create_awareness_message(update))
+
+    await forge({"user": {"name": "Not Alice"}}, clock=1000)
+    await forge(None, clock=1001)
+    await bob.delivered()
+
+    # Neither the new state nor the removal of Alice's presence got through.
+    assert bob.others[alice.doc.client_id] == stamped(world.editor, "Editor")
+    carol = await Collaborator.join(server, world.owner, page)
+    await carol.socket.send(bytes([QUERY_AWARENESS]))
+    await eventually(
+        lambda: carol.others.get(alice.doc.client_id) == stamped(world.editor, "Editor")
+    )
+    await carol.leave()
+    await alice.leave()
+    await bob.leave()
+
+
+async def test_other_kinds_of_page_are_stored_and_synchronized_as_they_are(
+    world: World, server: Server, db: AsyncSession
+) -> None:
+    board = await create(world.editor, world.general, "Board", kind="whiteboard")
+    alice = await Collaborator.join(server, world.editor, board)
+    bob = await Collaborator.join(server, world.admin, board)
+
+    def draw(doc: Doc) -> None:
+        doc.get("elements", type=Map)["rect-1"] = {"type": "rectangle", "x": 10}
+
+    await alice.edit(draw)
+    await eventually(lambda: "rect-1" in bob.doc.get("elements", type=Map))
+    await alice.leave()
+    await bob.leave()
+    await eventually(lambda: rooms.open_pages == set())
+
+    state = await db.scalar(select(Page.state).where(Page.id == uuid.UUID(board["id"])))
+    assert document.load(state).get("elements", type=Map)["rect-1"]["x"] == 10
+    assert await stored_text(world.editor, board) == ""
+
+
+# --- Who can connect and write ----------------------------------------------
+
+
+async def test_viewer_reads_live_but_cannot_write(world: World, server: Server) -> None:
+    page = await create(world.owner, world.general, "Public", level_rank=0)
+    editor = await Collaborator.join(server, world.editor, page)
+    viewer = await Collaborator.join(server, world.viewer, page)
+    await editor.type("From the editor")
+    await eventually(lambda: viewer.text == "From the editor")
+
+    await viewer.type("From the viewer")
+    await viewer.announce({"user": {"name": "Viewer"}})
+
+    # The server handled the update and dropped it, yet relays who the viewer is.
+    await eventually(
+        lambda: editor.others.get(viewer.doc.client_id) == stamped(world.viewer, "Viewer")
+    )
+    await editor.delivered()
+    assert editor.text == "From the editor"
+    await editor.type("More from the editor")
+    await eventually(lambda: "More from the editor" in viewer.text)
+    assert await stored_text(world.owner, page) == "From the editor\nMore from the editor"
+    # Not even the state the viewer offers when synchronizing again is taken.
+    await viewer.socket.send(create_sync_message(Doc()))
+    await viewer.socket.send(create_update_message(viewer.doc.get_update()))
+    await viewer.delivered()
+    await editor.delivered()
+    assert editor.text == "From the editor\nMore from the editor"
+    assert "From the viewer" not in await stored_text(world.owner, page)
+    await editor.leave()
+    await viewer.leave()
+
+
+async def test_connections_without_access_are_refused(world: World, server: Server) -> None:
+    page = await create(world.owner, world.general, "Restricted", level_rank=20)
+    secret = await create(world.owner, world.secret, "Plan", level_rank=0)
+    trashed = await create(world.owner, world.general, "Gone", level_rank=0)
+    await world.owner.client.delete(f"/pages/{trashed['id']}")
+
+    refused = {
+        "anonymous": await Collaborator.join(server, None, page),
+        "invalid session": await Collaborator.join(
+            server, None, page, headers={"Cookie": f"{SESSION_COOKIE}=forged"}
+        ),
+        "above clearance": await Collaborator.join(server, world.editor, page),
+        "private project": await Collaborator.join(server, world.editor, secret),
+        "other workspace": await Collaborator.join(server, world.outsider, page),
+        "trashed": await Collaborator.join(server, world.owner, trashed),
+        "unknown page": await Collaborator.join(server, world.owner, str(uuid.uuid4())),
+    }
+
+    codes = {reason: await client.closed() for reason, client in refused.items()}
+    assert codes == {
+        "anonymous": 4401,
+        "invalid session": 4401,
+        "above clearance": 4403,
+        "private project": 4403,
+        "other workspace": 4403,
+        "trashed": 4403,
+        "unknown page": 4403,
+    }
+    assert all(client.text == "" for client in refused.values())
+    assert rooms.open_pages == set()
+
+
+async def test_a_page_of_another_site_cannot_use_the_session_cookie(
+    world: World, server: Server
+) -> None:
+    page = await create(world.editor, world.general, "Shared")
+
+    with pytest.raises(InvalidStatus) as refused:
+        await Collaborator.join(server, world.editor, page, origin="https://evil.example")
+
+    assert refused.value.response.status_code == 403
+    # The origin of the web application is accepted.
+    client = await Collaborator.join(server, world.editor, page, origin="http://localhost:5180")
+    await client.synced.wait()
+    await client.leave()
+
+
+async def test_malformed_messages_close_the_connection_and_spare_the_document(
+    world: World, server: Server
+) -> None:
+    page = await create(world.editor, world.general, "Shared")
+    alice = await Collaborator.join(server, world.editor, page)
+    await alice.type("Intact")
+    mallory = await Collaborator.join(server, world.admin, page)
+    await mallory.synced.wait()
+
+    garbage = bytes([YMessageType.SYNC, YSyncMessageType.SYNC_UPDATE, 3, 255, 255, 255])
+    await mallory.socket.send(garbage)
+
+    assert await mallory.closed() == 1007
+    await alice.type("Still working")
+    assert await stored_text(world.owner, page) == "Intact\nStill working"
+    await alice.leave()
+
+
+# --- Limits -----------------------------------------------------------------
+
+
+async def send_line(client: Collaborator, line: str) -> None:
+    """Append a paragraph and send the update without waiting for the server's answer."""
+    before = client.doc.get_state()
+    with client.doc.transaction():
+        if len(client.fragment.children) == 0:
+            client.fragment.children.append(XmlElement("blockGroup"))
+        block = client.fragment.children[0].children.append(XmlElement("blockContainer"))
+        block.children.append(XmlElement("paragraph")).children.append(XmlText(line))
+    await client.socket.send(create_update_message(client.doc.get_update(before)))
+
+
+async def test_an_oversized_update_is_refused_and_not_stored(
+    world: World, server: Server, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(get_settings(), "realtime_max_update_bytes", 2000)
+    page = await create(world.editor, world.general, "Shared")
+    alice = await Collaborator.join(server, world.editor, page)
+    bob = await Collaborator.join(server, world.admin, page)
+    await alice.type("Small enough")
+
+    await send_line(bob, "x" * 5000)
+
+    assert await bob.closed() == 4413
+    assert bob.socket.close_reason == "Update too large: the limit is 2000 bytes"
+    await alice.type("Still working")
+    assert alice.text == "Small enough\nStill working"
+    assert await stored_text(world.owner, page) == "Small enough\nStill working"
+    await alice.leave()
+
+
+async def test_the_document_cannot_grow_past_its_limit(
+    world: World, server: Server, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(get_settings(), "realtime_max_document_bytes", 3000)
+    page = await create(world.editor, world.general, "Shared")
+    alice = await Collaborator.join(server, world.editor, page)
+    bob = await Collaborator.join(server, world.admin, page)
+
+    # Each update is small; together they would grow the document without bound.
+    with contextlib.suppress(ConnectionClosed):
+        for index in range(10):
+            await send_line(alice, f"{index} " + "y" * 900)
+            await asyncio.sleep(0.02)
+
+    assert await alice.closed() == 4413
+    assert alice.socket.close_reason == "Document too large: the limit is 3000 bytes"
+    await bob.delivered()
+    assert 1 <= len(bob.text.splitlines()) < 10
+    await eventually(lambda: rooms.open_pages == {uuid.UUID(page["id"])})
+    await bob.leave()
+    await eventually(lambda: rooms.open_pages == set())
+    assert await stored_text(world.owner, page) == bob.text
+
+
+async def test_a_connection_sending_too_many_messages_is_disconnected(
+    world: World, server: Server, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(get_settings(), "realtime_max_messages_per_second", 5)
+    page = await create(world.editor, world.general, "Shared")
+    flooder = await Collaborator.join(server, world.editor, page)
+    other = await Collaborator.join(server, world.admin, page)
+
+    with contextlib.suppress(ConnectionClosed):
+        for _ in range(40):
+            await flooder.announce({"user": {"name": "Flood"}})
+
+    assert await flooder.closed() == 4429
+    assert flooder.socket.close_reason == "Too many messages"
+    # Everyone else is unaffected, and the flooder may reconnect.
+    await other.type("Calm")
+    assert other.text == "Calm"
+    await other.leave()
+
+
+# --- Revocation -------------------------------------------------------------
+
+
+async def test_suspended_member_is_disconnected(world: World, server: Server) -> None:
+    page = await create(world.editor, world.general, "Shared")
+    editor = await Collaborator.join(server, world.editor, page)
+    admin = await Collaborator.join(server, world.admin, page)
+    await editor.synced.wait()
+
+    await world.owner.client.patch(
+        f"/workspaces/{world.acme}/members/{world.editor.id}", json={"status": "suspended"}
+    )
+
+    assert await editor.closed() == 4403
+    # The others keep working, and the suspended member cannot come back.
+    await admin.type("Still here")
+    assert await stored_text(world.owner, page) == "Still here"
+    assert await (await Collaborator.join(server, world.editor, page)).closed() == 4403
+    await admin.leave()
+
+
+async def test_raising_a_page_above_a_clearance_disconnects_at_once(
+    world: World, server: Server, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Without the periodic check: the change made through the API triggers its own.
+    monkeypatch.setattr(realtime, "ACCESS_RECHECK_SECONDS", 3600)
+    page = await create(world.editor, world.general, "Shared")
+    child = await create(world.editor, world.general, "Child", parent_id=page["id"])
+    editor = await Collaborator.join(server, world.editor, child)
+    admin = await Collaborator.join(server, world.admin, child)
+    await editor.synced.wait()
+    await admin.synced.wait()
+
+    raised = await world.owner.client.put(f"/pages/{page['id']}/level", json={"level_rank": 20})
+
+    assert raised.json()["raised_descendants"] == 1
+    assert await editor.closed() == 4403
+    await admin.type("Restricted now")
+    assert await stored_text(world.admin, child) == "Restricted now"
+    await admin.leave()
+
+
+async def test_a_revoked_member_is_cut_off_at_once_not_at_the_next_check(
+    world: World, server: Server, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Without the periodic check: only the change itself can trigger the check.
+    monkeypatch.setattr(realtime, "ACCESS_RECHECK_SECONDS", 3600)
+    page = await create(world.editor, world.general, "Shared")
+    editor = await Collaborator.join(server, world.editor, page)
+    admin = await Collaborator.join(server, world.admin, page)
+    await editor.synced.wait()
+    await admin.synced.wait()
+
+    removed = await world.owner.client.delete(f"/workspaces/{world.acme}/members/{world.editor.id}")
+    assert removed.status_code == 204
+    # Sent right after: neither applied nor relayed. And nothing new reaches the removed member.
+    await send_line(editor, "Written after the removal")
+    await admin.type("Written by someone with access")
+
+    assert await editor.closed() == 4403
+    assert "removal" not in await stored_text(world.owner, page)
+    assert admin.text == "Written by someone with access"
+    assert "someone with access" not in editor.text
+    assert "removal" not in admin.text
+    await admin.leave()
+
+
+async def test_a_demotion_to_viewer_makes_the_connection_read_only_at_once(
+    world: World, server: Server, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(realtime, "ACCESS_RECHECK_SECONDS", 3600)
+    page = await create(world.owner, world.general, "Shared", level_rank=0)
+    editor = await Collaborator.join(server, world.editor, page)
+    admin = await Collaborator.join(server, world.admin, page)
+    await editor.type("As an editor")
+    await eventually(lambda: admin.text == "As an editor")
+
+    await world.owner.client.patch(
+        f"/workspaces/{world.acme}/members/{world.editor.id}", json={"role": "viewer"}
+    )
+    await send_line(editor, "As a viewer")
+    await admin.delivered()
+    await editor.delivered()
+
+    assert admin.text == "As an editor"
+    assert await stored_text(world.owner, page) == "As an editor"
+    await editor.leave()
+    await admin.leave()
+
+
+async def test_a_lower_clearance_and_a_private_project_close_the_connection_at_once(
+    world: World, server: Server, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(realtime, "ACCESS_RECHECK_SECONDS", 3600)
+    page = await create(world.owner, world.general, "Internal", level_rank=10)
+    editor = await Collaborator.join(server, world.editor, page)
+    await editor.synced.wait()
+
+    await world.owner.client.patch(
+        f"/workspaces/{world.acme}/members/{world.editor.id}", json={"clearance_rank": 0}
+    )
+
+    assert await editor.closed() == 4403
+
+    other = await create(world.owner, world.general, "Team page", level_rank=0)
+    member = await Collaborator.join(server, world.admin, other)
+    await member.synced.wait()
+    changed = await world.owner.client.patch(
+        f"/projects/{world.general}", json={"visibility": "private"}
+    )
+    assert changed.status_code == 200, changed.text
+    # An admin keeps access to private projects.
+    await member.type("Still here")
+    assert await stored_text(world.owner, other) == "Still here"
+    await member.leave()
+
+
+async def test_trashing_a_page_disconnects_everyone(
+    world: World, server: Server, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(realtime, "ACCESS_RECHECK_SECONDS", 3600)
+    page = await create(world.editor, world.general, "Shared")
+    editor = await Collaborator.join(server, world.editor, page)
+    await editor.type("Last words")
+
+    assert (await world.admin.client.delete(f"/pages/{page['id']}")).status_code == 204
+
+    assert await editor.closed() == 4403
+    await eventually(lambda: rooms.open_pages == set())
+    # What was typed before is in the trash with the page.
+    assert await stored_text(world.admin, page) == "Last words"
+
+
+async def test_signing_out_ends_the_session_and_a_demotion_makes_it_read_only(
+    world: World, server: Server
+) -> None:
+    page = await create(world.owner, world.general, "Shared", level_rank=0)
+    editor = await Collaborator.join(server, world.editor, page)
+    admin = await Collaborator.join(server, world.admin, page)
+    await editor.type("As an editor")
+    await eventually(lambda: admin.text == "As an editor")
+
+    await world.owner.client.patch(
+        f"/workspaces/{world.acme}/members/{world.editor.id}", json={"role": "viewer"}
+    )
+    # Longer than the interval between two checks of the access.
+    await asyncio.sleep(0.6)
+    await editor.type("As a viewer")
+    await admin.delivered()
+    assert admin.text == "As an editor"
+
+    assert (await world.admin.client.post("/auth/logout")).status_code == 204
+    assert await admin.closed() == 4401
+    await editor.leave()
+
+
+# --- Persistence ------------------------------------------------------------
+
+
+async def test_edits_are_stored_after_a_pause_while_clients_stay_connected(
+    world: World, server: Server, db: AsyncSession
+) -> None:
+    page = await create(world.editor, world.general, "Shared")
+    page_id = uuid.UUID(page["id"])
+    received: list[Event] = []
+
+    async def on_content(session: AsyncSession, event: Event) -> None:
+        received.append(event)
+
+    events.subscribe(on_content, actions={"page.change_content"})
+    try:
+        alice = await Collaborator.join(server, world.editor, page)
+        for word in ("one", "two", "three"):
+            await alice.type(word)
+
+        async def stored() -> tuple[int, str]:
+            row = await db.execute(
+                select(Page.version, Page.content_text).where(Page.id == page_id)
+            )
+            await db.rollback()
+            return tuple(row.one())
+
+        # Nothing is written while typing, then everything in one store.
+        assert await stored() == (0, "")
+        await eventually(lambda: len(received) == 1)
+        # The event is emitted inside the transaction: wait for the commit.
+        for _ in range(500):
+            if await stored() == (1, "one\ntwo\nthree"):
+                break
+            await asyncio.sleep(0.01)
+        assert await stored() == (1, "one\ntwo\nthree")
+        await alice.leave()
+    finally:
+        events.unsubscribe(on_content)
+
+    event = received[0]
+    assert (event.action, event.target_id, event.actor_user_id) == (
+        "page.change_content",
+        page["id"],
+        world.editor.id,
+    )
+    assert event.payload == {"text": "one\ntwo\nthree", "text_changed": True, "version": 1}
+    # Leaving with nothing new to store does not create a version.
+    await eventually(lambda: rooms.open_pages == set())
+    assert await stored() == (1, "one\ntwo\nthree")
+
+
+async def test_continuous_typing_is_stored_at_least_every_maximum_wait(
+    world: World, server: Server, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(realtime, "SAVE_DEBOUNCE_SECONDS", 0.3)
+    monkeypatch.setattr(realtime, "SAVE_MAX_WAIT_SECONDS", 0.5)
+    page = await create(world.editor, world.general, "Shared")
+    alice = await Collaborator.join(server, world.editor, page)
+
+    # Never pausing as long as the debounce: only the maximum wait can store.
+    for index in range(12):
+        await alice.type(f"line {index}")
+        await asyncio.sleep(0.1)
+
+    assert (await world.editor.client.get(f"/pages/{page['id']}")).json()["version"] >= 1
+    await alice.leave()
+
+
+async def test_documents_survive_a_server_restart(world: World, server: Server) -> None:
+    page = await create(world.editor, world.general, "Durable")
+    alice = await Collaborator.join(server, world.editor, page)
+    # The server has the update and has not stored it yet.
+    await alice.type("Written before the restart")
+
+    await server.restart()
+
+    assert await alice.closed() == 1012
+    bob = await Collaborator.join(server, world.admin, page)
+    await bob.synced.wait()
+    assert bob.text == "Written before the restart"
+    # A client that kept its own copy synchronizes again without duplicating anything.
+    alice_again = await Collaborator.join(server, world.editor, page)
+    alice_again.doc.apply_update(alice.doc.get_update())
+    await alice_again.type("Written after")
+    await eventually(lambda: bob.text == "Written before the restart\nWritten after")
+    await bob.leave()
+    await alice_again.leave()
+
+
+# --- Server-side changes reach connected clients ----------------------------
+
+
+async def test_restoring_a_revision_is_seen_by_connected_clients(
+    world: World, server: Server
+) -> None:
+    page = await create(world.editor, world.general, "Spec")
+    alice = await Collaborator.join(server, world.editor, page)
+    bob = await Collaborator.join(server, world.admin, page)
+    await alice.type("Approved text")
+    await eventually(lambda: bob.text == "Approved text")
+    saved = await world.editor.client.post(f"/pages/{page['id']}/revisions", json={"label": "v1"})
+    assert saved.status_code == 201
+    await bob.type("A change nobody wanted")
+    await eventually(lambda: "nobody wanted" in alice.text)
+
+    restored = await world.admin.client.post(
+        f"/pages/{page['id']}/revisions/{saved.json()['id']}/restore"
+    )
+
+    assert restored.status_code == 201, restored.text
+    await eventually(lambda: alice.text == "Approved text" and bob.text == "Approved text")
+    assert await stored_text(world.owner, page) == "Approved text"
+    revisions = (await world.owner.client.get(f"/pages/{page['id']}/revisions")).json()
+    assert [revision["kind"] for revision in revisions] == ["restore", "auto", "manual"]
+    replaced = await world.owner.client.get(f"/pages/{page['id']}/revisions/{revisions[1]['id']}")
+    assert replaced.json()["text"] == "Approved text\nA change nobody wanted"
+    # Editing goes on from the restored content.
+    await alice.type("And beyond")
+    await eventually(lambda: bob.text == "Approved text\nAnd beyond")
+    await alice.leave()
+    await bob.leave()
+
+
+async def test_http_writes_reach_connected_clients_and_conflict_with_their_edits(
+    world: World, server: Server
+) -> None:
+    page = await create(world.editor, world.general, "Notes")
+    alice = await Collaborator.join(server, world.editor, page)
+    await alice.type("Typed live")
+    read = (await world.admin.client.get(f"/pages/{page['id']}/content")).json()
+    assert read["text"] == "Typed live"
+
+    # Alice keeps typing after the other client read the page: its write would overwrite her.
+    await alice.type("Typed after the read")
+    stale = await world.admin.client.put(
+        f"/pages/{page['id']}/content",
+        json={"base_version": read["version"], "text": "From an agent"},
+    )
+    assert stale.status_code == 409
+    assert alice.text == "Typed live\nTyped after the read"
+
+    written = await write(world.admin, page, "From an agent\nSecond line")
+
+    assert written["text"] == "From an agent\nSecond line"
+    await eventually(lambda: alice.text == "From an agent\nSecond line")
+    await alice.leave()

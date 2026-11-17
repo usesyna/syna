@@ -26,7 +26,8 @@ export default defineConfig({
   },
   webServer: [
     {
-      command: 'uv run --directory ../backend python ../frontend/e2e/stack.py',
+      // Sync the backend dependencies first: the backend changes often under this suite.
+      command: 'uv sync && uv run --directory ../backend python ../frontend/e2e/stack.py',
       url: `http://localhost:${API_PORT}/api/v1/health`,
       env: { SYNA_E2E_API_PORT: String(API_PORT), SYNA_E2E_WEB_URL: WEB_URL },
       reuseExistingServer: false,

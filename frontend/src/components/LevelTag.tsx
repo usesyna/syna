@@ -21,6 +21,15 @@ const DEFAULT_LEVELS: Record<string, Level> = {
   '30:Confidential': 'confidential',
 }
 
+// The colors the API gives the default levels. They only tell an untouched level
+// from a recolored one: untouched levels are drawn with the theme's level colors.
+const DEFAULT_COLORS: Record<number, string> = {
+  0: '#16a34a',
+  10: '#2563eb',
+  20: '#d97706',
+  30: '#dc2626',
+}
+
 /** The design-system level of a workspace level, while it keeps its default name. */
 export function defaultLevelKey(level: Pick<ApiLevel, 'rank' | 'name'>): Level | undefined {
   return DEFAULT_LEVELS[`${level.rank}:${level.name}`]
@@ -32,18 +41,24 @@ export function levelName(level: Pick<ApiLevel, 'rank' | 'name'>, t: TFunction):
   return key ? t(`levels.${key}`) : level.name
 }
 
-/** A confidentiality level badge for a level of a workspace. */
+/**
+ * A confidentiality level badge for a level of a workspace. A default level
+ * keeps the theme's colors; a renamed, recolored or added one shows its own
+ * color on the shield, next to its name.
+ */
 export function LevelTag({ level, className }: { level: ApiLevel; className?: string }) {
   const { t } = useTranslation()
   const key = defaultLevelKey(level)
-  if (key) return <LevelBadge level={key} className={className} />
+  if (key && level.color.toLowerCase() === DEFAULT_COLORS[level.rank]) {
+    return <LevelBadge level={key} className={className} />
+  }
   return (
     <Badge
-      icon={<Shield aria-hidden className={iconXs} />}
+      icon={<Shield aria-hidden className={iconXs} style={{ color: level.color }} />}
       className={className}
       title={t('levels.label')}
     >
-      {level.name}
+      {levelName(level, t)}
     </Badge>
   )
 }

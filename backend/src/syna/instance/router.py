@@ -5,13 +5,15 @@ from datetime import datetime
 from importlib.metadata import version
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy.ext.asyncio import AsyncSession
 
-from syna import domains, events
+from syna import domains, events, permissions
 from syna.auth.principal import OptionalPrincipalDep
 from syna.auth.providers import providers
 from syna.db import SessionDep
+from syna.errors import responses
 from syna.extensions import registry
 from syna.instance import services, setup, users
 from syna.instance import settings as instance_settings
@@ -40,6 +42,12 @@ class InstanceInfo(BaseModel):
     services: dict[str, bool] | None = Field(
         description="Optional services and whether they are configured. Only when authenticated."
     )
+    can_create_workspace: bool | None = Field(
+        description=(
+            "Whether the caller may create a company workspace, from the `workspace_creation` "
+            "setting and the limits of the credential. Only when authenticated."
+        )
+    )
 
 
 class InstanceUser(BaseModel):
@@ -58,6 +66,14 @@ class InstanceUserUpdate(BaseModel):
     is_instance_admin: bool | None = None
 
 
+async def _can_create_workspace(session: AsyncSession, principal: Principal) -> bool:
+    try:
+        await permissions.ensure_can_create_workspace(session, principal)
+    except HTTPException:
+        return False
+    return True
+
+
 @router.get("")
 async def get_instance(principal: OptionalPrincipalDep, session: SessionDep) -> InstanceInfo:
     """Public. The frontend shows or hides screens from this."""
@@ -69,6 +85,9 @@ async def get_instance(principal: OptionalPrincipalDep, session: SessionDep) -> 
         capabilities=sorted({*domains.capabilities(), *registry.capabilities}),
         version=version("syna") if authenticated else None,
         services=services.configured() if authenticated else None,
+        can_create_workspace=(
+            await _can_create_workspace(session, principal) if principal is not None else None
+        ),
     )
 
 
@@ -102,7 +121,7 @@ async def list_instance_users(
     return [InstanceUser.model_validate(user) for user in rows]
 
 
-@router.patch("/users/{user_id}")
+@router.patch("/users/{user_id}", responses=responses(404, 409))
 async def update_instance_user(
     user_id: uuid.UUID, payload: InstanceUserUpdate, _: InstanceAdmin, session: SessionDep
 ) -> InstanceUser:

@@ -17,7 +17,7 @@ class Health(BaseModel):
 
 
 @api_router.get("/health", tags=["health"])
-async def health(session: SessionDep) -> Health:
+async def get_health(session: SessionDep) -> Health:
     """Liveness of the API and of its database connection."""
     await session.execute(text("SELECT 1"))
     return Health(status="ok")

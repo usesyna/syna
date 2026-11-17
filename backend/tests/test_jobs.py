@@ -42,10 +42,12 @@ def _reset_calls() -> None:
 
 
 async def _jobs(session: AsyncSession) -> list:
+    """The jobs of the tasks of this module: a running worker may also defer the
+    periodic tasks of the domains (every minute for some)."""
     rows = await session.execute(
         text(
             "SELECT id, task_name, status::text AS status, args, attempts, scheduled_at, "
-            "queueing_lock FROM procrastinate_jobs ORDER BY id"
+            "queueing_lock FROM procrastinate_jobs WHERE task_name LIKE 'test.%' ORDER BY id"
         )
     )
     return list(rows)

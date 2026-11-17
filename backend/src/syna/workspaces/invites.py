@@ -2,7 +2,8 @@
 
 An invite is created by an owner or admin for an email, with the role, the
 clearance and optionally the projects the person gets on acceptance. Its token
-is returned once and stored hashed. The public endpoints that inspect and
+is returned once, with the invitation link ``<public base URL>/invite/<token>``,
+and stored hashed. The public endpoints that inspect and
 accept an invite live in ``syna.auth.router``; this module holds the logic and
 the endpoints that manage the invites of a workspace.
 """
@@ -11,7 +12,7 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, status
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -19,6 +20,7 @@ from syna import events, permissions
 from syna.auth.models import User
 from syna.config import get_settings
 from syna.db import SessionDep
+from syna.errors import ApiError, raise_on_unique, responses
 from syna.permissions import WorkspaceAccess, require_workspace_role
 from syna.security import hash_token, new_token
 from syna.workspaces import service
@@ -42,6 +44,19 @@ from syna.workspaces.schemas import (
 )
 
 _PENDING = (Invite.accepted_at.is_(None), Invite.expires_at > func.now())
+
+
+def invite_link(token: str) -> str:
+    """The page where the invited person accepts: ``<public base URL>/invite/<token>``."""
+    return f"{get_settings().public_base_url.rstrip('/')}/invite/{token}"
+
+
+def _already_member() -> ApiError:
+    return ApiError(
+        status.HTTP_409_CONFLICT,
+        "invite.already_member",
+        "You are already a member of this workspace",
+    )
 
 
 def _invite_out(invite: Invite, invited_by_name: str | None) -> InviteOut:
@@ -77,24 +92,32 @@ async def create_invites(
         select(Workspace).where(Workspace.id == actor.workspace_id).with_for_update(key_share=True)
     )
     if workspace is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Workspace not found")
+        raise ApiError(status.HTTP_404_NOT_FOUND, "workspace.not_found", "Workspace not found")
     if workspace.kind is WorkspaceKind.PERSONAL:
-        raise HTTPException(
-            status.HTTP_409_CONFLICT, "A personal workspace cannot have other members"
+        raise ApiError(
+            status.HTTP_409_CONFLICT,
+            "workspace.personal",
+            "A personal workspace cannot have other members",
         )
     permissions.ensure_can_grant(actor, role=role, clearance_rank=clearance_rank)
     await service.ensure_level_exists(session, actor.workspace_id, clearance_rank)
     project_ids = {entry.project_id for entry in projects}
     if len(project_ids) != len(projects):
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "A project is listed twice")
+        raise ApiError(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "invite.duplicate_project",
+            "A project is listed twice",
+        )
     known = await session.scalars(
         select(Project.id).where(
             Project.workspace_id == actor.workspace_id, Project.id.in_(project_ids)
         )
     )
     if set(known) != project_ids:
-        raise HTTPException(
-            status.HTTP_422_UNPROCESSABLE_CONTENT, "A project does not belong to this workspace"
+        raise ApiError(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "invite.unknown_project",
+            "A project does not belong to this workspace",
         )
 
     emails = list(dict.fromkeys(emails))
@@ -144,7 +167,11 @@ async def create_invites(
             },
         )
         result.invites.append(
-            InviteCreated(**_invite_out(invite, inviter_name).model_dump(), token=token)
+            InviteCreated(
+                **_invite_out(invite, inviter_name).model_dump(),
+                token=token,
+                link=invite_link(token),
+            )
         )
     return result
 
@@ -169,7 +196,7 @@ async def delete_invite(
         .with_for_update()
     )
     if invite is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Invite not found")
+        raise ApiError(status.HTTP_404_NOT_FOUND, "invite.not_found", "Invite not found")
     await session.delete(invite)
     await session.flush()
     await events.emit(
@@ -189,15 +216,19 @@ async def get_pending_invite(session: AsyncSession, token: str, *, lock: bool = 
         stmt = stmt.with_for_update()
     invite = await session.scalar(stmt)
     if invite is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Invite not found or no longer valid")
+        raise ApiError(
+            status.HTTP_404_NOT_FOUND, "invite.not_found", "Invite not found or no longer valid"
+        )
     return invite
 
 
 async def accept_invite(session: AsyncSession, invite: Invite, user: User) -> None:
     """Make ``user`` a member with what the invite grants. The invite is for one email only."""
     if user.email != invite.email.lower():
-        raise HTTPException(
-            status.HTTP_403_FORBIDDEN, "This invite was sent to a different email address"
+        raise ApiError(
+            status.HTTP_403_FORBIDDEN,
+            "invite.email_mismatch",
+            "This invite was sent to a different email address",
         )
     already_member = await session.scalar(
         select(WorkspaceMember.id).where(
@@ -205,7 +236,7 @@ async def accept_invite(session: AsyncSession, invite: Invite, user: User) -> No
         )
     )
     if already_member is not None:
-        raise HTTPException(status.HTTP_409_CONFLICT, "You are already a member of this workspace")
+        raise _already_member()
     session.add(
         WorkspaceMember(
             workspace_id=invite.workspace_id,
@@ -214,7 +245,9 @@ async def accept_invite(session: AsyncSession, invite: Invite, user: User) -> No
             clearance_rank=invite.clearance_rank,
         )
     )
-    await session.flush()
+    # Two invites of the same person can be accepted at the same time.
+    with raise_on_unique({"uq_workspace_members_workspace_id_user_id": _already_member}):
+        await session.flush()
     # Projects deleted since the invite was sent are skipped.
     granted = {
         uuid.UUID(entry["project_id"]): Role(entry["role"]) if entry["role"] else None
@@ -264,11 +297,11 @@ async def list_invites(access: AsAdmin, session: SessionDep) -> list[InviteOut]:
     return await list_pending_invites(session, access.workspace_id)
 
 
-@router.post("", status_code=status.HTTP_201_CREATED)
+@router.post("", status_code=status.HTTP_201_CREATED, responses=responses(409))
 async def create_invite(
     payload: InviteCreate, access: AsAdmin, session: SessionDep
 ) -> InviteCreated:
-    """Invite an email to the workspace. The token in the response is the invitation link secret."""
+    """Invite an email to the workspace. The response carries the invitation link, shown once."""
     result = await create_invites(
         session,
         access,
@@ -278,12 +311,14 @@ async def create_invite(
         projects=payload.projects,
     )
     if result.skipped:
-        raise HTTPException(status.HTTP_409_CONFLICT, "This user is already a member")
+        raise ApiError(
+            status.HTTP_409_CONFLICT, "member.already_member", "This user is already a member"
+        )
     await session.commit()
     return result.invites[0]
 
 
-@router.post("/bulk", status_code=status.HTTP_201_CREATED)
+@router.post("/bulk", status_code=status.HTTP_201_CREATED, responses=responses(409))
 async def create_invites_in_bulk(
     payload: InviteBulkCreate, access: AsAdmin, session: SessionDep
 ) -> InviteBulkResult:
@@ -300,7 +335,7 @@ async def create_invites_in_bulk(
     return result
 
 
-@router.delete("/{invite_id}", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete("/{invite_id}", status_code=status.HTTP_204_NO_CONTENT, responses=responses(404))
 async def revoke_invite(invite_id: uuid.UUID, access: AsAdmin, session: SessionDep) -> None:
     await delete_invite(session, access.workspace_id, invite_id)
     await session.commit()

@@ -9,14 +9,30 @@ dependencies = [
     "argon2-cffi",
     "cryptography",
     "fastapi",
+    "markdown-it-py",
     "openai",
     # Its schema is applied by an Alembic revision: a new minor needs a new revision.
     "procrastinate>=3.11,<3.12",
     "psycopg[binary]",
+    "pycrdt",
     "pydantic[email]",
     "pydantic-settings",
+    "pypdf",
+    "python-docx",
     "python-multipart",
+    "pyyaml",
     "sqlalchemy[asyncio]",
+    # Connectors: the SDK and the first-party connector packages of this workspace.
+    "syna-connector-confluence",
+    "syna-connector-github",
+    "syna-connector-gmail",
+    "syna-connector-google-drive",
+    "syna-connector-jira",
+    "syna-connector-linear",
+    "syna-connector-sdk",
+    "syna-connector-slack",
+    "syna-connector-transcripts",
+    "syna-connector-webhook",
     "uvicorn[standard]",
 ]
 
@@ -32,6 +48,18 @@ dev = [
     "ruff",
     "websockets",
 ]
+
+[tool.uv.sources]
+syna-connector-confluence = { workspace = true }
+syna-connector-github = { workspace = true }
+syna-connector-gmail = { workspace = true }
+syna-connector-google-drive = { workspace = true }
+syna-connector-jira = { workspace = true }
+syna-connector-linear = { workspace = true }
+syna-connector-sdk = { workspace = true }
+syna-connector-slack = { workspace = true }
+syna-connector-transcripts = { workspace = true }
+syna-connector-webhook = { workspace = true }
 
 [build-system]
 requires = ["hatchling"]

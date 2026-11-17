@@ -27,3 +27,32 @@ format:
 
 openapi:
 	$(BACKEND) python scripts/export_openapi.py
+
+# --- Production (docker-compose.prod.yml, configured by .env.production) ---
+
+SYNA_ENV_FILE ?= .env.production
+PROD := SYNA_ENV_FILE=$(SYNA_ENV_FILE) docker compose -f docker-compose.prod.yml --env-file $(SYNA_ENV_FILE)
+
+.PHONY: up down logs upgrade setup-token env-check
+
+env-check:
+	@test -f $(SYNA_ENV_FILE) || { echo "Missing $(SYNA_ENV_FILE): cp .env.production.example $(SYNA_ENV_FILE) and fill it in"; exit 1; }
+
+up: env-check
+	$(PROD) up -d --build --wait
+
+down: env-check
+	$(PROD) down
+
+logs: env-check
+	$(PROD) logs -f --tail 100
+
+# Pull the latest code, rebuild the images, migrate and restart.
+upgrade: env-check
+	git pull --ff-only
+	$(PROD) build --pull
+	$(PROD) up -d --wait
+
+# The token asked by the first-time setup page.
+setup-token: env-check
+	$(PROD) exec api syna admin setup-token

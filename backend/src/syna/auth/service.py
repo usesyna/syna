@@ -8,13 +8,14 @@ import asyncio
 import uuid
 from datetime import UTC, datetime, timedelta
 
-from fastapi import HTTPException, status
-from sqlalchemy import delete, select
+from fastapi import status
+from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, permissions
 from syna.auth.models import PersonalAccessToken, User, UserSession
 from syna.config import get_settings
+from syna.errors import ApiError
 from syna.permissions import Principal
 from syna.security import PAT_PREFIX, hash_password, hash_token, new_token, verify_password
 from syna.workspaces.models import WorkspaceMember
@@ -47,14 +48,21 @@ async def check_password(session: AsyncSession, email: str, password: str) -> Us
     return current
 
 
-async def set_password(session: AsyncSession, user: User, password: str) -> None:
-    """Replace the password and end every browser session of the user."""
+async def set_password(
+    session: AsyncSession, user: User, password: str, *, keep_token: str | None = None
+) -> int:
+    """Replace the password and end the browser sessions of the user.
+
+    The session of ``keep_token`` (the cookie of the caller) stays open. Returns
+    how many sessions ended.
+    """
     user.password_hash = await asyncio.to_thread(hash_password, password)
     # Update (and lock) the account first, so a sign-in in progress either sees the
     # new password or opens its session before the sessions are ended.
     await session.flush()
-    await session.execute(delete(UserSession).where(UserSession.user_id == user.id))
+    ended = await end_sessions(session, user.id, keep_token=keep_token)
     await session.flush()
+    return ended
 
 
 async def revoke_credentials(session: AsyncSession, user_id: uuid.UUID) -> dict[str, int]:
@@ -80,6 +88,35 @@ async def create_session(session: AsyncSession, user_id: uuid.UUID) -> str:
     )
     await session.flush()
     return token
+
+
+async def list_sessions(session: AsyncSession, user_id: uuid.UUID) -> list[UserSession]:
+    """The sessions of a user that have not expired, newest first."""
+    rows = await session.scalars(
+        select(UserSession)
+        .where(UserSession.user_id == user_id, UserSession.expires_at > func.now())
+        .order_by(UserSession.created_at.desc(), UserSession.id)
+    )
+    return list(rows)
+
+
+async def end_sessions(
+    session: AsyncSession,
+    user_id: uuid.UUID,
+    *,
+    session_id: uuid.UUID | None = None,
+    keep_token: str | None = None,
+) -> int:
+    """End the sessions of a user: one of them, or all but the one of ``keep_token``.
+
+    Returns how many ended.
+    """
+    stmt = delete(UserSession).where(UserSession.user_id == user_id)
+    if session_id is not None:
+        stmt = stmt.where(UserSession.id == session_id)
+    if keep_token is not None:
+        stmt = stmt.where(UserSession.token_hash != hash_token(keep_token))
+    return (await session.execute(stmt)).rowcount
 
 
 async def delete_session(session: AsyncSession, token: str) -> uuid.UUID | None:
@@ -116,6 +153,7 @@ async def create_access_token(
     project_ids: list[uuid.UUID] | None,
     max_level_rank: int | None,
     conversations: bool = False,
+    include_conversations: bool = False,
 ) -> tuple[PersonalAccessToken, str]:
     """Create a token and return it with its plain value, which is not stored.
 
@@ -130,7 +168,7 @@ async def create_access_token(
         .with_for_update(read=True)
     )
     if active is None:
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Not authenticated")
+        raise ApiError(status.HTTP_401_UNAUTHORIZED, "auth.required", "Not authenticated")
     if workspace_id is not None or project_ids is not None:
         await session.execute(
             select(WorkspaceMember.id)
@@ -147,7 +185,7 @@ async def create_access_token(
             )
         }
         if not set(project_ids) <= reachable:
-            raise HTTPException(status.HTTP_404_NOT_FOUND, "Project not found")
+            raise ApiError(status.HTTP_404_NOT_FOUND, "project.not_found", "Project not found")
     token = new_token(PAT_PREFIX)
     pat = PersonalAccessToken(
         user_id=principal.user_id,
@@ -159,6 +197,7 @@ async def create_access_token(
         project_ids=sorted(set(project_ids)) if project_ids is not None else None,
         max_level_rank=max_level_rank,
         conversations=conversations,
+        include_conversations=include_conversations,
     )
     session.add(pat)
     await session.flush()
@@ -174,6 +213,7 @@ async def create_access_token(
             "project_ids": pat.project_ids,
             "max_level_rank": max_level_rank,
             "conversations": conversations,
+            "include_conversations": include_conversations,
         },
     )
     return pat, token
@@ -188,7 +228,7 @@ async def delete_access_token(
         )
     )
     if pat is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Token not found")
+        raise ApiError(status.HTTP_404_NOT_FOUND, "token.not_found", "Token not found")
     await session.delete(pat)
     await session.flush()
     await events.emit(

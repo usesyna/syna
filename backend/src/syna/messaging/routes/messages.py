@@ -22,7 +22,6 @@ from syna.messaging.schemas import (
     ThreadOut,
 )
 from syna.permissions import Role, WorkspaceAccess, require_workspace_role
-from syna.storage import service as storage
 from syna.storage.download import content_response
 
 router = APIRouter()
@@ -88,7 +87,6 @@ async def list_pinned_messages(access: ConversationDep, session: SessionDep) -> 
 @router.post(
     "/conversations/{conversation_id}/attachments",
     status_code=status.HTTP_201_CREATED,
-    dependencies=[Depends(storage.reject_oversized_body)],
 )
 async def upload_message_attachment(
     file: UploadFile, access: ConversationDep, session: SessionDep

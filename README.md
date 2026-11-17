@@ -82,7 +82,8 @@ These rules hold for every feature, including background jobs, chat and MCP.
 ### Authentication
 
 - Local accounts (email and password, argon2) and OIDC single sign-on.
-- The first account created on a fresh instance becomes the instance admin; setup is protected by a one-time setup token. After that, accounts are created by invitation (a link that can be copied, emailed only when SMTP is configured) or by OIDC just-in-time provisioning for allowed domains, which maps to a default workspace, role and clearance.
+- Two-step verification for local accounts: time-based codes from an authenticator app plus recovery codes. A workspace can require it from its members.
+- The first account created on a fresh instance becomes the instance admin; setup is protected by a one-time setup token. After that, accounts are created by invitation (a link `<SYNA_PUBLIC_BASE_URL>/invite/<token>` that can be copied, emailed only when SMTP is configured) or by OIDC just-in-time provisioning for allowed domains, which maps to a default workspace, role and clearance.
 - The instance admin is an operator: users, identity providers, instance defaults, jobs and backups. The role gives no access to workspace content; content is reached only through workspace membership.
 - Browser sessions use an httpOnly cookie backed by a server-side session row.
 - Personal access tokens (PAT) authenticate API and MCP clients. A token is scoped to one workspace or to all workspaces of its owner, and is either read-only or read-write. Tokens inherit the role and clearance of their owner, and may also be limited to some projects and to a maximum level.
@@ -90,15 +91,25 @@ These rules hold for every feature, including background jobs, chat and MCP.
 
 ### Content
 
-- `pages`: a tree of pages inside a project. `kind` is `doc`, `database`, `whiteboard` or `row`. Docs store block content (BlockNote). Databases store a property schema; their rows are pages carrying property values; views live in `database_views`. Whiteboards store an Excalidraw scene.
+- `pages`: a tree of pages inside a project. `kind` is `doc`, `database`, `whiteboard` or `row`. Docs store block content (BlockNote). Databases store a property schema; their rows are pages carrying property values; views live in `database_views`. Whiteboards are their own content type, in the table `whiteboards`: a project-level object (not in the page tree) with a level, a trash, a preview image and an Excalidraw scene.
 - `memory_items`: the unified, searchable memory. `kind` is:
   - `source`: an item imported by a connector, a webhook or the ingest API (ticket, pull request, message, file).
   - `fact`: a short atomic statement, either extracted by an LLM or written by hand, linked to the source items it comes from.
   - `page`: the index mirror of a wiki page, so that manual pages are part of the memory.
 - `memory_chunks`: text chunks of an item with their embedding.
-- Pages cite memory items through an inline memory mention. Backlinks are kept in `page_memory_refs`.
+- Every page has a mirror in the memory (`kind` `page`) with the project, level, title and plain text of the page: it is searchable and citable like any item, hidden while the page is in the trash and removed when the page is purged. What can widen who reads it (level, project, trash) follows the page in the same transaction; the text follows a few seconds after an edit.
+- Pages cite memory items and link to other pages through inline nodes that carry only an id (`memoryCitation` with `itemId`, `pageMention` with `pageId`; see `syna.pages.document`). Their targets are kept in `page_references`, which feeds `GET /pages/{id}/references` (what the reader may see of each target; editors also learn how many readers of the page can follow a citation) and the backlinks of items and pages. Titles stay hidden from readers without access, backlinks never count what is hidden.
 
 Facts carry `origin` (`auto` or `manual`), `review_status` (`approved`, `pending`, `rejected`) and `verified` (confirmed by a human). Each project chooses its `fact_review_mode`: `auto` (extracted facts are saved as approved and flagged as auto-extracted) or `queue` (they wait in the review inbox until a human approves them). Only approved facts are visible to search, chat and MCP.
+
+### Capture, import and living pages
+
+- **Files:** files can be uploaded to a project at a level within the uploader's clearance. Each becomes a source item with the original kept as an attachment that follows the item's level, trash and purge. Text is extracted in the background from PDF, Word, Markdown, plain text, HTML and CSV, with a state per file in plain language (done, no text found, unsupported, too large, failed) and a retry; other files stay findable by name. The type is recognized from the content, not the name.
+- **Import:** a Notion export or a zipped Obsidian vault becomes pages, with structure, links and attachments preserved as far as the format allows. The upload is analyzed first (pages, attachments, what will be skipped or degraded, who will be able to read the result, earlier imports of the same archive); the import runs after confirmation, ends with a report, and can be undone as a whole for 7 days.
+- **Quick capture:** a bookmarklet and the share target of the installed web app save a web page or a selection into a personal inbox, to be filed into a project later.
+- **Living pages:** a page can be generated and kept up to date from memory ("everything we know about customer X", the status of a project). Every statement cites its sources, the page follows the derived-content rule, and it stays marked as automatic until a person verifies it.
+- **Knowledge graph:** a visual map of how pages, memory items, sources and people are linked, limited to what the viewer can access.
+- **Sample workspace:** a fresh instance offers a demo workspace with sample content, removable in one click, so that people see how Syna works before connecting anything.
 
 ### Messaging
 
@@ -121,6 +132,7 @@ Team conversations live next to the knowledge they are about.
 - Deleting a page or a memory item moves it to the trash for 30 days, then it is purged. A purge removes chunks and auto-extracted facts; pages citing a purged item show "source removed". Deletions in a source propagate on the next sync. Removing a connection asks whether to keep or purge what it imported.
 - Pages keep revisions that can be restored.
 - Files and attachments live in a blob store: a local volume by default, behind a small storage interface.
+- Request bodies are refused above `SYNA_REQUEST_MAX_MB` (uploads: `SYNA_UPLOAD_MAX_MB`) as they arrive, before anything parses them; a reverse proxy in front of the API should enforce the same ceiling.
 - A workspace can be exported (Markdown, JSON and attachments, with levels and citations).
 - A backup is the database dump, the blob store and the secret key. `syna backup` and `syna restore` handle it, and startup refuses to run with a secret key that cannot decrypt the stored secrets.
 
@@ -128,13 +140,13 @@ Team conversations live next to the knowledge they are about.
 
 - Hybrid search: PostgreSQL full-text search plus pgvector cosine similarity, fused with reciprocal rank fusion.
 - A search can target one project, one workspace or every workspace the user belongs to. The access scope filter always applies.
-- Embeddings come from an OpenAI-compatible API. The vector dimension is instance-wide (`SYNA_EMBEDDING_DIMENSIONS`, default 1536) as a storage constraint. Every chunk records the embedding model that produced it; a query is only compared with vectors of the same model, and changing the model of a workspace starts a reindex job.
-- Syna works without any model key: pages and full-text search keep working, while chat, automations and semantic search explain what is missing.
-- Items are searchable by full text immediately; embeddings are computed asynchronously by the worker.
+- Items are searchable by full text as soon as they are saved. Each text is analysed in three ways at once (exact words, English and Italian stems, accents ignored), so a mixed-language workspace needs no language setting.
+- Embeddings come from an OpenAI-compatible API and are computed in the background by the worker, only for content within the workspace's external processing ceiling. Every chunk records the model and the dimensions (`SYNA_EMBEDDING_DIMENSIONS`, default 1536) that produced its vector, and a query is only compared with vectors of the current model. Changing the model re-embeds the workspace in the background; until it is done, search uses full text and the vectors already made with the new model.
+- Syna works without any model key: pages and full-text search keep working, a search reports that it matched words only, and chat, automations and semantic search explain what is missing.
 
 ### LLM providers
 
-Each workspace selects a provider: `anthropic` or `openai_compatible` (base URL, model, key). There are two model slots: `chat` (answers) and `fast` (automations such as summaries and extraction). Instance defaults come from environment variables. Provider secrets are stored encrypted.
+Each workspace selects a provider: `anthropic` or `openai_compatible` (base URL, model, key). There are two model slots: `chat` (answers) and `fast` (automations such as summaries and extraction). Instance defaults come from environment variables. Provider secrets are stored encrypted. The endpoint of a workspace must be an https URL on a public address unless the operator allows its host (`SYNA_LLM_ALLOWED_HOSTS`, for a model server on the same machine or the LAN); provider calls never follow redirects. Every outgoing request to a destination chosen by a user goes through `syna.net`.
 
 Every completion and embedding call goes through one gateway, `syna.llm`, which applies the external processing ceiling and writes a usage ledger (workspace, user, feature, model, tokens, estimated cost). No other module imports a provider SDK.
 
@@ -149,6 +161,8 @@ A connector is a Python package that registers itself in the `syna.connectors` e
 
 A connection is a configured instance of a connector. It is either shared (created by an admin for a workspace or project) or personal (owned by one user). Each connection defines the target project, the default confidentiality level of what it imports, the sync interval and its encrypted secrets. A generic webhook connector and an authenticated ingest API accept arbitrary content.
 
+First-party connectors are members of the uv workspace and dependencies of the backend, so they are installed with it; a new one is added to `connectors/` and to the dependencies and `[tool.uv.sources]` of `backend/pyproject.toml`. Each connection receives webhooks at `POST /api/v1/hooks/{hook_id}`, an unguessable address shown in its settings.
+
 ### Automations
 
 A rule is a trigger (event type plus filter) and an action (an LLM prompt whose output is saved as a memory item or a page). Built-in behaviours ship as default rules that can be edited or disabled: summaries of long items, fact extraction, classification of incoming content (project, tags, level) and periodic digests.
@@ -161,6 +175,15 @@ A streamable HTTP MCP server is mounted at `/mcp` and authenticated with persona
 
 Pages and whiteboards are collaborative. Documents are synchronized with Yjs (pycrdt on the server). A page stores its Yjs state together with a JSON snapshot and its plain text, which feed indexing, export and revisions.
 
+- **Endpoint.** `WS /api/v1/realtime/pages/{page_id}` speaks the sync and awareness protocol of the stock `y-websocket` provider: `new WebsocketProvider("wss://<host>/api/v1/realtime/pages", pageId, ydoc)`. The browser authenticates with the session cookie. A doc page lives in the XML fragment `document-store` of the Yjs document, which is what the editor binds to.
+- **Identity.** The server stamps who each client is (`user.id`, `user.name`, `user.color`) into its awareness state, over what the client wrote, and a client cannot set or remove the state of another user's awareness client. Cursors should show these fields.
+- **Access.** The connection goes through `syna.permissions` like any request. Viewers receive the document and share their cursor, but the server drops their document updates. Access is checked again every few seconds, and at once after a change made through the API: a suspended or removed member, a trashed page or a page raised above the clearance closes the connection. Close code `4401` means not signed in and `4403` no access; the provider does not reconnect after either.
+- **Persistence.** The server holds the authoritative document while a page is open and stores it two seconds after the last change, at least every ten seconds while changes keep coming, and when the last client leaves. Text and snapshot are derived on the server, never taken from a client. While a page is edited the state being replaced is kept as a revision at most every ten minutes; restoring a revision is an ordinary edit that connected editors receive.
+- **Whiteboards.** `WS /api/v1/realtime/whiteboards/{whiteboard_id}` works the same way (`new WebsocketProvider("wss://<host>/api/v1/realtime/whiteboards", id, ydoc)`). The scene lives in two root maps of the document: `elements` (element id to a `Y.Map` with `el`, the Excalidraw element, and `pos`, a fractional index for the z-order) and `files` (Excalidraw file id to a reference `{attachmentId, mimeType, created}` to an uploaded image, never the image). Details in `syna.whiteboards.document`.
+- **Limits.** A client sending an update over `SYNA_REALTIME_MAX_UPDATE_BYTES`, one that makes the document exceed `SYNA_REALTIME_MAX_DOCUMENT_BYTES`, or more than `SYNA_REALTIME_MAX_MESSAGES_PER_SECOND` messages per second is disconnected with a reason (`4413` too large, `4429` too many messages): nothing is stored from it. As with `4401` and `4403`, the client should not reconnect.
+- **Revocation.** Besides the periodic check, a committed change that can revoke access (member removed, suspended or changed, project membership or visibility changed, account deactivated, sign-out) checks every open connection again at once: nothing is applied from or sent to a connection until it passes, and one that lost access is closed with `4403`.
+- **One process.** Open documents live in the memory of the API process, so the API runs as a single process for now. Running several needs every connection of a page, and the HTTP writes to it, to reach the same process (routing by page id at the proxy), or a channel that relays updates and awareness between processes (PostgreSQL `LISTEN/NOTIFY` or Redis) with one of them storing each page.
+
 ### Administration
 
 Workspace owners and admins get:
@@ -171,6 +194,7 @@ Workspace owners and admins get:
 - **Models and usage:** provider settings with a test button, the external processing ceiling, and usage per feature and member.
 - **Audit log:** an append-only record of sign-ins, membership, role, clearance, level and visibility changes, connection and token changes, MCP writes and exports.
 - **Data:** trash and export.
+- **Knowledge health:** the questions Ask Syna could not answer and the pages nobody has updated for a long time, so that writers know what is missing.
 
 The instance admin gets users and identity providers, instance defaults, usage per workspace and a status page: worker heartbeat, queue depth, failed jobs with retry, embedding backlog, migration state and storage.
 
@@ -198,8 +222,29 @@ packages/connector-sdk/  connector interface
 connectors/              connector plugins (github, jira, webhook, ...)
 frontend/                web UI
 design/                  reference mockups and tokens
-docker-compose.yml       local and production services
+docker-compose.yml       development database
+docker-compose.prod.yml  production stack (images in docker/)
 ```
+
+## Install
+
+Requirements: a Linux or macOS server with Docker (Compose v2), `git` and `make`. For HTTPS, a domain whose DNS points to the server, with ports 80 and 443 open.
+
+```bash
+git clone <repository-url> syna && cd syna
+cp .env.production.example .env.production
+# edit .env.production: set SYNA_SECRET_KEY (openssl rand -hex 32), POSTGRES_PASSWORD
+# (openssl rand -hex 24) and SYNA_DOMAIN, or leave the domain empty for plain HTTP
+make up
+```
+
+`make up` builds the images, applies the database migrations and starts the database, API, worker and web server. Open `https://<your domain>` (or `http://localhost`), and create the first account with the setup token printed by `make setup-token`. The model provider keys can be added to `.env.production` later; run `make up` again after any change.
+
+- `make logs` follows the logs, `make down` stops everything (data is kept).
+- `make upgrade` fetches the latest version, rebuilds, migrates and restarts.
+- Back up three things: the database (`docker compose -f docker-compose.prod.yml --env-file .env.production exec -T db pg_dump -U syna syna > syna.sql`), the Docker volume `syna-prod_storage` (files and attachments) and `SYNA_SECRET_KEY`. Without the key, the stored credentials cannot be read.
+
+The API runs as a single process (see Realtime): do not scale the `api` service.
 
 ## Development
 
@@ -239,6 +284,7 @@ A schema change is a new revision: `uv run --directory backend alembic revision 
 - Everything in English: code, comments, documentation, commit messages.
 - Backend: `ruff format` and `ruff check` must pass; tests run with `pytest` against a real PostgreSQL.
 - Every endpoint goes through `syna.permissions`. Queries returning content always apply the access scope.
+- API errors are raised as `syna.errors.ApiError(status, "<target>.<reason>", "Plain sentence", params={...})` and answered as `{"detail", "code", "params"}`; clients match on `code`, which never changes once published, while `detail` may be reworded. Routes declare their own errors with `responses=errors.responses(404, 409)` (authentication, permission and validation errors are declared automatically), and a write that a concurrent request can make violate a unique constraint is wrapped in `errors.raise_on_unique(...)`.
 - One Alembic revision per schema change. Applied revisions are never edited.
 - A backend domain is a package `backend/src/syna/<domain>/` and registers nothing by hand (see `syna.domains`): its tables live in `models.py`, its endpoints in `router.py` as an `APIRouter` named `router`, and the capabilities it adds in `CAPABILITIES` of its `__init__.py`. Shared modules (`permissions`, `events`, `extensions`) are changed only when a domain needs a new seam.
 - Every change worth recording calls `syna.events.emit()` in the transaction of the change, with an action named `<target>.<verb>` (for example `page.restore`) and the `workspace_id` it belongs to.
@@ -257,3 +303,5 @@ A schema change is a new revision: `uv run --directory backend alembic revision 
 8. More connectors: Confluence, Linear, Slack, Google Drive, Gmail, meeting transcripts.
 
 In parallel with the steps above: messaging (channels, direct messages, threads, bots and integrations).
+
+Also planned: file upload and import (Notion, Obsidian), quick capture, living pages, a sample workspace, two-step verification, knowledge health, a knowledge graph, and a public site with documentation (`website/`).

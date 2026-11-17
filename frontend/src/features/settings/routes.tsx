@@ -1,0 +1,42 @@
+import type { FeatureRoutes } from '@/app/featureRoutes'
+
+export default {
+  workspace: [
+    {
+      path: 'settings',
+      lazy: async () => ({ Component: (await import('./SettingsLayout')).SettingsLayout }),
+      children: [
+        {
+          index: true,
+          lazy: async () => ({ Component: (await import('./GeneralPage')).GeneralPage }),
+        },
+        {
+          path: 'projects',
+          lazy: async () => ({ Component: (await import('./ProjectsPage')).ProjectsPage }),
+        },
+        {
+          path: 'projects/:project',
+          lazy: async () => ({
+            Component: (await import('./ProjectSettingsPage')).ProjectSettingsPage,
+          }),
+        },
+        {
+          path: 'access',
+          lazy: async () => ({ Component: (await import('./AccessPage')).AccessPage }),
+        },
+        {
+          path: 'levels',
+          lazy: async () => ({ Component: (await import('./LevelsPage')).LevelsPage }),
+        },
+        {
+          path: 'models',
+          lazy: async () => ({ Component: (await import('./ModelsPage')).ModelsPage }),
+        },
+        {
+          path: 'activity',
+          lazy: async () => ({ Component: (await import('./ActivityPage')).ActivityPage }),
+        },
+      ],
+    },
+  ],
+} satisfies FeatureRoutes

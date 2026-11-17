@@ -2,6 +2,8 @@
 
 Each call opens a client for the configuration it is given and closes it at
 the end, so a key changed by an administrator applies to the next call.
+Clients never follow redirects, and the endpoint of a workspace is reached
+only at the addresses ``syna.net`` allows.
 """
 
 import json
@@ -10,8 +12,11 @@ from dataclasses import dataclass
 from typing import Any
 
 import anthropic
+import httpx2
 import openai
 
+from syna import net
+from syna.llm import config as llm_config
 from syna.llm.types import (
     Completion,
     Message,
@@ -41,6 +46,8 @@ class CompletionRequest:
 
 
 def _error(exc: Exception) -> ProviderError:
+    if isinstance(exc.__cause__, net.BlockedDestination):
+        return ProviderError(str(exc.__cause__), retryable=False)
     if isinstance(exc, anthropic.APIConnectionError | openai.APIConnectionError):
         return ProviderError("The provider cannot be reached", retryable=True)
     status = getattr(exc, "status_code", None)
@@ -77,6 +84,23 @@ def _parse_json(completion: Completion, schema: dict[str, Any] | None) -> Comple
     )
 
 
+def _http_client(sdk: Any, config: ModelConfig) -> Any:
+    """The HTTP client of an SDK: no redirects, and the guard on a workspace's endpoint."""
+    options: dict[str, Any] = {"follow_redirects": False}
+    if config.source == "workspace":
+        allow = llm_config.endpoint_allowlist()
+        if config.base_url is not None:
+            try:
+                net.check_url(config.base_url, allow=allow)
+            except net.BlockedDestination as exc:
+                raise ProviderError(str(exc), retryable=False) from None
+        guarded = transport or net.guarded_transport(allow, http=httpx2)
+        options.update(transport=guarded, trust_env=False)
+    elif transport is not None:
+        options["transport"] = transport
+    return sdk.DefaultAsyncHttpxClient(**options)
+
+
 # --- Anthropic --------------------------------------------------------------
 
 _ANTHROPIC_STOP: dict[str | None, StopReason] = {
@@ -92,7 +116,7 @@ def _anthropic(config: ModelConfig) -> anthropic.AsyncAnthropic:
         api_key=config.api_key,
         base_url=config.base_url,
         max_retries=SDK_RETRIES,
-        http_client=anthropic.DefaultAsyncHttpxClient(transport=transport) if transport else None,
+        http_client=_http_client(anthropic, config),
     )
 
 
@@ -143,7 +167,7 @@ def _openai(config: ModelConfig) -> openai.AsyncOpenAI:
         api_key=config.api_key,
         base_url=config.base_url,
         max_retries=SDK_RETRIES,
-        http_client=openai.DefaultAsyncHttpxClient(transport=transport) if transport else None,
+        http_client=_http_client(openai, config),
     )
 
 

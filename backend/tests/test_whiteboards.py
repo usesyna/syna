@@ -1,0 +1,597 @@
+"""Whiteboards over REST: lifecycle, permissions, scene, images, previews and the memory mirror."""
+
+import uuid
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+import pytest
+from sqlalchemy import func, select, text, update
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from syna.config import get_settings
+from syna.memory.models import MemoryItem
+from syna.storage import tasks as storage_tasks
+from syna.storage.models import Attachment
+from syna.whiteboards import document, service, tasks
+from syna.whiteboards.models import Whiteboard, WhiteboardImage
+
+from .conftest import Actor, Api, World
+
+
+@pytest.fixture(autouse=True)
+def storage_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    root = tmp_path / "blobs"
+    monkeypatch.setattr(get_settings(), "storage_dir", root)
+    return root
+
+
+def blobs(root: Path) -> list[Path]:
+    return [path for path in root.rglob("*") if path.is_file()] if root.exists() else []
+
+
+async def upload_image(actor: Actor, board: dict) -> dict:
+    response = await actor.client.post(
+        f"/whiteboards/{board['id']}/images", files={"file": ("logo.png", PNG, "image/png")}
+    )
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
+PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 64
+SVG = b'<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"></svg>'
+
+
+async def create(actor: Actor, project_id: str, title: str = "Board", **fields) -> dict:
+    response = await actor.client.post(
+        f"/projects/{project_id}/whiteboards", json={"title": title, **fields}
+    )
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
+def rectangle(element_id: str, **fields) -> dict:
+    return {"id": element_id, "type": "rectangle", "x": 0, "y": 0, **fields}
+
+
+def label(element_id: str, value: str, **fields) -> dict:
+    return {"id": element_id, "type": "text", "text": value, "x": 0, "y": 0, **fields}
+
+
+async def put_scene(actor: Actor, board: dict, elements: list[dict], files: dict | None = None):
+    current = (await actor.client.get(f"/whiteboards/{board['id']}/scene")).json()
+    return await actor.client.put(
+        f"/whiteboards/{board['id']}/scene",
+        json={"base_version": current["version"], "elements": elements, "files": files or {}},
+    )
+
+
+async def mirror_of(db: AsyncSession, board: dict) -> MemoryItem | None:
+    await db.rollback()
+    return await db.scalar(
+        select(MemoryItem)
+        .where(MemoryItem.external_id == board["id"])
+        .execution_options(populate_existing=True)
+    )
+
+
+async def waiting_jobs(db: AsyncSession) -> list:
+    rows = await db.execute(
+        text(
+            "SELECT args, queueing_lock, scheduled_at FROM procrastinate_jobs "
+            "WHERE task_name = 'whiteboards.mirror' AND status = 'todo'"
+        )
+    )
+    await db.rollback()
+    return list(rows)
+
+
+# --- Lifecycle and permissions ----------------------------------------------
+
+
+async def test_create_list_rename_and_read(world: World) -> None:
+    board = await create(world.editor, world.general, "Architecture")
+
+    assert (board["level_rank"], board["role"], board["version"]) == (10, "editor", 0)
+    assert board["created_by_id"] == str(world.editor.id)
+    renamed = await world.editor.client.patch(
+        f"/whiteboards/{board['id']}", json={"title": "  Architecture v2 "}
+    )
+    assert renamed.json()["title"] == "Architecture v2"
+    listed = await world.viewer.client.get(f"/projects/{world.general}/whiteboards")
+    assert listed.status_code == 200
+    # The viewer (clearance 0) cannot open a level 10 whiteboard, nor learn it exists.
+    assert listed.json() == []
+    open_board = await create(world.owner, world.general, "Open", level_rank=0)
+    listed = (await world.viewer.client.get(f"/projects/{world.general}/whiteboards")).json()
+    assert [item["id"] for item in listed] == [open_board["id"]]
+    assert listed[0]["role"] == "viewer"
+
+
+async def test_roles_clearance_projects_and_workspaces(world: World, api: Api) -> None:
+    board = await create(world.owner, world.general, "Board", level_rank=0)
+    restricted = await create(world.owner, world.general, "Restricted", level_rank=20)
+    secret = await create(world.owner, world.secret, "Plan", level_rank=0)
+    url = f"/whiteboards/{board['id']}"
+
+    # A viewer reads but cannot create or change anything.
+    assert (await world.viewer.client.get(url)).status_code == 200
+    created = await world.viewer.client.post(
+        f"/projects/{world.general}/whiteboards", json={"title": "No"}
+    )
+    assert created.status_code == 403
+    assert (await world.viewer.client.patch(url, json={"title": "No"})).status_code == 403
+    assert (await world.viewer.client.delete(url)).status_code == 403
+    assert (await world.viewer.client.put(url + "/scene", json={})).status_code in (403, 422)
+    # Above the clearance, in a private project, in another workspace: not found.
+    assert (await world.editor.client.get(f"/whiteboards/{restricted['id']}")).status_code == 404
+    assert (await world.editor.client.get(f"/whiteboards/{secret['id']}")).status_code == 404
+    assert (await world.outsider.client.get(url)).status_code == 404
+    assert (
+        await world.outsider.client.get(f"/projects/{world.general}/whiteboards")
+    ).status_code in (
+        403,
+        404,
+    )
+    assert (await api.client().get(url)).status_code == 401
+    # A token reads only what its owner could, and a read-only one cannot write.
+    read_only, _ = await api.token(world.editor, read_only=True)
+    assert (await read_only.get(url)).status_code == 200
+    assert (await read_only.patch(url, json={"title": "No"})).status_code == 403
+    capped, _ = await api.token(world.owner, max_level_rank=0)
+    assert (await capped.get(f"/whiteboards/{restricted['id']}")).status_code == 404
+    assert (await capped.get(url)).status_code == 200
+    # Nobody creates above their clearance.
+    above = await world.editor.client.post(
+        f"/projects/{world.general}/whiteboards", json={"title": "No", "level_rank": 20}
+    )
+    assert above.status_code == 403
+
+
+async def test_raising_and_lowering_the_level(api: Api, world: World, db: AsyncSession) -> None:
+    board = await create(world.editor, world.general, "Plan")
+    url = f"/whiteboards/{board['id']}/level"
+    await put_scene(world.editor, board, [label("t", "Quarterly plan")])
+    await world.editor.client.get(f"/whiteboards/{board['id']}/scene")
+    await tasks.mirror.func(whiteboard_id=board["id"])
+
+    # The editor cannot assign a level above their clearance; the admin can.
+    assert (await world.editor.client.put(url, json={"level_rank": 20})).status_code == 403
+    raised = await world.admin.client.put(url, json={"level_rank": 20})
+    assert raised.status_code == 200
+    assert (raised.json()["applied"], raised.json()["from_rank"]) == (True, 10)
+    assert [member["name"] for member in raised.json()["lost_access"]] == ["Editor"]
+    assert (await world.editor.client.get(f"/whiteboards/{board['id']}")).status_code == 404
+    # The memory mirror was raised in the same transaction, before any job ran.
+    mirror = await mirror_of(db, board)
+    assert mirror is not None
+    assert mirror.level_rank == 20
+    assert mirror.body == "Quarterly plan"
+
+    unconfirmed = await world.admin.client.put(url, json={"level_rank": 10})
+    assert unconfirmed.status_code == 409
+    preview = (await world.admin.client.put(url, json={"level_rank": 10, "dry_run": True})).json()
+    assert (preview["applied"], [m["name"] for m in preview["gained_access"]]) == (
+        False,
+        ["Editor"],
+    )
+    assert (await mirror_of(db, board)).level_rank == 20
+    confirmed = await world.admin.client.put(url, json={"level_rank": 10, "confirm_lowering": True})
+    assert confirmed.json()["applied"] is True
+    assert (await mirror_of(db, board)).level_rank == 10
+    recorded = (await api.audit(world.owner, world.acme, action="whiteboard.change_level"))[0]
+    assert recorded["metadata"]["from"] == 20
+    assert recorded["metadata"]["gained_access"] == 1
+    assert (await world.admin.client.put(url, json={"level_rank": 99})).status_code in (
+        404,
+        409,
+        422,
+    )
+
+
+async def test_trash_restore_and_purge(world: World, db: AsyncSession, storage_dir: Path) -> None:
+    board = await create(world.editor, world.general, "Sketch", level_rank=0)
+    url = f"/whiteboards/{board['id']}"
+    await put_scene(world.editor, board, [label("t", "Remember the milk")])
+    await tasks.mirror.func(whiteboard_id=board["id"])
+
+    assert (await world.viewer.client.delete(url)).status_code == 403
+    assert (await world.editor.client.delete(url)).status_code == 204
+    assert (await world.editor.client.post(url + "/purge")).status_code == 403
+
+    trash = (await world.editor.client.get(f"/projects/{world.general}/whiteboard-trash")).json()
+    assert [item["id"] for item in trash] == [board["id"]]
+    assert datetime.fromisoformat(trash[0]["purge_at"]) - datetime.fromisoformat(
+        trash[0]["trashed_at"]
+    ) == timedelta(days=30)
+    assert (
+        await world.viewer.client.get(f"/projects/{world.general}/whiteboard-trash")
+    ).status_code == 403
+    assert (await world.editor.client.get(f"/projects/{world.general}/whiteboards")).json() == []
+    # Changing a trashed whiteboard is refused, and its mirror is hidden.
+    assert (await world.editor.client.patch(url, json={"title": "x"})).status_code == 409
+    assert (await mirror_of(db, board)).trashed_at is not None
+
+    restored = await world.editor.client.post(url + "/restore")
+    assert restored.status_code == 200
+    assert restored.json()["trashed_at"] is None
+    assert (await mirror_of(db, board)).trashed_at is None
+    assert (await world.editor.client.post(url + "/restore")).status_code == 409
+    assert (await world.admin.client.post(url + "/purge")).status_code == 409
+
+    image = await upload_image(world.editor, board)
+    assert len(blobs(storage_dir)) == 1
+    await world.editor.client.delete(url)
+    # A trashed whiteboard keeps its images from whoever could not open the whiteboard.
+    assert (
+        await world.viewer.client.get(f"/attachments/{image['attachment_id']}")
+    ).status_code == 200
+    assert (
+        await world.outsider.client.get(f"/attachments/{image['attachment_id']}")
+    ).status_code == 404
+    assert (await world.admin.client.post(url + "/purge")).status_code == 204
+    assert (await world.admin.client.get(url)).status_code == 404
+    assert await mirror_of(db, board) is None
+    # The images go with it: the attachment, its link and, through the purge job, the blob.
+    assert (
+        await world.admin.client.get(f"/attachments/{image['attachment_id']}")
+    ).status_code == 404
+    await storage_tasks.purge.func()
+    assert await db.scalar(select(func.count()).select_from(Attachment)) == 0
+    assert await db.scalar(select(func.count()).select_from(WhiteboardImage)) == 0
+    assert blobs(storage_dir) == []
+
+
+async def test_expired_trash_is_purged_by_the_scheduler_function(
+    world: World, db: AsyncSession, storage_dir: Path
+) -> None:
+    old = await create(world.editor, world.general, "Old")
+    await upload_image(world.editor, old)
+    await upload_image(world.editor, await create(world.editor, world.general, "Untouched"))
+    recent = await create(world.editor, world.general, "Recent")
+    kept = await create(world.editor, world.general, "Kept")
+    for board in (old, recent):
+        await world.editor.client.delete(f"/whiteboards/{board['id']}")
+    await db.execute(
+        update(Whiteboard)
+        .where(Whiteboard.id == uuid.UUID(recent["id"]))
+        .values(trashed_at=datetime.now(UTC) + timedelta(days=1))
+    )
+    await db.commit()
+
+    assert await service.purge_expired_trash(db) == 0
+    purged = await service.purge_expired_trash(
+        db, now=datetime.now(UTC) + timedelta(days=30, hours=1)
+    )
+    await db.commit()
+    await storage_tasks.purge.func()
+
+    assert purged == 1
+    assert len(blobs(storage_dir)) == 1
+    assert await db.scalar(select(func.count()).select_from(Attachment)) == 1
+    assert set((await db.scalars(select(Whiteboard.title))).all()) == {
+        "Recent",
+        "Kept",
+        "Untouched",
+    }
+    assert await mirror_of(db, old) is None
+    assert await mirror_of(db, kept) is not None
+    await tasks.purge_trash.func()
+
+
+async def test_move_to_another_project(world: World, api: Api, db: AsyncSession) -> None:
+    other = (await api.create_project(world.owner, world.acme, "Docs"))["id"]
+    board = await create(world.editor, world.general, "Moving", level_rank=0)
+    url = f"/whiteboards/{board['id']}/move"
+
+    assert (await world.viewer.client.post(url, json={"project_id": other})).status_code == 403
+    assert (
+        await world.editor.client.post(url, json={"project_id": world.secret})
+    ).status_code == 404
+    # The other workspace is not reachable from this one.
+    foreign = await world.editor.client.post(url, json={"project_id": world.other_general})
+    assert foreign.status_code in (403, 409)
+
+    moved = await world.editor.client.post(url, json={"project_id": other})
+
+    assert moved.status_code == 200
+    assert moved.json()["project_id"] == other
+    assert [
+        b["id"] for b in (await world.editor.client.get(f"/projects/{other}/whiteboards")).json()
+    ] == [board["id"]]
+    assert (await world.editor.client.get(f"/projects/{world.general}/whiteboards")).json() == []
+    assert str((await mirror_of(db, board)).project_id) == other
+
+
+# --- Scene ------------------------------------------------------------------
+
+
+async def test_the_scene_is_replaced_with_a_base_version(world: World) -> None:
+    board = await create(world.editor, world.general, "Scene", level_rank=0)
+    empty = (await world.viewer.client.get(f"/whiteboards/{board['id']}/scene")).json()
+    assert empty == {"version": 0, "elements": [], "files": {}} or empty["elements"] == []
+
+    elements = [rectangle("back"), rectangle("middle", isDeleted=True), rectangle("front")]
+    first = await world.editor.client.put(
+        f"/whiteboards/{board['id']}/scene",
+        json={"base_version": empty["version"], "elements": elements},
+    )
+
+    assert first.status_code == 200, first.text
+    scene = first.json()
+    assert scene["version"] == 1
+    # Back to front, without what is deleted.
+    assert [element["id"] for element in scene["elements"]] == ["back", "front"]
+    assert (await world.viewer.client.get(f"/whiteboards/{board['id']}/scene")).json() == scene
+    stale = await world.editor.client.put(
+        f"/whiteboards/{board['id']}/scene",
+        json={"base_version": empty["version"], "elements": []},
+    )
+    assert stale.status_code == 409
+    assert "version 1" in stale.json()["detail"]
+    assert (await world.editor.client.get(f"/whiteboards/{board['id']}/scene")).json() == scene
+    # The write is the read of an editor who knows the current version.
+    again = await put_scene(world.editor, board, [rectangle("only")])
+    assert [e["id"] for e in again.json()["elements"]] == ["only"]
+    assert again.json()["version"] == 2
+
+
+async def test_a_scene_must_be_well_formed_and_hold_references_not_images(world: World) -> None:
+    board = await create(world.editor, world.general, "Scene", level_rank=0)
+    url = f"/whiteboards/{board['id']}/scene"
+
+    for elements in (
+        [rectangle("a"), rectangle("a")],
+        [{"type": "rectangle"}],
+        [{"id": "a"}],
+    ):
+        response = await world.editor.client.put(
+            url, json={"base_version": 0, "elements": elements}
+        )
+        assert response.status_code == 422
+    inlined = {
+        "image-1": {
+            "mimeType": "image/png",
+            "dataURL": "data:image/png;base64,AAAA",
+            "id": "image-1",
+        }
+    }
+    response = await world.editor.client.put(
+        url, json={"base_version": 0, "elements": [], "files": inlined}
+    )
+    assert response.status_code == 422
+    assert (
+        await world.viewer.client.put(url, json={"base_version": 0, "elements": []})
+    ).status_code == 403
+
+
+async def test_a_scene_over_the_document_limit_is_refused(world: World, monkeypatch) -> None:
+    from syna.config import get_settings
+
+    monkeypatch.setattr(get_settings(), "realtime_max_document_bytes", 2000)
+    board = await create(world.editor, world.general, "Scene", level_rank=0)
+
+    response = await put_scene(world.editor, board, [label("t", "x" * 5000)])
+
+    assert response.status_code == 413
+    assert (await world.editor.client.get(f"/whiteboards/{board['id']}/scene")).json()[
+        "elements"
+    ] == []
+
+
+# --- The text of a scene ----------------------------------------------------
+
+
+def test_text_comes_from_text_elements_labels_and_frames_top_to_bottom() -> None:
+    elements = [
+        label("lower", "Second line", y=200),
+        {"id": "frame", "type": "frame", "name": "Roadmap", "x": 0, "y": -50},
+        rectangle("box"),
+        label("upper-right", "Right", y=100, x=50),
+        label("upper-left", "Left", y=100, x=0),
+        label("empty", "   ", y=300),
+        {"id": "line", "type": "arrow", "points": [[0, 0]]},
+    ]
+
+    assert document.text_of(elements) == "Roadmap\nLeft\nRight\nSecond line"
+
+
+# --- Images -----------------------------------------------------------------
+
+
+async def test_images_are_attachments_bound_to_the_whiteboard(
+    world: World, api: Api, db: AsyncSession
+) -> None:
+    other = (await api.create_project(world.owner, world.acme, "Docs"))["id"]
+    board = await create(world.editor, world.general, "Pictures", level_rank=0)
+    url = f"/whiteboards/{board['id']}/images"
+
+    uploaded = await world.editor.client.post(url, files={"file": ("logo.png", PNG, "image/png")})
+
+    assert uploaded.status_code == 201, uploaded.text
+    image = uploaded.json()
+    assert image["file"]["mimeType"] == "image/png"
+    assert image["file"]["attachmentId"] == image["attachment_id"]
+    assert image["url"] == f"/api/v1/attachments/{image['attachment_id']}/content"
+    attachment = (await world.editor.client.get(f"/attachments/{image['attachment_id']}")).json()
+    assert (attachment["project_id"], attachment["level_rank"]) == (world.general, 0)
+    # The reference goes in the scene; the scene keeps nothing but the reference.
+    scene = await put_scene(
+        world.editor,
+        board,
+        [{"id": "i", "type": "image", "fileId": "file-1", "x": 0, "y": 0}],
+        {"file-1": image["file"]},
+    )
+    assert scene.json()["files"]["file-1"]["attachmentId"] == image["attachment_id"]
+
+    assert (
+        await world.viewer.client.post(url, files={"file": ("a.png", PNG, "image/png")})
+    ).status_code == 403
+    text_file = await world.editor.client.post(url, files={"file": ("a.txt", b"hi", "text/plain")})
+    assert text_file.status_code == 415
+
+    # The image follows the whiteboard: raised with it, moved with it.
+    await world.admin.client.put(f"/whiteboards/{board['id']}/level", json={"level_rank": 20})
+    await world.admin.client.post(f"/whiteboards/{board['id']}/move", json={"project_id": other})
+    row = await db.scalar(
+        select(Attachment).where(Attachment.id == uuid.UUID(image["attachment_id"]))
+    )
+    await db.refresh(row)
+    assert (str(row.project_id), row.level_rank) == (other, 20)
+    assert (
+        await world.editor.client.get(f"/attachments/{image['attachment_id']}")
+    ).status_code == 404
+
+    # Lowering is explicit, says how many images come along, and brings them: nobody who
+    # can read the lowered whiteboard sees a broken image.
+    level = f"/whiteboards/{board['id']}/level"
+    preview = (await world.admin.client.put(level, json={"level_rank": 10, "dry_run": True})).json()
+    assert preview["images"] == 1
+    assert (
+        await world.editor.client.get(f"/attachments/{image['attachment_id']}")
+    ).status_code == 404
+    lowered = await world.admin.client.put(level, json={"level_rank": 10, "confirm_lowering": True})
+    assert (lowered.json()["applied"], lowered.json()["images"]) == (True, 1)
+    assert (
+        await world.editor.client.get(f"/attachments/{image['attachment_id']}")
+    ).status_code == 200
+    again = (await world.admin.client.put(level, json={"level_rank": 10, "dry_run": True})).json()
+    assert again["images"] == 0
+    recorded = (await api.audit(world.owner, world.acme, action="whiteboard.change_level"))[0]
+    assert recorded["metadata"]["images"] == 1
+
+
+# --- Preview ----------------------------------------------------------------
+
+
+async def test_the_preview_is_stored_by_editors_and_served_to_readers(
+    world: World, api: Api
+) -> None:
+    board = await create(world.owner, world.general, "Preview", level_rank=0)
+    restricted = await create(world.owner, world.general, "Hidden", level_rank=20)
+    url = f"/whiteboards/{board['id']}/preview"
+
+    assert (await world.viewer.client.get(url)).status_code == 404
+    png = await world.editor.client.put(url, content=PNG, headers={"Content-Type": "image/png"})
+    assert png.status_code == 204
+    served = await world.viewer.client.get(url)
+    assert (served.status_code, served.content, served.headers["content-type"]) == (
+        200,
+        PNG,
+        "image/png",
+    )
+    assert served.headers["x-content-type-options"] == "nosniff"
+    assert (await world.editor.client.get(f"/whiteboards/{board['id']}")).json()[
+        "has_preview"
+    ] is True
+    svg = await world.editor.client.put(url, content=SVG, headers={"Content-Type": "image/svg+xml"})
+    assert svg.status_code == 204
+    assert (await world.viewer.client.get(url)).content == SVG
+
+    headers = {"Content-Type": "image/png"}
+    assert (await world.viewer.client.put(url, content=PNG, headers=headers)).status_code == 403
+    assert (await world.outsider.client.get(url)).status_code == 404
+    assert (await api.client().get(url)).status_code == 401
+    assert (await world.editor.client.put(url, content=SVG, headers=headers)).status_code == 422
+    assert (
+        await world.editor.client.put(url, content=b"<html>", headers={"Content-Type": "text/html"})
+    ).status_code == 415
+    huge = PNG + b"\x00" * service.PREVIEW_MAX_BYTES
+    assert (await world.editor.client.put(url, content=huge, headers=headers)).status_code == 413
+    # Another whiteboard's preview, above the clearance of the reader, is not found.
+    hidden = f"/whiteboards/{restricted['id']}/preview"
+    await world.admin.client.put(hidden, content=PNG, headers=headers)
+    assert (await world.editor.client.get(hidden)).status_code == 404
+    assert (await world.admin.client.get(hidden)).status_code == 200
+
+
+# --- The memory mirror ------------------------------------------------------
+
+
+async def test_the_memory_mirror_follows_the_whiteboard(world: World, db: AsyncSession) -> None:
+    board = await create(world.editor, world.general, "Retro", level_rank=10)
+
+    # From the start, so that the whiteboard can be found by its title.
+    mirror = await mirror_of(db, board)
+    assert mirror is not None
+    assert (mirror.kind.value, mirror.source_type, mirror.item_type) == (
+        "page",
+        "whiteboard",
+        "whiteboard",
+    )
+    assert (mirror.title, mirror.body, mirror.level_rank) == ("Retro", "", 10)
+    assert str(mirror.project_id) == world.general
+
+    await put_scene(
+        world.editor,
+        board,
+        [
+            label("a", "What went well", y=0),
+            {"id": "f", "type": "frame", "name": "Sprint 12", "x": 0, "y": -9},
+        ],
+    )
+    # The text is copied by a job, a little after the change; until then the mirror is as it was.
+    jobs = await waiting_jobs(db)
+    assert len(jobs) == 1
+    assert jobs[0].queueing_lock == f"whiteboard-mirror:{board['id']}"
+    assert jobs[0].scheduled_at > datetime.now(UTC) + timedelta(seconds=20)
+    assert (await mirror_of(db, board)).body == ""
+    state = await db.scalar(
+        select(Whiteboard.mirror_state).where(Whiteboard.id == uuid.UUID(board["id"]))
+    )
+    assert state.value == "pending"
+
+    await put_scene(
+        world.editor, board, [label("a", "What went well", y=0), label("b", "What to fix", y=10)]
+    )
+    # One waiting job per whiteboard, however many changes.
+    assert len(await waiting_jobs(db)) == 1
+
+    await tasks.mirror.func(whiteboard_id=board["id"])
+    await tasks.mirror.func(whiteboard_id=board["id"])
+
+    assert (await mirror_of(db, board)).body == "What went well\nWhat to fix"
+    state = await db.scalar(
+        select(Whiteboard.mirror_state).where(Whiteboard.id == uuid.UUID(board["id"]))
+    )
+    assert state.value == "done"
+    # Renaming updates the title at once.
+    await world.editor.client.patch(f"/whiteboards/{board['id']}", json={"title": "Retro Q4"})
+    assert (await mirror_of(db, board)).title == "Retro Q4"
+
+
+async def test_a_pending_mirror_is_swept_when_its_job_was_lost(
+    world: World, db: AsyncSession
+) -> None:
+    board = await create(world.editor, world.general, "Lost job")
+    await put_scene(world.editor, board, [label("a", "Do not lose me")])
+    await db.execute(text("DELETE FROM procrastinate_jobs"))
+    await db.commit()
+
+    assert await tasks.sweep_mirrors.func() is None
+    assert await waiting_jobs(db) == []
+    # Not stale yet: the sweeper leaves it for its job.
+    await db.execute(
+        update(Whiteboard).values(mirror_requested_at=datetime.now(UTC) - timedelta(hours=1))
+    )
+    await db.commit()
+    await tasks.sweep_mirrors.func()
+
+    assert len(await waiting_jobs(db)) == 1
+    await tasks.mirror.func(whiteboard_id=board["id"])
+    assert (await mirror_of(db, board)).body == "Do not lose me"
+
+
+async def test_a_trashed_whiteboard_is_not_mirrored_until_it_is_restored(
+    world: World, db: AsyncSession
+) -> None:
+    board = await create(world.editor, world.general, "Draft")
+    await put_scene(world.editor, board, [label("a", "Written before the trash")])
+    await world.editor.client.delete(f"/whiteboards/{board['id']}")
+
+    await tasks.mirror.func(whiteboard_id=board["id"])
+
+    assert (await mirror_of(db, board)).trashed_at is not None
+    await world.editor.client.post(f"/whiteboards/{board['id']}/restore")
+    mirror = await mirror_of(db, board)
+    assert mirror.trashed_at is None
+    assert mirror.body == "Written before the trash"

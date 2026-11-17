@@ -1,0 +1,990 @@
+"""Pages: the tree, confidentiality levels, trash, revisions and stored content.
+
+Functions add and flush; the caller commits. Who may read or change a page is
+decided by ``syna.permissions``: every query that returns pages joins the
+access scope of the caller through :func:`visible_pages`.
+
+The tree keeps two invariants, under a lock on the project so that concurrent
+changes cannot break them: a page lives in the project of its parent, and it is
+at least as confidential as its parent. Everyone who can open a page can
+therefore open all its ancestors.
+"""
+
+import uuid
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+from fastapi import HTTPException, status
+from sqlalchemy import CTE, Select, delete, exists, func, literal, select, update
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased, undefer
+
+from syna import events, permissions
+from syna.auth.models import User
+from syna.config import get_settings
+from syna.pages.models import Page, PageKind, PageRevision, PageRevisionKind
+from syna.pages.schemas import (
+    PageAudienceMember,
+    PageBreadcrumb,
+    PageLevelChange,
+    PageNode,
+    PageOut,
+    PageRevisionOut,
+    TrashedPage,
+)
+from syna.permissions import Principal, ProjectAccess
+from syna.workspaces.models import Project, Role
+from syna.workspaces.service import ensure_level_exists
+
+# How long a page stays in the trash before `purge_expired_trash` deletes it.
+TRASH_RETENTION = timedelta(days=get_settings().trash_retention_days)
+# While a page is edited, the state it had is kept as a revision at most this often.
+AUTO_REVISION_INTERVAL = timedelta(minutes=10)
+
+
+@dataclass(frozen=True, slots=True)
+class PageAccess:
+    """A page the caller can open, with the caller's role and clearance in its project."""
+
+    page: Page
+    access: ProjectAccess
+    has_children: bool
+    principal: Principal
+
+
+def _conflict(detail: str) -> HTTPException:
+    return HTTPException(status.HTTP_409_CONFLICT, detail)
+
+
+def _not_found(detail: str) -> HTTPException:
+    return HTTPException(status.HTTP_404_NOT_FOUND, detail)
+
+
+# --- Reading ----------------------------------------------------------------
+
+
+def visible_pages(principal: Principal, *, project_id: uuid.UUID | None = None) -> Select:
+    """``SELECT Page, role, clearance_rank, has_children`` for the pages the caller can open.
+
+    Trashed pages are included: filter on ``Page.trashed_at``. ``has_children``
+    only counts children the caller can open, so it never reveals a hidden one.
+    """
+    scope = permissions.access_scope_cte(principal, project_id=project_id)
+    child = aliased(Page)
+    has_children = exists().where(
+        child.parent_id == Page.id,
+        child.trashed_at.is_(None),
+        permissions.content_visible(principal, scope, child.project_id, child.level_rank),
+    )
+    return select(
+        Page, scope.c.role, scope.c.clearance_rank, has_children.label("has_children")
+    ).join(scope, permissions.content_visible(principal, scope, Page.project_id, Page.level_rank))
+
+
+async def find_page(
+    session: AsyncSession, principal: Principal, page_id: uuid.UUID
+) -> PageAccess | None:
+    row = (
+        await session.execute(
+            visible_pages(principal)
+            .where(Page.id == page_id)
+            .execution_options(populate_existing=True)
+        )
+    ).one_or_none()
+    if row is None:
+        return None
+    page: Page = row.Page
+    access = ProjectAccess(
+        principal.user_id, page.workspace_id, page.project_id, row.role, row.clearance_rank
+    )
+    return PageAccess(page, access, row.has_children, principal)
+
+
+async def get_page(
+    session: AsyncSession,
+    principal: Principal,
+    page_id: uuid.UUID,
+    minimum: Role = Role.VIEWER,
+    *,
+    in_trash: bool | None = None,
+) -> PageAccess:
+    """The page, or 404 when the caller cannot open it (its existence is not revealed).
+
+    ``in_trash`` requires the page to be in the trash, or not to be.
+    """
+    found = await find_page(session, principal, page_id)
+    if found is None:
+        raise _not_found("Page not found")
+    permissions.ensure_role(found.access, minimum)
+    if in_trash is False and found.page.trashed_at is not None:
+        raise _conflict("This page is in the trash")
+    if in_trash is True and found.page.trashed_at is None:
+        raise _conflict("This page is not in the trash")
+    return found
+
+
+def _node(page: Page, has_children: bool) -> dict[str, Any]:
+    return {
+        "id": page.id,
+        "project_id": page.project_id,
+        "parent_id": page.parent_id,
+        "kind": page.kind,
+        "title": page.title,
+        "icon": page.icon,
+        "level_rank": page.level_rank,
+        "has_children": has_children,
+        "updated_at": page.updated_at,
+    }
+
+
+async def list_children(
+    session: AsyncSession,
+    principal: Principal,
+    *,
+    project_id: uuid.UUID,
+    parent_id: uuid.UUID | None,
+) -> list[PageNode]:
+    """The pages under a parent, or at the root, that the caller can open."""
+    rows = await session.execute(
+        visible_pages(principal, project_id=project_id)
+        .where(Page.parent_id.is_not_distinct_from(parent_id), Page.trashed_at.is_(None))
+        .order_by(Page.position, Page.id)
+    )
+    return [PageNode(**_node(row.Page, row.has_children)) for row in rows]
+
+
+async def breadcrumbs(
+    session: AsyncSession, principal: Principal, page: Page
+) -> list[PageBreadcrumb]:
+    """The ancestors of a page, from the root down."""
+    if page.parent_id is None:
+        return []
+    ancestors = (
+        select(Page.id, Page.parent_id, literal(0).label("depth"))
+        .where(Page.id == page.parent_id)
+        .cte("ancestors", recursive=True)
+    )
+    parent = aliased(Page)
+    ancestors = ancestors.union_all(
+        select(parent.id, parent.parent_id, ancestors.c.depth + 1).join(
+            ancestors, parent.id == ancestors.c.parent_id
+        )
+    )
+    scope = permissions.access_scope_cte(principal, project_id=page.project_id)
+    rows = await session.execute(
+        select(Page.id, Page.title, Page.icon)
+        .join(ancestors, ancestors.c.id == Page.id)
+        .join(
+            scope, permissions.content_visible(principal, scope, Page.project_id, Page.level_rank)
+        )
+        .order_by(ancestors.c.depth.desc())
+    )
+    return [PageBreadcrumb(id=row.id, title=row.title, icon=row.icon) for row in rows]
+
+
+async def page_out(session: AsyncSession, principal: Principal, page_id: uuid.UUID) -> PageOut:
+    """The page as the API returns it, read again so that it reflects the last change."""
+    found = await get_page(session, principal, page_id)
+    page = found.page
+    return PageOut(
+        **_node(page, found.has_children),
+        workspace_id=page.workspace_id,
+        version=page.version,
+        created_by_id=page.created_by_id,
+        updated_by_id=page.updated_by_id,
+        created_at=page.created_at,
+        trashed_at=page.trashed_at,
+        breadcrumbs=await breadcrumbs(session, principal, page),
+        role=found.access.role,
+    )
+
+
+# --- The tree ---------------------------------------------------------------
+
+
+def _subtree(root_id: uuid.UUID) -> CTE:
+    """Ids of a page and of all its descendants, trashed or not."""
+    tree = select(Page.id).where(Page.id == root_id).cte("subtree", recursive=True)
+    return tree.union_all(select(Page.id).join(tree, Page.parent_id == tree.c.id))
+
+
+async def _lock_tree(session: AsyncSession, page: Page | None, *project_ids: uuid.UUID) -> None:
+    """Serialize tree changes in the projects involved and read the page again under the lock."""
+    ids = {*project_ids}
+    if page is not None:
+        ids.add(page.project_id)
+    await session.execute(
+        select(Project.id)
+        .where(Project.id.in_(ids))
+        .order_by(Project.id)
+        .with_for_update(key_share=True)
+    )
+    if page is not None:
+        fresh = await session.get(Page, page.id, populate_existing=True)
+        if fresh is None:
+            raise _not_found("Page not found")
+        if fresh.project_id not in ids:
+            raise _conflict("The page was moved in the meantime: try again")
+
+
+async def _relock(
+    session: AsyncSession,
+    found: PageAccess,
+    minimum: Role,
+    *,
+    in_trash: bool | None,
+    project_ids: tuple[uuid.UUID, ...] = (),
+) -> PageAccess:
+    """Lock the tree, then check the caller's access again against the page as it is now.
+
+    The check made before waiting for the lock can be out of date: another
+    change may have raised, moved or trashed the page in the meantime.
+    """
+    await _lock_tree(session, found.page, *project_ids)
+    return await get_page(session, found.principal, found.page.id, minimum, in_trash=in_trash)
+
+
+async def lock_for_content(session: AsyncSession, found: PageAccess) -> PageAccess:
+    """Before writing the content of a page: wait for tree and level changes, check again.
+
+    Holds a share lock on the project until the transaction ends, so no level
+    change, move or trash of the page runs between the check and the write.
+    The write itself may run in a session of its own (the realtime room): the
+    share lock does not block it.
+    """
+    await session.execute(
+        select(Project.id).where(Project.id == found.page.project_id).with_for_update(read=True)
+    )
+    project_id = found.page.project_id
+    fresh = await get_page(session, found.principal, found.page.id, Role.EDITOR, in_trash=False)
+    if fresh.page.project_id != project_id:
+        raise _conflict("The page was moved in the meantime: try again")
+    return fresh
+
+
+async def _ensure_subtree_reachable(
+    session: AsyncSession, principal: Principal, page: Page, *conditions: Any
+) -> None:
+    """Refuse to change a subtree that holds pages the caller cannot open.
+
+    Moving, trashing, restoring or purging a page acts on its descendants too:
+    one the caller cannot open is never changed on their behalf. The refusal
+    says nothing about how many such pages there are or what they are.
+    """
+    scope = permissions.access_scope_cte(principal, project_id=page.project_id)
+    reachable = select(Page.id).join(
+        scope, permissions.content_visible(principal, scope, Page.project_id, Page.level_rank)
+    )
+    hidden = await session.scalar(
+        select(Page.id)
+        .where(Page.id.in_(select(_subtree(page.id).c.id)), Page.id.not_in(reachable), *conditions)
+        .limit(1)
+    )
+    if hidden is not None:
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN,
+            "This page contains sub-pages you cannot access: "
+            "ask someone who can open them to do this",
+        )
+
+
+async def _get_in_project(
+    session: AsyncSession,
+    principal: Principal,
+    page_id: uuid.UUID,
+    project_id: uuid.UUID,
+    what: str,
+) -> Page:
+    """A page named in a request body: one the caller can open, in the project, not trashed."""
+    found = await find_page(session, principal, page_id)
+    if found is None or found.page.project_id != project_id or found.page.trashed_at is not None:
+        raise _not_found(f"{what} not found in this project")
+    return found.page
+
+
+async def _next_position(
+    session: AsyncSession, project_id: uuid.UUID, parent_id: uuid.UUID | None
+) -> int:
+    position = await session.scalar(
+        select(func.coalesce(func.max(Page.position), -1) + 1).where(
+            Page.project_id == project_id, Page.parent_id.is_not_distinct_from(parent_id)
+        )
+    )
+    return position or 0
+
+
+async def _place(session: AsyncSession, page: Page, before_id: uuid.UUID | None) -> None:
+    """Put the page before a sibling, or last, and renumber the siblings."""
+    siblings = list(
+        await session.scalars(
+            select(Page.id)
+            .where(
+                Page.project_id == page.project_id,
+                Page.parent_id.is_not_distinct_from(page.parent_id),
+                Page.id != page.id,
+            )
+            .order_by(Page.position, Page.id)
+        )
+    )
+    siblings.insert(siblings.index(before_id) if before_id else len(siblings), page.id)
+    await session.execute(
+        update(Page),
+        [{"id": sibling, "position": position} for position, sibling in enumerate(siblings)],
+    )
+
+
+async def create_page(
+    session: AsyncSession,
+    principal: Principal,
+    access: ProjectAccess,
+    *,
+    title: str,
+    kind: PageKind,
+    icon: str | None,
+    parent_id: uuid.UUID | None,
+    level_rank: int | None,
+) -> Page:
+    """Create a page. It takes the level of its parent, or of the project at the root."""
+    await _lock_tree(session, None, access.project_id)
+    if parent_id is None:
+        floor = None
+        default = await session.scalar(
+            select(Project.default_level_rank).where(Project.id == access.project_id)
+        )
+    else:
+        parent = await _get_in_project(session, principal, parent_id, access.project_id, "Parent")
+        floor = default = parent.level_rank
+    if level_rank is None:
+        level_rank = default
+    elif floor is not None and level_rank < floor:
+        raise _conflict("A page cannot be less confidential than its parent")
+    else:
+        await ensure_level_exists(session, access.workspace_id, level_rank)
+    permissions.ensure_can_assign_level(access, level_rank)
+    page = Page(
+        workspace_id=access.workspace_id,
+        project_id=access.project_id,
+        parent_id=parent_id,
+        kind=kind,
+        title=title,
+        icon=icon,
+        level_rank=level_rank,
+        position=await _next_position(session, access.project_id, parent_id),
+        created_by_id=access.user_id,
+        updated_by_id=access.user_id,
+    )
+    session.add(page)
+    await session.flush()
+    await events.emit(
+        session,
+        "page.create",
+        workspace_id=page.workspace_id,
+        target_type="page",
+        target_id=page.id,
+        metadata={
+            "project_id": page.project_id,
+            "parent_id": parent_id,
+            "kind": kind,
+            "level_rank": level_rank,
+        },
+        payload={"title": title},
+    )
+    return page
+
+
+async def update_page(session: AsyncSession, found: PageAccess, changes: dict[str, Any]) -> None:
+    """Rename or change the icon. ``changes`` holds only the fields to change."""
+    found = await lock_for_content(session, found)
+    page = found.page
+    title = changes.get("title")
+    renamed = title is not None and title != page.title
+    if renamed:
+        page.title = title
+    if "icon" in changes:
+        page.icon = changes["icon"]
+    if not session.is_modified(page):
+        return
+    page.updated_at = datetime.now(UTC)
+    page.updated_by_id = found.access.user_id
+    await session.flush()
+    if renamed:
+        await events.emit(
+            session,
+            "page.rename",
+            workspace_id=page.workspace_id,
+            target_type="page",
+            target_id=page.id,
+            payload={"title": title},
+        )
+
+
+async def _is_inside(session: AsyncSession, root_id: uuid.UUID, page_id: uuid.UUID) -> bool:
+    subtree = _subtree(root_id)
+    return bool(await session.scalar(select(exists().where(subtree.c.id == page_id))))
+
+
+async def _raise_descendants(session: AsyncSession, page: Page) -> list[uuid.UUID]:
+    """Raise the descendants that are below the level of the page; returns their ids."""
+    raised = await session.scalars(
+        update(Page)
+        .where(Page.id.in_(select(_subtree(page.id).c.id)), Page.level_rank < page.level_rank)
+        .values(level_rank=page.level_rank)
+        .returning(Page.id)
+        .execution_options(synchronize_session=False)
+    )
+    return list(raised)
+
+
+async def move_page(
+    session: AsyncSession,
+    principal: Principal,
+    found: PageAccess,
+    *,
+    project_id: uuid.UUID | None,
+    parent_id: uuid.UUID | None,
+    before_id: uuid.UUID | None,
+) -> list[uuid.UUID]:
+    """Move a page with its subtree, or reorder it among its siblings.
+
+    Under a more confidential parent the page and the descendants below that
+    level are raised to it. Returns the ids of the pages whose audience changed:
+    the ones raised, or the whole subtree when it went to another project.
+    """
+    target_project = project_id or found.page.project_id
+    found = await _relock(
+        session, found, Role.EDITOR, in_trash=False, project_ids=(target_project,)
+    )
+    page = found.page
+    origin = {"project_id": page.project_id, "parent_id": page.parent_id}
+    if target_project != page.project_id:
+        target = await permissions.require_project_access(
+            session, principal, target_project, Role.EDITOR
+        )
+        if target.workspace_id != page.workspace_id:
+            raise _conflict("A page cannot be moved to another workspace")
+
+    parent = None
+    if parent_id is not None:
+        parent = await _get_in_project(session, principal, parent_id, target_project, "Parent")
+        if await _is_inside(session, page.id, parent.id):
+            raise _conflict("A page cannot be moved inside itself")
+    if before_id is not None:
+        before = await _get_in_project(
+            session, principal, before_id, target_project, "The page to place this one before"
+        )
+        if before.parent_id != parent_id or before.id == page.id:
+            raise _conflict("The page to place this one before is not under the new parent")
+
+    affected: list[uuid.UUID] = []
+    if target_project != page.project_id:
+        # The members of the target project would reach the whole subtree.
+        await _ensure_subtree_reachable(session, principal, page)
+        # Detached first: at every statement a child is in the project of its parent.
+        page.parent_id = None
+        await session.flush()
+        affected = list(
+            await session.scalars(
+                update(Page)
+                .where(Page.id.in_(select(_subtree(page.id).c.id)))
+                .values(project_id=target_project)
+                .returning(Page.id)
+                .execution_options(synchronize_session=False)
+            )
+        )
+        await session.refresh(page)
+    page.parent_id = parent_id
+    await session.flush()
+    await _place(session, page, before_id)
+
+    old_level = page.level_rank
+    raised: list[uuid.UUID] = []
+    if parent is not None and parent.level_rank > old_level:
+        page.level_rank = parent.level_rank
+        await session.flush()
+        raised = [page.id, *await _raise_descendants(session, page)]
+
+    if origin != {"project_id": target_project, "parent_id": parent_id}:
+        await events.emit(
+            session,
+            "page.move",
+            workspace_id=page.workspace_id,
+            target_type="page",
+            target_id=page.id,
+            metadata={"from": origin, "to": {"project_id": target_project, "parent_id": parent_id}},
+        )
+    if raised:
+        await events.emit(
+            session,
+            "page.change_level",
+            workspace_id=page.workspace_id,
+            target_type="page",
+            target_id=page.id,
+            metadata={"from": old_level, "to": page.level_rank, "reason": "move"},
+            payload={"page_ids": raised},
+        )
+    return affected or raised
+
+
+# --- Confidentiality level --------------------------------------------------
+
+
+async def _audience(
+    session: AsyncSession, page: Page, low: int, high: int
+) -> list[PageAudienceMember]:
+    """Members who reach the project of the page with a clearance in ``[low, high)``."""
+    overview = permissions.workspace_access_overview(page.workspace_id).subquery()
+    rows = await session.execute(
+        select(User.id, User.name)
+        .join(overview, overview.c.user_id == User.id)
+        .where(
+            overview.c.project_id == page.project_id,
+            overview.c.clearance_rank >= low,
+            overview.c.clearance_rank < high,
+        )
+        .order_by(User.name, User.id)
+    )
+    return [PageAudienceMember(user_id=row.id, name=row.name) for row in rows]
+
+
+async def change_level(
+    session: AsyncSession,
+    principal: Principal,
+    found: PageAccess,
+    level_rank: int,
+    *,
+    confirm_lowering: bool,
+    dry_run: bool,
+) -> tuple[PageLevelChange, list[uuid.UUID]]:
+    """Change the level of a page; returns the outcome and the ids of the pages changed.
+
+    Raising also raises the descendants that would fall below the page.
+    Lowering is refused below the parent, widens the audience and must be
+    confirmed: ``dry_run`` returns who would gain access without changing anything.
+    """
+    found = await _relock(session, found, Role.EDITOR, in_trash=False)
+    page = found.page
+    old = page.level_rank
+    await ensure_level_exists(session, page.workspace_id, level_rank)
+    permissions.ensure_can_assign_level(found.access, level_rank)
+    lowering = level_rank < old
+    if lowering and page.parent_id is not None:
+        floor = await session.scalar(select(Page.level_rank).where(Page.id == page.parent_id))
+        if floor is not None and level_rank < floor:
+            raise _conflict("A page cannot be less confidential than its parent")
+
+    audience = await _audience(session, page, min(old, level_rank), max(old, level_rank))
+    below = await session.scalar(
+        select(func.count())
+        .select_from(Page)
+        .where(
+            Page.id.in_(select(_subtree(page.id).c.id)),
+            Page.id != page.id,
+            Page.level_rank < level_rank,
+        )
+    )
+    changed: list[uuid.UUID] = []
+    applied = not dry_run and level_rank != old
+    if applied:
+        if lowering and not confirm_lowering:
+            raise _conflict(
+                "Lowering the level lets more people open the page: confirm it explicitly"
+            )
+        page.level_rank = level_rank
+        await session.flush()
+        changed = [page.id, *await _raise_descendants(session, page)]
+        await events.emit(
+            session,
+            "page.change_level",
+            workspace_id=page.workspace_id,
+            target_type="page",
+            target_id=page.id,
+            metadata={
+                "from": old,
+                "to": level_rank,
+                "gained_access": len(audience) if lowering else 0,
+                "lost_access": 0 if lowering else len(audience),
+                "raised_descendants": len(changed) - 1,
+            },
+            payload={"page_ids": changed},
+        )
+    outcome = PageLevelChange(
+        applied=applied,
+        from_rank=old,
+        to_rank=level_rank,
+        gained_access=audience if lowering else [],
+        lost_access=[] if lowering else audience,
+        raised_descendants=below or 0,
+        page=await page_out(session, principal, page.id),
+    )
+    return outcome, changed
+
+
+# --- Trash ------------------------------------------------------------------
+
+
+async def trash_page(session: AsyncSession, found: PageAccess) -> list[uuid.UUID]:
+    """Move a page and its subtree to the trash; returns the ids of the pages trashed."""
+    found = await _relock(session, found, Role.EDITOR, in_trash=False)
+    page = found.page
+    await _ensure_subtree_reachable(session, found.principal, page, Page.trashed_at.is_(None))
+    trashed = list(
+        await session.scalars(
+            update(Page)
+            .where(Page.id.in_(select(_subtree(page.id).c.id)), Page.trashed_at.is_(None))
+            .values(trashed_at=datetime.now(UTC))
+            .returning(Page.id)
+            .execution_options(synchronize_session=False)
+        )
+    )
+    await events.emit(
+        session,
+        "page.trash",
+        workspace_id=page.workspace_id,
+        target_type="page",
+        target_id=page.id,
+        payload={"page_ids": trashed},
+    )
+    return trashed
+
+
+async def restore_page(session: AsyncSession, found: PageAccess) -> list[uuid.UUID]:
+    """Take a page out of the trash with the subtree that was trashed with it.
+
+    A page whose parent is still in the trash comes back at the root of its project.
+    """
+    found = await _relock(session, found, Role.EDITOR, in_trash=True)
+    page = found.page
+    batch = page.trashed_at
+    await _ensure_subtree_reachable(session, found.principal, page, Page.trashed_at == batch)
+    if page.parent_id is not None:
+        parent_trashed = await session.scalar(
+            select(Page.trashed_at).where(Page.id == page.parent_id)
+        )
+        if parent_trashed is not None:
+            page.parent_id = None
+            page.position = await _next_position(session, page.project_id, None)
+            await session.flush()
+    restored = list(
+        await session.scalars(
+            update(Page)
+            .where(Page.id.in_(select(_subtree(page.id).c.id)), Page.trashed_at == batch)
+            .values(trashed_at=None)
+            .returning(Page.id)
+            .execution_options(synchronize_session=False)
+        )
+    )
+    await events.emit(
+        session,
+        "page.restore",
+        workspace_id=page.workspace_id,
+        target_type="page",
+        target_id=page.id,
+        payload={"page_ids": restored},
+    )
+    return restored
+
+
+async def list_trash(
+    session: AsyncSession, principal: Principal, project_id: uuid.UUID
+) -> list[TrashedPage]:
+    """Trashed pages the caller can open: one entry per subtree trashed together."""
+    parent = aliased(Page)
+    rows = await session.execute(
+        visible_pages(principal, project_id=project_id)
+        .outerjoin(parent, parent.id == Page.parent_id)
+        .where(Page.trashed_at.is_not(None), parent.trashed_at.is_distinct_from(Page.trashed_at))
+        .order_by(Page.trashed_at.desc(), Page.id)
+    )
+    return [
+        TrashedPage(
+            id=page.id,
+            project_id=page.project_id,
+            kind=page.kind,
+            title=page.title,
+            icon=page.icon,
+            level_rank=page.level_rank,
+            trashed_at=page.trashed_at,
+            purge_at=page.trashed_at + TRASH_RETENTION,
+        )
+        for page in (row.Page for row in rows)
+    ]
+
+
+async def _record_purge(
+    session: AsyncSession,
+    workspace_id: uuid.UUID,
+    page_id: uuid.UUID,
+    reason: str,
+    page_ids: list[uuid.UUID],
+) -> None:
+    await events.emit(
+        session,
+        "page.purge",
+        workspace_id=workspace_id,
+        target_type="page",
+        target_id=page_id,
+        metadata={"reason": reason},
+        payload={"page_ids": page_ids},
+    )
+
+
+async def purge_page(session: AsyncSession, found: PageAccess) -> list[uuid.UUID]:
+    """Delete a trashed page and its subtree for good; returns the ids of the pages deleted."""
+    found = await _relock(session, found, Role.ADMIN, in_trash=True)
+    page = found.page
+    await _ensure_subtree_reachable(session, found.principal, page)
+    purged = list(await session.scalars(select(_subtree(page.id).c.id)))
+    await session.execute(delete(Page).where(Page.id == page.id))
+    await _record_purge(session, page.workspace_id, page.id, "manual", purged)
+    return purged
+
+
+async def purge_expired_trash(session: AsyncSession, *, now: datetime | None = None) -> int:
+    """Delete for good the pages trashed more than `TRASH_RETENTION` ago.
+
+    Run daily by the task ``pages.purge_trash``; the caller commits. Returns the
+    number of pages deleted.
+    """
+    cutoff = (now or datetime.now(UTC)) - TRASH_RETENTION
+    rows = (
+        await session.execute(
+            delete(Page).where(Page.trashed_at < cutoff).returning(Page.id, Page.workspace_id)
+        )
+    ).all()
+    for row in rows:
+        await _record_purge(session, row.workspace_id, row.id, "expired", [row.id])
+    return len(rows)
+
+
+# --- Stored content and revisions -------------------------------------------
+
+
+async def _add_revision(
+    session: AsyncSession,
+    *,
+    workspace_id: uuid.UUID,
+    page_id: uuid.UUID,
+    kind: PageRevisionKind,
+    title: str,
+    state: bytes,
+    page_version: int,
+    level_rank: int,
+    user_id: uuid.UUID | None,
+    label: str | None = None,
+    restored_from_id: uuid.UUID | None = None,
+) -> PageRevision:
+    revision = PageRevision(
+        page_id=page_id,
+        kind=kind,
+        label=label,
+        title=title,
+        state=state,
+        page_version=page_version,
+        level_rank=level_rank,
+        created_by_id=user_id,
+        restored_from_id=restored_from_id,
+        # Not the transaction time: two revisions kept by one change stay in order.
+        created_at=datetime.now(UTC),
+    )
+    session.add(revision)
+    await session.flush()
+    await events.emit(
+        session,
+        "page_revision.create",
+        workspace_id=workspace_id,
+        target_type="page_revision",
+        target_id=revision.id,
+        metadata={"page_id": page_id, "kind": kind, "restored_from_id": restored_from_id},
+        actor_user_id=user_id,
+        # Automatic revisions are routine: only the ones a person asked for are audited.
+        audit=kind is not PageRevisionKind.AUTO,
+    )
+    return revision
+
+
+async def store_content(
+    session: AsyncSession,
+    page_id: uuid.UUID,
+    *,
+    state: bytes,
+    text: str,
+    snapshot: dict[str, Any] | None,
+    editor_id: uuid.UUID | None,
+    restored_from_id: uuid.UUID | None = None,
+) -> int | None:
+    """Store the document of a page with what was derived from it; returns the new version.
+
+    The state being replaced is kept as an automatic revision when the last
+    revision is older than `AUTO_REVISION_INTERVAL`, and always before a
+    restore, so that no restore loses work. Returns None when the page is gone.
+    """
+    page = (
+        await session.execute(
+            select(
+                Page.workspace_id,
+                Page.title,
+                Page.state,
+                Page.version,
+                Page.level_rank,
+                Page.content_text,
+                Page.created_at,
+                Page.updated_by_id,
+            )
+            .where(Page.id == page_id)
+            .with_for_update()
+        )
+    ).one_or_none()
+    if page is None:
+        return None
+    last = (
+        await session.execute(
+            select(PageRevision.page_version, PageRevision.created_at)
+            .where(PageRevision.page_id == page_id)
+            .order_by(PageRevision.created_at.desc(), PageRevision.id)
+            .limit(1)
+        )
+    ).one_or_none()
+    now = datetime.now(UTC)
+    kept = last is not None and last.page_version == page.version
+    due = now - (last.created_at if last else page.created_at) >= AUTO_REVISION_INTERVAL
+    if page.state is not None and not kept and (due or restored_from_id is not None):
+        await _add_revision(
+            session,
+            workspace_id=page.workspace_id,
+            page_id=page_id,
+            kind=PageRevisionKind.AUTO,
+            title=page.title,
+            state=page.state,
+            page_version=page.version,
+            level_rank=page.level_rank,
+            user_id=page.updated_by_id,
+        )
+
+    version = page.version + 1
+    await session.execute(
+        update(Page)
+        .where(Page.id == page_id)
+        .values(
+            state=state,
+            content_text=text,
+            content_json=snapshot,
+            version=version,
+            updated_at=now,
+            updated_by_id=editor_id or page.updated_by_id,
+        )
+        .execution_options(synchronize_session=False)
+    )
+    if restored_from_id is not None:
+        await _add_revision(
+            session,
+            workspace_id=page.workspace_id,
+            page_id=page_id,
+            kind=PageRevisionKind.RESTORE,
+            title=page.title,
+            state=state,
+            page_version=version,
+            level_rank=page.level_rank,
+            user_id=editor_id,
+            restored_from_id=restored_from_id,
+        )
+    await events.emit(
+        session,
+        "page.change_content",
+        workspace_id=page.workspace_id,
+        target_type="page",
+        target_id=page_id,
+        actor_user_id=editor_id,
+        payload={"text": text, "text_changed": text != page.content_text, "version": version},
+        # A signal between domains, emitted every few seconds while a page is edited.
+        audit=False,
+    )
+    return version
+
+
+async def save_version(session: AsyncSession, found: PageAccess, label: str | None) -> PageRevision:
+    """Keep the stored content of a page as a revision, on request."""
+    found = await lock_for_content(session, found)
+    page = found.page
+    state, version = (
+        await session.execute(select(Page.state, Page.version).where(Page.id == page.id))
+    ).one()
+    return await _add_revision(
+        session,
+        workspace_id=page.workspace_id,
+        page_id=page.id,
+        kind=PageRevisionKind.MANUAL,
+        title=page.title,
+        state=state or b"",
+        page_version=version,
+        level_rank=page.level_rank,
+        user_id=found.access.user_id,
+        label=label,
+    )
+
+
+def _revisions(principal: Principal, page_id: uuid.UUID) -> Select:
+    """``SELECT PageRevision, name, restored_from_shown``: the revisions the caller may read.
+
+    A revision is read at the level it was kept at, on top of the access to
+    the page: one kept while the page was more confidential stays out of
+    reach, without a trace, for who cannot read that level.
+    """
+    scope = permissions.access_scope_cte(principal)
+    earlier = aliased(PageRevision)
+    restored_from_shown = exists().where(
+        earlier.id == PageRevision.restored_from_id,
+        permissions.content_visible(principal, scope, Page.project_id, earlier.level_rank),
+    )
+    return (
+        select(PageRevision, User.name, restored_from_shown.label("restored_from_shown"))
+        .join(Page, Page.id == PageRevision.page_id)
+        .join(
+            scope,
+            permissions.content_visible(principal, scope, Page.project_id, PageRevision.level_rank),
+        )
+        .outerjoin(User, User.id == PageRevision.created_by_id)
+        .where(PageRevision.page_id == page_id)
+    )
+
+
+def revision_out(
+    revision: PageRevision, created_by_name: str | None, restored_from_shown: bool = False
+) -> PageRevisionOut:
+    return PageRevisionOut(
+        id=revision.id,
+        kind=revision.kind,
+        label=revision.label,
+        title=revision.title,
+        created_at=revision.created_at,
+        created_by_id=revision.created_by_id,
+        created_by_name=created_by_name,
+        restored_from_id=revision.restored_from_id if restored_from_shown else None,
+    )
+
+
+async def list_revisions(
+    session: AsyncSession, principal: Principal, page_id: uuid.UUID
+) -> list[PageRevisionOut]:
+    """Revisions of a page the caller may read, newest first."""
+    rows = await session.execute(
+        _revisions(principal, page_id).order_by(PageRevision.created_at.desc(), PageRevision.id)
+    )
+    return [revision_out(*row) for row in rows]
+
+
+async def get_revision(
+    session: AsyncSession, principal: Principal, page_id: uuid.UUID, revision_id: uuid.UUID
+) -> tuple[PageRevision, str | None, bool]:
+    """A revision the caller may read, with its state loaded, the name of who kept it
+    and whether the revision it restored may be named; 404 otherwise."""
+    row = (
+        await session.execute(
+            _revisions(principal, page_id)
+            .where(PageRevision.id == revision_id)
+            .options(undefer(PageRevision.state))
+        )
+    ).one_or_none()
+    if row is None:
+        raise _not_found("Revision not found")
+    return row.PageRevision, row.name, row.restored_from_shown

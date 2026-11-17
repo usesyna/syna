@@ -1,6 +1,6 @@
 import uuid
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints
 
@@ -8,6 +8,7 @@ from syna.workspaces.models import Role
 from syna.workspaces.schemas import Email, Name, WorkspaceOut
 
 Password = Annotated[str, StringConstraints(min_length=8, max_length=256)]
+Language = Literal["en", "it"]
 
 
 class AuthStatus(BaseModel):
@@ -35,6 +36,30 @@ class UserOut(BaseModel):
     email: str
     name: str
     is_instance_admin: bool
+    language: Language | None = Field(description="Null: the language of the browser.")
+
+
+class ProfileUpdate(BaseModel):
+    """Fields left out keep their value."""
+
+    name: Name | None = None
+    language: Language | None = Field(
+        default=None, description="Null: follow the language of the browser."
+    )
+
+
+class PasswordChange(BaseModel):
+    current_password: str
+    new_password: Password
+
+
+class SessionOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    created_at: datetime = Field(description="When the person signed in.")
+    expires_at: datetime
+    current: bool = Field(description="The session making this request.")
 
 
 class Me(BaseModel):
@@ -44,10 +69,21 @@ class Me(BaseModel):
     )
 
 
+class InviteInfoProject(BaseModel):
+    id: uuid.UUID
+    name: str
+    role: Role | None = Field(description="Null: the workspace role applies in the project.")
+
+
 class InviteInfo(BaseModel):
+    workspace_id: uuid.UUID
+    workspace_slug: str
     workspace_name: str
     email: str
     role: Role
+    projects: list[InviteInfoProject] = Field(
+        description="Projects the invite adds the person to. Deleted ones are left out."
+    )
     invited_by_name: str | None
     expires_at: datetime
     account_exists: bool = Field(
@@ -75,6 +111,9 @@ class TokenOut(BaseModel):
         description="Whether the token reaches the private channels and direct conversations "
         "of its owner."
     )
+    include_conversations: bool = Field(
+        description="Whether the token reads the private conversations of its owner."
+    )
     expires_at: datetime | None
     last_used_at: datetime | None
     created_at: datetime
@@ -94,6 +133,13 @@ class TokenCreate(BaseModel):
         default=False,
         description="Let the token read and post in the private channels and direct "
         "conversations of its owner.",
+    )
+    include_conversations: bool = Field(
+        default=False,
+        description=(
+            "Let the token read content restricted to the participants of a private channel "
+            "or a direct conversation its owner is part of."
+        ),
     )
     expires_at: AwareDatetime | None = None
 

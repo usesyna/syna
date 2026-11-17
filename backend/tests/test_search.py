@@ -1,0 +1,592 @@
+"""Search: indexing, ranking, languages, embeddings, model changes and operations."""
+
+import itertools
+import uuid
+
+import pytest
+from sqlalchemy import select, text, update
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from syna import cli
+from syna.llm.models import LlmUsage
+from syna.memory import service as memory
+from syna.memory.models import MemoryItem
+from syna.search import indexing
+from syna.search import service as search_service
+from syna.search.models import EmbeddingState, IndexedItem, MemoryChunk
+from syna.search.router import search_index_section
+from syna.search.text import CHUNK_OVERLAP, CHUNK_SIZE, chunk_text, snippet
+
+from .conftest import Api, World
+from .search_support import (
+    FakeEmbeddings,
+    imported,
+    install_embeddings,
+    note,
+    run_jobs,
+    search,
+    snippet_text,
+    titles,
+)
+
+
+@pytest.fixture
+def embedder(monkeypatch: pytest.MonkeyPatch) -> FakeEmbeddings:
+    return install_embeddings(monkeypatch)
+
+
+async def chunks_of(db: AsyncSession, item_id: uuid.UUID) -> list[MemoryChunk]:
+    return list(
+        await db.scalars(
+            select(MemoryChunk)
+            .where(MemoryChunk.item_id == item_id)
+            .order_by(MemoryChunk.ordinal)
+            .execution_options(populate_existing=True)
+        )
+    )
+
+
+async def entry_of(db: AsyncSession, item_id: uuid.UUID) -> IndexedItem:
+    return await db.scalar(
+        select(IndexedItem)
+        .where(IndexedItem.item_id == item_id)
+        .execution_options(populate_existing=True)
+    )
+
+
+# --- Chunks and snippets ----------------------------------------------------
+
+
+def test_long_text_is_cut_at_boundaries_with_overlap() -> None:
+    paragraphs = [f"Paragraph {i} " + "word " * 60 for i in range(40)]
+    body = "\n\n".join(paragraphs)
+
+    chunks = chunk_text(body)
+
+    assert len(chunks) > 5
+    assert all(len(chunk) <= CHUNK_SIZE for chunk in chunks)
+    # Every word of the body is in some chunk, and consecutive chunks share text.
+    assert all(any(f"Paragraph {i} " in chunk for chunk in chunks) for i in range(40))
+    for previous, following in itertools.pairwise(chunks):
+        assert following[: CHUNK_OVERLAP // 4] in previous
+    assert chunk_text("") == [""]
+
+
+def test_snippet_is_plain_text_around_the_first_match() -> None:
+    body = "x " * 400 + "<b>Budget</b> for <script>alert(1)</script> the budgets " + "y " * 400
+
+    parts = snippet(body, ["budget"])
+
+    assert [part.text for part in parts if part.match] == ["Budget", "budgets"]
+    text_of = "".join(part.text for part in parts)
+    assert "<script>alert(1)</script>" in text_of
+    assert text_of.startswith("…")
+    assert text_of.endswith("…")
+
+
+# --- Full text --------------------------------------------------------------
+
+
+async def test_items_are_found_by_full_text_as_soon_as_committed(
+    db: AsyncSession, world: World
+) -> None:
+    item = await note(db, world.editor, world.general, "Release checklist", "Tag the build")
+
+    page = await search(world.editor.client, "checklist")
+
+    assert titles(page) == ["Release checklist"]
+    [hit] = page["hits"]
+    assert (hit["item_id"], hit["kind"], hit["project_id"]) == (
+        str(item.id),
+        "source",
+        world.general,
+    )
+    assert (hit["workspace_name"], hit["project_name"], hit["source_type"]) == (
+        "Acme",
+        "General",
+        "manual",
+    )
+    # No model key at all: words only, and the response says so.
+    assert (page["mode"], page["notice"]) == ("text", "no_model")
+    assert (await entry_of(db, item.id)).embedding_state is EmbeddingState.NOT_CONFIGURED
+
+
+async def test_an_edit_rebuilds_only_the_chunks_that_changed(
+    db: AsyncSession, world: World
+) -> None:
+    body = "\n\n".join(f"Section {i}. " + "filler " * 150 for i in range(4))
+    item = await note(db, world.editor, world.general, "Handbook", body + "\n\nOld closing words")
+    before = await chunks_of(db, item.id)
+
+    await memory.update_item(db, world.editor.principal, item.id, {"body": body + "\n\nZebra"})
+    await db.commit()
+
+    after = await chunks_of(db, item.id)
+    assert before[0].id == after[0].id
+    assert before[-1].id != after[-1].id
+    assert titles(await search(world.editor.client, "zebra")) == ["Handbook"]
+    assert titles(await search(world.editor.client, "closing")) == []
+
+    # The same content again changes nothing.
+    await memory.update_item(db, world.editor.principal, item.id, {"title": "Handbook"})
+    await db.commit()
+    assert [chunk.id for chunk in await chunks_of(db, item.id)] == [chunk.id for chunk in after]
+
+
+async def test_a_word_deep_in_a_long_item_finds_it_with_that_passage(
+    db: AsyncSession, world: World
+) -> None:
+    body = "Introduction. " + "filler " * 800 + " The quokka appears here. " + "filler " * 100
+    await note(db, world.editor, world.general, "Field notes", body)
+
+    [hit] = (await search(world.editor.client, "quokka"))["hits"]
+
+    assert "quokka" in snippet_text(hit)
+    assert [part["text"] for part in hit["snippet"] if part["match"]] == ["quokka"]
+    # The title is part of every chunk.
+    assert titles(await search(world.editor.client, "field quokka")) == ["Field notes"]
+
+
+async def test_trash_hides_at_once_restore_brings_back_purge_removes_chunks(
+    db: AsyncSession, world: World
+) -> None:
+    item = await note(db, world.editor, world.general, "Ephemeral plan", "Short lived")
+
+    await memory.trash_item(db, world.editor.principal, item.id)
+    await db.commit()
+    assert titles(await search(world.editor.client, "ephemeral")) == []
+    # The chunks are still there: the query itself leaves trashed items out.
+    assert await chunks_of(db, item.id)
+
+    await memory.restore_item(db, world.editor.principal, item.id)
+    await db.commit()
+    assert titles(await search(world.editor.client, "ephemeral")) == ["Ephemeral plan"]
+
+    await memory.purge_item(db, item.id)
+    await db.commit()
+    assert await chunks_of(db, item.id) == []
+    assert await entry_of(db, item.id) is None
+
+
+async def test_the_sweeper_repairs_what_the_events_missed(db: AsyncSession, world: World) -> None:
+    item = await note(db, world.editor, world.general, "Original title", "Body")
+    # A bulk update that bypasses the memory service and its events.
+    await db.execute(
+        update(MemoryItem)
+        .where(MemoryItem.id == item.id)
+        .values(title="Rewritten title", content_hash="changed")
+    )
+    await db.execute(text("DELETE FROM memory_chunks"))
+    await db.commit()
+    assert titles(await search(world.editor.client, "rewritten")) == []
+
+    assert await indexing.sweep(db) >= 1
+    await db.commit()
+
+    assert titles(await search(world.editor.client, "rewritten")) == ["Rewritten title"]
+    stored = await db.scalar(
+        select(MemoryItem).where(MemoryItem.id == item.id).execution_options(populate_existing=True)
+    )
+    assert (await entry_of(db, item.id)).content_hash == indexing.source_hash(stored)
+
+
+async def test_a_failing_indexer_never_fails_the_change(
+    db: AsyncSession, world: World, monkeypatch
+) -> None:
+    async def broken(session, item_id):
+        await session.execute(text("SELECT 1 / 0"))
+
+    monkeypatch.setattr(indexing, "index_item", broken)
+    item = await note(db, world.editor, world.general, "Still saved", "Body")
+    monkeypatch.undo()
+
+    assert await db.scalar(select(MemoryItem.title).where(MemoryItem.id == item.id))
+    assert titles(await search(world.editor.client, "saved")) == []
+    await indexing.sweep(db)
+    await db.commit()
+    assert titles(await search(world.editor.client, "saved")) == ["Still saved"]
+
+
+# --- Ranking and languages --------------------------------------------------
+
+
+async def test_an_exact_title_beats_a_passing_mention(db: AsyncSession, world: World) -> None:
+    await note(
+        db,
+        world.editor,
+        world.general,
+        "Weekly sync",
+        "We talked about many things, the onboarding guide among them, and lunch.",
+    )
+    await note(db, world.editor, world.general, "Onboarding guide", "Welcome to the team.")
+    await note(db, world.editor, world.general, "Guide to onboarding new hires", "Steps.")
+
+    page = await search(world.editor.client, "onboarding guide")
+
+    assert titles(page)[0] == "Onboarding guide"
+    assert titles(page)[-1] == "Weekly sync"
+
+
+async def test_italian_and_english_words_match_across_accents_and_forms(
+    db: AsyncSession, world: World
+) -> None:
+    await note(db, world.editor, world.general, "Città metropolitana", "Le attività del comune")
+    await note(db, world.editor, world.general, "Contratti di fornitura", "Rinnovo annuale")
+    await note(db, world.editor, world.general, "Deployment runbook", "Rollback steps")
+
+    assert titles(await search(world.editor.client, "citta")) == ["Città metropolitana"]
+    assert titles(await search(world.editor.client, "attivita")) == ["Città metropolitana"]
+    assert titles(await search(world.editor.client, "CITTÀ")) == ["Città metropolitana"]
+    assert titles(await search(world.editor.client, "contratto")) == ["Contratti di fornitura"]
+    assert titles(await search(world.editor.client, "deploy")) == ["Deployment runbook"]
+    assert titles(await search(world.editor.client, "runbook -rollback")) == []
+    [hit] = (await search(world.editor.client, "attivita"))["hits"]
+    assert [part["text"] for part in hit["snippet"] if part["match"]] == ["attività"]
+
+
+async def test_pages_of_results_are_stable_and_complete(db: AsyncSession, world: World) -> None:
+    for i in range(23):
+        await note(db, world.editor, world.general, f"Pelican report {i:02d}", "pelican " * (i + 1))
+
+    seen: list[str] = []
+    cursor = None
+    pages = 0
+    while True:
+        params = {"limit": 10, **({"cursor": cursor} if cursor else {})}
+        page = await search(world.editor.client, "pelican", **params)
+        again = await search(world.editor.client, "pelican", **params)
+        assert page["hits"] == again["hits"]
+        seen += [hit["item_id"] for hit in page["hits"]]
+        pages += 1
+        cursor = page["next_cursor"]
+        if cursor is None:
+            break
+
+    assert (pages, len(seen), len(set(seen))) == (3, 23, 23)
+    assert page["facets"]["kinds"] == [{"value": "source", "count": 23, "label": None}]
+    other = await world.editor.client.get("/search", params={"q": "heron", "cursor": cursor or ""})
+    assert other.status_code == 200
+    mismatch = await world.editor.client.get(
+        "/search", params={"q": "heron", "cursor": page_cursor(seen)}
+    )
+    assert mismatch.status_code == 422
+
+
+def page_cursor(_: list[str]) -> str:
+    """A cursor of another query."""
+    return search_service._encode_cursor(10, "0" * 16)
+
+
+async def test_filters_narrow_the_results(db: AsyncSession, world: World) -> None:
+    connection = uuid.uuid4()
+    await imported(
+        db, world.general, "Heron issue", "heron", connection_id=connection, level_rank=0
+    )
+    await imported(db, world.general, "Heron ticket", "heron", source_type="jira", level_rank=0)
+    manual = await note(db, world.editor, world.general, "Heron note", "heron")
+    fact = await memory.create_fact(
+        db, world.editor.principal, body="Herons nest in spring", evidence_ids=[manual.id]
+    )
+    await db.commit()
+    await note(db, world.owner, world.secret, "Heron secret", "heron")
+
+    async def found(**params) -> set[str]:
+        return set(titles(await search(world.owner.client, "heron", **params)))
+
+    assert await found(source_type="jira") == {"Heron ticket"}
+    assert await found(connection_id=str(connection)) == {"Heron issue"}
+    assert await found(project_id=world.secret) == {"Heron secret"}
+    assert await found(kind="fact") == {None}
+    assert await found(author="EDITOR") == {"Heron note", None}
+    assert await found(verified="true") == set()
+    await memory.set_verified(db, world.editor.principal, fact.id, True)
+    await db.commit()
+    assert await found(verified="true") == {None}
+    assert await found(since="2999-01-01T00:00:00Z") == set()
+    assert len(await found(until="2999-01-01T00:00:00Z")) == 5
+
+
+# --- Embeddings -------------------------------------------------------------
+
+
+async def test_meaning_is_found_once_the_worker_has_embedded(
+    db: AsyncSession, world: World, embedder: FakeEmbeddings
+) -> None:
+    item = await note(db, world.editor, world.general, "Car maintenance", "Change the oil yearly")
+    assert (await entry_of(db, item.id)).embedding_state is EmbeddingState.PENDING
+
+    before = await search(world.editor.client, "automobile")
+    assert (before["mode"], before["notice"], titles(before)) == ("hybrid", None, [])
+
+    await run_jobs()
+
+    assert (await entry_of(db, item.id)).embedding_state is EmbeddingState.EMBEDDED
+    [chunk] = await chunks_of(db, item.id)
+    assert (chunk.embedding_model, chunk.embedding_dimensions) == ("text-embedding-3-small", 1536)
+    assert embedder.inputs == ["automobile", "Car maintenance\n\nChange the oil yearly"]
+    after = await search(world.editor.client, "automobile")
+    assert titles(after) == ["Car maintenance"]
+    # A semantic hit has a snippet without highlights.
+    assert not any(part["match"] for part in after["hits"][0]["snippet"])
+    usage = dict((await db.execute(select(LlmUsage.feature, LlmUsage.workspace_id))).all())
+    assert usage.keys() == {"search.index", "search.query"}
+    assert str(usage["search.index"]) == world.acme
+    # Searching one workspace bills the query to it.
+    await search(world.editor.client, "automobile", path=f"/workspaces/{world.acme}/search")
+    rows = await db.scalars(
+        select(LlmUsage.workspace_id)
+        .where(LlmUsage.feature == "search.query")
+        .order_by(LlmUsage.created_at.desc())
+    )
+    assert str(rows.first()) == world.acme
+
+
+async def test_content_above_the_ceiling_is_never_sent(
+    db: AsyncSession, world: World, embedder: FakeEmbeddings
+) -> None:
+    response = await world.owner.client.patch(
+        f"/workspaces/{world.acme}/settings", json={"external_processing_max_rank": 10}
+    )
+    assert response.status_code == 200
+    low = await note(db, world.owner, world.general, "Car pool", "carpool rota", level_rank=10)
+    high = await note(
+        db, world.owner, world.general, "Car merger", "zanzibar acquisition", level_rank=20
+    )
+
+    await run_jobs()
+
+    assert embedder.sent("carpool rota")
+    assert not embedder.sent("zanzibar")
+    assert not embedder.sent("Car merger")
+    assert (await entry_of(db, high.id)).embedding_state is EmbeddingState.ABOVE_CEILING
+    # Found by its words, not by its meaning.
+    assert titles(await search(world.owner.client, "zanzibar")) == ["Car merger"]
+    assert titles(await search(world.owner.client, "automobile")) == ["Car pool"]
+
+    # Raised above the ceiling: its vectors go, and nothing more is sent.
+    await memory.raise_level(db, world.owner.principal, low.id, 30)
+    await db.commit()
+    assert (await entry_of(db, low.id)).embedding_state is EmbeddingState.ABOVE_CEILING
+    assert [chunk.embedding for chunk in await chunks_of(db, low.id)] == [None]
+    assert titles(await search(world.owner.client, "automobile")) == []
+
+    # Lowered within it again: embedded again by the worker.
+    await memory.lower_level(db, world.owner.principal, high.id, 10)
+    await db.commit()
+    await run_jobs()
+    assert embedder.sent("zanzibar")
+    assert titles(await search(world.owner.client, "automobile")) == ["Car merger"]
+
+    # The retrieval for grounding keeps only what may be sent to a provider.
+    passages = await search_service.retrieve(db, world.owner.principal, "car")
+    assert {passage.title for passage in passages} == {"Car merger"}
+    everything = await search_service.retrieve(
+        db, world.owner.principal, "car", within_ceiling=False
+    )
+    assert {passage.title for passage in everything} == {"Car merger", "Car pool"}
+
+
+async def test_a_new_model_re_embeds_while_search_keeps_working(
+    db: AsyncSession, world: World, embedder: FakeEmbeddings, monkeypatch
+) -> None:
+    item = await note(db, world.editor, world.general, "Invoice process", "Send it monthly")
+    await run_jobs()
+    assert titles(await search(world.editor.client, "payment")) == ["Invoice process"]
+
+    response = await world.owner.client.put(
+        f"/workspaces/{world.acme}/models/embedding",
+        json={"provider": "openai_compatible", "model": "text-embedding-3-large"},
+    )
+    assert response.status_code == 200, response.text
+
+    # Not re-embedded yet: the old vectors are never compared with the new model.
+    meantime = await search(world.editor.client, "payment")
+    assert (meantime["mode"], titles(meantime)) == ("hybrid", [])
+    assert titles(await search(world.editor.client, "invoice")) == ["Invoice process"]
+
+    await run_jobs()
+
+    [chunk] = await chunks_of(db, item.id)
+    assert chunk.embedding_model == "text-embedding-3-large"
+    assert titles(await search(world.editor.client, "payment")) == ["Invoice process"]
+
+    # New dimensions from the environment: caught by the hourly reconciliation.
+    from syna.config import get_settings
+
+    monkeypatch.setattr(get_settings(), "embedding_dimensions", 64)
+    await indexing.reconcile_all()
+    assert (await entry_of(db, item.id)).embedding_state is EmbeddingState.PENDING
+    await run_jobs()
+    [chunk] = await chunks_of(db, item.id)
+    assert (chunk.embedding_dimensions, len(chunk.embedding)) == (64, 64)
+    assert titles(await search(world.editor.client, "payment")) == ["Invoice process"]
+
+
+async def test_provider_errors_fall_back_to_words_and_are_retried(
+    db: AsyncSession, world: World, embedder: FakeEmbeddings
+) -> None:
+    embedder.status = 503
+    item = await note(db, world.editor, world.general, "Car wash", "Bucket and sponge")
+
+    await run_jobs()
+
+    entry = await entry_of(db, item.id)
+    assert entry.embedding_state is EmbeddingState.PENDING
+    assert entry.embedding_attempts == 1
+    assert entry.embedding_error.startswith("The provider returned an error (503)")
+    page = await search(world.editor.client, "car wash")
+    assert (page["mode"], page["notice"], titles(page)) == ("text", "provider_error", ["Car wash"])
+    section = await search_index_section(db)
+    assert (section["pending"], section["failed"]) == (1, 0)
+    assert "wait for semantic indexing" in section["summary"]
+
+    # A refusal retrying cannot fix: failed, with the reason in plain words.
+    embedder.status = 401
+    await indexing.embed_pending(uuid.UUID(world.acme))
+    entry = await entry_of(db, item.id)
+    assert entry.embedding_state is EmbeddingState.FAILED
+    section = await search_index_section(db)
+    assert section["failed"] == 1
+    assert "The provider rejected the API key" in section["summary"]
+    status = await world.owner.client.get(f"/workspaces/{world.acme}/search/status")
+    assert status.json()["failed"] == 1
+    assert status.json()["last_error"] == "The provider rejected the API key"
+
+    # Fixed: a new key reconciles the workspace and the item is embedded.
+    embedder.status = 200
+    response = await world.owner.client.put(
+        f"/workspaces/{world.acme}/models/embedding",
+        json={"provider": "openai_compatible", "model": "text-embedding-3-small", "api_key": "k"},
+    )
+    assert response.status_code == 200
+    await run_jobs()
+    # The job still waiting to retry the 503 runs after its backoff; run it now.
+    await indexing.embed_pending(uuid.UUID(world.acme))
+    assert (await entry_of(db, item.id)).embedding_state is EmbeddingState.EMBEDDED
+    assert (await search_index_section(db))["summary"] == "Semantic indexing is up to date."
+
+
+# --- Operations -------------------------------------------------------------
+
+
+async def test_reindex_from_the_api_and_the_command_line(
+    api: Api, db: AsyncSession, world: World, embedder: FakeEmbeddings
+) -> None:
+    item = await note(db, world.editor, world.general, "Kestrel log", "Morning sighting")
+    await run_jobs()
+    sent = len(embedder.inputs)
+
+    assert (
+        await world.editor.client.post(f"/workspaces/{world.acme}/search/reindex", json={})
+    ).status_code == 403
+    response = await world.admin.client.post(f"/workspaces/{world.acme}/search/reindex", json={})
+    assert response.status_code == 202
+    assert (await entry_of(db, item.id)).index_version == 0
+    await run_jobs()
+    assert (await entry_of(db, item.id)).index_version == indexing.INDEX_VERSION
+    # Unchanged chunks keep their vectors: nothing new was sent.
+    assert len(embedder.inputs) == sent
+    [event] = await api.audit(world.owner, world.acme, action="search.reindex")
+    assert event["metadata"] == {"embeddings": False}
+
+    message = await cli.reindex(db, None, embeddings=True)
+    await db.commit()
+    assert "every workspace" in message
+    await run_jobs()
+    assert embedder.inputs[sent:] == ["Kestrel log\n\nMorning sighting"]
+
+
+async def test_index_status_of_a_workspace_counts_only_what_the_caller_reads(
+    db: AsyncSession, world: World, embedder: FakeEmbeddings
+) -> None:
+    await note(db, world.owner, world.general, "Visible", "x", level_rank=10)
+    await note(db, world.owner, world.general, "Hidden", "x", level_rank=30)
+
+    owner = (await world.owner.client.get(f"/workspaces/{world.acme}/search/status")).json()
+    admin = (await world.admin.client.get(f"/workspaces/{world.acme}/search/status")).json()
+
+    assert (owner["semantic"], owner["model"], owner["pending"]) == (
+        "available",
+        "text-embedding-3-small",
+        2,
+    )
+    assert admin["pending"] == 1
+    viewer = await world.viewer.client.get(f"/workspaces/{world.acme}/search/status")
+    assert viewer.status_code == 403
+
+
+# --- Summary, labels and suggestions ----------------------------------------
+
+
+async def test_the_summary_and_the_labels_are_found(db: AsyncSession, world: World) -> None:
+    item = await memory.create_note(
+        db,
+        world.editor.principal,
+        project_id=uuid.UUID(world.general),
+        title="Vendor call",
+        body="Notes of the call",
+        labels=["procurement"],
+    )
+    await db.commit()
+    assert titles(await search(world.editor.client, "procurement")) == ["Vendor call"]
+
+    await memory.set_summary(db, item.id, "They will ship the platypus kit in May")
+    await db.commit()
+    [hit] = (await search(world.editor.client, "platypus"))["hits"]
+    assert "platypus" in snippet_text(hit)
+
+    await memory.set_summary(db, item.id, "Shipping slips to June")
+    await db.commit()
+    assert titles(await search(world.editor.client, "platypus")) == []
+    assert titles(await search(world.editor.client, "june")) == ["Vendor call"]
+
+
+async def suggested(client, q: str, **params) -> list[dict]:
+    response = await client.get("/search/suggest", params={"q": q, **params})
+    assert response.status_code == 200, response.text
+    return response.json()["items"]
+
+
+async def test_suggestions_match_word_prefixes_and_rank_title_starts_first(
+    db: AsyncSession, world: World
+) -> None:
+    await note(db, world.editor, world.general, "Guide to onboarding new hires", "Steps")
+    await note(db, world.editor, world.general, "Onboarding guide", "Welcome")
+    await note(db, world.editor, world.general, "Città metropolitana", "Comune")
+    await note(db, world.editor, world.general, "Weekly sync", "about onboarding, in the body")
+    page_id = uuid.uuid4()
+    await memory.mirror_page(
+        db,
+        page_id=page_id,
+        project_id=uuid.UUID(world.general),
+        level_rank=0,
+        title="Onboarding checklist",
+        body="Laptop, badge",
+    )
+    await db.commit()
+
+    found = await suggested(world.editor.client, "onb")
+    assert [item["title"] for item in found] == [
+        "Onboarding guide",
+        "Onboarding checklist",
+        "Guide to onboarding new hires",
+    ]
+    assert found[1]["page_id"] == str(page_id)
+    assert found[1]["kind"] == "page"
+    assert set(found[0]) >= {"item_id", "project_id", "workspace_id", "level_rank", "url"}
+    assert "snippet" not in found[0]
+    assert [i["title"] for i in await suggested(world.editor.client, "gu onbo")] == [
+        "Onboarding guide",
+        "Guide to onboarding new hires",
+    ]
+    assert [i["title"] for i in await suggested(world.editor.client, "CITTA met")] == [
+        "Città metropolitana"
+    ]
+    assert [i["title"] for i in await suggested(world.editor.client, "onb", kind="page")] == [
+        "Onboarding checklist"
+    ]
+    assert len(await suggested(world.editor.client, "onb", limit=1)) == 1
+    # Query syntax typed by a person is only text.
+    assert await suggested(world.editor.client, "onb:* | !x & (") == []
+    assert await suggested(world.editor.client, "!!!") == []
+    assert (await world.editor.client.get("/search/suggest", params={"q": ""})).status_code == 422

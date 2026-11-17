@@ -1,6 +1,8 @@
 {
   "personal": "Personal",
   "people": "People",
+  "settings": "Settings",
+  "instance": "Instance admin",
   "home": "Home",
   "newWorkspace": {
     "title": "Create a company workspace",

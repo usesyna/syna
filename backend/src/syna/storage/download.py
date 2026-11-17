@@ -2,9 +2,10 @@
 
 from urllib.parse import quote
 
-from fastapi import HTTPException, status
+from fastapi import status
 from fastapi.responses import StreamingResponse
 
+from syna.errors import ApiError
 from syna.storage.backend import BlobNotFound, get_storage
 from syna.storage.models import Attachment
 from syna.storage.service import DEFAULT_CONTENT_TYPE
@@ -24,8 +25,10 @@ async def content_response(attachment: Attachment) -> StreamingResponse:
     try:
         chunks = await get_storage().open(attachment.storage_key)
     except BlobNotFound as exc:
-        raise HTTPException(
-            status.HTTP_404_NOT_FOUND, "The content of this attachment is missing from storage"
+        raise ApiError(
+            status.HTTP_404_NOT_FOUND,
+            "attachment.content_missing",
+            "The content of this attachment is missing from storage",
         ) from exc
     inline = attachment.content_type in INLINE_TYPES
     return StreamingResponse(

@@ -5,13 +5,14 @@ Nothing here reads or grants access to a workspace.
 
 import uuid
 
-from fastapi import HTTPException, status
+from fastapi import status
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events
 from syna.auth import service as auth
 from syna.auth.models import User
+from syna.errors import ApiError
 
 
 async def list_users(session: AsyncSession, *, limit: int, offset: int) -> list[User]:
@@ -61,7 +62,7 @@ async def update_user(
     ).all()
     user = next((row for row in rows if row.id == user_id), None)
     if user is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "User not found")
+        raise ApiError(status.HTTP_404_NOT_FOUND, "user.not_found", "User not found")
     is_last_admin = (
         user.is_instance_admin
         and user.is_active
@@ -70,8 +71,10 @@ async def update_user(
     removes_admin = is_instance_admin is False and user.is_instance_admin
     deactivates = is_active is False and user.is_active
     if is_last_admin and (removes_admin or deactivates):
-        raise HTTPException(
-            status.HTTP_409_CONFLICT, "The instance must keep one active instance admin"
+        raise ApiError(
+            status.HTTP_409_CONFLICT,
+            "user.last_instance_admin",
+            "The instance must keep one active instance admin",
         )
 
     if is_instance_admin:

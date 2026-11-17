@@ -1,0 +1,88 @@
+import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useState } from 'react'
+import type { FormEvent } from 'react'
+import { useTranslation } from 'react-i18next'
+import { api, unwrap } from '@/api/client'
+import { errorMessage } from '@/api/errors'
+import { queryKeys } from '@/api/hooks'
+import { FormAlert } from '@/components/FormAlert'
+import { Button } from '@/components/ui/Button'
+import { FormField } from '@/components/ui/FormField'
+import { Input } from '@/components/ui/Input'
+import { useCurrentWorkspace } from '@/features/shell/WorkspaceContext'
+import { useToast } from '@/lib/toast'
+import { SettingsPage } from './SettingsPage'
+
+export function GeneralPage() {
+  const { t } = useTranslation('settings')
+  const workspace = useCurrentWorkspace()
+  const isPersonal = workspace.kind === 'personal'
+  return (
+    <SettingsPage
+      title={t('general.title')}
+      lead={isPersonal ? t('general.leadPersonal') : t('general.lead')}
+    >
+      {/* A new key per workspace starts the form from its current name. */}
+      <NameForm key={workspace.id} />
+    </SettingsPage>
+  )
+}
+
+function NameForm() {
+  const { t } = useTranslation('settings')
+  const workspace = useCurrentWorkspace()
+  const queryClient = useQueryClient()
+  const notify = useToast()
+  const [name, setName] = useState(workspace.name)
+  const [showErrors, setShowErrors] = useState(false)
+  const trimmed = name.trim()
+
+  const rename = useMutation({
+    mutationFn: (value: string) =>
+      unwrap(
+        api.PATCH('/api/v1/workspaces/{workspace_id}', {
+          params: { path: { workspace_id: workspace.id } },
+          body: { name: value },
+        }),
+      ),
+    onSuccess: async (updated) => {
+      await queryClient.invalidateQueries({ queryKey: queryKeys.me })
+      notify({ title: t('general.saved', { name: updated.name }) })
+    },
+  })
+
+  function submit(event: FormEvent) {
+    event.preventDefault()
+    setShowErrors(true)
+    if (!trimmed) return
+    rename.mutate(trimmed)
+  }
+
+  return (
+    <form onSubmit={submit} noValidate className="grid max-w-110 gap-5">
+      {rename.isError ? <FormAlert>{errorMessage(rename.error)}</FormAlert> : null}
+      <FormField
+        label={t('general.name')}
+        help={workspace.kind === 'personal' ? t('general.nameHelpPersonal') : t('general.nameHelp')}
+        error={showErrors && !trimmed ? t('general.nameRequired') : undefined}
+      >
+        <Input
+          value={name}
+          maxLength={200}
+          autoComplete="off"
+          onChange={(event) => setName(event.target.value)}
+        />
+      </FormField>
+      <div>
+        <Button
+          type="submit"
+          variant="primary"
+          loading={rename.isPending}
+          disabled={trimmed === workspace.name}
+        >
+          {t('general.save')}
+        </Button>
+      </div>
+    </form>
+  )
+}

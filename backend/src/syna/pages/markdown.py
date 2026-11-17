@@ -1,0 +1,610 @@
+"""Markdown to page content and back.
+
+:func:`markdown_to_page_content` turns Markdown (CommonMark with tables,
+strikethrough and task lists, optionally Obsidian ``[[wikilinks]]``) into the
+ProseMirror JSON of a doc page, the layout described in ``syna.pages.document``:
+``document.replace_content(doc, content)`` writes it into a Yjs document.
+:func:`page_content_to_markdown` goes the other way, for export.
+
+Markdown is untrusted input: raw HTML is kept as text, link and image targets go
+through resolvers, and only ``http``, ``https``, ``mailto`` and relative
+targets are kept by default.
+
+Blocks produced: ``paragraph``, ``heading`` (levels 1 to 3; deeper headings
+become level 3), ``bulletListItem``, ``numberedListItem``, ``checkListItem``,
+``quote``, ``codeBlock``, ``table``, ``image`` and ``divider``. Marks: ``bold``,
+``italic``, ``strike``, ``code`` and ``link``.
+"""
+
+import re
+import uuid
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Any
+
+from markdown_it import MarkdownIt
+from markdown_it.rules_inline import StateInline
+from markdown_it.tree import SyntaxTreeNode
+
+type Json = dict[str, Any]
+
+# Where a link to another page points; the frontend routes it to the page.
+PAGE_LINK_PREFIX = "/pages/"
+MAX_HEADING_LEVEL = 3
+
+_BLOCK_ATTRIBUTES = {"backgroundColor": "default", "textColor": "default", "textAlignment": "left"}
+_SAFE_SCHEMES = ("http:", "https:", "mailto:")
+_SCHEME = re.compile(r"^[a-zA-Z][a-zA-Z0-9+.-]*:")
+_TASK = re.compile(r"^\[([ xX])\](?:\s+|$)")
+
+
+@dataclass(frozen=True, slots=True)
+class Image:
+    url: str
+    name: str = ""
+
+
+# ``link(target, wiki)`` returns the href to keep, or None to keep only the text.
+LinkResolver = Callable[[str, bool], str | None]
+# ``image(target, wiki)`` returns the image to show, or None when it is not one.
+ImageResolver = Callable[[str, bool], Image | None]
+
+
+def safe_link(target: str, wiki: bool = False) -> str | None:
+    """The default link resolver: web, mail and relative links; wikilinks are dropped."""
+    target = target.strip()
+    if wiki or not target:
+        return None
+    if _SCHEME.match(target) and not target.lower().startswith(_SAFE_SCHEMES):
+        return None
+    return target
+
+
+def safe_image(target: str, wiki: bool = False) -> Image | None:
+    """The default image resolver: images on the web only."""
+    target = target.strip()
+    if wiki or not target.lower().startswith(("http:", "https:")):
+        return None
+    return Image(target)
+
+
+# --- Parsing ----------------------------------------------------------------
+
+
+def _wikilink_rule(state: StateInline, silent: bool) -> bool:
+    """``[[target]]``, ``[[target|alias]]`` and ``![[embed]]`` as one ``wikilink`` token."""
+    src, pos = state.src, state.pos
+    embed = src.startswith("![[", pos)
+    if not embed and not src.startswith("[[", pos):
+        return False
+    start = pos + (3 if embed else 2)
+    end = src.find("]]", start)
+    if end < 0 or "\n" in src[start:end] or not src[start:end].strip():
+        return False
+    if not silent:
+        target, _, alias = src[start:end].partition("|")
+        token = state.push("wikilink", "", 0)
+        token.meta = {"target": target.strip(), "alias": alias.strip() or None, "embed": embed}
+    state.pos = end + 2
+    return True
+
+
+def _parser(wikilinks: bool) -> MarkdownIt:
+    md = MarkdownIt("commonmark", {"html": False}).enable(["table", "strikethrough"])
+    if wikilinks:
+        md.inline.ruler.before("link", "wikilink", _wikilink_rule)
+    return md
+
+
+def _container(content: Json, children: list[Json] | None = None) -> Json:
+    nodes = [content]
+    if children:
+        nodes.append({"type": "blockGroup", "content": children})
+    return {"type": "blockContainer", "attrs": {"id": str(uuid.uuid4())}, "content": nodes}
+
+
+def _block(kind: str, inline: list[Json] | None = None, **attrs: Any) -> Json:
+    node: Json = {"type": kind, "attrs": {**_BLOCK_ATTRIBUTES, **attrs}}
+    if inline:
+        node["content"] = inline
+    return node
+
+
+def _text(text: str, marks: list[Json]) -> Json:
+    node: Json = {"type": "text", "text": text}
+    if marks:
+        node["marks"] = sorted(marks, key=lambda mark: mark["type"])
+    return node
+
+
+def _merge(nodes: list[Json]) -> list[Json]:
+    """Join adjacent text nodes with the same marks and drop empty ones."""
+    merged: list[Json] = []
+    for node in nodes:
+        if node["type"] == "text":
+            if not node["text"]:
+                continue
+            last = merged[-1] if merged else None
+            if last and last["type"] == "text" and last.get("marks") == node.get("marks"):
+                last["text"] += node["text"]
+                continue
+        merged.append(dict(node))
+    return merged
+
+
+class _Converter:
+    def __init__(self, link: LinkResolver, image: ImageResolver) -> None:
+        self.resolve_link = link
+        self.resolve_image = image
+
+    # Inline content: a list of text nodes and hard breaks, with images as
+    # ``{"type": "image", ...}`` placeholders that a paragraph turns into blocks.
+
+    def inline(self, node: SyntaxTreeNode, marks: list[Json] | None = None) -> list[Json]:
+        marks = marks or []
+        out: list[Json] = []
+        for child in node.children:
+            kind = child.type
+            if kind == "text":
+                out.append(_text(child.content, marks))
+            elif kind in ("softbreak", "hardbreak"):
+                # Notes are written line by line: a line break stays one.
+                out.append({"type": "hardBreak"})
+            elif kind == "code_inline":
+                out.append(_text(child.content, [*marks, {"type": "code"}]))
+            elif kind == "strong":
+                out.extend(self.inline(child, _add(marks, {"type": "bold"})))
+            elif kind == "em":
+                out.extend(self.inline(child, _add(marks, {"type": "italic"})))
+            elif kind == "s":
+                out.extend(self.inline(child, _add(marks, {"type": "strike"})))
+            elif kind == "link":
+                href = self.resolve_link(str(child.attrs.get("href", "")), False)
+                inner = _add(marks, {"type": "link", "attrs": {"href": href}}) if href else marks
+                out.extend(self.inline(child, inner))
+            elif kind == "image":
+                out.append(self._image(str(child.attrs.get("src", "")), _alt(child), False, marks))
+            elif kind == "wikilink":
+                out.append(self._wikilink(child.meta, marks))
+            else:
+                out.append(_text(child.content, marks))
+        return out
+
+    def _image(self, src: str, alt: str, wiki: bool, marks: list[Json]) -> Json:
+        image = self.resolve_image(src, wiki)
+        if image is not None:
+            return {"type": "image", "url": image.url, "name": image.name or alt, "marks": marks}
+        # Not an image we can show: a link to it, or its text.
+        href = self.resolve_link(src, wiki)
+        label = alt or src
+        if href:
+            return _text(label, _add(marks, {"type": "link", "attrs": {"href": href}}))
+        return _text(label, marks)
+
+    def _wikilink(self, meta: dict[str, Any], marks: list[Json]) -> Json:
+        target, alias = meta["target"], meta["alias"]
+        if meta["embed"]:
+            return self._image(target, alias or "", True, marks)
+        label = alias or target.split("#", 1)[0] or target
+        href = self.resolve_link(target, True)
+        if href:
+            return _text(label, _add(marks, {"type": "link", "attrs": {"href": href}}))
+        return _text(label, marks)
+
+    @staticmethod
+    def _flatten(nodes: list[Json]) -> list[Json]:
+        """Inline content where an image cannot be a block: its name as a link."""
+        flat = []
+        for node in nodes:
+            if node["type"] == "image":
+                link = {"type": "link", "attrs": {"href": node["url"]}}
+                flat.append(_text(node["name"] or node["url"], _add(node["marks"], link)))
+            else:
+                flat.append(node)
+        return _merge(flat)
+
+    # Blocks.
+
+    def blocks(self, nodes: list[SyntaxTreeNode]) -> list[Json]:
+        out: list[Json] = []
+        for node in nodes:
+            out.extend(self.block(node))
+        return out
+
+    def block(self, node: SyntaxTreeNode) -> list[Json]:
+        kind = node.type
+        if kind == "paragraph":
+            return self._paragraph(node)
+        if kind == "heading":
+            level = min(int(node.tag[1]), MAX_HEADING_LEVEL)
+            inline = self._flatten(self.inline(node.children[0]))
+            return [_container(_block("heading", inline, level=level))]
+        if kind in ("bullet_list", "ordered_list"):
+            item_kind = "bulletListItem" if kind == "bullet_list" else "numberedListItem"
+            return [self._list_item(item, item_kind) for item in node.children]
+        if kind == "blockquote":
+            return [_container(_block("quote", self._quote(node)))]
+        if kind in ("fence", "code_block"):
+            language = (node.info or "").strip().split(" ")[0] if kind == "fence" else ""
+            code = node.content.removesuffix("\n")
+            content = [{"type": "text", "text": code}] if code else None
+            block: Json = {"type": "codeBlock", "attrs": {"language": language or "text"}}
+            if content:
+                block["content"] = content
+            return [_container(block)]
+        if kind == "table":
+            return [_container(self._table(node))]
+        if kind == "hr":
+            return [_container({"type": "divider"})]
+        # Anything else keeps its text.
+        text = node.content.strip()
+        return [_container(_block("paragraph", [_text(text, [])]))] if text else []
+
+    def _paragraph(self, node: SyntaxTreeNode) -> list[Json]:
+        """A paragraph, split around the images it holds: each image is a block."""
+        out: list[Json] = []
+        run: list[Json] = []
+
+        def flush() -> None:
+            inline = _strip_breaks(_merge(run))
+            if inline:
+                out.append(_container(_block("paragraph", inline)))
+            run.clear()
+
+        for item in self.inline(node.children[0]) if node.children else []:
+            if item["type"] == "image":
+                flush()
+                out.append(_container(_image_block(item["url"], item["name"])))
+            else:
+                run.append(item)
+        flush()
+        return out
+
+    def _list_item(self, item: SyntaxTreeNode, kind: str) -> Json:
+        children = list(item.children)
+        inline: list[Json] = []
+        if children and children[0].type == "paragraph":
+            first = children.pop(0)
+            inline = self._flatten(self.inline(first.children[0])) if first.children else []
+        attrs: dict[str, Any] = {}
+        if kind == "bulletListItem" and inline and inline[0]["type"] == "text":
+            match = _TASK.match(inline[0]["text"])
+            if match:
+                kind = "checkListItem"
+                attrs["checked"] = match.group(1) != " "
+                inline[0] = {**inline[0], "text": inline[0]["text"][match.end() :]}
+                inline = _merge(inline)
+        return _container(_block(kind, inline, **attrs), self.blocks(children))
+
+    def _quote(self, node: SyntaxTreeNode) -> list[Json]:
+        lines: list[list[Json]] = []
+        for child in node.walk(include_self=False):
+            if child.type == "inline":
+                lines.append(self._flatten(self.inline(child)))
+            elif child.type in ("fence", "code_block"):
+                lines.append([_text(child.content.removesuffix("\n"), [{"type": "code"}])])
+        inline: list[Json] = []
+        for line in lines:
+            if inline:
+                inline.append({"type": "hardBreak"})
+            inline.extend(line)
+        return _merge(inline)
+
+    def _table(self, node: SyntaxTreeNode) -> Json:
+        rows = []
+        for row in (r for section in node.children for r in section.children):
+            cells = []
+            for cell in row.children:
+                inline = self._flatten(self.inline(cell.children[0])) if cell.children else []
+                paragraph: Json = {"type": "tableParagraph"}
+                if inline:
+                    paragraph["content"] = inline
+                cells.append(
+                    {
+                        "type": "tableCell",
+                        "attrs": {"colspan": 1, "rowspan": 1},
+                        "content": [paragraph],
+                    }
+                )
+            rows.append({"type": "tableRow", "content": cells})
+        return {"type": "table", "attrs": {"textColor": "default"}, "content": rows}
+
+
+def _add(marks: list[Json], mark: Json) -> list[Json]:
+    return [*(m for m in marks if m["type"] != mark["type"]), mark]
+
+
+def _alt(node: SyntaxTreeNode) -> str:
+    return "".join(child.content for child in node.walk(include_self=False) if child.type == "text")
+
+
+def _strip_breaks(inline: list[Json]) -> list[Json]:
+    while inline and inline[0]["type"] == "hardBreak":
+        inline = inline[1:]
+    while inline and inline[-1]["type"] == "hardBreak":
+        inline = inline[:-1]
+    return inline
+
+
+def _image_block(url: str, name: str) -> Json:
+    return {
+        "type": "image",
+        "attrs": {
+            "backgroundColor": "default",
+            "textAlignment": "left",
+            "url": url,
+            "name": name,
+            "caption": "",
+            "showPreview": True,
+        },
+    }
+
+
+def table_block(rows: list[list[str]]) -> Json:
+    """A table block from rows of plain text cells (the first row is the header)."""
+    width = max((len(row) for row in rows), default=0)
+    content = []
+    for row in rows:
+        cells = []
+        for value in [*row, *[""] * (width - len(row))]:
+            paragraph: Json = {"type": "tableParagraph"}
+            if value:
+                paragraph["content"] = [{"type": "text", "text": value}]
+            cells.append(
+                {"type": "tableCell", "attrs": {"colspan": 1, "rowspan": 1}, "content": [paragraph]}
+            )
+        content.append({"type": "tableRow", "content": cells})
+    return _container({"type": "table", "attrs": {"textColor": "default"}, "content": content})
+
+
+def paragraph_block(text: str) -> Json:
+    """A paragraph block holding plain text."""
+    return _container(_block("paragraph", [_text(text, [])] if text else None))
+
+
+def page_content(blocks: list[Json]) -> Json:
+    """A doc from blocks (``blockContainer`` nodes); an empty one gets an empty paragraph."""
+    if not blocks:
+        blocks = [_container(_block("paragraph"))]
+    return {"type": "doc", "content": [{"type": "blockGroup", "content": blocks}]}
+
+
+def markdown_blocks(
+    text: str,
+    *,
+    link: LinkResolver = safe_link,
+    image: ImageResolver = safe_image,
+    wikilinks: bool = False,
+) -> list[Json]:
+    """The blocks of :func:`markdown_to_page_content`, to combine with others."""
+    tokens = _parser(wikilinks).parse(text.replace("\x00", ""))
+    return _Converter(link, image).blocks(SyntaxTreeNode(tokens).children)
+
+
+def markdown_to_page_content(
+    text: str,
+    *,
+    link: LinkResolver = safe_link,
+    image: ImageResolver = safe_image,
+    wikilinks: bool = False,
+) -> Json:
+    """The ProseMirror JSON of a doc page holding the Markdown ``text``.
+
+    ``link`` and ``image`` decide what links and images point to (see
+    :func:`safe_link` and :func:`safe_image`); ``wikilinks`` parses the Obsidian
+    syntax and hands the targets to the resolvers with ``wiki=True``.
+    """
+    return page_content(markdown_blocks(text, link=link, image=image, wikilinks=wikilinks))
+
+
+# --- Back to Markdown -------------------------------------------------------
+
+_MARK_ORDER = ("bold", "italic", "strike", "link")
+_MARK_DELIMITERS = {"bold": ("**", "**"), "italic": ("*", "*"), "strike": ("~~", "~~")}
+_ESCAPE = re.compile(r"([\\`*_\[\]<>~|])")
+_ENTITY = re.compile(r"&(?=#?[a-zA-Z0-9]+;)")
+_LINE_START = re.compile(r"^(\s*)([#>+=-]|\d+(?=[.)]))", re.MULTILINE)
+
+
+def _escape(text: str) -> str:
+    return _ENTITY.sub(r"\\&", _ESCAPE.sub(r"\\\1", text))
+
+
+def _code_span(text: str) -> str:
+    longest = max((len(run) for run in re.findall(r"`+", text)), default=0)
+    fence = "`" * (longest + 1)
+    if (
+        text.startswith("`")
+        or text.endswith("`")
+        or (text[:1] == text[-1:] == " " and text.strip())
+    ):
+        text = f" {text} "
+    return f"{fence}{text}{fence}"
+
+
+def _opener(mark: Json) -> str:
+    return "[" if mark["type"] == "link" else _MARK_DELIMITERS[mark["type"]][0]
+
+
+def _destination(href: Any) -> str:
+    href = str(href or "")
+    if re.search(r"[\s()<>]", href):
+        href = "<" + href.replace("<", "%3C").replace(">", "%3E") + ">"
+    return href
+
+
+def _closer(mark: Json) -> str:
+    if mark["type"] == "link":
+        return f"]({_destination((mark.get('attrs') or {}).get('href'))})"
+    return _MARK_DELIMITERS[mark["type"]][1]
+
+
+def _inline_markdown(nodes: list[Json]) -> str:
+    out = ""
+    stack: list[Json] = []
+
+    def close_to(depth: int) -> None:
+        nonlocal out
+        if len(stack) <= depth:
+            return
+        trailing = out[len(out.rstrip(" ")) :]
+        out = out.rstrip(" ")
+        while len(stack) > depth:
+            out += _closer(stack.pop())
+        out += trailing
+
+    for node in nodes:
+        if node.get("type") == "hardBreak":
+            close_to(0)
+            out += "\\\n"
+            continue
+        if node.get("type") != "text":
+            out += _escape(_plain(node))
+            continue
+        text = node.get("text", "")
+        marks = {mark["type"]: mark for mark in node.get("marks", [])}
+        code = "code" in marks
+        if not text.strip() and not code:
+            out += text
+            continue
+        wanted = [marks[name] for name in _MARK_ORDER if name in marks]
+        keep = 0
+        while keep < min(len(stack), len(wanted)) and stack[keep] == wanted[keep]:
+            keep += 1
+        close_to(keep)
+        leading = text[: len(text) - len(text.lstrip(" "))] if not code else ""
+        out += leading
+        for mark in wanted[keep:]:
+            out += _opener(mark)
+            stack.append(mark)
+        out += _code_span(text) if code else _escape(text[len(leading) :])
+    close_to(0)
+    return out
+
+
+def _plain(node: Json) -> str:
+    if node.get("type") == "text":
+        return node.get("text", "")
+    if node.get("type") == "hardBreak":
+        return "\n"
+    return "".join(_plain(child) for child in node.get("content", []))
+
+
+def _escape_line_starts(text: str) -> str:
+    return _LINE_START.sub(lambda m: m.group(1) + "\\" + m.group(2), text)
+
+
+def _indent(text: str, width: int) -> str:
+    pad = " " * width
+    return "\n".join(pad + line if line else line for line in text.split("\n"))
+
+
+def _table_markdown(table: Json) -> str:
+    rows = [
+        [
+            _inline_markdown(
+                [n for paragraph in cell.get("content", []) for n in paragraph.get("content", [])]
+            ).replace("\n", " ")
+            or " "
+            for cell in row.get("content", [])
+        ]
+        for row in table.get("content", [])
+    ]
+    if not rows:
+        return ""
+    width = max(len(row) for row in rows)
+    rows = [row + [" "] * (width - len(row)) for row in rows]
+    lines = ["| " + " | ".join(rows[0]) + " |", "|" + "|".join(["---"] * width) + "|"]
+    lines.extend("| " + " | ".join(row) + " |" for row in rows[1:])
+    return "\n".join(lines)
+
+
+def _block_markdown(block: Json, number: int) -> tuple[str, int]:
+    """One block without its children; returns the text and the indent of its children."""
+    kind = block.get("type")
+    attrs = block.get("attrs") or {}
+    inline = block.get("content", [])
+    if kind == "paragraph":
+        return _escape_line_starts(_inline_markdown(inline)), 0
+    if kind == "heading":
+        level = int(attrs.get("level") or 1)
+        text = _inline_markdown(inline).replace("\\\n", " ")
+        return "#" * max(1, min(level, 6)) + " " + text, 0
+    if kind == "bulletListItem":
+        return "- " + _escape_line_starts(_inline_markdown(inline)), 2
+    if kind == "checkListItem":
+        box = "[x]" if attrs.get("checked") else "[ ]"
+        return f"- {box} " + _escape_line_starts(_inline_markdown(inline)), 2
+    if kind == "numberedListItem":
+        marker = f"{number}. "
+        return marker + _escape_line_starts(_inline_markdown(inline)), len(marker)
+    if kind == "quote":
+        text = _escape_line_starts(_inline_markdown(inline))
+        return "\n".join("> " + line if line else ">" for line in text.split("\n")), 0
+    if kind == "codeBlock":
+        code = _plain(block)
+        fence = "`" * max(3, max((len(r) for r in re.findall(r"`+", code)), default=0) + 1)
+        language = attrs.get("language") or ""
+        language = "" if language == "text" else language
+        return f"{fence}{language}\n{code}\n{fence}", 0
+    if kind == "table":
+        return _table_markdown(block), 0
+    if kind == "image":
+        name = attrs.get("caption") or attrs.get("name") or ""
+        return f"![{_escape(name)}]({_destination(attrs.get('url'))})", 0
+    if kind in ("file", "video", "audio"):
+        name = attrs.get("name") or attrs.get("url") or ""
+        return f"[{_escape(name)}]({_destination(attrs.get('url'))})", 0
+    if kind == "divider":
+        return "---", 0
+    return _escape_line_starts(_escape(_plain(block))), 0
+
+
+_LIST_ITEMS = ("bulletListItem", "numberedListItem", "checkListItem")
+
+
+def _group_markdown(group: Json) -> str:
+    parts: list[str] = []
+    previous: str | None = None
+    number = 0
+    for container in group.get("content", []):
+        children = container.get("content", [])
+        block = next((c for c in children if c.get("type") != "blockGroup"), None)
+        nested = next((c for c in children if c.get("type") == "blockGroup"), None)
+        if block is None:
+            continue
+        kind = block.get("type")
+        number = number + 1 if kind == "numberedListItem" and previous == kind else 1
+        text, indent = _block_markdown(block, number)
+        if nested is not None:
+            inner = _group_markdown(nested)
+            if inner:
+                all_items = all(
+                    any(c.get("type") in _LIST_ITEMS for c in child.get("content", []))
+                    for child in nested.get("content", [])
+                )
+                separator = "\n" if all_items else "\n\n"
+                text = text + separator + _indent(inner, indent or 4)
+        if not text.strip() and kind == "paragraph":
+            previous = kind
+            continue
+        # Items of one list stay together; a list of another kind starts after a blank line.
+        tight = (
+            previous in _LIST_ITEMS
+            and kind in _LIST_ITEMS
+            and (previous == "numberedListItem") == (kind == "numberedListItem")
+        )
+        if parts:
+            parts.append("\n" if tight else "\n\n")
+        parts.append(text)
+        previous = kind
+    return "".join(parts)
+
+
+def page_content_to_markdown(content: Json | None) -> str:
+    """Markdown of the ProseMirror JSON of a doc page (``Page.content_json``)."""
+    if not content:
+        return ""
+    groups = [node for node in content.get("content", []) if node.get("type") == "blockGroup"]
+    text = "\n\n".join(_group_markdown(group) for group in groups)
+    return text + "\n" if text else ""

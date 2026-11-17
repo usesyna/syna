@@ -30,6 +30,12 @@ clearance_rank)``, one per project it can reach:
 A content row is visible when its project is in the scope, its ``level_rank <=
 clearance_rank`` and every registered scope policy agrees.
 
+A content row can also carry an *audience* (``syna.audiences``): the
+participants of a private channel or of a direct conversation. Such a row is
+visible, on top of the checks above, only to the members of its audience. No
+role gives access to it: not workspace owner or admin, not instance admin. A
+token reaches it only when it was created with ``include_conversations``.
+
 Public API
 ----------
 SQL constructs (compose them into your own queries):
@@ -44,6 +50,15 @@ SQL constructs (compose them into your own queries):
       scope = access_scope_cte(principal, workspace_id=workspace_id)
       visible = content_visible(principal, scope, Page.project_id, Page.level_rank)
       stmt = select(Page).join(scope, visible)
+
+* :func:`audience_visible`: the audience check alone, for content tables that
+  have an ``audience_id`` column. AND it with :func:`content_visible`, or pass
+  the column and let it do so::
+
+      visible = content_visible(
+          principal, scope, Message.project_id, Message.level_rank,
+          audience_id=Message.audience_id,
+      )
 
 * :func:`workspace_scope`: ``SELECT workspace_id, role, clearance_rank``: the
   workspaces of the principal, for workspace-level checks.
@@ -64,8 +79,9 @@ connected right now; they answer for people signed in with a browser session):
 * :func:`readers_of`: which of some users see content of a project at a level,
   scope policies included.
 
-Checks (raise ``HTTPException``: 404 when the target is not reachable, so its
-existence is not revealed, 403 when the role or clearance is insufficient):
+Checks (raise ``HTTPException``, as ``syna.errors.ApiError`` with a code: 404
+when the target is not reachable, so its existence is not revealed, 403 when the
+role or clearance is insufficient):
 
 * :func:`require_workspace_access`, :func:`require_project_access`: return the
   :class:`WorkspaceAccess` / :class:`ProjectAccess` of the caller.
@@ -102,13 +118,15 @@ import uuid
 from collections.abc import Awaitable, Callable, Collection
 from dataclasses import dataclass
 
-from fastapi import HTTPException, status
+from fastapi import status
 from sqlalchemy import CTE, ColumnElement, Select, and_, case, func, literal, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from syna.audiences.models import AudienceMember
 from syna.auth.models import User
 from syna.auth.principal import Principal, PrincipalDep, SessionPrincipalDep
 from syna.db import SessionDep
+from syna.errors import ApiError, declares
 from syna.extensions import registry
 from syna.instance import settings as instance_settings
 from syna.workspaces.models import (
@@ -130,6 +148,7 @@ __all__ = [
     "WorkspaceAccess",
     "access_scope",
     "access_scope_cte",
+    "audience_visible",
     "content_visible",
     "ensure_can_assign_level",
     "ensure_can_create_workspace",
@@ -181,6 +200,8 @@ class ContentTarget:
     scope: CTE
     project_id: ColumnElement[uuid.UUID]
     level_rank: ColumnElement[int]
+    # Set when the content table restricts rows to an audience.
+    audience_id: ColumnElement[uuid.UUID | None] | None = None
 
 
 ScopePolicy = Callable[[ContentTarget], ColumnElement[bool] | None]
@@ -300,15 +321,41 @@ def access_scope_cte(
     )
 
 
+def audience_visible(
+    principal: Principal, audience_id: ColumnElement[uuid.UUID | None]
+) -> ColumnElement[bool]:
+    """Whether a content row is outside any audience, or the principal is in its audience.
+
+    A row without an audience is unaffected. A row with one is visible only to
+    the members of that audience, whatever their role, and through a token only
+    when the token has ``include_conversations``. It never replaces the project
+    and level check: AND it with :func:`content_visible`.
+    """
+    if principal.token_id is not None and not principal.include_conversations:
+        return audience_id.is_(None)
+    memberships = select(AudienceMember.audience_id).where(
+        AudienceMember.user_id == principal.user_id
+    )
+    return or_(audience_id.is_(None), audience_id.in_(memberships))
+
+
 def content_visible(
     principal: Principal,
     scope: CTE,
     project_id: ColumnElement[uuid.UUID],
     level_rank: ColumnElement[int],
+    *,
+    audience_id: ColumnElement[uuid.UUID | None] | None = None,
 ) -> ColumnElement[bool]:
-    """Join condition between a content table and :func:`access_scope_cte`."""
-    target = ContentTarget(principal, scope, project_id, level_rank)
+    """Join condition between a content table and :func:`access_scope_cte`.
+
+    Pass ``audience_id`` when the table has one: :func:`audience_visible` is
+    then part of the condition.
+    """
+    target = ContentTarget(principal, scope, project_id, level_rank, audience_id)
     predicates = [project_id == scope.c.project_id, level_rank <= scope.c.clearance_rank]
+    if audience_id is not None:
+        predicates.append(audience_visible(principal, audience_id))
     for policy in registry.scope_policies:
         predicate = policy(target)
         if predicate is not None:
@@ -435,13 +482,17 @@ async def readers_of(
 # --- Checks -----------------------------------------------------------------
 
 
-def _forbidden(detail: str) -> HTTPException:
-    return HTTPException(status.HTTP_403_FORBIDDEN, detail)
+def _forbidden(code: str, detail: str, **params: object) -> ApiError:
+    return ApiError(status.HTTP_403_FORBIDDEN, code, detail, params=params)
 
 
 def ensure_role(access: WorkspaceAccess | ProjectAccess, minimum: Role) -> None:
     if not access.role.at_least(minimum):
-        raise _forbidden(f"This action requires the {minimum.value} role")
+        raise _forbidden(
+            "permission.role_required",
+            f"This action requires the {minimum.value} role",
+            role=minimum.value,
+        )
 
 
 async def require_workspace_access(
@@ -452,7 +503,7 @@ async def require_workspace_access(
 ) -> WorkspaceAccess:
     access = await get_workspace_access(session, principal, workspace_id)
     if access is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Workspace not found")
+        raise ApiError(status.HTTP_404_NOT_FOUND, "workspace.not_found", "Workspace not found")
     ensure_role(access, minimum)
     return access
 
@@ -465,14 +516,18 @@ async def require_project_access(
 ) -> ProjectAccess:
     access = await get_project_access(session, principal, project_id)
     if access is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Project not found")
+        raise ApiError(status.HTTP_404_NOT_FOUND, "project.not_found", "Project not found")
     ensure_role(access, minimum)
     return access
 
 
 def ensure_can_assign_level(access: WorkspaceAccess | ProjectAccess, level_rank: int) -> None:
     if level_rank > access.clearance_rank:
-        raise _forbidden("You cannot assign a confidentiality level above your own clearance")
+        raise _forbidden(
+            "permission.level_above_clearance",
+            "You cannot assign a confidentiality level above your own clearance",
+            level_rank=level_rank,
+        )
 
 
 def ensure_can_grant(
@@ -485,26 +540,39 @@ def ensure_can_grant(
     """
     if role is Role.OWNER:
         if access.role is not Role.OWNER:
-            raise _forbidden("Only an owner can grant the owner role")
+            raise _forbidden("permission.owner_only", "Only an owner can grant the owner role")
         if access.clearance_rank < UNLIMITED_CLEARANCE:
-            raise _forbidden("You cannot grant the owner role: its clearance is above your own")
+            raise _forbidden(
+                "permission.clearance_above_own",
+                "You cannot grant the owner role: its clearance is above your own",
+            )
     if clearance_rank is not None and clearance_rank > access.clearance_rank:
-        raise _forbidden("You cannot grant a clearance above your own")
+        raise _forbidden(
+            "permission.clearance_above_own",
+            "You cannot grant a clearance above your own",
+            clearance_rank=clearance_rank,
+        )
 
 
 def ensure_can_modify_member(access: WorkspaceAccess, target_role: Role) -> None:
     if target_role is Role.OWNER and access.role is not Role.OWNER:
-        raise _forbidden("Only an owner can modify an owner")
+        raise _forbidden("permission.owner_only", "Only an owner can modify an owner")
 
 
 async def ensure_can_create_workspace(session: AsyncSession, principal: Principal) -> None:
     if principal.workspace_id is not None or principal.project_ids is not None:
-        raise _forbidden("A token limited to a workspace or to projects cannot create workspaces")
+        raise _forbidden(
+            "permission.token_limited",
+            "A token limited to a workspace or to projects cannot create workspaces",
+        )
     settings = await instance_settings.get_settings(session)
     if settings.workspace_creation == "instance_admins" and not await is_instance_admin(
         session, principal
     ):
-        raise _forbidden("Only instance admins can create workspaces on this instance")
+        raise _forbidden(
+            "workspace.creation_restricted",
+            "Only instance admins can create workspaces on this instance",
+        )
 
 
 # --- FastAPI dependencies ---------------------------------------------------
@@ -515,6 +583,7 @@ def require_workspace_role(
 ) -> Callable[..., Awaitable[WorkspaceAccess]]:
     """Dependency for routes with a ``workspace_id`` path parameter."""
 
+    @declares(403, 404)
     async def dependency(
         workspace_id: uuid.UUID, principal: PrincipalDep, session: SessionDep
     ) -> WorkspaceAccess:
@@ -526,6 +595,7 @@ def require_workspace_role(
 def require_project_role(minimum: Role = Role.VIEWER) -> Callable[..., Awaitable[ProjectAccess]]:
     """Dependency for routes with a ``project_id`` path parameter."""
 
+    @declares(403, 404)
     async def dependency(
         project_id: uuid.UUID, principal: PrincipalDep, session: SessionDep
     ) -> ProjectAccess:
@@ -534,8 +604,11 @@ def require_project_role(minimum: Role = Role.VIEWER) -> Callable[..., Awaitable
     return dependency
 
 
+@declares(403)
 async def require_instance_admin(principal: SessionPrincipalDep, session: SessionDep) -> Principal:
     """Dependency for operator endpoints. A token is not enough: it needs a browser session."""
     if not await is_instance_admin(session, principal):
-        raise _forbidden("This action requires an instance admin")
+        raise _forbidden(
+            "permission.instance_admin_required", "This action requires an instance admin"
+        )
     return principal

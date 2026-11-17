@@ -29,6 +29,8 @@ class User(UpdatedAtMixin, Base):
     is_instance_admin: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
     # A deactivated account cannot sign in and is left out of every access scope.
     is_active: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
+    # Language of the interface ("en", "it"); NULL follows the browser.
+    language: Mapped[str | None] = mapped_column(String(8))
 
 
 class UserSession(Base):
@@ -61,5 +63,8 @@ class PersonalAccessToken(Base):
     max_level_rank: Mapped[int | None] = mapped_column(Integer)
     # Without it the token never reaches private channels and direct conversations.
     conversations: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    # Content restricted to an audience (private channels, direct conversations) is
+    # out of reach of a token unless it was created with this option.
+    include_conversations: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
     expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

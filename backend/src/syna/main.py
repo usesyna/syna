@@ -2,20 +2,46 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from importlib.metadata import version
 
-from fastapi import FastAPI, Request, status
+from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
-from sqlalchemy.exc import IntegrityError, SQLAlchemyError
+from sqlalchemy.exc import SQLAlchemyError
 
+from syna import errors, openapi
 from syna.api import api_router
 from syna.config import get_settings
 from syna.crypto import verify_secret_key
 from syna.db import SessionLocal, engine
 from syna.events import RequestContextMiddleware
 from syna.extensions import load_extensions, registry
+from syna.files import service as files_service
 from syna.instance.setup import announce_setup_token
+from syna.limits import MB, MULTIPART_ENVELOPE, BodySizeLimitMiddleware
 
 API_PREFIX = "/api/v1"
+
+
+def _upload_limit() -> int:
+    return get_settings().upload_max_mb * MB + MULTIPART_ENVELOPE
+
+
+# Routes that take files or large documents, with the limit of their body in bytes;
+# every other request gets SYNA_REQUEST_MAX_MB.
+BODY_LIMITS = (
+    (rf"{API_PREFIX}/projects/[^/]+/attachments", _upload_limit),
+    (rf"{API_PREFIX}/whiteboards/[^/]+/images", _upload_limit),
+    (
+        rf"{API_PREFIX}/projects/[^/]+/files",
+        lambda: files_service.MAX_FILES_PER_UPLOAD * get_settings().upload_max_mb * MB + 256 * 1024,
+    ),
+    (
+        rf"{API_PREFIX}/projects/[^/]+/imports",
+        lambda: get_settings().import_max_mb * MB + MULTIPART_ENVELOPE,
+    ),
+    (
+        rf"{API_PREFIX}/whiteboards/[^/]+/scene",
+        lambda: max(get_settings().realtime_max_document_bytes, get_settings().request_max_mb * MB),
+    ),
+)
 
 
 @asynccontextmanager
@@ -32,14 +58,6 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         ) from exc
     yield
     await engine.dispose()
-
-
-async def _integrity_error(request: Request, exc: IntegrityError) -> JSONResponse:
-    # Services check uniqueness before writing; this covers two requests racing past the check.
-    return JSONResponse(
-        {"detail": "The request conflicts with the current state"},
-        status_code=status.HTTP_409_CONFLICT,
-    )
 
 
 def create_app() -> FastAPI:
@@ -63,11 +81,14 @@ def create_app() -> FastAPI:
             allow_methods=["*"],
             allow_headers=["*"],
         )
-    app.add_exception_handler(IntegrityError, _integrity_error)
+    errors.install(app)
+    # Added last, so it runs first: nothing reads a body it refuses.
+    app.add_middleware(BodySizeLimitMiddleware, route_limits=BODY_LIMITS)
     app.include_router(api_router, prefix=API_PREFIX)
     load_extensions()
     for router in registry.routers:
         app.include_router(router, prefix=API_PREFIX)
+    app.openapi = lambda: openapi.openapi(app)  # type: ignore[method-assign]
     return app
 
 

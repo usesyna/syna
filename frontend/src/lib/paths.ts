@@ -11,9 +11,17 @@ export const paths = {
   sources: (workspace: string) => `/w/${workspace}/sources`,
   people: (workspace: string) => `/w/${workspace}/people`,
   project: (workspace: string, project: string) => `/w/${workspace}/p/${project}`,
+  settings: (workspace: string, section?: SettingsSection) =>
+    section ? `/w/${workspace}/settings/${section}` : `/w/${workspace}/settings`,
+  projectSettings: (workspace: string, project: string) =>
+    `/w/${workspace}/settings/projects/${project}`,
   account: '/account',
   tokens: '/account/tokens',
+  admin: (section?: AdminSection) => (section ? `/admin/${section}` : '/admin'),
 }
+
+export type SettingsSection = 'projects' | 'access' | 'levels' | 'models' | 'activity'
+export type AdminSection = 'status' | 'usage' | 'activity'
 
 /**
  * The page to return to after signing in. Only paths of this app are accepted,

@@ -1,0 +1,456 @@
+import uuid
+from datetime import datetime, timedelta
+from typing import Annotated, Any, Literal, Self
+
+from pydantic import (
+    AwareDatetime,
+    BaseModel,
+    ConfigDict,
+    Field,
+    JsonValue,
+    StringConstraints,
+    model_validator,
+)
+
+from syna.config import get_settings
+from syna.memory.access import EvidenceReference, Reference, ReferenceState
+from syna.memory.content import excerpt
+from syna.memory.models import (
+    FactOrigin,
+    MemoryItem,
+    MemoryKind,
+    MemoryReport,
+    ReportReason,
+    ReportStatus,
+    ReviewStatus,
+)
+from syna.memory.service import AudienceChange, ReviewDecision, UpsertOutcome
+
+MAX_BODY_LENGTH = 1_000_000
+MAX_BATCH_SIZE = 100
+
+Title = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
+Body = Annotated[str, StringConstraints(min_length=1, max_length=MAX_BODY_LENGTH)]
+Url = Annotated[str, StringConstraints(min_length=1, max_length=2048)]
+Label = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
+ClientName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
+ItemType = Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_]*$", max_length=64)]
+
+
+# --- Items ------------------------------------------------------------------
+
+
+class AuthorOut(BaseModel):
+    name: str | None
+    external_id: str | None = Field(description="Identifier of the author in the source.")
+    user_id: uuid.UUID | None = Field(description="Set when the author is a user of Syna.")
+
+
+class ProvenanceOut(BaseModel):
+    """Who wrote the item into the memory."""
+
+    user_id: uuid.UUID | None
+    token_id: uuid.UUID | None = Field(description="Set when written with an access token.")
+    client_name: str | None
+
+
+class MemoryItemOut(BaseModel):
+    id: uuid.UUID
+    kind: MemoryKind
+    workspace_id: uuid.UUID
+    project_id: uuid.UUID
+    level_rank: int
+    audience_id: uuid.UUID | None = Field(
+        description="Set when only the participants of a private conversation can read the item."
+    )
+    source_type: str = Field(description="A connector key, or ingest, manual, mcp, page.")
+    connection_id: uuid.UUID | None
+    external_id: str | None
+    url: str | None
+    item_type: str
+    title: str | None
+    summary: str | None
+    excerpt: str = Field(description="The beginning of the body.")
+    author: AuthorOut | None
+    labels: list[str]
+    metadata: dict[str, Any]
+    occurred_at: datetime
+    source_created_at: datetime | None
+    source_updated_at: datetime | None
+    created_at: datetime
+    updated_at: datetime
+    # Only when the caller can read the parent: see ``of``.
+    parent_id: uuid.UUID | None
+    provenance: ProvenanceOut
+    origin: FactOrigin | None = Field(description="Facts only: auto-extracted or written by hand.")
+    review_status: ReviewStatus | None = Field(description="Facts only.")
+    verified: bool = Field(description="Confirmed by a human.")
+    verified_by_id: uuid.UUID | None
+    verified_at: datetime | None
+    evidence_changed: bool = Field(
+        description="The evidence was edited after the fact was derived or last verified."
+    )
+    evidence_lost: bool = Field(description="Some of the evidence was removed for good.")
+    trashed_at: datetime | None
+    purge_at: datetime | None = Field(description="When an item in the trash is removed for good.")
+
+    @classmethod
+    def of(cls, item: MemoryItem, *, parent_shown: bool = False, **extra: Any) -> Self:
+        """``parent_shown``: the caller can read the parent, so its id may be given."""
+        has_author = item.author_name or item.author_external_id or item.author_user_id
+        retention = timedelta(days=get_settings().trash_retention_days)
+        return cls(
+            id=item.id,
+            kind=item.kind,
+            workspace_id=item.workspace_id,
+            project_id=item.project_id,
+            level_rank=item.level_rank,
+            audience_id=item.audience_id,
+            source_type=item.source_type,
+            connection_id=item.connection_id,
+            external_id=item.external_id,
+            url=item.url,
+            item_type=item.item_type,
+            title=item.title,
+            summary=item.summary,
+            excerpt=excerpt(item.body),
+            author=AuthorOut(
+                name=item.author_name,
+                external_id=item.author_external_id,
+                user_id=item.author_user_id,
+            )
+            if has_author
+            else None,
+            labels=item.labels,
+            metadata=item.meta,
+            occurred_at=item.occurred_at,
+            source_created_at=item.source_created_at,
+            source_updated_at=item.source_updated_at,
+            created_at=item.created_at,
+            updated_at=item.updated_at,
+            parent_id=item.parent_id if parent_shown else None,
+            provenance=ProvenanceOut(
+                user_id=item.created_by_user_id,
+                token_id=item.created_by_token_id,
+                client_name=item.client_name,
+            ),
+            origin=item.origin,
+            review_status=item.review_status,
+            verified=item.verified,
+            verified_by_id=item.verified_by_id,
+            verified_at=item.verified_at,
+            evidence_changed=item.evidence_changed,
+            evidence_lost=item.evidence_lost,
+            trashed_at=item.trashed_at,
+            purge_at=item.trashed_at + retention if item.trashed_at else None,
+            **extra,
+        )
+
+
+class RelatedItem(BaseModel):
+    """An item referenced by another one.
+
+    Only an ``available`` reference has fields. ``restricted`` stands for
+    everything the caller cannot access and ``removed`` for what was deleted:
+    each appears at most once in a list, whatever the number of items behind it.
+    """
+
+    state: ReferenceState
+    id: uuid.UUID | None = None
+    kind: MemoryKind | None = None
+    project_id: uuid.UUID | None = None
+    level_rank: int | None = None
+    source_type: str | None = None
+    item_type: str | None = None
+    title: str | None = None
+    excerpt: str | None = None
+    url: str | None = None
+    origin: FactOrigin | None = None
+    verified: bool | None = None
+    changed: bool | None = Field(
+        default=None,
+        description="Evidence only: its content changed since the fact was derived.",
+    )
+
+    @classmethod
+    def of(cls, reference: Reference, *, changed: bool | None = None) -> Self:
+        item = reference.item
+        if item is None:
+            return cls(state=reference.state)
+        return cls(
+            state=reference.state,
+            id=item.id,
+            kind=item.kind,
+            project_id=item.project_id,
+            level_rank=item.level_rank,
+            source_type=item.source_type,
+            item_type=item.item_type,
+            title=item.title,
+            excerpt=excerpt(item.body),
+            url=item.url,
+            origin=item.origin,
+            verified=item.verified if item.kind is MemoryKind.FACT else None,
+            changed=changed,
+        )
+
+    @classmethod
+    def of_evidence(cls, evidence: EvidenceReference) -> Self:
+        return cls.of(evidence.reference, changed=evidence.changed)
+
+
+class MemoryItemDetail(MemoryItemOut):
+    body: str
+    body_format: str
+    parent: RelatedItem | None = Field(description="The item this one replies to.")
+    evidence: list[RelatedItem] = Field(description="Facts: the items the fact was derived from.")
+    facts: list[RelatedItem] = Field(description="Sources and pages: the facts derived from it.")
+
+
+class MemoryPage(BaseModel):
+    items: list[MemoryItemOut]
+    next_cursor: str | None = Field(
+        description="Pass it as `cursor` to get the next page. Null on the last page."
+    )
+
+
+class ItemFilters(BaseModel):
+    workspace_id: uuid.UUID | None = None
+    project_id: uuid.UUID | None = None
+    kind: MemoryKind | None = None
+    source_type: str | None = None
+    item_type: str | None = None
+    author: str | None = Field(default=None, description="Display name, case-insensitive.")
+    author_user_id: uuid.UUID | None = None
+    parent_id: uuid.UUID | None = Field(default=None, description="Replies to this item.")
+    since: AwareDatetime | None = Field(default=None, description="Occurred at or after.")
+    until: AwareDatetime | None = Field(default=None, description="Occurred before.")
+    review_status: ReviewStatus | None = Field(
+        default=None,
+        description=(
+            "Facts with this status. Pending and rejected facts are listed only in the projects "
+            "the caller can edit."
+        ),
+    )
+    verified: bool | None = Field(default=None, description="Facts confirmed by a human, or not.")
+    cursor: str | None = None
+    limit: int = Field(default=50, ge=1, le=200)
+
+
+class PageFilters(BaseModel):
+    workspace_id: uuid.UUID | None = None
+    project_id: uuid.UUID | None = None
+    cursor: str | None = None
+    limit: int = Field(default=50, ge=1, le=200)
+
+
+class ItemCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    kind: Literal["note", "fact"] = Field(
+        default="note", description="A note is a source item written by hand."
+    )
+    project_id: uuid.UUID | None = Field(
+        default=None, description="Required, except for a fact with evidence: it lives with it."
+    )
+    title: Title | None = None
+    body: Body
+    level_rank: int | None = Field(
+        default=None,
+        description=(
+            "Defaults to the level of the project or, for a fact, to the highest level of its "
+            "evidence, below which it cannot go."
+        ),
+    )
+    evidence_ids: list[uuid.UUID] = Field(
+        default=[], max_length=50, description="Facts only: the items the fact comes from."
+    )
+    url: Url | None = Field(default=None, description="Notes only.")
+    labels: list[Label] = Field(default=[], max_length=50)
+
+    @model_validator(mode="after")
+    def _fields_match_the_kind(self) -> Self:
+        if self.kind == "note":
+            if self.project_id is None:
+                raise ValueError("project_id is required for a note")
+            if self.evidence_ids:
+                raise ValueError("Only a fact has evidence")
+        elif self.url is not None:
+            raise ValueError("Only a note has a URL")
+        return self
+
+
+class ItemUpdate(BaseModel):
+    """Only the fields present in the body change. A null title or URL clears it."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    title: Title | None = None
+    body: Body | None = None
+    url: Url | None = None
+    labels: list[Label] | None = Field(default=None, max_length=50)
+
+    @model_validator(mode="after")
+    def _body_and_labels_are_not_null(self) -> Self:
+        for field in ("body", "labels"):
+            if field in self.model_fields_set and getattr(self, field) is None:
+                raise ValueError(f"{field} cannot be null")
+        return self
+
+
+class MemoryLevelUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    level_rank: int
+    lowering: bool = Field(
+        default=False,
+        description=(
+            "Must be true to lower the level: it widens the audience and is recorded in the "
+            "audit log. Preview the change first."
+        ),
+    )
+
+
+class AudienceOut(BaseModel):
+    """How many people can read the item before and after a level change."""
+
+    from_level_rank: int
+    to_level_rank: int
+    before: int
+    after: int
+    gained: int = Field(description="People who gain access; negative when the level is raised.")
+
+    @classmethod
+    def of(cls, change: AudienceChange) -> Self:
+        return cls(
+            from_level_rank=change.from_level_rank,
+            to_level_rank=change.to_level_rank,
+            before=change.before,
+            after=change.after,
+            gained=change.gained,
+        )
+
+
+class LevelChangeOut(BaseModel):
+    item: MemoryItemOut
+    audience: AudienceOut
+
+
+# --- Review -----------------------------------------------------------------
+
+
+class ReportOut(BaseModel):
+    id: uuid.UUID
+    item_id: uuid.UUID
+    reason: ReportReason
+    note: str | None
+    status: ReportStatus
+    reporter_id: uuid.UUID | None
+    created_at: datetime
+    resolved_by_id: uuid.UUID | None
+    resolved_at: datetime | None
+
+    @classmethod
+    def of(cls, report: MemoryReport) -> Self:
+        return cls.model_validate(report, from_attributes=True)
+
+
+class ReportCreate(BaseModel):
+    reason: ReportReason
+    note: Annotated[str, StringConstraints(strip_whitespace=True, max_length=2000)] | None = None
+
+
+class ReportResolve(BaseModel):
+    resolution: Literal[ReportStatus.RESOLVED, ReportStatus.DISMISSED]
+
+
+class ReviewEntry(BaseModel):
+    """Something waiting for an editor: a pending fact, or an item somebody reported."""
+
+    item: MemoryItemOut
+    body: str
+    evidence: list[RelatedItem] = Field(description="With an excerpt of each item.")
+    reports: list[ReportOut] = Field(description="Open reports on the item.")
+
+
+class ReviewPage(BaseModel):
+    items: list[ReviewEntry]
+    next_cursor: str | None
+
+
+class ReviewRequest(BaseModel):
+    decision: ReviewDecision
+    title: Title | None = Field(default=None, description="Correct the title before deciding.")
+    body: Body | None = Field(default=None, description="Correct the text before deciding.")
+
+
+class ReviewBatchItem(ReviewRequest):
+    item_id: uuid.UUID
+
+
+class ReviewBatch(BaseModel):
+    decisions: list[ReviewBatchItem] = Field(min_length=1, max_length=MAX_BATCH_SIZE)
+
+
+class ReviewBatchOutcome(BaseModel):
+    item_id: uuid.UUID
+    ok: bool
+    item: MemoryItemOut | None = None
+    error: str | None = Field(default=None, description="Why this decision was not applied.")
+
+
+class ReviewBatchResult(BaseModel):
+    results: list[ReviewBatchOutcome]
+
+
+class VerifiedUpdate(BaseModel):
+    verified: bool
+
+
+# --- Ingest -----------------------------------------------------------------
+
+
+class IngestItem(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    project_id: uuid.UUID
+    title: Title
+    body: Body = Field(description="Text or Markdown.")
+    external_id: Annotated[str, StringConstraints(min_length=1, max_length=512)] | None = Field(
+        default=None,
+        description=(
+            "Your identifier of the item. Sending it again updates the item you ingested before "
+            "instead of creating another one."
+        ),
+    )
+    url: Url | None = None
+    item_type: ItemType = "document"
+    metadata: dict[str, JsonValue] = {}
+    level_rank: int | None = Field(
+        default=None,
+        description=(
+            "Defaults to the level of the project; never above your clearance. Ignored when the "
+            "item already exists: ingesting never changes a level."
+        ),
+    )
+
+
+class IngestRequest(IngestItem):
+    client_name: ClientName | None = Field(
+        default=None, description="Name of the program that sends the item, kept as provenance."
+    )
+
+
+class IngestBatch(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    client_name: ClientName | None = None
+    items: list[IngestItem] = Field(min_length=1, max_length=MAX_BATCH_SIZE)
+
+
+class IngestResult(BaseModel):
+    outcome: UpsertOutcome
+    item: MemoryItemOut
+
+
+class IngestBatchResult(BaseModel):
+    results: list[IngestResult]

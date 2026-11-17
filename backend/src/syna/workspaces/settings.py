@@ -7,11 +7,12 @@ the value must be checked against the workspace. No migration is needed.
 
 from typing import Literal
 
-from fastapi import HTTPException, status
+from fastapi import status
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, permissions
+from syna.errors import ApiError
 from syna.permissions import UNLIMITED_CLEARANCE, WorkspaceAccess
 from syna.workspaces import service
 from syna.workspaces.models import Workspace
@@ -55,8 +56,9 @@ async def update_settings(
 ) -> WorkspaceSettings:
     """Apply the fields set in ``patch``; the others keep their value."""
     if "models" in patch.model_fields_set:
-        raise HTTPException(
+        raise ApiError(
             status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "settings.models_read_only",
             "Model settings are changed through /workspaces/{workspace_id}/models",
         )
     current = get_settings(workspace)

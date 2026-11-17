@@ -13,8 +13,11 @@ Public API
 * :mod:`syna.storage.service`: ``create_attachment`` (streams an upload into the
   store with the size limit, checks the level against the caller's clearance),
   ``get_visible`` / ``list_visible`` (through the access scope), ``trash``,
-  ``usage``. Trashed attachments are purged after 30 days by the
-  ``storage.purge_trash`` job.
+  ``usage``, and ``purge_attachments`` for a domain that deletes the attachments
+  it owns. Trashed attachments are purged after ``SYNA_TRASH_RETENTION_DAYS`` by
+  the ``storage.purge_trash`` job, and those of deleted owners at once by the
+  ``storage.purge`` job: both delete the blob first, then the row, so a blob the
+  store fails to delete keeps its row for the next run.
 * ``service.create_owned_attachment``: a file that belongs to an object of
   another domain (a message of a conversation) rather than to a project. It
   has no project and no level, so it is out of reach of the access scope and

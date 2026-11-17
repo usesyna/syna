@@ -1,0 +1,613 @@
+"""The Google Drive connector.
+
+A first sync walks the chosen folders and shared drives. Later syncs read the Drive change
+log (one per shared drive involved, plus one for My Drive) from the page token saved in the
+cursor, and re-walk a folder only when it was renamed, moved, trashed or had its access
+changed.
+"""
+
+import hashlib
+import json
+from collections.abc import AsyncIterator
+from dataclasses import dataclass
+from typing import Any
+
+import httpx
+from syna_connector_google_common import GoogleClient, error_reasons, service_account
+from syna_connector_sdk import (
+    Capability,
+    Checkpoint,
+    CheckResult,
+    Connector,
+    ConnectorError,
+    Context,
+    Estimate,
+    Event,
+    InvalidConfigurationError,
+    ItemDelete,
+    ItemUpsert,
+    Manifest,
+    PermissionLostError,
+    Resource,
+)
+
+from .config import DriveConfig, DriveSecrets
+from .mapping import (
+    EXPORTS,
+    FILE_FIELDS,
+    FOLDER,
+    MAX_BYTES,
+    TEXT_FILES,
+    Content,
+    Location,
+    file_item,
+    placeholder,
+    setting_for,
+    text_content,
+)
+from .version import __version__
+
+DRIVE = "https://www.googleapis.com/drive/v3"
+SCOPE = "https://www.googleapis.com/auth/drive.readonly"
+#: Key of the change log of My Drive (and of what is shared with the account) in the cursor.
+MY_DRIVE = "my-drive"
+PAGE_SIZE = 1000
+#: Folders deeper than this below a chosen folder are treated as out of scope.
+MAX_DEPTH = 100
+#: Listing requests an estimate may spend before answering "at least".
+ESTIMATE_REQUESTS = 50
+ALL_DRIVES = {"supportsAllDrives": "true", "includeItemsFromAllDrives": "true"}
+FOLDER_FIELDS = "id,name,mimeType,parents,driveId,trashed,inheritedPermissionsDisabled"
+CHANGE_FIELDS = (
+    f"nextPageToken,newStartPageToken,changes(changeType,fileId,removed,file({FILE_FIELDS}))"
+)
+#: 403 reasons Drive gives when the owner forbids downloading or copying a file.
+NOT_ALLOWED = frozenset({"cannotExportFile", "cannotDownloadFile", "cannotCopyFile"})
+
+type DriveContext = Context[DriveConfig, DriveSecrets]
+#: A folder to list: its id, shared drive, path of names and whether access is limited.
+type Entry = dict[str, Any]
+
+
+@dataclass(frozen=True)
+class _Root:
+    """A folder or shared drive chosen in the configuration."""
+
+    id: str
+    name: str
+    drive_id: str | None
+    folder: dict[str, Any]
+
+    @property
+    def feed(self) -> str:
+        """The change log that reports the changes inside it."""
+        return self.drive_id or MY_DRIVE
+
+    def entry(self) -> Entry:
+        return {"id": self.id, "drive": self.drive_id, "path": [self.name], "restricted": False}
+
+
+class GoogleDriveConnector(Connector[DriveConfig, DriveSecrets]):
+    manifest = Manifest(
+        key="google_drive",
+        name="Google Drive",
+        description=(
+            "Imports Google Docs, Sheets, Slides and text files from Google Drive folders "
+            "and shared drives."
+        ),
+        version=__version__,
+        config_model=DriveConfig,
+        secrets_model=DriveSecrets,
+        capabilities={Capability.PULL, Capability.DISCOVERY},
+        discovery_field="folders",
+    )
+
+    def __init__(self) -> None:
+        self._drive = GoogleClient("Google Drive API", (SCOPE,))
+
+    async def check(self, ctx: DriveContext) -> CheckResult:
+        about = await self._get(ctx, "/about", {"fields": "user(displayName,emailAddress)"})
+        user = about.json().get("user") or {}
+        who = f"Connected to Google Drive as {user.get('emailAddress') or 'the account'}."
+        if not ctx.config.folders:
+            return CheckResult.success(f"{who} Choose the folders or shared drives to import.")
+        roots, problems = await self._roots(ctx)
+        if problems:
+            return CheckResult.from_error(problems[0])
+        count = "1 folder" if len(roots) == 1 else f"{len(roots)} folders"
+        return CheckResult.success(f"{who} {count} can be read.")
+
+    async def discover(self, ctx: DriveContext) -> list[Resource]:
+        resources: list[Resource] = []
+        async for page in self._pages(
+            ctx, "/drives", {"pageSize": 100, "fields": "nextPageToken,drives(id,name)"}
+        ):
+            resources.extend(
+                Resource(
+                    id=drive["id"],
+                    name=drive["name"],
+                    description="Shared drive",
+                    url=_folder_url(drive["id"]),
+                )
+                for drive in page.get("drives") or []
+            )
+        listing = {
+            "q": (
+                f"mimeType = '{FOLDER}' and trashed = false "
+                "and ('root' in parents or sharedWithMe = true)"
+            ),
+            "orderBy": "name",
+            "pageSize": PAGE_SIZE,
+            "fields": "nextPageToken,files(id,name,sharingUser(displayName))",
+            **ALL_DRIVES,
+        }
+        seen = {resource.id for resource in resources}
+        async for page in self._pages(ctx, "/files", listing):
+            for folder in page.get("files") or []:
+                if folder["id"] in seen:
+                    continue
+                seen.add(folder["id"])
+                sharer = (folder.get("sharingUser") or {}).get("displayName")
+                resources.append(
+                    Resource(
+                        id=folder["id"],
+                        name=folder["name"],
+                        description=f"Folder shared by {sharer}" if sharer else "Folder",
+                        url=_folder_url(folder["id"]),
+                    )
+                )
+        return resources
+
+    async def estimate(self, ctx: DriveContext) -> Estimate:
+        roots, problems = await self._roots(ctx)
+        if problems:
+            raise problems[0]
+        fields = "nextPageToken,files(id,mimeType,name,driveId,inheritedPermissionsDisabled)"
+        queue = [root.entry() for root in roots.values()]
+        count, spent, token = 0, 0, None
+        while queue and spent < ESTIMATE_REQUESTS:
+            entry = queue[0]
+            page = await self._children(ctx, entry, token, fields=fields)
+            spent += 1
+            for child in page.get("files") or []:
+                if child["mimeType"] == FOLDER:
+                    queue.append(_child(entry, child))
+                elif self._wanted(ctx, child):
+                    count += 1
+            token = page.get("nextPageToken")
+            if not token:
+                queue.pop(0)
+        if queue:
+            return Estimate(
+                items=count,
+                note="At least this many: counting stopped early because the folders are large.",
+            )
+        return Estimate(items=count)
+
+    async def pull(self, ctx: DriveContext) -> AsyncIterator[Event]:
+        roots, problems = await self._roots(ctx)
+        stored = ctx.cursor
+        state: dict[str, Any] = {
+            # Roots already walked; one that became unreadable is walked again when it returns.
+            "roots": [root for root in stored.get("roots", []) if root in roots],
+            "feeds": dict(stored.get("feeds", {})),
+            "folders": dict(stored.get("folders", {})),
+        }
+        if "walk" in stored:
+            state["walk"] = stored["walk"]
+        for root in roots.values():
+            if root.id in state["roots"]:
+                continue
+            # The change log position is taken before the walk, so nothing falls in between.
+            if root.feed not in state["feeds"]:
+                state["feeds"][root.feed] = await self._start_token(ctx, root.feed)
+            walk = state.setdefault("walk", {"queue": [], "page": None})
+            walk["queue"].append(root.entry())
+            state["folders"][root.id] = _digest(root.folder)
+            state["roots"].append(root.id)
+
+        if "walk" in state:
+            async for event in self._walk(ctx, state):
+                yield event
+        needed = {root.feed for root in roots.values()}
+        state["feeds"] = {feed: token for feed, token in state["feeds"].items() if feed in needed}
+        yield Checkpoint(state)
+
+        found: dict[str, dict[str, Any] | None] = {}
+        for feed in sorted(state["feeds"]):
+            async for event in self._changes(ctx, feed, roots, state, found):
+                yield event
+        if problems:
+            raise problems[0]
+
+    async def _walk(self, ctx: DriveContext, state: dict[str, Any]) -> AsyncIterator[Event]:
+        """List the folders queued in the cursor, saving the position after every page."""
+        walk = state["walk"]
+        while walk["queue"]:
+            entry = walk["queue"][0]
+            page = await self._children(ctx, entry, walk["page"])
+            async for event in self._page_events(
+                ctx, entry, page.get("files") or [], state, walk["queue"]
+            ):
+                yield event
+            walk["page"] = page.get("nextPageToken")
+            if not walk["page"]:
+                walk["queue"].pop(0)
+            yield Checkpoint(state)
+        del state["walk"]
+
+    async def _subtree(
+        self, ctx: DriveContext, entry: Entry, state: dict[str, Any], *, remove: bool
+    ) -> AsyncIterator[Event]:
+        """Everything below a folder again: imported, or removed when ``remove`` is set."""
+        queue = [entry]
+        while queue:
+            current = queue.pop(0)
+            token = None
+            while True:
+                # The children of a trashed folder are in the trash too.
+                page = await self._children(ctx, current, token, trashed=remove)
+                async for event in self._page_events(
+                    ctx, current, page.get("files") or [], state, queue, remove=remove
+                ):
+                    yield event
+                token = page.get("nextPageToken")
+                if not token:
+                    break
+
+    async def _page_events(
+        self,
+        ctx: DriveContext,
+        parent: Entry,
+        files: list[dict[str, Any]],
+        state: dict[str, Any],
+        queue: list[Entry],
+        *,
+        remove: bool = False,
+    ) -> AsyncIterator[Event]:
+        for child in files:
+            if child["mimeType"] == FOLDER:
+                if remove:
+                    state["folders"].pop(child["id"], None)
+                else:
+                    state["folders"][child["id"]] = _digest(child)
+                queue.append(_child(parent, child))
+            elif remove:
+                if setting_for(child["mimeType"]):
+                    yield ItemDelete(child["id"])
+            else:
+                async for event in self._file_events(ctx, child, _location(parent)):
+                    yield event
+
+    async def _file_events(
+        self, ctx: DriveContext, file: dict[str, Any], location: Location
+    ) -> AsyncIterator[Event]:
+        setting = setting_for(file["mimeType"])
+        if setting is None:
+            return
+        if not getattr(ctx.config, setting):
+            # The type was turned off: a copy imported earlier goes away.
+            yield ItemDelete(file["id"])
+            return
+        if location.restricted and not ctx.config.import_restricted:
+            yield ItemDelete(file["id"])
+            return
+        content = await self._content(ctx, file)
+        if content is None:
+            yield ItemDelete(file["id"])
+            return
+        yield ItemUpsert(file_item(file, location, content))
+
+    async def _content(self, ctx: DriveContext, file: dict[str, Any]) -> Content | None:
+        """The text of a file, a placeholder saying why there is none, or None when gone."""
+        mime_type = file["mimeType"]
+        if mime_type in EXPORTS:
+            target, body_format = EXPORTS[mime_type]
+            response = await self._get(
+                ctx, f"/files/{file['id']}/export", {"mimeType": target}, allow=(403, 404)
+            )
+        elif mime_type in TEXT_FILES:
+            body_format = TEXT_FILES[mime_type]
+            response = await self._get(
+                ctx,
+                f"/files/{file['id']}",
+                {"alt": "media", "supportsAllDrives": "true"},
+                headers={"Range": f"bytes=0-{MAX_BYTES - 1}"},
+                allow=(403, 404, 416),
+            )
+            if response.status_code == 416:
+                # An empty file has no byte to return.
+                return text_content("", body_format)
+        else:
+            return placeholder(mime_type, "not_imported")
+        if response.status_code == 404:
+            return None
+        if response.status_code == 403:
+            reasons = error_reasons(response)
+            if "exportSizeLimitExceeded" in reasons:
+                return placeholder(mime_type, "too_large")
+            if reasons & NOT_ALLOWED:
+                return placeholder(mime_type, "not_allowed")
+            raise self._drive.refusal(ctx, reasons)
+        return text_content(response.content[:MAX_BYTES].decode("utf-8", "replace"), body_format)
+
+    async def _changes(
+        self,
+        ctx: DriveContext,
+        feed: str,
+        roots: dict[str, _Root],
+        state: dict[str, Any],
+        found: dict[str, dict[str, Any] | None],
+    ) -> AsyncIterator[Event]:
+        params: dict[str, Any] = {
+            "pageSize": PAGE_SIZE,
+            "includeRemoved": "true",
+            "fields": CHANGE_FIELDS,
+            **ALL_DRIVES,
+        }
+        if feed != MY_DRIVE:
+            params["driveId"] = feed
+        while True:
+            response = await self._get(
+                ctx, "/changes", {**params, "pageToken": state["feeds"][feed]}
+            )
+            page = response.json()
+            for change in page.get("changes") or []:
+                async for event in self._change_events(ctx, change, roots, state, found):
+                    yield event
+            following = page.get("nextPageToken") or page.get("newStartPageToken")
+            if following:
+                state["feeds"][feed] = following
+            yield Checkpoint(state)
+            if not page.get("nextPageToken"):
+                return
+
+    async def _change_events(
+        self,
+        ctx: DriveContext,
+        change: dict[str, Any],
+        roots: dict[str, _Root],
+        state: dict[str, Any],
+        found: dict[str, dict[str, Any] | None],
+    ) -> AsyncIterator[Event]:
+        if change.get("changeType") == "drive":
+            return
+        file = change.get("file")
+        if change.get("removed") or file is None:
+            # Deleted for good, or no longer visible to the account. Below a folder, what
+            # it contained is removed by the next full sync.
+            state["folders"].pop(change["fileId"], None)
+            yield ItemDelete(change["fileId"])
+            return
+        if file["mimeType"] == FOLDER:
+            found[file["id"]] = file
+            async for event in self._folder_change(ctx, file, roots, state, found):
+                yield event
+            return
+        if file.get("trashed"):
+            if setting_for(file["mimeType"]):
+                yield ItemDelete(file["id"])
+            return
+        location = await self._locate(ctx, file, roots, found)
+        if location is None:
+            # Outside the chosen folders, perhaps moved out of them.
+            if setting_for(file["mimeType"]):
+                yield ItemDelete(file["id"])
+            return
+        async for event in self._file_events(ctx, file, location):
+            yield event
+
+    async def _folder_change(
+        self,
+        ctx: DriveContext,
+        folder: dict[str, Any],
+        roots: dict[str, _Root],
+        state: dict[str, Any],
+        found: dict[str, dict[str, Any] | None],
+    ) -> AsyncIterator[Event]:
+        known = state["folders"].get(folder["id"])
+        location = None
+        if not folder.get("trashed"):
+            if folder["id"] in roots:
+                location = Location(path=(), restricted=False)
+            else:
+                location = await self._locate(ctx, folder, roots, found)
+        if location is None:
+            # Trashed or moved out of scope: what it holds goes too, if it was imported.
+            if known is not None:
+                del state["folders"][folder["id"]]
+                entry = {"id": folder["id"], "drive": folder.get("driveId"), "path": []}
+                async for event in self._subtree(
+                    ctx, {**entry, "restricted": False}, state, remove=True
+                ):
+                    yield event
+            return
+        digest = _digest(folder)
+        if known == digest:
+            # Only its content changed: those files are reported by their own changes.
+            return
+        state["folders"][folder["id"]] = digest
+        if folder["id"] in roots:
+            entry = roots[folder["id"]].entry()
+            if roots[folder["id"]].drive_id != folder["id"]:
+                entry["path"] = [folder["name"]]
+        else:
+            entry = {
+                "id": folder["id"],
+                "drive": folder.get("driveId"),
+                "path": [*location.path, folder["name"]],
+                "restricted": location.restricted
+                or bool(folder.get("inheritedPermissionsDisabled")),
+            }
+        async for event in self._subtree(ctx, entry, state, remove=False):
+            yield event
+
+    async def _locate(
+        self,
+        ctx: DriveContext,
+        file: dict[str, Any],
+        roots: dict[str, _Root],
+        found: dict[str, dict[str, Any] | None],
+    ) -> Location | None:
+        """Where a file sits below a chosen folder, or None when it is outside all of them."""
+        names: list[str] = []
+        restricted = False
+        current = file
+        for _ in range(MAX_DEPTH):
+            parents = current.get("parents") or []
+            if not parents:
+                return None
+            parent_id = parents[0]
+            if parent_id in roots:
+                return Location((roots[parent_id].name, *reversed(names)), restricted)
+            if parent_id not in found:
+                response = await self._get(
+                    ctx,
+                    f"/files/{parent_id}",
+                    {"fields": FOLDER_FIELDS, "supportsAllDrives": "true"},
+                    allow=(404,),
+                )
+                found[parent_id] = None if response.status_code == 404 else response.json()
+            parent = found[parent_id]
+            if parent is None or parent.get("trashed"):
+                return None
+            restricted = restricted or bool(parent.get("inheritedPermissionsDisabled"))
+            names.append(parent["name"])
+            current = parent
+        return None
+
+    async def _roots(self, ctx: DriveContext) -> tuple[dict[str, _Root], list[ConnectorError]]:
+        """The chosen folders that can be read, and the problem with each of the others."""
+        roots: dict[str, _Root] = {}
+        problems: list[ConnectorError] = []
+        for folder_id in ctx.config.folders:
+            try:
+                root = await self._root(ctx, folder_id)
+            except PermissionLostError as error:
+                problems.append(error)
+                continue
+            roots[root.id] = root
+        return roots, problems
+
+    async def _root(self, ctx: DriveContext, folder_id: str) -> _Root:
+        response = await self._get(
+            ctx,
+            f"/files/{folder_id}",
+            {"fields": FOLDER_FIELDS, "supportsAllDrives": "true"},
+            allow=(404,),
+        )
+        if response.status_code == 404:
+            raise self._unreachable(ctx, folder_id)
+        folder = response.json()
+        name = folder.get("name") or folder_id
+        if folder["mimeType"] != FOLDER:
+            raise InvalidConfigurationError(
+                f"'{name}' is a file, not a folder.",
+                fix="Choose the folder that contains it, or remove it from the connection.",
+            )
+        if folder.get("trashed"):
+            raise PermissionLostError(
+                f"The folder '{name}' is in the trash.",
+                fix="Restore it in Google Drive, or remove it from the connection.",
+            )
+        if folder["id"] == folder.get("driveId"):
+            # The top folder of a shared drive has the id of the drive.
+            drive = await self._get(ctx, f"/drives/{folder['id']}", {"fields": "id,name"})
+            name = drive.json().get("name") or name
+        return _Root(folder["id"], name, folder.get("driveId"), folder)
+
+    def _unreachable(self, ctx: DriveContext, folder_id: str) -> PermissionLostError:
+        if ctx.config.auth == "service_account" and not ctx.config.impersonate:
+            email = service_account(ctx.secrets).email
+            fix = (
+                f"In Google Drive, share the folder with {email} (Viewer is enough), or add "
+                f"{email} as a member of the shared drive. Then retry."
+            )
+        else:
+            fix = (
+                "Check the address of the folder, and that the Google account of the "
+                "connection can open it in Google Drive."
+            )
+        return PermissionLostError(
+            f"The folder {folder_id} does not exist or cannot be opened with the credentials "
+            "of this connection.",
+            fix=fix,
+        )
+
+    async def _start_token(self, ctx: DriveContext, feed: str) -> str:
+        params = {"supportsAllDrives": "true"}
+        if feed != MY_DRIVE:
+            params["driveId"] = feed
+        response = await self._get(ctx, "/changes/startPageToken", params)
+        return response.json()["startPageToken"]
+
+    async def _children(
+        self,
+        ctx: DriveContext,
+        entry: Entry,
+        token: str | None,
+        *,
+        trashed: bool = False,
+        fields: str | None = None,
+    ) -> dict[str, Any]:
+        """One page of the content of a folder, folders first, by name."""
+        query = f"'{entry['id']}' in parents"
+        if not trashed:
+            query += " and trashed = false"
+        params: dict[str, Any] = {
+            "q": query,
+            "orderBy": "folder,name",
+            "pageSize": PAGE_SIZE,
+            "fields": fields or f"nextPageToken,files({FILE_FIELDS})",
+            **ALL_DRIVES,
+        }
+        if entry.get("drive"):
+            params.update(corpora="drive", driveId=entry["drive"])
+        if token:
+            params["pageToken"] = token
+        return (await self._get(ctx, "/files", params)).json()
+
+    async def _pages(
+        self, ctx: DriveContext, path: str, params: dict[str, Any]
+    ) -> AsyncIterator[dict[str, Any]]:
+        token = None
+        while True:
+            page = (
+                await self._get(ctx, path, {**params, **({"pageToken": token} if token else {})})
+            ).json()
+            yield page
+            token = page.get("nextPageToken")
+            if not token:
+                return
+
+    def _wanted(self, ctx: DriveContext, file: dict[str, Any]) -> bool:
+        setting = setting_for(file["mimeType"])
+        return setting is not None and getattr(ctx.config, setting)
+
+    async def _get(
+        self, ctx: DriveContext, path: str, params: dict[str, Any], **kwargs: Any
+    ) -> httpx.Response:
+        return await self._drive.request(ctx, "GET", f"{DRIVE}{path}", params=params, **kwargs)
+
+
+def _child(parent: Entry, folder: dict[str, Any]) -> Entry:
+    return {
+        "id": folder["id"],
+        "drive": folder.get("driveId"),
+        "path": [*parent["path"], folder.get("name") or "Untitled folder"],
+        "restricted": parent["restricted"] or bool(folder.get("inheritedPermissionsDisabled")),
+    }
+
+
+def _location(entry: Entry) -> Location:
+    return Location(path=tuple(entry["path"]), restricted=entry["restricted"])
+
+
+def _digest(folder: dict[str, Any]) -> str:
+    """What, in a folder, changes the path or the access of everything below it."""
+    state = [folder.get("name"), folder.get("parents"), folder.get("inheritedPermissionsDisabled")]
+    return hashlib.sha256(json.dumps(state).encode()).hexdigest()[:12]
+
+
+def _folder_url(folder_id: str) -> str:
+    return f"https://drive.google.com/drive/folders/{folder_id}"

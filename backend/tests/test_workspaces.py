@@ -11,7 +11,8 @@ from syna import permissions
 from syna.auth.models import User
 from syna.permissions import UNLIMITED_CLEARANCE, Role
 from syna.workspaces import invites
-from syna.workspaces.models import Invite
+from syna.workspaces import service as workspaces_service
+from syna.workspaces.models import FactReviewMode, Invite, ProjectVisibility, WorkspaceKind
 
 from .conftest import Actor, Api, World, wait_until_blocked
 
@@ -789,3 +790,111 @@ async def test_invite_projects_must_belong_to_the_workspace(world: World) -> Non
     ).status_code == 422
     assert (await invite({"project_id": world.secret, "role": "owner"})).status_code == 422
     assert (await invite({"project_id": world.secret, "role": "admin"})).status_code == 201
+
+
+async def test_created_invites_carry_their_link(world: World) -> None:
+    single = await world.owner.client.post(
+        f"/workspaces/{world.acme}/invites",
+        json={"email": "a@example.com", "role": "viewer", "clearance_rank": 0},
+    )
+    bulk = await world.owner.client.post(
+        f"/workspaces/{world.acme}/invites/bulk",
+        json={"emails": ["b@example.com"], "role": "viewer", "clearance_rank": 0},
+    )
+
+    for invite in (single.json(), bulk.json()["invites"][0]):
+        assert invite["link"] == f"http://localhost:5180/invite/{invite['token']}"
+
+
+# --- Concurrent requests ----------------------------------------------------
+
+
+async def _workspace_access(db: AsyncSession, actor: Actor, workspace_id: str):
+    return await permissions.require_workspace_access(db, actor.principal, uuid.UUID(workspace_id))
+
+
+async def test_adding_the_same_project_member_twice_at_once_is_a_conflict(
+    db: AsyncSession, world: World
+) -> None:
+    access = await permissions.require_project_access(
+        db, world.owner.principal, uuid.UUID(world.secret)
+    )
+    await workspaces_service.add_project_member(db, access, world.editor.id, None)
+
+    racing = asyncio.create_task(
+        world.owner.client.post(
+            f"/projects/{world.secret}/members", json={"user_id": str(world.editor.id)}
+        )
+    )
+    await wait_until_blocked(racing)
+    await db.commit()
+
+    response = await racing
+    assert (response.status_code, response.json()["code"]) == (
+        409,
+        "project_member.already_member",
+    )
+
+
+async def test_a_requested_slug_taken_meanwhile_is_a_conflict(
+    db: AsyncSession, world: World
+) -> None:
+    await workspaces_service.create_workspace(
+        db, name="Taken", slug="taken", kind=WorkspaceKind.COMPANY, owner_id=world.owner.id
+    )
+
+    racing = asyncio.create_task(
+        world.editor.client.post("/workspaces", json={"name": "Mine", "slug": "taken"})
+    )
+    await wait_until_blocked(racing)
+    await db.commit()
+
+    response = await racing
+    assert (response.status_code, response.json()["code"]) == (409, "workspace.slug_taken")
+
+
+async def test_a_derived_slug_taken_meanwhile_is_derived_again(
+    db: AsyncSession, world: World
+) -> None:
+    access = await _workspace_access(db, world.owner, world.acme)
+    await workspaces_service.create_project(
+        db,
+        access,
+        name="Roadmap",
+        slug=None,
+        visibility=ProjectVisibility.WORKSPACE,
+        default_level_rank=0,
+        fact_review_mode=FactReviewMode.AUTO,
+    )
+
+    racing = asyncio.create_task(
+        world.owner.client.post(
+            f"/workspaces/{world.acme}/projects", json={"name": "Roadmap", "default_level_rank": 0}
+        )
+    )
+    await wait_until_blocked(racing)
+    await db.commit()
+
+    response = await racing
+    assert response.status_code == 201
+    assert response.json()["slug"].startswith("roadmap-")
+
+
+async def test_creating_the_same_level_twice_at_once_is_a_conflict(
+    db: AsyncSession, world: World
+) -> None:
+    await workspaces_service.create_level(
+        db, uuid.UUID(world.acme), name="Secret", rank=15, color="#000000"
+    )
+
+    racing = asyncio.create_task(
+        world.owner.client.post(
+            f"/workspaces/{world.acme}/levels",
+            json={"name": "Other", "rank": 15, "color": "#000000"},
+        )
+    )
+    await wait_until_blocked(racing)
+    await db.commit()
+
+    response = await racing
+    assert (response.status_code, response.json()["code"]) == (409, "level.rank_taken")

@@ -1,0 +1,275 @@
+import type { TFunction } from 'i18next'
+import type { Schemas } from '@/api/client'
+
+export type AuditEvent = Schemas['AuditEventOut']
+
+/** Names the describer needs from the workspace: levels, projects and roles. */
+export interface DescribeContext {
+  levelName: (rank: number) => string
+  /** Undefined when the project is gone or out of reach. */
+  projectName: (id: string) => string | undefined
+}
+
+type Meta = Record<string, unknown>
+type Change = { from?: unknown; to?: unknown }
+
+function text(value: unknown): string {
+  return typeof value === 'string' ? value : typeof value === 'number' ? String(value) : ''
+}
+
+function rank(value: unknown): number | null {
+  return typeof value === 'number' ? value : null
+}
+
+function change(meta: Meta, key: string): Change | undefined {
+  const changes = meta.changes
+  if (!changes || typeof changes !== 'object') return undefined
+  const value = (changes as Record<string, unknown>)[key]
+  return value && typeof value === 'object' ? (value as Change) : undefined
+}
+
+function slotKey(value: unknown): 'chat' | 'fast' | 'embedding' {
+  return value === 'fast' || value === 'embedding' ? value : 'chat'
+}
+
+/** Who did it: their name, "a deleted account", or Syna itself for system events. */
+export function actorName(event: AuditEvent, t: TFunction<'audit'>): string {
+  if (!event.actor) return t('actor.system')
+  return event.actor.name ?? event.actor.email ?? t('actor.deleted')
+}
+
+/**
+ * One event of the audit log as a sentence in the current language, such as
+ * "Ada Lovelace changed the role of bob@example.com from Editor to Admin".
+ * Unknown actions get a generic sentence, never the raw action code alone.
+ */
+export function describeEvent(
+  event: AuditEvent,
+  t: TFunction<'audit'>,
+  tCommon: TFunction,
+  context: DescribeContext,
+): string {
+  const meta = event.metadata as Meta
+  const actor = actorName(event, t)
+  const email = text(meta.email)
+  const role = (value: unknown) =>
+    typeof value === 'string' && ['owner', 'admin', 'editor', 'viewer'].includes(value)
+      ? tCommon(`roles.${value as 'owner'}`)
+      : ''
+  const level = (value: unknown) => {
+    const found = rank(value)
+    return found === null ? t('level.none') : context.levelName(found)
+  }
+  const project = (id: unknown) =>
+    (typeof id === 'string' && context.projectName(id)) || t('project.unknown')
+  const targetProject = project(event.target_id)
+  const failed = event.outcome === 'failure'
+
+  switch (event.action) {
+    case 'auth.sign_in': {
+      if (!failed) return t('events.signIn', { actor })
+      const reason = text(meta.reason)
+      return reason === 'deactivated'
+        ? t('events.signInDeactivated', { email })
+        : t('events.signInFailed', { email })
+    }
+    case 'auth.sign_out':
+      return t('events.signOut', { actor })
+    case 'instance.setup':
+      return failed ? t('events.setupFailed') : t('events.setup', { actor })
+    case 'instance.change_settings': {
+      const changes = (meta.changes ?? {}) as Meta
+      if (changes.workspace_creation === 'everyone') return t('events.creationEveryone', { actor })
+      if (changes.workspace_creation === 'instance_admins')
+        return t('events.creationAdmins', { actor })
+      return t('events.instanceSettings', { actor })
+    }
+    case 'user.create':
+      return t('events.userCreate', { actor, email })
+    case 'user.reset_password':
+      return t('events.resetPassword', { email })
+    case 'user.grant_instance_admin':
+      return event.actor
+        ? t('events.grantAdmin', { actor, email })
+        : t('events.grantAdminCli', { email })
+    case 'user.revoke_instance_admin':
+      return t('events.revokeAdmin', { actor, email })
+    case 'user.deactivate':
+      return t('events.deactivate', { actor, email })
+    case 'user.reactivate':
+      return t('events.reactivate', { actor, email })
+    case 'job.retry':
+      return t('events.jobRetry', { actor })
+    case 'workspace.create':
+      return t('events.workspaceCreate', { actor, name: text(meta.name) })
+    case 'workspace.update': {
+      const name = change(meta, 'name')
+      if (name)
+        return t('events.workspaceRename', { actor, from: text(name.from), to: text(name.to) })
+      return t('events.workspaceAddress', { actor })
+    }
+    case 'workspace.change_settings': {
+      const ceiling = change(meta, 'external_processing_max_rank')
+      if (ceiling) {
+        return ceiling.to === null || ceiling.to === undefined
+          ? t('events.ceilingRemoved', { actor })
+          : t('events.ceilingSet', { actor, level: level(ceiling.to) })
+      }
+      return t('events.workspaceSettings', { actor })
+    }
+    case 'workspace.change_models': {
+      const slot = t(`slot.${slotKey(meta.slot)}`)
+      const to = meta.to as { model?: unknown } | null
+      return to
+        ? t('events.modelSet', { actor, slot, model: text(to.model) })
+        : t('events.modelReset', { actor, slot })
+    }
+    case 'level.create':
+      return t('events.levelCreate', { actor, name: text(meta.name) })
+    case 'level.update': {
+      const name = change(meta, 'name')
+      if (name) return t('events.levelRename', { actor, from: text(name.from), to: text(name.to) })
+      return t('events.levelRecolor', { actor, name: level(meta.rank) })
+    }
+    case 'member.change_role':
+      return t('events.memberRole', { actor, email, from: role(meta.from), to: role(meta.to) })
+    case 'member.change_clearance':
+      return t('events.memberClearance', {
+        actor,
+        email,
+        from: level(meta.from),
+        to: level(meta.to),
+      })
+    case 'member.change_status':
+      return meta.to === 'suspended'
+        ? t('events.memberSuspend', { actor, email })
+        : t('events.memberReactivate', { actor, email })
+    case 'member.remove':
+      return t('events.memberRemove', { actor, email })
+    case 'invite.create':
+      return t('events.inviteCreate', { actor, email, role: role(meta.role) })
+    case 'invite.accept':
+      return t('events.inviteAccept', { actor, role: role(meta.role) })
+    case 'invite.revoke':
+      return t('events.inviteRevoke', { actor, email })
+    case 'project.create':
+      return t('events.projectCreate', { actor, name: text(meta.name) })
+    case 'project.rename':
+      return t('events.projectRename', { actor, from: text(meta.from), to: text(meta.to) })
+    case 'project.change_visibility':
+      return meta.to === 'private'
+        ? t('events.projectPrivate', { actor, name: text(meta.name) })
+        : t('events.projectOpen', { actor, name: text(meta.name) })
+    case 'project.change_default_level':
+      return t('events.projectLevel', {
+        actor,
+        name: text(meta.name),
+        from: level(meta.from),
+        to: level(meta.to),
+      })
+    case 'project.change_fact_review_mode':
+      return meta.to === 'queue'
+        ? t('events.projectQueue', { actor, name: text(meta.name) })
+        : t('events.projectAuto', { actor, name: text(meta.name) })
+    case 'project_member.add':
+      return meta.role
+        ? t('events.projectMemberAddAs', {
+            actor,
+            email,
+            project: targetProject,
+            role: role(meta.role),
+          })
+        : t('events.projectMemberAdd', { actor, email, project: targetProject })
+    case 'project_member.change_role':
+      return meta.to
+        ? t('events.projectMemberRole', {
+            actor,
+            email,
+            project: targetProject,
+            role: role(meta.to),
+          })
+        : t('events.projectMemberRoleReset', { actor, email, project: targetProject })
+    case 'project_member.remove':
+      return t('events.projectMemberRemove', { actor, email, project: targetProject })
+    case 'token.create':
+      return t('events.tokenCreate', { actor, name: text(meta.name) })
+    case 'token.revoke':
+      return t('events.tokenRevoke', { actor, name: text(meta.name) })
+    case 'attachment.create':
+      return t('events.attachmentCreate', { actor, project: project(meta.project_id) })
+    case 'attachment.trash':
+      return t('events.attachmentTrash', { actor, project: project(meta.project_id) })
+    case 'page.create':
+      return t('events.pageCreate', { actor, project: project(meta.project_id) })
+    case 'page.rename':
+      return t('events.pageRename', { actor })
+    case 'page.move':
+      return t('events.pageMove', { actor })
+    case 'page.change_level':
+      return t('events.pageLevel', { actor, from: level(meta.from), to: level(meta.to) })
+    case 'page.trash':
+      return t('events.pageTrash', { actor })
+    case 'page.restore':
+      return t('events.pageRestore', { actor })
+    case 'page.purge':
+      return event.actor ? t('events.pagePurge', { actor }) : t('events.pagePurgeAuto')
+    case 'page_revision.create':
+      return meta.restored_from_id
+        ? t('events.revisionRestore', { actor })
+        : t('events.revisionSave', { actor })
+    default:
+      return t('events.unknown', { actor, action: event.action })
+  }
+}
+
+/** The actions the filter offers, in the order they are listed. */
+export const WORKSPACE_ACTIONS = [
+  'member.change_role',
+  'member.change_clearance',
+  'member.change_status',
+  'member.remove',
+  'invite.create',
+  'invite.accept',
+  'invite.revoke',
+  'project.create',
+  'project.rename',
+  'project.change_visibility',
+  'project.change_default_level',
+  'project.change_fact_review_mode',
+  'project_member.add',
+  'project_member.change_role',
+  'project_member.remove',
+  'level.create',
+  'level.update',
+  'workspace.update',
+  'workspace.change_settings',
+  'workspace.change_models',
+  'token.create',
+  'token.revoke',
+  'page.change_level',
+  'page.trash',
+  'page.purge',
+] as const
+
+export const INSTANCE_ACTIONS = [
+  'auth.sign_in',
+  'auth.sign_out',
+  'user.create',
+  'user.deactivate',
+  'user.reactivate',
+  'user.grant_instance_admin',
+  'user.revoke_instance_admin',
+  'user.reset_password',
+  'instance.setup',
+  'instance.change_settings',
+  'token.create',
+  'token.revoke',
+  'job.retry',
+] as const
+
+export type FilterAction = (typeof WORKSPACE_ACTIONS)[number] | (typeof INSTANCE_ACTIONS)[number]
+
+/** The key of an action's label: dots would be read as nesting. */
+export function actionKey(action: FilterAction): string {
+  return action.replace('.', '_')
+}

@@ -1,0 +1,16 @@
+.git
+.claude
+.env
+.env.*
+**/.venv
+**/node_modules
+**/__pycache__
+**/.pytest_cache
+**/.ruff_cache
+**/tests
+data
+design
+frontend/dist
+frontend/e2e
+frontend/test-results
+frontend/playwright-report

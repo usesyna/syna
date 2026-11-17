@@ -4,17 +4,23 @@ import uuid
 from datetime import datetime
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Form, UploadFile, status
+from fastapi import APIRouter, Depends, Form, Request, UploadFile, status
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict
 
 from syna.auth.principal import PrincipalDep
 from syna.db import SessionDep
+from syna.errors import responses
 from syna.permissions import ProjectAccess, Role, require_project_role
 from syna.storage import service
-from syna.storage.download import content_response
+from syna.storage.download import INLINE_TYPES, content_response
+
+__all__ = ["INLINE_TYPES", "router"]
 
 router = APIRouter(tags=["attachments"])
+
+# Room for the multipart envelope around the file.
+_MULTIPART_OVERHEAD = 64 * 1024
 
 
 class AttachmentOut(BaseModel):
@@ -32,10 +38,22 @@ class AttachmentOut(BaseModel):
     created_at: datetime
 
 
+def _reject_oversized_body(request: Request) -> None:
+    """Refuse early when the client announces a body that cannot fit the limit."""
+    length = request.headers.get("content-length")
+    if (
+        length
+        and length.isdigit()
+        and int(length) > service.upload_limit_bytes() + (_MULTIPART_OVERHEAD)
+    ):
+        raise service.too_large_error()
+
+
 @router.post(
     "/projects/{project_id}/attachments",
     status_code=status.HTTP_201_CREATED,
-    dependencies=[Depends(service.reject_oversized_body)],
+    dependencies=[Depends(_reject_oversized_body)],
+    responses=responses(413),
 )
 async def upload_attachment(
     file: UploadFile,
@@ -69,7 +87,7 @@ async def list_attachments(
     return [AttachmentOut.model_validate(row) for row in rows]
 
 
-@router.get("/attachments/{attachment_id}")
+@router.get("/attachments/{attachment_id}", responses=responses(404))
 async def get_attachment(
     attachment_id: uuid.UUID, principal: PrincipalDep, session: SessionDep
 ) -> AttachmentOut:
@@ -80,7 +98,7 @@ async def get_attachment(
 @router.get(
     "/attachments/{attachment_id}/content",
     response_class=StreamingResponse,
-    responses={200: {"content": {"application/octet-stream": {}}}},
+    responses={200: {"content": {"application/octet-stream": {}}}, **responses(404)},
 )
 async def download_attachment(
     attachment_id: uuid.UUID, principal: PrincipalDep, session: SessionDep
@@ -89,7 +107,11 @@ async def download_attachment(
     return await content_response(attachment)
 
 
-@router.delete("/attachments/{attachment_id}", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete(
+    "/attachments/{attachment_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    responses=responses(403, 404),
+)
 async def trash_attachment(
     attachment_id: uuid.UUID, principal: PrincipalDep, session: SessionDep
 ) -> None:

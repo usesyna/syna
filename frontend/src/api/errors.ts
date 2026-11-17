@@ -3,31 +3,48 @@ import i18n from '@/i18n'
 import { ApiError } from './client'
 
 /*
- * The API answers errors with an English sentence in `detail` and no stable
- * code, so known cases are recognised by the start of that sentence. Anything
- * else falls back to a message for its status code.
+ * Every API error carries a stable `code` such as `member.last_owner`. Known
+ * codes get a translated sentence that says what to do next; an unknown one
+ * shows the English `detail` of the response, and without either the message
+ * follows the status code.
  */
-const KNOWN_DETAILS: [prefix: string, key: ErrorKey][] = [
-  ['Invalid email or password', 'invalidCredentials'],
-  ['Too many failed sign-in attempts', 'throttled'],
-  ['Invalid setup token', 'invalidSetupToken'],
-  ['The instance is already set up', 'alreadySetUp'],
-  ['This account is deactivated', 'deactivated'],
-  ['Accounts are created by invitation', 'inviteOnly'],
-  ['An account with this email already exists', 'accountExists'],
-  ['Invite not found or no longer valid', 'inviteInvalid'],
-  ['This invite was sent to a different email address', 'inviteWrongAccount'],
-  ['You are already a member of this workspace', 'alreadyMember'],
-  ['This user is already a member', 'inviteeAlreadyMember'],
-  ['A personal workspace cannot have other members', 'personalNoMembers'],
-  ['This slug is already in use', 'slugTaken'],
-  ['Only instance admins can create workspaces', 'workspaceCreationRestricted'],
-  ['You cannot assign a confidentiality level above your own clearance', 'levelAboveClearance'],
-  ['You cannot grant a clearance above your own', 'clearanceAboveOwn'],
-  ['Only an owner can grant the owner role', 'ownerOnly'],
-  ['The expiry must be in the future', 'expiryInPast'],
-  ['This endpoint requires a browser session', 'browserOnly'],
-]
+const KNOWN_CODES: Record<string, ErrorKey> = {
+  'request.invalid': 'invalid',
+  'auth.invalid_credentials': 'invalidCredentials',
+  'auth.throttled': 'throttled',
+  'auth.account_deactivated': 'deactivated',
+  'auth.invite_only': 'inviteOnly',
+  'auth.session_required': 'browserOnly',
+  'auth.token_read_only': 'tokenReadOnly',
+  'auth.wrong_password': 'wrongPassword',
+  'setup.invalid_token': 'invalidSetupToken',
+  'setup.already_done': 'alreadySetUp',
+  'invite.account_exists': 'accountExists',
+  'invite.not_found': 'inviteInvalid',
+  'invite.email_mismatch': 'inviteWrongAccount',
+  'invite.already_member': 'alreadyMember',
+  'invite.unknown_project': 'inviteProjects',
+  'invite.duplicate_project': 'inviteProjects',
+  'member.already_member': 'inviteeAlreadyMember',
+  'member.last_owner': 'lastOwner',
+  'workspace.personal': 'personalNoMembers',
+  'workspace.slug_taken': 'slugTaken',
+  'workspace.creation_restricted': 'workspaceCreationRestricted',
+  'permission.level_above_clearance': 'levelAboveClearance',
+  'permission.clearance_above_own': 'clearanceAboveOwn',
+  'permission.owner_only': 'ownerOnly',
+  'permission.role_required': 'forbidden',
+  'permission.instance_admin_required': 'instanceAdminRequired',
+  'token.expiry_in_past': 'expiryInPast',
+  'level.rank_taken': 'levelRankTaken',
+  'level.name_taken': 'levelNameTaken',
+  'project_member.already_member': 'alreadyProjectMember',
+  'project_member.not_workspace_member': 'notWorkspaceMember',
+  'user.last_instance_admin': 'lastInstanceAdmin',
+  'models.embedding_provider': 'embeddingProvider',
+  'job.not_found': 'jobNotFailed',
+  'attachment.too_large': 'tooLarge',
+}
 
 type ErrorKey =
   | 'network'
@@ -57,6 +74,20 @@ type ErrorKey =
   | 'ownerOnly'
   | 'expiryInPast'
   | 'browserOnly'
+  | 'lastOwner'
+  | 'levelRankTaken'
+  | 'levelNameTaken'
+  | 'alreadyProjectMember'
+  | 'notWorkspaceMember'
+  | 'lastInstanceAdmin'
+  | 'embeddingProvider'
+  | 'jobNotFailed'
+  | 'tokenReadOnly'
+  | 'wrongPassword'
+  | 'inviteProjects'
+  | 'instanceAdminRequired'
+  | 'tooLarge'
+  | 'withDetail'
 
 function keyForStatus(status: number): ErrorKey {
   if (status === 0) return 'network'
@@ -72,9 +103,14 @@ function keyForStatus(status: number): ErrorKey {
 
 export function errorKey(error: unknown): ErrorKey {
   if (!(error instanceof ApiError)) return 'unknown'
-  const { detail } = error
-  const known = detail ? KNOWN_DETAILS.find(([prefix]) => detail.startsWith(prefix)) : undefined
-  return known?.[1] ?? keyForStatus(error.status)
+  const known = error.code ? KNOWN_CODES[error.code] : undefined
+  if (known) return known
+  // Sessions, the network and the server are better said in our own words.
+  const byStatus = keyForStatus(error.status)
+  if (error.detail && !['network', 'sessionEnded', 'server'].includes(byStatus)) {
+    return 'withDetail'
+  }
+  return byStatus
 }
 
 /**
@@ -88,6 +124,9 @@ export function errorMessage(error: unknown, t: TFunction<'common'> = i18n.t): s
     if (seconds) {
       return t('errors.throttledFor', { count: Math.max(1, Math.ceil(seconds / 60)) })
     }
+  }
+  if (key === 'withDetail' && error instanceof ApiError) {
+    return t('errors.withDetail', { detail: error.detail ?? '' })
   }
   return t(`errors.${key}`)
 }

@@ -107,6 +107,8 @@ function CreateTokenForm() {
       name: name.trim(),
       workspace_id: workspace?.id ?? null,
       read_only: access === 'read',
+      // Conversations are not offered here yet: the token stays out of them.
+      include_conversations: false,
       project_ids: workspace && projectIds.length > 0 ? projectIds : null,
       max_level_rank: workspace && maxLevel !== ALL ? Number(maxLevel) : null,
       expires_at: expiryFrom(expiry),

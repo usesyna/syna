@@ -26,13 +26,35 @@ class Settings(BaseSettings):
     setup_token: SecretStr | None = None
     session_lifetime_days: int = Field(default=30, gt=0)
     invite_lifetime_days: int = Field(default=7, gt=0)
+    # Days a deleted item stays in the trash before it is purged.
+    trash_retention_days: int = Field(default=30, gt=0)
     cors_origins: Annotated[list[str], NoDecode] = []
     embedding_dimensions: int = Field(default=1536, gt=0)
     # Blob store of the local storage backend (attachments and files).
     storage_dir: Path = ROOT_DIR / "data" / "storage"
     upload_max_mb: int = Field(default=25, gt=0)
+    # Text extraction of uploaded files: larger files and documents are stored
+    # without text, and the text kept per file is cut at the character limit.
+    extract_max_mb: int = Field(default=20, gt=0)
+    extract_max_pages: int = Field(default=1000, gt=0)
+    extract_max_chars: int = Field(default=1_000_000, gt=0)
+    # Notion and Obsidian imports: size of the archive, number of files and
+    # total size once unpacked.
+    import_max_mb: int = Field(default=500, gt=0)
+    import_max_files: int = Field(default=10_000, gt=0)
+    import_max_unpacked_mb: int = Field(default=2000, gt=0)
+    # Collaborative documents (pages, whiteboards): the largest single update a client may
+    # send, the largest stored document, and the messages per second one connection may send.
+    realtime_max_update_bytes: int = Field(default=4 * 1024 * 1024, gt=0)
+    realtime_max_document_bytes: int = Field(default=16 * 1024 * 1024, gt=0)
+    realtime_max_messages_per_second: int = Field(default=200, gt=0)
+    # Largest request body accepted outside the upload routes.
+    request_max_mb: int = Field(default=8, gt=0)
+    # Hosts and CIDR ranges a workspace may point a model endpoint at although they
+    # are not public (a model server on this machine or the LAN), over http too.
+    llm_allowed_hosts: Annotated[list[str], NoDecode] = []
 
-    @field_validator("cors_origins", mode="before")
+    @field_validator("cors_origins", "llm_allowed_hosts", mode="before")
     @classmethod
     def _split_origins(cls, value: object) -> object:
         if isinstance(value, str):

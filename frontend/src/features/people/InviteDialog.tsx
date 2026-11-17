@@ -5,7 +5,7 @@ import { useTranslation } from 'react-i18next'
 import { api, unwrap } from '@/api/client'
 import type { Schemas } from '@/api/client'
 import { errorMessage } from '@/api/errors'
-import { useDefaultProject, useInstance, useLevels } from '@/api/hooks'
+import { useInstance, useLevels, useProjects } from '@/api/hooks'
 import type { Role, Workspace } from '@/api/hooks'
 import { ChoiceList } from '@/components/ChoiceList'
 import { CopyField } from '@/components/CopyField'
@@ -21,12 +21,12 @@ import {
   DialogFooter,
   DialogHeader,
 } from '@/components/ui/Dialog'
+import { Checkbox } from '@/components/ui/Checkbox'
 import { FormField } from '@/components/ui/FormField'
-import { Input, Select } from '@/components/ui/Input'
+import { Select, Textarea } from '@/components/ui/Input'
 import { Skeleton } from '@/components/ui/Skeleton'
-import { paths } from '@/lib/paths'
-import { isEmail } from '@/lib/validation'
 import { peopleKeys } from './api'
+import { MAX_BULK_INVITES, parseEmails } from './rules'
 
 type InviteRole = Exclude<Role, 'owner'>
 
@@ -65,26 +65,32 @@ function InviteForm({
   workspaceLabel: string
   onAnother: () => void
 }) {
-  const { t, i18n } = useTranslation('people')
+  const { t } = useTranslation('people')
   const { t: tCommon } = useTranslation()
   const queryClient = useQueryClient()
-  const instance = useInstance()
   const levels = useLevels(workspace.id)
-  const general = useDefaultProject(workspace.id)
-  const [email, setEmail] = useState('')
+  const projects = useProjects(workspace.id)
+  const general = projects.data?.find((project) => project.is_default)
+  const [emails, setEmails] = useState('')
   const [role, setRole] = useState<InviteRole>('editor')
   const [clearance, setClearance] = useState<number | null>(null)
+  const [projectIds, setProjectIds] = useState<string[]>([])
   const [showErrors, setShowErrors] = useState(false)
 
   const allowed = (levels.data ?? []).filter((level) => level.rank <= workspace.clearance_rank)
   const fallback =
     allowed.find((level) => level.rank === general?.default_level_rank) ?? allowed[0] ?? null
   const chosenClearance = clearance ?? fallback?.rank ?? null
+  const parsed = parseEmails(emails)
+  // Workspace-wide projects are open to every member: only private ones need picking.
+  const privateProjects = (projects.data ?? []).filter(
+    (project) => project.visibility === 'private',
+  )
 
   const create = useMutation({
-    mutationFn: (body: Schemas['InviteCreate']) =>
+    mutationFn: (body: Schemas['InviteBulkCreate']) =>
       unwrap(
-        api.POST('/api/v1/workspaces/{workspace_id}/invites', {
+        api.POST('/api/v1/workspaces/{workspace_id}/invites/bulk', {
           params: { path: { workspace_id: workspace.id } },
           body,
         }),
@@ -93,46 +99,43 @@ function InviteForm({
   })
 
   if (create.isSuccess) {
-    const invite = create.data
-    const link = `${window.location.origin}${paths.invite(invite.token)}`
-    const date = new Intl.DateTimeFormat(i18n.language, { dateStyle: 'long' }).format(
-      new Date(invite.expires_at),
-    )
-    return (
-      <>
-        <DialogHeader title={t('dialog.linkTitle')} />
-        <DialogBody className="space-y-4">
-          <DialogDescription>
-            {t('dialog.linkLead', { email: invite.email, date })}
-          </DialogDescription>
-          <CopyField value={link} label={t('dialog.link')} />
-          {instance.data?.services?.email ? null : (
-            <p className="text-sm text-fg-subtle">{t('dialog.noEmail')}</p>
-          )}
-        </DialogBody>
-        <DialogFooter>
-          <Button onClick={onAnother}>{t('dialog.another')}</Button>
-          <DialogClose asChild>
-            <Button variant="primary">{t('dialog.done')}</Button>
-          </DialogClose>
-        </DialogFooter>
-      </>
-    )
+    return <InviteResult result={create.data} onAnother={onAnother} />
   }
 
   const emailError = !showErrors
     ? undefined
-    : !email.trim()
+    : parsed.valid.length === 0 && parsed.invalid.length === 0
       ? t('dialog.emailRequired')
-      : isEmail(email)
-        ? undefined
-        : t('dialog.emailInvalid')
+      : parsed.invalid.length > 0
+        ? t('dialog.emailInvalidSome', {
+            count: parsed.invalid.length,
+            emails: parsed.invalid.join(', '),
+          })
+        : parsed.valid.length > MAX_BULK_INVITES
+          ? t('dialog.tooMany', { count: MAX_BULK_INVITES })
+          : undefined
 
   function submit(event: FormEvent) {
     event.preventDefault()
     setShowErrors(true)
-    if (!isEmail(email) || chosenClearance === null) return
-    create.mutate({ email: email.trim(), role, clearance_rank: chosenClearance, projects: [] })
+    if (
+      parsed.valid.length === 0 ||
+      parsed.invalid.length > 0 ||
+      parsed.valid.length > MAX_BULK_INVITES ||
+      chosenClearance === null
+    ) {
+      return
+    }
+    create.mutate({
+      emails: parsed.valid,
+      role,
+      clearance_rank: chosenClearance,
+      projects: projectIds.map((project_id) => ({ project_id })),
+    })
+  }
+
+  function toggleProject(id: string, checked: boolean) {
+    setProjectIds((current) => (checked ? [...current, id] : current.filter((item) => item !== id)))
   }
 
   return (
@@ -141,14 +144,15 @@ function InviteForm({
       <DialogBody className="min-h-0 space-y-5 overflow-y-auto">
         <DialogDescription>{t('dialog.lead')}</DialogDescription>
         {create.isError ? <FormAlert>{errorMessage(create.error)}</FormAlert> : null}
-        <FormField label={t('dialog.email')} error={emailError}>
-          <Input
-            type="email"
+        <FormField label={t('dialog.emails')} help={t('dialog.emailsHelp')} error={emailError}>
+          <Textarea
             autoFocus
+            rows={3}
             autoComplete="off"
+            spellCheck={false}
             placeholder={t('dialog.emailPlaceholder')}
-            value={email}
-            onChange={(event) => setEmail(event.target.value)}
+            value={emails}
+            onChange={(event) => setEmails(event.target.value)}
           />
         </FormField>
         <ChoiceList<InviteRole>
@@ -158,7 +162,7 @@ function InviteForm({
           choices={(['viewer', 'editor', 'admin'] as const).map((value) => ({
             value,
             label: tCommon(`roles.${value}`),
-            description: t(`dialog.${value}`),
+            description: t(`roleHelp.${value}`),
           }))}
         />
         <FormField label={t('dialog.clearance')} help={t('dialog.clearanceHelp')}>
@@ -177,6 +181,20 @@ function InviteForm({
             </Select>
           )}
         </FormField>
+        {privateProjects.length > 0 ? (
+          <fieldset className="grid gap-2">
+            <legend className="mb-1.5 text-sm font-semibold">{t('dialog.projects')}</legend>
+            <p className="-mt-1 text-xs leading-snug text-fg-subtle">{t('dialog.projectsHelp')}</p>
+            {privateProjects.map((project) => (
+              <Checkbox
+                key={project.id}
+                label={project.name}
+                checked={projectIds.includes(project.id)}
+                onCheckedChange={(checked) => toggleProject(project.id, checked === true)}
+              />
+            ))}
+          </fieldset>
+        ) : null}
       </DialogBody>
       <DialogFooter>
         <DialogClose asChild>
@@ -188,9 +206,72 @@ function InviteForm({
           loading={create.isPending}
           disabled={chosenClearance === null}
         >
-          {t('dialog.submit')}
+          {parsed.valid.length > 1
+            ? t('dialog.submitMany', { count: parsed.valid.length })
+            : t('dialog.submit')}
         </Button>
       </DialogFooter>
     </form>
+  )
+}
+
+function InviteResult({
+  result,
+  onAnother,
+}: {
+  result: Schemas['InviteBulkResult']
+  onAnother: () => void
+}) {
+  const { t, i18n } = useTranslation('people')
+  const instance = useInstance()
+  const first = result.invites[0]
+  const date = first
+    ? new Intl.DateTimeFormat(i18n.language, { dateStyle: 'long' }).format(
+        new Date(first.expires_at),
+      )
+    : ''
+  return (
+    <>
+      <DialogHeader
+        title={
+          result.invites.length === 0
+            ? t('dialog.noneCreated')
+            : t('dialog.linkTitle', { count: result.invites.length })
+        }
+      />
+      <DialogBody className="min-h-0 space-y-4 overflow-y-auto">
+        {first ? (
+          <DialogDescription>
+            {result.invites.length === 1
+              ? t('dialog.linkLead', { email: first.email, date })
+              : t('dialog.linksLead', { date })}
+          </DialogDescription>
+        ) : null}
+        {result.invites.map((invite) => (
+          <CopyField
+            key={invite.id}
+            value={invite.link}
+            label={result.invites.length === 1 ? t('dialog.link') : invite.email}
+          />
+        ))}
+        {result.skipped.length > 0 ? (
+          <p className="text-sm">
+            {t('dialog.skipped', {
+              count: result.skipped.length,
+              emails: result.skipped.map((item) => item.email).join(', '),
+            })}
+          </p>
+        ) : null}
+        {instance.data?.services?.email ? null : (
+          <p className="text-sm text-fg-subtle">{t('dialog.noEmail')}</p>
+        )}
+      </DialogBody>
+      <DialogFooter>
+        <Button onClick={onAnother}>{t('dialog.another')}</Button>
+        <DialogClose asChild>
+          <Button variant="primary">{t('dialog.done')}</Button>
+        </DialogClose>
+      </DialogFooter>
+    </>
   )
 }

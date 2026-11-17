@@ -1,0 +1,645 @@
+"""Imports: analysis (dry run), confirmation, the background run, undo and the assets that
+follow their pages.
+
+Functions add and flush; the caller commits, except :func:`run_import`, which
+owns its transactions.
+"""
+
+import asyncio
+import logging
+import posixpath
+import tempfile
+import uuid
+from datetime import UTC, datetime, timedelta
+from typing import IO, Any
+
+from fastapi import HTTPException, UploadFile, status
+from sqlalchemy import func, or_, select, update
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from syna import events, jobs, permissions
+from syna.auth.principal import Principal
+from syna.config import get_settings
+from syna.db import SessionLocal
+from syna.files.extract import detect
+from syna.imports.archive import ArchiveRejected, Limits, read_archive
+from syna.imports.models import Import, ImportAsset, ImportState
+from syna.imports.plan import ImportFormat, Plan, build_plan
+from syna.memory.access import audience_size
+from syna.pages import document
+from syna.pages import service as pages
+from syna.pages.markdown import PAGE_LINK_PREFIX, Json
+from syna.pages.models import Page, PageKind
+from syna.permissions import ProjectAccess, Role
+from syna.storage import service as storage
+from syna.storage.backend import BlobNotFound, get_storage
+from syna.storage.models import Attachment
+from syna.workspaces.models import Project
+from syna.workspaces.service import ensure_level_exists
+
+log = logging.getLogger(__name__)
+
+# An import can be undone as a whole this long after it finished.
+UNDO_WINDOW = timedelta(days=7)
+# An analyzed import that nobody confirms is cancelled after this long.
+ANALYZED_RETENTION = timedelta(days=7)
+# A queued or running import that made no progress for this long is queued again.
+STALE_RUN = timedelta(minutes=15)
+_PROGRESS_EVERY = 25
+_REPORT_MAX_PAGES = 5000
+ATTACHMENT_URL = "/api/v1/attachments/{id}/content"
+
+
+def archive_limit_bytes() -> int:
+    return get_settings().import_max_mb * 2**20
+
+
+def _limits() -> Limits:
+    settings = get_settings()
+    return Limits(
+        max_files=settings.import_max_files,
+        max_unpacked_bytes=settings.import_max_unpacked_mb * 2**20,
+    )
+
+
+def _not_found() -> HTTPException:
+    return HTTPException(status.HTTP_404_NOT_FOUND, "Import not found")
+
+
+def _conflict(detail: str) -> HTTPException:
+    return HTTPException(status.HTTP_409_CONFLICT, detail)
+
+
+def import_archive(
+    source: IO[bytes] | bytes, *, archive_name: str, plan_format: ImportFormat | None = None
+) -> Plan:
+    """Read and analyze a Notion or Obsidian archive: what importing it would create.
+
+    Raises ``ArchiveRejected`` when the archive cannot be imported at all.
+    Blocking: call it in a thread.
+    """
+    return build_plan(
+        read_archive(source, _limits()),
+        archive_name=archive_name,
+        plan_format=plan_format,
+        max_file_bytes=storage.upload_limit_bytes(),
+    )
+
+
+async def _analyze(
+    source: IO[bytes] | bytes, archive_name: str, plan_format: ImportFormat | None
+) -> Plan:
+    try:
+        return await asyncio.to_thread(
+            import_archive, source, archive_name=archive_name, plan_format=plan_format
+        )
+    except ArchiveRejected as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from exc
+
+
+# --- Target -----------------------------------------------------------------
+
+
+async def _check_target(
+    session: AsyncSession,
+    principal: Principal,
+    access: ProjectAccess,
+    parent_page_id: uuid.UUID | None,
+    level_rank: int | None,
+) -> int:
+    """The level of the imported pages: by default the parent's, or the project's at the root."""
+    if parent_page_id is None:
+        floor = None
+        default = await session.scalar(
+            select(Project.default_level_rank).where(Project.id == access.project_id)
+        )
+    else:
+        found = await pages.find_page(session, principal, parent_page_id)
+        if (
+            found is None
+            or found.page.project_id != access.project_id
+            or found.page.trashed_at is not None
+        ):
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Parent page not found in this project")
+        permissions.ensure_role(found.access, Role.EDITOR)
+        if found.page.kind is not PageKind.DOC:
+            raise _conflict("Pages can only be imported under a doc page")
+        floor = default = found.page.level_rank
+    level = default if level_rank is None else level_rank
+    if floor is not None and level < floor:
+        raise _conflict("A page cannot be less confidential than its parent")
+    await ensure_level_exists(session, access.workspace_id, level)
+    permissions.ensure_can_assign_level(access, level)
+    return level
+
+
+# --- Analysis and confirmation ----------------------------------------------
+
+
+async def create_import(
+    session: AsyncSession,
+    principal: Principal,
+    project_id: uuid.UUID,
+    upload: UploadFile,
+    *,
+    plan_format: ImportFormat | None = None,
+    parent_page_id: uuid.UUID | None = None,
+    level_rank: int | None = None,
+) -> Import:
+    """Store an uploaded archive and analyze it (the dry run). Nothing is created yet."""
+    access = await permissions.require_project_access(session, principal, project_id, Role.EDITOR)
+    limit = archive_limit_bytes()
+    if upload.size is not None and upload.size > limit:
+        raise storage.too_large_error(limit)
+    level = await _check_target(session, principal, access, parent_page_id, level_rank)
+    name = storage.safe_file_name(upload.filename)
+    plan = await _analyze(upload.file, name, plan_format)
+    await upload.seek(0)
+    archive = await storage.create_attachment(
+        session,
+        access,
+        upload,
+        file_name=name,
+        content_type="application/zip",
+        level_rank=level,
+        limit_bytes=limit,
+    )
+    row = Import(
+        workspace_id=access.workspace_id,
+        project_id=project_id,
+        created_by_id=principal.user_id,
+        format=plan.format,
+        file_name=name,
+        size_bytes=archive.size_bytes,
+        sha256=archive.sha256,
+        archive_id=archive.id,
+        parent_page_id=parent_page_id,
+        level_rank=level,
+        state=ImportState.ANALYZED,
+        analysis=plan.summary(),
+    )
+    session.add(row)
+    await session.flush()
+    await _emit(session, row, "create", format=row.format, size_bytes=row.size_bytes)
+    return row
+
+
+async def _emit(session: AsyncSession, row: Import, verb: str, **metadata: Any) -> None:
+    await events.emit(
+        session,
+        f"import.{verb}",
+        workspace_id=row.workspace_id,
+        target_type="import",
+        target_id=row.id,
+        metadata={"project_id": row.project_id, "level_rank": row.level_rank, **metadata},
+    )
+
+
+async def get_import(session: AsyncSession, principal: Principal, import_id: uuid.UUID) -> Import:
+    """An import of the caller, while they can still edit its project at its level."""
+    row = await session.scalar(
+        select(Import).where(Import.id == import_id, Import.created_by_id == principal.user_id)
+    )
+    if row is None:
+        raise _not_found()
+    access = await permissions.get_project_access(session, principal, row.project_id)
+    if access is None or row.level_rank > access.clearance_rank:
+        raise _not_found()
+    permissions.ensure_role(access, Role.EDITOR)
+    return row
+
+
+async def list_imports(
+    session: AsyncSession, principal: Principal, access: ProjectAccess
+) -> list[Import]:
+    """The caller's imports in a project, at levels within their clearance, newest first."""
+    rows = await session.scalars(
+        select(Import)
+        .where(
+            Import.project_id == access.project_id,
+            Import.created_by_id == principal.user_id,
+            Import.level_rank <= access.clearance_rank,
+        )
+        .order_by(Import.created_at.desc(), Import.id)
+        .limit(100)
+    )
+    return list(rows)
+
+
+async def audience(session: AsyncSession, row: Import) -> int:
+    """How many people will be able to read the imported pages."""
+    return await audience_size(session, row.workspace_id, row.project_id, row.level_rank)
+
+
+async def duplicates(session: AsyncSession, row: Import) -> list[Import]:
+    """Earlier imports of the same archive into the same project that were not undone."""
+    rows = await session.scalars(
+        select(Import)
+        .where(
+            Import.project_id == row.project_id,
+            Import.sha256 == row.sha256,
+            Import.id != row.id,
+            Import.state.in_((ImportState.QUEUED, ImportState.RUNNING, ImportState.DONE)),
+        )
+        .order_by(Import.created_at.desc())
+    )
+    return list(rows)
+
+
+def undo_until(row: Import) -> datetime | None:
+    if row.state is not ImportState.DONE or row.finished_at is None:
+        return None
+    deadline = row.finished_at + UNDO_WINDOW
+    return deadline if deadline > datetime.now(UTC) else None
+
+
+def _set_state(row: Import, state: ImportState) -> None:
+    row.state = state
+    row.state_changed_at = datetime.now(UTC)
+
+
+async def change_target(
+    session: AsyncSession,
+    principal: Principal,
+    row: Import,
+    changes: dict[str, Any],
+) -> None:
+    """Choose another parent page or level before confirming."""
+    if row.state is not ImportState.ANALYZED:
+        raise _conflict("Only an import that is not confirmed yet can change its target")
+    access = await permissions.require_project_access(
+        session, principal, row.project_id, Role.EDITOR
+    )
+    parent_page_id = changes.get("parent_page_id", row.parent_page_id)
+    # A new parent without a level takes the parent's level by default.
+    level_rank = changes.get("level_rank")
+    if level_rank is None and "parent_page_id" not in changes:
+        level_rank = row.level_rank
+    row.level_rank = await _check_target(session, principal, access, parent_page_id, level_rank)
+    row.parent_page_id = parent_page_id
+    if row.archive_id is not None:
+        archive = await session.get(Attachment, row.archive_id)
+        if archive is not None:
+            archive.level_rank = row.level_rank
+    await session.flush()
+
+
+async def confirm(session: AsyncSession, principal: Principal, row: Import) -> None:
+    """Start the import in the background; a failed one can be started again."""
+    if row.state not in (ImportState.ANALYZED, ImportState.FAILED):
+        raise _conflict("This import was already started")
+    if row.archive_id is None:
+        raise _conflict("The uploaded archive is gone: upload it again")
+    access = await permissions.require_project_access(
+        session, principal, row.project_id, Role.EDITOR
+    )
+    await _check_target(session, principal, access, row.parent_page_id, row.level_rank)
+    _set_state(row, ImportState.QUEUED)
+    row.error = None
+    row.progress = {"step": "queued", "done": 0, "total": 0}
+    await session.flush()
+    await _enqueue(session, row.id)
+    await _emit(session, row, "confirm")
+
+
+async def _enqueue(session: AsyncSession, import_id: uuid.UUID) -> None:
+    await jobs.enqueue(
+        session, "imports.run", import_id=import_id, idempotency_key=f"imports.run:{import_id}"
+    )
+
+
+async def cancel(session: AsyncSession, row: Import) -> None:
+    """Drop an import that was not run (or failed) together with its archive."""
+    if row.state not in (ImportState.ANALYZED, ImportState.FAILED):
+        raise _conflict("Only an import that is not running or done can be cancelled")
+    await _drop_archive(session, row)
+    _set_state(row, ImportState.CANCELLED)
+    await session.flush()
+    await _emit(session, row, "cancel")
+
+
+async def _drop_archive(session: AsyncSession, row: Import) -> None:
+    if row.archive_id is not None:
+        await storage.purge_attachments(session, [row.archive_id])
+        row.archive_id = None
+
+
+async def undo(session: AsyncSession, principal: Principal, row: Import) -> list[uuid.UUID]:
+    """Move everything the import created to the trash, as one restorable batch."""
+    if undo_until(row) is None:
+        raise _conflict("Only an import that finished in the last 7 days can be undone")
+    found = (
+        await pages.find_page(session, principal, row.root_page_id) if row.root_page_id else None
+    )
+    if found is None:
+        raise _conflict("The pages of this import were removed or moved out of your reach")
+    permissions.ensure_role(found.access, Role.EDITOR)
+    trashed = [] if found.page.trashed_at else await pages.trash_page(session, found)
+    _set_state(row, ImportState.UNDONE)
+    await session.flush()
+    await _emit(session, row, "undo", pages=len(trashed))
+    return trashed
+
+
+# --- The run ----------------------------------------------------------------
+
+
+class _ImportFailed(Exception):
+    """Stops the run with a reason shown to the person."""
+
+
+class _Bytes:
+    def __init__(self, data: bytes) -> None:
+        self._data = memoryview(data)
+        self._pos = 0
+
+    async def read(self, size: int = -1) -> bytes:
+        end = len(self._data) if size < 0 else self._pos + size
+        chunk = bytes(self._data[self._pos : end])
+        self._pos += len(chunk)
+        return chunk
+
+
+async def _progress(import_id: uuid.UUID, step: str, done: int, total: int) -> None:
+    """Record the progress in its own transaction, so that it is visible while the run lasts."""
+    async with SessionLocal() as session:
+        await session.execute(
+            update(Import)
+            .where(Import.id == import_id)
+            .values(
+                state=ImportState.RUNNING,
+                state_changed_at=func.now(),
+                progress={"step": step, "done": done, "total": total},
+            )
+        )
+        await session.commit()
+
+
+async def _spool(attachment: Attachment) -> IO[bytes]:
+    handle = tempfile.TemporaryFile()  # noqa: SIM115 - closed by the caller
+    try:
+        chunks = await get_storage().open(attachment.storage_key)
+        async for chunk in chunks:
+            await asyncio.to_thread(handle.write, chunk)
+        await asyncio.to_thread(handle.seek, 0)
+    except BaseException:
+        handle.close()
+        raise
+    return handle
+
+
+async def _store_content(
+    session: AsyncSession, page_id: uuid.UUID, content: Json, editor_id: uuid.UUID
+) -> None:
+    doc = document.load(None)
+    document.replace_content(doc, content)
+    text, snapshot = document.derive(doc)
+    await pages.store_content(
+        session, page_id, state=doc.get_update(), text=text, snapshot=snapshot, editor_id=editor_id
+    )
+
+
+async def _execute(session: AsyncSession, row: Import, written: list[str]) -> None:
+    if row.created_by_id is None:
+        raise _ImportFailed("The person who started the import no longer has an account")
+    principal = Principal(user_id=row.created_by_id)
+    access = await permissions.require_project_access(
+        session, principal, row.project_id, Role.EDITOR
+    )
+    await _check_target(session, principal, access, row.parent_page_id, row.level_rank)
+    archive = await session.get(Attachment, row.archive_id) if row.archive_id else None
+    if archive is None:
+        raise _ImportFailed("The uploaded archive is gone: upload it again")
+    try:
+        handle = await _spool(archive)
+    except BlobNotFound:
+        raise _ImportFailed("The uploaded archive is gone: upload it again") from None
+    try:
+        await _progress(row.id, "reading", 0, 0)
+        plan = await _analyze(handle, row.file_name, row.format)
+        total = len(plan.pages) + 1
+        await _progress(row.id, "pages", 0, total)
+        root = await pages.create_page(
+            session,
+            principal,
+            access,
+            title=plan.root_title,
+            kind=PageKind.DOC,
+            icon=None,
+            parent_id=row.parent_page_id,
+            level_rank=row.level_rank,
+        )
+        ids: dict[str, uuid.UUID] = {}
+        for number, planned in enumerate(plan.pages, start=1):
+            page = await pages.create_page(
+                session,
+                principal,
+                access,
+                title=planned.title,
+                kind=PageKind.DOC,
+                icon=None,
+                parent_id=ids[planned.parent] if planned.parent else root.id,
+                level_rank=row.level_rank,
+            )
+            ids[planned.key] = page.id
+            if number % _PROGRESS_EVERY == 0:
+                await _progress(row.id, "pages", number + 1, total)
+
+        await _progress(row.id, "attachments", 0, len(plan.attachments))
+        urls: dict[str, str] = {}
+        for number, path in enumerate(plan.attachments, start=1):
+            data = await asyncio.to_thread(plan.read, path)
+            name = posixpath.basename(path)
+            _, content_type = detect(data, name)
+            attachment = await storage.create_attachment(
+                session,
+                access,
+                _Bytes(data),
+                file_name=name,
+                content_type=content_type,
+                level_rank=row.level_rank,
+            )
+            written.append(attachment.storage_key)
+            owner = plan.file_owner.get(path)
+            session.add(
+                ImportAsset(
+                    import_id=row.id,
+                    workspace_id=row.workspace_id,
+                    page_id=ids.get(owner, root.id) if owner else root.id,
+                    attachment_id=attachment.id,
+                )
+            )
+            urls[path] = ATTACHMENT_URL.format(id=attachment.id)
+            if number % _PROGRESS_EVERY == 0:
+                await _progress(row.id, "attachments", number, len(plan.attachments))
+        await session.flush()
+
+        await _progress(row.id, "content", 0, total)
+        contents, root_content, degraded = plan.render(
+            page_url=lambda key: f"{PAGE_LINK_PREFIX}{ids[key]}", file_url=urls.__getitem__
+        )
+        await _store_content(session, root.id, root_content, principal.user_id)
+        for number, planned in enumerate(plan.pages, start=1):
+            await _store_content(
+                session, ids[planned.key], contents[planned.key], principal.user_id
+            )
+            if number % _PROGRESS_EVERY == 0:
+                await _progress(row.id, "content", number + 1, total)
+    finally:
+        handle.close()
+
+    summary = plan.summary()
+    titles = {page.key: page.title for page in plan.pages}
+    parents = {page.key: page.parent for page in plan.pages}
+    row.report = {
+        **summary,
+        "degraded": [issue.as_dict() for issue in degraded],
+        "root_page_id": str(root.id),
+        "created": [{"page_id": str(root.id), "title": plan.root_title, "parent_id": None}]
+        + [
+            {
+                "page_id": str(ids[key]),
+                "title": titles[key],
+                "parent_id": str(ids[parents[key]] if parents[key] else root.id),
+            }
+            for key in list(ids)[:_REPORT_MAX_PAGES]
+        ],
+    }
+    row.root_page_id = root.id
+    row.progress = None
+    row.error = None
+    row.finished_at = datetime.now(UTC)
+    _set_state(row, ImportState.DONE)
+    await _drop_archive(session, row)
+    await session.flush()
+    await _emit(
+        session,
+        row,
+        "complete",
+        pages=summary["pages"],
+        attachments=summary["attachments"],
+        skipped=len(summary["skipped"]),
+        degraded=len(degraded),
+    )
+
+
+async def _fail(import_id: uuid.UUID, reason: str) -> None:
+    async with SessionLocal() as session:
+        row = await session.get(Import, import_id, with_for_update=True)
+        if row is None:
+            return
+        _set_state(row, ImportState.FAILED)
+        row.error = reason
+        row.progress = None
+        await session.flush()
+        await _emit(session, row, "fail")
+        await session.commit()
+
+
+async def run_import(import_id: uuid.UUID) -> ImportState | None:
+    """The background run: everything is created in one transaction, or nothing.
+
+    Runs once at a time per import (an advisory lock); does nothing when the
+    import is not queued or running. Returns the final state.
+    """
+    written: list[str] = []
+    async with SessionLocal() as session:
+        row = await session.get(Import, import_id)
+        if row is None or row.state not in (ImportState.QUEUED, ImportState.RUNNING):
+            return None
+        lock = func.pg_try_advisory_xact_lock(func.hashtextextended(f"imports.run:{row.id}", 0))
+        if not await session.scalar(select(lock)):
+            return None
+        try:
+            await _execute(session, row, written)
+            await session.commit()
+            return ImportState.DONE
+        except Exception as exc:
+            await session.rollback()
+            if isinstance(exc, _ImportFailed):
+                reason = str(exc)
+            elif isinstance(exc, HTTPException):
+                reason = f"The import stopped: {exc.detail}"
+            else:
+                log.exception("Import %s failed", import_id)
+                reason = "An unexpected error stopped the import; nothing was created"
+    for key in written:
+        await get_storage().delete(key)
+    await _fail(import_id, reason)
+    return ImportState.FAILED
+
+
+async def sweep(session: AsyncSession) -> int:
+    """Queue again the runs that stalled; cancel analyses nobody confirmed."""
+    now = datetime.now(UTC)
+    stale = list(
+        await session.scalars(
+            select(Import.id)
+            .where(
+                Import.state.in_((ImportState.QUEUED, ImportState.RUNNING)),
+                Import.state_changed_at < now - STALE_RUN,
+            )
+            .limit(100)
+        )
+    )
+    for import_id in stale:
+        await _enqueue(session, import_id)
+    abandoned = list(
+        await session.scalars(
+            select(Import)
+            .where(
+                Import.state == ImportState.ANALYZED,
+                Import.state_changed_at < now - ANALYZED_RETENTION,
+            )
+            .limit(100)
+            .with_for_update(skip_locked=True)
+        )
+    )
+    for row in abandoned:
+        await cancel(session, row)
+    return len(stale) + len(abandoned)
+
+
+# --- Imported attachments follow their pages ---------------------------------
+
+
+async def _follow_pages(session: AsyncSession, event: events.Event) -> None:
+    """Keep the attachments an import stored at the project, level and trash state of their page."""
+    if event.workspace_id is None:
+        return
+    if event.action == "page.purge":
+        orphans = list(
+            await session.scalars(
+                select(ImportAsset.attachment_id).where(
+                    ImportAsset.workspace_id == event.workspace_id,
+                    ImportAsset.page_id.is_(None),
+                )
+            )
+        )
+        await storage.purge_attachments(session, orphans)
+        return
+    conditions = [
+        Attachment.id == ImportAsset.attachment_id,
+        ImportAsset.page_id == Page.id,
+        ImportAsset.workspace_id == event.workspace_id,
+        or_(
+            Attachment.level_rank != Page.level_rank,
+            Attachment.project_id != Page.project_id,
+            Attachment.trashed_at.is_distinct_from(Page.trashed_at),
+        ),
+    ]
+    page_ids = event.payload.get("page_ids")
+    if page_ids is not None:
+        conditions.append(Page.id.in_(page_ids))
+    await session.execute(
+        update(Attachment)
+        .where(*conditions)
+        .values(level_rank=Page.level_rank, project_id=Page.project_id, trashed_at=Page.trashed_at)
+        .execution_options(synchronize_session=False)
+    )
+
+
+events.subscribe(
+    _follow_pages,
+    actions=("page.change_level", "page.move", "page.trash", "page.restore", "page.purge"),
+)

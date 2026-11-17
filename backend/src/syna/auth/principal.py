@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Annotated
 
-from fastapi import Depends, HTTPException, Request, status
+from fastapi import Depends, Request, status
 from fastapi.security import APIKeyCookie, HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -19,6 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from syna import events
 from syna.auth.models import PersonalAccessToken, User, UserSession
 from syna.db import SessionDep
+from syna.errors import ApiError, declares
 from syna.security import PAT_PREFIX, hash_token
 
 SESSION_COOKIE = "syna_session"
@@ -51,6 +52,9 @@ class Principal:
     # False for a token created without the conversations option: private channels
     # and direct conversations stay out of its reach.
     conversations: bool = True
+    # Tokens only: whether the token reaches content restricted to an audience its
+    # owner is in. A browser session always does.
+    include_conversations: bool = False
 
 
 async def principal_from_session_token(session: AsyncSession, token: str) -> Principal | None:
@@ -96,9 +100,11 @@ async def principal_from_access_token(session: AsyncSession, token: str) -> Prin
         project_ids=frozenset(pat.project_ids) if pat.project_ids is not None else None,
         max_level_rank=pat.max_level_rank,
         conversations=pat.conversations,
+        include_conversations=pat.include_conversations,
     )
 
 
+@declares(401, writes=(403,))
 async def optional_principal(
     request: Request,
     session: SessionDep,
@@ -114,8 +120,9 @@ async def optional_principal(
     if bearer is not None:
         principal = await principal_from_access_token(session, bearer.credentials)
         if principal is None:
-            raise HTTPException(
+            raise ApiError(
                 status.HTTP_401_UNAUTHORIZED,
+                "auth.invalid_token",
                 "Invalid or expired access token",
                 headers={"WWW-Authenticate": "Bearer"},
             )
@@ -124,26 +131,34 @@ async def optional_principal(
     if principal is None:
         return None
     if principal.read_only and request.method not in _SAFE_METHODS:
-        raise HTTPException(status.HTTP_403_FORBIDDEN, "This access token is read-only")
+        raise ApiError(
+            status.HTTP_403_FORBIDDEN, "auth.token_read_only", "This access token is read-only"
+        )
     events.set_actor(principal.user_id, principal.token_id)
     return principal
 
 
+@declares(401)
 async def current_principal(
     principal: Annotated[Principal | None, Depends(optional_principal)],
 ) -> Principal:
     """The single authentication dependency of the API."""
     if principal is None:
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Not authenticated")
+        raise ApiError(status.HTTP_401_UNAUTHORIZED, "auth.required", "Not authenticated")
     return principal
 
 
+@declares(403)
 async def session_principal(
     principal: Annotated[Principal, Depends(current_principal)],
 ) -> Principal:
     """For account-level endpoints that a token must not reach (for example, minting tokens)."""
     if principal.token_id is not None:
-        raise HTTPException(status.HTTP_403_FORBIDDEN, "This endpoint requires a browser session")
+        raise ApiError(
+            status.HTTP_403_FORBIDDEN,
+            "auth.session_required",
+            "This endpoint requires a browser session",
+        )
     return principal
 
 
