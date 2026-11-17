@@ -38,8 +38,8 @@ export function PeoplePage() {
   const { t } = useTranslation('people')
   const workspace = useCurrentWorkspace()
   const { t: tSettings } = useTranslation('settings')
-  // For owners and admins of a company workspace, People is part of the settings.
-  const inSettings = workspace.kind === 'company' && isAdminRole(workspace.role)
+  // In a company workspace People is a section of the settings, for every member.
+  const inSettings = workspace.kind === 'company'
   usePageTitle(...(inSettings ? [tSettings('title'), t('title')] : [t('title')]))
 
   if (workspace.kind === 'personal') {
@@ -81,12 +81,12 @@ function CompanyPeople() {
 
   if (!isAdmin) {
     return (
-      <Page title={t('title')} lead={t('lead', { workspace: label })}>
+      <SettingsPage title={t('title')} lead={t('lead', { workspace: label })}>
         {content}
-      </Page>
+      </SettingsPage>
     )
   }
-  // For owners and admins, People is the first section of the workspace settings.
+  // For owners and admins, People is where members are invited and managed.
   return (
     <SettingsPage
       title={t('title')}
