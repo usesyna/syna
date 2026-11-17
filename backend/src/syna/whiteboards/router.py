@@ -156,16 +156,22 @@ async def change_whiteboard_level(
     return outcome
 
 
-@router.post("/whiteboards/{whiteboard_id}/move", responses=responses(409))
+@router.post("/whiteboards/{whiteboard_id}/move", responses=responses(404, 409))
 async def move_whiteboard(
     payload: WhiteboardMove, found: Editable, principal: PrincipalDep, session: SessionDep
 ) -> WhiteboardMoved:
-    """Move the whiteboard to another project of the same workspace, with its images.
+    """Move the whiteboard under a page or to the top level, in its project or another
+    project of the same workspace, with its images.
 
-    The caller needs the editor role in both projects. A move whose target
+    Under a page (``parent_page_id``, which the caller must be able to open, in
+    the target project, not in the trash nor a database) it is placed before
+    ``before_id`` or last, and raised to the page's level when that is higher.
+    Another project needs the editor role there too. A move whose target
     readers would gain access (``move_change``) is previewed with ``dry_run``
     and needs ``confirm_widening`` and a browser session (409
     ``whiteboard.widening_confirmation_required`` with ``params.move_change``).
+    Errors: 404 ``whiteboard.parent_not_found``, 409 ``whiteboard.parent_not_allowed``,
+    409 ``whiteboard.before_not_sibling``.
     """
     whiteboard_id = found.whiteboard.id
     moved, change = await service.move_whiteboard(
@@ -173,6 +179,8 @@ async def move_whiteboard(
         principal,
         found,
         payload.project_id,
+        parent_page_id=payload.parent_page_id,
+        before_id=payload.before_id,
         dry_run=payload.dry_run,
         confirm_widening=payload.confirm_widening,
     )

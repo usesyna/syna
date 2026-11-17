@@ -143,7 +143,8 @@ class PageLevelChange(BaseModel):
         description="Members of the project who can no longer open the page."
     )
     raised_descendants: int = Field(
-        description="Pages below this one raised with it so none is less confidential."
+        description="Pages, and whiteboards under them, below this one raised with it so none "
+        "is less confidential."
     )
     has_public_link: bool = Field(
         default=False,
