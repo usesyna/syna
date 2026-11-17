@@ -270,13 +270,14 @@ async def test_posts_and_typing_are_limited_per_person(
     ]
     await stream.send(type="typing", conversation_id=channel["id"])
     await stream.send(type="typing", conversation_id=channel["id"])
+    # Once the stream has refused the second one, both were counted before the next request.
+    over_stream = (await stream.expect("error"))["data"]
     over_rest = await world.editor.client.post(f"/conversations/{channel['id']}/typing", json={})
 
     assert [response.status_code for response in posted] == [201, 201, 429]
     refused = posted[2].json()
     assert refused["code"] == "messaging.rate_limited"
     assert refused["params"] == {"retry_after": int(posted[2].headers["retry-after"])}
-    over_stream = (await stream.expect("error"))["data"]
     assert (over_stream["request"], over_stream["code"]) == ("typing", "messaging.rate_limited")
     assert (over_rest.status_code, over_rest.json()["code"]) == (429, "messaging.rate_limited")
     # Everyone has their own allowance.
