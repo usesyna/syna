@@ -370,10 +370,10 @@ async def test_removing_a_sample_takes_its_export_files_with_it(
 
 
 async def test_removing_a_sample_survives_a_deadlock_with_a_running_job(
-    api: Api, db: AsyncSession
+    api: Api, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A job holding a row of the workspace while it writes a run: the removal and the job
-    wait for each other. The database ends one of them; the removal goes on."""
+    wait for each other. The database ends the removal, and the request does it again."""
     owner = await api.setup()
     sample = await service.start_sample_workspace(db, await db.get_one(User, owner.id))
     await db.commit()
@@ -407,18 +407,27 @@ async def test_removing_a_sample_survives_a_deadlock_with_a_running_job(
             except Exception:  # The database may end the job instead: it is retried.
                 await session.rollback()
 
+    remove = service.remove_sample_workspace
+    attempts = []
+
+    async def impatient(session: AsyncSession, removed_id: uuid.UUID) -> None:
+        # The database ends the one whose wait it examines first: the removal, which
+        # starts waiting first, looks again once the job waits too (after one second).
+        attempts.append(removed_id)
+        await session.execute(text("SET LOCAL deadlock_timeout = '1500ms'"))
+        await remove(session, removed_id)
+
+    monkeypatch.setattr(service, "remove_sample_workspace", impatient)
+
     async def removal() -> None:
-        async with SessionLocal() as session:
-            # The database ends the one whose wait it examines first: the removal, which
-            # starts waiting first, looks again once the job waits too (after one second).
-            await session.execute(text("SET deadlock_timeout = '1500ms'"))
-            await holding.wait()
-            await service.remove_sample_workspace(session, workspace_id)
-            await session.commit()
+        await holding.wait()
+        removed = await owner.client.delete(f"/workspaces/{workspace_id}/sample")
+        assert removed.status_code == 204, removed.text
 
     async with asyncio.timeout(60):
         await asyncio.gather(job(), removal())
 
+    assert len(attempts) == 2
     assert await count(db, Workspace, Workspace.id == workspace_id) == 0
     assert await count(db, AutomationRule, AutomationRule.workspace_id == workspace_id) == 0
 
