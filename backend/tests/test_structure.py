@@ -18,6 +18,7 @@ def test_every_domain_is_discovered() -> None:
         "audiences",
         "audit",
         "auth",
+        "databases",
         "instance",
         "jobs",
         "llm",
