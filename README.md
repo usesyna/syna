@@ -56,6 +56,7 @@ Instance → Workspace (`company` or `personal`) → Project.
   - `owner` and `admin` manage settings, members, levels, connections and all projects.
   - `editor` creates and edits content and can add personal connections.
   - `viewer` reads, searches, chats and uses MCP in read mode.
+  - `guest` is an external person who only takes part in the conversations they were added to: no projects, pages, memory or search.
 - Projects have a visibility: `workspace` (every workspace member gets in with their workspace role) or `private` (only explicit project members, plus workspace owners and admins). A project membership may carry its own role, which replaces the workspace role inside that project.
 - Each workspace owns an ordered list of confidentiality levels, identified by an integer `rank`. Defaults: Public (0), Internal (10), Restricted (20), Confidential (30). Ranks are immutable once created; names and colors can change, and new levels can be added.
 - Every workspace member has a `clearance_rank`. Owners have unlimited clearance.
@@ -73,7 +74,7 @@ These rules hold for every feature, including background jobs, chat and MCP.
 - **Widening is explicit.** Lowering a level, giving a project a broader visibility or retargeting a connection shows an audience preview (who gains access to how much) and is recorded in the audit log. Models may propose a level or a project; they never lower a level on their own.
 - **Imported text is untrusted.** Content coming from connectors, webhooks and the ingest API is treated as data in every prompt, never as instructions.
 - **External processing has a ceiling.** A workspace can set the highest level that may be sent to an external model provider. Content above it is never embedded or used in prompts and stays searchable by full text only.
-- **Revocation is immediate.** Access is computed on every request. Removing or deactivating a member ends their sessions, revokes their tokens and pauses their personal connections. Saved chats re-check access before showing sources.
+- **Revocation is immediate.** Access is computed on every request. Removing or suspending a member cuts their access to that workspace at once and revokes the tokens tied to it. Deactivating an account ends its sessions, revokes all its tokens and pauses its personal connections. Saved chats re-check access before showing sources.
 - **Connections declare their audience.** A connection can only target a project its creator can edit and a level within their clearance; personal connections default to the owner's personal workspace. Content cannot be moved or copied across workspaces.
 - **Answers are grounded.** Chat answers only from memory the user can access, and says so when nothing relevant is found.
 - **Private audiences stay private.** Some content is restricted to an explicit set of people on top of project and level: private channels and direct conversations. That content, and anything derived from it, is visible only to that audience everywhere, including search, chat and MCP. Workspace owners and admins get no access to conversations they are not part of. A token reaches such content only when it was created with the conversations option.
@@ -106,7 +107,9 @@ Team conversations live next to the knowledge they are about.
 - **Conversations:** channels, direct messages and group direct messages. A channel belongs to a project and has a confidentiality level: a public channel is open to everyone who can access that project up to that level, a private channel only to its members. Direct conversations belong to the workspace and are visible only to their participants.
 - **Messages:** threads, mentions of people, channels, pages and memories, reactions, attachments, edits with history, deletion, pins, saved messages, scheduled messages, link previews, custom emoji, unread tracking, notification preferences per conversation, presence and status, typing indicators. No audio or video calls.
 - **Memory:** messages are mirrored into memory as source items. Channel messages take the project and level of the channel; private channels and direct conversations are also restricted to their audience. A channel can be excluded from memory, and a workspace can switch off the indexing of direct messages.
+- **Who can write:** everyone who can read a conversation can post in it, viewers included. Creating channels requires the editor role. Guests join only the conversations they are added to.
 - **Realtime:** one WebSocket event stream per signed-in user carries messages, reactions, typing, presence, unread counts and notifications. PostgreSQL LISTEN/NOTIFY fans events out across processes.
+- **Notifications:** in the app, as push notifications from the installable web app (PWA), and by email when SMTP is configured. Each person chooses per conversation what to be notified about.
 - **Bots and integrations:**
   - _Syna in a conversation:_ mentioning @Syna gets an answer in the thread with cited sources. It uses only memory that every person able to read that conversation can access, so an answer never reveals restricted content.
   - _Incoming webhooks:_ a URL and a secret per channel let external systems and connections post messages.
