@@ -1,7 +1,7 @@
 import { Command } from 'cmdk'
 import { Search } from 'lucide-react'
 import { Dialog as DialogPrimitive } from 'radix-ui'
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Kbd } from '@/components/ui/Kbd'
@@ -16,7 +16,10 @@ export interface PaletteCommand {
   keywords?: string[]
   /** Trailing hint, such as a shortcut or the parent project. */
   hint?: ReactNode
-  onSelect: () => void
+  /** Offered whatever is typed, named after the typed text, such as "Ask Syna about “…”". */
+  withSearch?: (search: string) => string
+  /** Receives what was typed in the palette. */
+  onSelect: (search: string) => void
 }
 
 interface CommandPaletteProps {
@@ -32,11 +35,17 @@ function isPaletteShortcut(event: KeyboardEvent): boolean {
 /** Search and jump anywhere. Opens with ⌘K or Ctrl+K, closes with Escape. */
 export function CommandPalette({ open, onOpenChange, commands }: CommandPaletteProps) {
   const { t } = useTranslation()
+  const [search, setSearch] = useState('')
+  const setOpen = (next: boolean) => {
+    if (!next) setSearch('')
+    onOpenChange(next)
+  }
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
       if (!isPaletteShortcut(event)) return
       event.preventDefault()
+      if (open) setSearch('')
       onOpenChange(!open)
     }
     document.addEventListener('keydown', onKeyDown)
@@ -49,7 +58,7 @@ export function CommandPalette({ open, onOpenChange, commands }: CommandPaletteP
   }
 
   return (
-    <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
+    <DialogPrimitive.Root open={open} onOpenChange={setOpen}>
       <DialogPrimitive.Portal>
         <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-overlay" />
         <DialogPrimitive.Content
@@ -62,6 +71,8 @@ export function CommandPalette({ open, onOpenChange, commands }: CommandPaletteP
               <Search aria-hidden className="text-fg-subtle" />
               <Command.Input
                 autoFocus
+                value={search}
+                onValueChange={setSearch}
                 placeholder={t('palette.placeholder')}
                 className="h-full min-w-0 flex-1 bg-transparent text-md caret-accent outline-none placeholder:text-fg-subtle"
               />
@@ -77,24 +88,30 @@ export function CommandPalette({ open, onOpenChange, commands }: CommandPaletteP
                   heading={group}
                   className="[&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:pt-2 [&_[cmdk-group-heading]]:pb-1 [&_[cmdk-group-heading]]:text-xs [&_[cmdk-group-heading]]:font-semibold [&_[cmdk-group-heading]]:text-fg-subtle"
                 >
-                  {items.map((command) => (
-                    <Command.Item
-                      key={command.id}
-                      value={`${command.id} ${command.label}`}
-                      keywords={command.keywords}
-                      onSelect={() => {
-                        onOpenChange(false)
-                        command.onSelect()
-                      }}
-                      className="flex h-(--row-height) cursor-pointer items-center gap-2 rounded-xs px-2 font-medium select-none data-[selected=true]:bg-muted [&>svg]:text-fg-subtle"
-                    >
-                      {command.icon}
-                      <span className="min-w-0 flex-1 truncate">{command.label}</span>
-                      {command.hint ? (
-                        <span className="text-xs text-fg-subtle">{command.hint}</span>
-                      ) : null}
-                    </Command.Item>
-                  ))}
+                  {items.map((command) => {
+                    const typed = search.trim()
+                    const label =
+                      command.withSearch && typed ? command.withSearch(typed) : command.label
+                    return (
+                      <Command.Item
+                        key={command.id}
+                        value={`${command.id} ${label}`}
+                        keywords={command.keywords}
+                        forceMount={Boolean(command.withSearch && typed) || undefined}
+                        onSelect={() => {
+                          setOpen(false)
+                          command.onSelect(typed)
+                        }}
+                        className="flex h-(--row-height) cursor-pointer items-center gap-2 rounded-xs px-2 font-medium select-none data-[selected=true]:bg-muted [&>svg]:text-fg-subtle"
+                      >
+                        {command.icon}
+                        <span className="min-w-0 flex-1 truncate">{label}</span>
+                        {command.hint ? (
+                          <span className="text-xs text-fg-subtle">{command.hint}</span>
+                        ) : null}
+                      </Command.Item>
+                    )
+                  })}
                 </Command.Group>
               ))}
             </Command.List>
