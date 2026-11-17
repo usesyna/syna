@@ -13,7 +13,7 @@
     "collapse": "Collapse {{name}}",
     "newPageIn": "New page in {{name}}",
     "addTo": "Add to {{name}}",
-    "newSubpage": "New page inside {{title}}",
+    "newSubpage": "Add inside {{title}}",
     "actions": "Actions for {{title}}",
     "addSubpage": "New page inside",
     "rename": "Rename",
@@ -139,7 +139,7 @@
   },
   "trash": {
     "title": "Trash",
-    "lead": "Pages and whiteboards moved to the trash stay here for 30 days, then they are deleted for good. Restoring a page brings back the pages that were inside it too.",
+    "lead": "Pages and whiteboards moved to the trash stay here for 30 days, then they are deleted for good. Restoring a page brings back the pages and whiteboards that were inside it too.",
     "listLabel": "Pages and whiteboards in the trash, most recent first",
     "loading": "Loading the trash",
     "emptyTitle": "The trash is empty",
@@ -159,7 +159,9 @@
     "undo": "Undo",
     "restored": "“{{title}}” restored",
     "failed": "The page couldn't be moved to the trash",
-    "restoreFailed": "The page couldn't be restored"
+    "restoreFailed": "The page couldn't be restored",
+    "movedWithBoards_one": "The whiteboard inside it went too. Restoring the page within 30 days brings both back.",
+    "movedWithBoards_other": "The {{count}} whiteboards inside it went too. Restoring the page within 30 days brings them all back."
   },
   "purge": {
     "title": "Delete “{{title}}” for good?",

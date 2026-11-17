@@ -33,8 +33,12 @@ import {
 import { iconSm } from '@/components/ui/icon'
 import { Skeleton } from '@/components/ui/Skeleton'
 import { importPaths } from '@/features/imports/paths'
+import { previewWhiteboardMove, useMoveWhiteboard } from '@/features/whiteboards/api'
 import { BoardIcon } from '@/features/whiteboards/BoardIcon'
+import { MoveWhiteboardDialog } from '@/features/whiteboards/MoveWhiteboardDialog'
 import { whiteboardIdIn, whiteboardPaths } from '@/features/whiteboards/paths'
+import { BoardRenameField } from '@/features/whiteboards/tree/BoardRenameField'
+import { useWhiteboardActions } from '@/features/whiteboards/useWhiteboardActions'
 import { cn } from '@/lib/cn'
 import { paths } from '@/lib/paths'
 import { useToast } from '@/lib/toast'
@@ -60,8 +64,29 @@ import { MoveDialog } from './MoveDialog'
 const BATCH = 50
 const INDENT = 18
 
-// The page being dragged, shared by the trees of every project.
-let dragging: (DropRow & { title: string }) | null = null
+type Dragged = DropRow & { title: string }
+
+// The page or whiteboard being dragged, shared by the trees of every project.
+let dragging: Dragged | null = null
+
+/** Starts dragging a row of the tree, or a whiteboard at the top level of a project. */
+export function startDragging(row: Dragged, event: DragEvent) {
+  dragging = row
+  event.dataTransfer.effectAllowed = 'move'
+  event.dataTransfer.setData('text/plain', row.title)
+}
+
+export function stopDragging() {
+  dragging = null
+}
+
+/** What moves: a page, or a whiteboard (always a leaf). */
+interface Moving {
+  id: string
+  title: string
+  has_children?: boolean
+  kind?: DropRow['kind']
+}
 
 /** A row of the sidebar tree; other kinds of content in a project use it too. */
 export const rowClasses = cn(
@@ -84,7 +109,7 @@ const dropClasses: Record<DropPosition, string> = {
 }
 
 interface WideningMove {
-  page: { id: string; title: string; has_children?: boolean }
+  page: Moving
   target: MoveTarget
   change: Schemas['ContentMoveChange']
 }
@@ -98,8 +123,10 @@ interface TreeContext {
   isOpen: (id: string) => boolean
   setOpen: (id: string, open: boolean) => void
   actions: ReturnType<typeof usePageActions>
-  move: (page: { id: string; title: string; has_children?: boolean }, target: MoveTarget) => void
+  move: (item: Moving, target: MoveTarget) => void
   openMoveDialog: (page: PageNode) => void
+  openBoardMoveDialog: (board: WhiteboardNode) => void
+  boards: ReturnType<typeof useWhiteboardActions>
   /** The project shows other rows, so it is not empty without pages. */
   hasOtherRows: boolean
   createDatabase: (parentId: string | null) => void
@@ -145,11 +172,14 @@ export function ProjectPageTree({
   const canEdit = canEditIn(project)
   const actions = usePageActions(workspace, project)
   const moveMutation = useMovePage()
+  const moveBoard = useMoveWhiteboard()
+  const boards = useWhiteboardActions(workspace, project)
   const active = usePage(activeId ?? undefined)
 
   const [expanded, setExpanded] = useState<boolean | null>(null)
   const [choices, setChoices] = useState<Map<string, boolean>>(() => new Map())
   const [moving, setMoving] = useState<PageNode | null>(null)
+  const [movingBoard, setMovingBoard] = useState<WhiteboardNode | null>(null)
   const [dropping, setDropping] = useState(false)
   const [widening, setWidening] = useState<WideningMove | null>(null)
   // Opening a page of this project opens the project in the tree again.
@@ -169,25 +199,33 @@ export function ProjectPageTree({
     isOpen: (id) => choices.get(id) ?? ancestors.has(id),
     setOpen: (id, open) => setChoices((current) => new Map(current).set(id, open)),
     actions,
-    move: (page, target) => {
+    move: (item, target) => {
       const failed = (error: unknown) =>
         notify({
           tone: 'error',
-          title: t('move.failed', { title: page.title || t('untitled') }),
+          title: t('move.failed', { title: item.title || t('untitled') }),
           description: errorMessage(error),
         })
+      const isBoard = item.kind === 'whiteboard'
+      const apply = () =>
+        isBoard
+          ? moveBoard.mutate({ whiteboardId: item.id, target }, { onError: failed })
+          : moveMutation.mutate({ pageId: item.id, target }, { onError: failed })
       if (!target.projectId) {
-        moveMutation.mutate({ pageId: page.id, target }, { onError: failed })
+        apply()
         return
       }
       // Into another project: when somebody gains access, they are shown before it moves.
-      previewMove(page.id, target).then((preview) => {
-        if (preview.move_change?.widening)
-          setWidening({ page, target, change: preview.move_change })
-        else moveMutation.mutate({ pageId: page.id, target }, { onError: failed })
+      const preview = isBoard ? previewWhiteboardMove : previewMove
+      preview(item.id, target).then((outcome) => {
+        if (outcome.move_change?.widening)
+          setWidening({ page: item, target, change: outcome.move_change })
+        else apply()
       }, failed)
     },
     openMoveDialog: setMoving,
+    openBoardMoveDialog: setMovingBoard,
+    boards,
     hasOtherRows,
     createDatabase: (parentId) => databases.createDatabase(project, parentId),
   }
@@ -305,26 +343,41 @@ export function ProjectPageTree({
         onOpenChange={(open) => {
           if (!open) {
             moveMutation.reset()
+            moveBoard.reset()
             setWidening(null)
           }
         }}
         title={t('move.title', { title: widening?.page.title || t('untitled') })}
         confirmLabel={tCommon('widening.confirmMove')}
-        pending={moveMutation.isPending}
-        error={moveMutation.error}
-        onConfirm={() =>
-          widening &&
-          moveMutation.mutate(
-            { pageId: widening.page.id, target: widening.target, confirmWidening: true },
-            { onSuccess: () => setWidening(null) },
-          )
-        }
+        pending={moveMutation.isPending || moveBoard.isPending}
+        error={moveMutation.error ?? moveBoard.error}
+        onConfirm={() => {
+          if (!widening) return
+          const done = { onSuccess: () => setWidening(null) }
+          if (widening.page.kind === 'whiteboard') {
+            moveBoard.mutate(
+              { whiteboardId: widening.page.id, target: widening.target, confirmWidening: true },
+              done,
+            )
+          } else {
+            moveMutation.mutate(
+              { pageId: widening.page.id, target: widening.target, confirmWidening: true },
+              done,
+            )
+          }
+        }}
       >
         {widening ? (
           <MoveAudience
             workspaceId={workspace.id}
             change={widening.change}
-            what={tCommon(widening.page.has_children ? 'widening.thesePages' : 'widening.thisPage')}
+            what={tCommon(
+              widening.page.kind === 'whiteboard'
+                ? 'widening.thisBoard'
+                : widening.page.has_children
+                  ? 'widening.thesePages'
+                  : 'widening.thisPage',
+            )}
             loading={false}
             error={undefined}
           />
@@ -336,6 +389,19 @@ export function ProjectPageTree({
           project={project}
           page={moving}
           onClose={() => setMoving(null)}
+        />
+      ) : null}
+      {movingBoard ? (
+        <MoveWhiteboardDialog
+          workspace={workspace}
+          project={project}
+          board={{
+            id: movingBoard.id,
+            title: movingBoard.title,
+            parent_page_id: movingBoard.parent_id,
+            level_rank: movingBoard.level_rank,
+          }}
+          onClose={() => setMovingBoard(null)}
         />
       ) : null}
     </div>
@@ -391,8 +457,8 @@ function PageList({
     )
   }
 
-  // Whiteboards under a page are leaves: they are not dragged, and nothing is dropped around them.
-  const siblingIds = pages.filter(isPageNode).map((page) => page.id)
+  // Sub-pages and whiteboards share one order under a page.
+  const siblingIds = pages.map((page) => page.id)
   return (
     <div className="relative">
       <span
@@ -410,11 +476,19 @@ function PageList({
               page={page}
               depth={depth}
               ancestorIds={ancestorIds}
-              nextSiblingId={pages.slice(index + 1).find(isPageNode)?.id ?? null}
+              nextSiblingId={pages[index + 1]?.id ?? null}
               siblingIds={siblingIds}
             />
           ) : (
-            <BoardLeaf key={page.id} context={context} board={page} depth={depth} />
+            <BoardRow
+              key={page.id}
+              context={context}
+              board={page}
+              depth={depth}
+              ancestorIds={ancestorIds}
+              nextSiblingId={pages[index + 1]?.id ?? null}
+              siblingIds={siblingIds}
+            />
           ),
         )}
       {pages.length > shown ? (
@@ -431,32 +505,146 @@ function PageList({
   )
 }
 
-/** A whiteboard nested under a page: a leaf that opens the board, without menus or dragging. */
-function BoardLeaf({
+/** A whiteboard nested under a page: a leaf that moves among the page's children like a page. */
+function BoardRow({
   context,
   board,
   depth,
+  ancestorIds,
+  nextSiblingId,
+  siblingIds,
 }: {
   context: TreeContext
   board: WhiteboardNode
   depth: number
+  ancestorIds: string[]
+  nextSiblingId: string | null
+  siblingIds: string[]
 }) {
   const { t } = useTranslation('whiteboards')
+  const { t: tPages } = useTranslation('pages')
   const { pathname } = useLocation()
+  const { workspace, project, canEdit } = context
+  const [renaming, setRenaming] = useState(false)
+  const [drop, setDrop] = useState<DropPosition | null>(null)
   const title = board.title || t('untitled')
+  const place: DropRow = {
+    id: board.id,
+    projectId: project.id,
+    parentId: board.parent_id,
+    ancestorIds,
+    nextSiblingId,
+    kind: 'whiteboard',
+  }
+  const item: Moving = { id: board.id, title: board.title, kind: 'whiteboard' }
+  const index = siblingIds.indexOf(board.id)
+
+  function onDragOver(event: DragEvent<HTMLDivElement>) {
+    if (!dragging || !canEdit) return
+    const box = event.currentTarget.getBoundingClientRect()
+    // Nothing goes inside a whiteboard: its upper half drops before it, the lower half after.
+    const position = event.clientY - box.top < box.height / 2 ? 'before' : 'after'
+    if (!dropTarget(dragging, place, position)) {
+      setDrop(null)
+      return
+    }
+    event.preventDefault()
+    event.dataTransfer.dropEffect = 'move'
+    setDrop(position)
+  }
+
+  function onDrop(event: DragEvent) {
+    const position = drop
+    setDrop(null)
+    const source = dragging
+    if (!source || !position) return
+    const target = dropTarget(source, place, position)
+    if (!target) return
+    event.preventDefault()
+    context.move({ id: source.id, title: source.title, kind: source.kind }, target)
+  }
+
+  function step(direction: 'up' | 'down') {
+    const target = stepTarget(siblingIds, board.id, board.parent_id, direction)
+    if (target) context.move(item, target)
+  }
+
   return (
-    <div className={rowClasses} style={{ paddingLeft: 26 + depth * INDENT }}>
-      <BoardIcon className="text-fg-subtle group-has-[a[aria-current=page]]/row:text-fg" />
-      <Link
-        to={whiteboardPaths.board(context.workspace.slug, context.project.slug, board.id)}
-        aria-current={board.id === whiteboardIdIn(pathname) ? 'page' : undefined}
-        className={cn(
-          'min-w-0 flex-1 self-stretch truncate leading-(--row-height) outline-offset-[-2px]',
-          !board.title && 'text-fg-subtle',
-        )}
-      >
-        {title}
-      </Link>
+    <div
+      className={cn(rowClasses, drop && dropClasses[drop])}
+      style={{ paddingLeft: 26 + depth * INDENT }}
+      onDragOver={onDragOver}
+      onDragLeave={() => setDrop(null)}
+      onDrop={onDrop}
+      onDragEnd={stopDragging}
+    >
+      <BoardIcon className="text-fg-subtle group-has-[a[aria-current=page]]/row:text-secondary-text" />
+      {renaming ? (
+        <BoardRenameField board={board} onDone={() => setRenaming(false)} />
+      ) : (
+        <Link
+          to={whiteboardPaths.board(workspace.slug, project.slug, board.id)}
+          aria-current={board.id === whiteboardIdIn(pathname) ? 'page' : undefined}
+          draggable={canEdit}
+          onDragStart={(event) => startDragging({ ...place, title: board.title }, event)}
+          className={cn(
+            'min-w-0 flex-1 self-stretch truncate leading-(--row-height) outline-offset-[-2px]',
+            !board.title && 'text-fg-subtle',
+          )}
+        >
+          {title}
+        </Link>
+      )}
+      {canEdit && !renaming ? (
+        <span className={hoverActions}>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <IconButton
+                size="xs"
+                label={t('tree.actions', { title })}
+                icon={<Ellipsis aria-hidden className={iconSm} />}
+                className={ghostOnCanvas}
+              />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start">
+              <DropdownMenuItem
+                icon={<PencilLine aria-hidden />}
+                onSelect={() => setRenaming(true)}
+              >
+                {t('tree.rename')}
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem
+                icon={<ArrowUp aria-hidden />}
+                disabled={index <= 0}
+                onSelect={() => step('up')}
+              >
+                {tPages('tree.moveUp')}
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                icon={<ArrowDown aria-hidden />}
+                disabled={index === siblingIds.length - 1}
+                onSelect={() => step('down')}
+              >
+                {tPages('tree.moveDown')}
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                icon={<FolderInput aria-hidden />}
+                onSelect={() => context.openBoardMoveDialog(board)}
+              >
+                {t('tree.moveTo')}
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem
+                icon={<Trash2 aria-hidden />}
+                onSelect={() => context.boards.trashWhiteboard(board)}
+              >
+                {t('tree.trash')}
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </span>
+      ) : null}
     </div>
   )
 }
@@ -479,7 +667,6 @@ function PageRow({
   const { t } = useTranslation('pages')
   const { t: tImports } = useTranslation('imports')
   const navigate = useNavigate()
-  const { t: tDb } = useTranslation('databases')
   const { workspace, project, canEdit, activeId, actions } = context
   const [renaming, setRenaming] = useState(false)
   const [drop, setDrop] = useState<DropPosition | null>(null)
@@ -495,19 +682,14 @@ function PageRow({
     parentId: page.parent_id,
     ancestorIds,
     nextSiblingId,
-  }
-
-  function onDragStart(event: DragEvent) {
-    dragging = { ...place, title: page.title }
-    event.dataTransfer.effectAllowed = 'move'
-    event.dataTransfer.setData('text/plain', title)
+    kind: isDatabase ? 'database' : 'page',
   }
 
   function onDragOver(event: DragEvent<HTMLDivElement>) {
     if (!dragging || !canEdit) return
     const box = event.currentTarget.getBoundingClientRect()
     const position = dropPosition(event.clientY - box.top, box.height)
-    if ((isDatabase && position === 'inside') || !dropTarget(dragging, place, position)) {
+    if (!dropTarget(dragging, place, position)) {
       setDrop(null)
       return
     }
@@ -525,12 +707,13 @@ function PageRow({
     if (!target) return
     event.preventDefault()
     if (position === 'inside') context.setOpen(page.id, true)
-    context.move({ id: source.id, title: source.title }, target)
+    context.move({ id: source.id, title: source.title, kind: source.kind }, target)
   }
 
   function step(direction: 'up' | 'down') {
     const target = stepTarget(siblingIds, page.id, page.parent_id, direction)
-    if (target) context.move(page, target)
+    if (target)
+      context.move({ id: page.id, title: page.title, has_children: page.has_children }, target)
   }
 
   function onKeyDown(event: KeyboardEvent) {
@@ -555,9 +738,7 @@ function PageRow({
         onDragOver={onDragOver}
         onDragLeave={() => setDrop(null)}
         onDrop={onDrop}
-        onDragEnd={() => {
-          dragging = null
-        }}
+        onDragEnd={stopDragging}
       >
         {hasChildren ? (
           <button
@@ -583,7 +764,7 @@ function PageRow({
             to={pagePaths.page(workspace.slug, project.slug, page.id)}
             aria-current={page.id === activeId ? 'page' : undefined}
             draggable={canEdit}
-            onDragStart={onDragStart}
+            onDragStart={(event) => startDragging({ ...place, title: page.title }, event)}
             onKeyDown={onKeyDown}
             className={cn(
               'min-w-0 flex-1 self-stretch truncate leading-(--row-height) outline-offset-[-2px]',
@@ -596,17 +777,20 @@ function PageRow({
         {canEdit && !renaming ? (
           <span className={hoverActions}>
             {isDatabase ? null : (
-              <IconButton
-                size="xs"
-                label={t('tree.newSubpage', { title })}
-                icon={<Plus aria-hidden className={iconSm} />}
-                onClick={() => {
-                  context.setOpen(page.id, true)
-                  actions.createPage(page.id)
-                }}
-                disabled={actions.creating}
-                className={ghostOnCanvas}
-              />
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <IconButton
+                    size="xs"
+                    label={t('tree.newSubpage', { title })}
+                    icon={<Plus aria-hidden className={iconSm} />}
+                    disabled={actions.creating || context.boards.creating}
+                    className={ghostOnCanvas}
+                  />
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="start" className="min-w-44">
+                  <NewInsideItems context={context} pageId={page.id} />
+                </DropdownMenuContent>
+              </DropdownMenu>
             )}
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
@@ -618,28 +802,7 @@ function PageRow({
                 />
               </DropdownMenuTrigger>
               <DropdownMenuContent align="start">
-                {isDatabase ? null : (
-                  <>
-                    <DropdownMenuItem
-                      icon={<FilePlus aria-hidden />}
-                      onSelect={() => {
-                        context.setOpen(page.id, true)
-                        actions.createPage(page.id)
-                      }}
-                    >
-                      {t('tree.addSubpage')}
-                    </DropdownMenuItem>
-                    <DropdownMenuItem
-                      icon={<Table2 aria-hidden />}
-                      onSelect={() => {
-                        context.setOpen(page.id, true)
-                        context.createDatabase(page.id)
-                      }}
-                    >
-                      {tDb('tree.addDatabase')}
-                    </DropdownMenuItem>
-                  </>
-                )}
+                {isDatabase ? null : <NewInsideItems context={context} pageId={page.id} />}
                 <DropdownMenuItem
                   icon={<FileUp aria-hidden />}
                   onSelect={() =>
@@ -697,6 +860,47 @@ function PageRow({
           ancestorIds={[...ancestorIds, page.id]}
         />
       ) : null}
+    </>
+  )
+}
+
+/** What can be made inside a page: a sub-page, a database or a whiteboard. */
+function NewInsideItems({ context, pageId }: { context: TreeContext; pageId: string }) {
+  const { t } = useTranslation('pages')
+  const { t: tDb } = useTranslation('databases')
+  const { t: tBoards } = useTranslation('whiteboards')
+  const open = () => context.setOpen(pageId, true)
+  return (
+    <>
+      <DropdownMenuItem
+        icon={<FilePlus aria-hidden />}
+        disabled={context.actions.creating}
+        onSelect={() => {
+          open()
+          context.actions.createPage(pageId)
+        }}
+      >
+        {t('tree.addSubpage')}
+      </DropdownMenuItem>
+      <DropdownMenuItem
+        icon={<Table2 aria-hidden />}
+        onSelect={() => {
+          open()
+          context.createDatabase(pageId)
+        }}
+      >
+        {tDb('tree.addDatabase')}
+      </DropdownMenuItem>
+      <DropdownMenuItem
+        icon={<BoardIcon />}
+        disabled={context.boards.creating}
+        onSelect={() => {
+          open()
+          context.boards.createWhiteboard(pageId)
+        }}
+      >
+        {tBoards('tree.addInside')}
+      </DropdownMenuItem>
     </>
   )
 }

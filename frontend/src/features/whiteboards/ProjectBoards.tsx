@@ -32,7 +32,7 @@ export function ProjectBoards({ workspace, project }: { workspace: Workspace; pr
   if (!canEdit && boards.data?.length === 0) return null
   const empty = boards.data?.length === 0
   const newButton = () => (
-    <Button size="sm" loading={actions.creating} onClick={actions.createWhiteboard}>
+    <Button size="sm" loading={actions.creating} onClick={() => actions.createWhiteboard()}>
       <Plus aria-hidden className={iconSm} />
       {t('project.new')}
     </Button>

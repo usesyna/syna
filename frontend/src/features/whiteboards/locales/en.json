@@ -20,7 +20,8 @@
     "rename": "Rename",
     "moveTo": "Move to…",
     "trash": "Move to trash",
-    "new": "New whiteboard"
+    "new": "New whiteboard",
+    "addInside": "New whiteboard inside"
   },
   "rename": {
     "label": "Whiteboard title",
@@ -28,13 +29,14 @@
   },
   "move": {
     "title": "Move “{{title}}”",
-    "lead": "Pick the project it goes to. Its images come along, and it keeps its confidentiality level.",
-    "destination": "Project",
+    "lead": "Pick the page it goes into, or the top level of a project. It goes last under that page. Its images come along.",
+    "destination": "Destination",
     "current": "Here now",
     "cancel": "Cancel",
     "submit": "Move here",
     "moved": "“{{title}}” moved to {{destination}}",
-    "failed": "“{{title}}” couldn't be moved"
+    "failed": "“{{title}}” couldn't be moved",
+    "raised": "The page it goes into is {{level}}, so this whiteboard becomes {{level}} too. Fewer people may be able to open it."
   },
   "board": {
     "titleLabel": "Title",
@@ -77,7 +79,8 @@
     "confirmNobody": "I understand that this whiteboard becomes less confidential",
     "cancel": "Cancel",
     "submit": "Change level",
-    "changed": "This whiteboard is now {{level}}"
+    "changed": "This whiteboard is now {{level}}",
+    "followsPage": "Follows its page"
   },
   "notice": {
     "noAccessTitle": "You no longer have access to this whiteboard",

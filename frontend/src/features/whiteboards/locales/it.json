@@ -20,7 +20,8 @@
     "rename": "Rinomina",
     "moveTo": "Sposta in…",
     "trash": "Sposta nel cestino",
-    "new": "Nuova lavagna"
+    "new": "Nuova lavagna",
+    "addInside": "Nuova lavagna dentro"
   },
   "rename": {
     "label": "Titolo della lavagna",
@@ -28,13 +29,14 @@
   },
   "move": {
     "title": "Sposta “{{title}}”",
-    "lead": "Scegli il progetto in cui spostarla. Le immagini la seguono e il livello di riservatezza resta lo stesso.",
-    "destination": "Progetto",
+    "lead": "Scegli la pagina in cui inserirla, oppure il primo livello di un progetto. Finisce in fondo sotto quella pagina, e le immagini la seguono.",
+    "destination": "Destinazione",
     "current": "Qui ora",
     "cancel": "Annulla",
     "submit": "Sposta qui",
     "moved": "“{{title}}” spostata in {{destination}}",
-    "failed": "Non è stato possibile spostare “{{title}}”"
+    "failed": "Non è stato possibile spostare “{{title}}”",
+    "raised": "La pagina di destinazione è {{level}}, quindi anche questa lavagna diventa {{level}}. Potrebbero aprirla meno persone."
   },
   "board": {
     "titleLabel": "Titolo",
@@ -77,7 +79,8 @@
     "confirmNobody": "Ho capito che questa lavagna diventa meno riservata",
     "cancel": "Annulla",
     "submit": "Cambia livello",
-    "changed": "Ora questa lavagna è {{level}}"
+    "changed": "Ora questa lavagna è {{level}}",
+    "followsPage": "Segue la sua pagina"
   },
   "notice": {
     "noAccessTitle": "Non hai più accesso a questa lavagna",
