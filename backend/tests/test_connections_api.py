@@ -264,7 +264,12 @@ async def test_history_shows_totals_only_to_who_reads_everything_the_connection_
     [run] = (await world.owner.client.get(f"{url}/runs")).json()["items"]
     assert [run[key] for key in totals] == [3, 2, 0, 0, 0, 1]
     assert run["errors"] == [
-        {"external_id": "3", "message": "This item could not be stored: invalid type."}
+        {
+            "external_id": "3",
+            "message": "This item could not be stored: invalid type.",
+            "code": "connection.item.invalid",
+            "params": {"fields": ["type"]},
+        }
     ]
     assert run["message"] == "Items: 2 new. 1 could not be stored."
     [delivery] = (await world.owner.client.get(f"{url}/deliveries")).json()
@@ -351,6 +356,9 @@ async def test_the_setup_steps_answer_in_plain_language(
         "message": "Connected to the fake source.",
         "code": None,
         "fix": None,
+        "message_code": "connection.from_connector",
+        "fix_code": None,
+        "params": {},
     }
 
     discovered = (await world.admin.client.post(f"{base}/discover")).json()
@@ -411,6 +419,9 @@ async def test_connector_errors_become_stable_codes(
         "message": "The source rejected the credentials.",
         "code": "authentication_failed",
         "fix": "Create a new token.",
+        "message_code": "connection.from_connector",
+        "fix_code": "connection.from_connector",
+        "params": {},
     }
     refused = await world.admin.client.post(f"{base}/activate")
     assert refused.status_code == 422
@@ -473,6 +484,11 @@ async def test_connectors_never_reach_private_addresses(world: World, api_url: s
     host = api_url.split("//")[1].split("/")[0].rsplit(":", 1)[0].strip("[]")
     assert host in check["message"]
     assert "SYNA_CONNECTOR_ALLOWED_HOSTS" in check["fix"]
+    assert (check["message_code"], check["fix_code"]) == (
+        "connection.destination_blocked",
+        "connection.fix.allow_destination",
+    )
+    assert check["params"] == {"host": host}
 
 
 @pytest.fixture
@@ -1018,6 +1034,8 @@ async def test_a_webhook_is_acknowledged_then_applied_like_a_sync(
         "event_count",
         "processed_at",
         "message",
+        "message_code",
+        "message_params",
     }
     reloaded = await db.get(WebhookDelivery, delivery.id, populate_existing=True)
     assert reloaded.events is None

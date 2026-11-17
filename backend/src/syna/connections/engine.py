@@ -32,7 +32,6 @@ from syna_connector_sdk import (
     Checkpoint,
     Connector,
     Context,
-    InvalidConfigurationError,
     Item,
     ItemDelete,
     ItemEvent,
@@ -50,9 +49,11 @@ from syna.auth.principal import principal_of_user
 from syna.config import get_settings
 from syna.connections import registry
 from syna.connections.errors import (
+    DestinationBlocked,
     EngineError,
     Problem,
     ProblemCode,
+    Sentence,
     connector_missing,
     problem_of,
     secrets_unreadable,
@@ -141,15 +142,7 @@ class _GuardedTransport(httpx.AsyncBaseTransport):
             net.check_url(str(request.url), allow=self._allow)
             return await self._inner.handle_async_request(request)
         except net.BlockedDestination:
-            raise InvalidConfigurationError(
-                f"Syna did not connect to {request.url.host}: connections may only reach "
-                "public addresses over https.",
-                fix=(
-                    "Check the address in the connection settings. If the source runs on a "
-                    "private network, the operator of this instance can allow its host with "
-                    "SYNA_CONNECTOR_ALLOWED_HOSTS."
-                ),
-            ) from None
+            raise DestinationBlocked(request.url.host) from None
 
     async def aclose(self) -> None:
         await self._inner.aclose()
@@ -192,15 +185,22 @@ class Counts:
     deleted: int = 0
     skipped: int = 0
     failed: int = 0
-    errors: list[dict[str, str | None]] = field(default_factory=list)
+    errors: list[dict[str, Any]] = field(default_factory=list)
 
     def copy(self) -> "Counts":
         return Counts(**{**asdict(self), "errors": list(self.errors)})
 
-    def fail(self, external_id: str | None, message: str) -> None:
+    def fail(self, external_id: str | None, sentence: Sentence) -> None:
         self.failed += 1
         if len(self.errors) < MAX_RUN_ERRORS:
-            self.errors.append({"external_id": external_id, "message": message})
+            self.errors.append(
+                {
+                    "external_id": external_id,
+                    "message": sentence.text,
+                    "code": sentence.code,
+                    "params": dict(sentence.params),
+                }
+            )
 
 
 async def top_level_rank(session: AsyncSession, workspace_id: uuid.UUID) -> int:
@@ -226,6 +226,8 @@ class NotStored(EngineError):
                 "An item of the source could not be stored.",
                 "Nothing to do: it is tried again automatically. If it keeps failing, an "
                 "operator finds the details in the server log.",
+                message_code="connection.item_not_stored",
+                fix_code="connection.fix.item_not_stored",
             )
         )
 
@@ -261,7 +263,7 @@ class Writer:
                     try:
                         source = storable(event.item)
                     except ValidationError as exc:
-                        self.counts.fail(external_id, _validation_message(exc))
+                        self.counts.fail(external_id, _invalid_item(exc))
                         await self._invalid(session, event.item)
                     else:
                         await self._upsert(session, event.item, source)
@@ -391,9 +393,13 @@ def storable(item: Item) -> SourceItem:
     return SourceItem.model_validate(data)
 
 
-def _validation_message(exc: ValidationError) -> str:
+def _invalid_item(exc: ValidationError) -> Sentence:
     fields = sorted({".".join(str(part) for part in error["loc"]) for error in exc.errors()} - {""})
-    return f"This item could not be stored: invalid {', '.join(fields) or 'content'}."
+    return Sentence(
+        "connection.item.invalid",
+        f"This item could not be stored: invalid {', '.join(fields) or 'content'}.",
+        {"fields": fields},
+    )
 
 
 # --- Runs -------------------------------------------------------------------
@@ -415,17 +421,24 @@ class _Run:
 class _Stop(Exception):
     """The run lost its lease or its connection is no longer active."""
 
-    def __init__(self, status: RunStatus, message: str) -> None:
-        super().__init__(message)
+    def __init__(self, status: RunStatus, sentence: Sentence) -> None:
+        super().__init__(sentence.text)
         self.status = status
-        self.message = message
+        self.sentence = sentence
+
+    @property
+    def message(self) -> str:
+        return self.sentence.text
 
 
 #: The connector has nothing to pull with these settings: it only receives webhooks.
 _NOTHING_TO_PULL = _Stop(
     RunStatus.SUCCEEDED,
-    "Nothing to import: with its current settings, this connection only receives the changes "
-    "its source sends.",
+    Sentence(
+        "connection.run.nothing_to_pull",
+        "Nothing to import: with its current settings, this connection only receives the "
+        "changes its source sends.",
+    ),
 )
 
 
@@ -449,7 +462,7 @@ def _backoff(failures: int, retry_after: float | None) -> timedelta:
     return delay * random.uniform(1.0, 1.1)
 
 
-async def owner_problem(session: AsyncSession, connection: Connection) -> str | None:
+async def owner_problem(session: AsyncSession, connection: Connection) -> Sentence | None:
     """Why the owner of a personal connection can no longer feed it, or None."""
     if connection.owner_id is None:
         return None
@@ -463,9 +476,10 @@ async def owner_problem(session: AsyncSession, connection: Connection) -> str | 
         or not access.role.at_least(Role.EDITOR)
         or access.clearance_rank < connection.level_rank
     ):
-        return (
+        return Sentence(
+            "connection.state.owner_cannot_add",
             "Paused because its owner can no longer add content to the target project "
-            "at this level."
+            "at this level.",
         )
     return None
 
@@ -547,6 +561,8 @@ async def _start(connection_id: uuid.UUID, trigger: RunTrigger, force: bool) -> 
                     "Stopped before the end because the worker running it stopped. "
                     "The next import resumes where it left off."
                 ),
+                message_code="connection.run.worker_stopped",
+                message_params={},
             )
         )
         if not connection.cursor and connection.full_sync_started_at is None:
@@ -577,7 +593,10 @@ async def _checkpoint(
         raise _lost(connection.lease_token if connection else None)
     if connection.state is not ConnectionState.ACTIVE:
         await session.rollback()
-        raise _Stop(RunStatus.CANCELLED, "Stopped because the connection was paused.")
+        raise _Stop(
+            RunStatus.CANCELLED,
+            Sentence("connection.run.paused", "Stopped because the connection was paused."),
+        )
     connection.cursor = dict(cursor)
     connection.lease_until = _now() + LEASE
     await session.execute(
@@ -592,11 +611,18 @@ def _lost(token: uuid.UUID | None) -> _Stop:
     if token is None:
         return _Stop(
             RunStatus.INTERRUPTED,
-            "Stopped because the settings of the connection changed. "
-            "A new import starts with them.",
+            Sentence(
+                "connection.run.settings_changed",
+                "Stopped because the settings of the connection changed. "
+                "A new import starts with them.",
+            ),
         )
     return _Stop(
-        RunStatus.INTERRUPTED, "Stopped because another import of this connection took over."
+        RunStatus.INTERRUPTED,
+        Sentence(
+            "connection.run.taken_over",
+            "Stopped because another import of this connection took over.",
+        ),
     )
 
 
@@ -705,24 +731,36 @@ async def _finish(run: _Run, counts: Counts, outcome: Problem | _Stop | None) ->
                     seen_before=connection.full_sync_started_at,
                 )
                 connection.full_sync_started_at = None
-            values.update(status=RunStatus.SUCCEEDED, message=summary(values))
+            message = summary_sentence(values)
+            values.update(
+                status=RunStatus.SUCCEEDED,
+                message=message.text,
+                message_code=message.code,
+                message_params=dict(message.params),
+            )
             connection.last_success_at = now
             connection.consecutive_failures = 0
-            connection.error_code = connection.error_message = connection.error_fix = None
+            clear_error(connection)
             if owns:
                 connection.next_sync_at = next_scheduled(connection, now)
         elif outcome is _NOTHING_TO_PULL:
-            values.update(status=outcome.status, message=outcome.message)
+            values.update(_stopped(outcome))
             connection.full_sync_started_at = None
             connection.consecutive_failures = 0
-            connection.error_code = connection.error_message = connection.error_fix = None
+            clear_error(connection)
             if owns:
                 # Not scheduled again: new settings schedule a sync (see the service).
                 connection.next_sync_at = None
         elif isinstance(outcome, _Stop):
-            values.update(status=outcome.status, message=outcome.message)
+            values.update(_stopped(outcome))
         else:
-            values.update(status=RunStatus.FAILED, error_code=outcome.code, message=outcome.message)
+            values.update(
+                status=RunStatus.FAILED,
+                error_code=outcome.code,
+                message=outcome.message,
+                message_code=outcome.message_code,
+                message_params=dict(outcome.params),
+            )
             if owns:
                 _record_failure(connection, outcome, now)
         if owns:
@@ -750,11 +788,30 @@ async def _finish(run: _Run, counts: Counts, outcome: Problem | _Stop | None) ->
         await session.commit()
 
 
+def _stopped(stop: _Stop) -> dict[str, Any]:
+    return {
+        "status": stop.status,
+        "message": stop.sentence.text,
+        "message_code": stop.sentence.code,
+        "message_params": dict(stop.sentence.params),
+    }
+
+
+def clear_error(connection: Connection) -> None:
+    """Forget the last error: a run succeeded, or the connection is tried again."""
+    connection.error_code = connection.error_message = connection.error_fix = None
+    connection.error_message_code = connection.error_fix_code = None
+    connection.error_params = {}
+
+
 def _record_failure(connection: Connection, problem: Problem, now: datetime) -> None:
     connection.consecutive_failures += 1
     connection.error_code = problem.code
     connection.error_message = problem.message
     connection.error_fix = problem.fix
+    connection.error_message_code = problem.message_code
+    connection.error_fix_code = problem.fix_code
+    connection.error_params = dict(problem.params)
     if problem.needs_attention:
         connection.state = ConnectionState.ERROR
         connection.next_sync_at = None
@@ -776,6 +833,14 @@ def _record_failure(connection: Connection, problem: Problem, now: datetime) -> 
         connection.error_fix = (
             "Check the connection settings and that the source is reachable, then retry."
         )
+        connection.error_message_code = "connection.repeated_failures"
+        connection.error_fix_code = "connection.fix.check_source_reachable"
+        connection.error_params = {
+            "count": connection.consecutive_failures,
+            "last_message": problem.message,
+            "last_message_code": problem.message_code,
+            "last_params": dict(problem.params),
+        }
     else:
         connection.next_sync_at = now + _backoff(
             connection.consecutive_failures, problem.retry_after
@@ -784,6 +849,11 @@ def _record_failure(connection: Connection, problem: Problem, now: datetime) -> 
 
 def summary(values: Mapping[str, Any]) -> str:
     """What a run or a delivery did, in a sentence."""
+    return summary_sentence(values).text
+
+
+def summary_sentence(values: Mapping[str, Any]) -> Sentence:
+    """:func:`summary` with its code and the totals it states."""
     parts = [
         f"{values[key]} {word}"
         for key, word in (("created", "new"), ("updated", "updated"), ("deleted", "removed"))
@@ -792,7 +862,11 @@ def summary(values: Mapping[str, Any]) -> str:
     text = f"Items: {_join(parts)}." if parts else "No changes."
     if values["failed"]:
         text += f" {values['failed']} could not be stored."
-    return text
+    return Sentence(
+        "connection.run.summary",
+        text,
+        {key: values[key] for key in ("created", "updated", "deleted", "failed")},
+    )
 
 
 def _join(parts: list[str]) -> str:
@@ -800,11 +874,12 @@ def _join(parts: list[str]) -> str:
 
 
 async def pause(
-    session: AsyncSession, connection: Connection, message: str, *, reason: str
+    session: AsyncSession, connection: Connection, sentence: Sentence, *, reason: str
 ) -> None:
     """Stop the syncs of a connection; for people and for the trust rules alike."""
     connection.state = ConnectionState.PAUSED
-    connection.state_message = message
+    connection.state_message = sentence.text
+    connection.state_message_code = sentence.code
     connection.next_sync_at = None
     await session.flush()
     await events.emit(
@@ -896,6 +971,8 @@ async def receive_webhook(
                     connection_id=connection.id,
                     status=DeliveryStatus.REJECTED,
                     message=problem.message,
+                    message_code=problem.message_code,
+                    message_params=dict(problem.params),
                 )
             )
             await session.flush()
@@ -911,6 +988,7 @@ async def receive_webhook(
             event_count=len(result.events),
             processed_at=None if pending else func.now(),
             message=None if pending else "Nothing to import.",
+            message_code=None if pending else "connection.delivery.nothing_to_import",
         )
         .on_conflict_do_nothing(index_elements=["connection_id", "delivery_id"])
         .returning(WebhookDelivery.id)
@@ -922,6 +1000,7 @@ async def receive_webhook(
                 status=DeliveryStatus.DUPLICATE,
                 event_count=len(result.events),
                 message="Already received: ignored.",
+                message_code="connection.delivery.duplicate",
             )
         )
         await session.flush()
@@ -957,6 +1036,7 @@ async def apply_delivery(delivery_id: uuid.UUID) -> None:
             delivery.status = DeliveryStatus.DROPPED
             delivery.events = None
             delivery.message = "Not imported: the connection was paused or removed meanwhile."
+            delivery.message_code = "connection.delivery.dropped"
             await session.commit()
             return
         writer = Writer(connection, await top_level_rank(session, connection.workspace_id), _now())
@@ -966,19 +1046,30 @@ async def apply_delivery(delivery_id: uuid.UUID) -> None:
                     try:
                         event = _decode(raw)
                     except (ValidationError, KeyError, TypeError):
-                        writer.counts.fail(None, "This item could not be read.")
+                        writer.counts.fail(
+                            None,
+                            Sentence("connection.item.unreadable", "This item could not be read."),
+                        )
                         continue
                     await writer.apply(session, event)
         except NotStored as failure:
             # Kept pending with its content: the sweeper applies it again until it expires.
             delivery.message = f"{failure.problem.message} The delivery is tried again later."
+            delivery.message_code = "connection.delivery.retry_later"
+            delivery.message_params = {
+                "cause": failure.problem.message,
+                "cause_code": failure.problem.message_code,
+            }
             await session.commit()
             return
         counts = writer.counts
         delivery.processed_at = _now()
         delivery.status = DeliveryStatus.PROCESSED
         delivery.events = None
-        delivery.message = summary(_run_counts(counts))
+        done = summary_sentence(_run_counts(counts))
+        delivery.message = done.text
+        delivery.message_code = done.code
+        delivery.message_params = dict(done.params)
         await session.commit()
 
 

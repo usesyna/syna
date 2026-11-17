@@ -111,10 +111,21 @@ class ConnectionProblem(BaseModel):
     code: str = Field(description="Stable code: authentication_failed, rate_limited, ...")
     message: str
     fix: str | None
+    message_code: str | None = Field(
+        description=(
+            "Stable code of the sentence, to say it in another language: "
+            "`connection.from_connector` when a connector wrote it (its text is all there is). "
+            "Null for a problem recorded before codes existed."
+        )
+    )
+    fix_code: str | None = Field(description="Stable code of the fix.")
+    params: dict[str, Any] = Field(description="The values the sentences state.")
 
 
 class ConnectionHealthOut(BaseModel):
     sentence: str = Field(description="The state in plain language.")
+    sentence_code: str = Field(description="Stable code of the sentence, `connection.health.*`.")
+    sentence_params: dict[str, Any] = Field(description="The values the sentence states.")
     running: bool = Field(description="An import is in progress.")
     last_success_at: datetime | None
     next_sync_at: datetime | None
@@ -150,12 +161,16 @@ class ConnectionOut(BaseModel):
         connector = registry.get_connector(connection.connector_key)
         manifest = connector.manifest if connector else None
         secret_names = list(manifest.secrets_model.model_fields) if manifest else []
+        health = service.health(connection)
         problem = None
         if connection.error_code:
             problem = ConnectionProblem(
                 code=connection.error_code,
                 message=connection.error_message or "",
                 fix=connection.error_fix,
+                message_code=connection.error_message_code,
+                fix_code=connection.error_fix_code,
+                params=connection.error_params or {},
             )
         return cls(
             id=connection.id,
@@ -181,7 +196,9 @@ class ConnectionOut(BaseModel):
             created_at=connection.created_at,
             updated_at=connection.updated_at,
             health=ConnectionHealthOut(
-                sentence=service.health_sentence(connection),
+                sentence=health.text,
+                sentence_code=health.code,
+                sentence_params=dict(health.params),
                 running=connection.lease_until is not None
                 and connection.lease_until > datetime.now(connection.lease_until.tzinfo),
                 last_success_at=connection.last_success_at,
@@ -210,11 +227,26 @@ class SetupStepOut(BaseModel):
     message: str
     code: ProblemCode | None = Field(description="Set when ok is false.")
     fix: str | None
+    message_code: str = Field(
+        description=(
+            "Stable code of the message, to say it in another language: "
+            "`connection.from_connector` when a connector wrote it."
+        )
+    )
+    fix_code: str | None = Field(description="Stable code of the fix.")
+    params: dict[str, Any] = Field(description="The values the sentences state.")
 
     @classmethod
     def of(cls, outcome: StepOutcome, **extra: Any) -> Self:
         return cls(
-            ok=outcome.ok, message=outcome.message, code=outcome.code, fix=outcome.fix, **extra
+            ok=outcome.ok,
+            message=outcome.message,
+            code=outcome.code,
+            fix=outcome.fix,
+            message_code=outcome.message_code,
+            fix_code=outcome.fix_code,
+            params=dict(outcome.params),
+            **extra,
         )
 
 
@@ -290,6 +322,10 @@ class ConnectionAudienceOut(BaseModel):
 class RunProblem(BaseModel):
     external_id: str | None = Field(description="Identifier of the item in the source.")
     message: str
+    code: str | None = Field(
+        default=None, description="Stable code of the message, `connection.item.*`."
+    )
+    params: dict[str, Any] = Field(default_factory=dict)
 
 
 _TOTALS = ("seen", "created", "updated", "deleted", "skipped", "failed")
@@ -321,15 +357,25 @@ class ConnectionRunOut(BaseModel):
     )
     error_code: str | None
     message: str | None
+    message_code: str | None = Field(
+        description=(
+            "Stable code of the message, to say it in another language: `connection.run.*`, or "
+            "the code of the problem that failed the run. Null for a run recorded before "
+            "codes existed."
+        )
+    )
+    message_params: dict[str, Any] = Field(description="The values the message states.")
 
     @classmethod
     def of(cls, run: ConnectionRun, *, full: bool = True) -> Self:
         totals = {key: getattr(run, key) for key in _TOTALS}
-        message = run.message
+        message, code, params = run.message, run.message_code, dict(run.message_params or {})
         if not full:
             if run.status is RunStatus.SUCCEEDED and message == engine.summary(totals):
-                message = "Finished."
+                message, code, params = "Finished.", "connection.run.finished", {}
             totals = dict.fromkeys(_TOTALS)
+            if code == "connection.run.summary":
+                params = {}
         return cls(
             id=run.id,
             trigger=run.trigger,
@@ -341,6 +387,8 @@ class ConnectionRunOut(BaseModel):
             errors=[RunProblem.model_validate(error) for error in run.errors] if full else [],
             error_code=run.error_code,
             message=message,
+            message_code=code,
+            message_params=params,
         )
 
 
@@ -359,12 +407,20 @@ class WebhookDeliveryOut(BaseModel):
     event_count: int | None = Field(description=_WITHHELD)
     processed_at: datetime | None
     message: str | None
+    message_code: str | None = Field(
+        description=(
+            "Stable code of the message, `connection.delivery.*`, `connection.run.summary` or "
+            "the code of the problem that rejected it. Null for one recorded before codes existed."
+        )
+    )
+    message_params: dict[str, Any] = Field(description="The values the message states.")
 
     @classmethod
     def of(cls, delivery: WebhookDelivery, *, full: bool = True) -> Self:
-        message = delivery.message
+        message, code = delivery.message, delivery.message_code
+        params = dict(delivery.message_params or {})
         if not full and delivery.status is DeliveryStatus.PROCESSED:
-            message = "Processed."
+            message, code, params = "Processed.", "connection.delivery.processed", {}
         return cls(
             id=delivery.id,
             received_at=delivery.created_at,
@@ -373,6 +429,8 @@ class WebhookDeliveryOut(BaseModel):
             event_count=delivery.event_count if full else None,
             processed_at=delivery.processed_at,
             message=message,
+            message_code=code,
+            message_params=params,
         )
 
 
