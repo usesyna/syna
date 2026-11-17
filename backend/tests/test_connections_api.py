@@ -1,5 +1,6 @@
 """Connections over the API: permissions, guided setup, operation, actions and webhooks."""
 
+import asyncio
 import json
 import logging
 import time
@@ -15,6 +16,7 @@ from syna_connector_sdk import (
 )
 
 from syna.audit.models import AuditEvent
+from syna.config import get_settings
 from syna.connections import engine, router
 from syna.connections.models import (
     Connection,
@@ -343,6 +345,68 @@ async def test_connector_errors_become_stable_codes(
     invalid = (await world.admin.client.post(f"/connections/{missing['id']}/check")).json()
     assert invalid["code"] == "invalid_configuration"
     assert "token" in invalid["message"]
+
+
+async def _github(actor: Actor, workspace_id: str, api_url: str) -> dict:
+    return await create(
+        actor,
+        workspace_id,
+        connector="github",
+        config={"repositories": ["octo/app"], "api_url": api_url},
+        secrets={"access_token": "github_pat_TEST1234567890"},
+    )
+
+
+@pytest.mark.parametrize(
+    "api_url",
+    [
+        "https://127.0.0.1:9/api",
+        "https://localhost:9/api",
+        "http://169.254.169.254/latest",
+        "https://[::1]:9",
+        "http://10.0.0.7",
+    ],
+)
+async def test_connectors_never_reach_private_addresses(world: World, api_url: str) -> None:
+    connection = await _github(world.admin, world.acme, api_url)
+
+    check = (await world.admin.client.post(f"/connections/{connection['id']}/check")).json()
+
+    assert (check["ok"], check["code"]) == (False, "invalid_configuration")
+    host = api_url.split("//")[1].split("/")[0].rsplit(":", 1)[0].strip("[]")
+    assert host in check["message"]
+    assert "SYNA_CONNECTOR_ALLOWED_HOSTS" in check["fix"]
+
+
+@pytest.fixture
+async def redirecting_server():
+    """A source on this machine that sends every request to a private address."""
+
+    async def answer(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        await reader.readuntil(b"\r\n\r\n")
+        writer.write(
+            b"HTTP/1.1 302 Found\r\nLocation: http://10.1.2.3/user\r\n"
+            b"Content-Length: 0\r\nConnection: close\r\n\r\n"
+        )
+        await writer.drain()
+        writer.close()
+
+    server = await asyncio.start_server(answer, "127.0.0.1", 0)
+    yield f"http://127.0.0.1:{server.sockets[0].getsockname()[1]}"
+    server.close()
+    await server.wait_closed()
+
+
+async def test_an_allowed_host_is_reached_but_its_redirects_are_checked(
+    world: World, monkeypatch, redirecting_server: str
+) -> None:
+    monkeypatch.setattr(get_settings(), "connector_allowed_hosts", ["127.0.0.1"])
+    connection = await _github(world.admin, world.acme, redirecting_server)
+
+    check = (await world.admin.client.post(f"/connections/{connection['id']}/check")).json()
+
+    assert (check["ok"], check["code"]) == (False, "invalid_configuration")
+    assert "10.1.2.3" in check["message"]
 
 
 async def test_a_missing_connector_is_reported(

@@ -53,8 +53,10 @@ class Settings(BaseSettings):
     # Hosts and CIDR ranges a workspace may point a model endpoint at although they
     # are not public (a model server on this machine or the LAN), over http too.
     llm_allowed_hosts: Annotated[list[str], NoDecode] = []
+    # The same for the sources of connections (an internal Jira, a GitHub Enterprise Server).
+    connector_allowed_hosts: Annotated[list[str], NoDecode] = []
 
-    @field_validator("cors_origins", "llm_allowed_hosts", mode="before")
+    @field_validator("cors_origins", "llm_allowed_hosts", "connector_allowed_hosts", mode="before")
     @classmethod
     def _split_origins(cls, value: object) -> object:
         if isinstance(value, str):

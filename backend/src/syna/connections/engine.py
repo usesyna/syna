@@ -32,6 +32,7 @@ from syna_connector_sdk import (
     Checkpoint,
     Connector,
     Context,
+    InvalidConfigurationError,
     Item,
     ItemDelete,
     ItemEvent,
@@ -42,10 +43,11 @@ from syna_connector_sdk import (
     open_context,
 )
 
-from syna import crypto, events, permissions
+from syna import crypto, events, net, permissions
 from syna.audiences.service import delete_audience
 from syna.auth.models import User
 from syna.auth.principal import Principal
+from syna.config import get_settings
 from syna.connections import registry
 from syna.connections.errors import (
     Problem,
@@ -115,6 +117,42 @@ def has_capability(connection: Connection, capability: Capability) -> bool:
     return connector is not None and capability in connector.manifest.capabilities
 
 
+def destination_allowlist() -> net.Allowlist:
+    """Where a connection may reach besides public addresses (SYNA_CONNECTOR_ALLOWED_HOSTS)."""
+    return net.Allowlist.parse(get_settings().connector_allowed_hosts)
+
+
+class _GuardedTransport(httpx.AsyncBaseTransport):
+    """The transport of every connector request: public addresses and allowed hosts only.
+
+    Every request is checked, the hops of a redirect included, and the address is
+    checked again when the connection opens (see ``syna.net``). A client on an
+    explicit transport ignores the proxy settings of the environment.
+    """
+
+    def __init__(self, allow: net.Allowlist) -> None:
+        self._allow = allow
+        self._inner = net.guarded_transport(allow)
+
+    async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+        try:
+            net.check_url(str(request.url), allow=self._allow)
+            return await self._inner.handle_async_request(request)
+        except net.BlockedDestination:
+            raise InvalidConfigurationError(
+                f"Syna did not connect to {request.url.host}: connections may only reach "
+                "public addresses over https.",
+                fix=(
+                    "Check the address in the connection settings. If the source runs on a "
+                    "private network, the operator of this instance can allow its host with "
+                    "SYNA_CONNECTOR_ALLOWED_HOSTS."
+                ),
+            ) from None
+
+    async def aclose(self) -> None:
+        await self._inner.aclose()
+
+
 @asynccontextmanager
 async def connection_context(
     connection: Connection,
@@ -123,9 +161,12 @@ async def connection_context(
     transport: httpx.AsyncBaseTransport | None = None,
     sleep: Sleep | None = None,
 ) -> AsyncIterator[tuple[Connector, Context]]:
-    """The connector of a connection and a context with its settings and secrets."""
+    """The connector of a connection and a context with its settings and secrets.
+
+    Requests go through :class:`_GuardedTransport` unless a test passes its own transport.
+    """
     connector = get_connector(connection)
-    options: dict[str, Any] = {"transport": transport}
+    options: dict[str, Any] = {"transport": transport or _GuardedTransport(destination_allowlist())}
     if sleep is not None:
         options["sleep"] = sleep
     async with open_context(
