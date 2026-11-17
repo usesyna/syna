@@ -5,19 +5,19 @@ success only on an explicit allow-list: authentication and their own account,
 the conversations, the notifications and the instance description.
 """
 
-import re
 import uuid
 
 import pytest
-from fastapi.routing import APIRoute, iter_route_contexts
 
 from syna import permissions
-from syna.main import app
+from syna.auth.principal import _guest_endpoints
 from syna.messaging import access as conversation_access
 from syna.messaging.models import Conversation
 
+from .bot_support import install_bot
 from .conftest import PASSWORD, Actor, Api, World
 from .messaging import add_member, create_channel, my_conversations, open_direct, post
+from .route_walk import api_routes
 
 
 async def invite_guest(
@@ -73,8 +73,25 @@ ALLOWED = {
 }
 
 
+# Under those prefixes, but what bots, webhooks and commands are managed with.
+NOT_FOR_GUESTS = {
+    ("PUT", "/conversations/{conversation_id}/bots/{bot_id}"),
+    ("DELETE", "/conversations/{conversation_id}/bots/{bot_id}"),
+    ("GET", "/conversations/{conversation_id}/webhooks"),
+    ("POST", "/conversations/{conversation_id}/webhooks"),
+}
+
+
 def _allowed(method: str, path: str) -> bool:
+    if (method, path) in NOT_FOR_GUESTS:
+        return False
     return path.startswith(ALLOWED_PREFIXES) or (method, path) in ALLOWED
+
+
+def test_the_routes_open_to_guests_are_exactly_the_allow_list() -> None:
+    routes = [route for route in api_routes() if route.path != "/health"]
+    opened = {(r.method, r.path) for r in routes if r.endpoint in _guest_endpoints}
+    assert opened == {(r.method, r.path) for r in routes if _allowed(r.method, r.path)}
 
 
 async def test_a_guest_reaches_nothing_beyond_the_allow_list(
@@ -82,34 +99,53 @@ async def test_a_guest_reaches_nothing_beyond_the_allow_list(
 ) -> None:
     page = await world.editor.client.post(f"/projects/{world.general}/pages", json={"title": "Q"})
     assert page.status_code == 201, page.text
+    bot = await install_bot(world.admin, world.acme)
+    added = await world.editor.client.put(f"/conversations/{channel['id']}/bots/{bot['id']}")
+    assert added.status_code == 200, added.text
     values = {
         "workspace_id": world.acme,
         "project_id": world.general,
         "page_id": page.json()["id"],
         "user_id": str(world.editor.id),
         "conversation_id": channel["id"],
+        "bot_id": bot["id"],
     }
     refused: list[tuple[str, str, int]] = []
     succeeded: list[tuple[str, str, int]] = []
-    for route in iter_route_contexts(app.routes):
-        if not isinstance(route.original_route, APIRoute):
+    for route in api_routes():
+        if _allowed(route.method, route.path):
             continue
-        path = route.path_format.removeprefix("/api/v1")
-        for method in sorted(route.methods - {"HEAD", "OPTIONS"}):
-            if _allowed(method, path):
-                continue
-            url = re.sub(
-                r"\{(\w+)(?::\w+)?\}",
-                lambda match: values.get(match.group(1), str(uuid.uuid4())),
-                path,
-            )
-            body = {"json": {}} if method in ("POST", "PUT", "PATCH") else {}
-            response = await guest.client.request(method, url, **body)
-            outcome = (method, path, response.status_code)
-            (succeeded if response.status_code < 400 else refused).append(outcome)
-            assert response.status_code < 500, outcome
+        body = {"json": {}} if route.method in ("POST", "PUT", "PATCH") else {}
+        response = await guest.client.request(route.method, route.url(values), **body)
+        outcome = (route.method, route.path, response.status_code)
+        (succeeded if response.status_code < 400 else refused).append(outcome)
+        assert response.status_code < 500, outcome
     assert not succeeded, succeeded
     assert len(refused) > 100
+    # What bots, their tokens, events and commands and webhooks are managed with.
+    managing = {
+        (method, path)
+        for method, path, _ in refused
+        if path.startswith(("/bots", "/webhooks", "/commands/"))
+        or path.endswith(("/bots", "/bots/{bot_id}", "/webhooks"))
+    }
+    assert {
+        ("POST", "/workspaces/{workspace_id}/bots"),
+        ("POST", "/bots/{bot_id}/tokens"),
+        ("PUT", "/bots/{bot_id}/events"),
+        ("PUT", "/bots/me/commands"),
+        ("POST", "/commands/responses"),
+        ("PUT", "/conversations/{conversation_id}/bots/{bot_id}"),
+        ("POST", "/conversations/{conversation_id}/webhooks"),
+        ("PATCH", "/webhooks/{webhook_id}"),
+    } <= managing
+    for method, url in [
+        ("PUT", f"/conversations/{channel['id']}/bots/{bot['id']}"),
+        ("POST", f"/conversations/{channel['id']}/webhooks"),
+        ("GET", f"/bots/{bot['id']}/events"),
+    ]:
+        response = await guest.client.request(method, url, json={"name": "x"})
+        assert response.json()["code"] == "permission.guest_not_allowed", (method, url)
 
 
 async def test_an_account_that_is_only_a_guest_is_refused_with_a_reason(

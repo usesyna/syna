@@ -2,24 +2,22 @@
 to, through the messaging API, and lose everything at once when stopped."""
 
 import asyncio
-import re
 import uuid
 
 import pytest
-from fastapi.routing import APIRoute, iter_route_contexts
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from websockets.asyncio.client import connect
 from websockets.exceptions import ConnectionClosed
 
 from syna.auth.principal import _bot_endpoints
-from syna.main import app
 from syna.memory.models import MemoryItem
 from syna.messaging import tasks
 
 from .bot_support import add_bot, bot_post, bot_stream, bot_token, install_bot
 from .conftest import Actor, Api, Streams, World
 from .messaging import add_member, create_channel, open_direct, post
+from .route_walk import api_routes
 
 
 @pytest.fixture
@@ -71,7 +69,7 @@ async def test_admins_install_bots_and_members_see_who_they_are(
 async def test_a_bot_token_is_refused_everywhere_but_its_conversations(
     api: Api, world: World, bot: dict, anonymous
 ) -> None:
-    """Walk every GET route of the application with a bot token."""
+    """Walk every route of the application with a bot token."""
     client, _ = await bot_token(api, world.admin, bot)
     channel = await create_channel(world.editor, world.general, "deploys")
     assert (await add_bot(world.editor, channel, bot)).status_code == 200
@@ -88,26 +86,29 @@ async def test_a_bot_token_is_refused_everywhere_but_its_conversations(
         "bot_id": bot["id"],
     }
     accepted = []
-    routes = [
-        context
-        for context in iter_route_contexts(app.routes)
-        if isinstance(context.original_route, APIRoute) and "GET" in context.methods
+    held_back = set()
+    routes = [route for route in api_routes() if route.method == "GET"]
+    # Writes after reads, so that nothing a write changes hides a read; never the bot's own
+    # deletions, which would end the walk.
+    routes += [
+        route
+        for route in api_routes()
+        if route.method != "GET" and route.endpoint not in _bot_endpoints
     ]
-    assert len(routes) > 100
-    for context in routes:
-        route = context.original_route
-        path = re.sub(
-            r"\{(\w+)(?::\w+)?\}",
-            lambda match: values.get(match.group(1), str(uuid.uuid4())),
-            context.path_format.removeprefix("/api/v1"),
-        )
-        response = await client.get(path)
+    assert len(routes) > 300
+    for route in routes:
+        path = route.url(values)
+        body = {"json": {}} if route.method in ("POST", "PUT", "PATCH") else {}
+        response = await client.request(route.method, path, **body)
         if response.status_code < 400:
             accepted.append(route.endpoint.__name__)
-            public = await anonymous.get(path)
+            public = await anonymous.request(route.method, path, **body)
             assert route.endpoint in _bot_endpoints or public.status_code < 400, path
         elif route.endpoint not in _bot_endpoints:
             assert response.status_code in (401, 404, 422), (path, response.text)
+            if response.status_code == 401:
+                assert response.json()["code"] == "bot.not_allowed", (path, response.text)
+                held_back.add((route.method, route.path))
     assert set(accepted) >= {
         "get_own_bot",
         "list_own_conversations",
@@ -121,6 +122,26 @@ async def test_a_bot_token_is_refused_everywhere_but_its_conversations(
     }
     assert "list_conversation_members" not in accepted
     assert "search_messages" not in accepted
+    # Guests, notifications, push, e-mail, scheduled messages and custom emoji are for people.
+    for_people = {
+        ("POST", "/workspaces/{workspace_id}/guests"),
+        ("GET", "/workspaces/{workspace_id}/contacts"),
+        ("GET", "/notifications"),
+        ("GET", "/notifications/counts"),
+        ("POST", "/notifications/read"),
+        ("PATCH", "/notifications/settings"),
+        ("GET", "/messaging/notifications"),
+        ("POST", "/messaging/notifications/read"),
+        ("POST", "/notifications/push/subscriptions"),
+        ("POST", "/notifications/email/test"),
+        ("POST", "/conversations/{conversation_id}/scheduled-messages"),
+        ("GET", "/workspaces/{workspace_id}/scheduled-messages"),
+        ("PATCH", "/scheduled-messages/{scheduled_id}"),
+        ("GET", "/workspaces/{workspace_id}/emoji"),
+        ("POST", "/workspaces/{workspace_id}/emoji"),
+        ("DELETE", "/workspaces/{workspace_id}/emoji/{emoji_id}"),
+    }
+    assert for_people <= held_back, for_people - held_back
 
     # The same routes with a conversation it is not in.
     assert (await client.get(f"/conversations/{other['id']}/messages")).status_code == 404

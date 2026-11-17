@@ -38,9 +38,9 @@ clearance_rank)``, one per project it can reach:
   asks for them explicitly (:func:`guest_scope`, :func:`guests_with_access`).
   An account that is only a guest (:func:`is_guest_only`) is refused with 403
   ``permission.guest_not_allowed`` on every authenticated route except the ones
-  open to guests (:data:`GUEST_ROUTE_PREFIXES`, :func:`open_to_guests`):
-  authentication and their own account, the conversations, the notifications
-  and the instance description.
+  open to guests (``syna.auth.principal.allow_guests``): authentication and
+  their own account, the conversations, the notifications and the instance
+  description.
 
 A content row is visible when its project is in the scope, its ``level_rank <=
 clearance_rank`` and every registered scope policy agrees.
@@ -146,19 +146,17 @@ Extension seam:
 """
 
 import dataclasses
-import re
 import uuid
 from collections.abc import Awaitable, Callable, Collection
 from dataclasses import dataclass
 
-from fastapi import Request, status
+from fastapi import status
 from sqlalchemy import CTE, ColumnElement, Select, and_, case, false, func, literal, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.audiences.models import Audience, AudienceMember
-from syna.auth import principal as authentication
 from syna.auth.models import User
-from syna.auth.principal import Principal, PrincipalDep, SessionPrincipalDep
+from syna.auth.principal import Principal, PrincipalDep, SessionPrincipalDep, is_guest_only
 from syna.db import SessionDep
 from syna.errors import ApiError, declares
 from syna.extensions import registry
@@ -174,7 +172,6 @@ from syna.workspaces.models import (
 )
 
 __all__ = [
-    "GUEST_ROUTE_PREFIXES",
     "UNLIMITED_CLEARANCE",
     "ContentTarget",
     "Principal",
@@ -201,7 +198,6 @@ __all__ = [
     "list_project_access",
     "list_workspace_access",
     "members_with_access",
-    "open_to_guests",
     "readers_of",
     "require_instance_admin",
     "require_project_access",
@@ -613,16 +609,6 @@ async def guests_with_access(
     return set(rows)
 
 
-async def is_guest_only(session: AsyncSession, user_id: uuid.UUID) -> bool:
-    """Whether the account is a guest somewhere and a member nowhere."""
-    roles = set(
-        await session.scalars(
-            select(WorkspaceMember.role).where(WorkspaceMember.user_id == user_id).distinct()
-        )
-    )
-    return roles == {Role.GUEST}
-
-
 async def requires_two_step(session: AsyncSession, workspace_id: uuid.UUID) -> bool:
     """Whether the workspace requires two-step verification from every credential."""
     required = await session.scalar(
@@ -806,63 +792,3 @@ async def require_instance_admin(principal: SessionPrincipalDep, session: Sessio
             "permission.instance_admin_required", "This action requires an instance admin"
         )
     return principal
-
-
-# --- Accounts that are only guests ------------------------------------------
-
-# Routes an account that is only a guest may call, by the start of their path
-# template under the API prefix. Everything they reach there goes through the
-# checks above, which open conversations to guests only where they were added.
-GUEST_ROUTE_PREFIXES = (
-    "/auth/",
-    "/notifications",
-    "/conversations/",
-    "/messages/",
-    "/messaging/",
-    "/scheduled-messages/",
-)
-
-# Single routes open to them: (method, path template under the API prefix).
-_guest_routes: set[tuple[str, str]] = {
-    ("GET", "/instance"),
-    ("GET", "/workspaces"),
-    ("GET", "/workspaces/{workspace_id}"),
-    ("GET", "/workspaces/{workspace_id}/conversations"),
-    ("POST", "/workspaces/{workspace_id}/direct-conversations"),
-    ("GET", "/workspaces/{workspace_id}/saved-messages"),
-    ("GET", "/workspaces/{workspace_id}/contacts"),
-    ("GET", "/workspaces/{workspace_id}/scheduled-messages"),
-    ("GET", "/workspaces/{workspace_id}/emoji"),
-    ("GET", "/workspaces/{workspace_id}/emoji/{emoji_id}/image"),
-}
-
-_API_PREFIX = re.compile(r"^/api/v\d+")
-
-
-def open_to_guests(method: str, path: str) -> None:
-    """Let accounts that are only guests call a route (its path template under the API
-    prefix). The route still decides what they reach, with ``Role.GUEST``."""
-    _guest_routes.add((method.upper(), path))
-
-
-def _open_to_guests(request: Request) -> bool:
-    route = request.scope.get("route")
-    template = getattr(route, "path", None)
-    if template is None:
-        return False
-    path = _API_PREFIX.sub("", template)
-    return path.startswith(GUEST_ROUTE_PREFIXES) or (request.method, path) in _guest_routes
-
-
-async def _keep_guests_out(session: AsyncSession, request: Request, principal: Principal) -> None:
-    """Refuse an account that is only a guest on a route that is not open to guests."""
-    if _open_to_guests(request):
-        return
-    if await is_guest_only(session, principal.user_id):
-        raise _forbidden(
-            "permission.guest_not_allowed",
-            "Guests take part only in the conversations they were added to",
-        )
-
-
-authentication.add_request_check(_keep_guests_out)

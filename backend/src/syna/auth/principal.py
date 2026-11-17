@@ -12,20 +12,35 @@ of an account with two-step verification on, or opened through single sign-on
 account with two-step verification on, or of an account without a password,
 which signs in only through single sign-on.
 
-Bots (``syna.messaging.bots``) authenticate with tokens of their own account,
-of kind ``bot``. Their principal has ``is_bot`` set and reaches only the
-handlers registered with :func:`allow_bots`: every other route answers 401
-``bot.not_allowed`` to a bot, before its handler runs. A bot has no session
-and no workspace membership, so ``syna.permissions`` gives it nothing either.
+Callers limited to a list of routes
+-----------------------------------
+Two kinds of callers reach only the route handlers registered for them, by the
+domains that serve them. The checks run in this order:
+
+1. A bot (``syna.messaging.bots``) authenticates with tokens of its own
+   account, of kind ``bot``; its principal has ``is_bot`` set. It reaches only
+   the handlers of :func:`allow_bots`: every other route answers 401
+   ``bot.not_allowed`` before its handler runs, routes where authentication is
+   optional included. A bot has no session and no workspace membership: it is
+   never a guest nor a member, and ``syna.permissions`` gives it nothing.
+2. A person who is only a guest (a guest of some workspaces, a member of none:
+   :func:`is_guest_only`) reaches only the handlers of :func:`allow_guests`
+   among the authenticated routes: every other one answers 403
+   ``permission.guest_not_allowed``. Those handlers still decide what a guest
+   reaches (``syna.permissions``, ``Role.GUEST``).
+
+Everyone else is not limited here. A handler on both lists serves bots and
+guests; one on neither serves members only.
 """
 
 import uuid
-from collections.abc import Awaitable, Callable
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Annotated
 
-from fastapi import Depends, Request, status
+from fastapi import APIRouter, Depends, Request, status
+from fastapi.routing import APIRoute, iter_route_contexts
 from fastapi.security import APIKeyCookie, HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -35,6 +50,7 @@ from syna.auth.models import PersonalAccessToken, SessionMethod, User, UserKind,
 from syna.db import SessionDep
 from syna.errors import ApiError, declares
 from syna.security import PAT_PREFIX, hash_token
+from syna.workspaces.models import Role, WorkspaceMember
 
 SESSION_COOKIE = "syna_session"
 
@@ -74,19 +90,57 @@ class Principal:
     is_bot: bool = False
 
 
-# The route handlers a bot may call; registered by the domains that serve bots.
-_bot_endpoints: set[Callable[..., object]] = set()
+# --- Callers limited to a list of routes --------------------------------------------------
+
+Endpoint = Callable[..., object]
+
+# The route handlers (the functions decorated with the route) each limited kind of caller
+# may call.
+_bot_endpoints: set[Endpoint] = set()
+_guest_endpoints: set[Endpoint] = set()
 
 
-def allow_bots(*endpoints: Callable[..., object]) -> None:
-    """Let bot tokens call these route handlers (the functions decorated with the route)."""
+def allow_bots(*endpoints: Endpoint) -> None:
+    """Let bot tokens call these route handlers."""
     _bot_endpoints.update(endpoints)
+
+
+def allow_guests(*endpoints: Endpoint) -> None:
+    """Let accounts that are only guests call these route handlers."""
+    _guest_endpoints.update(endpoints)
+
+
+def endpoints_of(router: APIRouter) -> list[Endpoint]:
+    """Every route handler of a router, for a domain whose routes are all open to a kind."""
+    return [
+        context.original_route.endpoint
+        for context in iter_route_contexts(router.routes)
+        if isinstance(context.original_route, APIRoute)
+    ]
+
+
+def _endpoint(request: Request) -> Endpoint | None:
+    return getattr(request.scope.get("route"), "endpoint", None)
 
 
 def bot_allowed(request: Request) -> bool:
     """Whether the route the request was matched to accepts bots."""
-    route = request.scope.get("route")
-    return getattr(route, "endpoint", None) in _bot_endpoints
+    return _endpoint(request) in _bot_endpoints
+
+
+def guest_allowed(request: Request) -> bool:
+    """Whether the route the request was matched to accepts accounts that are only guests."""
+    return _endpoint(request) in _guest_endpoints
+
+
+async def is_guest_only(session: AsyncSession, user_id: uuid.UUID) -> bool:
+    """Whether the account is a guest somewhere and a member nowhere."""
+    roles = set(
+        await session.scalars(
+            select(WorkspaceMember.role).where(WorkspaceMember.user_id == user_id).distinct()
+        )
+    )
+    return roles == {Role.GUEST}
 
 
 async def principal_from_session_token(session: AsyncSession, token: str) -> Principal | None:
@@ -214,29 +268,30 @@ async def optional_principal(
     return principal
 
 
-# Checks of every authenticated request, registered by ``syna.permissions`` (which keeps
-# accounts that are only guests to the routes open to them). They raise to refuse.
-RequestCheck = Callable[[AsyncSession, Request, Principal], Awaitable[None]]
-_request_checks: list[RequestCheck] = []
-
-
-def add_request_check(check: RequestCheck) -> None:
-    _request_checks.append(check)
-
-
 # The refusal of an account that is only a guest (403) is not declared on every route: it
-# only happens on the routes that are not open to guests (``syna.permissions``).
+# only happens on the routes that are not open to guests.
 @declares(401)
 async def current_principal(
     request: Request,
     session: SessionDep,
     principal: Annotated[Principal | None, Depends(optional_principal)],
 ) -> Principal:
-    """The single authentication dependency of the API."""
+    """The single authentication dependency of the API.
+
+    A bot was already held to its routes by :func:`optional_principal`.
+    """
     if principal is None:
         raise ApiError(status.HTTP_401_UNAUTHORIZED, "auth.required", "Not authenticated")
-    for check in _request_checks:
-        await check(session, request, principal)
+    if (
+        not principal.is_bot
+        and not guest_allowed(request)
+        and await is_guest_only(session, principal.user_id)
+    ):
+        raise ApiError(
+            status.HTTP_403_FORBIDDEN,
+            "permission.guest_not_allowed",
+            "Guests take part only in the conversations they were added to",
+        )
     return principal
 
 
