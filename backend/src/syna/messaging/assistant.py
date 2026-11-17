@@ -2,9 +2,11 @@
 
 Syna is an identity of every workspace, not a bot anyone manages. A person
 mentions it with the reference ``[[syna]]`` (a mention node of the composer,
-never matched in plain text) in a channel, a thread or a direct conversation.
-Mentions written by bots, integrations or the assistant itself are ignored, so
-nothing loops.
+never matched in plain text) in a channel, a thread or a direct conversation,
+from a browser session (``access.may_wake_assistant``). Mentions written by
+bots, integrations or the assistant itself are ignored, so nothing loops, and
+so are those posted with an access token: the assistant would otherwise answer
+with the access of the token's person, beyond the token's restrictions.
 
 What happens
 ------------
@@ -149,6 +151,9 @@ def asks_assistant(message: Message) -> bool:
 
 
 async def _on_message(session: AsyncSession, event: events.Event) -> None:
+    if not event.payload.get("wakes_assistant"):
+        # Posted with an access token, by a bot, a webhook, a rule or the conversation.
+        return
     message = await session.get(Message, uuid.UUID(str(event.target_id)))
     if message is None or not asks_assistant(message) or message.author_id is None:
         return

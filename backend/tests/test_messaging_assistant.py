@@ -300,3 +300,23 @@ async def test_an_answer_leaves_the_memory_when_the_readership_widens(
     body = await mirrored()
     assert "a later reply" in body
     assert "zephyr" not in body
+
+
+async def test_a_message_posted_with_an_access_token_never_wakes_the_assistant(
+    api: Api, world: World, responder: FakeResponder, db: AsyncSession
+) -> None:
+    from .mcp_support import connect, ok
+
+    responder.result = Result("answered", "The acquisition [1].")
+    channel = await create_channel(world.editor, world.general, "launch", level_rank=0)
+    capped, created = await api.token(world.editor, include_conversations=True, max_level_rank=0)
+    sent = await capped.post(f"/conversations/{channel['id']}/messages", json={"body": ASK})
+    assert sent.status_code == 201, sent.text
+    async with connect(created["token"]) as client:
+        await ok(client, "post_message", conversation_id=channel["id"], text=ASK)
+    assert await answer_all(db) == []
+    assert responder.calls == []
+
+    # The same person at a browser session does wake it.
+    await post(world.editor, channel, ASK)
+    assert len(await answer_all(db)) == 1

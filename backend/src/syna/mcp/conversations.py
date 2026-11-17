@@ -329,7 +329,8 @@ class PostMessage(Arguments):
     conversations=True,
     description=(
         "Post a message in a conversation you can read, as yourself, or reply in a thread. "
-        "Posting in a public channel joins it. Everyone who reads the conversation sees it."
+        "Posting in a public channel joins it. Everyone who reads the conversation sees it. "
+        "Mentioning the assistant ([[syna]]) here does not ask it: the mention stays text."
     ),
 )
 async def post_message(call: Call, args: PostMessage) -> Outcome:

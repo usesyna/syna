@@ -467,7 +467,12 @@ async def list_my_threads(
 
 
 async def _emit(
-    session: AsyncSession, conversation: Conversation, message: Message, action: str
+    session: AsyncSession,
+    conversation: Conversation,
+    message: Message,
+    action: str,
+    *,
+    wakes_assistant: bool = False,
 ) -> None:
     """The domain event of a message: what a domain mirroring messages needs to place
     it (project and level, or the people of a private conversation). Not audited."""
@@ -484,6 +489,7 @@ async def _emit(
             "author_id": message.author_id,
             "thread_root_id": message.thread_root_id,
         },
+        payload={"wakes_assistant": wakes_assistant},
         audit=False,
     )
 
@@ -610,12 +616,14 @@ async def create_message(
     attachment_ids: Sequence[uuid.UUID] = (),
     author_kind: AuthorKind = AuthorKind.PERSON,
     integration: dict[str, Any] | None = None,
+    wakes_assistant: bool = False,
 ) -> Message:
     """Add a message to a conversation on behalf of ``author_id``.
 
     The caller has checked that the author can read the conversation.
     ``author_kind`` says who wrote it; integrations and the assistant have no
-    ``author_id``.
+    ``author_id``. A mention of the assistant asks it only with
+    ``wakes_assistant`` (``access.may_wake_assistant``).
     """
     _require_writable(conversation)
     body = body.strip()
@@ -660,7 +668,7 @@ async def create_message(
     # Before anything is published: the members are sent their unread counts soon.
     await unread.enqueue(session, conversation.id)
 
-    await _emit(session, conversation, message, "message.create")
+    await _emit(session, conversation, message, "message.create", wakes_assistant=wakes_assistant)
     await _publish_message(session, conversation, "message.created", message)
     if root is not None:
         await _publish_thread(session, conversation, root)
@@ -676,8 +684,13 @@ async def post_message(
     thread_root_id: uuid.UUID | None = None,
     broadcast: bool = False,
     attachment_ids: Sequence[uuid.UUID] = (),
+    wakes_assistant: bool = False,
 ) -> Message:
-    """Post as the caller. Posting in a public channel joins it; a bot never joins."""
+    """Post as the caller. Posting in a public channel joins it; a bot never joins.
+
+    ``wakes_assistant``: the caller is a person at a browser session
+    (``access.may_wake_assistant``).
+    """
     _require_writable(access.conversation)
     throttle.admit(throttle.posts, access.user_id)
     if access.is_bot:
@@ -702,6 +715,7 @@ async def post_message(
         thread_root_id=thread_root_id,
         broadcast=broadcast,
         attachment_ids=attachment_ids,
+        wakes_assistant=wakes_assistant,
     )
     if joining and access.member is not None:
         await conversations.publish_member_added(session, access.conversation, access.member)

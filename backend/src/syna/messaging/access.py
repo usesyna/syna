@@ -70,6 +70,16 @@ class ConversationAccess:
         return is_manager or (self.role is not None and self.role.at_least(Role.ADMIN))
 
 
+def may_wake_assistant(principal: Principal) -> bool:
+    """Whether what this caller posts may wake the assistant: a person at a browser session.
+
+    An access token (the API or the agent server) never does, so the assistant
+    never answers with more than the token's restrictions allow; nor does a bot.
+    Webhooks, rules and system messages are not posted by a principal and never do.
+    """
+    return principal.token_id is None and not principal.is_bot
+
+
 def reaches_direct(principal: Principal) -> bool:
     return (
         permissions.reaches_conversations(principal)

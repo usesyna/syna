@@ -10,7 +10,7 @@ from syna.auth.principal import PrincipalDep
 from syna.db import SessionDep
 from syna.errors import ApiError, declares, responses
 from syna.messaging import messages
-from syna.messaging.access import ConversationAccess, ConversationDep
+from syna.messaging.access import ConversationAccess, ConversationDep, may_wake_assistant
 from syna.messaging.models import Message
 from syna.messaging.schemas import (
     MessageAttachmentOut,
@@ -53,10 +53,11 @@ MessageDep = Annotated[tuple[Message, ConversationAccess], Depends(message_acces
     responses=responses(404, 409, 422, 429),
 )
 async def post_message(
-    payload: MessageCreate, access: ConversationDep, session: SessionDep
+    payload: MessageCreate, access: ConversationDep, principal: PrincipalDep, session: SessionDep
 ) -> MessageOut:
     """Post a message. Everyone who can read the conversation can; posting in a public
-    channel joins it."""
+    channel joins it. A mention of the assistant asks it only from a browser session: with
+    an access token it stays text."""
     message = await messages.post_message(
         session,
         access,
@@ -64,6 +65,7 @@ async def post_message(
         thread_root_id=payload.thread_root_id,
         broadcast=payload.broadcast,
         attachment_ids=payload.attachment_ids,
+        wakes_assistant=may_wake_assistant(principal),
     )
     await session.commit()
     return await messages.serialize_one(session, message)
