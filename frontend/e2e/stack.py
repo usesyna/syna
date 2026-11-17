@@ -38,6 +38,8 @@ def main() -> None:
         "SYNA_SETUP_TOKEN": SETUP_TOKEN,
         "SYNA_PUBLIC_BASE_URL": WEB_URL,
         "SYNA_CORS_ORIGINS": "",
+        # The model settings test points a provider at this machine on purpose.
+        "SYNA_LLM_ALLOWED_HOSTS": "127.0.0.1",
     }
     subprocess.run([sys.executable, "-m", "alembic", "upgrade", "head"], env=env, check=True)
     # Replace this process, so stopping it stops the API.

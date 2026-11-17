@@ -381,6 +381,12 @@ test('model settings: the test button explains an unconfigured provider', async 
   await answers.getByRole('button', { name: 'Save' }).click()
   await expect(answers.getByText('The address must start with https://.')).toBeVisible()
 
+  // A private address the instance does not allow is refused by the server.
+  await answers.getByRole('textbox', { name: /Base URL/ }).fill('https://10.0.0.1/v1')
+  await answers.getByRole('button', { name: 'Save' }).click()
+  await expect(answers.getByText(/Syna can't connect to this address/)).toBeVisible()
+
+  // The e2e stack allows 127.0.0.1, where nothing answers.
   await answers.getByRole('textbox', { name: /Base URL/ }).fill('https://127.0.0.1:9/v1')
   await answers.getByRole('button', { name: 'Save' }).click()
   await expect(answers.getByText('Set for this workspace')).toBeVisible()
