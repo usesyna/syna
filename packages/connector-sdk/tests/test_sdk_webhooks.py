@@ -2,6 +2,7 @@ import pytest
 from syna_connector_sdk import (
     WebhookRejectedError,
     WebhookRequest,
+    WebhookResponse,
     WebhookResult,
     hmac_sha256,
     secrets_equal,
@@ -43,3 +44,16 @@ def test_result_defaults_to_no_events():
     result = WebhookResult(delivery_id="d-1")
     assert result.events == ()
     assert WebhookResult(events=[]).delivery_id is None
+
+
+def test_a_result_may_carry_the_answer_the_source_expects():
+    plain = WebhookResult(delivery_id="d-1")
+    challenge = WebhookResult(
+        response=WebhookResponse(body='{"challenge": "abc"}', content_type="application/json")
+    )
+    assert plain.response is None
+    assert challenge.events == ()
+    assert (challenge.response.status_code, challenge.response.content_type) == (
+        200,
+        "application/json",
+    )
