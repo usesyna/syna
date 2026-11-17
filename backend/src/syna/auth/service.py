@@ -15,7 +15,13 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, permissions
-from syna.auth.models import PersonalAccessToken, TwoStepChallenge, User, UserSession
+from syna.auth.models import (
+    PersonalAccessToken,
+    SessionMethod,
+    TwoStepChallenge,
+    User,
+    UserSession,
+)
 from syna.config import get_settings
 from syna.errors import ApiError
 from syna.permissions import Principal
@@ -98,7 +104,11 @@ async def revoke_credentials(session: AsyncSession, user_id: uuid.UUID) -> dict[
 
 
 async def create_session(
-    session: AsyncSession, user_id: uuid.UUID, *, two_step: bool = False
+    session: AsyncSession,
+    user_id: uuid.UUID,
+    *,
+    two_step: bool = False,
+    method: SessionMethod = SessionMethod.PASSWORD,
 ) -> str:
     """Store a new session and return its token, the value of the cookie.
 
@@ -112,6 +122,7 @@ async def create_session(
             token_hash=hash_token(token),
             expires_at=now + timedelta(days=get_settings().session_lifetime_days),
             two_step_at=now if two_step else None,
+            method=method,
         )
     )
     await session.flush()

@@ -49,6 +49,7 @@ async def test_instance_is_described_to_anonymous_callers(api: Api, anonymous: A
             "models",
             "pages",
             "personal_access_tokens",
+            "single_sign_on",
             "two_step_verification",
             "workspace_settings",
         ],
@@ -89,7 +90,7 @@ async def test_setup_requires_the_setup_token(anonymous: AsyncClient) -> None:
 
     assert missing.status_code == 422
     assert wrong.status_code == 403
-    assert (await anonymous.get("/auth/status")).json() == {"setup_required": True}
+    assert (await anonymous.get("/auth/status")).json()["setup_required"] is True
     assert "syna_session" not in anonymous.cookies
 
     right = await anonymous.post("/auth/setup", json={**ACCOUNT, "setup_token": SETUP_TOKEN})

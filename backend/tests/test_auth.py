@@ -39,11 +39,17 @@ SETUP = {
 async def test_status_reports_setup_until_the_first_account_exists(
     api: Api, anonymous: AsyncClient
 ) -> None:
-    assert (await anonymous.get("/auth/status")).json() == {"setup_required": True}
+    assert (await anonymous.get("/auth/status")).json() == {
+        "setup_required": True,
+        "identity_providers": [],
+    }
 
     await api.setup()
 
-    assert (await anonymous.get("/auth/status")).json() == {"setup_required": False}
+    assert (await anonymous.get("/auth/status")).json() == {
+        "setup_required": False,
+        "identity_providers": [],
+    }
 
 
 async def test_setup_creates_the_instance_admin_and_logs_in(anonymous: AsyncClient) -> None:
@@ -100,7 +106,7 @@ async def test_setup_validates_email_and_password(anonymous: AsyncClient) -> Non
         await anonymous.post("/auth/setup", json={**SETUP, "password": "short"})
     ).status_code == 422
     assert (await anonymous.post("/auth/setup", json={**SETUP, "email": "nope"})).status_code == 422
-    assert (await anonymous.get("/auth/status")).json() == {"setup_required": True}
+    assert (await anonymous.get("/auth/status")).json()["setup_required"] is True
 
 
 # --- Login and sessions -----------------------------------------------------

@@ -7,7 +7,10 @@ the caller can reach. Credentials of a deactivated account resolve to nobody.
 
 A principal also says whether its credential satisfies the two-step
 verification that a workspace can require (``two_step_verified``): a session
-or a token of an account that has two-step verification on.
+of an account with two-step verification on, or opened through single sign-on
+(the identity provider is responsible for the second factor); a token of an
+account with two-step verification on, or of an account without a password,
+which signs in only through single sign-on.
 """
 
 import uuid
@@ -21,7 +24,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events
-from syna.auth.models import PersonalAccessToken, User, UserSession
+from syna.auth.models import PersonalAccessToken, SessionMethod, User, UserSession
 from syna.db import SessionDep
 from syna.errors import ApiError, declares
 from syna.security import PAT_PREFIX, hash_token
@@ -68,7 +71,10 @@ async def principal_from_session_token(session: AsyncSession, token: str) -> Pri
             select(
                 UserSession.id,
                 UserSession.user_id,
-                User.two_step_enabled_at.is_not(None).label("two_step_verified"),
+                or_(
+                    UserSession.method == SessionMethod.OIDC,
+                    User.two_step_enabled_at.is_not(None),
+                ).label("two_step_verified"),
             )
             .join(User, User.id == UserSession.user_id)
             .where(
@@ -91,7 +97,10 @@ async def principal_from_access_token(session: AsyncSession, token: str) -> Prin
         return None
     row = (
         await session.execute(
-            select(PersonalAccessToken, User.two_step_enabled_at.is_not(None))
+            select(
+                PersonalAccessToken,
+                or_(User.two_step_enabled_at.is_not(None), User.password_hash.is_(None)),
+            )
             .join(User, User.id == PersonalAccessToken.user_id)
             .where(
                 PersonalAccessToken.token_hash == hash_token(token),

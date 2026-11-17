@@ -1,8 +1,16 @@
 import uuid
 from datetime import datetime
 from typing import Annotated, Literal
+from urllib.parse import urlsplit
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import (
+    AfterValidator,
+    AwareDatetime,
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+)
 
 from syna.workspaces.models import Role
 from syna.workspaces.schemas import Email, Name, WorkspaceOut
@@ -11,8 +19,19 @@ Password = Annotated[str, StringConstraints(min_length=8, max_length=256)]
 Language = Literal["en", "it"]
 
 
+class IdentityProviderOption(BaseModel):
+    id: uuid.UUID
+    name: str
+
+
 class AuthStatus(BaseModel):
     setup_required: bool = Field(description="True while the instance has no account.")
+    identity_providers: list[IdentityProviderOption] = Field(
+        description=(
+            'Enabled single sign-on providers: offer "Continue with <name>", which navigates '
+            "to `/api/v1/auth/oidc/{id}/start`."
+        )
+    )
 
 
 class SetupRequest(BaseModel):
@@ -193,3 +212,84 @@ class TokenCreate(BaseModel):
 
 class TokenCreated(TokenOut):
     token: str = Field(description="Shown only once: it is stored hashed.")
+
+
+# --- Identity providers -----------------------------------------------------
+
+
+def _issuer(value: str) -> str:
+    parts = urlsplit(value)
+    local = parts.hostname in ("localhost", "127.0.0.1")
+    if not (parts.scheme == "https" or (parts.scheme == "http" and local)):
+        raise ValueError("the issuer must be an https URL")
+    if not parts.hostname or parts.query or parts.fragment:
+        raise ValueError("the issuer must be a URL without query or fragment")
+    return value
+
+
+def _scopes(value: list[str]) -> list[str]:
+    if not {"openid", "email"} <= set(value):
+        raise ValueError("the scopes must include openid and email")
+    return list(dict.fromkeys(value))
+
+
+Issuer = Annotated[
+    str, StringConstraints(strip_whitespace=True, max_length=500), AfterValidator(_issuer)
+]
+Scopes = Annotated[
+    list[Annotated[str, StringConstraints(pattern=r"^[!#-\[\]-~]{1,64}$")]],
+    AfterValidator(_scopes),
+]
+Domain = Annotated[
+    str,
+    StringConstraints(
+        strip_whitespace=True,
+        max_length=253,
+        pattern=r"^[a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?(\.[a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?)+$",
+    ),
+    AfterValidator(str.lower),
+]
+ClientId = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=255)]
+ClientSecret = Annotated[str, StringConstraints(min_length=1, max_length=2000)]
+
+
+class IdentityProviderOut(BaseModel):
+    """The client secret is never returned."""
+
+    id: uuid.UUID
+    name: str
+    issuer: str
+    client_id: str
+    scopes: list[str]
+    allowed_domains: list[str] = Field(
+        description=(
+            "People with an email of these domains get an account on their first sign-in, "
+            "and existing accounts of these domains can sign in through this provider."
+        )
+    )
+    enabled: bool
+    redirect_uri: str = Field(description="To register at the provider for this client.")
+    created_at: datetime
+    updated_at: datetime
+
+
+class IdentityProviderCreate(BaseModel):
+    name: Name = Field(description='Shown on the sign-in page: "Continue with <name>".')
+    issuer: Issuer
+    client_id: ClientId
+    client_secret: ClientSecret
+    scopes: Scopes = ["openid", "email", "profile"]
+    allowed_domains: list[Domain] = []
+    enabled: bool = True
+
+
+class IdentityProviderUpdate(BaseModel):
+    """Fields left out keep their value."""
+
+    name: Name | None = None
+    issuer: Issuer | None = None
+    client_id: ClientId | None = None
+    client_secret: ClientSecret | None = None
+    scopes: Scopes | None = None
+    allowed_domains: list[Domain] | None = None
+    enabled: bool | None = None

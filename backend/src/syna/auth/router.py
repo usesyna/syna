@@ -1,13 +1,15 @@
 import uuid
 from datetime import UTC, datetime
+from typing import Annotated
 
-from fastapi import APIRouter, HTTPException, Request, Response, status
+from fastapi import APIRouter, HTTPException, Query, Request, Response, status
+from fastapi.responses import RedirectResponse
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, permissions
-from syna.auth import service, two_step
-from syna.auth.models import User
+from syna.auth import service, sso, two_step
+from syna.auth.models import SessionMethod, User
 from syna.auth.principal import (
     SESSION_COOKIE,
     OptionalPrincipalDep,
@@ -19,6 +21,7 @@ from syna.auth.principal import (
 from syna.auth.providers import Identity, local_provider, provision_user
 from syna.auth.schemas import (
     AuthStatus,
+    IdentityProviderOption,
     InviteAccept,
     InviteInfo,
     InviteInfoProject,
@@ -190,7 +193,13 @@ def _invalid_code(status_code: int) -> ApiError:
 
 @router.get("/status")
 async def get_auth_status(session: SessionDep) -> AuthStatus:
-    return AuthStatus(setup_required=await instance_setup.setup_required(session))
+    return AuthStatus(
+        setup_required=await instance_setup.setup_required(session),
+        identity_providers=[
+            IdentityProviderOption(id=provider.id, name=provider.name)
+            for provider in await sso.list_providers(session, enabled_only=True)
+        ],
+    )
 
 
 @router.post("/setup", status_code=status.HTTP_201_CREATED, responses=responses(403, 409))
@@ -317,6 +326,101 @@ async def login_two_step(payload: TwoStepLogin, response: Response, session: Ses
         metadata["recovery_codes_left"] = await two_step.recovery_codes_left(session, user.id)
     await events.emit(session, "auth.sign_in", actor_user_id=user.id, metadata=metadata)
     return await _log_in(session, response, user.id, two_step=True)
+
+
+# --- Single sign-on ---------------------------------------------------------
+
+
+def _sso_redirect(url: str) -> RedirectResponse:
+    response = RedirectResponse(url, status_code=status.HTTP_302_FOUND)
+    response.delete_cookie(sso.FLOW_COOKIE, path=sso.FLOW_COOKIE_PATH)
+    return response
+
+
+@router.get(
+    "/oidc/{provider_id}/start",
+    response_class=RedirectResponse,
+    status_code=status.HTTP_302_FOUND,
+)
+async def start_single_sign_on(
+    provider_id: uuid.UUID,
+    session: SessionDep,
+    next_path: Annotated[str | None, Query(alias="next", max_length=2000)] = None,
+) -> RedirectResponse:
+    """Navigate the browser here to sign in with an identity provider.
+
+    Redirects to the provider, which sends the browser back to the callback.
+    ``next`` is the path of the app to land on afterwards. When the provider
+    cannot be used, redirects to ``/login?sso_error=<code>``.
+    """
+    try:
+        url, flow = await sso.begin(session, provider_id, next_path)
+    except sso.OidcError as failure:
+        return _sso_redirect(sso.login_url(failure.code))
+    response = RedirectResponse(url, status_code=status.HTTP_302_FOUND)
+    response.set_cookie(
+        sso.FLOW_COOKIE,
+        flow,
+        max_age=sso.FLOW_LIFETIME,
+        path=sso.FLOW_COOKIE_PATH,
+        httponly=True,
+        samesite="lax",
+        secure=get_settings().secure_cookies,
+    )
+    return response
+
+
+@router.get(
+    "/oidc/callback",
+    response_class=RedirectResponse,
+    status_code=status.HTTP_302_FOUND,
+)
+async def complete_single_sign_on(
+    request: Request,
+    session: SessionDep,
+    code: str | None = None,
+    state: str | None = None,
+    error: str | None = None,
+) -> RedirectResponse:
+    """The redirect URI registered at the identity providers.
+
+    On success the browser gets a session and lands on the app; otherwise it
+    lands on ``/login?sso_error=<code>``.
+    """
+    provider_id = None
+    try:
+        flow = sso.read_flow(request.cookies.get(sso.FLOW_COOKIE), state)
+        provider_id = flow["provider_id"]
+        if error or not code:
+            raise sso.OidcError(
+                "oidc.provider_error", "The identity provider did not complete the sign-in"
+            )
+        provider, user = await sso.complete(session, flow, code)
+    except (sso.OidcError, ApiError) as failure:
+        await session.rollback()
+        await events.emit(
+            session,
+            "auth.sign_in",
+            outcome="failure",
+            metadata={
+                "provider": "oidc",
+                "identity_provider_id": provider_id,
+                "reason": failure.code,
+            },
+        )
+        await session.commit()
+        return _sso_redirect(sso.login_url(failure.code))
+    token = await service.create_session(session, user.id, method=SessionMethod.OIDC)
+    await events.emit(
+        session,
+        "auth.sign_in",
+        actor_user_id=user.id,
+        metadata={"provider": "oidc", "identity_provider_id": provider.id},
+    )
+    await session.commit()
+    response = _sso_redirect(sso.app_url(flow.get("next")))
+    _set_session_cookie(response, token)
+    return response
 
 
 @router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)

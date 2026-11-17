@@ -1,5 +1,6 @@
-"""Accounts, browser sessions, two-step verification and personal access tokens."""
+"""Accounts, browser sessions, two-step verification, identity providers and access tokens."""
 
+import enum
 import uuid
 from datetime import datetime
 
@@ -12,13 +13,14 @@ from sqlalchemy import (
     Integer,
     String,
     Text,
+    UniqueConstraint,
     Uuid,
     text,
 )
 from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.orm import Mapped, mapped_column
 
-from syna.db import Base, UpdatedAtMixin
+from syna.db import Base, UpdatedAtMixin, string_enum
 
 
 class User(UpdatedAtMixin, Base):
@@ -50,6 +52,12 @@ class User(UpdatedAtMixin, Base):
         return self.password_hash is not None
 
 
+class SessionMethod(enum.StrEnum):
+    PASSWORD = "password"
+    # Single sign-on: the identity provider is responsible for the second factor.
+    OIDC = "oidc"
+
+
 class UserSession(Base):
     __tablename__ = "sessions"
 
@@ -58,6 +66,9 @@ class UserSession(Base):
     )
     token_hash: Mapped[str] = mapped_column(String(64), unique=True)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    method: Mapped[SessionMethod] = mapped_column(
+        string_enum(SessionMethod, "method"), server_default=SessionMethod.PASSWORD.value
+    )
     # When a second step was last confirmed in this session (sign-in or later).
     two_step_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
@@ -82,6 +93,38 @@ class RecoveryCode(Base):
     )
     code_hash: Mapped[str] = mapped_column(String(64))
     used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class IdentityProvider(UpdatedAtMixin, Base):
+    """An OpenID Connect provider people sign in with, managed by the instance admin."""
+
+    __tablename__ = "identity_providers"
+
+    name: Mapped[str] = mapped_column(String(120))
+    issuer: Mapped[str] = mapped_column(String(500))
+    client_id: Mapped[str] = mapped_column(String(255))
+    # Encrypted with syna.crypto; never returned by the API.
+    client_secret: Mapped[str] = mapped_column(Text)
+    scopes: Mapped[list[str]] = mapped_column(ARRAY(String(64)))
+    # Email domains whose people get an account on their first sign-in, and whose
+    # existing accounts this provider may sign in to.
+    allowed_domains: Mapped[list[str]] = mapped_column(
+        ARRAY(String(253)), server_default=text("'{}'")
+    )
+    enabled: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
+
+
+class IdentityLink(Base):
+    """A person at an identity provider (issuer and subject) and their account."""
+
+    __tablename__ = "identity_links"
+    __table_args__ = (UniqueConstraint("issuer", "subject"),)
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
+    issuer: Mapped[str] = mapped_column(String(500))
+    subject: Mapped[str] = mapped_column(String(255))
 
 
 class PersonalAccessToken(Base):
