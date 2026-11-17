@@ -24,6 +24,7 @@ import type { RealtimeSession } from './realtimeSession'
 import { ReferenceMenu } from './ReferenceMenu'
 import { ColumnsInEditor, columnsDictionary, pageDropCursor } from './columns'
 import { pageExtensions, pageSchema } from './schema'
+import type { PageEditor } from './schema'
 import { SlashMenu } from './SlashMenu'
 import { slashMenuItems, suggestionMenus } from './suggestionMenus'
 import { editorTheme } from './theme'
@@ -82,6 +83,23 @@ function dictionaryFor(language: 'en' | 'it', t: TFunction<'pages'>) {
   const words = language === 'it' ? it : en
   const base = { ...words, slash_menu: slashMenuInSentenceCase(words.slash_menu) }
   return { ...base, multi_column: columnsDictionary(t, base.slash_menu.paragraph.group) }
+}
+
+type View = NonNullable<PageEditor['prosemirrorView']>
+
+/**
+ * Writes text as if typed, one character at a time, so the editor's shortcuts apply: "# " starts
+ * a heading, "- " a list, as they would have had the text been ready for the keys.
+ */
+function typeInto(view: View | undefined, text: string) {
+  if (!view) return
+  for (const character of text) {
+    const { from, to } = view.state.selection
+    const handled = view.someProp('handleTextInput', (handle) =>
+      handle(view, from, to, character, () => view.state.tr.insertText(character, from, to)),
+    )
+    if (!handled) view.dispatch(view.state.tr.insertText(character, from, to))
+  }
 }
 
 /** The page editor, bound to the shared document of the page through the realtime endpoint. */
@@ -156,7 +174,7 @@ function BoundEditor({
             if (first) editor.setTextCursorPosition(first, 'start')
             editor.focus()
             const text = typed?.()
-            if (text) editor.insertInlineContent(text)
+            if (text) typeInto(editor.prosemirrorView, text)
           })
         if (provider.synced) focus()
         else provider.once('sync', focus)
