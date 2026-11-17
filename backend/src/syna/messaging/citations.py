@@ -145,14 +145,26 @@ def _is_placeholder(answer: ReferenceOut) -> bool:
 async def _people(
     session: AsyncSession, principal: Principal, workspace_id: uuid.UUID, user_ids: list[uuid.UUID]
 ) -> list[ReferenceOut]:
+    from syna.messaging import conversations, guests
+
     present = await permissions.members_with_access(session, workspace_id, user_ids, guests=True)
+    hidden: set[uuid.UUID] = set()
+    if await guests.is_guest(session, workspace_id, principal.user_id):
+        # A guest of this workspace (whatever they are elsewhere) sees only the people
+        # they share a conversation with there.
+        hidden = present - await conversations.shared_with(session, workspace_id, principal.user_id)
+        present -= hidden
     names = dict(
         (await session.execute(select(User.id, User.name).where(User.id.in_(present)))).all()
     )
     return [
         ReferenceOut(type="user", id=user_id, state=ReferenceState.AVAILABLE, title=names[user_id])
         if user_id in names
-        else _placeholder("user", user_id, ReferenceState.REMOVED)
+        else _placeholder(
+            "user",
+            user_id,
+            ReferenceState.RESTRICTED if user_id in hidden else ReferenceState.REMOVED,
+        )
         for user_id in user_ids
     ]
 
