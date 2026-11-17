@@ -439,6 +439,24 @@ async def test_images_are_attachments_bound_to_the_whiteboard(
         await world.editor.client.get(f"/attachments/{image['attachment_id']}")
     ).status_code == 404
 
+    # Lowering is explicit, says how many images come along, and brings them: nobody who
+    # can read the lowered whiteboard sees a broken image.
+    level = f"/whiteboards/{board['id']}/level"
+    preview = (await world.admin.client.put(level, json={"level_rank": 10, "dry_run": True})).json()
+    assert preview["images"] == 1
+    assert (
+        await world.editor.client.get(f"/attachments/{image['attachment_id']}")
+    ).status_code == 404
+    lowered = await world.admin.client.put(level, json={"level_rank": 10, "confirm_lowering": True})
+    assert (lowered.json()["applied"], lowered.json()["images"]) == (True, 1)
+    assert (
+        await world.editor.client.get(f"/attachments/{image['attachment_id']}")
+    ).status_code == 200
+    again = (await world.admin.client.put(level, json={"level_rank": 10, "dry_run": True})).json()
+    assert again["images"] == 0
+    recorded = (await api.audit(world.owner, world.acme, action="whiteboard.change_level"))[0]
+    assert recorded["metadata"]["images"] == 1
+
 
 # --- Preview ----------------------------------------------------------------
 

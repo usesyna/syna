@@ -21,6 +21,7 @@ from syna.memory import service as memory
 from syna.pages.service import TRASH_RETENTION
 from syna.permissions import Principal, ProjectAccess
 from syna.storage import service as storage
+from syna.storage.models import Attachment
 from syna.whiteboards.models import MirrorState, Whiteboard, WhiteboardImage
 from syna.whiteboards.schemas import (
     WhiteboardAudienceMember,
@@ -321,6 +322,21 @@ async def _image_ids(session: AsyncSession, whiteboard_id: uuid.UUID) -> list[uu
     )
 
 
+async def _images_changing(
+    session: AsyncSession, whiteboard_id: uuid.UUID, level_rank: int
+) -> list[uuid.UUID]:
+    """The images of a whiteboard that are not at ``level_rank``."""
+    rows = await session.scalars(
+        select(WhiteboardImage.attachment_id)
+        .join(Attachment, Attachment.id == WhiteboardImage.attachment_id)
+        .where(
+            WhiteboardImage.whiteboard_id == whiteboard_id,
+            Attachment.level_rank != level_rank,
+        )
+    )
+    return list(rows)
+
+
 async def move_whiteboard(
     session: AsyncSession, principal: Principal, found: WhiteboardAccess, project_id: uuid.UUID
 ) -> bool:
@@ -391,10 +407,11 @@ async def change_level(
 ) -> tuple[WhiteboardLevelChange, bool]:
     """Change the level of a whiteboard; returns the outcome and whether it changed.
 
-    Raising also raises the memory mirror and the images of the whiteboard in
-    the same transaction. Lowering widens the audience and must be confirmed:
-    ``dry_run`` returns who would gain access without changing anything. The
-    images keep their level when it is lowered: they stay as hidden as before.
+    The memory mirror and the images uploaded for the whiteboard change level
+    with it, in the same transaction, so that whoever can open the whiteboard sees
+    its images. Lowering widens the audience and must be confirmed: ``dry_run``
+    returns who would gain access, and how many images come along, without
+    changing anything.
     """
     found = await _fresh(session, found)
     board = found.whiteboard
@@ -403,6 +420,7 @@ async def change_level(
     permissions.ensure_can_assign_level(found.access, level_rank)
     lowering = level_rank < old
     audience = await _audience(session, board, min(old, level_rank), max(old, level_rank))
+    images = await _images_changing(session, board.id, level_rank)
     applied = not dry_run and level_rank != old
     if applied:
         if lowering and not confirm_lowering:
@@ -411,13 +429,7 @@ async def change_level(
             )
         board.level_rank = level_rank
         await session.flush()
-        if not lowering:
-            await storage.align_attachments(
-                session,
-                await _image_ids(session, board.id),
-                project_id=board.project_id,
-                level_rank=level_rank,
-            )
+        await storage.set_attachment_level(session, images, level_rank=level_rank)
         await _mirror(session, board, await _text(session, board))
         await events.emit(
             session,
@@ -430,6 +442,7 @@ async def change_level(
                 "to": level_rank,
                 "gained_access": len(audience) if lowering else 0,
                 "lost_access": 0 if lowering else len(audience),
+                "images": len(images),
             },
         )
     outcome = WhiteboardLevelChange(
@@ -438,6 +451,7 @@ async def change_level(
         to_rank=level_rank,
         gained_access=audience if lowering else [],
         lost_access=[] if lowering else audience,
+        images=len(images),
         whiteboard=whiteboard_out(found),
     )
     return outcome, applied

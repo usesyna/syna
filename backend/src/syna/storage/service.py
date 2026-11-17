@@ -204,6 +204,20 @@ async def align_attachments(
     )
 
 
+async def set_attachment_level(
+    session: AsyncSession, attachment_ids: Collection[uuid.UUID], *, level_rank: int
+) -> None:
+    """Give attachments exactly ``level_rank``: the explicit lowering of content that owns them."""
+    if not attachment_ids:
+        return
+    await session.execute(
+        update(Attachment)
+        .where(Attachment.id.in_(attachment_ids))
+        .values(level_rank=level_rank)
+        .execution_options(synchronize_session=False)
+    )
+
+
 async def delete_attachments(
     session: AsyncSession, attachment_ids: Collection[uuid.UUID]
 ) -> list[str]:

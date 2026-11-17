@@ -65,6 +65,9 @@ class WhiteboardLevelChange(BaseModel):
     lost_access: list[WhiteboardAudienceMember] = Field(
         description="Members of the project who can no longer open the whiteboard."
     )
+    images: int = Field(
+        description="Images uploaded for the whiteboard that change level along with it."
+    )
     whiteboard: WhiteboardOut
 
 
