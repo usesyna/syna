@@ -699,6 +699,19 @@
             ],
             "title": "Verified"
           },
+          "whiteboard_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set for a whiteboard: open it. `page_id` is then null.",
+            "title": "Whiteboard Id"
+          },
           "workspace_id": {
             "anyOf": [
               {
@@ -723,6 +736,7 @@
           "title",
           "url",
           "page_id",
+          "whiteboard_id",
           "source_type",
           "level_rank",
           "origin",
@@ -760,13 +774,27 @@
           "title": {
             "title": "Title",
             "type": "string"
+          },
+          "whiteboard_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set when the topic is a whiteboard: `page_id` is then null.",
+            "title": "Whiteboard Id"
           }
         },
         "required": [
           "title",
           "question",
           "item_id",
-          "page_id"
+          "page_id",
+          "whiteboard_id"
         ],
         "title": "AskSuggestionOut",
         "type": "object"
@@ -1677,12 +1705,19 @@
               }
             ],
             "title": "Summary"
+          },
+          "unchanged": {
+            "default": false,
+            "description": "What the rule would write is what is there already: nothing would change.",
+            "title": "Unchanged",
+            "type": "boolean"
           }
         },
         "required": [
           "action",
           "status",
           "skipped",
+          "unchanged",
           "summary",
           "facts",
           "labels",
@@ -1759,6 +1794,25 @@
       },
       "AutomationLivingBlockCreate": {
         "properties": {
+          "after_block_id": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The id of the block of the page after which the new block goes; it must be a block of the page outside living blocks. Without it, and without `at_start`, the block goes at the end.",
+            "title": "After Block Id"
+          },
+          "at_start": {
+            "description": "Put the block first on the page.",
+            "title": "At Start",
+            "type": "boolean"
+          },
           "instruction": {
             "description": "The question or instruction the block answers.",
             "maxLength": 500,
@@ -1801,16 +1855,16 @@
             },
             "oneOf": [
               {
-                "$ref": "#/components/schemas/RuleMemoryTriggerInput"
+                "$ref": "#/components/schemas/RuleMemoryTrigger"
               },
               {
-                "$ref": "#/components/schemas/RulePageTriggerInput"
+                "$ref": "#/components/schemas/RulePageTrigger"
               },
               {
-                "$ref": "#/components/schemas/RuleScheduleTriggerInput"
+                "$ref": "#/components/schemas/RuleScheduleTrigger"
               },
               {
-                "$ref": "#/components/schemas/RuleManualTriggerInput"
+                "$ref": "#/components/schemas/RuleManualTrigger"
               }
             ],
             "title": "Trigger"
@@ -1830,6 +1884,18 @@
               "digest"
             ],
             "title": "Action",
+            "type": "string"
+          },
+          "content_state": {
+            "description": "What the block shows, for clients to translate its text: waiting for its first refresh, emptied and waiting for one, ready, nothing found, or its last refresh failed (what is shown is from before).",
+            "enum": [
+              "preparing",
+              "pending",
+              "ready",
+              "empty",
+              "failed"
+            ],
+            "title": "Content State",
             "type": "string"
           },
           "generated_at": {
@@ -1894,10 +1960,28 @@
           "instruction",
           "action",
           "state",
+          "content_state",
           "generated_at",
           "sources"
         ],
         "title": "AutomationLivingBlockOut",
+        "type": "object"
+      },
+      "AutomationMatches": {
+        "description": "The latest items a rule would act on, as the caller may read them.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/MemoryItemOut"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "AutomationMatches",
         "type": "object"
       },
       "AutomationOverview": {
@@ -2077,31 +2161,31 @@
             },
             "oneOf": [
               {
-                "$ref": "#/components/schemas/RuleSummariseActionInput"
+                "$ref": "#/components/schemas/RuleSummariseAction"
               },
               {
-                "$ref": "#/components/schemas/RuleExtractFactsActionInput"
+                "$ref": "#/components/schemas/RuleExtractFactsAction"
               },
               {
-                "$ref": "#/components/schemas/RuleClassifyActionInput"
+                "$ref": "#/components/schemas/RuleClassifyAction"
               },
               {
-                "$ref": "#/components/schemas/RuleDigestActionInput"
+                "$ref": "#/components/schemas/RuleDigestAction"
               },
               {
-                "$ref": "#/components/schemas/RuleNotifyActionInput"
+                "$ref": "#/components/schemas/RuleNotifyAction"
               },
               {
-                "$ref": "#/components/schemas/RuleConnectionActionInput"
+                "$ref": "#/components/schemas/RuleConnectionAction"
               },
               {
-                "$ref": "#/components/schemas/RuleLivingBlockActionInput"
+                "$ref": "#/components/schemas/RuleLivingBlockAction"
               }
             ],
             "title": "Action"
           },
           "conditions": {
-            "$ref": "#/components/schemas/RuleConditionsInput"
+            "$ref": "#/components/schemas/RuleConditions"
           },
           "enabled": {
             "title": "Enabled",
@@ -2138,16 +2222,16 @@
             },
             "oneOf": [
               {
-                "$ref": "#/components/schemas/RuleMemoryTriggerInput"
+                "$ref": "#/components/schemas/RuleMemoryTrigger"
               },
               {
-                "$ref": "#/components/schemas/RulePageTriggerInput"
+                "$ref": "#/components/schemas/RulePageTrigger"
               },
               {
-                "$ref": "#/components/schemas/RuleScheduleTriggerInput"
+                "$ref": "#/components/schemas/RuleScheduleTrigger"
               },
               {
-                "$ref": "#/components/schemas/RuleManualTriggerInput"
+                "$ref": "#/components/schemas/RuleManualTrigger"
               }
             ],
             "title": "Trigger"
@@ -2161,7 +2245,8 @@
         "title": "AutomationRuleCreate",
         "type": "object"
       },
-      "AutomationRuleOut": {
+      "AutomationRuleDraft": {
+        "description": "A rule that is not saved: what creating it would take.",
         "properties": {
           "action": {
             "discriminator": {
@@ -2201,13 +2286,206 @@
             ],
             "title": "Action"
           },
+          "conditions": {
+            "$ref": "#/components/schemas/RuleConditions"
+          },
+          "project_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null: a workspace-wide rule (admins only).",
+            "title": "Project Id"
+          },
+          "trigger": {
+            "discriminator": {
+              "mapping": {
+                "manual": "#/components/schemas/RuleManualTrigger",
+                "memory_item": "#/components/schemas/RuleMemoryTrigger",
+                "page": "#/components/schemas/RulePageTrigger",
+                "schedule": "#/components/schemas/RuleScheduleTrigger"
+              },
+              "propertyName": "type"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RuleMemoryTrigger"
+              },
+              {
+                "$ref": "#/components/schemas/RulePageTrigger"
+              },
+              {
+                "$ref": "#/components/schemas/RuleScheduleTrigger"
+              },
+              {
+                "$ref": "#/components/schemas/RuleManualTrigger"
+              }
+            ],
+            "title": "Trigger"
+          }
+        },
+        "required": [
+          "trigger",
+          "action"
+        ],
+        "title": "AutomationRuleDraft",
+        "type": "object"
+      },
+      "AutomationRuleDryRunRequest": {
+        "properties": {
+          "action": {
+            "discriminator": {
+              "mapping": {
+                "classify": "#/components/schemas/RuleClassifyAction",
+                "connection_action": "#/components/schemas/RuleConnectionAction",
+                "digest": "#/components/schemas/RuleDigestAction",
+                "extract_facts": "#/components/schemas/RuleExtractFactsAction",
+                "living_block": "#/components/schemas/RuleLivingBlockAction",
+                "notify": "#/components/schemas/RuleNotifyAction",
+                "summarise": "#/components/schemas/RuleSummariseAction"
+              },
+              "propertyName": "type"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RuleSummariseAction"
+              },
+              {
+                "$ref": "#/components/schemas/RuleExtractFactsAction"
+              },
+              {
+                "$ref": "#/components/schemas/RuleClassifyAction"
+              },
+              {
+                "$ref": "#/components/schemas/RuleDigestAction"
+              },
+              {
+                "$ref": "#/components/schemas/RuleNotifyAction"
+              },
+              {
+                "$ref": "#/components/schemas/RuleConnectionAction"
+              },
+              {
+                "$ref": "#/components/schemas/RuleLivingBlockAction"
+              }
+            ],
+            "title": "Action"
+          },
+          "conditions": {
+            "$ref": "#/components/schemas/RuleConditions"
+          },
+          "item_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The item to try an item rule on; page rules ignore it.",
+            "title": "Item Id"
+          },
+          "project_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null: a workspace-wide rule (admins only).",
+            "title": "Project Id"
+          },
+          "trigger": {
+            "discriminator": {
+              "mapping": {
+                "manual": "#/components/schemas/RuleManualTrigger",
+                "memory_item": "#/components/schemas/RuleMemoryTrigger",
+                "page": "#/components/schemas/RulePageTrigger",
+                "schedule": "#/components/schemas/RuleScheduleTrigger"
+              },
+              "propertyName": "type"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RuleMemoryTrigger"
+              },
+              {
+                "$ref": "#/components/schemas/RulePageTrigger"
+              },
+              {
+                "$ref": "#/components/schemas/RuleScheduleTrigger"
+              },
+              {
+                "$ref": "#/components/schemas/RuleManualTrigger"
+              }
+            ],
+            "title": "Trigger"
+          }
+        },
+        "required": [
+          "trigger",
+          "action"
+        ],
+        "title": "AutomationRuleDryRunRequest",
+        "type": "object"
+      },
+      "AutomationRuleOut": {
+        "properties": {
+          "action": {
+            "discriminator": {
+              "mapping": {
+                "classify": "#/components/schemas/RuleClassifyActionOut",
+                "connection_action": "#/components/schemas/RuleConnectionActionOut",
+                "digest": "#/components/schemas/RuleDigestActionOut",
+                "extract_facts": "#/components/schemas/RuleExtractFactsActionOut",
+                "living_block": "#/components/schemas/RuleLivingBlockActionOut",
+                "notify": "#/components/schemas/RuleNotifyActionOut",
+                "summarise": "#/components/schemas/RuleSummariseActionOut"
+              },
+              "propertyName": "type"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RuleSummariseActionOut"
+              },
+              {
+                "$ref": "#/components/schemas/RuleExtractFactsActionOut"
+              },
+              {
+                "$ref": "#/components/schemas/RuleClassifyActionOut"
+              },
+              {
+                "$ref": "#/components/schemas/RuleDigestActionOut"
+              },
+              {
+                "$ref": "#/components/schemas/RuleNotifyActionOut"
+              },
+              {
+                "$ref": "#/components/schemas/RuleConnectionActionOut"
+              },
+              {
+                "$ref": "#/components/schemas/RuleLivingBlockActionOut"
+              }
+            ],
+            "title": "Action"
+          },
           "can_edit": {
             "description": "Whether the caller may change this rule.",
             "title": "Can Edit",
             "type": "boolean"
           },
           "conditions": {
-            "$ref": "#/components/schemas/RuleConditions"
+            "$ref": "#/components/schemas/RuleConditionsOut"
           },
           "created_at": {
             "format": "date-time",
@@ -2333,25 +2611,25 @@
           "trigger": {
             "discriminator": {
               "mapping": {
-                "manual": "#/components/schemas/RuleManualTrigger",
-                "memory_item": "#/components/schemas/RuleMemoryTrigger",
-                "page": "#/components/schemas/RulePageTrigger",
-                "schedule": "#/components/schemas/RuleScheduleTrigger"
+                "manual": "#/components/schemas/RuleManualTriggerOut",
+                "memory_item": "#/components/schemas/RuleMemoryTriggerOut",
+                "page": "#/components/schemas/RulePageTriggerOut",
+                "schedule": "#/components/schemas/RuleScheduleTriggerOut"
               },
               "propertyName": "type"
             },
             "oneOf": [
               {
-                "$ref": "#/components/schemas/RuleMemoryTrigger"
+                "$ref": "#/components/schemas/RuleMemoryTriggerOut"
               },
               {
-                "$ref": "#/components/schemas/RulePageTrigger"
+                "$ref": "#/components/schemas/RulePageTriggerOut"
               },
               {
-                "$ref": "#/components/schemas/RuleScheduleTrigger"
+                "$ref": "#/components/schemas/RuleScheduleTriggerOut"
               },
               {
-                "$ref": "#/components/schemas/RuleManualTrigger"
+                "$ref": "#/components/schemas/RuleManualTriggerOut"
               }
             ],
             "title": "Trigger"
@@ -2412,25 +2690,25 @@
                 },
                 "oneOf": [
                   {
-                    "$ref": "#/components/schemas/RuleSummariseActionInput"
+                    "$ref": "#/components/schemas/RuleSummariseAction"
                   },
                   {
-                    "$ref": "#/components/schemas/RuleExtractFactsActionInput"
+                    "$ref": "#/components/schemas/RuleExtractFactsAction"
                   },
                   {
-                    "$ref": "#/components/schemas/RuleClassifyActionInput"
+                    "$ref": "#/components/schemas/RuleClassifyAction"
                   },
                   {
-                    "$ref": "#/components/schemas/RuleDigestActionInput"
+                    "$ref": "#/components/schemas/RuleDigestAction"
                   },
                   {
-                    "$ref": "#/components/schemas/RuleNotifyActionInput"
+                    "$ref": "#/components/schemas/RuleNotifyAction"
                   },
                   {
-                    "$ref": "#/components/schemas/RuleConnectionActionInput"
+                    "$ref": "#/components/schemas/RuleConnectionAction"
                   },
                   {
-                    "$ref": "#/components/schemas/RuleLivingBlockActionInput"
+                    "$ref": "#/components/schemas/RuleLivingBlockAction"
                   }
                 ]
               },
@@ -2443,7 +2721,7 @@
           "conditions": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/RuleConditionsInput"
+                "$ref": "#/components/schemas/RuleConditions"
               },
               {
                 "type": "null"
@@ -2488,16 +2766,16 @@
                 },
                 "oneOf": [
                   {
-                    "$ref": "#/components/schemas/RuleMemoryTriggerInput"
+                    "$ref": "#/components/schemas/RuleMemoryTrigger"
                   },
                   {
-                    "$ref": "#/components/schemas/RulePageTriggerInput"
+                    "$ref": "#/components/schemas/RulePageTrigger"
                   },
                   {
-                    "$ref": "#/components/schemas/RuleScheduleTriggerInput"
+                    "$ref": "#/components/schemas/RuleScheduleTrigger"
                   },
                   {
-                    "$ref": "#/components/schemas/RuleManualTriggerInput"
+                    "$ref": "#/components/schemas/RuleManualTrigger"
                   }
                 ]
               },
@@ -2627,6 +2905,12 @@
             "title": "Trigger",
             "type": "string"
           },
+          "unchanged": {
+            "description": "The run produced what was there already, so it wrote nothing.",
+            "readOnly": true,
+            "title": "Unchanged",
+            "type": "boolean"
+          },
           "written_count": {
             "title": "Written Count",
             "type": "integer"
@@ -2649,9 +2933,39 @@
           "attempts",
           "error",
           "created_at",
-          "finished_at"
+          "finished_at",
+          "unchanged"
         ],
         "title": "AutomationRunOut",
+        "type": "object"
+      },
+      "AutomationRunPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AutomationRunOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass it as `cursor` to get the next, older page. Null on the last page.",
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "AutomationRunPage",
         "type": "object"
       },
       "AutomationRunQueued": {
@@ -5367,10 +5681,23 @@
             "description": "The state in plain language.",
             "title": "Sentence",
             "type": "string"
+          },
+          "sentence_code": {
+            "description": "Stable code of the sentence, `connection.health.*`.",
+            "title": "Sentence Code",
+            "type": "string"
+          },
+          "sentence_params": {
+            "additionalProperties": true,
+            "description": "The values the sentence states.",
+            "title": "Sentence Params",
+            "type": "object"
           }
         },
         "required": [
           "sentence",
+          "sentence_code",
+          "sentence_params",
           "running",
           "last_success_at",
           "next_sync_at",
@@ -5550,15 +5877,48 @@
             ],
             "title": "Fix"
           },
+          "fix_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Stable code of the fix.",
+            "title": "Fix Code"
+          },
           "message": {
             "title": "Message",
             "type": "string"
+          },
+          "message_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Stable code of the sentence, to say it in another language: `connection.from_connector` when a connector wrote it (its text is all there is). Null for a problem recorded before codes existed.",
+            "title": "Message Code"
+          },
+          "params": {
+            "additionalProperties": true,
+            "description": "The values the sentences state.",
+            "title": "Params",
+            "type": "object"
           }
         },
         "required": [
           "code",
           "message",
-          "fix"
+          "fix",
+          "message_code",
+          "fix_code",
+          "params"
         ],
         "title": "ConnectionProblem",
         "type": "object"
@@ -5653,6 +6013,24 @@
             ],
             "title": "Message"
           },
+          "message_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Stable code of the message, to say it in another language: `connection.run.*`, or the code of the problem that failed the run. Null for a run recorded before codes existed.",
+            "title": "Message Code"
+          },
+          "message_params": {
+            "additionalProperties": true,
+            "description": "The values the message states.",
+            "title": "Message Params",
+            "type": "object"
+          },
           "seen": {
             "anyOf": [
               {
@@ -5716,7 +6094,9 @@
           "failed",
           "errors",
           "error_code",
-          "message"
+          "message",
+          "message_code",
+          "message_params"
         ],
         "title": "ConnectionRunOut",
         "type": "object"
@@ -6571,7 +6951,7 @@
       "DatabaseBulkOutcome": {
         "properties": {
           "row_ids": {
-            "description": "Rows changed, or pages trashed.",
+            "description": "Rows changed, or pages trashed or restored.",
             "items": {
               "format": "uuid",
               "type": "string"
@@ -6584,6 +6964,25 @@
           "row_ids"
         ],
         "title": "DatabaseBulkOutcome",
+        "type": "object"
+      },
+      "DatabaseBulkRestore": {
+        "properties": {
+          "row_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 500,
+            "minItems": 1,
+            "title": "Row Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "row_ids"
+        ],
+        "title": "DatabaseBulkRestore",
         "type": "object"
       },
       "DatabaseBulkTrash": {
@@ -6628,6 +7027,227 @@
           "values"
         ],
         "title": "DatabaseBulkUpdate",
+        "type": "object"
+      },
+      "DatabaseCalculation": {
+        "properties": {
+          "code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`too_large` when computing it would take too much (never a partial number), `not_applicable` when a formula or rollup gives values the function does not fit.",
+            "title": "Code"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why there is no value, in plain English; `code` tells it apart.",
+            "title": "Error"
+          },
+          "function": {
+            "title": "Function",
+            "type": "string"
+          },
+          "property": {
+            "title": "Property",
+            "type": "string"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A number, an ISO date for `earliest` and `latest`, or null: no value to calculate from, or `error` is set.",
+            "title": "Value"
+          }
+        },
+        "required": [
+          "property",
+          "function",
+          "value",
+          "error",
+          "code"
+        ],
+        "title": "DatabaseCalculation",
+        "type": "object"
+      },
+      "DatabaseCalculationGroup": {
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "hidden": {
+            "title": "Hidden",
+            "type": "boolean"
+          },
+          "key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Key"
+          },
+          "results": {
+            "description": "The calculations over the rows of this group, in the order of `results`.",
+            "items": {
+              "$ref": "#/components/schemas/DatabaseCalculation"
+            },
+            "title": "Results",
+            "type": "array"
+          }
+        },
+        "required": [
+          "key",
+          "count",
+          "hidden",
+          "results"
+        ],
+        "title": "DatabaseCalculationGroup",
+        "type": "object"
+      },
+      "DatabaseCalculationQuery": {
+        "description": "What to calculate over: a view and, on top of it, an ad-hoc filter, as in a query.",
+        "properties": {
+          "calculations": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`{property id: function}` to use instead of the `calculations` of the view, to try them before saving them. `none` leaves a property out.",
+            "title": "Calculations"
+          },
+          "filter": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "AND-ed with the filter of the view (see filter_mode).",
+            "title": "Filter"
+          },
+          "filter_mode": {
+            "enum": [
+              "and",
+              "replace"
+            ],
+            "title": "Filter Mode",
+            "type": "string"
+          },
+          "group_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Replaces the grouping of the view when given.",
+            "title": "Group By"
+          },
+          "search": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Matches titles.",
+            "title": "Search"
+          },
+          "view_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "View Id"
+          }
+        },
+        "title": "DatabaseCalculationQuery",
+        "type": "object"
+      },
+      "DatabaseCalculations": {
+        "properties": {
+          "groups": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/DatabaseCalculationGroup"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the view is grouped: the groups of a query, each with its results.",
+            "title": "Groups"
+          },
+          "results": {
+            "description": "One per property with a calculation, in display order.",
+            "items": {
+              "$ref": "#/components/schemas/DatabaseCalculation"
+            },
+            "title": "Results",
+            "type": "array"
+          },
+          "total": {
+            "description": "Matching rows the caller can read.",
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total",
+          "results",
+          "groups"
+        ],
+        "title": "DatabaseCalculations",
         "type": "object"
       },
       "DatabaseCreate": {
@@ -7017,6 +7637,11 @@
             "title": "Description",
             "type": "string"
           },
+          "full_width": {
+            "description": "Whether the page uses the whole width of the window; editors change it with `PATCH /pages/{page_id}`.",
+            "title": "Full Width",
+            "type": "boolean"
+          },
           "icon": {
             "anyOf": [
               {
@@ -7126,6 +7751,7 @@
           "views",
           "templates",
           "role",
+          "full_width",
           "breadcrumbs",
           "created_at",
           "updated_at",
@@ -7353,8 +7979,17 @@
                 "type": "null"
               }
             ],
-            "description": "AND-ed with the filter of the view.",
+            "description": "AND-ed with the filter of the view (see filter_mode).",
             "title": "Filter"
+          },
+          "filter_mode": {
+            "description": "`replace` ignores the filter of the view for this request and uses `filter` alone (none at all when it is absent), to try a filter before saving it.",
+            "enum": [
+              "and",
+              "replace"
+            ],
+            "title": "Filter Mode",
+            "type": "string"
           },
           "group": {
             "anyOf": [
@@ -8531,13 +9166,36 @@
             ],
             "title": "Fix"
           },
+          "fix_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Stable code of the fix.",
+            "title": "Fix Code"
+          },
           "message": {
             "title": "Message",
+            "type": "string"
+          },
+          "message_code": {
+            "description": "Stable code of the message, to say it in another language: `connection.from_connector` when a connector wrote it.",
+            "title": "Message Code",
             "type": "string"
           },
           "ok": {
             "title": "Ok",
             "type": "boolean"
+          },
+          "params": {
+            "additionalProperties": true,
+            "description": "The values the sentences state.",
+            "title": "Params",
+            "type": "object"
           },
           "resources": {
             "items": {
@@ -8552,6 +9210,9 @@
           "message",
           "code",
           "fix",
+          "message_code",
+          "fix_code",
+          "params",
           "field",
           "resources"
         ],
@@ -8659,6 +9320,18 @@
             ],
             "title": "Fix"
           },
+          "fix_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Stable code of the fix.",
+            "title": "Fix Code"
+          },
           "items": {
             "anyOf": [
               {
@@ -8672,6 +9345,11 @@
           },
           "message": {
             "title": "Message",
+            "type": "string"
+          },
+          "message_code": {
+            "description": "Stable code of the message, to say it in another language: `connection.from_connector` when a connector wrote it.",
+            "title": "Message Code",
             "type": "string"
           },
           "minutes": {
@@ -8700,6 +9378,12 @@
           "ok": {
             "title": "Ok",
             "type": "boolean"
+          },
+          "params": {
+            "additionalProperties": true,
+            "description": "The values the sentences state.",
+            "title": "Params",
+            "type": "object"
           }
         },
         "required": [
@@ -8707,6 +9391,9 @@
           "message",
           "code",
           "fix",
+          "message_code",
+          "fix_code",
+          "params",
           "items",
           "minutes",
           "note"
@@ -11648,6 +12335,51 @@
         "title": "InviteSkipped",
         "type": "object"
       },
+      "ItemCan": {
+        "description": "What the caller may do with the item, by the rules the actions themselves apply.",
+        "properties": {
+          "change_level": {
+            "description": "Change its level: raise it within their clearance, or lower it explicitly. Not a mirror of a page.",
+            "title": "Change Level",
+            "type": "boolean"
+          },
+          "edit": {
+            "description": "Change its text: not an item imported by a connection or a mirror of a page.",
+            "title": "Edit",
+            "type": "boolean"
+          },
+          "purge": {
+            "description": "Delete it for good: not offered to anyone, the trash is emptied after 30 days.",
+            "title": "Purge",
+            "type": "boolean"
+          },
+          "restore": {
+            "description": "Take it out of the trash.",
+            "title": "Restore",
+            "type": "boolean"
+          },
+          "trash": {
+            "description": "Move it to the trash. Not a mirror of a page.",
+            "title": "Trash",
+            "type": "boolean"
+          },
+          "verify": {
+            "description": "Mark it as confirmed (or take the mark back): approved facts.",
+            "title": "Verify",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "edit",
+          "change_level",
+          "trash",
+          "restore",
+          "purge",
+          "verify"
+        ],
+        "title": "ItemCan",
+        "type": "object"
+      },
       "ItemCreate": {
         "additionalProperties": false,
         "properties": {
@@ -11810,6 +12542,66 @@
         "type": "object"
       },
       "JsonValue": {},
+      "LabelOrigin": {
+        "description": "Who put a label on an item: a person, a rule, or nobody known (it came with the source).",
+        "properties": {
+          "kind": {
+            "enum": [
+              "person",
+              "rule",
+              "unknown"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "rule_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set for a rule the caller can read; null for any other.",
+            "title": "Rule Id"
+          },
+          "rule_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set with `rule_id`.",
+            "title": "Rule Name"
+          },
+          "user_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set for a person.",
+            "title": "User Id"
+          }
+        },
+        "required": [
+          "kind",
+          "user_id",
+          "rule_id",
+          "rule_name"
+        ],
+        "title": "LabelOrigin",
+        "type": "object"
+      },
       "LevelChangeOut": {
         "properties": {
           "audience": {
@@ -12396,6 +13188,9 @@
             "title": "Body Format",
             "type": "string"
           },
+          "can": {
+            "$ref": "#/components/schemas/ItemCan"
+          },
           "connection_id": {
             "anyOf": [
               {
@@ -12466,6 +13261,14 @@
           },
           "kind": {
             "$ref": "#/components/schemas/MemoryKind"
+          },
+          "label_origins": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/LabelOrigin"
+            },
+            "description": "For each label, who put it there.",
+            "title": "Label Origins",
+            "type": "object"
           },
           "labels": {
             "items": {
@@ -12686,6 +13489,7 @@
           "excerpt",
           "author",
           "labels",
+          "label_origins",
           "metadata",
           "occurred_at",
           "source_created_at",
@@ -12703,6 +13507,7 @@
           "evidence_lost",
           "trashed_at",
           "purge_at",
+          "can",
           "body",
           "body_format",
           "parent",
@@ -12791,6 +13596,14 @@
           },
           "kind": {
             "$ref": "#/components/schemas/MemoryKind"
+          },
+          "label_origins": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/LabelOrigin"
+            },
+            "description": "For each label, who put it there.",
+            "title": "Label Origins",
+            "type": "object"
           },
           "labels": {
             "items": {
@@ -13000,6 +13813,7 @@
           "excerpt",
           "author",
           "labels",
+          "label_origins",
           "metadata",
           "occurred_at",
           "source_created_at",
@@ -13102,6 +13916,7 @@
               "syna",
               "channel",
               "page",
+              "whiteboard",
               "memory"
             ],
             "title": "Type",
@@ -13168,12 +13983,26 @@
             ],
             "description": "Set when the item is the mirror of a page: open that page.",
             "title": "Page Id"
+          },
+          "whiteboard_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set when the item is the mirror of a whiteboard: open that whiteboard. `page_id` is then null.",
+            "title": "Whiteboard Id"
           }
         },
         "required": [
           "item_id",
           "item",
-          "page_id"
+          "page_id",
+          "whiteboard_id"
         ],
         "title": "MessageCitation",
         "type": "object"
@@ -13464,17 +14293,26 @@
             "type": "array"
           },
           "pages": {
-            "description": "The pages the message links to.",
+            "description": "The pages the message links to, databases among them.",
             "items": {
               "$ref": "#/components/schemas/PageMention"
             },
             "title": "Pages",
             "type": "array"
+          },
+          "whiteboards": {
+            "description": "The whiteboards the message links to, resolved like the pages.",
+            "items": {
+              "$ref": "#/components/schemas/PageWhiteboard"
+            },
+            "title": "Whiteboards",
+            "type": "array"
           }
         },
         "required": [
           "citations",
-          "pages"
+          "pages",
+          "whiteboards"
         ],
         "title": "MessageReferences",
         "type": "object"
@@ -14695,12 +15533,26 @@
             ],
             "description": "Editors only, available items only: how many of the people who can read this page can also read the item. Fewer than `page_readers` means that some readers of the page will see a restricted reference.",
             "title": "Readers"
+          },
+          "whiteboard_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set when the cited item is the mirror of a whiteboard: open that whiteboard. `page_id` is then null.",
+            "title": "Whiteboard Id"
           }
         },
         "required": [
           "item_id",
           "item",
           "page_id",
+          "whiteboard_id",
           "readers"
         ],
         "title": "PageCitation",
@@ -14859,7 +15711,7 @@
             "$ref": "#/components/schemas/PageOut"
           },
           "raised_descendants": {
-            "description": "Pages below this one raised with it so none is less confidential.",
+            "description": "Pages, and whiteboards under them, below this one raised with it so none is less confidential.",
             "title": "Raised Descendants",
             "type": "integer"
           },
@@ -15075,8 +15927,13 @@
             ],
             "title": "Created By Id"
           },
+          "full_width": {
+            "description": "Whether the page uses the whole width of the window instead of the reading column. Editors choose it; everyone who opens the page sees it.",
+            "title": "Full Width",
+            "type": "boolean"
+          },
           "has_children": {
-            "description": "Whether the page has children the caller can open; load them lazily.",
+            "description": "Whether the page has children the caller can open, sub-pages or whiteboards; load them lazily.",
             "title": "Has Children",
             "type": "boolean"
           },
@@ -15113,6 +15970,13 @@
               }
             ],
             "description": "Who gains access, for a move to another project; null otherwise."
+          },
+          "node": {
+            "const": "page",
+            "default": "page",
+            "description": "What the node is: a page, or a whiteboard under a page.",
+            "title": "Node",
+            "type": "string"
           },
           "parent_id": {
             "anyOf": [
@@ -15181,6 +16045,7 @@
           }
         },
         "required": [
+          "node",
           "id",
           "project_id",
           "parent_id",
@@ -15198,6 +16063,7 @@
           "trashed_at",
           "breadcrumbs",
           "role",
+          "full_width",
           "applied",
           "move_change"
         ],
@@ -15208,7 +16074,7 @@
         "description": "A page as it appears in the tree.",
         "properties": {
           "has_children": {
-            "description": "Whether the page has children the caller can open; load them lazily.",
+            "description": "Whether the page has children the caller can open, sub-pages or whiteboards; load them lazily.",
             "title": "Has Children",
             "type": "boolean"
           },
@@ -15234,6 +16100,13 @@
           "level_rank": {
             "title": "Level Rank",
             "type": "integer"
+          },
+          "node": {
+            "const": "page",
+            "default": "page",
+            "description": "What the node is: a page, or a whiteboard under a page.",
+            "title": "Node",
+            "type": "string"
           },
           "parent_id": {
             "anyOf": [
@@ -15264,6 +16137,7 @@
           }
         },
         "required": [
+          "node",
           "id",
           "project_id",
           "parent_id",
@@ -15304,8 +16178,13 @@
             ],
             "title": "Created By Id"
           },
+          "full_width": {
+            "description": "Whether the page uses the whole width of the window instead of the reading column. Editors choose it; everyone who opens the page sees it.",
+            "title": "Full Width",
+            "type": "boolean"
+          },
           "has_children": {
-            "description": "Whether the page has children the caller can open; load them lazily.",
+            "description": "Whether the page has children the caller can open, sub-pages or whiteboards; load them lazily.",
             "title": "Has Children",
             "type": "boolean"
           },
@@ -15331,6 +16210,13 @@
           "level_rank": {
             "title": "Level Rank",
             "type": "integer"
+          },
+          "node": {
+            "const": "page",
+            "default": "page",
+            "description": "What the node is: a page, or a whiteboard under a page.",
+            "title": "Node",
+            "type": "string"
           },
           "parent_id": {
             "anyOf": [
@@ -15399,6 +16285,7 @@
           }
         },
         "required": [
+          "node",
           "id",
           "project_id",
           "parent_id",
@@ -15415,7 +16302,8 @@
           "created_at",
           "trashed_at",
           "breadcrumbs",
-          "role"
+          "role",
+          "full_width"
         ],
         "title": "PageOut",
         "type": "object"
@@ -15447,11 +16335,20 @@
             ],
             "description": "Editors only: how many people can read this page.",
             "title": "Page Readers"
+          },
+          "whiteboards": {
+            "description": "Whiteboards embedded in the page, in document order.",
+            "items": {
+              "$ref": "#/components/schemas/PageWhiteboard"
+            },
+            "title": "Whiteboards",
+            "type": "array"
           }
         },
         "required": [
           "citations",
           "mentions",
+          "whiteboards",
           "page_readers"
         ],
         "title": "PageReferences",
@@ -15721,6 +16618,17 @@
       "PageUpdate": {
         "description": "Only the fields present in the body change. A null icon removes it.",
         "properties": {
+          "full_width": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Full Width"
+          },
           "icon": {
             "anyOf": [
               {
@@ -15748,6 +16656,88 @@
           }
         },
         "title": "PageUpdate",
+        "type": "object"
+      },
+      "PageWhiteboard": {
+        "description": "A whiteboard embedded in a page. Only an ``available`` one has fields.\n\n``restricted`` stands for a whiteboard the caller cannot open, of another\nworkspace or that does not exist (any more): render the same placeholder\nas for a page the caller cannot open. ``removed`` is one in a trash the\ncaller can read. The preview of an available one is read from\n``GET /whiteboards/{whiteboard_id}/preview`` when ``has_preview``.",
+        "properties": {
+          "has_preview": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Has Preview"
+          },
+          "level_rank": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Level Rank"
+          },
+          "project_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Id"
+          },
+          "state": {
+            "$ref": "#/components/schemas/ReferenceState"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Changes when the scene changes.",
+            "title": "Version"
+          },
+          "whiteboard_id": {
+            "description": "The id written in the document.",
+            "format": "uuid",
+            "title": "Whiteboard Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "whiteboard_id",
+          "state",
+          "project_id",
+          "title",
+          "level_rank",
+          "version",
+          "has_preview"
+        ],
+        "title": "PageWhiteboard",
         "type": "object"
       },
       "PasswordChange": {
@@ -16631,6 +17621,16 @@
             "title": "Citations",
             "type": "integer"
           },
+          "embedded_databases": {
+            "description": "Databases shown inside those pages: they are never public and are left out.",
+            "title": "Embedded Databases",
+            "type": "integer"
+          },
+          "embedded_whiteboards": {
+            "description": "Whiteboards embedded in those pages: they are never public and are left out. Whiteboards nested under the pages are never part of a link either.",
+            "title": "Embedded Whiteboards",
+            "type": "integer"
+          },
           "include_subpages": {
             "title": "Include Subpages",
             "type": "boolean"
@@ -16717,6 +17717,8 @@
           "page_mentions",
           "people",
           "living_blocks",
+          "embedded_whiteboards",
+          "embedded_databases",
           "workspace_name_shown",
           "page_ids",
           "attachment_ids",
@@ -16906,6 +17908,11 @@
             "description": "ProseMirror JSON, limited to the node types and marks of the editor. Memory citations read `citationPlaceholder`, pages outside the link `mentionPlaceholder`, people `personPlaceholder` or plain text (never an id); files point at /public/shares/{token}/attachments/{id}. A file the link does not serve (not confirmed, above the level, elsewhere) keeps its block with an empty `url`: show a neutral placeholder. Links and media addresses are http, https or mailto; a link mark carries only `href`.",
             "title": "Content"
           },
+          "full_width": {
+            "description": "Whether the page is shown across the whole width of the window.",
+            "title": "Full Width",
+            "type": "boolean"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -16942,6 +17949,7 @@
           "id",
           "title",
           "kind",
+          "full_width",
           "content",
           "workspace_name",
           "pages"
@@ -17246,7 +18254,8 @@
       "ReferenceTarget": {
         "enum": [
           "memory_item",
-          "page"
+          "page",
+          "whiteboard"
         ],
         "title": "ReferenceTarget",
         "type": "string"
@@ -17853,6 +18862,37 @@
             "type": "array"
           },
           "multiple": {
+            "description": "Allow more than one label per item.",
+            "title": "Multiple",
+            "type": "boolean"
+          },
+          "type": {
+            "const": "classify",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "labels"
+        ],
+        "title": "RuleClassifyAction",
+        "type": "object"
+      },
+      "RuleClassifyActionOut": {
+        "additionalProperties": false,
+        "properties": {
+          "labels": {
+            "items": {
+              "maxLength": 60,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 30,
+            "minItems": 1,
+            "title": "Labels",
+            "type": "array"
+          },
+          "multiple": {
             "default": false,
             "description": "Allow more than one label per item.",
             "title": "Multiple",
@@ -17870,44 +18910,110 @@
           "labels",
           "multiple"
         ],
-        "title": "RuleClassifyAction",
-        "type": "object"
-      },
-      "RuleClassifyActionInput": {
-        "additionalProperties": false,
-        "description": "Assign labels from a closed set; the model may answer that none applies.",
-        "properties": {
-          "labels": {
-            "items": {
-              "maxLength": 60,
-              "minLength": 1,
-              "type": "string"
-            },
-            "maxItems": 30,
-            "minItems": 1,
-            "title": "Labels",
-            "type": "array"
-          },
-          "multiple": {
-            "description": "Allow more than one label per item.",
-            "title": "Multiple",
-            "type": "boolean"
-          },
-          "type": {
-            "const": "classify",
-            "title": "Type",
-            "type": "string"
-          }
-        },
-        "required": [
-          "labels"
-        ],
-        "title": "RuleClassifyAction",
+        "title": "RuleClassifyActionOut",
         "type": "object"
       },
       "RuleConditions": {
         "additionalProperties": false,
         "description": "Typed filters on the item a rule acts on; empty lists match everything.",
+        "properties": {
+          "connection_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Connection Ids",
+            "type": "array"
+          },
+          "exclude_source_types": {
+            "items": {
+              "maxLength": 32,
+              "type": "string"
+            },
+            "title": "Exclude Source Types",
+            "type": "array"
+          },
+          "kinds": {
+            "items": {
+              "enum": [
+                "source",
+                "fact",
+                "page"
+              ],
+              "type": "string"
+            },
+            "title": "Kinds",
+            "type": "array"
+          },
+          "labels": {
+            "description": "Any of these labels.",
+            "items": {
+              "maxLength": 60,
+              "minLength": 1,
+              "type": "string"
+            },
+            "title": "Labels",
+            "type": "array"
+          },
+          "max_level_rank": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Level Rank"
+          },
+          "min_level_rank": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Level Rank"
+          },
+          "project_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Project Ids",
+            "type": "array"
+          },
+          "source_types": {
+            "items": {
+              "maxLength": 32,
+              "type": "string"
+            },
+            "title": "Source Types",
+            "type": "array"
+          },
+          "text_contains": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "In the title or the text, ignoring case.",
+            "title": "Text Contains"
+          }
+        },
+        "title": "RuleConditions",
+        "type": "object"
+      },
+      "RuleConditionsOut": {
+        "additionalProperties": false,
         "properties": {
           "connection_ids": {
             "items": {
@@ -18012,159 +19118,10 @@
           "labels",
           "text_contains"
         ],
-        "title": "RuleConditions",
-        "type": "object"
-      },
-      "RuleConditionsInput": {
-        "additionalProperties": false,
-        "description": "Typed filters on the item a rule acts on; empty lists match everything.",
-        "properties": {
-          "connection_ids": {
-            "items": {
-              "format": "uuid",
-              "type": "string"
-            },
-            "title": "Connection Ids",
-            "type": "array"
-          },
-          "exclude_source_types": {
-            "items": {
-              "maxLength": 32,
-              "type": "string"
-            },
-            "title": "Exclude Source Types",
-            "type": "array"
-          },
-          "kinds": {
-            "items": {
-              "enum": [
-                "source",
-                "fact",
-                "page"
-              ],
-              "type": "string"
-            },
-            "title": "Kinds",
-            "type": "array"
-          },
-          "labels": {
-            "description": "Any of these labels.",
-            "items": {
-              "maxLength": 60,
-              "minLength": 1,
-              "type": "string"
-            },
-            "title": "Labels",
-            "type": "array"
-          },
-          "max_level_rank": {
-            "anyOf": [
-              {
-                "minimum": 0.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Max Level Rank"
-          },
-          "min_level_rank": {
-            "anyOf": [
-              {
-                "minimum": 0.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Min Level Rank"
-          },
-          "project_ids": {
-            "items": {
-              "format": "uuid",
-              "type": "string"
-            },
-            "title": "Project Ids",
-            "type": "array"
-          },
-          "source_types": {
-            "items": {
-              "maxLength": 32,
-              "type": "string"
-            },
-            "title": "Source Types",
-            "type": "array"
-          },
-          "text_contains": {
-            "anyOf": [
-              {
-                "maxLength": 200,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "In the title or the text, ignoring case.",
-            "title": "Text Contains"
-          }
-        },
-        "title": "RuleConditions",
+        "title": "RuleConditionsOut",
         "type": "object"
       },
       "RuleConnectionAction": {
-        "additionalProperties": false,
-        "description": "Call a write-back action of a connection with inputs templated from the item.\n\nInputs are strings with ``{{item.title}}``-style placeholders, limited to\nwhitelisted fields. Text written by a model (``item.summary``, ``item.labels``)\nis interpolated only into the inputs listed in ``model_text_inputs``.",
-        "properties": {
-          "action": {
-            "maxLength": 64,
-            "minLength": 1,
-            "title": "Action",
-            "type": "string"
-          },
-          "connection_id": {
-            "format": "uuid",
-            "title": "Connection Id",
-            "type": "string"
-          },
-          "inputs": {
-            "additionalProperties": {
-              "type": "string"
-            },
-            "maxProperties": 20,
-            "propertyNames": {
-              "maxLength": 64
-            },
-            "title": "Inputs",
-            "type": "object"
-          },
-          "model_text_inputs": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Model Text Inputs",
-            "type": "array"
-          },
-          "type": {
-            "const": "connection_action",
-            "default": "connection_action",
-            "title": "Type",
-            "type": "string"
-          }
-        },
-        "required": [
-          "type",
-          "connection_id",
-          "action",
-          "inputs",
-          "model_text_inputs"
-        ],
-        "title": "RuleConnectionAction",
-        "type": "object"
-      },
-      "RuleConnectionActionInput": {
         "additionalProperties": false,
         "description": "Call a write-back action of a connection with inputs templated from the item.\n\nInputs are strings with ``{{item.title}}``-style placeholders, limited to\nwhitelisted fields. Text written by a model (``item.summary``, ``item.labels``)\nis interpolated only into the inputs listed in ``model_text_inputs``.",
         "properties": {
@@ -18211,9 +19168,104 @@
         "title": "RuleConnectionAction",
         "type": "object"
       },
+      "RuleConnectionActionOut": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Action",
+            "type": "string"
+          },
+          "connection_id": {
+            "format": "uuid",
+            "title": "Connection Id",
+            "type": "string"
+          },
+          "inputs": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "maxProperties": 20,
+            "propertyNames": {
+              "maxLength": 64
+            },
+            "title": "Inputs",
+            "type": "object"
+          },
+          "model_text_inputs": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Model Text Inputs",
+            "type": "array"
+          },
+          "type": {
+            "const": "connection_action",
+            "default": "connection_action",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "connection_id",
+          "action",
+          "inputs",
+          "model_text_inputs"
+        ],
+        "title": "RuleConnectionActionOut",
+        "type": "object"
+      },
       "RuleDigestAction": {
         "additionalProperties": false,
         "description": "Write what changed in the scope since the last run into a page, with citations.\n\n``target`` is ``page`` for now; posting to a conversation is a later target.\nWith ``per_project`` a workspace-wide rule keeps one page per project.",
+        "properties": {
+          "max_items": {
+            "maximum": 200.0,
+            "minimum": 1.0,
+            "title": "Max Items",
+            "type": "integer"
+          },
+          "page_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null: the rule creates its page on the first run.",
+            "title": "Page Id"
+          },
+          "per_project": {
+            "title": "Per Project",
+            "type": "boolean"
+          },
+          "target": {
+            "const": "page",
+            "title": "Target",
+            "type": "string"
+          },
+          "title": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          },
+          "type": {
+            "const": "digest",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "title": "RuleDigestAction",
+        "type": "object"
+      },
+      "RuleDigestActionOut": {
+        "additionalProperties": false,
         "properties": {
           "max_items": {
             "default": 40,
@@ -18268,59 +19320,36 @@
           "title",
           "max_items"
         ],
-        "title": "RuleDigestAction",
-        "type": "object"
-      },
-      "RuleDigestActionInput": {
-        "additionalProperties": false,
-        "description": "Write what changed in the scope since the last run into a page, with citations.\n\n``target`` is ``page`` for now; posting to a conversation is a later target.\nWith ``per_project`` a workspace-wide rule keeps one page per project.",
-        "properties": {
-          "max_items": {
-            "maximum": 200.0,
-            "minimum": 1.0,
-            "title": "Max Items",
-            "type": "integer"
-          },
-          "page_id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Null: the rule creates its page on the first run.",
-            "title": "Page Id"
-          },
-          "per_project": {
-            "title": "Per Project",
-            "type": "boolean"
-          },
-          "target": {
-            "const": "page",
-            "title": "Target",
-            "type": "string"
-          },
-          "title": {
-            "maxLength": 120,
-            "minLength": 1,
-            "title": "Title",
-            "type": "string"
-          },
-          "type": {
-            "const": "digest",
-            "title": "Type",
-            "type": "string"
-          }
-        },
-        "title": "RuleDigestAction",
+        "title": "RuleDigestActionOut",
         "type": "object"
       },
       "RuleExtractFactsAction": {
         "additionalProperties": false,
         "description": "Propose atomic facts with the item as evidence; the project's review setting applies.",
+        "properties": {
+          "max_facts": {
+            "maximum": 30.0,
+            "minimum": 1.0,
+            "title": "Max Facts",
+            "type": "integer"
+          },
+          "min_chars": {
+            "maximum": 1000000.0,
+            "minimum": 0.0,
+            "title": "Min Chars",
+            "type": "integer"
+          },
+          "type": {
+            "const": "extract_facts",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "title": "RuleExtractFactsAction",
+        "type": "object"
+      },
+      "RuleExtractFactsActionOut": {
+        "additionalProperties": false,
         "properties": {
           "max_facts": {
             "default": 8,
@@ -18348,83 +19377,10 @@
           "min_chars",
           "max_facts"
         ],
-        "title": "RuleExtractFactsAction",
-        "type": "object"
-      },
-      "RuleExtractFactsActionInput": {
-        "additionalProperties": false,
-        "description": "Propose atomic facts with the item as evidence; the project's review setting applies.",
-        "properties": {
-          "max_facts": {
-            "maximum": 30.0,
-            "minimum": 1.0,
-            "title": "Max Facts",
-            "type": "integer"
-          },
-          "min_chars": {
-            "maximum": 1000000.0,
-            "minimum": 0.0,
-            "title": "Min Chars",
-            "type": "integer"
-          },
-          "type": {
-            "const": "extract_facts",
-            "title": "Type",
-            "type": "string"
-          }
-        },
-        "title": "RuleExtractFactsAction",
+        "title": "RuleExtractFactsActionOut",
         "type": "object"
       },
       "RuleLivingBlockAction": {
-        "additionalProperties": false,
-        "description": "Keep a block of a page answering an instruction, grounded with citations.",
-        "properties": {
-          "instruction": {
-            "maxLength": 500,
-            "minLength": 3,
-            "title": "Instruction",
-            "type": "string"
-          },
-          "max_statements": {
-            "default": 8,
-            "maximum": 30.0,
-            "minimum": 1.0,
-            "title": "Max Statements",
-            "type": "integer"
-          },
-          "page_id": {
-            "format": "uuid",
-            "title": "Page Id",
-            "type": "string"
-          },
-          "project_ids": {
-            "description": "Where to look; empty: every project the page allows.",
-            "items": {
-              "format": "uuid",
-              "type": "string"
-            },
-            "title": "Project Ids",
-            "type": "array"
-          },
-          "type": {
-            "const": "living_block",
-            "default": "living_block",
-            "title": "Type",
-            "type": "string"
-          }
-        },
-        "required": [
-          "type",
-          "page_id",
-          "instruction",
-          "project_ids",
-          "max_statements"
-        ],
-        "title": "RuleLivingBlockAction",
-        "type": "object"
-      },
-      "RuleLivingBlockActionInput": {
         "additionalProperties": false,
         "description": "Keep a block of a page answering an instruction, grounded with citations.",
         "properties": {
@@ -18467,9 +19423,68 @@
         "title": "RuleLivingBlockAction",
         "type": "object"
       },
+      "RuleLivingBlockActionOut": {
+        "additionalProperties": false,
+        "properties": {
+          "instruction": {
+            "maxLength": 500,
+            "minLength": 3,
+            "title": "Instruction",
+            "type": "string"
+          },
+          "max_statements": {
+            "default": 8,
+            "maximum": 30.0,
+            "minimum": 1.0,
+            "title": "Max Statements",
+            "type": "integer"
+          },
+          "page_id": {
+            "format": "uuid",
+            "title": "Page Id",
+            "type": "string"
+          },
+          "project_ids": {
+            "description": "Where to look; empty: every project the page allows.",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Project Ids",
+            "type": "array"
+          },
+          "type": {
+            "const": "living_block",
+            "default": "living_block",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "page_id",
+          "instruction",
+          "project_ids",
+          "max_statements"
+        ],
+        "title": "RuleLivingBlockActionOut",
+        "type": "object"
+      },
       "RuleManualTrigger": {
         "additionalProperties": false,
         "description": "Only when someone asks: run now.",
+        "properties": {
+          "type": {
+            "const": "manual",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "title": "RuleManualTrigger",
+        "type": "object"
+      },
+      "RuleManualTriggerOut": {
+        "additionalProperties": false,
         "properties": {
           "type": {
             "const": "manual",
@@ -18481,25 +19496,42 @@
         "required": [
           "type"
         ],
-        "title": "RuleManualTrigger",
-        "type": "object"
-      },
-      "RuleManualTriggerInput": {
-        "additionalProperties": false,
-        "description": "Only when someone asks: run now.",
-        "properties": {
-          "type": {
-            "const": "manual",
-            "title": "Type",
-            "type": "string"
-          }
-        },
-        "title": "RuleManualTrigger",
+        "title": "RuleManualTriggerOut",
         "type": "object"
       },
       "RuleMemoryTrigger": {
         "additionalProperties": false,
         "description": "A memory item was created or its content changed (debounced).",
+        "properties": {
+          "debounce_seconds": {
+            "maximum": 3600.0,
+            "minimum": 0.0,
+            "title": "Debounce Seconds",
+            "type": "integer"
+          },
+          "events": {
+            "items": {
+              "enum": [
+                "created",
+                "updated"
+              ],
+              "type": "string"
+            },
+            "minItems": 1,
+            "title": "Events",
+            "type": "array"
+          },
+          "type": {
+            "const": "memory_item",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "title": "RuleMemoryTrigger",
+        "type": "object"
+      },
+      "RuleMemoryTriggerOut": {
+        "additionalProperties": false,
         "properties": {
           "debounce_seconds": {
             "default": 30,
@@ -18532,43 +19564,37 @@
           "events",
           "debounce_seconds"
         ],
-        "title": "RuleMemoryTrigger",
-        "type": "object"
-      },
-      "RuleMemoryTriggerInput": {
-        "additionalProperties": false,
-        "description": "A memory item was created or its content changed (debounced).",
-        "properties": {
-          "debounce_seconds": {
-            "maximum": 3600.0,
-            "minimum": 0.0,
-            "title": "Debounce Seconds",
-            "type": "integer"
-          },
-          "events": {
-            "items": {
-              "enum": [
-                "created",
-                "updated"
-              ],
-              "type": "string"
-            },
-            "minItems": 1,
-            "title": "Events",
-            "type": "array"
-          },
-          "type": {
-            "const": "memory_item",
-            "title": "Type",
-            "type": "string"
-          }
-        },
-        "title": "RuleMemoryTrigger",
+        "title": "RuleMemoryTriggerOut",
         "type": "object"
       },
       "RuleNotifyAction": {
         "additionalProperties": false,
         "description": "Emit a notification for these people (those who can read the item) when the rule matches.",
+        "properties": {
+          "type": {
+            "const": "notify",
+            "title": "Type",
+            "type": "string"
+          },
+          "user_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 50,
+            "minItems": 1,
+            "title": "User Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "user_ids"
+        ],
+        "title": "RuleNotifyAction",
+        "type": "object"
+      },
+      "RuleNotifyActionOut": {
+        "additionalProperties": false,
         "properties": {
           "type": {
             "const": "notify",
@@ -18591,38 +19617,43 @@
           "type",
           "user_ids"
         ],
-        "title": "RuleNotifyAction",
-        "type": "object"
-      },
-      "RuleNotifyActionInput": {
-        "additionalProperties": false,
-        "description": "Emit a notification for these people (those who can read the item) when the rule matches.",
-        "properties": {
-          "type": {
-            "const": "notify",
-            "title": "Type",
-            "type": "string"
-          },
-          "user_ids": {
-            "items": {
-              "format": "uuid",
-              "type": "string"
-            },
-            "maxItems": 50,
-            "minItems": 1,
-            "title": "User Ids",
-            "type": "array"
-          }
-        },
-        "required": [
-          "user_ids"
-        ],
-        "title": "RuleNotifyAction",
+        "title": "RuleNotifyActionOut",
         "type": "object"
       },
       "RulePageTrigger": {
         "additionalProperties": false,
         "description": "A page changed (debounced: edits are continuous). Changes made by rules do not count.",
+        "properties": {
+          "debounce_seconds": {
+            "maximum": 86400.0,
+            "minimum": 10.0,
+            "title": "Debounce Seconds",
+            "type": "integer"
+          },
+          "page_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Only this page; null: any page.",
+            "title": "Page Id"
+          },
+          "type": {
+            "const": "page",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "title": "RulePageTrigger",
+        "type": "object"
+      },
+      "RulePageTriggerOut": {
+        "additionalProperties": false,
         "properties": {
           "debounce_seconds": {
             "default": 120,
@@ -18656,117 +19687,10 @@
           "page_id",
           "debounce_seconds"
         ],
-        "title": "RulePageTrigger",
-        "type": "object"
-      },
-      "RulePageTriggerInput": {
-        "additionalProperties": false,
-        "description": "A page changed (debounced: edits are continuous). Changes made by rules do not count.",
-        "properties": {
-          "debounce_seconds": {
-            "maximum": 86400.0,
-            "minimum": 10.0,
-            "title": "Debounce Seconds",
-            "type": "integer"
-          },
-          "page_id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Only this page; null: any page.",
-            "title": "Page Id"
-          },
-          "type": {
-            "const": "page",
-            "title": "Type",
-            "type": "string"
-          }
-        },
-        "title": "RulePageTrigger",
+        "title": "RulePageTriggerOut",
         "type": "object"
       },
       "RuleScheduleTrigger": {
-        "additionalProperties": false,
-        "description": "Daily or weekly at a time of the workspace's time zone, or every few minutes.",
-        "properties": {
-          "every": {
-            "enum": [
-              "daily",
-              "weekly",
-              "interval"
-            ],
-            "title": "Every",
-            "type": "string"
-          },
-          "interval_minutes": {
-            "anyOf": [
-              {
-                "maximum": 10080.0,
-                "minimum": 15.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Interval Minutes"
-          },
-          "time": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "`HH:MM`, for daily and weekly.",
-            "title": "Time"
-          },
-          "type": {
-            "const": "schedule",
-            "default": "schedule",
-            "title": "Type",
-            "type": "string"
-          },
-          "weekday": {
-            "anyOf": [
-              {
-                "enum": [
-                  "monday",
-                  "tuesday",
-                  "wednesday",
-                  "thursday",
-                  "friday",
-                  "saturday",
-                  "sunday"
-                ],
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Weekday"
-          }
-        },
-        "required": [
-          "type",
-          "every",
-          "time",
-          "weekday",
-          "interval_minutes"
-        ],
-        "title": "RuleScheduleTrigger",
-        "type": "object"
-      },
-      "RuleScheduleTriggerInput": {
         "additionalProperties": false,
         "description": "Daily or weekly at a time of the workspace's time zone, or every few minutes.",
         "properties": {
@@ -18836,9 +19760,107 @@
         "title": "RuleScheduleTrigger",
         "type": "object"
       },
+      "RuleScheduleTriggerOut": {
+        "additionalProperties": false,
+        "properties": {
+          "every": {
+            "enum": [
+              "daily",
+              "weekly",
+              "interval"
+            ],
+            "title": "Every",
+            "type": "string"
+          },
+          "interval_minutes": {
+            "anyOf": [
+              {
+                "maximum": 10080.0,
+                "minimum": 15.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Interval Minutes"
+          },
+          "time": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`HH:MM`, for daily and weekly.",
+            "title": "Time"
+          },
+          "type": {
+            "const": "schedule",
+            "default": "schedule",
+            "title": "Type",
+            "type": "string"
+          },
+          "weekday": {
+            "anyOf": [
+              {
+                "enum": [
+                  "monday",
+                  "tuesday",
+                  "wednesday",
+                  "thursday",
+                  "friday",
+                  "saturday",
+                  "sunday"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Weekday"
+          }
+        },
+        "required": [
+          "type",
+          "every",
+          "time",
+          "weekday",
+          "interval_minutes"
+        ],
+        "title": "RuleScheduleTriggerOut",
+        "type": "object"
+      },
       "RuleSummariseAction": {
         "additionalProperties": false,
         "description": "Write a short summary on items longer than ``min_chars``.",
+        "properties": {
+          "max_words": {
+            "maximum": 300.0,
+            "minimum": 10.0,
+            "title": "Max Words",
+            "type": "integer"
+          },
+          "min_chars": {
+            "maximum": 1000000.0,
+            "minimum": 0.0,
+            "title": "Min Chars",
+            "type": "integer"
+          },
+          "type": {
+            "const": "summarise",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "title": "RuleSummariseAction",
+        "type": "object"
+      },
+      "RuleSummariseActionOut": {
+        "additionalProperties": false,
         "properties": {
           "max_words": {
             "default": 60,
@@ -18866,36 +19888,23 @@
           "min_chars",
           "max_words"
         ],
-        "title": "RuleSummariseAction",
-        "type": "object"
-      },
-      "RuleSummariseActionInput": {
-        "additionalProperties": false,
-        "description": "Write a short summary on items longer than ``min_chars``.",
-        "properties": {
-          "max_words": {
-            "maximum": 300.0,
-            "minimum": 10.0,
-            "title": "Max Words",
-            "type": "integer"
-          },
-          "min_chars": {
-            "maximum": 1000000.0,
-            "minimum": 0.0,
-            "title": "Min Chars",
-            "type": "integer"
-          },
-          "type": {
-            "const": "summarise",
-            "title": "Type",
-            "type": "string"
-          }
-        },
-        "title": "RuleSummariseAction",
+        "title": "RuleSummariseActionOut",
         "type": "object"
       },
       "RunProblem": {
         "properties": {
+          "code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Stable code of the message, `connection.item.*`.",
+            "title": "Code"
+          },
           "external_id": {
             "anyOf": [
               {
@@ -18911,11 +19920,18 @@
           "message": {
             "title": "Message",
             "type": "string"
+          },
+          "params": {
+            "additionalProperties": true,
+            "title": "Params",
+            "type": "object"
           }
         },
         "required": [
           "external_id",
-          "message"
+          "message",
+          "code",
+          "params"
         ],
         "title": "RunProblem",
         "type": "object"
@@ -19408,6 +20424,19 @@
             "title": "Verified",
             "type": "boolean"
           },
+          "whiteboard_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set when the item mirrors a whiteboard: open it. `page_id` is then null.",
+            "title": "Whiteboard Id"
+          },
           "workspace_id": {
             "format": "uuid",
             "title": "Workspace Id",
@@ -19429,6 +20458,7 @@
           "title",
           "url",
           "page_id",
+          "whiteboard_id",
           "source_type",
           "item_type",
           "level_rank",
@@ -19684,20 +20714,46 @@
             ],
             "title": "Fix"
           },
+          "fix_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Stable code of the fix.",
+            "title": "Fix Code"
+          },
           "message": {
             "title": "Message",
+            "type": "string"
+          },
+          "message_code": {
+            "description": "Stable code of the message, to say it in another language: `connection.from_connector` when a connector wrote it.",
+            "title": "Message Code",
             "type": "string"
           },
           "ok": {
             "title": "Ok",
             "type": "boolean"
+          },
+          "params": {
+            "additionalProperties": true,
+            "description": "The values the sentences state.",
+            "title": "Params",
+            "type": "object"
           }
         },
         "required": [
           "ok",
           "message",
           "code",
-          "fix"
+          "fix",
+          "message_code",
+          "fix_code",
+          "params"
         ],
         "title": "SetupStepOut",
         "type": "object"
@@ -20089,6 +21145,10 @@
             "title": "Project Id",
             "type": "string"
           },
+          "project_name": {
+            "title": "Project Name",
+            "type": "string"
+          },
           "source_type": {
             "title": "Source Type",
             "type": "string"
@@ -20112,9 +21172,26 @@
             "title": "Verified",
             "type": "boolean"
           },
+          "whiteboard_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set when the item mirrors a whiteboard: open it. `page_id` is then null.",
+            "title": "Whiteboard Id"
+          },
           "workspace_id": {
             "format": "uuid",
             "title": "Workspace Id",
+            "type": "string"
+          },
+          "workspace_name": {
+            "title": "Workspace Name",
             "type": "string"
           }
         },
@@ -20123,8 +21200,11 @@
           "kind",
           "title",
           "workspace_id",
+          "workspace_name",
           "project_id",
+          "project_name",
           "page_id",
+          "whiteboard_id",
           "url",
           "source_type",
           "item_type",
@@ -20985,6 +22065,24 @@
             ],
             "title": "Message"
           },
+          "message_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Stable code of the message, `connection.delivery.*`, `connection.run.summary` or the code of the problem that rejected it. Null for one recorded before codes existed.",
+            "title": "Message Code"
+          },
+          "message_params": {
+            "additionalProperties": true,
+            "description": "The values the message states.",
+            "title": "Message Params",
+            "type": "object"
+          },
           "processed_at": {
             "anyOf": [
               {
@@ -21013,7 +22111,9 @@
           "delivery_id",
           "event_count",
           "processed_at",
-          "message"
+          "message",
+          "message_code",
+          "message_params"
         ],
         "title": "WebhookDeliveryOut",
         "type": "object"
@@ -21048,8 +22148,21 @@
                 "type": "null"
               }
             ],
-            "description": "Defaults to the default level of the project.",
+            "description": "Defaults to the level of the parent page, or to the default level of the project. Never below the level of the parent page.",
             "title": "Level Rank"
+          },
+          "parent_page_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A page of the project, not in the trash and not a database, to nest the whiteboard under; it is placed last among the page's children. Null: the top level.",
+            "title": "Parent Page Id"
           },
           "title": {
             "maxLength": 255,
@@ -21223,6 +22336,19 @@
       },
       "WhiteboardMove": {
         "properties": {
+          "before_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A child of the parent page (sub-page or whiteboard) to place the whiteboard before. Null places it last.",
+            "title": "Before Id"
+          },
           "confirm_widening": {
             "description": "Needed when the move lets more people read the whiteboard (`move_change.widening`); needs a browser session.",
             "title": "Confirm Widening",
@@ -21233,16 +22359,33 @@
             "title": "Dry Run",
             "type": "boolean"
           },
+          "parent_page_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A page of the target project to nest the whiteboard under. Null or omitted: the top level of the project. Under a more confidential page the whiteboard is raised to its level.",
+            "title": "Parent Page Id"
+          },
           "project_id": {
-            "description": "Another project of the same workspace.",
-            "format": "uuid",
-            "title": "Project Id",
-            "type": "string"
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A project of the same workspace. Omit to stay.",
+            "title": "Project Id"
           }
         },
-        "required": [
-          "project_id"
-        ],
         "title": "WhiteboardMove",
         "type": "object"
       },
@@ -21253,6 +22396,14 @@
             "description": "False for a dry run: nothing changed.",
             "title": "Applied",
             "type": "boolean"
+          },
+          "breadcrumbs": {
+            "description": "The parent page and its ancestors, from the root down. Only filled when one whiteboard is returned, empty in lists.",
+            "items": {
+              "$ref": "#/components/schemas/PageBreadcrumb"
+            },
+            "title": "Breadcrumbs",
+            "type": "array"
           },
           "created_at": {
             "format": "date-time",
@@ -21295,6 +22446,24 @@
             ],
             "description": "Who gains access, for a move to another project; null otherwise."
           },
+          "parent_page_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The page the whiteboard is nested under; null at the top level of the project.",
+            "title": "Parent Page Id"
+          },
+          "position": {
+            "description": "Order among the children of the parent page (sub-pages and whiteboards); meaningless at the top level.",
+            "title": "Position",
+            "type": "integer"
+          },
           "project_id": {
             "format": "uuid",
             "title": "Project Id",
@@ -21353,6 +22522,8 @@
           "id",
           "workspace_id",
           "project_id",
+          "parent_page_id",
+          "position",
           "title",
           "level_rank",
           "version",
@@ -21363,14 +22534,93 @@
           "updated_at",
           "trashed_at",
           "role",
+          "breadcrumbs",
           "applied",
           "move_change"
         ],
         "title": "WhiteboardMoved",
         "type": "object"
       },
+      "WhiteboardNode": {
+        "description": "A whiteboard nested under a page, as it appears in the tree: always a leaf.",
+        "properties": {
+          "has_children": {
+            "const": false,
+            "default": false,
+            "title": "Has Children",
+            "type": "boolean"
+          },
+          "has_preview": {
+            "title": "Has Preview",
+            "type": "boolean"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "level_rank": {
+            "title": "Level Rank",
+            "type": "integer"
+          },
+          "node": {
+            "const": "whiteboard",
+            "default": "whiteboard",
+            "title": "Node",
+            "type": "string"
+          },
+          "parent_id": {
+            "description": "The page the whiteboard is nested under.",
+            "format": "uuid",
+            "title": "Parent Id",
+            "type": "string"
+          },
+          "project_id": {
+            "format": "uuid",
+            "title": "Project Id",
+            "type": "string"
+          },
+          "title": {
+            "description": "May be empty: the whiteboard is untitled.",
+            "title": "Title",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "version": {
+            "description": "Version of the stored scene.",
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "node",
+          "id",
+          "project_id",
+          "parent_id",
+          "title",
+          "level_rank",
+          "has_children",
+          "has_preview",
+          "version",
+          "updated_at"
+        ],
+        "title": "WhiteboardNode",
+        "type": "object"
+      },
       "WhiteboardOut": {
         "properties": {
+          "breadcrumbs": {
+            "description": "The parent page and its ancestors, from the root down. Only filled when one whiteboard is returned, empty in lists.",
+            "items": {
+              "$ref": "#/components/schemas/PageBreadcrumb"
+            },
+            "title": "Breadcrumbs",
+            "type": "array"
+          },
           "created_at": {
             "format": "date-time",
             "title": "Created At",
@@ -21401,6 +22651,24 @@
             "title": "Level Rank",
             "type": "integer"
           },
+          "parent_page_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The page the whiteboard is nested under; null at the top level of the project.",
+            "title": "Parent Page Id"
+          },
+          "position": {
+            "description": "Order among the children of the parent page (sub-pages and whiteboards); meaningless at the top level.",
+            "title": "Position",
+            "type": "integer"
+          },
           "project_id": {
             "format": "uuid",
             "title": "Project Id",
@@ -21459,6 +22727,8 @@
           "id",
           "workspace_id",
           "project_id",
+          "parent_page_id",
+          "position",
           "title",
           "level_rank",
           "version",
@@ -21468,7 +22738,8 @@
           "created_at",
           "updated_at",
           "trashed_at",
-          "role"
+          "role",
+          "breadcrumbs"
         ],
         "title": "WhiteboardOut",
         "type": "object"
@@ -21722,6 +22993,11 @@
           "slug": {
             "title": "Slug",
             "type": "string"
+          },
+          "time_zone": {
+            "description": "IANA time zone of the workspace (`Europe/Rome`), which schedules follow.",
+            "title": "Time Zone",
+            "type": "string"
           }
         },
         "required": [
@@ -21731,7 +23007,8 @@
           "kind",
           "role",
           "clearance_rank",
-          "is_sample"
+          "is_sample",
+          "time_zone"
         ],
         "title": "WorkspaceOut",
         "type": "object"
@@ -25094,6 +26371,100 @@
         ]
       }
     },
+    "/api/v1/automation-rules/{rule_id}/matches": {
+      "get": {
+        "description": "The latest items the rule matches (its trigger and conditions), newest first.\n\nFor people who can change the rule. Only items both the caller and the rule's owner\ncan read appear, since the rule acts with its owner's access.",
+        "operationId": "matches_of_automation_rule",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "rule_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Rule Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 10,
+              "maximum": 50,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AutomationMatches"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Matches Of Automation Rule",
+        "tags": [
+          "automations"
+        ]
+      }
+    },
     "/api/v1/automation-rules/{rule_id}/restore-default": {
       "post": {
         "operationId": "restore_automation_rule_default",
@@ -25370,7 +26741,7 @@
     },
     "/api/v1/automation-rules/{rule_id}/runs": {
       "get": {
-        "description": "The latest runs of a rule, newest first: counts only, never content.",
+        "description": "The runs of a rule, newest first, a page at a time: counts only, never content.",
         "operationId": "list_automation_runs",
         "parameters": [
           {
@@ -25394,6 +26765,45 @@
               "title": "Limit",
               "type": "integer"
             }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "description": "Only runs that ended this way; running ones show without a filter.",
+            "in": "query",
+            "name": "outcome",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "done",
+                    "skipped",
+                    "failed"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only runs that ended this way; running ones show without a filter.",
+              "title": "Outcome"
+            }
           }
         ],
         "responses": {
@@ -25401,11 +26811,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/AutomationRunOut"
-                  },
-                  "title": "Response List Automation Runs",
-                  "type": "array"
+                  "$ref": "#/components/schemas/AutomationRunPage"
                 }
               }
             },
@@ -34589,6 +35995,167 @@
         ]
       }
     },
+    "/api/v1/databases/{database_id}/calculations": {
+      "get": {
+        "description": "The same as the POST variant, for clients limited to reading (read-only tokens).",
+        "operationId": "calculate_database_by_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "database_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Database Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The body of the POST variant as JSON, for read-only tokens.",
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 20000,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The body of the POST variant as JSON, for read-only tokens.",
+              "title": "Q"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DatabaseCalculations"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Calculate Database By Get",
+        "tags": [
+          "databases"
+        ]
+      },
+      "post": {
+        "description": "The calculations shown under the columns of a view, for the rows it matches.\n\nOnly rows and values the caller can read are used. A calculation that would\ntake too much has no value and the code `too_large`: never a partial number.",
+        "operationId": "calculate_database",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "database_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Database Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DatabaseCalculationQuery"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DatabaseCalculations"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Calculate Database",
+        "tags": [
+          "databases"
+        ]
+      }
+    },
     "/api/v1/databases/{database_id}/export": {
       "get": {
         "description": "The rows the caller can read as CSV, filtered and ordered like the view if one is given.",
@@ -35582,6 +37149,88 @@
         ]
       }
     },
+    "/api/v1/databases/{database_id}/rows/bulk-restore": {
+      "post": {
+        "description": "Take up to 500 rows out of the trash. Answers 404 unless the caller can read all.",
+        "operationId": "bulk_restore_database_rows",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "database_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Database Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DatabaseBulkRestore"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DatabaseBulkOutcome"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Bulk Restore Database Rows",
+        "tags": [
+          "databases"
+        ]
+      }
+    },
     "/api/v1/databases/{database_id}/rows/bulk-trash": {
       "post": {
         "description": "Move up to 500 rows to the trash. Answers 404 unless the caller can read all.",
@@ -36418,6 +38067,16 @@
             },
             "description": "Not signed in, or the credential is invalid or expired."
           },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
           "422": {
             "content": {
               "application/json": {
@@ -36498,6 +38157,26 @@
             },
             "description": "The caller is not allowed to do this."
           },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state."
+          },
           "422": {
             "content": {
               "application/json": {
@@ -36569,6 +38248,26 @@
               }
             },
             "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state."
           },
           "422": {
             "content": {
@@ -36642,6 +38341,26 @@
             },
             "description": "The caller is not allowed to do this."
           },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state."
+          },
           "422": {
             "content": {
               "application/json": {
@@ -36713,6 +38432,26 @@
               }
             },
             "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state."
           },
           "422": {
             "content": {
@@ -38096,9 +39835,28 @@
     },
     "/api/v1/memory/items": {
       "get": {
-        "description": "What the caller can read in the memory, most recent first.\n\nWithout `workspace_id` or `project_id` the list spans every workspace of\nthe caller. Results depend on the caller's access.",
+        "description": "What the caller can read in the memory, most recent first.\n\nWithout `workspace_id` or `project_id` the list spans every workspace of\nthe caller. Results depend on the caller's access. With `q` the items are\nthose the search finds, best match first, under the same filters.",
         "operationId": "list_memory_items",
         "parameters": [
+          {
+            "description": "Words to look for, through the search: every word must match, the best matches come first instead of the most recent, and the other filters apply. Only what the search reads is found, so combined with `review_status` it is `approved`.",
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 500,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Words to look for, through the search: every word must match, the best matches come first instead of the most recent, and the other filters apply. Only what the search reads is found, so combined with `review_status` it is `approved`.",
+              "title": "Q"
+            }
+          },
           {
             "in": "query",
             "name": "workspace_id",
@@ -38131,6 +39889,25 @@
                 }
               ],
               "title": "Project Id"
+            }
+          },
+          {
+            "description": "Items at exactly this confidentiality level.",
+            "in": "query",
+            "name": "level_rank",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Items at exactly this confidentiality level.",
+              "title": "Level Rank"
             }
           },
           {
@@ -38307,6 +40084,24 @@
               ],
               "description": "Facts confirmed by a human, or not.",
               "title": "Verified"
+            }
+          },
+          {
+            "description": "Items with this label (exact match).",
+            "in": "query",
+            "name": "label",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Items with this label (exact match).",
+              "title": "Label"
             }
           },
           {
@@ -40557,7 +42352,7 @@
     },
     "/api/v1/messages/{message_id}/references": {
       "get": {
-        "description": "The memory items and pages the message refers to, as the caller may see them.\n\nAn item or a page the caller cannot open is a placeholder (`restricted` or\n`removed`) without title or excerpt: the citations of an answer of the\nassistant are checked for every reader, also one who joined later.",
+        "description": "The memory items, pages and whiteboards the message refers to, as the caller may see\nthem.\n\nAn item, a page or a whiteboard the caller cannot open is a placeholder (`restricted` or\n`removed`) without title or excerpt: the citations of an answer of the\nassistant are checked for every reader, also one who joined later.",
         "operationId": "get_message_references",
         "parameters": [
           {
@@ -42386,7 +44181,7 @@
         ]
       },
       "patch": {
-        "description": "Rename the page or change its icon.",
+        "description": "Rename the page, change its icon or whether it uses the full width of the window.",
         "operationId": "update_page",
         "parameters": [
           {
@@ -42534,7 +44329,7 @@
     },
     "/api/v1/pages/{page_id}/children": {
       "get": {
-        "description": "Children the caller can open. Others are left out without a trace.",
+        "description": "Children the caller can open, in order: sub-pages (``node`` ``page``) and the\nwhiteboards nested under the page (``node`` ``whiteboard``, always leaves).\nOthers are left out without a trace.",
         "operationId": "list_page_children",
         "parameters": [
           {
@@ -42554,7 +44349,21 @@
               "application/json": {
                 "schema": {
                   "items": {
-                    "$ref": "#/components/schemas/PageNode"
+                    "discriminator": {
+                      "mapping": {
+                        "page": "#/components/schemas/PageNode",
+                        "whiteboard": "#/components/schemas/WhiteboardNode"
+                      },
+                      "propertyName": "node"
+                    },
+                    "oneOf": [
+                      {
+                        "$ref": "#/components/schemas/PageNode"
+                      },
+                      {
+                        "$ref": "#/components/schemas/WhiteboardNode"
+                      }
+                    ]
                   },
                   "title": "Response List Page Children",
                   "type": "array"
@@ -42898,7 +44707,7 @@
         ]
       },
       "post": {
-        "description": "Add a block at the end of the page that a rule keeps answering, and fill it now.",
+        "description": "Add a block to the page that a rule keeps answering, and fill it now.\n\nIt goes after `after_block_id`, at the start (`at_start`) or, by default, at the end.",
         "operationId": "create_living_block",
         "parameters": [
           {
@@ -45353,6 +47162,26 @@
             },
             "description": "Not found, or out of the caller's reach."
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The content is too large."
+          },
           "422": {
             "content": {
               "application/json": {
@@ -46182,7 +48011,7 @@
         ]
       },
       "post": {
-        "description": "Create a whiteboard. Its level defaults to the default level of the project.",
+        "description": "Create a whiteboard, at the top level of the project or under one of its pages.\n\nIts level defaults to the level of the page, or to the default level of the\nproject. A page the caller cannot open, of another project or in the trash\nis 404 ``whiteboard.parent_not_found``; a database is 409\n``whiteboard.parent_not_allowed``; a level below the page's is 409\n``whiteboard.level_below_parent``.",
         "operationId": "create_whiteboard",
         "parameters": [
           {
@@ -46246,6 +48075,16 @@
               }
             },
             "description": "Not found, or out of the caller's reach."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state."
           },
           "422": {
             "content": {
@@ -47992,6 +49831,72 @@
         ]
       }
     },
+    "/api/v1/whiteboards/{whiteboard_id}/backlinks": {
+      "get": {
+        "description": "The pages that embed the whiteboard (or cite its memory mirror) and that the caller\ncan open, most recently changed first. Empty while the whiteboard is in the trash.",
+        "operationId": "list_whiteboard_backlinks",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "whiteboard_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Whiteboard Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/PageBacklink"
+                  },
+                  "title": "Response List Whiteboard Backlinks",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "List Whiteboard Backlinks",
+        "tags": [
+          "whiteboards"
+        ]
+      }
+    },
     "/api/v1/whiteboards/{whiteboard_id}/images": {
       "post": {
         "description": "Upload an image for the scene, at the level of the whiteboard.\n\nAnswers with the reference to put in the ``files`` of the document under the\n``fileId`` of the image element. The image is read from ``url``.",
@@ -48158,7 +50063,7 @@
     },
     "/api/v1/whiteboards/{whiteboard_id}/move": {
       "post": {
-        "description": "Move the whiteboard to another project of the same workspace, with its images.\n\nThe caller needs the editor role in both projects. A move whose target\nreaders would gain access (``move_change``) is previewed with ``dry_run``\nand needs ``confirm_widening`` and a browser session (409\n``whiteboard.widening_confirmation_required`` with ``params.move_change``).",
+        "description": "Move the whiteboard under a page or to the top level, in its project or another\nproject of the same workspace, with its images.\n\nUnder a page (``parent_page_id``, which the caller must be able to open, in\nthe target project, not in the trash nor a database) it is placed before\n``before_id`` or last, and raised to the page's level when that is higher.\nAnother project needs the editor role there too. A move whose target\nreaders would gain access (``move_change``) is previewed with ``dry_run``\nand needs ``confirm_widening`` and a browser session (409\n``whiteboard.widening_confirmation_required`` with ``params.move_change``).\nErrors: 404 ``whiteboard.parent_not_found``, 409 ``whiteboard.parent_not_allowed``,\n409 ``whiteboard.before_not_sibling``.",
         "operationId": "move_whiteboard",
         "parameters": [
           {
@@ -48213,6 +50118,16 @@
             },
             "description": "The caller is not allowed to do this."
           },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
           "409": {
             "content": {
               "application/json": {
@@ -48250,7 +50165,7 @@
     },
     "/api/v1/whiteboards/{whiteboard_id}/preview": {
       "get": {
-        "description": "The preview image of the whiteboard, for whoever can open it.",
+        "description": "The preview image of the whiteboard, for whoever can open it.\n\nAlso what a page shows for an embedded whiteboard. The answer carries an\n``ETag`` of the image: a browser keeps it privately and revalidates it on\nevery use (``If-None-Match`` answers 304 when it did not change), so access\nis checked every time and nobody else is served it.",
         "operationId": "get_whiteboard_preview",
         "parameters": [
           {
@@ -49612,7 +51527,7 @@
         ]
       },
       "post": {
-        "description": "Create a rule: editors for a project, admins for the whole workspace.\n\nThe rule runs with the caller's access, checked again on every run.",
+        "description": "Create a rule: editors for a project, admins for the whole workspace.\n\nThe rule runs with the caller's access, checked again on every run: from a browser\nsession, not with an access token.",
         "operationId": "create_automation_rule",
         "parameters": [
           {
@@ -49697,6 +51612,222 @@
           }
         ],
         "summary": "Create Automation Rule",
+        "tags": [
+          "automations"
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/automation-rules/dry-run": {
+      "post": {
+        "description": "Show what a rule that is not saved yet would write, like the dry run of a saved rule.\n\nNeeds what creating the rule needs, from a browser session: the caller would be its\nowner. The model is called and its usage counted against the daily budget; no rule, run\nor audit event is recorded.",
+        "operationId": "dry_run_unsaved_automation_rule",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AutomationRuleDryRunRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AutomationDryRun"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Dry Run Unsaved Automation Rule",
+        "tags": [
+          "automations"
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/automation-rules/matches": {
+      "post": {
+        "description": "The latest items a rule that is not saved yet would match, to see examples.\n\nNeeds what creating the rule needs, from a browser session. Only items the caller can\nread appear.",
+        "operationId": "matches_of_unsaved_automation_rule",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 10,
+              "maximum": 50,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AutomationRuleDraft"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AutomationMatches"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Matches Of Unsaved Automation Rule",
         "tags": [
           "automations"
         ]
