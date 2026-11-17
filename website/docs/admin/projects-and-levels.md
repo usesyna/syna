@@ -11,7 +11,7 @@ Every workspace starts with a project named General, visible to the whole worksp
 
 ### Create a project
 
-An owner or admin creates one with `POST /api/v1/workspaces/{workspace_id}/projects`.
+Owners and admins open **Projects**, **All projects** in the sidebar (or the **+** beside **Projects**) and choose **New project**: a name, **Who can see it** (everyone in the workspace, or only people you add), the **Default confidentiality level**, and what happens to **Facts Syna extracts from your sources** (use them right away, or review them first). Through the API, `POST /api/v1/workspaces/{workspace_id}/projects` takes:
 
 | Field | Meaning |
 | --- | --- |
@@ -25,6 +25,10 @@ An owner or admin creates one with `POST /api/v1/workspaces/{workspace_id}/proje
 
 The default level is what new content in the project gets when the author does not pick one, and the level a connection takes when you do not choose. A person whose clearance is below the default level must choose a level within their clearance.
 
+### Project settings
+
+Each project's settings are the **Settings** tab of its page, for the people who manage it: the admins of the project and the workspace's owners and admins. There you change its name, **Who can see it**, its default level, the review of extracted facts and its **Members**, and export it (see [Exports](../use/exports.md)). The old address `/settings/projects/<project>` leads there.
+
 ### Visibility
 
 - `workspace`: every active member of the workspace reaches the project with their workspace role.
@@ -34,11 +38,11 @@ Owners and admins always reach every project. Making a project private does not 
 
 ### Make a project private
 
-Change `visibility` with `PATCH /api/v1/projects/{project_id}`. Narrowing, from `workspace` to `private`, takes effect at once and needs no confirmation. Add the people who should keep access first (see below), because everyone else loses the project the moment you save.
+In the project's **Settings** tab, choose **Only people you add** and **Save changes**: the dialog lists how many people lose access at once and asks you to confirm with **Make it private**. Add the people who should keep access first (see below). Through the API, change `visibility` with `PATCH /api/v1/projects/{project_id}`; narrowing takes effect at once.
 
 ### Make a private project visible to the workspace
 
-This widens the audience, so Syna asks you to look first.
+This widens the audience, so Syna asks you to look first. In the **Settings** tab, choose **Everyone in** the workspace and **Save changes**: the dialog says how many more people will be able to open the project and everything in it up to their clearance, and you confirm with **Open to everyone**. Through the API:
 
 1. Send `visibility: workspace` with `dry_run: true`. Nothing changes. The answer lists who would gain access, counted by role and clearance, without names.
 2. Send the change again with `confirm_widening: true`. Without it, Syna answers 409 `project.widening_confirmation_required` and includes the same preview.
@@ -47,7 +51,7 @@ Widening needs a browser session, not an access token. Even when nobody gains ac
 
 ### Project members and project roles
 
-A project can have explicit members. They matter most in a private project, where they are the only way in besides owners and admins, but they also work in a workspace project.
+A project can have explicit members, listed under **Members** in its **Settings** tab (**Add a member**, a role per person, **Remove**). They matter most in a private project, where they are the only way in besides owners and admins, but they also work in a workspace project.
 
 - Add a workspace member with `POST /api/v1/projects/{project_id}/members`, with `user_id` and an optional `role`. The person must already be a member of the workspace.
 - A `role` of `admin`, `editor` or `viewer` replaces the person's workspace role inside this project. Someone who is a viewer in the workspace can be an editor in one project, and an editor can be limited to viewer in another. A `role` of null keeps the workspace role.
@@ -74,6 +78,8 @@ The defaults are:
 Owners have unlimited clearance, whatever the levels are.
 
 ### Add, rename and recolour levels
+
+In **Settings**, **Levels**, owners and admins see the levels from the most open to the most restricted with how many members can see each, **Edit** one, or **Add a level** between two or at the end. Through the API:
 
 - List the levels with `GET /api/v1/workspaces/{workspace_id}/levels`. Any member can read the list.
 - Add one with `POST /api/v1/workspaces/{workspace_id}/levels`, with a `name` of 1 to 60 characters, a `rank` of 0 or more, and a `color` in the form `#RRGGBB`. The name and the rank must be new in the workspace.

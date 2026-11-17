@@ -5,7 +5,7 @@ description: Read the append-only record of who changed what in a workspace, fil
 
 The audit log is the record of changes that matter: who joined, who got which role or clearance, which project became visible to whom, which connection was retargeted, which page was published. It is append-only. The database refuses updates and deletes of its rows, and the rows hold no references that would delete them with a user, a token or a workspace, so an event outlives all three.
 
-Owners and admins read the log of their workspace. The route is under `/api/v1`.
+Owners and admins read the log of their workspace in **Settings**, **Activity**: everything that changed who can see what, and who did it. Nothing there can be edited or deleted. Events about a conversation (a private channel, a direct conversation, a webhook of a channel) are shown only to an admin who can read that conversation at that moment: an admin who is not part of a private conversation does not see its events. The route below is under `/api/v1`.
 
 ## Read the log
 
@@ -60,6 +60,10 @@ Actions are grouped by what they concern. The list is not exhaustive: new featur
 | Memory | `memory_item.raise_level`, `memory_item.lower_level`, `memory_item.change_audience`, `memory_item.trash`, `memory_item.restore`, `memory_item.purge`, `memory_item.verify`, `memory_report.create`, `memory_report.resolve` |
 | Databases and files | `database.export`, `database.import`, `attachment.create`, `attachment.trash`, `attachment.purge` |
 | Rules | `automation_rule.*` events such as run and pause |
+| Conversations | `conversation.create`, `conversation.update`, `conversation.archive`, `conversation.unarchive`, `conversation.change_visibility`, `conversation.change_level`, `conversation.change_memory`, `conversation_member.add`, `conversation_member.change_role`, `conversation_member.remove`, `member.convert_guest` |
+| Bots and webhooks | `bot.create`, `bot.update`, `bot.deactivate`, `bot.reactivate`, `bot_token.*`, `bot.events_*`; `webhook.create`, `webhook.update`, `webhook.pause`, `webhook.resume`, `webhook.rotate_secret`, `webhook.revoke` (on the channel, with `webhook_id`) |
+| Agents | `mcp.write`: every write through the agent server, on what it changed, with the token and the client |
+| Exports | `export.request`, `export.download` |
 
 Changes that widen an audience carry the numbers that matter. A visibility change records how many people gained access, and a retarget records the audience before and after.
 

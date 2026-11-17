@@ -5,7 +5,7 @@ description: Invite people, choose their role and clearance, see who can reach w
 
 This page is for the owners and admins of a company workspace. It covers how people join, how you decide what they can do and read, how you check who has access to what, and how you take access away. For the ideas behind roles and levels, read [roles, levels and projects](../concepts/access.md).
 
-Syna has no email. It never sends an invitation, a reminder or a notification by email. You copy an invitation link and send it to the person yourself.
+Everything here is in **Settings** (account menu at the bottom of the sidebar), tab **People**, and tab **Access** for the overview. Every member can open **People** and see who is in the workspace; only owners and admins change anything. People from outside the company who only take part in some channels are [guests](guests.md).
 
 ## Roles
 
@@ -24,7 +24,14 @@ A personal workspace has one member and takes no invitations.
 
 ## Invite people
 
-Create an invitation for an email address with `POST /api/v1/workspaces/{workspace_id}/invites`. The fields are:
+1. Open **Settings**, **People**, and choose **Invite people**.
+2. Enter one or more e-mail addresses, and choose the **Role** and the **Clearance** they will have, and optionally projects to join.
+3. Choose **Create invitation**. Each person gets a link that works once, shown to you once.
+4. Send each link to its person. When the server sends e-mail, Syna e-mails it too; otherwise the dialog says "Syna doesn't send email on this server yet": share the link yourself.
+
+The person opens the link and creates an account with a name and a password, or signs in and joins if they already have one.
+
+Through the API, create an invitation with `POST /api/v1/workspaces/{workspace_id}/invites`. The fields are:
 
 | Field | Meaning |
 | --- | --- |
@@ -42,6 +49,8 @@ The answer to a creation carries `link`, in the form `<SYNA_PUBLIC_BASE_URL>/inv
 The link is valid for `SYNA_INVITE_LIFETIME_DAYS` days, 7 by default. The person opens it, and either creates an account with a name and a password or, if they already have an account with that email, signs in and joins. A person whose address matches an existing account must sign in first, because Syna will not create a second account for the same address. Someone who signs in with a different address cannot use the invitation.
 
 ### Manage pending invitations
+
+Pending invitations are listed on **People** under the members, with **New link** (the previous link stops working at once and the expiry starts again) and withdraw. Through the API:
 
 - List them with `GET /api/v1/workspaces/{workspace_id}/invites`. Each shows the email, role, clearance, projects, who invited, and when it expires.
 - Revoke one with `DELETE /api/v1/workspaces/{workspace_id}/invites/{invite_id}`.
@@ -66,7 +75,7 @@ A sensible default is the lowest clearance that lets the person do their job. Cl
 
 ## Change a role or clearance
 
-`PATCH /api/v1/workspaces/{workspace_id}/members/{user_id}` takes any of `role`, `clearance_rank` and `status`. Access is computed on every request, so the change takes effect immediately.
+On **People**, open a member: **Role and clearance of** the person sets both, and changes apply at once. Through the API, `PATCH /api/v1/workspaces/{workspace_id}/members/{user_id}` takes any of `role`, `clearance_rank` and `status`. Access is computed on every request, so the change takes effect immediately.
 
 An owner shows a clearance of 2147483647 in the member list. That number means unlimited.
 
@@ -74,7 +83,7 @@ An owner shows a clearance of 2147483647 in the member list. That number means u
 
 `GET /api/v1/workspaces/{workspace_id}/members` lists every member with role, clearance, status, whether the account is active, and the date they joined.
 
-`GET /api/v1/workspaces/{workspace_id}/access` is the access overview. It answers two questions from one answer.
+**Settings**, **Access** is the access overview: pick a person or a project. Through the API it is `GET /api/v1/workspaces/{workspace_id}/access`. It answers two questions from one answer.
 
 - What can this person see? Find the member. It lists the projects they reach, each with their effective role in that project, and their clearance. They read those projects up to that clearance.
 - Who can see this project, and up to which level? Read down the same answer for one project: every member who has it in their projects reads it, each up to their own clearance.
@@ -85,7 +94,7 @@ The overview is computed with the same rules that every search, page and answer 
 
 ## Suspend, reactivate or remove someone
 
-Use `PATCH .../members/{user_id}` with `status` set to `suspended` to take access away and keep the membership. The person stays in the member list, their projects and role are kept, and `status` set to `active` brings them back. A suspended member has no access to the workspace at all.
+On **People**, **Suspend** takes access away and keeps the membership, and **Remove from workspace** removes it. Through the API, use `PATCH .../members/{user_id}` with `status` set to `suspended` to take access away and keep the membership. The person stays in the member list, their projects and role are kept, and `status` set to `active` brings them back. A suspended member has no access to the workspace at all.
 
 Use `DELETE /api/v1/workspaces/{workspace_id}/members/{user_id}` to remove a member. Their project memberships go with it. They can be invited again later.
 
