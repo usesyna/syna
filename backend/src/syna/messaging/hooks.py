@@ -257,12 +257,11 @@ async def create_webhook(
     access: ConversationAccess,
     payload: IncomingWebhookCreate,
 ) -> IncomingWebhookCreated:
-    """Whoever holds the secret posts to the readers of the channel: for a private channel,
-    a person at a browser decides."""
+    """Whoever holds the secret posts to the readers of the channel: a new party is let in
+    by a person at a browser, in a public channel too."""
     _require_manager(access)
     conversation = access.conversation
-    if conversation.is_private:
-        permissions.ensure_browser_session(principal)
+    permissions.ensure_browser_session(principal)
     if conversation.archived_at is not None:
         raise ApiError(
             status.HTTP_409_CONFLICT, "conversation.archived", "This conversation is archived"
@@ -313,8 +312,13 @@ async def require_webhook(
 
 
 async def update_webhook(
-    session: AsyncSession, webhook: IncomingWebhook, payload: IncomingWebhookUpdate
+    session: AsyncSession,
+    principal: Principal,
+    webhook: IncomingWebhook,
+    payload: IncomingWebhookUpdate,
 ) -> None:
+    """Rename it, change how its posts look, pause it. Lifting a pause lets its holder post
+    again: a browser session."""
     changes = payload.model_dump(exclude_unset=True)
     changed = []
     for field in ("name", "display_name", "icon"):
@@ -326,6 +330,8 @@ async def update_webhook(
             changed.append(field)
     paused = changes.get("paused")
     if paused is not None and (webhook.paused_at is not None) != paused:
+        if not paused:
+            permissions.ensure_browser_session(principal)
         webhook.paused_at = datetime.now(UTC) if paused else None
         changed.append("paused")
     if not changed:
@@ -337,7 +343,11 @@ async def update_webhook(
     await _emit(session, action, webhook, changed=changed)
 
 
-async def rotate_secret(session: AsyncSession, webhook: IncomingWebhook) -> IncomingWebhookCreated:
+async def rotate_secret(
+    session: AsyncSession, principal: Principal, webhook: IncomingWebhook
+) -> IncomingWebhookCreated:
+    """A new secret is handed to whoever asks for it: a browser session, as to create one."""
+    permissions.ensure_browser_session(principal)
     secret = new_token(SECRET_PREFIX)
     webhook.secret = crypto.encrypt(secret)
     await session.flush()

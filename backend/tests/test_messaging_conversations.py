@@ -655,6 +655,31 @@ async def test_a_token_cannot_grant_access_or_weaken_a_protection(
     assert lowered.status_code == 200, lowered.text
 
 
+async def test_a_token_creates_no_channel_below_the_default_level_of_the_project(
+    api: Api, world: World
+) -> None:
+    """A channel below the level the project gives its content is open to people that
+    content is not: a person at a browser chooses that, as they do to lower a level."""
+    token, _ = await api.token(world.editor, include_conversations=True)
+    url = f"/projects/{world.general}/channels"
+    refused = await token.post(url, json={"name": "lobby", "level_rank": 0})
+    assert refused.status_code == 403
+    assert refused.json()["code"] == "conversation.level_below_default"
+    assert refused.json()["params"] == {"default_level_rank": 10}
+    listed = await world.editor.client.get(f"/workspaces/{world.acme}/channels")
+    assert listed.json() == []
+
+    # At the default or without a level, the token creates it.
+    for name, level in (("plain", None), ("default", 10)):
+        created = await token.post(url, json={"name": name, "level_rank": level})
+        assert created.status_code == 201, created.text
+        assert created.json()["level_rank"] == (level or 10)
+    # A browser session keeps the choice.
+    assert (await create_channel(world.editor, world.general, "lobby", level_rank=0))[
+        "level_rank"
+    ] == 0
+
+
 async def test_a_token_does_not_bring_a_returning_person_back_into_a_direct_conversation(
     api: Api, world: World, peer: Actor
 ) -> None:

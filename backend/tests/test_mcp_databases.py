@@ -6,16 +6,19 @@ import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.databases import access as database_access
-from syna.databases import compute, rows
+from syna.databases import calculations, compute, rows
 from syna.mcp import content
 from syna.mcp.server import rate_limit
+from syna.pages.realtime import CLOSE_FORBIDDEN
 
 from .ask_support import FakeChat, install_models
 from .conftest import Api, World
-from .database_support import add_property, create_database, create_row
+from .database_support import add_property, create_database, create_row, option_id
 from .mcp_support import call, connect, ok
 from .search_support import run_jobs
 from .test_database_memory import sync_marked
+from .test_mcp_conversations import revoke
+from .test_pages_realtime import Collaborator, Server, eventually, server  # noqa: F401
 
 
 @pytest.fixture(autouse=True)
@@ -65,7 +68,8 @@ async def test_a_row_reads_as_its_values_above_its_body(
         editor_view = await ok(client, "get_page", id=suppliers["row_id"])
 
     assert owner_view.data["page"]["kind"] == "row"
-    assert owner_view.data["page"]["can_edit"] is False
+    assert owner_view.data["page"]["can_edit"] is True
+    assert owner_view.data["body"] == "Delivers on Tuesdays."
     assert owner_view.data["database_id"] == suppliers["database"]["id"]
     assert owner_view.data["markdown"] == (
         "- **Notes:** organic watercress and basil\n"
@@ -157,14 +161,11 @@ async def test_agent_writes_keep_the_database_rules(
         inside = await call(
             client, "create_page", project_id=world.general, title="Stray", parent_id=database_id
         )
-        row = await call(client, "update_page", id=suppliers["row_id"], markdown="x", mode="append")
         database = await call(client, "update_page", id=database_id, markdown="x", base_version=0)
         listed = await ok(client, "list_pages", parent_id=database_id)
 
     assert inside.error["code"] == "request.conflict"
     assert inside.error["message"] == "Only rows go inside a database"
-    assert row.error["code"] == "page.not_text"
-    assert "row of a database" in row.error["message"]
     assert database.error["code"] == "page.not_text"
     assert [page["title"] for page in listed.data["pages"]] == ["Acme Farms"]
 
@@ -193,3 +194,934 @@ async def test_answers_cite_rows_with_their_title_and_link(
     assert (cited["title"], cited["page_id"]) == ("Acme Farms", suppliers["row_id"])
     assert cited["link"] == content.page_link(uuid.UUID(suppliers["row_id"]))
     assert fake.calls()
+
+
+# --- The database tools -----------------------------------------------------
+
+LONG_NOTE = "watercress " * 150
+
+
+@pytest.fixture
+async def tasks(world: World) -> dict:
+    """Tasks (Public, General): two rows the editor reads, one above the editor's clearance,
+    and a database in the private project the editor is no member of."""
+    database = await create_database(world.editor, world.general, "Tasks", level_rank=0)
+    status = await add_property(
+        world.editor, database, "Status", "select", options=[{"name": "Todo"}, {"name": "Done"}]
+    )
+    points = await add_property(world.editor, database, "Points", "number")
+    owner = await add_property(world.editor, database, "Owner", "person")
+    notes = await add_property(world.editor, database, "Notes", "text")
+    spec = await create_row(
+        world.editor,
+        database,
+        "Write spec",
+        values={"Status": "Todo", "Points": 3, "Owner": [str(world.editor.id)], "Notes": LONG_NOTE},
+    )
+    ship = await create_row(world.editor, database, "Ship", values={"Status": "Done", "Points": 5})
+    secret = await create_row(
+        world.owner,
+        database,
+        "Acquisition plan",
+        values={"Status": "Done", "Points": 100},
+        level_rank=20,
+    )
+    hidden = await create_database(world.owner, world.secret, "Board minutes", level_rank=0)
+    return {
+        "database": database,
+        "status": status,
+        "points": points,
+        "owner": owner,
+        "notes": notes,
+        "spec": spec,
+        "ship": ship,
+        "secret": secret,
+        "hidden": hidden,
+    }
+
+
+def same_refusal(refused, missing) -> None:
+    assert refused.error == missing.error, (refused.text, missing.text)
+    assert refused.text == missing.text
+
+
+async def test_list_databases_lists_what_the_token_opens(
+    api: Api, world: World, tasks: dict
+) -> None:
+    internal = await create_database(world.editor, world.general, "Roadmap", level_rank=10)
+    async with connect(await token(api, world.editor)) as client:
+        everywhere = await ok(client, "list_databases")
+        in_general = await ok(client, "list_databases", project_id=world.general)
+        first = await ok(client, "list_databases", limit=1)
+        missing = await call(client, "list_databases", project_id=str(uuid.uuid4()))
+        hidden = await call(client, "list_databases", project_id=world.secret)
+    async with connect(await token(api, world.editor, max_level_rank=0)) as client:
+        capped = await ok(client, "list_databases", workspace_id=world.acme)
+    async with connect(await token(api, world.owner, project_ids=[world.general])) as client:
+        restricted = await ok(client, "list_databases")
+
+    titles = {entry["title"] for entry in everywhere.data["databases"]}
+    assert titles == {"Tasks", "Roadmap"}
+    assert {entry["title"] for entry in in_general.data["databases"]} == titles
+    tasks_entry = next(e for e in everywhere.data["databases"] if e["title"] == "Tasks")
+    assert tasks_entry["level"] == {"rank": 0, "name": "Public"}
+    assert tasks_entry["untrusted"] is True
+    assert everywhere.data["untrusted_content"] is True
+    assert everywhere.text.startswith(content.UNTRUSTED_PREFACE)
+    assert (everywhere.data["has_more"], first.data["has_more"]) == (False, True)
+    assert "Board minutes" not in everywhere.dump()
+    same_refusal(hidden, missing)
+    assert [entry["id"] for entry in capped.data["databases"]] == [tasks["database"]["id"]]
+    assert internal["id"] not in capped.dump()
+    # The owner reaches the private project, but not with a token limited to General.
+    assert {entry["title"] for entry in restricted.data["databases"]} == {"Tasks", "Roadmap"}
+
+
+async def test_get_database_reads_its_properties_and_views(
+    api: Api, world: World, tasks: dict
+) -> None:
+    async with connect(await token(api, world.viewer, read_only=True)) as client:
+        found = await ok(client, "get_database", database_id=tasks["database"]["id"])
+        missing = await call(client, "get_database", database_id=str(uuid.uuid4()))
+        hidden = await call(client, "get_database", database_id=tasks["hidden"]["id"])
+        row = await call(client, "get_database", database_id=tasks["spec"]["id"])
+
+    properties = {prop["name"]: prop for prop in found.data["properties"]}
+    assert set(properties) == {"Name", "Status", "Points", "Owner", "Notes"}
+    assert properties["Status"]["id"] == tasks["status"]["id"]
+    assert [o["name"] for o in properties["Status"]["config"]["options"]] == ["Todo", "Done"]
+    assert [view["layout"] for view in found.data["views"]] == ["table"]
+    assert found.data["database"]["can_edit"] is False
+    assert found.data["database"]["untrusted"] is True
+    assert f"- Status (select: Todo, Done) id={tasks['status']['id']}" in found.text
+    assert "Write spec" not in found.dump()
+    assert missing.error["code"] == "database.not_found"
+    same_refusal(hidden, missing)
+    same_refusal(row, missing)
+
+
+async def test_query_database_takes_names_and_returns_values_by_id(
+    api: Api, world: World, tasks: dict
+) -> None:
+    database_id = tasks["database"]["id"]
+    async with connect(await token(api, world.editor, read_only=True)) as client:
+        done = await ok(
+            client,
+            "query_database",
+            database_id=database_id,
+            filter={"property": "status", "operator": "equals", "value": "done"},
+        )
+        by_points = await ok(
+            client,
+            "query_database",
+            database_id=database_id,
+            sorts=[{"property": "Points", "direction": "descending"}],
+            limit=1,
+        )
+        following = await ok(
+            client,
+            "query_database",
+            database_id=database_id,
+            sorts=[{"property": "Points", "direction": "descending"}],
+            limit=1,
+            cursor=by_points.data["next_cursor"],
+        )
+        grouped = await ok(client, "query_database", database_id=database_id, group_by="Status")
+        todo_key = next(g["key"] for g in grouped.data["groups"] if g["name"] == "Todo")
+        one_group = await ok(
+            client,
+            "query_database",
+            database_id=database_id,
+            group_by="Status",
+            group={"key": todo_key},
+        )
+        searched = await ok(client, "query_database", database_id=database_id, search="spec")
+        unknown = await call(
+            client,
+            "query_database",
+            database_id=database_id,
+            filter={"property": "Colour", "operator": "equals", "value": "red"},
+        )
+        too_many = await call(client, "query_database", database_id=database_id, limit=101)
+    async with connect(await token(api, world.owner)) as client:
+        everything = await ok(client, "query_database", database_id=database_id)
+
+    assert [row["title"] for row in done.data["rows"]] == ["Ship"]
+    assert done.data["total"] == 1
+    assert [row["title"] for row in by_points.data["rows"]] == ["Ship"]
+    assert by_points.data["total"] == 2
+    assert [row["title"] for row in following.data["rows"]] == ["Write spec"]
+    assert following.data["next_cursor"] is None
+    assert {(g["name"], g["count"]) for g in grouped.data["groups"]} == {
+        (None, 0),
+        ("Todo", 1),
+        ("Done", 1),
+    }
+    assert [row["title"] for row in one_group.data["rows"]] == ["Write spec"]
+    assert [row["title"] for row in searched.data["rows"]] == ["Write spec"]
+    assert unknown.error["code"] == "database.invalid"
+    assert too_many.error["code"] == "request.invalid"
+    assert everything.data["total"] == 3
+
+    spec = following.data["rows"][0]
+    values = spec["values"]
+    assert values[tasks["status"]["id"]] == {"name": "Status", "type": "select", "value": "Todo"}
+    assert values[tasks["points"]["id"]]["value"] == 3
+    assert values[tasks["owner"]["id"]]["value"] == [{"id": str(world.editor.id), "name": "Editor"}]
+    # A long value is shortened in a list of rows: get_row reads it whole.
+    assert spec["shortened"] is True
+    assert len(values[tasks["notes"]["id"]]["value"]) == 1001
+    assert spec["untrusted"] is True
+    assert "Acquisition plan" not in by_points.dump() + grouped.dump() + done.dump()
+    assert "Status: Todo; Points: 3" in following.text
+
+
+async def test_get_row_reads_every_value_and_the_version(
+    api: Api, world: World, tasks: dict
+) -> None:
+    async with connect(await token(api, world.editor, max_level_rank=0)) as client:
+        found = await ok(client, "get_row", row_id=tasks["spec"]["id"])
+        missing = await call(client, "get_row", row_id=str(uuid.uuid4()))
+        hidden = await call(client, "get_row", row_id=tasks["secret"]["id"])
+        database = await call(client, "get_row", row_id=tasks["database"]["id"])
+
+    row = found.data["row"]
+    assert row["title"] == "Write spec"
+    assert row["version"] == 0
+    assert row["database_id"] == tasks["database"]["id"]
+    assert row["values"][tasks["notes"]["id"]]["value"] == LONG_NOTE
+    assert "shortened" not in row
+    assert f"Status (select) id={tasks['status']['id']}: Todo" in found.text
+    assert missing.error["code"] == "database_row.not_found"
+    same_refusal(hidden, missing)
+    same_refusal(database, missing)
+
+
+async def test_calculate_database_counts_only_readable_rows(
+    api: Api, world: World, tasks: dict, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    database_id = tasks["database"]["id"]
+    async with connect(await token(api, world.editor, read_only=True)) as client:
+        summed = await ok(
+            client,
+            "calculate_database",
+            database_id=database_id,
+            calculations={"points": "sum", "Status": "count_values"},
+            group_by="Status",
+        )
+        monkeypatch.setattr(calculations, "CALCULATION_ROW_LIMIT", 1)
+        too_large = await ok(
+            client, "calculate_database", database_id=database_id, calculations={"Points": "sum"}
+        )
+
+    assert summed.data["total"] == 2
+    results = {entry["name"]: entry for entry in summed.data["results"]}
+    assert results["Points"]["value"] == 8
+    assert results["Status"]["value"] == 2
+    done = next(group for group in summed.data["groups"] if group["name"] == "Done")
+    assert done["count"] == 1
+    assert next(r for r in done["results"] if r["name"] == "Points")["value"] == 5
+    assert "Points sum: 8" in summed.text
+    [large] = too_large.data["results"]
+    assert (large["value"], large["code"]) == (None, "too_large")
+
+
+async def mcp_writes(api: Api, world: World, tool: str) -> list[dict]:
+    events = await api.audit(world.owner, world.acme, action="mcp.write")
+    return [event for event in events if event["metadata"]["tool"] == tool]
+
+
+async def test_create_rows_adds_a_batch_or_nothing(api: Api, world: World, tasks: dict) -> None:
+    database_id = tasks["database"]["id"]
+    _, created = await api.token(world.editor)
+    async with connect(created["token"]) as client:
+        added = await ok(
+            client,
+            "create_rows",
+            database_id=database_id,
+            rows=[
+                {"title": "Plan", "values": {"status": "Todo", "Points": 1}, "body": "Ask **Ada**"},
+                {"values": {"Name": "Test"}},
+                {"title": "Release", "values": {tasks["status"]["id"]: "Done"}},
+            ],
+        )
+        invalid = await call(
+            client,
+            "create_rows",
+            database_id=database_id,
+            rows=[{"title": "Fine"}, {"title": "Wrong", "values": {"Status": "Maybe"}}],
+        )
+        unknown = await call(
+            client, "create_rows", database_id=database_id, rows=[{"values": {"Colour": "red"}}]
+        )
+        too_many = await call(
+            client, "create_rows", database_id=database_id, rows=[{"title": "x"}] * 101
+        )
+        missing = await call(client, "create_rows", database_id=str(uuid.uuid4()), rows=[{}])
+        hidden = await call(client, "create_rows", database_id=tasks["hidden"]["id"], rows=[{}])
+        listed = await ok(client, "query_database", database_id=database_id, limit=100)
+        plan = next(row for row in listed.data["rows"] if row["title"] == "Plan")
+        page = await ok(client, "get_page", id=plan["id"])
+
+    assert [row["title"] for row in added.data["rows"]] == ["Plan", "Test", "Release"]
+    assert listed.data["total"] == 5
+    assert plan["values"][tasks["status"]["id"]]["value"] == "Todo"
+    assert plan["level"]["rank"] == 0
+    assert page.data["body"] == "Ask **Ada**"
+    assert invalid.error["code"] == "database.invalid"
+    assert "Status: unknown option 'Maybe'" in invalid.error["message"]
+    assert unknown.error["code"] == "database.invalid"
+    assert "Colour" in unknown.error["message"]
+    assert too_many.error["code"] == "request.invalid"
+    assert missing.error["code"] == "database.not_found"
+    same_refusal(hidden, missing)
+    assert "Fine" not in listed.dump()
+
+    [event] = await mcp_writes(api, world, "create_rows")
+    assert (event["target_type"], event["target_id"]) == ("database", database_id)
+    assert event["metadata"]["token_id"] == created["id"]
+    assert event["metadata"]["row_ids"] == [row["id"] for row in added.data["rows"]]
+
+
+async def test_update_row_checks_the_version_it_read(api: Api, world: World, tasks: dict) -> None:
+    internal = await create_row(world.editor, tasks["database"], "Internal", level_rank=10)
+    spec = tasks["spec"]["id"]
+    async with connect(await token(api, world.editor)) as client:
+        updated = await ok(
+            client,
+            "update_row",
+            row_id=spec,
+            base_version=0,
+            title="Write the spec",
+            values={"points": 8, "Status": "Done", "Owner": None},
+        )
+        stale = await call(client, "update_row", row_id=spec, base_version=0, values={"Points": 1})
+        missing = await call(client, "update_row", row_id=str(uuid.uuid4()), base_version=0)
+        hidden = await call(client, "update_row", row_id=tasks["secret"]["id"], base_version=0)
+    async with connect(await token(api, world.editor, max_level_rank=0)) as client:
+        capped = await call(client, "update_row", row_id=internal["id"], base_version=0)
+    rest_client, _ = await api.token(world.editor)
+    rest = await rest_client.patch(
+        f"/database-rows/{spec}", json={"base_version": 0, "values": {"Points": 1}}
+    )
+
+    row = updated.data["row"]
+    assert (row["title"], row["version"]) == ("Write the spec", 1)
+    assert row["values"][tasks["points"]["id"]]["value"] == 8
+    assert row["values"][tasks["status"]["id"]]["value"] == "Done"
+    assert row["values"][tasks["owner"]["id"]]["value"] == []
+    assert row["values"][tasks["notes"]["id"]]["value"] == LONG_NOTE
+    assert stale.error["code"] == rest.json()["code"] == "database.conflict"
+    assert "version 1" in stale.error["message"]
+    assert missing.error["code"] == "database_row.not_found"
+    same_refusal(hidden, missing)
+    same_refusal(capped, missing)
+    [event] = await mcp_writes(api, world, "update_row")
+    assert (event["target_type"], event["target_id"]) == ("database_row", spec)
+
+
+async def test_trash_and_restore_rows_all_or_nothing(api: Api, world: World, tasks: dict) -> None:
+    database_id = tasks["database"]["id"]
+    both = [tasks["spec"]["id"], tasks["ship"]["id"]]
+    async with connect(await token(api, world.editor)) as client:
+        missing = await call(
+            client, "trash_rows", database_id=database_id, row_ids=[both[0], str(uuid.uuid4())]
+        )
+        hidden = await call(
+            client, "trash_rows", database_id=database_id, row_ids=[both[0], tasks["secret"]["id"]]
+        )
+        untouched = await ok(client, "query_database", database_id=database_id)
+        trashed = await ok(client, "trash_rows", database_id=database_id, row_ids=both)
+        emptied = await ok(client, "query_database", database_id=database_id)
+        in_trash = await ok(client, "get_row", row_id=both[0])
+        restored = await ok(client, "restore_rows", database_id=database_id, row_ids=both)
+        again = await call(client, "restore_rows", database_id=database_id, row_ids=both)
+        back = await ok(client, "query_database", database_id=database_id)
+
+    assert missing.error["code"] == "database_row.not_found"
+    same_refusal(hidden, missing)
+    assert untouched.data["total"] == 2
+    assert trashed.data["row_ids"] == both
+    assert emptied.data["total"] == 0
+    assert in_trash.data["row"]["in_trash"] is True
+    assert restored.data["row_ids"] == both
+    assert again.error["code"] == "database_row.not_found"
+    assert back.data["total"] == 2
+    assert len(await mcp_writes(api, world, "trash_rows")) == 1
+    assert len(await mcp_writes(api, world, "restore_rows")) == 1
+
+
+async def test_duplicate_row_copies_what_the_caller_reads(
+    api: Api, world: World, tasks: dict
+) -> None:
+    async with connect(await token(api, world.editor)) as client:
+        await ok(client, "update_page", id=tasks["spec"]["id"], markdown="Draft it.", mode="append")
+        copied = await ok(client, "duplicate_row", row_id=tasks["spec"]["id"])
+        page = await ok(client, "get_page", id=copied.data["row"]["id"])
+        hidden = await call(client, "duplicate_row", row_id=tasks["secret"]["id"])
+        missing = await call(client, "duplicate_row", row_id=str(uuid.uuid4()))
+
+    row = copied.data["row"]
+    assert row["id"] != tasks["spec"]["id"]
+    assert row["title"] == "Write spec"
+    assert row["values"][tasks["status"]["id"]]["value"] == "Todo"
+    assert page.data["body"] == "Draft it."
+    same_refusal(hidden, missing)
+    [event] = await mcp_writes(api, world, "duplicate_row")
+    assert (event["target_type"], event["target_id"]) == ("database_row", row["id"])
+
+
+async def test_a_row_body_is_written_with_update_page(api: Api, world: World, tasks: dict) -> None:
+    spec = tasks["spec"]["id"]
+    async with connect(await token(api, world.editor)) as client:
+        first = await ok(client, "get_page", id=spec)
+        replaced = await ok(
+            client,
+            "update_page",
+            id=spec,
+            markdown="Scope: [Ship](syna://page/" + tasks["ship"]["id"] + ")",
+            base_version=first.data["page"]["version"],
+        )
+        appended = await ok(client, "update_page", id=spec, markdown="Then review.", mode="append")
+        page = await ok(client, "get_page", id=spec)
+        row = await ok(client, "get_row", row_id=spec)
+    async with connect(await token(api, world.viewer)) as client:
+        refused = await call(client, "update_page", id=spec, markdown="x", mode="append")
+
+    assert first.data["page"]["can_edit"] is True
+    assert replaced.data["page"]["kind"] == "row"
+    assert appended.data["page"]["version"] > replaced.data["page"]["version"]
+    assert page.data["body"] == f"Scope: [Ship](syna://page/{tasks['ship']['id']})\n\nThen review."
+    assert page.data["markdown"].startswith("- **Status:** Todo")
+    # The values are not touched by writing the body.
+    assert row.data["row"]["version"] == 0
+    assert refused.error["code"] == "permission.role_required"
+
+
+async def test_row_writes_refuse_like_the_api(api: Api, world: World, tasks: dict) -> None:
+    """A viewer's token gets from each tool the refusal the API gives the same token."""
+    database_id, spec = tasks["database"]["id"], tasks["spec"]["id"]
+    rest_client, created = await api.token(world.viewer)
+    rest = {
+        "create_rows": await rest_client.post(f"/databases/{database_id}/rows", json={}),
+        "update_row": await rest_client.patch(f"/database-rows/{spec}", json={"base_version": 0}),
+        "trash_rows": await rest_client.post(
+            f"/databases/{database_id}/rows/bulk-trash", json={"row_ids": [spec]}
+        ),
+        "restore_rows": await rest_client.post(
+            f"/databases/{database_id}/rows/bulk-restore", json={"row_ids": [spec]}
+        ),
+        "duplicate_row": await rest_client.post(f"/database-rows/{spec}/duplicate"),
+    }
+    async with connect(created["token"]) as client:
+        tools = {
+            "create_rows": await call(client, "create_rows", database_id=database_id, rows=[{}]),
+            "update_row": await call(client, "update_row", row_id=spec, base_version=0),
+            "trash_rows": await call(client, "trash_rows", database_id=database_id, row_ids=[spec]),
+            "restore_rows": await call(
+                client, "restore_rows", database_id=database_id, row_ids=[spec]
+            ),
+            "duplicate_row": await call(client, "duplicate_row", row_id=spec),
+        }
+    for name, response in rest.items():
+        assert response.status_code == 403, (name, response.text)
+        assert tools[name].error["code"] == response.json()["code"], name
+        assert tools[name].error["code"] == "permission.role_required"
+    assert await mcp_writes(api, world, "create_rows") == []
+
+
+async def test_create_and_update_a_database(api: Api, world: World) -> None:
+    async with connect(await token(api, world.editor)) as client:
+        created = await ok(
+            client,
+            "create_database",
+            project_id=world.general,
+            title="Hiring",
+            description="Who we hire",
+            properties=[
+                {
+                    "name": "Stage",
+                    "type": "select",
+                    "config": {"options": [{"name": "Applied"}, {"name": "Hired"}]},
+                },
+                {"name": "Score", "type": "number"},
+            ],
+        )
+        database_id = created.data["database"]["id"]
+        added = await ok(
+            client,
+            "create_rows",
+            database_id=database_id,
+            rows=[{"title": "Ada", "values": {"Stage": "Hired", "Score": 9}}],
+        )
+        renamed = await ok(
+            client, "update_database", database_id=database_id, title="Hiring 2027", description=""
+        )
+        nothing = await call(client, "update_database", database_id=database_id)
+        above = await call(
+            client, "create_database", project_id=world.general, title="Pay", level_rank=20
+        )
+        missing = await call(client, "create_database", project_id=str(uuid.uuid4()), title="x")
+        hidden = await call(client, "create_database", project_id=world.secret, title="x")
+        listed = await ok(client, "list_databases", project_id=world.general)
+    rest = await world.editor.client.post(
+        f"/projects/{world.general}/databases", json={"title": "Pay", "level_rank": 20}
+    )
+
+    database = created.data["database"]
+    assert database["level"] == {"rank": 10, "name": "Internal"}
+    assert database["description"] == "Who we hire"
+    assert [prop["name"] for prop in created.data["properties"]] == ["Name", "Stage", "Score"]
+    assert [view["name"] for view in created.data["views"]] == ["Table"]
+    assert created.text.startswith(f"{content.UNTRUSTED_PREFACE}\n\nCreated the database:")
+    assert [row["title"] for row in added.data["rows"]] == ["Ada"]
+    assert renamed.data["database"]["title"] == "Hiring 2027"
+    assert renamed.data["database"]["description"] == ""
+    assert nothing.error["code"] == "request.invalid"
+    assert above.error["code"] == rest.json()["code"] == "permission.level_above_clearance"
+    assert missing.error["code"] == "project.not_found"
+    same_refusal(hidden, missing)
+    assert [entry["title"] for entry in listed.data["databases"]] == ["Hiring 2027"]
+    [create] = await mcp_writes(api, world, "create_database")
+    assert (create["target_type"], create["target_id"]) == ("database", database_id)
+    assert len(await mcp_writes(api, world, "update_database")) == 1
+
+
+async def test_properties_change_with_the_documented_effects(
+    api: Api, world: World, tasks: dict
+) -> None:
+    database_id = tasks["database"]["id"]
+    todo = option_id(tasks["status"], "Todo")
+    async with connect(await token(api, world.editor)) as client:
+        tags = await ok(
+            client,
+            "add_property",
+            database_id=database_id,
+            name="Tags",
+            type="multi_select",
+            before="points",
+        )
+        renamed = await ok(
+            client,
+            "update_property",
+            database_id=database_id,
+            property="Points",
+            name="Effort",
+            move_to_end=True,
+        )
+        options = await ok(
+            client,
+            "update_property",
+            database_id=database_id,
+            property="Status",
+            config={"options": [{"id": todo, "name": "Todo"}, {"name": "Blocked"}]},
+        )
+        no_status = await ok(
+            client,
+            "query_database",
+            database_id=database_id,
+            filter={"property": "Status", "operator": "is_empty"},
+        )
+        links = await ok(
+            client,
+            "add_property",
+            database_id=database_id,
+            name="Links",
+            type="relation",
+            config={"database_id": database_id},
+        )
+        rollup = await ok(
+            client,
+            "add_property",
+            database_id=database_id,
+            name="Linked effort",
+            type="rollup",
+            config={
+                "relation_property_id": "links",
+                "target_property_id": "Effort",
+                "function": "sum",
+            },
+        )
+        convert = await call(
+            client, "update_property", database_id=database_id, property="Notes", type="number"
+        )
+        deleted = await ok(client, "delete_property", database_id=database_id, property="Tags")
+        after_delete = await ok(client, "get_database", database_id=database_id)
+        restored = await ok(client, "restore_property", database_id=database_id, property="tags")
+        unknown = await call(
+            client, "update_property", database_id=database_id, property="Colour", name="Hue"
+        )
+        nothing = await call(client, "update_property", database_id=database_id, property="Notes")
+        title = await call(client, "delete_property", database_id=database_id, property="Name")
+        structure = await ok(client, "get_database", database_id=database_id)
+    rest = await world.editor.client.post(
+        f"/databases/{database_id}/properties/{tasks['notes']['id']}/convert",
+        json={"type": "number"},
+    )
+    async with connect(await token(api, world.owner)) as client:
+        preview = await ok(
+            client,
+            "update_property",
+            database_id=database_id,
+            property="Notes",
+            type="number",
+            dry_run=True,
+        )
+        converted = await ok(
+            client, "update_property", database_id=database_id, property="Notes", type="number"
+        )
+
+    assert tags.data["property"]["type"] == "multi_select"
+    assert renamed.data["property"]["name"] == "Effort"
+    assert [o["name"] for o in options.data["property"]["config"]["options"]] == ["Todo", "Blocked"]
+    # The option removed is removed from the rows that had it.
+    assert [row["title"] for row in no_status.data["rows"]] == ["Ship"]
+    assert rollup.data["property"]["config"]["relation_property_id"] == links.data["property"]["id"]
+    assert rollup.data["property"]["config"]["target_property_id"] == tasks["points"]["id"]
+    # The editor cannot read every row: a change of type is refused, as by the API.
+    assert convert.error["code"] == rest.json()["code"] == "database.conversion_needs_full_access"
+    assert deleted.data["property"]["deleted_at"]
+    assert "Tags" not in {prop["name"] for prop in after_delete.data["properties"]}
+    assert [p["name"] for p in after_delete.data["deleted_properties"]] == ["Tags"]
+    assert restored.data["property"]["name"] == "Tags"
+    assert unknown.error["code"] == "database_property.not_found"
+    assert nothing.error["code"] == "request.invalid"
+    assert title.error["code"] == "database.invalid"
+    assert [prop["name"] for prop in structure.data["properties"]] == [
+        "Name",
+        "Status",
+        "Tags",
+        "Owner",
+        "Notes",
+        "Effort",
+        "Links",
+        "Linked effort",
+    ]
+    assert preview.data["conversion"] == {
+        "applied": False,
+        "from_type": "text",
+        "to_type": "number",
+        "converted": 0,
+        "lost": 1,
+        "blocked": False,
+    }
+    assert "lose that of 1" in preview.text
+    assert converted.data["property"]["type"] == "number"
+    assert converted.data["conversion"]["applied"] is True
+    assert len(await mcp_writes(api, world, "add_property")) == 3
+    assert len(await mcp_writes(api, world, "update_property")) == 3
+
+
+async def test_structure_writes_refuse_like_the_api(api: Api, world: World, tasks: dict) -> None:
+    database_id, notes = tasks["database"]["id"], tasks["notes"]["id"]
+    rest_client, created = await api.token(world.viewer)
+    base = f"/databases/{database_id}/properties"
+    rest = {
+        "create_database": await rest_client.post(
+            f"/projects/{world.general}/databases", json={"title": "x"}
+        ),
+        "update_database": await rest_client.patch(
+            f"/databases/{database_id}", json={"title": "x"}
+        ),
+        "add_property": await rest_client.post(base, json={"name": "x", "type": "text"}),
+        "update_property": await rest_client.patch(f"{base}/{notes}", json={"name": "x"}),
+        "delete_property": await rest_client.delete(f"{base}/{notes}"),
+        "restore_property": await rest_client.post(f"{base}/{notes}/restore"),
+    }
+    target = {"database_id": database_id, "property": notes}
+    async with connect(created["token"]) as client:
+        tools = {
+            "create_database": await call(
+                client, "create_database", project_id=world.general, title="x"
+            ),
+            "update_database": await call(
+                client, "update_database", database_id=database_id, title="x"
+            ),
+            "add_property": await call(
+                client, "add_property", database_id=database_id, name="x", type="text"
+            ),
+            "update_property": await call(client, "update_property", **target, name="x"),
+            "delete_property": await call(client, "delete_property", **target),
+            "restore_property": await call(client, "restore_property", **target),
+        }
+    for name, response in rest.items():
+        assert response.status_code == 403, (name, response.text)
+        assert tools[name].error["code"] == response.json()["code"], name
+
+
+async def test_views_are_saved_changed_and_deleted(api: Api, world: World, tasks: dict) -> None:
+    database_id = tasks["database"]["id"]
+    hidden_view = (await world.owner.client.get(f"/databases/{tasks['hidden']['id']}/views")).json()
+    async with connect(await token(api, world.editor)) as client:
+        board = await ok(
+            client,
+            "create_view",
+            database_id=database_id,
+            name="Big ones",
+            layout="board",
+            config={
+                "group_by": "status",
+                "filter": {"property": "Points", "operator": "greater_than", "value": 4},
+                "sorts": [{"property": "Points", "direction": "descending"}],
+                "calculations": {"Points": "sum"},
+                "visible_properties": ["Status", "Points"],
+            },
+        )
+        view_id = board.data["view"]["id"]
+        rows_of_view = await ok(client, "query_database", database_id=database_id, view_id=view_id)
+        sums = await ok(client, "calculate_database", database_id=database_id, view_id=view_id)
+        changed = await ok(
+            client,
+            "update_view",
+            database_id=database_id,
+            view_id=view_id,
+            name="Large",
+            config={"card_size": "large"},
+            move_before_view_id=board.data["views"][0]["id"],
+        )
+        table_id = changed.data["views"][1]["id"]
+        invalid = await call(
+            client,
+            "update_view",
+            database_id=database_id,
+            view_id=view_id,
+            config={"group_by": "Points"},
+        )
+        missing_view = await call(
+            client, "update_view", database_id=database_id, view_id=str(uuid.uuid4()), name="x"
+        )
+        foreign_view = await call(
+            client, "update_view", database_id=database_id, view_id=hidden_view[0]["id"], name="x"
+        )
+        missing_database = await call(
+            client, "delete_view", database_id=str(uuid.uuid4()), view_id=hidden_view[0]["id"]
+        )
+        hidden_database = await call(
+            client,
+            "delete_view",
+            database_id=tasks["hidden"]["id"],
+            view_id=hidden_view[0]["id"],
+        )
+        deleted = await ok(client, "delete_view", database_id=database_id, view_id=table_id)
+        last = await call(client, "delete_view", database_id=database_id, view_id=view_id)
+
+    config = board.data["view"]["config"]
+    assert config["group_by"] == tasks["status"]["id"]
+    assert config["filter"]["property"] == tasks["points"]["id"]
+    assert config["sorts"] == [{"property": tasks["points"]["id"], "direction": "descending"}]
+    assert config["calculations"] == {tasks["points"]["id"]: "sum"}
+    assert config["visible_properties"] == [tasks["status"]["id"], tasks["points"]["id"]]
+    assert [row["title"] for row in rows_of_view.data["rows"]] == ["Ship"]
+    assert rows_of_view.data["groups"] is not None
+    assert [(r["name"], r["value"]) for r in sums.data["results"]] == [("Points", 5)]
+    assert [view["name"] for view in changed.data["views"]] == ["Large", "Table"]
+    assert changed.data["view"]["config"]["card_size"] == "large"
+    assert changed.data["view"]["config"]["group_by"] == tasks["status"]["id"]
+    assert invalid.error["code"] == "database.invalid"
+    assert missing_view.error["code"] == "database_view.not_found"
+    same_refusal(foreign_view, missing_view)
+    assert missing_database.error["code"] == "database.not_found"
+    same_refusal(hidden_database, missing_database)
+    assert [view["name"] for view in deleted.data["views"]] == ["Large"]
+    assert last.error["code"] == "database.conflict"
+    [created] = await mcp_writes(api, world, "create_view")
+    assert (created["target_type"], created["target_id"]) == ("database_view", view_id)
+
+
+async def test_view_writes_refuse_like_the_api(api: Api, world: World, tasks: dict) -> None:
+    database_id = tasks["database"]["id"]
+    [table] = (await world.editor.client.get(f"/databases/{database_id}/views")).json()
+    rest_client, created = await api.token(world.viewer)
+    rest = {
+        "create_view": await rest_client.post(
+            f"/databases/{database_id}/views", json={"name": "x"}
+        ),
+        "update_view": await rest_client.patch(
+            f"/database-views/{table['id']}", json={"name": "x"}
+        ),
+        "delete_view": await rest_client.delete(f"/database-views/{table['id']}"),
+    }
+    async with connect(created["token"]) as client:
+        tools = {
+            "create_view": await call(client, "create_view", database_id=database_id, name="x"),
+            "update_view": await call(
+                client, "update_view", database_id=database_id, view_id=table["id"], name="x"
+            ),
+            "delete_view": await call(
+                client, "delete_view", database_id=database_id, view_id=table["id"]
+            ),
+        }
+    for name, response in rest.items():
+        assert response.status_code == 403, (name, response.text)
+        assert tools[name].error["code"] == response.json()["code"], name
+
+
+async def test_import_csv_reports_then_creates_rows(api: Api, world: World, tasks: dict) -> None:
+    database_id = tasks["database"]["id"]
+    text = "Name,Status,Points,Colour\nAlpha,Todo,2,red\nBeta,Blocked,x,blue\n"
+    rest_client, viewer = await api.token(world.viewer)
+    rest = await rest_client.post(f"/databases/{database_id}/import", json={"csv": text})
+    async with connect(await token(api, world.editor)) as client:
+        report = await ok(client, "import_csv", database_id=database_id, csv=text)
+        unchanged = await ok(client, "query_database", database_id=database_id)
+        applied = await ok(
+            client,
+            "import_csv",
+            database_id=database_id,
+            csv=text,
+            mapping={"Colour": "notes"},
+            dry_run=False,
+        )
+        imported = await ok(
+            client, "query_database", database_id=database_id, search="a", limit=100
+        )
+        too_long = await call(
+            client, "import_csv", database_id=database_id, csv="Name\n" + "x" * 1_000_000
+        )
+        empty = await call(client, "import_csv", database_id=database_id, csv="Colour\nred\n")
+    async with connect(viewer["token"]) as client:
+        refused = await call(client, "import_csv", database_id=database_id, csv=text)
+
+    columns = {column["name"]: column for column in report.data["columns"]}
+    assert report.data["applied"] is False
+    assert report.data["rows"] == 2
+    assert columns["Status"]["action"] == "map"
+    assert columns["Status"]["new_options"] == ["Blocked"]
+    assert columns["Points"]["invalid"] == 1
+    assert columns["Colour"]["action"] == "skip"
+    assert "Nothing written yet: 2 rows would be imported." in report.text
+    assert unchanged.data["total"] == 2
+    assert applied.data["applied"] is True
+    assert applied.data["created"] == 2
+    rows_ = {row["title"]: row for row in imported.data["rows"]}
+    assert rows_["Beta"]["values"][tasks["status"]["id"]]["value"] == "Blocked"
+    assert rows_["Alpha"]["values"][tasks["notes"]["id"]]["value"] == "red"
+    assert too_long.error["code"] == "request.invalid"
+    assert empty.error["code"] == "database.invalid"
+    assert refused.error["code"] == rest.json()["code"] == "permission.role_required"
+    [event] = await mcp_writes(api, world, "import_csv")
+    assert (event["target_type"], event["target_id"]) == ("database", database_id)
+    assert event["metadata"]["rows"] == 2
+
+
+async def test_database_tools_stay_within_the_token(
+    api: Api, world: World, tasks: dict, suppliers: dict
+) -> None:
+    database_id = tasks["database"]["id"]
+    absent = str(uuid.uuid4())
+    # The owner reads everything, but this token only the private project.
+    async with connect(await token(api, world.owner, project_ids=[world.secret])) as client:
+        missing = [
+            await call(client, "get_database", database_id=absent),
+            await call(client, "query_database", database_id=absent),
+            await call(client, "calculate_database", database_id=absent),
+            await call(client, "create_rows", database_id=absent, rows=[{}]),
+            await call(client, "add_property", database_id=absent, name="x", type="text"),
+        ]
+        outside = [
+            await call(client, "get_database", database_id=database_id),
+            await call(client, "query_database", database_id=database_id),
+            await call(client, "calculate_database", database_id=database_id),
+            await call(client, "create_rows", database_id=database_id, rows=[{}]),
+            await call(client, "add_property", database_id=database_id, name="x", type="text"),
+        ]
+        row = await call(client, "get_row", row_id=tasks["spec"]["id"])
+        no_row = await call(client, "get_row", row_id=absent)
+    async with connect(await token(api, world.owner, max_level_rank=0)) as client:
+        capped = await ok(client, "query_database", database_id=database_id)
+        capped_sum = await ok(
+            client, "calculate_database", database_id=database_id, calculations={"Points": "sum"}
+        )
+        written = await ok(client, "create_rows", database_id=database_id, rows=[{"title": "Q"}])
+    async with connect(await token(api, world.editor)) as client:
+        supplier = await ok(client, "get_row", row_id=suppliers["row_id"])
+        listed = await ok(
+            client, "query_database", database_id=suppliers["database"]["id"], limit=100
+        )
+
+    for refused, nonexistent in zip(outside, missing, strict=True):
+        same_refusal(refused, nonexistent)
+    same_refusal(row, no_row)
+    assert capped.data["total"] == 2
+    assert "Acquisition plan" not in capped.dump()
+    assert capped_sum.data["results"][0]["value"] == 8
+    assert written.data["untrusted_content"] is True
+    assert written.text.startswith(content.UNTRUSTED_PREFACE)
+    # The related row lives in a private project the editor cannot open: nothing of it shows.
+    asset = next(
+        cell for cell in supplier.data["row"]["values"].values() if cell["name"] == "Asset"
+    )
+    assert asset["value"] == []
+    assert "Gold bars" not in supplier.dump() + listed.dump()
+    assert suppliers["gold"]["id"] not in supplier.dump() + listed.dump()
+
+
+async def test_a_token_revoked_during_a_call_writes_nothing(
+    api: Api, world: World, tasks: dict, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Every write ends with the token read again before its commit: one revoked while
+    the call waited leaves no row, no value, no body and no audit event."""
+    from syna.mcp import databases as tools
+    from syna.pages import service as pages_service
+
+    database_id, spec = tasks["database"]["id"], tasks["spec"]["id"]
+
+    async def revoked_meanwhile(owner: object, lookup: str, tool: str, arguments: dict) -> None:
+        _, created = await api.token(world.editor)
+        found = getattr(owner, lookup)
+
+        async def then_revoked(*args, **kwargs):
+            result = await found(*args, **kwargs)
+            await revoke(created["id"])
+            return result
+
+        monkeypatch.setattr(owner, lookup, then_revoked)
+        async with connect(created["token"]) as client:
+            # The client knows the tools before the token goes.
+            await client.list_tools()
+            late = await call(client, tool, **arguments)
+        monkeypatch.setattr(owner, lookup, found)
+        assert late.error["code"] == "auth.token_revoked", tool
+
+    on_database = {"database_id": database_id}
+    await revoked_meanwhile(
+        tools, "get_database", "create_rows", {**on_database, "rows": [{"title": "Late"}]}
+    )
+    await revoked_meanwhile(
+        tools, "get_row_access", "update_row", {"row_id": spec, "base_version": 0, "title": "Late"}
+    )
+    await revoked_meanwhile(tools, "get_database", "create_view", {**on_database, "name": "Late"})
+    await revoked_meanwhile(
+        pages_service,
+        "lock_for_content",
+        "update_page",
+        {"id": spec, "markdown": "Late", "mode": "append"},
+    )
+
+    async with connect(await token(api, world.editor)) as client:
+        rows_now = await ok(client, "query_database", database_id=database_id)
+        database = await ok(client, "get_database", database_id=database_id)
+        body = await ok(client, "get_page", id=spec)
+    assert "Late" not in rows_now.dump() + database.dump() + body.dump()
+    for tool in ("create_rows", "update_row", "create_view", "update_page"):
+        assert await mcp_writes(api, world, tool) == []
+
+
+async def test_people_with_a_row_open_follow_what_an_agent_does_to_it(
+    api: Api,
+    world: World,
+    tasks: dict,
+    server: Server,  # noqa: F811
+) -> None:
+    """The body of a row is a page with a room: people who have it open receive what an
+    agent appends to it, and are disconnected when the agent trashes the row."""
+    spec = tasks["spec"]["id"]
+    person = await Collaborator.join(server, world.admin, spec)
+    await person.synced.wait()
+    await person.type("Typed live")
+    async with connect(await token(api, world.editor)) as client:
+        await ok(client, "update_page", id=spec, markdown="From the agent", mode="append")
+        await eventually(lambda: "From the agent" in person.text)
+        assert "Typed live" in person.text
+        await ok(client, "trash_rows", database_id=tasks["database"]["id"], row_ids=[spec])
+    assert await person.closed() == CLOSE_FORBIDDEN

@@ -316,20 +316,62 @@ async def test_other_domains_post_as_a_named_integration(
         )
 
 
-async def test_a_webhook_in_a_private_channel_needs_a_browser_session(
-    api: Api, world: World
+async def test_creating_a_webhook_or_rotating_its_secret_needs_a_browser_session(
+    api: Api, world: World, anonymous: AsyncClient
 ) -> None:
-    """Whoever holds its secret posts to the members of a private channel."""
+    """Whoever holds its secret posts to everyone who reads the channel, private or not: a
+    new party is let in by a person at a browser, never by an access token."""
     private = await create_channel(world.editor, world.general, "inner", is_private=True)
     public = await create_channel(world.editor, world.general, "open")
     editor, _ = await api.token(world.editor, include_conversations=True)
     payload = {"name": "CI", "auth": "header"}
 
-    refused = await editor.post(f"/conversations/{private['id']}/webhooks", json=payload)
+    for channel in (private, public):
+        refused = await editor.post(f"/conversations/{channel['id']}/webhooks", json=payload)
+        assert refused.status_code == 403, channel["name"]
+        assert refused.json()["code"] == "auth.session_required"
+        listed = await world.editor.client.get(f"/conversations/{channel['id']}/webhooks")
+        assert listed.json() == []
+        created = await world.editor.client.post(
+            f"/conversations/{channel['id']}/webhooks", json=payload
+        )
+        assert created.status_code == 201, created.text
+
+    # A new secret is a new holder: the same rule, and the one in use keeps working.
+    webhook = created.json()
+    refused = await editor.post(f"/webhooks/{webhook['id']}/secret")
     assert refused.status_code == 403
     assert refused.json()["code"] == "auth.session_required"
-    assert (await editor.post(f"/conversations/{public['id']}/webhooks", json=payload)).is_success
-    created = await world.editor.client.post(
-        f"/conversations/{private['id']}/webhooks", json=payload
+    still = await anonymous.post(
+        path(webhook),
+        json={"text": "one"},
+        headers={"Authorization": f"Bearer {webhook['secret']}"},
     )
-    assert created.status_code == 201, created.text
+    assert still.status_code == 200
+    assert (await world.editor.client.post(f"/webhooks/{webhook['id']}/secret")).status_code == 200
+    # Taking the access away narrows it: a token still may.
+    assert (await editor.delete(f"/webhooks/{webhook['id']}")).status_code == 204
+
+
+async def test_resuming_a_paused_webhook_needs_a_browser_session(
+    api: Api, world: World, channel: dict, anonymous: AsyncClient
+) -> None:
+    """A pause is a protection: a token may put it on, only a person at a browser lifts it."""
+    webhook = await create(world.editor, channel)
+    editor, _ = await api.token(world.editor, include_conversations=True)
+    paused = await editor.patch(f"/webhooks/{webhook['id']}", json={"paused": True})
+    assert paused.status_code == 200
+    assert paused.json()["paused"] is True
+
+    refused = await editor.patch(f"/webhooks/{webhook['id']}", json={"paused": False})
+    assert refused.status_code == 403
+    assert refused.json()["code"] == "auth.session_required"
+    assert (await send(anonymous, webhook, {"text": "x"})).json()["code"] == "webhook.paused"
+    # Renaming it, or asking for the state it is in, is no grant.
+    renamed = await editor.patch(f"/webhooks/{webhook['id']}", json={"name": "Builds"})
+    assert renamed.status_code == 200
+
+    resumed = await world.editor.client.patch(f"/webhooks/{webhook['id']}", json={"paused": False})
+    assert resumed.json()["paused"] is False
+    assert (await editor.patch(f"/webhooks/{webhook['id']}", json={"paused": False})).is_success
+    assert (await send(anonymous, webhook, {"text": "back"})).status_code == 200

@@ -500,11 +500,22 @@ async def _ensure_name_free(
 async def create_channel(
     session: AsyncSession, principal: Principal, access: ProjectAccess, payload: ChannelCreate
 ) -> ConversationAccess:
-    """Create a channel in a project the caller can edit; they become its first manager."""
+    """Create a channel in a project the caller can edit; they become its first manager.
+
+    Below the default level of the project it is open to people the project's content is
+    not: a person at a browser chooses that, an access token never does.
+    """
     if not permissions.reaches_conversations(principal):
         raise _forbidden("token_not_allowed", "This access token does not reach conversations")
     project = await session.get_one(Project, access.project_id)
     level = project.default_level_rank if payload.level_rank is None else payload.level_rank
+    if principal.token_id is not None and level < project.default_level_rank:
+        raise ApiError(
+            status.HTTP_403_FORBIDDEN,
+            "conversation.level_below_default",
+            "An access token creates no channel below the project's default level",
+            params={"default_level_rank": project.default_level_rank},
+        )
     permissions.ensure_can_assign_level(access, level)
     await workspaces.ensure_level_exists(session, access.workspace_id, level)
     await _ensure_name_free(session, principal, access.workspace_id, payload.name)

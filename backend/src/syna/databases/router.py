@@ -351,14 +351,27 @@ async def check_database_formula(
 # --- Views ------------------------------------------------------------------
 
 
+async def _owning_database(
+    session: SessionDep, principal: Principal, database_id: uuid.UUID, minimum: Role, what: str
+) -> DatabaseAccess:
+    """The database of something addressed by its own id, or that thing's own 404."""
+    try:
+        return await get_database(session, principal, database_id, minimum)
+    except ApiError as error:
+        if error.status_code == status.HTTP_404_NOT_FOUND:
+            raise not_found(what) from None
+        raise
+
+
 async def _view_and_database(
     view_id: uuid.UUID, principal: Principal, session: SessionDep, minimum: Role
 ) -> tuple[DatabaseView, DatabaseAccess]:
+    """A view and its database. A view of a database out of the caller's reach is answered
+    exactly like one that does not exist: it says nothing about that database."""
     view = await session.get(DatabaseView, view_id)
     if view is None:
         raise not_found("View")
-    found = await get_database(session, principal, view.database_id, minimum)
-    return view, found
+    return view, await _owning_database(session, principal, view.database_id, minimum, "View")
 
 
 @router.get("/databases/{database_id}/views")
@@ -720,7 +733,9 @@ async def _template_and_database(
     template = await session.get(DatabaseTemplate, template_id)
     if template is None:
         raise not_found("Template")
-    found = await get_database(session, principal, template.database_id, Role.EDITOR)
+    found = await _owning_database(
+        session, principal, template.database_id, Role.EDITOR, "Template"
+    )
     return template, found
 
 

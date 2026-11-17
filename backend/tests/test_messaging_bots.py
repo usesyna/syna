@@ -224,6 +224,25 @@ async def test_who_adds_a_bot_to_a_conversation(
     assert (await client.get(f"/conversations/{direct['id']}/messages")).status_code == 404
 
 
+async def test_adding_a_bot_takes_a_browser_session_in_a_public_channel_too(
+    api: Api, world: World, bot: dict
+) -> None:
+    """A bot added to a conversation reads its whole history and what follows: a new
+    reader, whatever the conversation, so a person at a browser decides."""
+    public = await create_channel(world.editor, world.general, "public")
+    editor, _ = await api.token(world.editor, include_conversations=True)
+    refused = await editor.put(f"/conversations/{public['id']}/bots/{bot['id']}")
+    assert refused.status_code == 403
+    assert refused.json()["code"] == "auth.session_required"
+    listed = await world.editor.client.get(f"/conversations/{public['id']}/bots")
+    assert listed.json() == []
+
+    assert (await add_bot(world.editor, public, bot)).status_code == 200
+    # Removing it narrows who reads the channel: a token still may.
+    removed = await editor.delete(f"/conversations/{public['id']}/bots/{bot['id']}")
+    assert removed.status_code == 204
+
+
 async def test_a_deactivated_bot_or_a_revoked_token_reaches_nothing(
     api: Api, world: World, bot: dict
 ) -> None:

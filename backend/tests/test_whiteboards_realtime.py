@@ -17,7 +17,7 @@ from syna.config import get_settings
 from syna.pages import realtime
 from syna.whiteboards import document
 from syna.whiteboards.models import Whiteboard
-from syna.whiteboards.realtime import rooms
+from syna.whiteboards.realtime import WhiteboardRoomManager, rooms
 
 from .conftest import Actor, World
 from .test_pages_realtime import Collaborator, Server, eventually
@@ -363,3 +363,64 @@ async def test_replacing_the_scene_over_http_reaches_connected_clients(
         "after-import",
     ]
     await alice.leave()
+
+
+def drawn_elsewhere(element_id: str):
+    """A change another API process makes to a board: one more rectangle."""
+
+    def add(doc: Doc) -> bool:
+        draw(doc, rectangle(element_id), start=20)
+        return True
+
+    return add
+
+
+async def test_what_another_process_stored_is_never_overwritten(world: World) -> None:
+    """With several API processes a board can be open in one and written through another:
+    the room merges what is stored, under the row lock, before it stores or checks a version."""
+    board = await create(world.editor, world.general, "Shared")
+    board_id = uuid.UUID(board["id"])
+    url = f"/whiteboards/{board['id']}/scene"
+    read = await scene(world.editor, board)
+
+    async with rooms.open(board_id) as room:
+        await WhiteboardRoomManager().write(board_id, drawn_elsewhere("elsewhere"))
+        # An edit of someone connected here, stored by the room of this process.
+        draw(room.doc, rectangle("here"), start=5)
+        await rooms.flush(board_id)
+        both = await scene(world.editor, board)
+        assert {e["id"] for e in both["elements"]} == {"elsewhere", "here"}
+
+        # A server-side write through this process sees the other one's change too.
+        await WhiteboardRoomManager().write(board_id, drawn_elsewhere("elsewhere-again"))
+        await rooms.write(board_id, drawn_elsewhere("here-again"))
+        ids_now = {e["id"] for e in (await scene(world.editor, board))["elements"]}
+        assert ids_now == {"elsewhere", "here", "elsewhere-again", "here-again"}
+
+        # Replacing the scene from a version the other process has since moved on from.
+        current = await scene(world.editor, board)
+        await WhiteboardRoomManager().write(board_id, drawn_elsewhere("elsewhere-last"))
+        stale = await world.editor.client.put(
+            url, json={"base_version": current["version"], "elements": [rectangle("import")]}
+        )
+        assert stale.status_code == 409, stale.text
+    kept = await scene(world.editor, board)
+    assert "elsewhere-last" in {e["id"] for e in kept["elements"]}
+    assert kept["version"] > read["version"]
+
+
+async def test_people_connected_here_receive_what_another_process_stored(
+    world: World, server: Server
+) -> None:
+    board = await create(world.editor, world.general, "Shared")
+    alice = await Collaborator.join(server, world.editor, board)
+    await alice.edit(lambda doc: draw(doc, rectangle("drawn-live")))
+    await rooms.flush(uuid.UUID(board["id"]))
+
+    await WhiteboardRoomManager().write(uuid.UUID(board["id"]), drawn_elsewhere("elsewhere"))
+
+    await eventually(lambda: ids(alice) == {"drawn-live", "elsewhere"})
+    await alice.edit(lambda doc: draw(doc, rectangle("after"), start=9))
+    await alice.leave()
+    stored = await scene(world.editor, board)
+    assert {e["id"] for e in stored["elements"]} == {"drawn-live", "elsewhere", "after"}

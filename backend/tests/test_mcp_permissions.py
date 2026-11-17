@@ -15,6 +15,8 @@ from mcp.shared.exceptions import MCPError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.audiences import service as audiences
+from syna.mcp import server  # noqa: F401
+from syna.mcp.tools import TOOLS
 from syna.memory import service as memory
 from syna.memory.models import FactOrigin
 from syna.pages import mirror
@@ -268,13 +270,72 @@ INTERNAL_TOOLS = {
     "add_fact",
     "create_page",
     "update_page",
+    # Syna's own databases.
+    "list_databases",
+    "get_database",
+    "query_database",
+    "get_row",
+    "calculate_database",
+    "create_rows",
+    "update_row",
+    "trash_rows",
+    "restore_rows",
+    "duplicate_row",
+    "create_database",
+    "update_database",
+    "add_property",
+    "update_property",
+    "delete_property",
+    "restore_property",
+    "create_view",
+    "update_view",
+    "delete_view",
+    "import_csv",
+    # Syna's own whiteboards.
+    "list_whiteboards",
+    "get_whiteboard",
+    "create_whiteboard",
+    "rename_whiteboard",
+    "move_whiteboard",
+    "trash_whiteboard",
+    "restore_whiteboard",
+    "add_whiteboard_elements",
+    "update_whiteboard_elements",
+    "delete_whiteboard_elements",
+    "add_whiteboard_diagram",
     # Syna's own team conversations, with the conversations option.
     "list_conversations",
     "read_conversation",
     "read_thread",
     "search_messages",
     "post_message",
+    "get_message",
+    "edit_message",
+    "delete_message",
+    "react_to_message",
+    "pin_message",
+    "save_message",
+    "mark_conversation_read",
+    "schedule_message",
+    "list_scheduled_messages",
+    "update_scheduled_message",
+    "cancel_scheduled_message",
+    "create_channel",
+    "update_channel",
+    "archive_channel",
+    "join_channel",
+    "leave_channel",
+    "open_direct_conversation",
+    "list_conversation_members",
+    "list_mentions",
+    "list_my_threads",
+    "list_pinned_messages",
+    "list_saved_messages",
 }
+
+
+def test_every_registered_tool_is_one_of_them() -> None:
+    assert set(TOOLS) == INTERNAL_TOOLS
 
 
 @pytest.mark.parametrize("kind", list(TOKENS))

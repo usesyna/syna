@@ -18,13 +18,38 @@ from .mcp_support import call, connect, ok
 from .messaging import add_member, create_channel, open_direct, post
 from .test_messaging_assistant import ASK, FakeResponder, Result, answer_all
 
-CONVERSATION_TOOLS = {
+CONVERSATION_READ_TOOLS = {
     "list_conversations",
     "read_conversation",
     "read_thread",
+    "get_message",
     "search_messages",
-    "post_message",
+    "list_conversation_members",
+    "list_mentions",
+    "list_my_threads",
+    "list_pinned_messages",
+    "list_saved_messages",
+    "list_scheduled_messages",
 }
+CONVERSATION_WRITE_TOOLS = {
+    "post_message",
+    "edit_message",
+    "delete_message",
+    "react_to_message",
+    "pin_message",
+    "save_message",
+    "mark_conversation_read",
+    "schedule_message",
+    "update_scheduled_message",
+    "cancel_scheduled_message",
+    "create_channel",
+    "update_channel",
+    "archive_channel",
+    "join_channel",
+    "leave_channel",
+    "open_direct_conversation",
+}
+CONVERSATION_TOOLS = CONVERSATION_READ_TOOLS | CONVERSATION_WRITE_TOOLS
 
 
 @pytest.fixture(autouse=True)
@@ -70,7 +95,7 @@ async def test_the_tools_need_the_conversations_option(
     opted = await token(api, world.editor, include_conversations=True, read_only=True)
     async with connect(opted) as client:
         names = {tool.name for tool in (await client.list_tools()).tools}
-        assert names & CONVERSATION_TOOLS == CONVERSATION_TOOLS - {"post_message"}
+        assert names & CONVERSATION_TOOLS == CONVERSATION_READ_TOOLS
 
 
 async def test_listing_shows_what_the_person_reads(
@@ -166,14 +191,12 @@ async def test_posting_writes_as_the_person_and_is_audited(
     assert list(hidden_messages) == ["zephyr acquisition talks"]
 
 
-async def test_a_token_schedules_nothing_through_the_agent_server(
+async def test_a_token_that_loses_the_option_loses_the_tools_at_the_next_call(
     api: Api, world: World, spaces: dict[str, dict], db: AsyncSession
 ) -> None:
     public = spaces["public"]["id"]
     opted = await token(api, world.editor, include_conversations=True)
     async with connect(opted) as client:
-        names = {tool.name for tool in (await client.list_tools()).tools}
-        assert not any("schedul" in name for name in names)
         refused = await call(
             client,
             "post_message",
@@ -181,9 +204,9 @@ async def test_a_token_schedules_nothing_through_the_agent_server(
             text="for later",
             send_at="2030-01-01T09:00:00Z",
         )
+        # Scheduling is its own tool (schedule_message), re-checked when it is sent.
         assert refused.error["code"] == "request.invalid"
         await ok(client, "post_message", conversation_id=public, text="for now")
-    # Posted at once or not at all: nothing waits for a token that may lose the option.
     assert await db.scalar(select(func.count()).select_from(ScheduledMessage)) == 0
     await db.execute(update(PersonalAccessToken).values(include_conversations=False))
     await db.commit()
