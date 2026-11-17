@@ -108,6 +108,7 @@ export function MessageList({
     [timeline.items, timeline.hasOlder, unreadAfter, context.people.me, joins],
   )
 
+  // eslint-disable-next-line react-hooks/incompatible-library -- the list re-renders on scroll anyway
   const virtualizer = useVirtualizer({
     count: rows.length,
     getScrollElement: () => scrollRef.current,
