@@ -369,7 +369,7 @@
 /* ── Links, colors, placeholders ───────────────────────────── */
 
 /* Whiteboards and databases shown in the page draw their own links (features/embeds). */
-.syna-editor .bn-editor a:not(.syna-embed a) {
+.syna-editor .bn-editor a:not(.syna-embed a, .syna-reference a) {
   color: var(--color-secondary-text);
   text-decoration: underline;
   text-underline-offset: 2px;
