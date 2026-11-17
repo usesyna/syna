@@ -8,7 +8,8 @@
     "page": "Pagina",
     "automation": "Automazione",
     "transcripts": "Trascrizioni delle riunioni",
-    "other": "Altra fonte"
+    "other": "Altra fonte",
+    "upload": "File caricato"
   },
   "type": {
     "note": "Nota",
@@ -77,7 +78,9 @@
     "notesBody": "Una decisione, una procedura, qualcosa che altrimenti ripeteresti ogni volta. Il Markdown va benissimo.",
     "factsTitle": "Poi arrivano i fatti",
     "factsBody": "Da ciò che entra si ricavano frasi brevi, ognuna collegata al punto in cui è stata detta.",
-    "viewer": "Qui puoi leggere ma non aggiungere: chiedi a chi modifica lo spazio di collegare una fonte."
+    "viewer": "Qui puoi leggere ma non aggiungere: chiedi a chi modifica lo spazio di collegare una fonte.",
+    "filesTitle": "Carica file",
+    "filesBody": "PDF, documenti Word, fogli di calcolo, appunti. Il testo viene letto e reso ricercabile."
   },
   "noMatch": {
     "title": "Nessun risultato",
@@ -149,7 +152,9 @@
     "updatedThere": "aggiornato lì {{time}}",
     "verifiedBy": "Verificato da {{name}} il {{date}}",
     "verifiedOn": "Verificato il {{date}}",
-    "notVerified": "Nessuno l'ha ancora controllato: prendilo come uno spunto, non come una certezza."
+    "notVerified": "Nessuno l'ha ancora controllato: prendilo come uno spunto, non come una certezza.",
+    "uploaded": "Caricato, {{time}}.",
+    "uploadedBy": "Caricato da {{name}}, {{time}}."
   },
   "audience": {
     "project": "Le persone di {{project}} abilitate a questo livello",
@@ -239,6 +244,7 @@
     "openSource": "Apri l'originale",
     "edit": "Modifica una nota",
     "verify": "Verifica un fatto",
-    "level": "Cambia il livello"
+    "level": "Cambia il livello",
+    "upload": "Carica file"
   }
 }

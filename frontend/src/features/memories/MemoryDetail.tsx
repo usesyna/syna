@@ -32,6 +32,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/DropdownMenu'
 import { iconSm } from '@/components/ui/icon'
+import { FileBlock, isFileItem } from '@/features/files/FileBlock'
 import { BacklinkList } from '@/features/pages/Backlinks'
 import { useCurrentWorkspace, useIsPersonal } from '@/features/shell/WorkspaceContext'
 import { cn } from '@/lib/cn'
@@ -113,6 +114,7 @@ function DetailBody({
 }: Omit<MemoryDetailProps, 'itemId'> & { item: Detail }) {
   const me = useMe().data
   const { t, i18n } = useTranslation('memories')
+  const { t: tFiles } = useTranslation('files')
   const workspace = useCurrentWorkspace()
   const isPersonal = useIsPersonal()
   const notify = useToast()
@@ -126,6 +128,7 @@ function DetailBody({
   const [reporting, setReporting] = useState(false)
 
   const isNote = item.kind === 'source' && item.source_type === 'manual'
+  const isFile = isFileItem(item)
   const trashed = Boolean(item.trashed_at)
   const source = sourceInfo(item.source_type)
   const sourceLabel = sourceName(item.source_type)
@@ -371,13 +374,22 @@ function DetailBody({
           </Notice>
         ) : null}
 
+        {isFile ? <FileBlock itemId={item.id} canManage={canManage && !trashed} /> : null}
+
         {item.body.trim() ? (
-          item.body_format === 'markdown' ? (
-            <Markdown>{item.body}</Markdown>
-          ) : (
-            <p className="text-md leading-relaxed whitespace-pre-wrap">{item.body}</p>
-          )
-        ) : (
+          <>
+            {isFile ? (
+              <h3 className="-mb-3 text-xs font-semibold text-fg-subtle">
+                {tFiles('detail.text')}
+              </h3>
+            ) : null}
+            {item.body_format === 'markdown' ? (
+              <Markdown>{item.body}</Markdown>
+            ) : (
+              <p className="text-md leading-relaxed whitespace-pre-wrap">{item.body}</p>
+            )}
+          </>
+        ) : isFile ? null : (
           <p className="text-fg-subtle">{t('detail.noText')}</p>
         )}
 
@@ -455,6 +467,11 @@ function Provenance({ item }: { item: Detail }) {
   switch (kind) {
     case 'imported':
       sentence = t('provenance.imported', { source: sourceName(item.source_type), time: ago })
+      break
+    case 'uploaded':
+      sentence = writer
+        ? t('provenance.uploadedBy', { name: writer, time: ago })
+        : t('provenance.uploaded', { time: ago })
       break
     case 'written':
       sentence = writer

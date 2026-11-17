@@ -10,6 +10,7 @@ import {
   Search,
   ServerCog,
   Settings,
+  Upload,
   UserRound,
   Users,
 } from 'lucide-react'
@@ -22,6 +23,8 @@ import { isAdminRole, personalWorkspace, useMe, useProjects } from '@/api/hooks'
 import type { Workspace } from '@/api/hooks'
 import { useSignOut } from '@/api/session'
 import { Avatar } from '@/components/ui/Avatar'
+import { ActivityDock } from '@/features/files/ActivityDock'
+import { useImportCommands } from '@/features/imports/useImportCommands'
 import { ProjectPageTree } from '@/features/pages/tree/ProjectPageTree'
 import { usePageCommands } from '@/features/pages/usePageCommands'
 import { CreateProjectDialog } from '@/features/projects/CreateProjectDialog'
@@ -52,6 +55,7 @@ export function ShellLayout() {
   const { t } = useTranslation()
   const { t: tShell } = useTranslation('shell')
   const { t: tWhiteboards } = useTranslation('whiteboards')
+  const { t: tFiles } = useTranslation('files')
   const { workspace: slug } = useParams()
   const navigate = useNavigate()
   const { pathname } = useLocation()
@@ -107,6 +111,7 @@ export function ShellLayout() {
   const sourceShell = useSourceShell(workspace, pathname)
   const whiteboardCommands = useWhiteboardCommands(workspace, pathname)
   const whiteboards = useWhiteboardCreator(workspace)
+  const importCommands = useImportCommands(workspace, pathname)
 
   if (!workspace || !pageValue) {
     // Every account has a personal workspace; this only happens if it was removed.
@@ -206,6 +211,7 @@ export function ShellLayout() {
   const commands: PaletteCommand[] = [
     ...pageCommands,
     ...whiteboardCommands,
+    ...importCommands,
     ...nav.map((item) => ({
       id: `nav-${item.id}`,
       label: item.label,
@@ -223,6 +229,14 @@ export function ShellLayout() {
             group: tShell('palette.create'),
             icon: <PenLine aria-hidden />,
             onSelect: () => void navigate(`${paths.memories(ws)}?new=note`),
+          },
+          {
+            id: 'upload-files',
+            label: tFiles('palette.upload'),
+            group: tShell('palette.create'),
+            icon: <Upload aria-hidden />,
+            keywords: ['file', 'pdf', 'carica', 'allega'],
+            onSelect: () => void navigate(`${paths.memories(ws)}?new=upload`),
           },
         ]),
     ...sourceShell.commands,
@@ -322,6 +336,7 @@ export function ShellLayout() {
         open={creatingProject}
         onOpenChange={setCreatingProject}
       />
+      <ActivityDock />
     </ShellPageContext.Provider>
   )
 }

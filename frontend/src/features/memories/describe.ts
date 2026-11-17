@@ -12,6 +12,7 @@ import {
   PenLine,
   Plug,
   Send,
+  Upload,
   Webhook,
   Workflow,
 } from 'lucide-react'
@@ -23,7 +24,7 @@ interface SourceInfo {
   /** A product name, shown as is in every language. */
   brand?: string
   /** Otherwise a key under `source.` of the memories namespace. */
-  key?: 'ingest' | 'manual' | 'mcp' | 'page' | 'automation' | 'transcripts' | 'other'
+  key?: 'ingest' | 'manual' | 'mcp' | 'page' | 'automation' | 'transcripts' | 'upload' | 'other'
   icon: LucideIcon
   /** The hue of its marks. */
   hue: SourceKind
@@ -39,6 +40,7 @@ const SOURCES: Record<string, SourceInfo> = {
   transcripts: { key: 'transcripts', icon: Mic, hue: 'generic' },
   ingest: { key: 'ingest', icon: Send, hue: 'generic' },
   manual: { key: 'manual', icon: PenLine, hue: 'generic' },
+  upload: { key: 'upload', icon: Upload, hue: 'generic' },
   mcp: { key: 'mcp', icon: Bot, hue: 'generic' },
   page: { key: 'page', icon: FileText, hue: 'generic' },
   automation: { key: 'automation', icon: Workflow, hue: 'generic' },
@@ -47,6 +49,7 @@ const SOURCES: Record<string, SourceInfo> = {
 /** The sources offered in the source filter, in this order. */
 export const SOURCE_FILTERS = [
   'manual',
+  'upload',
   'page',
   'jira',
   'github',
@@ -124,7 +127,14 @@ export function matchesText(
 }
 
 export type ProvenanceKind =
-  'imported' | 'ingested' | 'written' | 'extracted' | 'mirrored' | 'agent' | 'automation'
+  | 'imported'
+  | 'ingested'
+  | 'uploaded'
+  | 'written'
+  | 'extracted'
+  | 'mirrored'
+  | 'agent'
+  | 'automation'
 
 /** How an item got into the memory, to choose the sentence that says so. */
 export function provenanceKind(item: {
@@ -139,6 +149,7 @@ export function provenanceKind(item: {
   if (item.source_type === 'manual') return 'written'
   if (item.source_type === 'mcp') return 'agent'
   if (item.source_type === 'automation') return 'automation'
+  if (item.source_type === 'upload') return 'uploaded'
   return 'ingested'
 }
 
