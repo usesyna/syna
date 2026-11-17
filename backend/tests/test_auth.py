@@ -366,6 +366,23 @@ async def test_personal_workspace_cannot_have_other_members(api: Api) -> None:
     assert response.status_code == 409
 
 
+async def test_invite_errors_have_codes(api: Api, anonymous: AsyncClient, world: World) -> None:
+    token = await api.invite(world.owner, world.acme, "someone@example.com")
+    taken = await api.invite(world.owner, world.acme, world.outsider.email)
+
+    wrong_account = await world.outsider.client.post(f"/auth/invites/{token}/accept", json={})
+    no_details = await anonymous.post(f"/auth/invites/{token}/accept", json={})
+    must_log_in = await anonymous.post(
+        f"/auth/invites/{taken}/accept", json={"name": "M", "password": PASSWORD}
+    )
+    unknown = await anonymous.get("/auth/invites/unknown")
+
+    assert wrong_account.json()["code"] == "invite.email_mismatch"
+    assert no_details.json()["code"] == "invite.account_details_required"
+    assert must_log_in.json()["code"] == "invite.account_exists"
+    assert unknown.json()["code"] == "invite.not_found"
+
+
 # --- Personal access tokens -------------------------------------------------
 
 

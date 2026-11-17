@@ -11,12 +11,13 @@ key of its own uses the instance key, only for the instance's own endpoint.
 import uuid
 from typing import Literal
 
-from fastapi import HTTPException, status
+from fastapi import status
 from pydantic import BaseModel, Field, SecretStr, field_validator
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import crypto, events
+from syna.errors import ApiError
 from syna.llm import config
 from syna.llm.models import LlmApiKey
 from syna.llm.types import SLOTS, ModelConfig, NotConfigured, ProviderName, Slot
@@ -129,8 +130,9 @@ async def update_slot(
     session: AsyncSession, workspace_id: uuid.UUID, slot: Slot, payload: ModelSlotUpdate
 ) -> Workspace:
     if slot == "embedding" and payload.provider != "openai_compatible":
-        raise HTTPException(
+        raise ApiError(
             status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "models.embedding_provider",
             "Embeddings come from an OpenAI-compatible provider",
         )
     workspace = await workspaces.get_workspace(session, workspace_id)

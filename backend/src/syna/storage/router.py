@@ -5,12 +5,13 @@ from datetime import datetime
 from typing import Annotated
 from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, Form, HTTPException, Request, UploadFile, status
+from fastapi import APIRouter, Depends, Form, Request, UploadFile, status
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict
 
 from syna.auth.principal import PrincipalDep
 from syna.db import SessionDep
+from syna.errors import ApiError, responses
 from syna.permissions import ProjectAccess, Role, require_project_role
 from syna.storage import service
 from syna.storage.backend import BlobNotFound, get_storage
@@ -59,6 +60,7 @@ def _content_disposition(file_name: str, inline: bool) -> str:
     "/projects/{project_id}/attachments",
     status_code=status.HTTP_201_CREATED,
     dependencies=[Depends(_reject_oversized_body)],
+    responses=responses(413),
 )
 async def upload_attachment(
     file: UploadFile,
@@ -92,7 +94,7 @@ async def list_attachments(
     return [AttachmentOut.model_validate(row) for row in rows]
 
 
-@router.get("/attachments/{attachment_id}")
+@router.get("/attachments/{attachment_id}", responses=responses(404))
 async def get_attachment(
     attachment_id: uuid.UUID, principal: PrincipalDep, session: SessionDep
 ) -> AttachmentOut:
@@ -103,7 +105,7 @@ async def get_attachment(
 @router.get(
     "/attachments/{attachment_id}/content",
     response_class=StreamingResponse,
-    responses={200: {"content": {"application/octet-stream": {}}}},
+    responses={200: {"content": {"application/octet-stream": {}}}, **responses(404)},
 )
 async def download_attachment(
     attachment_id: uuid.UUID, principal: PrincipalDep, session: SessionDep
@@ -112,8 +114,10 @@ async def download_attachment(
     try:
         chunks = await get_storage().open(attachment.storage_key)
     except BlobNotFound as exc:
-        raise HTTPException(
-            status.HTTP_404_NOT_FOUND, "The content of this attachment is missing from storage"
+        raise ApiError(
+            status.HTTP_404_NOT_FOUND,
+            "attachment.content_missing",
+            "The content of this attachment is missing from storage",
         ) from exc
     inline = attachment.content_type in INLINE_TYPES
     return StreamingResponse(
@@ -129,7 +133,11 @@ async def download_attachment(
     )
 
 
-@router.delete("/attachments/{attachment_id}", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete(
+    "/attachments/{attachment_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    responses=responses(403, 404),
+)
 async def trash_attachment(
     attachment_id: uuid.UUID, principal: PrincipalDep, session: SessionDep
 ) -> None:

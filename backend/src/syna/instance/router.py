@@ -12,6 +12,7 @@ from syna import domains, events
 from syna.auth.principal import OptionalPrincipalDep
 from syna.auth.providers import providers
 from syna.db import SessionDep
+from syna.errors import responses
 from syna.extensions import registry
 from syna.instance import services, setup, users
 from syna.instance import settings as instance_settings
@@ -102,7 +103,7 @@ async def list_instance_users(
     return [InstanceUser.model_validate(user) for user in rows]
 
 
-@router.patch("/users/{user_id}")
+@router.patch("/users/{user_id}", responses=responses(404, 409))
 async def update_instance_user(
     user_id: uuid.UUID, payload: InstanceUserUpdate, _: InstanceAdmin, session: SessionDep
 ) -> InstanceUser:

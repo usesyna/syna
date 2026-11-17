@@ -15,12 +15,13 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any, Literal, Protocol
 
-from fastapi import HTTPException, status
+from fastapi import status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events
 from syna.auth.models import User
+from syna.errors import ApiError
 from syna.extensions import registry
 from syna.security import hash_password
 from syna.workspaces import service as workspaces
@@ -47,7 +48,7 @@ class AuthProvider(Protocol):
     async def new_user(self, identity: Identity, claims: Mapping[str, Any]) -> User:
         """Build the account for an identity seen for the first time.
 
-        Raise ``HTTPException`` when this flow may not create accounts.
+        Raise ``syna.errors.ApiError`` when this flow may not create accounts.
         """
         ...
 
@@ -65,7 +66,9 @@ class LocalProvider:
     async def new_user(self, identity: Identity, claims: Mapping[str, Any]) -> User:
         password = claims.get("password")
         if not password:
-            raise HTTPException(status.HTTP_403_FORBIDDEN, "Accounts are created by invitation")
+            raise ApiError(
+                status.HTTP_403_FORBIDDEN, "auth.invite_only", "Accounts are created by invitation"
+            )
         return User(
             email=identity.email,
             name=identity.name,
@@ -99,7 +102,9 @@ async def provision_user(
     user = await session.scalar(select(User).where(User.email == identity.email))
     if user is not None:
         if not user.is_active:
-            raise HTTPException(status.HTTP_403_FORBIDDEN, "This account is deactivated")
+            raise ApiError(
+                status.HTTP_403_FORBIDDEN, "auth.account_deactivated", "This account is deactivated"
+            )
         return user
     user = await _provider(identity.provider).new_user(identity, claims or {})
     session.add(user)

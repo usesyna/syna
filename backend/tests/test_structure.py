@@ -4,7 +4,6 @@ from collections import Counter
 
 from alembic.config import Config
 from alembic.script import ScriptDirectory
-from fastapi.routing import APIRoute
 
 from syna import domains, models  # noqa: F401
 from syna.db import Base
@@ -31,8 +30,13 @@ def test_every_domain_is_discovered() -> None:
 
 
 def test_operation_ids_are_unique() -> None:
-    names = Counter(route.name for route in app.routes if isinstance(route, APIRoute))
+    names = Counter(
+        operation["operationId"]
+        for path in app.openapi()["paths"].values()
+        for operation in path.values()
+    )
 
+    assert names
     assert [name for name, count in names.items() if count > 1] == []
 
 

@@ -3,11 +3,12 @@
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, status
 
 from syna import permissions
 from syna.auth.principal import PrincipalDep
 from syna.db import SessionDep
+from syna.errors import ApiError, responses
 from syna.permissions import UNLIMITED_CLEARANCE, WorkspaceAccess, require_workspace_role
 from syna.workspaces import invites, projects, service, settings
 from syna.workspaces.models import Role, WorkspaceKind
@@ -35,7 +36,7 @@ async def list_workspaces(principal: PrincipalDep, session: SessionDep) -> list[
     return await service.list_workspaces(session, principal)
 
 
-@workspaces_router.post("", status_code=status.HTTP_201_CREATED)
+@workspaces_router.post("", status_code=status.HTTP_201_CREATED, responses=responses(403, 409))
 async def create_workspace(
     payload: WorkspaceCreate, principal: PrincipalDep, session: SessionDep
 ) -> WorkspaceOut:
@@ -58,7 +59,7 @@ async def get_workspace(access: AsMember, session: SessionDep) -> WorkspaceOut:
     return service.workspace_out(workspace, access.role, access.clearance_rank)
 
 
-@workspaces_router.patch("/{workspace_id}")
+@workspaces_router.patch("/{workspace_id}", responses=responses(409))
 async def update_workspace(
     payload: WorkspaceUpdate, access: AsAdmin, session: SessionDep
 ) -> WorkspaceOut:
@@ -96,7 +97,7 @@ async def list_members(access: AsMember, session: SessionDep) -> list[MemberOut]
     return await service.list_members(session, access.workspace_id)
 
 
-@workspaces_router.patch("/{workspace_id}/members/{user_id}")
+@workspaces_router.patch("/{workspace_id}/members/{user_id}", responses=responses(409))
 async def update_member(
     user_id: uuid.UUID, payload: MemberUpdate, access: AsAdmin, session: SessionDep
 ) -> MemberOut:
@@ -114,7 +115,9 @@ async def update_member(
 
 
 @workspaces_router.delete(
-    "/{workspace_id}/members/{user_id}", status_code=status.HTTP_204_NO_CONTENT
+    "/{workspace_id}/members/{user_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    responses=responses(409),
 )
 async def remove_member(
     user_id: uuid.UUID, access: AsMember, principal: PrincipalDep, session: SessionDep
@@ -122,8 +125,10 @@ async def remove_member(
     """Remove a member (owners and admins), or leave the workspace (anyone, for themselves)."""
     if user_id == principal.user_id and principal.project_ids is not None:
         # Leaving ends access to every project of the workspace, beyond the token's own.
-        raise HTTPException(
-            status.HTTP_403_FORBIDDEN, "A token limited to projects cannot leave the workspace"
+        raise ApiError(
+            status.HTTP_403_FORBIDDEN,
+            "permission.token_limited",
+            "A token limited to projects cannot leave the workspace",
         )
     await service.remove_member(session, access, user_id)
     await session.commit()
@@ -144,7 +149,9 @@ async def list_levels(access: AsMember, session: SessionDep) -> list[LevelOut]:
     return [LevelOut.model_validate(level, from_attributes=True) for level in levels]
 
 
-@workspaces_router.post("/{workspace_id}/levels", status_code=status.HTTP_201_CREATED)
+@workspaces_router.post(
+    "/{workspace_id}/levels", status_code=status.HTTP_201_CREATED, responses=responses(409)
+)
 async def create_level(payload: LevelCreate, access: AsAdmin, session: SessionDep) -> LevelOut:
     level = await service.create_level(
         session, access.workspace_id, name=payload.name, rank=payload.rank, color=payload.color
@@ -153,7 +160,7 @@ async def create_level(payload: LevelCreate, access: AsAdmin, session: SessionDe
     return LevelOut.model_validate(level, from_attributes=True)
 
 
-@workspaces_router.patch("/{workspace_id}/levels/{level_id}")
+@workspaces_router.patch("/{workspace_id}/levels/{level_id}", responses=responses(409))
 async def update_level(
     level_id: uuid.UUID, payload: LevelUpdate, access: AsAdmin, session: SessionDep
 ) -> LevelOut:

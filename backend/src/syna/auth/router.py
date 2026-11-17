@@ -31,6 +31,7 @@ from syna.auth.schemas import (
 from syna.auth.throttle import login_throttle
 from syna.config import get_settings
 from syna.db import SessionDep
+from syna.errors import ApiError, responses
 from syna.instance import setup as instance_setup
 from syna.workspaces import invites
 from syna.workspaces import service as workspaces
@@ -66,6 +67,24 @@ async def _me(session: AsyncSession, principal: Principal) -> Me:
     )
 
 
+def _throttled(retry_after: int) -> ApiError:
+    return ApiError(
+        status.HTTP_429_TOO_MANY_REQUESTS,
+        "auth.throttled",
+        "Too many failed sign-in attempts: try again later",
+        params={"retry_after": retry_after},
+        headers={"Retry-After": str(retry_after)},
+    )
+
+
+def _account_exists() -> ApiError:
+    return ApiError(
+        status.HTTP_409_CONFLICT,
+        "invite.account_exists",
+        "An account with this email already exists: log in to accept the invite",
+    )
+
+
 async def _log_in(session: AsyncSession, response: Response, user_id: uuid.UUID) -> Me:
     """Open a browser session, commit, and return the profile of the user."""
     token = await service.create_session(session, user_id)
@@ -75,23 +94,25 @@ async def _log_in(session: AsyncSession, response: Response, user_id: uuid.UUID)
 
 
 @router.get("/status")
-async def auth_status(session: SessionDep) -> AuthStatus:
+async def get_auth_status(session: SessionDep) -> AuthStatus:
     return AuthStatus(setup_required=await instance_setup.setup_required(session))
 
 
-@router.post("/setup", status_code=status.HTTP_201_CREATED)
-async def setup(payload: SetupRequest, response: Response, session: SessionDep) -> Me:
+@router.post("/setup", status_code=status.HTTP_201_CREATED, responses=responses(403, 409))
+async def set_up_instance(payload: SetupRequest, response: Response, session: SessionDep) -> Me:
     """Create the instance admin. Works only while the instance has no account."""
     # Only one request at a time can get past the check below.
     await session.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": _SETUP_LOCK_KEY})
     if not await instance_setup.setup_required(session):
-        raise HTTPException(status.HTTP_409_CONFLICT, "The instance is already set up")
+        raise ApiError(
+            status.HTTP_409_CONFLICT, "setup.already_done", "The instance is already set up"
+        )
     if not await instance_setup.verify_setup_token(session, payload.setup_token):
         await events.emit(
             session, "instance.setup", outcome="failure", metadata={"reason": "invalid_token"}
         )
         await session.commit()
-        raise HTTPException(status.HTTP_403_FORBIDDEN, "Invalid setup token")
+        raise ApiError(status.HTTP_403_FORBIDDEN, "setup.invalid_token", "Invalid setup token")
     user = await provision_user(
         session,
         _local_identity(payload.email, payload.name),
@@ -104,17 +125,13 @@ async def setup(payload: SetupRequest, response: Response, session: SessionDep) 
     return await _log_in(session, response, user.id)
 
 
-@router.post("/login")
+@router.post("/login", responses=responses(401, 403, 429))
 async def login(payload: LoginRequest, response: Response, session: SessionDep) -> Me:
     """Sign in with email and password. Repeated failures are throttled (429)."""
     ip = events.request_context().ip
     retry_after = login_throttle.attempt(payload.email, ip)
     if retry_after is not None:
-        raise HTTPException(
-            status.HTTP_429_TOO_MANY_REQUESTS,
-            "Too many failed sign-in attempts: try again later",
-            headers={"Retry-After": str(retry_after)},
-        )
+        raise _throttled(retry_after)
 
     async def refuse(reason: str, error: HTTPException, user: User | None) -> HTTPException:
         await events.emit(
@@ -131,7 +148,11 @@ async def login(payload: LoginRequest, response: Response, session: SessionDep) 
     if user is None:
         raise await refuse(
             "invalid_credentials",
-            HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid email or password"),
+            ApiError(
+                status.HTTP_401_UNAUTHORIZED,
+                "auth.invalid_credentials",
+                "Invalid email or password",
+            ),
             None,
         )
     try:
@@ -155,14 +176,14 @@ async def logout(request: Request, response: Response, session: SessionDep) -> N
 
 
 @router.get("/me")
-async def me(principal: PrincipalDep, session: SessionDep) -> Me:
+async def get_me(principal: PrincipalDep, session: SessionDep) -> Me:
     return await _me(session, principal)
 
 
 # --- Invites ----------------------------------------------------------------
 
 
-@router.get("/invites/{token}")
+@router.get("/invites/{token}", responses=responses(404))
 async def inspect_invite(token: str, session: SessionDep) -> InviteInfo:
     """Public: what an invite token gives access to."""
     invite = await invites.get_pending_invite(session, token)
@@ -178,7 +199,7 @@ async def inspect_invite(token: str, session: SessionDep) -> InviteInfo:
     )
 
 
-@router.post("/invites/{token}/accept")
+@router.post("/invites/{token}/accept", responses=responses(403, 404, 409))
 async def accept_invite(
     token: str,
     payload: InviteAccept,
@@ -193,7 +214,11 @@ async def accept_invite(
     given name and password, and logged in.
     """
     if principal is not None and principal.token_id is not None:
-        raise HTTPException(status.HTTP_403_FORBIDDEN, "This endpoint requires a browser session")
+        raise ApiError(
+            status.HTTP_403_FORBIDDEN,
+            "auth.session_required",
+            "This endpoint requires a browser session",
+        )
     invite = await invites.get_pending_invite(session, token, lock=True)
     if principal is not None:
         user = await session.get_one(User, principal.user_id)
@@ -202,13 +227,11 @@ async def accept_invite(
         return await _me(session, principal)
 
     if await service.get_user_by_email(session, invite.email) is not None:
-        raise HTTPException(
-            status.HTTP_409_CONFLICT,
-            "An account with this email already exists: log in to accept the invite",
-        )
+        raise _account_exists()
     if payload.name is None or payload.password is None:
-        raise HTTPException(
+        raise ApiError(
             status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "invite.account_details_required",
             "Name and password are required to create the account",
         )
     user = await provision_user(
@@ -227,14 +250,16 @@ async def list_tokens(principal: SessionPrincipalDep, session: SessionDep) -> li
     return [TokenOut.model_validate(token) for token in tokens]
 
 
-@router.post("/tokens", status_code=status.HTTP_201_CREATED)
+@router.post("/tokens", status_code=status.HTTP_201_CREATED, responses=responses(404))
 async def create_token(
     payload: TokenCreate, principal: SessionPrincipalDep, session: SessionDep
 ) -> TokenCreated:
     """Create a personal access token, optionally limited to a workspace, projects or a level."""
     if payload.expires_at is not None and payload.expires_at <= datetime.now(UTC):
-        raise HTTPException(
-            status.HTTP_422_UNPROCESSABLE_CONTENT, "The expiry must be in the future"
+        raise ApiError(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "token.expiry_in_past",
+            "The expiry must be in the future",
         )
     pat, token = await service.create_access_token(
         session,
@@ -250,7 +275,9 @@ async def create_token(
     return TokenCreated(**TokenOut.model_validate(pat).model_dump(), token=token)
 
 
-@router.delete("/tokens/{token_id}", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete(
+    "/tokens/{token_id}", status_code=status.HTTP_204_NO_CONTENT, responses=responses(404)
+)
 async def revoke_token(
     token_id: uuid.UUID, principal: SessionPrincipalDep, session: SessionDep
 ) -> None:

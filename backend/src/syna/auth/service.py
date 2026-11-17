@@ -8,13 +8,14 @@ import asyncio
 import uuid
 from datetime import UTC, datetime, timedelta
 
-from fastapi import HTTPException, status
+from fastapi import status
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, permissions
 from syna.auth.models import PersonalAccessToken, User, UserSession
 from syna.config import get_settings
+from syna.errors import ApiError
 from syna.permissions import Principal
 from syna.security import PAT_PREFIX, hash_password, hash_token, new_token, verify_password
 from syna.workspaces.models import WorkspaceMember
@@ -129,7 +130,7 @@ async def create_access_token(
         .with_for_update(read=True)
     )
     if active is None:
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Not authenticated")
+        raise ApiError(status.HTTP_401_UNAUTHORIZED, "auth.required", "Not authenticated")
     if workspace_id is not None or project_ids is not None:
         await session.execute(
             select(WorkspaceMember.id)
@@ -146,7 +147,7 @@ async def create_access_token(
             )
         }
         if not set(project_ids) <= reachable:
-            raise HTTPException(status.HTTP_404_NOT_FOUND, "Project not found")
+            raise ApiError(status.HTTP_404_NOT_FOUND, "project.not_found", "Project not found")
     token = new_token(PAT_PREFIX)
     pat = PersonalAccessToken(
         user_id=principal.user_id,
@@ -185,7 +186,7 @@ async def delete_access_token(
         )
     )
     if pat is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Token not found")
+        raise ApiError(status.HTTP_404_NOT_FOUND, "token.not_found", "Token not found")
     await session.delete(pat)
     await session.flush()
     await events.emit(

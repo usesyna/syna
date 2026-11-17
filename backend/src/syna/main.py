@@ -2,11 +2,11 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from importlib.metadata import version
 
-from fastapi import FastAPI, Request, status
+from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
-from sqlalchemy.exc import IntegrityError, SQLAlchemyError
+from sqlalchemy.exc import SQLAlchemyError
 
+from syna import errors, openapi
 from syna.api import api_router
 from syna.config import get_settings
 from syna.crypto import verify_secret_key
@@ -34,14 +34,6 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     await engine.dispose()
 
 
-async def _integrity_error(request: Request, exc: IntegrityError) -> JSONResponse:
-    # Services check uniqueness before writing; this covers two requests racing past the check.
-    return JSONResponse(
-        {"detail": "The request conflicts with the current state"},
-        status_code=status.HTTP_409_CONFLICT,
-    )
-
-
 def create_app() -> FastAPI:
     app = FastAPI(
         title="Syna",
@@ -63,11 +55,12 @@ def create_app() -> FastAPI:
             allow_methods=["*"],
             allow_headers=["*"],
         )
-    app.add_exception_handler(IntegrityError, _integrity_error)
+    errors.install(app)
     app.include_router(api_router, prefix=API_PREFIX)
     load_extensions()
     for router in registry.routers:
         app.include_router(router, prefix=API_PREFIX)
+    app.openapi = lambda: openapi.openapi(app)  # type: ignore[method-assign]
     return app
 
 
