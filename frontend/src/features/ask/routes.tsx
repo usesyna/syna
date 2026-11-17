@@ -9,5 +9,9 @@ export default {
       lazy: async () => ({ Component: (await import('./AskPage')).AskPage }),
       children: [{ index: true }, { path: ':conversationId' }],
     },
+    {
+      path: 'health/unanswered',
+      lazy: async () => ({ Component: (await import('./UnansweredPage')).UnansweredPage }),
+    },
   ],
 } satisfies FeatureRoutes
