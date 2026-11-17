@@ -17,7 +17,7 @@ The provider must tell Syna that the email address is verified. Sign-in is refus
 
 ## Add the provider in Syna
 
-The instance admin adds a provider with these fields:
+The instance admin adds a provider in **Instance administration** (in the account menu), **Single sign-on**, with these fields:
 
 | Field | Meaning |
 | --- | --- |
@@ -30,7 +30,7 @@ The instance admin adds a provider with these fields:
 
 Adding or changing a provider needs a second step of two-step verification confirmed in the last ten minutes, when the admin uses it. The API routes are `GET` and `POST /api/v1/instance/identity-providers` and `PATCH` and `DELETE /api/v1/instance/identity-providers/{id}`. Deleting a provider keeps the accounts it created and their sessions.
 
-A provider on a private network, or reachable over plain http, must be listed in `SYNA_OIDC_ALLOWED_HOSTS`, for example `keycloak,10.0.0.0/8`.
+The issuer must use https; the only exception is `http://localhost` or `http://127.0.0.1`, for trying things out. A provider on a private network must also be listed in `SYNA_OIDC_ALLOWED_HOSTS`, for example `keycloak.internal,10.0.0.0/8`: the list lets Syna reach a private address, it does not make plain http acceptable for the issuer. So run a provider such as Keycloak behind https, even inside your network.
 
 ## Who gets in
 
@@ -58,4 +58,7 @@ Failures send the person back to the sign-in page with a reason, for example:
 | `oidc.provider_unreachable` | Syna could not reach the provider. Check the issuer URL. |
 | `oidc.provider_blocked` | The provider's address is private or plain http. List it in `SYNA_OIDC_ALLOWED_HOSTS`. |
 | `oidc.token_exchange_failed` | The provider refused to complete the sign-in. Check the client id and secret. |
+| `oidc.provider_error` | The provider sent the person back without completing the sign-in (they cancelled, or the provider reported an error). |
+| `oidc.invalid_id_token` | The provider's answer did not pass Syna's checks (signature, issuer, audience, expiry). Check the issuer URL and the client id. |
+| `auth.account_deactivated` | The account this sign-in leads to is deactivated. An instance admin can reactivate it. |
 | `oidc.invalid_state` | The sign-in expired or was started in another browser. Start again. |
