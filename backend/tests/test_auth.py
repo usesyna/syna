@@ -1,5 +1,6 @@
 """Setup, login, sessions, invites and personal access tokens."""
 
+import asyncio
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -9,16 +10,18 @@ from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import permissions
+from syna.auth import service as auth_service
 from syna.auth import throttle
 from syna.auth.models import PersonalAccessToken, User, UserSession
 from syna.auth.principal import Principal
 from syna.auth.providers import Identity, provision_user
 from syna.config import Settings
+from syna.instance import users as instance_users
 from syna.permissions import UNLIMITED_CLEARANCE, Role
 from syna.security import hash_token
 from syna.workspaces.models import Invite
 
-from .conftest import PASSWORD, SETUP_TOKEN, Api, World
+from .conftest import PASSWORD, SETUP_TOKEN, Api, World, wait_until_blocked
 
 SETUP = {
     "setup_token": SETUP_TOKEN,
@@ -453,6 +456,45 @@ async def test_credentials_of_a_deactivated_account_resolve_to_nobody(
 
     assert (await world.editor.client.get("/auth/me")).status_code == 401
     assert (await token_client.get("/auth/me")).status_code == 401
+
+
+async def test_sign_in_racing_a_password_reset_opens_no_session(
+    api: Api, anonymous: AsyncClient, db: AsyncSession
+) -> None:
+    """The old password is checked, then the reset commits: no session must survive it."""
+    owner = await api.setup()
+    user = await auth_service.get_user_by_email(db, owner.email)
+    assert user is not None
+    await auth_service.set_password(db, user, "a-brand-new-password")
+
+    login = asyncio.create_task(
+        anonymous.post("/auth/login", json={"email": owner.email, "password": PASSWORD})
+    )
+    await wait_until_blocked(login)
+    await db.commit()
+
+    assert (await login).status_code == 401
+    assert (await anonymous.get("/auth/me")).status_code == 401
+
+
+async def test_sign_in_racing_a_deactivation_opens_no_session(
+    api: Api, db: AsyncSession, world: World
+) -> None:
+    await instance_users.update_user(db, world.editor.id, is_active=False, is_instance_admin=None)
+    client = api.client()
+
+    login = asyncio.create_task(
+        client.post("/auth/login", json={"email": world.editor.email, "password": PASSWORD})
+    )
+    await wait_until_blocked(login)
+    await db.commit()
+
+    assert (await login).status_code == 403
+    reactivated = await world.owner.client.patch(
+        f"/instance/users/{world.editor.id}", json={"is_active": True}
+    )
+    assert reactivated.status_code == 200
+    assert (await client.get("/auth/me")).status_code == 401
 
 
 # --- Throttling -------------------------------------------------------------
