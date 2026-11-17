@@ -70,6 +70,9 @@ ALLOWED = {
     ("GET", "/workspaces/{workspace_id}/scheduled-messages"),
     ("GET", "/workspaces/{workspace_id}/emoji"),
     ("GET", "/workspaces/{workspace_id}/emoji/{emoji_id}/image"),
+    ("GET", "/workspaces/{workspace_id}/sidebar"),
+    ("PUT", "/workspaces/{workspace_id}/sidebar"),
+    ("DELETE", "/workspaces/{workspace_id}/sidebar"),
 }
 
 
