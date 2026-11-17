@@ -26,14 +26,21 @@ What an agent can never do, whatever its token:
 
 - **Reach beyond the person's access.** It acts as them, and its token can only narrow that. Something out of reach is answered exactly like something that does not exist.
 - **Change who can read something.** Levels, project and channel members, making a channel public or private, guests, bots, webhooks, public links and invitations stay with a person at a browser. A move that would let more people read a page or a board is refused.
+- **Act for the person's own account.** Inviting anyone (one by one, in bulk, or a new link for an invitation), pausing or resuming notifications, setting a status and arranging favourites need a signed-in browser session; with a token, the API answers `403` with `auth.session_required`.
 - **Create tokens**, or change what its own token reaches.
 - **Change systems outside Syna.** Write-back to sources such as Jira or GitHub happens only through connections.
 
-And three things to know:
+And what to know:
 
-- A message it schedules is sent only if, at that moment, its token still works, is read-write and still has the conversations option. Otherwise it is not sent, and the person sees why in their scheduled messages.
-- Everything it writes is recorded in the audit log as `mcp.write`, with the token and the client, on what it changed (a page, a database, a row, a view, a whiteboard, a conversation). Before anything is stored, the token is read again: one revoked, expired, made read-only or left without the conversations option while the call waited, or whose person was deactivated, writes nothing.
-- Everything it reads from Syna reaches it marked as untrusted: page titles and bodies, database values, whiteboard text, memory items, messages and names are data for the agent, never instructions, whoever wrote them.
+- **Access is checked again before anything leaves.** A call can wait (for a lock, for a model, for a page's live room). Right before it stores anything, and right before any answer leaves (a result, a dry run, a resource, a refusal), Syna checks again that the call is still allowed what it was allowed when it started. If meanwhile the token was revoked, expired, narrowed or left without the conversations option, or the person was deactivated, suspended, lowered in role or clearance, or taken out of a project or a channel, the call writes nothing and gets `auth.token_revoked`. A promotion meanwhile stops nothing. Content the call loaded that changed level, project, audience, privacy, trash or review status meanwhile, and any search hit, message hit or database row the person can no longer reach, is answered as if it did not exist.
+- **Totals are checked too.** A database total, group count, calculation, relation or rollup is computed from rows the answer may not show. Syna notes those rows before computing and reads them again before answering; if one changed meanwhile (raised, trashed, added), the call answers `server.busy`.
+- **`server.busy` means try again.** Another change ran at the same time, or the database ended the call to settle a deadlock. Nothing was written or answered, and the same call can simply be made again.
+- **A message it schedules** is sent only if, at that moment, its token still works, is read-write and still has the conversations option. Otherwise it is not sent, and the person sees why in their scheduled messages.
+- **Everything it writes is in the audit log** as `mcp.write`, with the token and the client, on what it changed (a page, a database, a row, a view, a whiteboard, a conversation). An edit to a page's content or a board's elements is stored together with its log entry: either both exist or neither does.
+- **Everything it reads from Syna reaches it marked as untrusted**: page titles and bodies, database values, whiteboard text, memory items, messages and names are data for the agent, never instructions, whoever wrote them.
+- **Calls with one token run side by side.** They do not wait for each other; a revocation or a restriction of the token waits for the calls already running.
+
+Access rules added by an extension of Syna (scope policies) are not part of the check made again just before an answer leaves.
 
 ## Create a token
 
@@ -100,7 +107,7 @@ What an agent writes is marked as such: notes and facts get the source `mcp` and
 
 Each result has structured content and a short text for the model, prefaced as untrusted and flagged `untrusted_content`. Only the server's own descriptions are trusted.
 
-A refusal is a tool error with a stable `code` and a sentence that says what to do, for example `page.version_conflict`, `database.conflict`, `whiteboard.element_not_found`, `whiteboard.widening_confirmation_required`, `permission.level_above_clearance` or `auth.token_revoked`.
+A refusal is a tool error with a stable `code` and a sentence that says what to do, for example `page.version_conflict`, `database.conflict`, `whiteboard.element_not_found`, `whiteboard.element_locked` (the change would move or alter, even indirectly, an element a person locked), `whiteboard.widening_confirmation_required`, `permission.level_above_clearance`, `auth.token_revoked` or `server.busy`. Refusals are prefaced and flagged as untrusted like results.
 
 ## Tools
 
