@@ -217,7 +217,7 @@ test('a labelling rule written as a sentence, tested, saved and seen at work', a
   const test = page.getByRole('region', { name: 'Test this rule' })
   await expect(test.getByText('Most recent item it would act on')).toBeVisible()
   await test.getByRole('button', { name: 'Run the test' }).click()
-  await expect(test.getByText('It would write')).toBeVisible()
+  await expect(test.getByText('It would add these labels')).toBeVisible()
   await expect(test.getByRole('list', { name: 'Labels it would add' })).toContainText('security')
 
   await page.getByRole('button', { name: 'Create rule' }).click()

@@ -83,18 +83,26 @@ function OptionList<T extends string>({
   value,
   options,
   onChange,
+  compact = false,
 }: {
   label: string
   value: T
   options: { value: T; label: string; help?: string; icon: ReactNode; disabled?: boolean }[]
   onChange: (value: T) => void
+  /** Two columns, help on hover: for longer lists. */
+  compact?: boolean
 }) {
   const name = useId()
   return (
-    <div role="radiogroup" aria-label={label} className="grid gap-1">
+    <div
+      role="radiogroup"
+      aria-label={label}
+      className={cn('grid gap-1', compact && 'grid-cols-2')}
+    >
       {options.map((option) => (
         <label
           key={option.value}
+          title={compact ? option.help : undefined}
           className={cn(
             'flex cursor-pointer items-start gap-2.5 rounded-sm border border-transparent px-2 py-1.5',
             'transition-colors duration-(--duration-fast) ease-out hover:bg-subtle',
@@ -115,7 +123,9 @@ function OptionList<T extends string>({
           <span className="mt-0.5 text-fg-subtle [&>svg]:size-4">{option.icon}</span>
           <span className="grid gap-0.5 leading-snug">
             <span className="text-sm font-medium text-fg">{option.label}</span>
-            {option.help ? <span className="text-xs text-fg-muted">{option.help}</span> : null}
+            {option.help && !compact ? (
+              <span className="text-xs text-fg-muted">{option.help}</span>
+            ) : null}
           </span>
         </label>
       ))}
@@ -789,6 +799,7 @@ export function ActionEditor({ draft, onChange, workspace }: PartEditorProps) {
     <div className="grid gap-4">
       {types.length > 1 ? (
         <OptionList
+          compact
           label={t('editor.action.label')}
           value={action.type}
           onChange={(type) => set(action.type === type ? action : defaultAction(type))}

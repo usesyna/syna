@@ -176,7 +176,7 @@ function RuleDetail({ rule, name }: { rule: Rule; name: string }) {
               <>
                 <span className="font-medium text-fg">{owner}</span>
                 {' · '}
-                {t('detail.runsAsHelp')}
+                {rule.owner_id === me?.user.id ? t('detail.runsAsYou') : t('detail.runsAsHelp')}
               </>
             ) : (
               t('detail.noOwner')

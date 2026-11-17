@@ -274,7 +274,8 @@
     "scope": "Vale per",
     "nextRun": "Prossima esecuzione",
     "page": "Pagina",
-    "openPage": "Apri la pagina"
+    "openPage": "Apri la pagina",
+    "runsAsYou": "legge solo ciò che puoi leggere tu, verificato a ogni esecuzione."
   },
   "history": {
     "title": "Storico delle esecuzioni",
@@ -597,7 +598,16 @@
     "noStatements": "Non ha trovato niente da scrivere.",
     "modelCalls_one": "Questa prova ha chiamato il modello una volta.",
     "modelCalls_other": "Questa prova ha chiamato il modello {{count}} volte.",
-    "source": "Fonte"
+    "source": "Fonte",
+    "would": {
+      "summarise": "Scriverebbe questo riassunto",
+      "extract_facts": "Proporrebbe questi fatti",
+      "classify": "Aggiungerebbe queste etichette",
+      "digest": "Scriverebbe",
+      "notify": "Invierebbe un avviso",
+      "connection_action": "Invierebbe questo allo strumento collegato",
+      "living_block": "Scriverebbe"
+    }
   },
   "palette": {
     "group": "Automazioni",

@@ -253,14 +253,21 @@ function DryRunResult({ result, workspace }: { result: DryRun; workspace: Worksp
     <div className="grid gap-3 rounded-md border border-border bg-subtle p-4 syna-appear">
       <p className="flex items-center gap-2 text-sm font-semibold">
         {result.status === 'would_write' ? (
-          <span>{t('test.wouldWrite')}</span>
+          <span>
+            {t(`test.would.${result.action}` as 'test.would.summarise', {
+              defaultValue: t('test.wouldWrite'),
+            })}
+          </span>
         ) : (
           <>
             <CircleSlash aria-hidden className={cn(iconSm, 'text-fg-subtle')} />
             <span>{result.status === 'skipped' ? t('test.skipped') : t('test.nothing')}</span>
           </>
         )}
-        {result.status === 'would_write' ? <AutoExtractedBadge /> : null}
+        {result.status === 'would_write' &&
+        ['summarise', 'extract_facts', 'classify', 'living_block'].includes(result.action) ? (
+          <AutoExtractedBadge />
+        ) : null}
       </p>
 
       {result.summary ? (

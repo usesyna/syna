@@ -274,7 +274,8 @@
     "scope": "Applies to",
     "nextRun": "Next run",
     "page": "Page",
-    "openPage": "Open the page"
+    "openPage": "Open the page",
+    "runsAsYou": "it reads only what you can read, checked again on every run."
   },
   "history": {
     "title": "Run history",
@@ -597,7 +598,16 @@
     "noStatements": "Nothing found to write.",
     "modelCalls_one": "This test called the model once.",
     "modelCalls_other": "This test called the model {{count}} times.",
-    "source": "Source"
+    "source": "Source",
+    "would": {
+      "summarise": "It would write this summary",
+      "extract_facts": "It would propose these facts",
+      "classify": "It would add these labels",
+      "digest": "It would write",
+      "notify": "It would send a notification",
+      "connection_action": "It would send this to the connected tool",
+      "living_block": "It would write"
+    }
   },
   "palette": {
     "group": "Automations",

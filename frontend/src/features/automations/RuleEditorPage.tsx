@@ -413,13 +413,13 @@ function SentenceBuilder({
           })}
           aria-invalid={invalid(part) || undefined}
           className={cn(
-            'syna-token cursor-pointer rounded-xs px-0.5 text-left text-secondary-text',
+            'syna-token inline cursor-pointer rounded-xs px-0.5 text-left text-secondary-text [box-decoration-break:clone]',
             'underline decoration-secondary/40 decoration-dotted decoration-2 underline-offset-[0.3em]',
             'transition-[background-color,text-decoration-color] duration-(--duration-fast) ease-out',
             'hover:bg-secondary-soft hover:decoration-secondary data-[state=open]:bg-secondary-soft data-[state=open]:decoration-secondary',
             'aria-invalid:text-danger-text aria-invalid:decoration-danger',
             dashed &&
-              'inline-flex items-center gap-1 rounded-sm border border-dashed border-border-control px-2 align-middle text-base font-medium text-fg-muted no-underline hover:text-fg',
+              'inline-flex items-center gap-1 rounded-sm border border-dashed border-border-control px-2 align-middle text-sm font-medium text-fg-muted no-underline hover:text-fg',
           )}
         >
           {text}
@@ -428,7 +428,7 @@ function SentenceBuilder({
       <PopoverContent
         align="start"
         className={cn(
-          'max-h-[min(36rem,80vh)] overflow-y-auto p-4',
+          'max-h-[min(36rem,var(--radix-popover-content-available-height))] overflow-y-auto p-4',
           part === 'conditions' ? 'w-104' : 'w-96',
         )}
       >
