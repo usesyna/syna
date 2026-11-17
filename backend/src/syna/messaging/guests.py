@@ -29,6 +29,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from syna import events, permissions, realtime
 from syna.audiences import service as audiences
 from syna.auth.models import User
+from syna.auth.principal import principal_of_user
 from syna.errors import ApiError
 from syna.messaging import conversations
 from syna.messaging.access import ConversationAccess, require_access
@@ -227,7 +228,59 @@ async def invite_guests(
         clearance_rank=clearance,
         projects=[],
         conversation_ids=[channel.conversation.id for channel in channels],
+        private_conversation_ids=[
+            channel.conversation.id for channel in channels if channel.conversation.is_private
+        ],
     )
+
+
+async def _still_granted(session: AsyncSession, invite: Invite) -> list[Conversation]:
+    """The channels of a guest invitation it still opens, read again at acceptance.
+
+    Nothing once the workspace has guests switched off or the inviter may no longer bring
+    guests in. Otherwise each channel that still exists, is not archived, is within the
+    invitation's clearance, is still reachable by the inviter (and managed by them when
+    they are not an admin), and is not private unless it already was when invited.
+    """
+    if invite.role is not Role.GUEST or invite.invited_by_id is None:
+        return []
+    workspace = await session.get(Workspace, invite.workspace_id)
+    setting = workspace_settings.get_settings(workspace).guests if workspace else "off"
+    role = await _role(session, invite.workspace_id, invite.invited_by_id)
+    active = await session.scalar(select(User.is_active).where(User.id == invite.invited_by_id))
+    if setting == "off" or role is None or not active:
+        return []
+    is_admin = role.at_least(Role.ADMIN)
+    if not is_admin and setting != "managers":
+        return []
+    inviter = await principal_of_user(session, invite.invited_by_id)
+    private_when_invited = set(invite.private_conversation_ids)
+    granted = []
+    for value in invite.conversation_ids:
+        conversation = await session.get(Conversation, uuid.UUID(value))
+        if (
+            conversation is None
+            or conversation.workspace_id != invite.workspace_id
+            or conversation.kind is not ConversationKind.CHANNEL
+            or conversation.archived_at is not None
+            or (conversation.level_rank or 0) > invite.clearance_rank
+            or (conversation.is_private and value not in private_when_invited)
+        ):
+            continue
+        try:
+            found = await require_access(session, inviter, conversation.id)
+        except ApiError:
+            continue
+        if is_admin or found.can_manage:
+            granted.append(conversation)
+    return granted
+
+
+async def _grants_something(session: AsyncSession, invite: Invite) -> bool:
+    return invite.role is not Role.GUEST or bool(await _still_granted(session, invite))
+
+
+invites.check_on_acceptance(_grants_something)
 
 
 async def _on_invite_accept(session: AsyncSession, event: events.Event) -> None:
@@ -238,16 +291,7 @@ async def _on_invite_accept(session: AsyncSession, event: events.Event) -> None:
     if invite is None:
         return
     user_id = event.actor_user_id
-    for value in invite.conversation_ids:
-        conversation = await session.get(Conversation, uuid.UUID(value))
-        if (
-            conversation is None
-            or conversation.workspace_id != invite.workspace_id
-            or conversation.kind is not ConversationKind.CHANNEL
-            or conversation.archived_at is not None
-            or (conversation.level_rank or 0) > invite.clearance_rank
-        ):
-            continue
+    for conversation in await _still_granted(session, invite):
         present = await session.scalar(
             select(ConversationMember.id).where(
                 ConversationMember.conversation_id == conversation.id,

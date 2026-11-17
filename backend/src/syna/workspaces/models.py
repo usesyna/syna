@@ -197,6 +197,11 @@ class Invite(Base):
     )
     # Guests only: the conversations they join on acceptance, as id strings.
     conversation_ids: Mapped[list[str]] = mapped_column(JSONB, server_default=text("'[]'::jsonb"))
+    # Guests only: those of ``conversation_ids`` that were private when the invitation was made
+    # (by a person at a browser). Any other conversation private by then is skipped.
+    private_conversation_ids: Mapped[list[str]] = mapped_column(
+        JSONB, server_default=text("'[]'::jsonb")
+    )
     token_hash: Mapped[str] = mapped_column(String(64), unique=True)
     invited_by_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL")
