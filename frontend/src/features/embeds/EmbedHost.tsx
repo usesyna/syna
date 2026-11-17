@@ -145,7 +145,8 @@ export function EmbedHost() {
   )
 }
 
-function PickerDialog({
+/** The dialog every picker of targets uses: a title, a lead, a search field and the choices. */
+export function PickerDialog({
   title,
   lead,
   query,
@@ -185,7 +186,8 @@ function PickerDialog({
   )
 }
 
-function Choice({
+/** One target to pick, in a picker. */
+export function Choice({
   icon,
   label,
   hint,
@@ -209,7 +211,7 @@ function Choice({
   )
 }
 
-const matches = (title: string, query: string) =>
+export const matches = (title: string, query: string) =>
   title.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())
 
 /** The whiteboards this person can open, in every project of the workspace. */

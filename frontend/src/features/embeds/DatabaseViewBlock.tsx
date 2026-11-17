@@ -211,7 +211,8 @@ function noteSeen(): boolean {
   }
 }
 
-function EmbeddedView({
+/** A view of a database with its toolbar and rows, as a block shows it; also beside a board. */
+export function EmbeddedView({
   blockId,
   viewId: savedViewId,
   workspace,
