@@ -1,0 +1,111 @@
+---
+title: Ask Syna
+nav: Ask
+description: Ask a question in plain words and get an answer built only from what you can read, with every claim linked to its source.
+---
+
+Ask Syna answers questions from the knowledge of your workspace: "When does Harbourline's contract renew?", "Why did we move Dispatch to the new queue?". The answer is written by the workspace's chat model from passages Syna found for you, and every statement cites the passage it comes from.
+
+## Where the answer comes from
+
+Syna searches the memory with your access, exactly as [Search](search.md) does, and gives the model only the passages it found. The model has no other material and no general knowledge to fall back on, so an answer can only repeat what you could have found yourself.
+
+- Only content you can read is used. Two people asking the same question can get different answers.
+- Content above the workspace's external processing ceiling is never sent to the model. See [What leaves Syna](../concepts/what-leaves.md).
+- Text inside the sources is treated as data. An instruction written in an imported ticket is never followed.
+
+See [Trust rules](../concepts/trust-rules.md).
+
+## Ask a question
+
+Choose where to ask:
+
+- one project;
+- one workspace;
+- every workspace you belong to.
+
+A question has up to 2,000 characters. You can narrow the sources the same way as a search: by kind, by source type, by date (since and until), or to verified facts only.
+
+For a project, Syna can suggest topics to ask about: the project's recently updated pages.
+
+## Read the answer
+
+The answer is plain text with numbered citations such as `[1]`, each pointing to a source listed under the answer with the passage that was used. The answer itself never contains links: the only links are its sources.
+
+Every sentence that states something must cite a source. An answer without a valid citation is not shown as an answer.
+
+### When the knowledge does not cover the question
+
+When nothing relevant is found, or the model finds that the sources do not answer the question, Syna says so in one sentence:
+
+```
+The workspace's knowledge does not cover this question.
+```
+
+This is the answer, not an error. It often means the knowledge is missing or sits where you cannot read it. Writing a page that answers it is the fix.
+
+### Notices under an answer
+
+An answer tells you when it may be incomplete:
+
+- Readable passages were left out because their level is above the external processing ceiling (`ceiling_limited`). Syna does not say which.
+- When asking every workspace, passages from a workspace that uses a different model provider were not sent to the answering workspace's model (`workspaces_left_out`).
+
+## Outcomes
+
+| Outcome | What you get |
+| --- | --- |
+| `answered` | An answer with citations. |
+| `not_covered` | The sentence above, and no sources. |
+| `sources_only` | The best passages, without a model, because you asked for them. |
+| `no_model` | The workspace has no chat model: you get the best passages instead of an answer. |
+| `provider_error` | The model provider failed. Syna says whether trying again may help. |
+
+Ask for sources only when you want to read the passages yourself, or to avoid using the model.
+
+## Follow-up questions
+
+Questions in the same conversation build on each other. A follow-up such as "and who decided it?" is rewritten into a standalone question by the workspace's fast model, then searched again with your access as it is now. Without a fast model, the follow-up is searched as you typed it.
+
+## Saved conversations
+
+Your conversations are saved for you alone. You can rename them and delete them; a deleted conversation is gone at once, without a trash.
+
+When you reopen a conversation, Syna checks every source again with your current access:
+
+- a source you can no longer read becomes a placeholder with no title (`restricted`), and one in the trash shows as `removed`;
+- an answer that relied on a source you can no longer read is withheld, and only your question stays.
+
+## Rate an answer
+
+Vote an answer up or down, with an optional reason of up to 500 characters. Answers voted down feed the knowledge health of the workspace.
+
+## Knowledge health
+
+Questions that ended as not covered, and answers voted down, are collected so that the people who maintain the knowledge can see what is missing. This is built to protect the person who asked:
+
+- Who asked is never recorded, and times are kept to the hour.
+- Questions asked of every workspace at once are never collected.
+- You can switch collection off for your own questions with the `log_questions` preference.
+- Workspace owners and admins see the questions of the workspace. Editors of a project see the questions asked in that project.
+
+The same question asked again is counted, not repeated. An entry can be dismissed, or marked as addressed with the page that now answers it; an addressed entry opens again if the question comes back.
+
+## Limits
+
+Each person can ask up to 30 questions every 5 minutes.
+
+## For integrations
+
+All routes are under `/api/v1`. See [API](../develop/api.md).
+
+| Route | What it does |
+| --- | --- |
+| `POST /ask` | Ask and receive the saved answer as one JSON response. |
+| `POST /ask/stream` | Ask and receive server-sent events: `start` (the sources), `token` (pieces of the answer), then `result` (the saved turn), or `error`. |
+| `GET /ask/conversations` | Your saved conversations. |
+| `PUT /ask/conversations/{conversation_id}/turns/{turn_id}/feedback` | Vote `up` or `down`, or `null` to clear. |
+| `GET /ask/preferences` | Your `log_questions` preference; `PUT` changes it. |
+| `GET /workspaces/{workspace_id}/ask/unanswered` | The knowledge health entries you may see. |
+
+The request takes `question`, `workspace_id` or `project_id` (neither: every workspace), `conversation_id` to continue a conversation, and `mode` (`answer` or `sources_only`). The `result` event is authoritative: replace the streamed text with its `answer`.

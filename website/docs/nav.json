@@ -28,6 +28,20 @@
     ]
   },
   {
+    "title": "Use Syna",
+    "pages": [
+      "use/pages",
+      "use/databases",
+      "use/whiteboards",
+      "use/comments",
+      "use/memory",
+      "use/search",
+      "use/ask",
+      "use/capture-and-import",
+      "use/rules"
+    ]
+  },
+  {
     "title": "Administer a workspace",
     "pages": [
       "admin/people",
