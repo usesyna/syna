@@ -6314,6 +6314,34 @@ export interface paths {
     patch: operations['update_workspace_settings']
     trace?: never
   }
+  '/api/v1/workspaces/{workspace_id}/sidebar': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Get Sidebar Layout
+     * @description The caller's layout as they saved it, or an empty one.
+     */
+    get: operations['get_sidebar_layout']
+    /**
+     * Replace Sidebar Layout
+     * @description Replace the caller's layout as a whole.
+     */
+    put: operations['replace_sidebar_layout']
+    post?: never
+    /**
+     * Reset Sidebar Layout
+     * @description Back to the default sidebar.
+     */
+    delete: operations['reset_sidebar_layout']
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/workspaces/{workspace_id}/usage': {
     parameters: {
       query?: never
@@ -14573,6 +14601,121 @@ export interface components {
       message: string
       /** Ok */
       ok: boolean
+    }
+    /**
+     * SidebarLayoutData
+     * @description The order and the hidden entries of a sidebar. An empty list keeps the default.
+     */
+    SidebarLayoutData: {
+      /**
+       * Conversation Groups
+       * @description The groups inside the conversations section in their order.
+       */
+      conversation_groups: string[]
+      /**
+       * Conversations
+       * @description Conversations in their order.
+       */
+      conversations: string[]
+      /**
+       * Hidden Conversations
+       * @description Hidden conversations.
+       */
+      hidden_conversations: string[]
+      /**
+       * Hidden Projects
+       * @description Hidden projects.
+       */
+      hidden_projects: string[]
+      /**
+       * Hidden Sections
+       * @description Hidden sections.
+       */
+      hidden_sections: ('tools' | 'conversations' | 'projects' | 'sources')[]
+      /**
+       * Hidden Tools
+       * @description Hidden tool entries.
+       */
+      hidden_tools: string[]
+      /**
+       * Projects
+       * @description Projects in their order.
+       */
+      projects: string[]
+      /**
+       * Sections
+       * @description The sections in their order.
+       */
+      sections: ('tools' | 'conversations' | 'projects' | 'sources')[]
+      /**
+       * Tools
+       * @description The tool entries in their order.
+       */
+      tools: string[]
+    }
+    /**
+     * SidebarLayoutData
+     * @description The order and the hidden entries of a sidebar. An empty list keeps the default.
+     */
+    SidebarLayoutDataInput: {
+      /**
+       * Conversation Groups
+       * @description The groups inside the conversations section in their order.
+       */
+      conversation_groups?: string[]
+      /**
+       * Conversations
+       * @description Conversations in their order.
+       */
+      conversations?: string[]
+      /**
+       * Hidden Conversations
+       * @description Hidden conversations.
+       */
+      hidden_conversations?: string[]
+      /**
+       * Hidden Projects
+       * @description Hidden projects.
+       */
+      hidden_projects?: string[]
+      /**
+       * Hidden Sections
+       * @description Hidden sections.
+       */
+      hidden_sections?: ('tools' | 'conversations' | 'projects' | 'sources')[]
+      /**
+       * Hidden Tools
+       * @description Hidden tool entries.
+       */
+      hidden_tools?: string[]
+      /**
+       * Projects
+       * @description Projects in their order.
+       */
+      projects?: string[]
+      /**
+       * Sections
+       * @description The sections in their order.
+       */
+      sections?: ('tools' | 'conversations' | 'projects' | 'sources')[]
+      /**
+       * Tools
+       * @description The tool entries in their order.
+       */
+      tools?: string[]
+    }
+    /** SidebarLayoutOut */
+    SidebarLayoutOut: {
+      layout: components['schemas']['SidebarLayoutData']
+      /**
+       * Updated At
+       * @description None while the default sidebar is in use.
+       */
+      updated_at: string | null
+    }
+    /** SidebarLayoutUpdate */
+    SidebarLayoutUpdate: {
+      layout: components['schemas']['SidebarLayoutDataInput']
     }
     /**
      * SnippetPartOut
@@ -37089,6 +37232,182 @@ export interface operations {
       }
       /** @description The request conflicts with the current state. */
       409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  get_sidebar_layout: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        workspace_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['SidebarLayoutOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  replace_sidebar_layout: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        workspace_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['SidebarLayoutUpdate']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['SidebarLayoutOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  reset_sidebar_layout: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        workspace_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
         headers: {
           [name: string]: unknown
         }
