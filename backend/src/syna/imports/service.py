@@ -24,7 +24,7 @@ from syna.db import SessionLocal
 from syna.files.extract import detect
 from syna.imports.archive import ArchiveRejected, Limits, read_archive
 from syna.imports.models import Import, ImportAsset, ImportState
-from syna.imports.plan import ImportFormat, Plan, build_plan
+from syna.imports.plan import ROOT_KEY, ImportFormat, Plan, build_plan
 from syna.memory.access import audience_size
 from syna.pages import document
 from syna.pages import service as pages
@@ -78,12 +78,19 @@ def import_archive(
     Raises ``ArchiveRejected`` when the archive cannot be imported at all.
     Blocking: call it in a thread.
     """
-    return build_plan(
-        read_archive(source, _limits()),
+    limits = _limits()
+    plan = build_plan(
+        read_archive(source, limits),
         archive_name=archive_name,
         plan_format=plan_format,
         max_file_bytes=storage.upload_limit_bytes(),
     )
+    if plan.stored_bytes > limits.max_unpacked_bytes:
+        raise ArchiveRejected(
+            "The files are linked from so many pages that importing them would store more "
+            f"than {limits.max_unpacked_bytes // 2**20} MB: import it in smaller parts"
+        )
+    return plan
 
 
 async def _analyze(
@@ -517,37 +524,39 @@ async def _execute(session: AsyncSession, row: Import, written: list[str]) -> No
                 await _progress(row.id, "pages", number + 1, total)
 
         await _progress(row.id, "attachments", 0, len(plan.attachments))
-        urls: dict[str, str] = {}
+        urls: dict[tuple[str, str], str] = {}
         for number, path in enumerate(plan.attachments, start=1):
             data = await asyncio.to_thread(plan.read, path)
             name = posixpath.basename(path)
             _, content_type = detect(data, name)
-            attachment = await storage.create_attachment(
-                session,
-                access,
-                _Bytes(data),
-                file_name=name,
-                content_type=content_type,
-                level_rank=row.level_rank,
-            )
-            written.append(attachment.storage_key)
-            owner = plan.file_owner.get(path)
-            session.add(
-                ImportAsset(
-                    import_id=row.id,
-                    workspace_id=row.workspace_id,
-                    page_id=ids.get(owner, root.id) if owner else root.id,
-                    attachment_id=attachment.id,
+            # A copy per page: each follows the level, trash and purge of its own page.
+            for page_key in plan.file_pages[path]:
+                attachment = await storage.create_attachment(
+                    session,
+                    access,
+                    _Bytes(data),
+                    file_name=name,
+                    content_type=content_type,
+                    level_rank=row.level_rank,
                 )
-            )
-            urls[path] = ATTACHMENT_URL.format(id=attachment.id)
+                written.append(attachment.storage_key)
+                session.add(
+                    ImportAsset(
+                        import_id=row.id,
+                        workspace_id=row.workspace_id,
+                        page_id=root.id if page_key == ROOT_KEY else ids[page_key],
+                        attachment_id=attachment.id,
+                    )
+                )
+                urls[path, page_key] = ATTACHMENT_URL.format(id=attachment.id)
             if number % _PROGRESS_EVERY == 0:
                 await _progress(row.id, "attachments", number, len(plan.attachments))
         await session.flush()
 
         await _progress(row.id, "content", 0, total)
         contents, root_content, degraded = plan.render(
-            page_url=lambda key: f"{PAGE_LINK_PREFIX}{ids[key]}", file_url=urls.__getitem__
+            page_url=lambda key: f"{PAGE_LINK_PREFIX}{ids[key]}",
+            file_url=lambda path, page_key: urls[path, page_key],
         )
         await _store_content(session, root.id, root_content, principal.user_id)
         for number, planned in enumerate(plan.pages, start=1):

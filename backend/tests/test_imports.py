@@ -287,13 +287,63 @@ async def test_an_obsidian_vault_keeps_wikilinks_embeds_and_front_matter(world: 
     assert links(apollo) == {"Start": f"/pages/{home_id}", "home": f"/pages/{home_id}"}
     [image] = [block for block in blocks(apollo) if block["type"] == "image"]
     home_image = next(block for block in home_blocks if block["type"] == "image")
-    assert image["attrs"]["url"] == home_image["attrs"]["url"]  # stored once
+    # Each page has its own copy, which follows that page.
+    assert image["attrs"]["url"] != home_image["attrs"]["url"]
 
     # A file nobody links to is listed on the page of its folder.
     folder = await content(world.editor, top["attachments"])
     assert list(links(folder)) == ["loose.txt"]
     broken = await content(world.editor, top["Broken"])
     assert broken["text"] == "Body survives."
+
+
+async def test_an_image_shared_by_two_pages_follows_each_page(
+    world: World, db: AsyncSession
+) -> None:
+    vault = make_zip(
+        {
+            "Vault/A.md": "First ![[shared.png]]",
+            "Vault/B.md": "Second ![[shared.png]]",
+            "Vault/shared.png": PNG,
+        }
+    )
+    result = await run_import(world.admin, world.general, vault, name="vault.zip")
+    assert result["state"] == "done", result["error"]
+    top = await children(world.admin, result["root_page_id"])
+
+    async def image_url(page_id: str) -> str:
+        [image] = [
+            block
+            for block in blocks(await content(world.admin, page_id))
+            if block["type"] == "image"
+        ]
+        return image["attrs"]["url"].removeprefix("/api/v1")
+
+    first, second = await image_url(top["A"]), await image_url(top["B"])
+
+    async def status(actor: Actor, url: str) -> int:
+        return (await actor.client.get(url)).status_code
+
+    assert (await world.admin.client.delete(f"/pages/{top['A']}")).status_code == 204
+    assert await status(world.editor, first) == 404
+    assert await status(world.editor, second) == 200
+
+    assert (await world.admin.client.post(f"/pages/{top['A']}/purge")).status_code == 204
+    await db.rollback()
+    await storage_tasks.purge.func()
+    assert await status(world.admin, second) == 200
+    assert (await world.admin.client.get(second.replace("/content", ""))).status_code == 200
+
+    raised = await world.admin.client.put(f"/pages/{top['B']}/level", json={"level_rank": 20})
+    assert raised.status_code == 200, raised.text
+    assert await status(world.editor, second) == 404
+    assert await status(world.admin, second) == 200
+
+    assert (await world.admin.client.post(f"/imports/{result['id']}/undo")).status_code == 200
+    assert await status(world.admin, second) == 404
+    restored = await world.admin.client.post(f"/pages/{result['root_page_id']}/restore")
+    assert restored.status_code == 200, restored.text
+    assert await status(world.admin, second) == 200
 
 
 # --- Undo, duplicates, failures ---------------------------------------------
@@ -655,6 +705,21 @@ async def test_an_archive_over_the_size_limit_is_refused(
     response = await analyze(world.editor, world.general, archive)
 
     assert response.status_code == 413, response.text
+
+
+async def test_copies_of_a_widely_linked_file_count_against_the_unpacked_limit(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(get_settings(), "import_max_unpacked_mb", 1)
+    picture = PNG + os.urandom(300_000)
+    vault = make_zip(
+        {**{f"Note {i}.md": "![[picture.png]]" for i in range(4)}, "picture.png": picture}
+    )
+
+    response = await analyze(world.editor, world.general, vault)
+
+    assert response.status_code == 422
+    assert "would store more than 1 MB" in response.json()["detail"]
 
 
 async def test_unpacked_size_limit(world: World, monkeypatch: pytest.MonkeyPatch) -> None:
