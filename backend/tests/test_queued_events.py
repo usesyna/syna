@@ -5,6 +5,7 @@ event sent by a job without a principal is addressed to current readers only."""
 import json
 from collections.abc import Awaitable, Callable
 
+import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import realtime
@@ -14,7 +15,7 @@ from syna.realtime.hub import Connection, _write
 
 from .conftest import Actor, Api, Streams, World
 from .messaging import add_member, create_channel, join, post
-from .test_comments import open_thread, page
+from .test_comments import note, open_thread, page
 from .test_messaging_realtime import _Recorder, _waiting, received
 
 
@@ -74,6 +75,47 @@ async def test_a_comment_event_waiting_for_a_slow_client_is_not_sent_after_a_rem
     )
     assert [type for type in removed if type.startswith("comment")] == []
     assert "comment_thread.created" in kept
+
+
+@pytest.mark.parametrize(
+    "change", ["page raised", "page moved", "page trashed", "item raised", "item trashed"]
+)
+async def test_a_comment_event_waiting_for_a_slow_client_is_not_sent_once_its_target_changed(
+    world: World, db: AsyncSession, change: str
+) -> None:
+    """A change of the level, the project or the trash of what was commented checks the frames
+    already waiting again, as a change of a conversation does."""
+    if change.startswith("page"):
+        target, kind = await page(world.owner, world.general, level_rank=0), "page"
+    else:
+        target, kind = await note(world.owner, world.general, "Plan"), "memory_item"
+
+    async def happen() -> None:
+        await open_thread(world.owner, target["id"], target_type=kind)
+
+    async def revoke() -> None:
+        client = world.owner.client
+        if change == "page raised":
+            done = await client.put(f"/pages/{target['id']}/level", json={"level_rank": 10})
+        elif change == "page moved":
+            # To the private project, which the admin reads as an admin.
+            done = await client.post(
+                f"/pages/{target['id']}/move", json={"project_id": world.secret, "parent_id": None}
+            )
+        elif change == "page trashed":
+            done = await client.delete(f"/pages/{target['id']}")
+        elif change == "item raised":
+            done = await client.put(f"/memory/items/{target['id']}/level", json={"level_rank": 10})
+        else:
+            done = await client.delete(f"/memory/items/{target['id']}")
+        assert done.is_success, done.text
+
+    # The viewer (clearance 0) read the target, the admin (20) still does unless it is trashed.
+    removed, kept = await sent_after(
+        db, world.viewer, world.admin, happen, revoke, "comment_thread.created"
+    )
+    assert [type for type in removed if type.startswith("comment")] == []
+    assert ("comment_thread.created" in kept) == (not change.endswith("trashed"))
 
 
 async def test_unread_counts_waiting_for_a_slow_client_are_not_sent_after_a_removal(

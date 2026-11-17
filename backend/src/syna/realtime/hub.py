@@ -657,15 +657,26 @@ async def _on_event(session: AsyncSession, event: events.Event) -> None:
 
 events.subscribe(_on_event, actions=_SESSION_ENDED | _SESSION_CHANGED | _ACCESS_CHANGED)
 
-# Changes after which frames already queued for a slow client may no longer be its own.
+# Changes after which frames already queued for a slow client may no longer be its own: of
+# what a person reaches in the workspace, of a conversation, and of where content is (its
+# level, project, audience or the trash), which the events about it and its comments follow.
 _REVOKING = _ACCESS_CHANGED | {
     "conversation_member.remove",
     "conversation_bot.remove",
     "conversation.change_visibility",
     "conversation.change_level",
-    # Pages, databases and their rows: events about them follow their level and project.
+    # Pages, databases and their rows.
     "page.change_level",
     "page.move",
+    "page.trash",
+    "page.purge",
+    "database_row.bulk_trash",
+    # Memory items, and the audiences content is restricted to.
+    "memory_item.raise_level",
+    "memory_item.change_audience",
+    "memory_item.trash",
+    "memory_item.purge",
+    "audience.change_members",
 }
 
 
