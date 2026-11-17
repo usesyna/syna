@@ -19,7 +19,7 @@
     "existingHelp": "Syna mostra un token una volta sola, quindi la configurazione ti chiederà di incollare il tuo.",
     "pick": "Token",
     "defaultName": "Assistente di programmazione",
-    "createdTitle": "“{{name}}” è pronto",
+    "createdTitle": "«{{name}}» è pronto",
     "another": "Crea un token diverso",
     "existingNote": "Syna non può mostrare di nuovo un token. Incolla il tuo dove la configurazione dice {{placeholder}}.",
     "noneUsable": "Tutti i tuoi token sono scaduti. Creane uno nuovo."
@@ -70,9 +70,9 @@
     "waiting": "In attesa della prima chiamata del tuo agente.",
     "reached": "Il tuo agente ha appena raggiunto Syna.",
     "verify": {
-      "claude-code": "Esegui claude mcp list: syna deve risultare connesso. Poi chiedigli: “Elenca i miei spazi di lavoro Syna.”",
-      "claude-desktop": "Riavvia Claude Desktop e apri il menu degli strumenti: syna deve comparire. Poi chiedigli: “Elenca i miei spazi di lavoro Syna.”",
-      "cursor": "Apri le impostazioni di Cursor, sezione MCP: syna deve risultare attivo. Poi chiedigli: “Elenca i miei spazi di lavoro Syna.”",
+      "claude-code": "Esegui claude mcp list: syna deve risultare connesso. Poi chiedigli: «Elenca i miei spazi di lavoro Syna.»",
+      "claude-desktop": "Riavvia Claude Desktop e apri il menu degli strumenti: syna deve comparire. Poi chiedigli: «Elenca i miei spazi di lavoro Syna.»",
+      "cursor": "Apri le impostazioni di Cursor, sezione MCP: syna deve risultare attivo. Poi chiedigli: «Elenca i miei spazi di lavoro Syna.»",
       "other": "Chiedi al client di elencare gli strumenti del server syna, poi di elencare i tuoi spazi di lavoro Syna."
     }
   },

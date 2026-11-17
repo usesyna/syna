@@ -28,14 +28,14 @@
     "failed": "Non è stato possibile salvare il nuovo titolo"
   },
   "move": {
-    "title": "Sposta “{{title}}”",
+    "title": "Sposta «{{title}}»",
     "lead": "Scegli la pagina in cui inserirla, oppure il primo livello di un progetto. Finisce in fondo sotto quella pagina, e le immagini la seguono.",
     "destination": "Destinazione",
     "current": "Qui ora",
     "cancel": "Annulla",
     "submit": "Sposta qui",
-    "moved": "“{{title}}” spostata in {{destination}}",
-    "failed": "Non è stato possibile spostare “{{title}}”",
+    "moved": "«{{title}}» spostata in {{destination}}",
+    "failed": "Non è stato possibile spostare «{{title}}»",
     "raised": "La pagina di destinazione è {{level}}, quindi anche questa lavagna diventa {{level}}. Potrebbero aprirla meno persone."
   },
   "board": {
@@ -92,24 +92,24 @@
     "back": "Torna al progetto"
   },
   "trash": {
-    "moved": "“{{title}}” spostata nel cestino",
+    "moved": "«{{title}}» spostata nel cestino",
     "movedHelp": "Ci resta per 30 giorni.",
     "undo": "Annulla",
-    "restored": "“{{title}}” ripristinata",
+    "restored": "«{{title}}» ripristinata",
     "failed": "Non è stato possibile spostare la lavagna nel cestino",
     "restoreFailed": "Non è stato possibile ripristinare la lavagna",
     "open": "Apri"
   },
   "purge": {
-    "title": "Eliminare “{{title}}” definitivamente?",
+    "title": "Eliminare «{{title}}» definitivamente?",
     "body": "La lavagna viene eliminata insieme alle immagini caricate per lei.",
     "final": "Non si può annullare: nessuno, nemmeno un amministratore, potrà recuperarla.",
     "cancel": "Tienila",
     "submit": "Elimina definitivamente",
-    "done": "“{{title}}” eliminata definitivamente"
+    "done": "«{{title}}» eliminata definitivamente"
   },
   "upload": {
-    "failed": "Non è stato possibile caricare “{{name}}”"
+    "failed": "Non è stato possibile caricare «{{name}}»"
   },
   "palette": {
     "group": "Lavagne",

@@ -33,7 +33,7 @@
     "failed": "Non è stato possibile salvare il nuovo titolo"
   },
   "move": {
-    "title": "Sposta “{{title}}”",
+    "title": "Sposta «{{title}}»",
     "lead": "Scegli la pagina in cui inserirla, oppure il primo livello di un progetto. Finisce in fondo, e le pagine al suo interno la seguono.",
     "destination": "Destinazione",
     "topLevel": "Primo livello di {{project}}",
@@ -41,8 +41,8 @@
     "raised": "La pagina di destinazione è {{level}}, quindi anche questa pagina e quelle al suo interno diventano {{level}}. Potrebbero aprirle meno persone.",
     "cancel": "Annulla",
     "submit": "Sposta qui",
-    "moved": "“{{title}}” spostata in {{destination}}",
-    "failed": "Non è stato possibile spostare “{{title}}”"
+    "moved": "«{{title}}» spostata in {{destination}}",
+    "failed": "Non è stato possibile spostare «{{title}}»"
   },
   "page": {
     "titleLabel": "Titolo",
@@ -155,22 +155,22 @@
     "purge": "Elimina definitivamente",
     "purgeLabel": "Elimina definitivamente {{title}}",
     "open": "Apri",
-    "moved": "“{{title}}” spostata nel cestino",
+    "moved": "«{{title}}» spostata nel cestino",
     "movedHelp": "Resta lì per 30 giorni.",
     "undo": "Annulla",
-    "restored": "“{{title}}” ripristinata",
+    "restored": "«{{title}}» ripristinata",
     "failed": "Non è stato possibile spostare la pagina nel cestino",
     "restoreFailed": "Non è stato possibile ripristinare la pagina",
     "movedWithBoards_one": "Con lei è andata anche la lavagna che conteneva. Ripristinando la pagina entro 30 giorni tornano entrambe.",
     "movedWithBoards_other": "Con lei sono andate anche le {{count}} lavagne che conteneva. Ripristinando la pagina entro 30 giorni tornano tutte."
   },
   "purge": {
-    "title": "Eliminare definitivamente “{{title}}”?",
+    "title": "Eliminare definitivamente «{{title}}»?",
     "body": "Vengono eliminate la pagina e tutte le pagine al suo interno, insieme a tutte le loro versioni.",
     "final": "Non si può annullare: nessuno, nemmeno un admin, potrà recuperarle.",
     "cancel": "Tienila",
     "submit": "Elimina definitivamente",
-    "done": "“{{title}}” eliminata definitivamente"
+    "done": "«{{title}}» eliminata definitivamente"
   },
   "editor": {
     "blocks": "Blocchi",
@@ -192,7 +192,7 @@
     }
   },
   "upload": {
-    "failed": "Non è stato possibile caricare “{{name}}”"
+    "failed": "Non è stato possibile caricare «{{name}}»"
   },
   "icon": {
     "label": "Icona della pagina",

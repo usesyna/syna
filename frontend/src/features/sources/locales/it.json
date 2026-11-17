@@ -106,7 +106,7 @@
     "lead": "Scegli lo strumento da collegare. Seguono pochi passaggi guidati e non viene importato nulla finché non lo decidi tu.",
     "pick": "Scegli uno strumento per iniziare",
     "search": "Cerca fonti",
-    "noMatch": "Nessun risultato per “{{query}}”.",
+    "noMatch": "Nessun risultato per «{{query}}».",
     "imports": "Importa {{what}}.",
     "realtime": "Aggiornamenti in tempo reale",
     "pushOnly": "Riceve eventi",
@@ -179,14 +179,14 @@
     "back": "Indietro",
     "cancel": "Annulla",
     "unknownTitle": "Questa fonte non è installata",
-    "unknownBody": "Su questa istanza di Syna non è installato nessun connettore chiamato “{{key}}”. Scegline uno dall'elenco.",
+    "unknownBody": "Su questa istanza di Syna non è installato nessun connettore chiamato «{{key}}». Scegline uno dall'elenco.",
     "backToCatalogue": "Vedi le fonti"
   },
   "basics": {
     "title": "Dagli un nome e decidi dove va",
     "lead": "Tutto ciò che questa fonte importa finisce in un solo progetto, a un solo livello di riservatezza. Puoi cambiare entrambi più avanti.",
     "name": "Nome",
-    "nameHelp": "Come appare in Syna, ad esempio “Repo della piattaforma” o “Jira del supporto”.",
+    "nameHelp": "Come appare in Syna, ad esempio «Repo della piattaforma» o «Jira del supporto».",
     "scope": "Per chi è?",
     "scopes": {
       "shared": "Il workspace",
@@ -210,7 +210,7 @@
   },
   "connect": {
     "title": "Collegala",
-    "lead": "Aggiungi le credenziali e scegli le impostazioni di “{{name}}”. Syna le controlla prima di andare avanti.",
+    "lead": "Aggiungi le credenziali e scegli le impostazioni di «{{name}}». Syna le controlla prima di andare avanti.",
     "credentials": "Credenziali",
     "settings": "Impostazioni",
     "saveAndCheck": "Salva e controlla",
@@ -240,7 +240,7 @@
       "max": "Inserisci {{max}} o meno.",
       "minLength_one": "Usa almeno {{count}} carattere.",
       "minLength_other": "Usa almeno {{count}} caratteri.",
-      "pattern": "“{{value}}” non sembra corretto: controlla l'esempio."
+      "pattern": "«{{value}}» non sembra corretto: controlla l'esempio."
     }
   },
   "options": {
@@ -568,8 +568,8 @@
     "keep": "Mantieni a {{level}}",
     "failed": "Impossibile salvare la decisione",
     "done": {
-      "accept": "“{{title}}” abbassato",
-      "keep": "“{{title}}” resta riservato"
+      "accept": "«{{title}}» abbassato",
+      "keep": "«{{title}}» resta riservato"
     }
   },
   "actions": {
@@ -606,7 +606,7 @@
     "zone": "Rimuovi questa fonte",
     "lead": "Smetti di importare per sempre. Scegli tu cosa succede a ciò che è già stato importato.",
     "action": "Rimuovi la fonte…",
-    "title": "Rimuovere “{{name}}”?",
+    "title": "Rimuovere «{{name}}»?",
     "body": "La connessione e le sue impostazioni vengono eliminate e non viene più importato nulla.",
     "items_one": "E l'elemento che ha importato?",
     "items_other": "E i {{formatted}} elementi che ha importato?",
@@ -617,7 +617,7 @@
     "running": "Un'importazione è in corso: metti prima in pausa la fonte, poi rimuovila.",
     "confirmKeep": "Rimuovi la fonte",
     "confirmPurge": "Rimuovi la fonte e gli elementi",
-    "done": "“{{name}}” rimossa"
+    "done": "«{{name}}» rimossa"
   },
   "palette": {
     "group": "Fonti",
@@ -690,7 +690,7 @@
         "estimate_one": "Circa {{count}} elemento; la prima importazione dovrebbe richiedere circa {{minutes}} min.",
         "estimate_other": "Circa {{count}} elementi; la prima importazione dovrebbe richiedere circa {{minutes}} min."
       },
-      "connector_missing": "Il connettore “{{connector}}” non è installato su questa istanza.",
+      "connector_missing": "Il connettore «{{connector}}» non è installato su questa istanza.",
       "secrets_unreadable": "Le credenziali salvate di questa connessione non si possono leggere con l'attuale chiave segreta dell'istanza.",
       "destination_blocked": "Syna non si è collegato a {{host}}: le connessioni possono raggiungere solo indirizzi pubblici via https.",
       "invalid_input": "Le impostazioni non sono valide: {{fields}}.",

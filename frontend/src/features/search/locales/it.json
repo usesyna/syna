@@ -1,6 +1,6 @@
 {
   "title": "Cerca",
-  "titleFor": "“{{query}}”",
+  "titleFor": "«{{query}}»",
   "detail": "Memoria",
   "field": {
     "label": "Cerca nelle pagine e nella memoria",
@@ -33,7 +33,7 @@
     "month": "Ultimo mese",
     "year": "Ultimo anno"
   },
-  "askAbout": "Chiedi a Syna: “{{query}}”",
+  "askAbout": "Chiedi a Syna: «{{query}}»",
   "results": {
     "label": "Risultati",
     "untitled": "Senza titolo",
@@ -58,7 +58,7 @@
   },
   "first": {
     "recent": "Ricerche recenti",
-    "forget": "Togli “{{query}}” dalle ricerche recenti",
+    "forget": "Togli «{{query}}» dalle ricerche recenti",
     "title": "Trova la risposta o il documento",
     "body": "La ricerca legge le tue pagine e tutto quello che arriva dalle fonti: issue, pull request, note e i fatti ricavati da loro. Scrivi qualche parola, oppure chiedi come faresti con un collega.",
     "example1": "chiavi di firma",
@@ -89,7 +89,7 @@
     "pages": "Pagine",
     "memories": "Ricordi",
     "search": "Cerca",
-    "everywhere": "Cerca ovunque “{{query}}”",
+    "everywhere": "Cerca ovunque «{{query}}»",
     "openSearch": "Cerca nelle pagine e nella memoria",
     "recentSearches": "Ricerche recenti"
   }

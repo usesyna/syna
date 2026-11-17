@@ -177,11 +177,11 @@
     "calls_other": "{{count}} chiamate dell'agente",
     "revoke": "Revoca",
     "revokeLabel": "Revoca {{name}}",
-    "revokeTitle": "Revocare “{{name}}”?",
+    "revokeTitle": "Revocare «{{name}}»?",
     "revokeBody": "Tutto ciò che usa questo token smette subito di funzionare. Non si può annullare.",
     "revokeConfirm": "Revoca token",
     "cancel": "Annulla",
-    "revoked": "Token “{{name}}” revocato"
+    "revoked": "Token «{{name}}» revocato"
   },
   "sentence": {
     "everywhere": "in tutti i tuoi spazi di lavoro",
@@ -234,7 +234,7 @@
     "submit": "Crea token",
     "cancel": "Annulla",
     "reviewTitle": "Controlla prima di creare",
-    "reviewLead": "Ecco cosa potrà fare “{{name}}”. Un token non si può ampliare in seguito: se serve di più, creane un altro.",
+    "reviewLead": "Ecco cosa potrà fare «{{name}}». Un token non si può ampliare in seguito: se serve di più, creane un altro.",
     "twoStepNote": "Per creare un token serve un codice nuovo dalla tua app di autenticazione.",
     "expiresOn": "Smette di funzionare il {{date}}.",
     "expiresNever": "Funziona finché non lo revochi.",

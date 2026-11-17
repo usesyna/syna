@@ -44,9 +44,9 @@
     "moveLeft": "Sposta a sinistra",
     "moveRight": "Sposta a destra",
     "delete": "Elimina la vista",
-    "deleted": "Vista “{{name}}” eliminata",
-    "created": "Vista “{{name}}” aggiunta",
-    "moved": "“{{name}}” ora è la vista {{position}}"
+    "deleted": "Vista «{{name}}» eliminata",
+    "created": "Vista «{{name}}» aggiunta",
+    "moved": "«{{name}}» ora è la vista {{position}}"
   },
   "toolbar": {
     "label": "Opzioni della vista",
@@ -266,9 +266,9 @@
     "insertLeft": "Inserisci a sinistra",
     "insertRight": "Inserisci a destra",
     "delete": "Elimina la proprietà",
-    "deleted": "“{{name}}” eliminata",
+    "deleted": "«{{name}}» eliminata",
     "deletedHelp": "I suoi valori si possono ripristinare per 30 giorni.",
-    "restored": "“{{name}}” ripristinata con i suoi valori",
+    "restored": "«{{name}}» ripristinata con i suoi valori",
     "resize": "Ridimensiona {{name}}",
     "numberFormat": "Formato",
     "decimals": "Cifre decimali",
@@ -298,7 +298,7 @@
     "choose": "Scegli"
   },
   "convert": {
-    "title": "Cambia il tipo di “{{name}}”",
+    "title": "Cambia il tipo di «{{name}}»",
     "checking": "Controllo di cosa succede ai valori",
     "kept_one": "{{count}} valore viene conservato.",
     "kept_other": "{{count}} valori vengono conservati.",
@@ -358,7 +358,7 @@
   "files": {
     "empty": "Ancora nessun file.",
     "upload": "Carica un file",
-    "failed": "Non è stato possibile caricare “{{name}}”"
+    "failed": "Non è stato possibile caricare «{{name}}»"
   },
   "rows": {
     "new": "Nuova",
@@ -370,7 +370,7 @@
     "trash": "Sposta nel cestino",
     "trashSelected_one": "Sposta {{count}} riga nel cestino",
     "trashSelected_other": "Sposta {{count}} righe nel cestino",
-    "trashedOne": "“{{title}}” spostata nel cestino",
+    "trashedOne": "«{{title}}» spostata nel cestino",
     "trashed_one": "{{count}} riga spostata nel cestino",
     "trashed_other": "{{count}} righe spostate nel cestino",
     "trashedHelp": "Le righe restano nel cestino per 30 giorni.",
@@ -391,7 +391,7 @@
     "applyToAll": "Applica a tutte",
     "bulkPlaceholder": "Nuovo valore, vuoto per svuotare",
     "clearSelection": "Annulla la selezione",
-    "gone": "“{{title}}” non è più disponibile per te",
+    "gone": "«{{title}}» non è più disponibile per te",
     "goneHelp": "Qualcuno ha cambiato chi può aprirla, oppure l’ha spostata nel cestino. La tua modifica non è stata salvata.",
     "someGone": "Alcune righe non sono più disponibili per te",
     "someGoneHelp": "Non è cambiato nulla. Ora la vista mostra le righe che puoi aprire.",
@@ -446,10 +446,10 @@
     "bodyHelp": "Testo semplice, un paragrafo per riga.",
     "back": "Indietro",
     "save": "Salva il modello",
-    "saved": "Modello “{{name}}” salvato",
+    "saved": "Modello «{{name}}» salvato",
     "edit": "Modifica {{name}}",
     "delete": "Elimina {{name}}",
-    "deleted": "Modello “{{name}}” eliminato",
+    "deleted": "Modello «{{name}}» eliminato",
     "deleteFailed": "Non è stato possibile eliminare il modello"
   },
   "csv": {
@@ -469,7 +469,7 @@
     "property": "Proprietà",
     "notes": "Cosa succede",
     "mapColumn": "Proprietà per {{name}}",
-    "newProperty": "Nuova proprietà “{{name}}”",
+    "newProperty": "Nuova proprietà «{{name}}»",
     "skip": "Escludi",
     "invalid_one": "{{count}} cella non si può leggere e resta vuota",
     "invalid_other": "{{count}} celle non si possono leggere e restano vuote",
@@ -513,9 +513,9 @@
     "cardTitle": "Titolo della scheda",
     "help": "Premi Spazio per prendere la scheda, le frecce per spostarla, di nuovo Spazio per lasciarla, Esc per annullare. Invio la apre.",
     "helpReader": "Le frecce spostano tra le schede. Invio ne apre una.",
-    "lifted": "Hai preso “{{title}}”. Usa le frecce per spostarla, Spazio per lasciarla, Esc per annullare.",
+    "lifted": "Hai preso «{{title}}». Usa le frecce per spostarla, Spazio per lasciarla, Esc per annullare.",
     "over": "Su {{group}}, posizione {{position}} di {{count}}",
-    "dropped": "“{{title}}” spostata in {{group}}, posizione {{position}}",
+    "dropped": "«{{title}}» spostata in {{group}}, posizione {{position}}",
     "cancelled": "Spostamento annullato",
     "setupTitle": "Scegli le colonne della bacheca",
     "setup": "Una bacheca crea una colonna per ogni opzione di una selezione o di uno stato, oppure per ogni persona.",
@@ -535,7 +535,7 @@
     "more_one": "altra {{count}}",
     "more_other": "altre {{count}}",
     "event": "{{title}}, {{date}}",
-    "moved": "“{{title}}” spostata al {{date}}",
+    "moved": "«{{title}}» spostata al {{date}}",
     "help": "Invio apre la riga. Alt con le frecce la sposta di un giorno, o di una settimana in su e in giù.",
     "truncated": "Sono mostrate le prime {{count}} righe",
     "setupTitle": "Un calendario ha bisogno di una data",
@@ -551,12 +551,12 @@
     "label": "Cronologia per {{name}}",
     "rows": "Righe",
     "bar": "{{title}}, dal {{start}} al {{end}}",
-    "moved": "“{{title}}” ora va dal {{start}} al {{end}}",
-    "resized": "“{{title}}” ora va dal {{start}} al {{end}}",
+    "moved": "«{{title}}» ora va dal {{start}} al {{end}}",
+    "resized": "«{{title}}» ora va dal {{start}} al {{end}}",
     "empty": "Nessuna riga in questo periodo. Spostati avanti o indietro, oppure dai una data alle righe.",
     "setup": "Aggiungi una proprietà data: ogni riga diventa una barra dall'inizio alla fine.",
     "help": "Invio apre la riga. Alt con sinistra e destra la sposta di un giorno; con anche Maiusc ne cambi la fine.",
-    "scrollTo": "Mostra “{{title}}”"
+    "scrollTo": "Mostra «{{title}}»"
   },
   "calc": {
     "calculate": "Calcola",
