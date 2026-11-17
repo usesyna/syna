@@ -18,9 +18,8 @@ from typing import Any, Literal
 from pycrdt import Doc, XmlElement, XmlFragment
 
 from syna.automations.origin import rule_writes
-from syna.db import SessionLocal
 from syna.pages import document
-from syna.pages.realtime import PageGone, announce_stored, rooms
+from syna.pages.realtime import PageGone, rooms
 
 type Json = dict[str, Any]
 
@@ -189,27 +188,22 @@ def _detach(doc: Doc, rule_id: uuid.UUID) -> bool:
 async def _write(page_id: uuid.UUID, change: Any) -> Any:
     """Apply ``change(doc)`` to the page through its room and store it; returns its result.
 
-    Edits waiting in the room are stored first, as their own change; what
-    another process stored is merged before ``change`` looks at the document.
+    Through ``rooms.write``: edits waiting in the room are stored first, as their
+    own change, and what another process stored is merged before ``change``
+    looks at the document. Only the rule's own change is stored as a rule write.
     """
+    outcome: Any = None
+
+    def apply(doc: Doc) -> bool:
+        nonlocal outcome
+        outcome = change(doc)
+        return outcome not in (False, None, "missing", "unchanged")
+
     try:
-        async with rooms.open(page_id) as room, room.lock:
-            while room.dirty:
-                await room.store()
-            async with SessionLocal() as session:
-                await room.merge_stored(session)
-                while room.dirty:
-                    await room.store()
-            result = change(room.doc)
-            if result in (False, None, "missing", "unchanged"):
-                return result
-            room.dirty = True
-            with rule_writes():
-                await room.store()
+        await rooms.write(page_id, apply, store_context=rule_writes)
     except PageGone:
         return "gone"
-    await announce_stored(page_id)
-    return result
+    return outcome
 
 
 async def insert_block(page_id: uuid.UUID, rule_id: uuid.UUID) -> bool:

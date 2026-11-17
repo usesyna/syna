@@ -16,7 +16,9 @@ from syna.config import get_settings
 from syna.mcp import content
 from syna.mcp.server import endpoint, rate_limit
 from syna.memory.models import MemoryItem
-from syna.pages.models import PageRevision
+from syna.pages import document
+from syna.pages.models import Page, PageRevision
+from syna.pages.realtime import RoomManager, rooms
 
 from .conftest import Api, World
 from .mcp_support import MCP_URL, call, connect, http_client, ok
@@ -470,3 +472,46 @@ async def test_pages_round_trip(api: Api, world: World, db: AsyncSession) -> Non
         ("update_page", "page"),
         ("update_page", "page"),
     ]
+
+
+async def test_update_page_merges_what_another_process_wrote(
+    api: Api, world: World, db: AsyncSession
+) -> None:
+    _, created = await api.token(world.editor)
+    async with connect(created["token"]) as client:
+        page = (
+            await ok(client, "create_page", project_id=world.general, title="Plan", markdown="One")
+        ).data["page"]
+    page_id = uuid.UUID(page["id"])
+
+    def paragraph(text: str):
+        def add(doc) -> bool:
+            document.append_content(doc, document.from_text(text))
+            return True
+
+        return add
+
+    # The page is open in this process while another process (the worker) writes it.
+    async with rooms.open(page_id):
+        await RoomManager().write(page_id, paragraph("Two"))
+        async with connect(created["token"]) as client:
+            read = await ok(client, "get_page", id=str(page_id))
+            stale = await call(
+                client, "update_page", id=str(page_id), markdown="x", base_version=page["version"]
+            )
+            appended = await ok(
+                client,
+                "update_page",
+                id=str(page_id),
+                markdown="Three",
+                mode="append",
+                base_version=read.data["page"]["version"],
+            )
+
+    assert read.data["markdown"].split() == ["One", "Two"]
+    assert stale.error["code"] == "page.version_conflict"
+    assert stale.error["params"] == {"current_version": read.data["page"]["version"]}
+    assert appended.data["page"]["version"] == read.data["page"]["version"] + 1
+    await rooms.flush(page_id)
+    text = await db.scalar(select(Page.content_text).where(Page.id == page_id))
+    assert text.split("\n") == ["One", "Two", "Three"]

@@ -424,7 +424,10 @@ class Room:
         ).one_or_none()
         if row is None or row.version == self.version or not row.state:
             return False
+        dirty = self.dirty
         self.doc.apply_update(row.state)
+        # The merge brings only what is stored already: it leaves nothing new to store.
+        self.dirty = dirty
         self.version = row.version
         return True
 
@@ -531,47 +534,65 @@ class RoomManager:
             if room is not None:
                 room.recheck()
 
-    async def update_text(
-        self, page_id: uuid.UUID, text: str, *, base_version: int, editor_id: uuid.UUID
-    ) -> int:
-        """Replace the content of a doc page with plain text; returns the new version.
-
-        Raises `VersionConflict` when the content is no longer at ``base_version``,
-        which includes edits made by connected editors in the meantime.
-        """
-        return await self.update_content(
-            page_id, document.from_text(text), base_version=base_version, editor_id=editor_id
-        )
-
-    async def update_content(
+    async def write(
         self,
         page_id: uuid.UUID,
-        content: dict[str, Any],
+        change: Callable[[Doc], bool],
         *,
-        base_version: int | None,
-        editor_id: uuid.UUID,
-        append: bool = False,
+        base_version: int | None = None,
+        editor_id: uuid.UUID | None = None,
+        store_context: Callable[
+            [], contextlib.AbstractContextManager[Any]
+        ] = contextlib.nullcontext,
     ) -> int:
-        """Replace the content of a doc page with ProseMirror JSON, or add it at the end.
+        """Change the document of a page from the server while people may be editing it.
 
-        Returns the new version. Raises `VersionConflict` when ``base_version`` is
-        given and the content is no longer at it, which includes edits made by
-        connected editors in the meantime. Connected editors receive the change
-        as an ordinary edit.
+        The one path for server-side writes (the content endpoint, agent tools,
+        automation rules). The room of this process is used when the page is open
+        here, otherwise one is loaded for the write. Edits waiting in the room are
+        stored first as their own change, then what another process stored is
+        merged, so ``change`` sees the latest document; it changes it in place and
+        returns whether it changed anything. The change is stored as one Yjs
+        update that connected editors receive as an ordinary edit (inside
+        ``store_context``), and the process that may hold the page open elsewhere
+        is told to merge it.
+
+        Returns the version. Raises `VersionConflict` when ``base_version`` is
+        given and the content is no longer at it, which includes edits of
+        connected editors and of other processes, and `PageGone` when the page
+        no longer exists.
         """
         async with self.open(page_id) as room, room.lock:
             # Until nothing is pending: an edit can arrive while the previous ones are stored.
             while room.dirty:
                 await room.store()
+            async with SessionLocal() as session:
+                await room.merge_stored(session)
             if base_version is not None and room.version != base_version:
                 raise VersionConflict(room.version)
-            if append:
-                document.append_content(room.doc, content)
-            else:
-                document.replace_content(room.doc, content)
-            room.last_editor_id = editor_id
+            if not change(room.doc):
+                return room.version
+            if editor_id is not None:
+                room.last_editor_id = editor_id
             room.dirty = True
-            return await room.store()
+            with store_context():
+                version = await room.store()
+        await announce_stored(page_id)
+        return version
+
+    async def update_text(
+        self, page_id: uuid.UUID, text: str, *, base_version: int, editor_id: uuid.UUID
+    ) -> int:
+        """Replace the content of a doc page with plain text; returns the new version.
+
+        Raises `VersionConflict` when the content is no longer at ``base_version``.
+        """
+
+        def replace(doc: Doc) -> bool:
+            document.replace_content(doc, document.from_text(text))
+            return True
+
+        return await self.write(page_id, replace, base_version=base_version, editor_id=editor_id)
 
     async def restore(
         self, page_id: uuid.UUID, state: bytes, *, revision_id: uuid.UUID, editor_id: uuid.UUID

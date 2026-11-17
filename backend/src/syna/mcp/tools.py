@@ -17,6 +17,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Annotated, Any, Literal
 
+from pycrdt import Doc
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -1331,13 +1332,21 @@ async def update_page(call: Call, args: UpdatePage) -> Outcome:
             "page.not_text", f"This is a {found.page.kind} page: only doc pages hold text"
         )
     found = await pages.lock_for_content(call.session, found)
+    page_content = content.from_markdown(args.markdown)
+
+    def write(doc: Doc) -> bool:
+        if args.mode == "append":
+            document.append_content(doc, page_content)
+        else:
+            document.replace_content(doc, page_content)
+        return True
+
     try:
-        version = await rooms.update_content(
+        version = await rooms.write(
             found.page.id,
-            content.from_markdown(args.markdown),
+            write,
             base_version=args.base_version,
             editor_id=found.access.user_id,
-            append=args.mode == "append",
         )
     except VersionConflict as conflict:
         raise ToolError(
