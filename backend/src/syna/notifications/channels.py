@@ -1,8 +1,10 @@
 """Which ways out of the app this instance offers: e-mail and push notifications."""
 
+from syna import mail
+
 
 def email_available() -> bool:
-    return False
+    return mail.configured()
 
 
 def push_available() -> bool:

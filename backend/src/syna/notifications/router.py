@@ -3,15 +3,20 @@
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Depends, Query, status
 from pydantic import BaseModel, Field
+from sqlalchemy import select
 
+from syna import events, mail
+from syna.auth.models import User
 from syna.auth.principal import PrincipalDep
 from syna.db import SessionDep
-from syna.errors import responses
-from syna.notifications import channels, preferences, service
+from syna.errors import ApiError, responses
+from syna.notifications import channels, email, preferences, service
 from syna.notifications.preferences import NotificationSettingsOut, NotificationSettingsUpdate
 from syna.notifications.service import NotificationCounts, NotificationItem, NotificationList
+from syna.permissions import Principal, require_instance_admin
+from syna.workspaces.schemas import Email
 
 router = APIRouter(prefix="/notifications", tags=["notifications"])
 
@@ -108,6 +113,60 @@ async def update_notification_settings(
     updated = await preferences.update_preferences(session, principal.user_id, payload)
     await session.commit()
     return NotificationSettingsOut(**updated.model_dump(), **channels.available())
+
+
+# --- E-mail -------------------------------------------------------------------------------
+
+
+class EmailTest(BaseModel):
+    to: Email | None = Field(default=None, description="The caller's own address by default.")
+
+
+class EmailTestResult(BaseModel):
+    sent: bool
+    detail: str
+
+
+@router.post("/email/unsubscribe", status_code=status.HTTP_204_NO_CONTENT, responses=responses(404))
+async def unsubscribe_from_emails(
+    session: SessionDep, token: Annotated[str, Query(max_length=200)]
+) -> None:
+    """Public: the one-click link of a notification e-mail turns them off for its person.
+
+    Also the target of `List-Unsubscribe-Post` (RFC 8058)."""
+    if not await email.turn_off(session, token):
+        raise ApiError(status.HTTP_404_NOT_FOUND, "email.invalid_link", "This link is not valid")
+    await session.commit()
+
+
+@router.post("/email/test", responses=responses(409, 422))
+async def send_sample_email(
+    payload: EmailTest,
+    principal: Annotated[Principal, Depends(require_instance_admin)],
+    session: SessionDep,
+) -> EmailTestResult:
+    """Instance admins: send a test e-mail now, to check the SMTP settings. `sent` false
+    comes with what the SMTP server answered."""
+    if not mail.configured():
+        raise ApiError(
+            status.HTTP_409_CONFLICT,
+            "email.not_configured",
+            "E-mail is off on this instance: set SYNA_SMTP_HOST and the other SMTP settings",
+        )
+    to = payload.to or await session.scalar(select(User.email).where(User.id == principal.user_id))
+    if not mail.deliverable(to):
+        raise ApiError(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "email.undeliverable",
+            "This address is reserved and never receives e-mail",
+        )
+    await events.emit(session, "email.test", target_type="instance", metadata={"to": to})
+    await session.commit()
+    try:
+        await mail.send(mail.test_message(to))
+    except mail.MailError as error:
+        return EmailTestResult(sent=False, detail=f"The e-mail could not be sent: {error}")
+    return EmailTestResult(sent=True, detail=f"Sent to {to}")
 
 
 @router.patch("/{notification_id}", responses=responses(404))

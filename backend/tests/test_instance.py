@@ -53,6 +53,7 @@ async def test_instance_is_described_to_anonymous_callers(api: Api, anonymous: A
             "memory",
             "messaging",
             "models",
+            "notifications",
             "pages",
             "personal_access_tokens",
             "public_links",

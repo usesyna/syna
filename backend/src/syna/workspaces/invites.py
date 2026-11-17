@@ -17,7 +17,7 @@ from fastapi import APIRouter, Depends, status
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from syna import events, permissions
+from syna import events, mail, permissions
 from syna.auth.models import User
 from syna.config import get_settings
 from syna.db import SessionDep
@@ -50,6 +50,30 @@ _PENDING = (Invite.accepted_at.is_(None), Invite.expires_at > func.now())
 def invite_link(token: str) -> str:
     """The page where the invited person accepts: ``<public base URL>/invite/<token>``."""
     return f"{get_settings().public_base_url.rstrip('/')}/invite/{token}"
+
+
+def invitation_email(
+    invite: Invite, workspace: Workspace, inviter_name: str | None, link: str
+) -> mail.Email:
+    """The invitation by e-mail, when SMTP is configured: the same link as the copyable one."""
+    who = inviter_name or "Someone"
+    if invite.role is Role.GUEST:
+        subject = f"{who} invited you to conversations in {workspace.name} on Syna"
+        what = f"{who} invited you to take part in some conversations of {workspace.name}."
+    else:
+        subject = f"{who} invited you to {workspace.name} on Syna"
+        what = f"{who} invited you to join the workspace {workspace.name}."
+    return mail.compose(
+        invite.email,
+        subject,
+        title=f"Join {workspace.name}",
+        paragraphs=[what, "Accept with the button below, or open the link in your browser."],
+        action=("Accept the invitation", link),
+        footer=(
+            f"The link works until {invite.expires_at:%d %B %Y}. "
+            "If you did not expect this e-mail, you can ignore it."
+        ),
+    )
 
 
 def _already_member() -> ApiError:
@@ -179,11 +203,16 @@ async def create_invites(
                 **({"channels": len(conversation_ids)} if conversation_ids is not None else {}),
             },
         )
+        link = invite_link(token)
+        emailed = await mail.enqueue(
+            session, invitation_email(invite, workspace, inviter_name, link)
+        )
         result.invites.append(
             InviteCreated(
                 **_invite_out(invite, inviter_name).model_dump(),
                 token=token,
-                link=invite_link(token),
+                link=link,
+                emailed=emailed,
             )
         )
     return result
@@ -255,8 +284,11 @@ async def regenerate_invite(
         if invite.invited_by_id
         else None
     )
+    link = invite_link(token)
+    workspace = await session.get_one(Workspace, invite.workspace_id)
+    emailed = await mail.enqueue(session, invitation_email(invite, workspace, inviter_name, link))
     return InviteCreated(
-        **_invite_out(invite, inviter_name).model_dump(), token=token, link=invite_link(token)
+        **_invite_out(invite, inviter_name).model_dump(), token=token, link=link, emailed=emailed
     )
 
 

@@ -128,6 +128,11 @@ class InviteOut(BaseModel):
 class InviteCreated(InviteOut):
     token: str = Field(description="Shown only once: it is stored hashed.")
     link: str = Field(description="Invitation link, `<public base URL>/invite/<token>`.")
+    emailed: bool = Field(
+        default=False,
+        description="Whether the invitation is being sent by e-mail (SMTP configured and an "
+        "address that receives e-mail). Otherwise, share the link.",
+    )
 
 
 class InviteSkipped(BaseModel):

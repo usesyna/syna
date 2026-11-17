@@ -9,6 +9,7 @@
                                          run background jobs until stopped
     syna search reindex [--workspace ID] [--embeddings]
                                          rebuild the search index in the worker
+    syna mail test <address>             send a test e-mail with the SMTP settings
 
 Commands talk to the database of ``SYNA_DATABASE_URL`` and record what they do
 in the audit log with ``"via": "cli"``.
@@ -117,6 +118,21 @@ async def reindex(
     return f"The search index of {scope} will be rebuilt by the worker."
 
 
+async def mail_test(address: str) -> str:
+    """Send a test e-mail now; raise with the reason when it cannot be sent."""
+    from syna import mail
+
+    if not mail.configured():
+        raise CommandError("E-mail is off: set SYNA_SMTP_HOST and the other SMTP settings")
+    if not mail.deliverable(address):
+        raise CommandError(f"{address} is a reserved address and never receives e-mail")
+    try:
+        await mail.send(mail.test_message(address))
+    except mail.MailError as error:
+        raise CommandError(f"The e-mail could not be sent: {error}") from None
+    return f"A test e-mail was sent to {address}."
+
+
 def _read_password() -> str:
     if not sys.stdin.isatty():
         return sys.stdin.readline().rstrip("\n")
@@ -164,6 +180,11 @@ def _parser() -> argparse.ArgumentParser:
     reindex_parser.add_argument(
         "--embeddings", action="store_true", help="also compute every embedding again"
     )
+
+    mail_parser = groups.add_parser("mail", help="outgoing e-mail")
+    mail_commands = mail_parser.add_subparsers(dest="command", required=True)
+    mail_test_parser = mail_commands.add_parser("test", help="send a test e-mail")
+    mail_test_parser.add_argument("address")
 
     worker_parser = groups.add_parser("worker", help="run background jobs until stopped")
     worker_parser.add_argument(
@@ -214,6 +235,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 0
     try:
         load_extensions()
+        if args.group == "mail":
+            print(asyncio.run(mail_test(args.address)))
+            return 0
         print(asyncio.run(_run(_command(args))))
     except CommandError as error:
         print(f"error: {error}", file=sys.stderr)

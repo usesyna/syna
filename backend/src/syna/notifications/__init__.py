@@ -34,6 +34,11 @@ API: ``GET /notifications`` (paged, unread, by workspace), ``GET
 /notifications/read`` (all, a workspace, a conversation, a page, a thread, a
 message), ``GET``/``PATCH /notifications/settings``.
 
+Outside the app (``add_delivery``): e-mail (``syna.notifications.email``, when
+SMTP is configured: unread after the person's delay, one e-mail per place,
+``POST /notifications/email/unsubscribe`` for the signed one-click link, ``POST
+/notifications/email/test`` for instance admins).
+
 Realtime (``syna.realtime``), to the person on all their devices:
 ``notification.created`` ``{"kind", "workspace_id", "source": {"type", "id"},
 "target": {"type", "id"}, "thread_id", "conversation_id", "message_id",
@@ -42,4 +47,16 @@ client loads its list and counts again. Opening a conversation (its read
 position, ``syna.messaging.reads``) reads its notifications.
 """
 
-CAPABILITIES = ("notifications",)
+from syna.notifications import channels
+
+
+def capabilities() -> tuple[str, ...]:
+    """``email_notifications`` while e-mail is configured."""
+    found = ["notifications"]
+    if channels.email_available():
+        found.append("email_notifications")
+    return tuple(found)
+
+
+# The deliveries outside the app are registered on import.
+from syna.notifications import email as _email  # noqa: E402, F401
