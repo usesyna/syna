@@ -25,6 +25,7 @@ import { ProjectPageTree } from '@/features/pages/tree/ProjectPageTree'
 import { usePageCommands } from '@/features/pages/usePageCommands'
 import { CreateProjectDialog } from '@/features/projects/CreateProjectDialog'
 import { useSyncLanguage } from '@/features/account/useSyncLanguage'
+import { WorkspaceUnavailable } from '@/features/account/WorkspaceUnavailable'
 import { PaletteSearch } from '@/features/search/PaletteSearch'
 import { useSourceShell } from '@/features/sources/useSourceShell'
 import { lastWorkspace, paths, rememberWorkspace } from '@/lib/paths'
@@ -295,7 +296,7 @@ export function ShellLayout() {
         }
       >
         <CloseDrawerOnNavigate pathname={pathname} />
-        {unknownWorkspace ? <NotFoundPage workspace /> : <Outlet />}
+        {unknownWorkspace ? <WorkspaceUnavailable slug={slug!} /> : <Outlet />}
       </AppShell>
       <CreateWorkspaceDialog open={creatingWorkspace} onOpenChange={setCreatingWorkspace} />
       <CreateProjectDialog

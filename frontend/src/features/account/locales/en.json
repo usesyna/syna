@@ -220,5 +220,20 @@
     "tokenLabel": "Access token",
     "usage": "Send it in the Authorization header as Bearer, followed by the token.",
     "done": "I've copied it"
+  },
+  "required": {
+    "pageTitle": "Two-step verification needed",
+    "title": "{{name}} asks for two-step verification",
+    "titleMany": "Some of your workspaces ask for two-step verification",
+    "body": "To protect what's inside, its members sign in with a second step: a six-digit code from an authenticator app. It takes about a minute to turn on, then you come straight back here.",
+    "bodyMany": "To protect what's inside, {{names}} ask their members to sign in with a second step: a six-digit code from an authenticator app. It takes about a minute to turn on, then you come straight back here.",
+    "steps": {
+      "install": "Have an authenticator app ready on your phone.",
+      "scan": "Scan a code with it and enter the first code it shows.",
+      "save": "Keep the recovery codes somewhere safe."
+    },
+    "start": "Turn on two-step verification",
+    "elsewhere": "Go to my workspace",
+    "others": "Your other workspaces keep working in the meantime."
   }
 }

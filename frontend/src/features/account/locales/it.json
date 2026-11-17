@@ -220,5 +220,20 @@
     "tokenLabel": "Token di accesso",
     "usage": "Invialo nell'intestazione Authorization come Bearer, seguito dal token.",
     "done": "L'ho copiato"
+  },
+  "required": {
+    "pageTitle": "Serve la verifica in due passaggi",
+    "title": "{{name}} chiede la verifica in due passaggi",
+    "titleMany": "Alcuni dei tuoi spazi di lavoro chiedono la verifica in due passaggi",
+    "body": "Per proteggere ciò che contiene, i suoi membri accedono con un secondo passaggio: un codice di sei cifre generato da un'app di autenticazione. Attivarla richiede circa un minuto, poi torni subito qui.",
+    "bodyMany": "Per proteggere ciò che contengono, {{names}} chiedono ai loro membri di accedere con un secondo passaggio: un codice di sei cifre generato da un'app di autenticazione. Attivarla richiede circa un minuto, poi torni subito qui.",
+    "steps": {
+      "install": "Tieni pronta sul telefono un'app di autenticazione.",
+      "scan": "Inquadra un codice con l'app e inserisci il primo codice che mostra.",
+      "save": "Conserva i codici di recupero in un posto sicuro."
+    },
+    "start": "Attiva la verifica in due passaggi",
+    "elsewhere": "Vai al mio spazio di lavoro",
+    "others": "Intanto gli altri tuoi spazi di lavoro continuano a funzionare."
   }
 }
