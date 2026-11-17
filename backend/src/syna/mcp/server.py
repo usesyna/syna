@@ -79,6 +79,8 @@ logger = logging.getLogger(__name__)
 PATH = "/mcp"
 _PRINCIPAL = "syna.principal"
 RESOURCE_NOT_FOUND = -32002
+# The state Postgres gives the transaction it ends to settle a deadlock.
+DEADLOCK = "40P01"
 
 INSTRUCTIONS = """\
 Syna holds the knowledge of a company: items imported from its tools (tickets, pull \
@@ -237,10 +239,21 @@ async def call_tool(ctx: ServerRequestContext, params: CallToolRequestParams) ->
         except HTTPException as exc:
             await session.rollback()
             result = await _refusal_unless_revoked(call, _from_http_error(exc, spec))
-        except Exception:
+        except Exception as exc:
             await session.rollback()
-            logger.exception("MCP tool %s failed", spec.name)
-            result = _error("server.error", "Something went wrong on the server; try again later.")
+            if getattr(getattr(exc, "orig", None), "sqlstate", None) == DEADLOCK:
+                # A call takes its content or its conversation, then what the person's
+                # access rests on; removing a member takes them the other way round.
+                # When the two cross, the database ends the call, which waited first.
+                result = _error(
+                    "server.busy",
+                    "Another change ran at the same time: nothing was written, try again.",
+                )
+            else:
+                logger.exception("MCP tool %s failed", spec.name)
+                result = _error(
+                    "server.error", "Something went wrong on the server; try again later."
+                )
         if principal.token_id is not None:
             await session.execute(
                 update(PersonalAccessToken)

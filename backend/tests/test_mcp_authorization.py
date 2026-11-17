@@ -13,19 +13,21 @@ from collections.abc import Awaitable, Callable
 
 import pytest
 from mcp.shared.exceptions import MCPError
-from sqlalchemy import func, select, update
+from sqlalchemy import func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.auth.models import PersonalAccessToken
 from syna.db import SessionLocal
 from syna.mcp import tools
+from syna.messaging.models import Conversation
 from syna.pages import document
 from syna.pages.models import Page
 from syna.pages.realtime import RoomManager, rooms
 from syna.workspaces.models import WorkspaceMember
 
-from .conftest import Api, World
+from .conftest import Api, World, wait_until_blocked
 from .mcp_support import call, connect, ok
+from .messaging import create_channel, history
 from .test_mcp_conversations import revoke
 from .test_pages_realtime import Collaborator, Server, eventually, server  # noqa: F401
 
@@ -354,3 +356,41 @@ async def test_a_write_that_waited_and_merged_another_process_is_still_checked(
         [f"The {SECRET} plan.", "Elsewhere"],
         page["version"] + 1,
     )
+
+
+async def test_a_call_that_loses_a_deadlock_with_a_member_removal_asks_to_retry(
+    api: Api, world: World
+) -> None:
+    """Removing a member locks the member, then the private channels of the workspace; an
+    agent's post locks its channel, then what the person's access rests on. When the two
+    cross, the database ends the call, which waited first: nothing is posted, and the
+    agent is told to try again instead of being told the server failed."""
+    channel = await create_channel(world.editor, world.general, "core", is_private=True)
+    _, created = await api.token(world.editor, include_conversations=True)
+    async with connect(created["token"]) as client:
+        await client.list_tools()
+        async with SessionLocal() as holder:
+            await holder.execute(text("SET LOCAL deadlock_timeout = '10s'"))
+            await holder.execute(
+                select(WorkspaceMember.id)
+                .where(
+                    WorkspaceMember.workspace_id == uuid.UUID(world.acme),
+                    WorkspaceMember.user_id == world.editor.id,
+                )
+                .with_for_update()
+            )
+            posting = asyncio.create_task(
+                call(client, "post_message", conversation_id=channel["id"], text="hello")
+            )
+            await wait_until_blocked(posting)
+            assert not posting.done()
+            await holder.execute(
+                select(Conversation.id)
+                .where(Conversation.id == uuid.UUID(channel["id"]))
+                .with_for_update(key_share=True)
+            )
+            await holder.commit()
+        late = await posting
+
+    assert late.error["code"] == "server.busy"
+    assert (await history(world.editor, channel))["items"] == []
