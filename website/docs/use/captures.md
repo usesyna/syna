@@ -1,0 +1,48 @@
+---
+title: Captures
+description: Keep a link, a passage or a thought in a private inbox while you do something else, from Syna, a bookmarklet, the installed app or a phone shortcut, and file it into a project later.
+---
+
+Captures are your inbox for things worth keeping: a web page, a passage you selected, a note to yourself. You drop them in without choosing where they go, and file them into a project when you have a moment. Only you see your captures: not workspace owners or admins, not instance admins. A capture is not searchable or citable until you file it.
+
+**Captures** at the top of the sidebar opens the inbox, with the number waiting.
+
+## Capture
+
+From anywhere:
+
+- **In Syna**: **New capture** in the inbox, or **Capture a link or a note** in the palette (⌘K). Fill any one of **Link**, **Title**, **Text** and **Note**, then **Save to inbox** (⌘Enter).
+- **From any web page**: the bookmarklet. Open your profile, **Capture**, and drag **Capture to Syna** to your browser's bookmarks bar. On any page, click it: a small window sends the page, or the text you selected, to your captures with your session.
+- **From your phone**: install Syna from the browser (add it to the Home Screen) and use the system's **Share** menu to send a page to it.
+- **From a shortcut or a script**: a capture token (below).
+
+When a capture has a link and no text, Syna reads the page in the background and keeps its title and readable text. The capture says "Reading the page…" meanwhile. A page that cannot be read keeps only its link, with the reason; **Try again** reads it again.
+
+You can add up to 200 captures an hour, with up to 20 pages being read at a time.
+
+## File a capture
+
+**File** asks where it goes:
+
+1. **Workspace** and **Project**: any project where you are an editor.
+2. **File as**: a **Memory note**, which joins what Syna remembers about the project with the link as its source, or a **Page** you can keep writing in.
+3. The level, which starts at the project's default. The dialog says who will be able to read it.
+
+Filing creates the note or the page in that project, under its rules, and removes the capture from your inbox. **Edit** and **Delete** (with **Undo**) work on any capture before you file it.
+
+## Capture tokens
+
+A capture token lets a phone shortcut or a script add to your inbox and do nothing else: it cannot read your pages or your memory, so it is safe to put in a shortcut.
+
+Open your profile, **Capture**, **New capture token**, give it the name of where it will be used ("iPhone shortcut") and copy it: it is shown once. Then send it as a Bearer token:
+
+```bash
+curl -X POST https://syna.example.com/api/v1/capture \
+  -H "Authorization: Bearer <capture token>" \
+  -H "Content-Type: application/json" \
+  -d '{"url": "https://example.com/article", "note": "For the pricing page"}'
+```
+
+The list shows when each token was last used; **Revoke** stops it at once. A read-write personal access token can also add captures.
+
+Guests cannot capture.

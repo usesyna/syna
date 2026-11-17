@@ -30,6 +30,7 @@
   {
     "title": "Use Syna",
     "pages": [
+      "use/sidebar",
       "use/conversations",
       "use/notifications",
       "use/pages",
@@ -37,9 +38,13 @@
       "use/whiteboards",
       "use/comments",
       "use/memory",
+      "use/review-and-health",
       "use/search",
       "use/ask",
+      "use/graph",
+      "use/captures",
       "use/capture-and-import",
+      "use/exports",
       "use/rules"
     ]
   },
