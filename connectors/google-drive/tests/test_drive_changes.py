@@ -1,5 +1,6 @@
 """Later syncs: the Drive change log, deletions and folders that move or change."""
 
+import pytest
 from drive_fakes import (
     DRIVE,
     MY_DRIVE_ROOT,
@@ -16,8 +17,10 @@ from drive_fakes import (
     paths,
     removed,
 )
+from syna_connector_google_common.testing import add_token
 from syna_connector_google_drive.connector import _digest
-from syna_connector_sdk import ItemUpsert
+from syna_connector_sdk import Checkpoint, ItemDelete, ItemUpsert, PermissionLostError
+from syna_connector_sdk.testing import MockSource
 
 POLICIES = "1PoliciesFolder"
 POLICIES_FOLDER = folder(POLICIES, "Policies")
@@ -254,3 +257,92 @@ async def test_a_removed_folder_is_forgotten():
     assert POLICIES not in result.cursor["folders"]
     assert POLICIES not in result.cursor["parents"]
     assert not any(isinstance(event, ItemUpsert) for event in result.events)
+
+
+# --- Chosen folders that can no longer be read ---------------------------------
+
+
+def unreadable_root(**answer):
+    """The Handbook folder known from the cursor, now answered with ``answer``."""
+    source = MockSource()
+    add_token(source)
+    source.add("GET", f"{DRIVE}/files/{ROOT}", **answer)
+    source.add("GET", f"{DRIVE}/changes/startPageToken", json={"startPageToken": "start-2"})
+    return source
+
+
+LOST_ROOT = {
+    "deleted": {"status": 404, "json": {"error": {"code": 404}}},
+    "trashed": {"json": folder(ROOT, "Handbook", MY_DRIVE_ROOT, trashed=True)},
+    "unshared": {
+        "status": 403,
+        "json": {"error": {"code": 403, "errors": [{"reason": "insufficientFilePermissions"}]}},
+    },
+}
+
+
+@pytest.mark.parametrize("how", sorted(LOST_ROOT))
+async def test_a_chosen_folder_that_can_no_longer_be_read_removes_everything_below_it(how):
+    source = unreadable_root(**LOST_ROOT[how])
+    _, position = nested()
+
+    result = await connect(source).pull(position, raise_errors=False)
+
+    # Removed before the position moves on, then reported.
+    assert result.deletes == [ROOT, POLICIES, "1Other00000", SUB, DEEP]
+    first_checkpoint = next(
+        index for index, event in enumerate(result.events) if isinstance(event, Checkpoint)
+    )
+    assert all(isinstance(event, ItemDelete) for event in result.events[:first_checkpoint])
+    assert isinstance(result.error, PermissionLostError)
+    assert "removed from Syna" in result.error.message
+    assert result.cursor == {"roots": [], "feeds": {}, "folders": {}, "parents": {}}
+    assert paths(source, "/changes") == []
+
+
+async def test_a_folder_removed_from_the_settings_removes_everything_below_it():
+    source, position = nested()
+    added = "1AddedFolder00"
+    source.add("GET", f"{DRIVE}/files/{added}", json=folder(added, "Added", MY_DRIVE_ROOT))
+    children(source, added, [file("1Fresh", "Fresh", parent=added)])
+    export(source, "1Fresh", "fresh")
+    changes(source, "t1", [])
+
+    result = await connect(source, folders=[added]).pull(position)
+
+    assert result.deletes == [ROOT, POLICIES, "1Other00000", SUB, DEEP]
+    assert [item.external_id for item in result.upserts] == ["1Fresh"]
+    kinds = [type(event).__name__ for event in result.events]
+    assert kinds.index("ItemUpsert") > kinds.index("ItemDelete") + 4
+    assert result.cursor["roots"] == [added]
+    assert set(result.cursor["folders"]) == {added}
+    assert result.cursor["parents"] == {}
+
+
+async def test_a_walk_under_way_below_a_lost_folder_stops_there():
+    source = unreadable_root(**LOST_ROOT["deleted"])
+    _, position = nested()
+    position["walk"] = {"queue": [{"id": SUB, "drive": None, "path": [], "restricted": False}]}
+    position["walk"]["page"] = "p2"
+
+    result = await connect(source).pull(position, raise_errors=False)
+
+    assert result.deletes == [ROOT, POLICIES, "1Other00000", SUB, DEEP]
+    assert "walk" not in result.cursor
+    assert paths(source, "/files") == []
+
+
+async def test_a_chosen_folder_that_comes_back_is_imported_again():
+    source = unreadable_root(**LOST_ROOT["deleted"])
+    _, position = nested()
+    lost = await connect(source).pull(position, raise_errors=False)
+
+    source = drive(start="start-3")
+    children(source, ROOT, [file("1Welcome", "Welcome")])
+    export(source, "1Welcome", "hi")
+    changes(source, "start-3", [])
+    result = await connect(source).pull(lost.cursor)
+
+    assert [item.external_id for item in result.upserts] == ["1Welcome"]
+    assert result.cursor["roots"] == [ROOT]
+    assert result.cursor["feeds"] == {"my-drive": "start-3"}
