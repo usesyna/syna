@@ -6,6 +6,7 @@ private project that only the owner and the admin reach. The outsider belongs
 to another workspace only.
 """
 
+import json
 import uuid
 from collections.abc import Iterator
 
@@ -601,9 +602,10 @@ async def test_mentioned_pages_and_items_are_resolved_for_each_reader(world: Wor
     thread_id = created["thread"]["id"]
 
     seen = (await world.admin.client.get(f"/comment-threads/{thread_id}")).json()["references"]
+    # A page that does not exist looks like one the reader cannot open.
     assert [(p["state"], p["title"]) for p in seen["pages"]] == [
         ("available", "Salaries"),
-        ("removed", None),
+        ("restricted", None),
     ]
     assert seen["items"][0]["item"]["title"] == "Board minutes"
 
@@ -622,7 +624,7 @@ async def test_mentioned_pages_and_items_are_resolved_for_each_reader(world: Wor
         },
         {
             "page_id": body[3]["attrs"]["pageId"],
-            "state": "removed",
+            "state": "restricted",
             "project_id": None,
             "kind": None,
             "title": None,
@@ -633,6 +635,51 @@ async def test_mentioned_pages_and_items_are_resolved_for_each_reader(world: Wor
     assert restricted["items"][0]["item"] == {"state": "restricted"} | {
         key: None for key in restricted["items"][0]["item"] if key != "state"
     }
+
+
+async def test_references_to_missing_or_unreachable_objects_look_the_same(
+    world: World,
+) -> None:
+    target = await page(world.owner, world.general, level_rank=0)
+    above = await page(world.owner, world.general, "Salaries", level_rank=20)
+    elsewhere = await page(world.outsider, world.other_general, "Other plans", level_rank=0)
+    above_item = await note(world.owner, world.general, "Board minutes", level_rank=20)
+    elsewhere_item = await note(world.outsider, world.other_general, "Other notes")
+    pages = [above["id"], elsewhere["id"], str(uuid.uuid4())]
+    items = [above_item["id"], elsewhere_item["id"], str(uuid.uuid4())]
+    body = [
+        *text("See "),
+        *({"type": "pageMention", "attrs": {"pageId": page_id}} for page_id in pages),
+        *({"type": "memoryCitation", "attrs": {"itemId": item_id}} for item_id in items),
+    ]
+
+    # The editor is also a member of Other (clearance 30) and can read both objects
+    # there: a comment of Acme still treats them as if they did not exist.
+    for reader in (world.viewer, world.editor):
+        created = await open_thread(reader, target["id"], body)
+        thread = await reader.client.get(f"/comment-threads/{created['thread']['id']}")
+        references = thread.json()["references"]
+        states = {(entry["state"], entry["title"]) for entry in references["pages"]}
+        items_seen = {json.dumps(entry["item"], sort_keys=True) for entry in references["items"]}
+        if reader is world.viewer:
+            assert states == {("restricted", None)}
+            assert len(items_seen) == 1
+        assert ("available", "Other plans") not in states
+        assert "Other notes" not in thread.text
+        assert [entry["page_id"] for entry in references["pages"]][1:] == pages[1:]
+
+    # Mentioning a person of another workspace or nobody at all fails the same way.
+    for user_id in (str(world.outsider.id), str(uuid.uuid4())):
+        refused = await world.viewer.client.post(
+            "/comment-threads",
+            json={
+                "target_type": "page",
+                "target_id": target["id"],
+                "body": [{"type": "userMention", "attrs": {"userId": user_id}}],
+            },
+        )
+        assert (refused.status_code, refused.json()["code"]) == (422, "comment.unknown_person")
+        assert refused.json()["params"] == {"user_ids": [user_id]}
 
 
 async def test_my_open_threads_follow_access(world: World) -> None:

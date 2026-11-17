@@ -9,6 +9,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from syna import errors, openapi
 from syna.api import api_router
 from syna.config import get_settings
+from syna.cross_site import CrossSiteMiddleware
 from syna.crypto import verify_secret_key
 from syna.db import SessionLocal, engine
 from syna.events import RequestContextMiddleware
@@ -83,6 +84,9 @@ def create_app() -> FastAPI:
             allow_headers=["*"],
         )
     errors.install(app)
+    app.add_middleware(
+        CrossSiteMiddleware, exempt_prefixes=(f"{API_PREFIX}/public/", f"{API_PREFIX}/hooks/")
+    )
     # Added last, so it runs first: nothing reads a body it refuses.
     app.add_middleware(BodySizeLimitMiddleware, route_limits=BODY_LIMITS)
     app.include_router(api_router, prefix=API_PREFIX)

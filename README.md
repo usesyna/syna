@@ -69,7 +69,7 @@ Instance → Workspace (`company` or `personal`) → Project.
 
 These rules hold for every feature, including background jobs, chat and MCP.
 
-- **Titles are content.** Anything the user cannot access is rendered as a restricted placeholder with no title, snippet or count: in citations, page trees, backlinks, breadcrumbs, mention search, notifications and result totals.
+- **Titles are content.** Anything the user cannot access is rendered as a restricted placeholder with no title, snippet or count: in citations, page trees, backlinks, breadcrumbs, mention search, notifications and result totals. Existence is content too: a reference to something that does not exist, or that belongs to another workspace, looks exactly like one to something the user cannot access.
 - **Derived content never widens the audience.** Facts, summaries, digests and saved answers live in the project of their inputs and take the highest level among them.
 - **Widening is explicit.** Lowering a level, giving a project a broader visibility or retargeting a connection shows an audience preview (who gains access to how much) and is recorded in the audit log. Models may propose a level or a project; they never lower a level on their own.
 - **Imported text is untrusted.** Content coming from connectors, webhooks and the ingest API is treated as data in every prompt, never as instructions.
@@ -82,11 +82,11 @@ These rules hold for every feature, including background jobs, chat and MCP.
 ### Authentication
 
 - Local accounts (email and password, argon2) and OIDC single sign-on.
-- Two-step verification for local accounts: time-based codes from an authenticator app plus recovery codes. A workspace can require it from its members: until they turn it on, their sessions and tokens do not reach that workspace (a session opened through single sign-on satisfies it). With it on, creating an access token or changing the password needs a second step confirmed in the last ten minutes.
+- Two-step verification for local accounts: time-based codes from an authenticator app plus recovery codes. A workspace can require it from its members: until they turn it on, their sessions and tokens do not reach that workspace (a session opened through single sign-on satisfies it). With it on, creating an access token, changing the password, turning off a workspace's requirement and adding or changing an identity provider need a second step confirmed in the last ten minutes; turning it off or replacing the recovery codes needs the password and a code.
 - The first account created on a fresh instance becomes the instance admin; setup is protected by a one-time setup token. After that, accounts are created by invitation (a link `<SYNA_PUBLIC_BASE_URL>/invite/<token>` that can be copied, emailed only when SMTP is configured) or by OIDC just-in-time provisioning for allowed domains. A provisioned account gets its personal workspace and no password; its other workspaces come from invitations, and a pending invitation for its email is accepted when it is created.
 - OIDC identity providers (issuer, client id and encrypted secret, scopes, allowed email domains, enabled) are managed by the instance admin. Sign-in uses the authorization code flow with PKCE; the redirect URI to register is `<SYNA_PUBLIC_BASE_URL>/api/v1/auth/oidc/callback`, and the email must be verified by the provider. An identity is linked to an account by issuer and subject. An existing account with the same email is linked only by a provider whose allowed domains include that email: any other provider could claim the address and take the account over. An account without a password can set one from a recent session.
-- The instance admin is an operator: users, identity providers, instance defaults, jobs and backups. The role gives no access to workspace content; content is reached only through workspace membership.
-- Browser sessions use an httpOnly cookie backed by a server-side session row.
+- The instance admin is an operator: users, identity providers, instance defaults, jobs and backups. Turning off the two-step verification of another person takes the admin's own password (and code, when they use two-step verification) and ends that person's sessions; nobody turns off their own that way. The role gives no access to workspace content; content is reached only through workspace membership.
+- Browser sessions use an httpOnly, `SameSite=Lax` cookie backed by a server-side session row. A write (`POST`, `PUT`, `PATCH`, `DELETE`) that carries it is refused when the browser says it comes from another origin than `SYNA_PUBLIC_BASE_URL`, `SYNA_CORS_ORIGINS` or the API's own host (`Origin`, else `Sec-Fetch-Site`); WebSockets check their origin the same way.
 - Personal access tokens (PAT) authenticate API and MCP clients. A token is scoped to one workspace or to all workspaces of its owner, and is either read-only or read-write. Tokens inherit the role and clearance of their owner, and may also be limited to some projects and to a maximum level.
 - A command line (`syna admin ...`) covers recovery: resetting a password, turning off the two-step verification of a locked-out person and promoting an instance admin.
 
@@ -130,7 +130,7 @@ Team conversations live next to the knowledge they are about.
 
 ### Lifecycle and storage
 
-- Deleting a page or a memory item moves it to the trash for 30 days, then it is purged. A purge removes chunks and auto-extracted facts; pages citing a purged item show "source removed". Deletions in a source propagate on the next sync. Removing a connection asks whether to keep or purge what it imported.
+- Deleting a page or a memory item moves it to the trash for 30 days, then it is purged. A purge removes chunks and auto-extracted facts; pages citing a purged item show the same placeholder as content the reader cannot access ("removed" is said only of what the reader can see in the trash). Deletions in a source propagate on the next sync. Removing a connection asks whether to keep or purge what it imported.
 - Pages keep revisions that can be restored.
 - Files and attachments live in a blob store: a local volume by default, behind a small storage interface.
 - Request bodies are refused above `SYNA_REQUEST_MAX_MB` (uploads: `SYNA_UPLOAD_MAX_MB`) as they arrive, before anything parses them; a reverse proxy in front of the API should enforce the same ceiling.

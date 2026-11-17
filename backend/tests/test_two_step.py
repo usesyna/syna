@@ -522,17 +522,131 @@ async def test_instance_admin_resets_two_step_without_seeing_secrets(
 ) -> None:
     await enrol(world.editor)
     url = f"/instance/users/{world.editor.id}/two-step/reset"
+    confirmation = {"password": PASSWORD}
 
-    assert (await world.admin.client.post(url)).status_code == 403
+    assert (await world.admin.client.post(url, json=confirmation)).status_code == 403
     users = (await world.owner.client.get("/instance/users")).json()
     assert next(u for u in users if u["id"] == str(world.editor.id))["two_step_enabled"] is True
-    reset = await world.owner.client.post(url)
+    reset = await world.owner.client.post(url, json=confirmation)
     assert reset.status_code == 204
     assert reset.content == b""
     assert (await api.client().post("/auth/login", json=_login(world.editor))).status_code == 200
     [event] = await api.audit(world.owner, action="user.reset_two_step")
-    assert event["metadata"] == {"email": world.editor.email}
+    assert event["metadata"] == {"email": world.editor.email, "ended_sessions": 1}
     missing = await world.owner.client.post(
-        "/instance/users/00000000-0000-0000-0000-000000000000/two-step/reset"
+        "/instance/users/00000000-0000-0000-0000-000000000000/two-step/reset", json=confirmation
     )
     assert (missing.status_code, missing.json()["code"]) == (404, "user.not_found")
+
+
+async def test_an_instance_admin_cannot_reset_their_own_two_step(
+    api: Api, db: AsyncSession, world: World
+) -> None:
+    await enrol(world.owner)
+    await db.execute(
+        update(UserSession).values(two_step_at=datetime.now(UTC) - timedelta(minutes=11))
+    )
+    await db.commit()
+
+    own = f"/instance/users/{world.owner.id}/two-step/reset"
+    for body in ({}, {"password": PASSWORD}):
+        refused = await world.owner.client.post(own, json=body)
+        assert (refused.status_code, refused.json()["code"]) == (403, "two_step.reset_own_account")
+    status = (await world.owner.client.get("/auth/two-step")).json()
+    assert status["enabled"] is True
+    # So a sensitive change still needs the second step.
+    token = await world.owner.client.post("/auth/tokens", json={"name": "late"})
+    assert (token.status_code, token.json()["code"]) == (403, "auth.two_step_confirmation_required")
+
+
+async def test_resetting_someone_else_needs_the_admins_own_confirmation_and_signs_them_out(
+    api: Api, db: AsyncSession, world: World, clock: Clock
+) -> None:
+    secret, _ = await enrol(world.owner)
+    await enrol(world.editor)
+    await db.execute(
+        update(UserSession)
+        .where(UserSession.user_id == world.owner.id)
+        .values(two_step_at=datetime.now(UTC) - timedelta(minutes=11))
+    )
+    await db.commit()
+    url = f"/instance/users/{world.editor.id}/two-step/reset"
+
+    async def refused(body: dict) -> tuple[int, str]:
+        response = await world.owner.client.post(url, json=body)
+        return response.status_code, response.json()["code"]
+
+    assert await refused({}) == (403, "auth.reconfirmation_required")
+    assert await refused({"password": "wrong-password"}) == (422, "auth.wrong_password")
+    # The admin's own second step is due too: a code now, or a recent confirmation.
+    assert await refused({"password": PASSWORD}) == (403, "auth.two_step_confirmation_required")
+    assert await refused({"password": PASSWORD, "code": "000000"}) == (422, "auth.invalid_code")
+    assert (await world.editor.client.get("/auth/me")).status_code == 200
+
+    clock.advance()
+    reset = await world.owner.client.post(url, json={"password": PASSWORD, "code": code(secret)})
+    assert reset.status_code == 204, reset.text
+    # Whoever held the person's sessions is signed out; the admin stays signed in.
+    assert (await world.editor.client.get("/auth/me")).status_code == 401
+    assert (await world.owner.client.get("/auth/me")).status_code == 200
+    users = (await world.owner.client.get("/instance/users")).json()
+    assert next(u for u in users if u["id"] == str(world.editor.id))["two_step_enabled"] is False
+
+
+async def test_weakening_a_workspace_or_sign_in_needs_a_recent_second_step(
+    api: Api, db: AsyncSession, world: World, clock: Clock
+) -> None:
+    secret, _ = await enrol(world.owner)
+    settings_url = f"/workspaces/{world.acme}/settings"
+    assert (
+        await world.owner.client.patch(settings_url, json={"require_two_step": True})
+    ).status_code == 200
+    owner_token, _ = await api.token(world.owner)
+    await db.execute(
+        update(UserSession).values(two_step_at=datetime.now(UTC) - timedelta(minutes=11))
+    )
+    await db.commit()
+    provider = {
+        "name": "Acme SSO",
+        "issuer": "https://login.example.com",
+        "client_id": "syna",
+        "client_secret": "secret",
+        "allowed_domains": ["example.com"],
+    }
+
+    off = await world.owner.client.patch(settings_url, json={"require_two_step": False})
+    assert (off.status_code, off.json()["code"]) == (403, "auth.two_step_confirmation_required")
+    through_token = await owner_token.patch(settings_url, json={"require_two_step": False})
+    assert (through_token.status_code, through_token.json()["code"]) == (
+        403,
+        "auth.session_required",
+    )
+    created = await world.owner.client.post("/instance/identity-providers", json=provider)
+    assert (created.status_code, created.json()["code"]) == (
+        403,
+        "auth.two_step_confirmation_required",
+    )
+    # Other settings, and keeping the requirement on, need nothing more.
+    unchanged = await world.owner.client.patch(
+        settings_url, json={"require_two_step": True, "public_links_show_workspace": True}
+    )
+    assert unchanged.status_code == 200
+
+    clock.advance()
+    confirmed = await world.owner.client.post("/auth/two-step/confirm", json={"code": code(secret)})
+    assert confirmed.status_code == 204
+    created = await world.owner.client.post("/instance/identity-providers", json=provider)
+    assert created.status_code == 201, created.text
+    await db.execute(
+        update(UserSession).values(two_step_at=datetime.now(UTC) - timedelta(minutes=11))
+    )
+    await db.commit()
+    changed = await world.owner.client.patch(
+        f"/instance/identity-providers/{created.json()['id']}", json={"allowed_domains": []}
+    )
+    assert changed.json()["code"] == "auth.two_step_confirmation_required"
+    clock.advance()
+    confirmed = await world.owner.client.post("/auth/two-step/confirm", json={"code": code(secret)})
+    assert confirmed.status_code == 204
+    off = await world.owner.client.patch(settings_url, json={"require_two_step": False})
+    assert (off.status_code, off.json()["require_two_step"]) == (200, False)
