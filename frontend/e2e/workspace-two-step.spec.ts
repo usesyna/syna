@@ -2,6 +2,8 @@ import { expect, test } from '@playwright/test'
 import type { BrowserContext, Page } from '@playwright/test'
 import {
   addMember,
+  backend,
+  codeField,
   createWorkspace,
   enrolThroughApi,
   enrolThroughScreens,
@@ -19,6 +21,7 @@ const bob: Person = { name: 'Bob Gate', email: 'bob.gate@example.com', password:
 const WORKSPACE = 'gate-lab'
 const PROJECT_PAGE = `/w/${WORKSPACE}/p/general`
 
+let olgaRecovery: string[] = []
 let olgaContext: BrowserContext
 let bobContext: BrowserContext
 let olgaPage: Page
@@ -32,7 +35,7 @@ test.beforeAll(async ({ browser }) => {
   await addMember(admin.request, browser, workspace.id, bob)
   olgaContext = await signedIn(browser, olga)
   // The admin who requires it has to satisfy it herself first.
-  await enrolThroughApi(olgaContext.request, olga.password)
+  olgaRecovery = (await enrolThroughApi(olgaContext.request, olga.password)).recoveryCodes
   olgaPage = await olgaContext.newPage()
   bobContext = await signedIn(browser, bob)
   bobPage = await bobContext.newPage()
@@ -97,4 +100,25 @@ test('turning it on returns to the page that was wanted', async () => {
   await enrolThroughScreens(bobPage, bob.password)
   await expect(bobPage).toHaveURL(new RegExp(`${PROJECT_PAGE}$`))
   await expect(bobPage.getByRole('heading', { name: 'General', level: 1 })).toBeVisible()
+})
+
+test('turning the requirement off asks the admin for a fresh code', async () => {
+  backend('age_confirmation.py', olga.email)
+  await olgaPage.goto(`/w/${WORKSPACE}/settings`)
+  const requirement = olgaPage.getByRole('switch', { name: 'Require two-step verification' })
+  await expect(requirement).toBeChecked()
+  await requirement.click()
+
+  const confirm = olgaPage.getByRole('dialog', { name: "Confirm it's you" })
+  await codeField(confirm).fill('000000')
+  await expect(confirm.getByText("That code isn't right")).toBeVisible()
+  await confirm.getByRole('button', { name: 'Use a recovery code instead' }).click()
+  await confirm.getByRole('textbox', { name: 'Recovery code' }).fill(olgaRecovery[0]!)
+  await confirm.getByRole('button', { name: 'Confirm and continue' }).click()
+
+  // The very same change went through.
+  await expect(requirement).not.toBeChecked()
+  await expect(
+    olgaPage.getByText('Two-step verification is no longer required', { exact: true }),
+  ).toBeVisible()
 })

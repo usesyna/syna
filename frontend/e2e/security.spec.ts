@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises'
 import { expect, test } from '@playwright/test'
 import type { BrowserContext, Page } from '@playwright/test'
 import {
+  ada,
   addMember,
   backend,
   codeField,
@@ -9,6 +10,7 @@ import {
   enrolThroughApi,
   fillSignIn,
   nextCode,
+  OIDC_URL,
   signedIn,
   signInAdmin,
   signOut,
@@ -233,7 +235,6 @@ test('an instance admin resets the two-step verification of a locked-out person'
 }) => {
   const noorContext = await signedIn(browser, noor)
   await enrolThroughApi(noorContext.request, noor.password)
-  await noorContext.close()
 
   const admin = await browser.newContext()
   await signInAdmin(admin.request)
@@ -241,21 +242,117 @@ test('an instance admin resets the two-step verification of a locked-out person'
   await adminPage.goto('/admin')
   const row = adminPage.getByRole('row', { name: /Noor Okafor/ })
   await expect(row).toContainText('Two-step on')
+  // The administrator's own row offers no reset.
+  await expect(
+    adminPage.getByRole('row', { name: /Ada Lovelace/ }).getByRole('button'),
+  ).toHaveCount(0)
 
   await row.getByRole('button', { name: 'Actions for Noor Okafor' }).click()
   await adminPage.getByRole('menuitem', { name: 'Reset two-step verification' }).click()
   const dialog = adminPage.getByRole('dialog', { name: /Reset two-step verification for Noor/ })
-  await expect(dialog).toContainText('recovery codes stop working')
+  await expect(dialog).toContainText('signed out on all devices and asked to set up two-step')
+
+  // The administrator proves who they are first, with their own password.
+  await dialog.getByRole('button', { name: 'Reset two-step verification' }).click()
+  await expect(dialog.getByText('Enter your own password.')).toBeVisible()
+  await dialog.getByLabel('Your password').fill('not-my-password')
+  await dialog.getByRole('button', { name: 'Reset two-step verification' }).click()
+  await expect(dialog.getByRole('alert')).toContainText("password isn't right")
+  await dialog.getByLabel('Your password').fill(ada.password)
   await dialog.getByRole('button', { name: 'Reset two-step verification' }).click()
   await expect(
     adminPage.getByText('Two-step verification of Noor Okafor was reset', { exact: true }),
   ).toBeVisible()
   await expect(row).not.toContainText('Two-step on')
 
-  // Noor signs in with the password alone, and can set it up again.
+  // Noor was signed out everywhere, and signs in with the password alone.
+  expect((await noorContext.request.get('/api/v1/auth/me')).status()).toBe(401)
   const login = await admin.request.post('/api/v1/auth/login', {
     data: { email: noor.email, password: noor.password },
   })
   expect(login.status()).toBe(200)
+  await noorContext.close()
   await admin.close()
+})
+
+test('an administrator with two-step verification adds a code to a reset and to a provider', async ({
+  browser,
+}) => {
+  const pia: Person = { name: 'Pia Costa', email: 'pia@example.com', password: 'pia-password-1' }
+  const owner = await browser.newContext()
+  await signInAdmin(owner.request)
+  const users = (await (await owner.request.get('/api/v1/instance/users')).json()) as {
+    id: string
+    email: string
+  }[]
+  const miaId = users.find((user) => user.email === mia.email)!.id
+  expect(
+    (
+      await owner.request.patch(`/api/v1/instance/users/${miaId}`, {
+        data: { is_instance_admin: true },
+      })
+    ).ok(),
+  ).toBe(true)
+  const workspaces = (await (await owner.request.get('/api/v1/workspaces')).json()) as {
+    id: string
+    slug: string
+  }[]
+  await addMember(
+    owner.request,
+    browser,
+    workspaces.find((w) => w.slug === 'security-lab')!.id,
+    pia,
+  )
+  const piaContext = await signedIn(browser, pia)
+  await enrolThroughApi(piaContext.request, pia.password)
+  await piaContext.close()
+  await owner.close()
+
+  const adminContext = await signedIn(browser, mia)
+  const { recoveryCodes: codes } = await enrolThroughApi(adminContext.request, mia.password)
+  const adminPage = await adminContext.newPage()
+  backend('age_confirmation.py', mia.email)
+
+  // Her own password and a code: the reset asks for both, and a wrong code is explained.
+  await adminPage.goto('/admin')
+  await adminPage.getByRole('button', { name: 'Actions for Pia Costa' }).click()
+  await adminPage.getByRole('menuitem', { name: 'Reset two-step verification' }).click()
+  const dialog = adminPage.getByRole('dialog', { name: /Reset two-step verification for Pia/ })
+  await dialog.getByLabel('Your password').fill(mia.password)
+  await codeField(dialog).fill('000000')
+  await expect(dialog.getByText("That code isn't right")).toBeVisible()
+  await dialog.getByRole('button', { name: 'Use a recovery code instead' }).click()
+  await dialog.getByRole('textbox', { name: 'Recovery code' }).fill(codes[0]!)
+  await dialog.getByRole('button', { name: 'Reset two-step verification' }).click()
+  await expect(
+    adminPage.getByText('Two-step verification of Pia Costa was reset', { exact: true }),
+  ).toBeVisible()
+
+  // Saving an identity provider asks for a fresh code too, then goes on by itself.
+  backend('age_confirmation.py', mia.email)
+  await adminPage.goto('/admin/sign-in')
+  await adminPage.getByRole('button', { name: 'Add provider' }).click()
+  const form = adminPage.getByRole('dialog', { name: 'Add a provider' })
+  await form.getByRole('textbox', { name: 'Name' }).fill('Guarded IdP')
+  await form.getByRole('textbox', { name: 'Issuer address' }).fill(OIDC_URL)
+  await form.getByRole('textbox', { name: 'Client ID' }).fill('syna-guarded')
+  await form.getByLabel('Client secret').fill('guarded-secret')
+  await form.getByRole('textbox', { name: 'Email domains' }).fill('example.com')
+  await form.getByRole('button', { name: 'Add provider' }).click()
+  const confirm = adminPage.getByRole('dialog', { name: "Confirm it's you" })
+  await confirm.getByRole('button', { name: 'Use a recovery code instead' }).click()
+  await confirm.getByRole('textbox', { name: 'Recovery code' }).fill(codes[1]!)
+  await confirm.getByRole('button', { name: 'Confirm and continue' }).click()
+  await expect(adminPage.getByRole('row', { name: /Guarded IdP/ })).toBeVisible()
+
+  // Leave the instance as the single sign-on tests expect it.
+  const providers = (await (
+    await adminContext.request.get('/api/v1/instance/identity-providers')
+  ).json()) as {
+    id: string
+  }[]
+  for (const provider of providers) {
+    await adminContext.request.delete(`/api/v1/instance/identity-providers/${provider.id}`)
+  }
+  await adminContext.close()
 })
