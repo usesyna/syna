@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { hasPendingWork, initialSnapshot, SETTLE_MS, syncStatus } from './syncStatus'
+import { hasPendingWork, initialSnapshot, isStopped, SETTLE_MS, syncStatus } from './syncStatus'
 import type { SyncSnapshot } from './syncStatus'
 
 const live: SyncSnapshot = {
@@ -45,6 +45,11 @@ describe('syncStatus', () => {
       kind: 'unauthenticated',
       unsent: true,
     })
+    expect(
+      syncStatus({ ...live, closed: 'tooLarge', closeReason: 'Document too large' }, 0),
+    ).toEqual({ kind: 'tooLarge', unsent: false, reason: 'Document too large' })
+    expect(isStopped(syncStatus({ ...live, closed: 'rateLimited' }, 0))).toBe(true)
+    expect(isStopped(syncStatus(live, 0))).toBe(false)
   })
 })
 

@@ -1,4 +1,4 @@
-import { Lock, LogIn, RefreshCw, Trash2 } from 'lucide-react'
+import { CircleAlert, Lock, LogIn, RefreshCw, Trash2 } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
@@ -13,18 +13,21 @@ function Notice({
   title,
   children,
   actions,
+  className = 'mt-6',
 }: {
   tone: 'warning' | 'danger' | 'neutral'
   icon: ReactNode
   title: string
   children: ReactNode
   actions?: ReactNode
+  className?: string
 }) {
   return (
     <div
       role="alert"
       className={cn(
-        'mt-6 flex items-start gap-2.5 rounded-md border px-4 py-3 text-md leading-normal',
+        'flex items-start gap-2.5 rounded-md border px-4 py-3 text-md leading-normal',
+        className,
         tone === 'warning' && 'border-transparent bg-warning-soft',
         tone === 'danger' && 'border-transparent bg-danger-soft',
         tone === 'neutral' && 'border-border bg-subtle',
@@ -53,9 +56,11 @@ function Notice({
 export function SignedOutNotice({
   unsent,
   onReconnect,
+  className,
 }: {
   unsent: boolean
   onReconnect: () => void
+  className?: string
 }) {
   const { t } = useTranslation('pages')
   const here = `${window.location.pathname}${window.location.search}`
@@ -64,6 +69,7 @@ export function SignedOutNotice({
       tone="warning"
       icon={<LogIn aria-hidden />}
       title={t('notice.signedOutTitle')}
+      className={className}
       actions={
         <>
           <Button asChild variant="primary" size="sm">
@@ -84,13 +90,25 @@ export function SignedOutNotice({
 }
 
 /** Access to the page was lost while it was open. */
-export function NoAccessNotice({ unsent, projectHref }: { unsent: boolean; projectHref: string }) {
+export function NoAccessNotice({
+  unsent,
+  projectHref,
+  title,
+  className,
+}: {
+  unsent: boolean
+  projectHref: string
+  /** In place of the title that speaks of a page. */
+  title?: string
+  className?: string
+}) {
   const { t } = useTranslation('pages')
   return (
     <Notice
       tone="danger"
       icon={<Lock aria-hidden />}
-      title={t('notice.noAccessTitle')}
+      title={title ?? t('notice.noAccessTitle')}
+      className={className}
       actions={
         <Button asChild size="sm">
           <Link to={projectHref}>{t('notice.backToProject')}</Link>
@@ -98,6 +116,46 @@ export function NoAccessNotice({ unsent, projectHref }: { unsent: boolean; proje
       }
     >
       {unsent ? t('notice.noAccessUnsent') : t('notice.noAccess')}
+    </Notice>
+  )
+}
+
+/** The server refused what was sent, too large or too fast: nothing more is saved until a reconnection. */
+export function RefusedNotice({
+  status,
+  onReconnect,
+  className,
+}: {
+  status: { kind: 'tooLarge'; reason?: string } | { kind: 'rateLimited' }
+  onReconnect: () => void
+  className?: string
+}) {
+  const { t } = useTranslation('pages')
+  const wholeDocument = status.kind === 'tooLarge' && /^document/i.test(status.reason ?? '')
+  return (
+    <Notice
+      tone="warning"
+      icon={<CircleAlert aria-hidden />}
+      title={
+        status.kind === 'rateLimited'
+          ? t('notice.rateLimitedTitle')
+          : wholeDocument
+            ? t('notice.documentTooLargeTitle')
+            : t('notice.tooLargeTitle')
+      }
+      className={className}
+      actions={
+        <Button size="sm" onClick={onReconnect}>
+          <RefreshCw aria-hidden className={iconSm} />
+          {t('notice.reconnect')}
+        </Button>
+      }
+    >
+      {status.kind === 'rateLimited'
+        ? t('notice.rateLimited')
+        : wholeDocument
+          ? t('notice.documentTooLarge')
+          : t('notice.tooLarge')}
     </Notice>
   )
 }

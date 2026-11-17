@@ -36,9 +36,9 @@ import { shortDate, timeAgo } from '../time'
 import { MoveDialog } from '../tree/MoveDialog'
 import { usePageActions } from '../usePageActions'
 import { LevelControl } from './LevelControl'
-import { NoAccessNotice, SignedOutNotice, TrashedNotice } from './PageNotices'
+import { NoAccessNotice, RefusedNotice, SignedOutNotice, TrashedNotice } from './PageNotices'
 import { SyncIndicator } from './SyncIndicator'
-import { hasPendingWork } from './syncStatus'
+import { hasPendingWork, isStopped } from './syncStatus'
 import { uploadAttachment } from './upload'
 import type { SyncStatus } from './syncStatus'
 import { TitleField } from './TitleField'
@@ -170,7 +170,7 @@ function PageView({
   const trashed = page.trashed_at !== null
   const mayEdit = roleCanEdit(page.role)
   const canEdit = mayEdit && !trashed
-  const closed = status.kind === 'unauthenticated' || status.kind === 'forbidden'
+  const closed = isStopped(status)
   const shownStatus: SyncStatus =
     titlePending && status.kind === 'saved' ? { kind: 'saving' } : status
   const created = (location.state as { created?: boolean } | null)?.created === true
@@ -361,6 +361,8 @@ function PageView({
             unsent={status.unsent}
             projectHref={paths.project(workspace.slug, project.slug)}
           />
+        ) : status.kind === 'tooLarge' || status.kind === 'rateLimited' ? (
+          <RefusedNotice status={status} onReconnect={() => controlsRef.current?.reconnect()} />
         ) : null}
 
         <div className="mt-6">

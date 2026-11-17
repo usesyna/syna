@@ -8,12 +8,27 @@ export interface SyncSnapshot {
   synced: boolean
   /** It synchronized at least once since the page was opened. */
   everSynced: boolean
-  /** The server ended the session for good: signed out, or no access any more. */
-  closed: 'unauthenticated' | 'forbidden' | null
+  /**
+   * The server ended the session for good: signed out, no access any more, a
+   * change or a document over the size limit, or too many messages.
+   */
+  closed: ClosedReason | null
+  /** What the server said when it closed the session. */
+  closeReason?: string
   /** When this person last changed the document, in milliseconds. */
   lastLocalChange: number | null
   /** Changes made while disconnected, not sent to the server yet. */
   unsent: boolean
+}
+
+export type ClosedReason = 'unauthenticated' | 'forbidden' | 'tooLarge' | 'rateLimited'
+
+/** The close codes after which reconnecting cannot help (backend pages/realtime.py). */
+export const CLOSE_CODES: Record<number, ClosedReason> = {
+  4401: 'unauthenticated',
+  4403: 'forbidden',
+  4413: 'tooLarge',
+  4429: 'rateLimited',
 }
 
 export type SyncStatus =
@@ -23,6 +38,8 @@ export type SyncStatus =
   | { kind: 'offline'; unsent: boolean }
   | { kind: 'unauthenticated'; unsent: boolean }
   | { kind: 'forbidden'; unsent: boolean }
+  | { kind: 'tooLarge'; unsent: boolean; reason?: string }
+  | { kind: 'rateLimited'; unsent: boolean }
 
 /**
  * The server stores a page two seconds after the last change it received:
@@ -41,6 +58,7 @@ export const initialSnapshot: SyncSnapshot = {
 
 export function syncStatus(snapshot: SyncSnapshot, now: number): SyncStatus {
   const { connection, synced, everSynced, closed, lastLocalChange, unsent } = snapshot
+  if (closed === 'tooLarge') return { kind: closed, unsent, reason: snapshot.closeReason }
   if (closed) return { kind: closed, unsent }
   if (!everSynced) {
     return connection === 'disconnected' ? { kind: 'offline', unsent } : { kind: 'loading' }
@@ -55,4 +73,14 @@ export function syncStatus(snapshot: SyncSnapshot, now: number): SyncStatus {
 /** Leaving now could lose something this person typed. */
 export function hasPendingWork(status: SyncStatus): boolean {
   return status.kind === 'saving' || ('unsent' in status && status.unsent)
+}
+
+/** The server ended the session: nothing more is saved until it reconnects. */
+export function isStopped(status: SyncStatus): boolean {
+  return (
+    status.kind === 'unauthenticated' ||
+    status.kind === 'forbidden' ||
+    status.kind === 'tooLarge' ||
+    status.kind === 'rateLimited'
+  )
 }

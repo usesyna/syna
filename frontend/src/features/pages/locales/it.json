@@ -75,7 +75,13 @@
     "backToProject": "Torna al progetto",
     "trashedTitle": "Questa pagina è nel cestino",
     "trashed": "Nel cestino non si può modificare. Verrà eliminata definitivamente il {{date}}, a meno che qualcuno non la ripristini.",
-    "restore": "Ripristina"
+    "restore": "Ripristina",
+    "tooLargeTitle": "Questa modifica è troppo grande per essere salvata",
+    "tooLarge": "L'ultima modifica, spesso un'immagine o un blocco di contenuto molto grande incollato, supera quello che il server accetta in una volta. Annullala, poi riconnettiti: tutto il resto è ancora qui.",
+    "documentTooLargeTitle": "Questo documento ha raggiunto il limite di dimensione",
+    "documentTooLarge": "Le nuove modifiche non possono più essere salvate. Copia quello che ti serve e sposta parte del contenuto altrove.",
+    "rateLimitedTitle": "Troppe modifiche in un attimo",
+    "rateLimited": "La connessione ha inviato più di quanto il server accetti in un momento. Il tuo lavoro è ancora in questa scheda: riconnettiti per inviarlo."
   },
   "gone": {
     "title": "Questa pagina non è disponibile",
