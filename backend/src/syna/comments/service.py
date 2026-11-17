@@ -45,11 +45,8 @@ from syna.comments.schemas import (
 from syna.comments.targets import Target
 from syna.errors import ApiError, raise_on_unique
 from syna.memory import access
-from syna.memory.access import ReferenceState
 from syna.memory.schemas import RelatedItem
-from syna.pages.models import Page
-from syna.pages.schemas import PageMention
-from syna.pages.service import visible_pages
+from syna.pages.references import resolve_mentions
 from syna.permissions import Principal, Role
 from syna.workspaces.models import WorkspaceMember
 
@@ -175,53 +172,31 @@ async def _users(session: AsyncSession, user_ids: Iterable[uuid.UUID | None]) ->
     return {row.id: CommentUser(id=row.id, name=row.name) for row in rows}
 
 
-async def _page_mentions(
-    session: AsyncSession, principal: Principal, page_ids: list[uuid.UUID]
-) -> list[PageMention]:
-    if not page_ids:
-        return []
-    rows = await session.execute(visible_pages(principal).where(Page.id.in_(page_ids)))
-    readable = {row.Page.id: row.Page for row in rows}
-    existing = set(await session.scalars(select(Page.id).where(Page.id.in_(page_ids))))
-    mentions = []
-    for page_id in page_ids:
-        page = readable.get(page_id)
-        if page is not None and page.trashed_at is None:
-            mentions.append(
-                PageMention(
-                    page_id=page_id,
-                    state=ReferenceState.AVAILABLE,
-                    project_id=page.project_id,
-                    kind=page.kind,
-                    title=page.title,
-                    icon=page.icon,
-                    level_rank=page.level_rank,
-                )
-            )
-        elif page is not None or page_id not in existing:
-            mentions.append(PageMention(page_id=page_id, state=ReferenceState.REMOVED))
-        else:
-            mentions.append(PageMention(page_id=page_id, state=ReferenceState.RESTRICTED))
-    return mentions
-
-
 def _unique(ids: Iterable[uuid.UUID]) -> list[uuid.UUID]:
     return list(dict.fromkeys(ids))
 
 
 async def references(
-    session: AsyncSession, principal: Principal, comments: Iterable[Comment]
+    session: AsyncSession, principal: Principal, target: Target, comments: Iterable[Comment]
 ) -> CommentReferences:
-    """The people, pages and memory items the comments mention, as the caller may see them."""
+    """The people, pages and memory items the comments mention, as the caller may see them.
+
+    Pages and items of another workspace than the target's are shown as if they did
+    not exist, like those the caller cannot read.
+    """
     bodies = [comment.body for comment in comments if comment.body]
     user_ids = _unique(i for body in bodies for i in _ids(body, "userMention", "userId"))
     page_ids = _unique(i for body in bodies for i in _ids(body, "pageMention", "pageId"))
     item_ids = _unique(i for body in bodies for i in _ids(body, "memoryCitation", "itemId"))
     users = await _users(session, user_ids)
-    resolved = await access.resolve_references(session, principal, item_ids)
+    resolved = await access.resolve_references(
+        session, principal, item_ids, workspace_id=target.workspace_id
+    )
     return CommentReferences(
         users=[users[user_id] for user_id in user_ids if user_id in users],
-        pages=await _page_mentions(session, principal, page_ids),
+        pages=await resolve_mentions(
+            session, principal, page_ids, workspace_id=target.workspace_id
+        ),
         items=[
             CommentCitedItem(item_id=item_id, item=RelatedItem.of(resolved[item_id]))
             for item_id in item_ids
@@ -290,7 +265,7 @@ async def threads_out(
 ) -> tuple[list[CommentThreadOut], CommentReferences]:
     """The threads with their first comments, and what those comments mention."""
     if not threads:
-        return [], await references(session, principal, [])
+        return [], await references(session, principal, target, [])
     thread_ids = [thread.id for thread in threads]
     ranked = select(
         Comment,
@@ -351,7 +326,7 @@ async def threads_out(
                 can_resolve=_can_resolve(principal, thread, target),
             )
         )
-    return out, await references(session, principal, shown)
+    return out, await references(session, principal, target, shown)
 
 
 async def thread_out(

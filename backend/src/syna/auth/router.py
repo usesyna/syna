@@ -182,6 +182,42 @@ async def _check_own_code(
     return method
 
 
+async def reconfirm(
+    session: AsyncSession,
+    principal: Principal,
+    *,
+    password: str | None,
+    code: str | None,
+    action: str,
+) -> None:
+    """The caller proves again who they are before a change to another account.
+
+    Their password (an account without one: a sign-in in the last ten minutes)
+    and, with two-step verification on, a code now or a second step confirmed
+    in the last ten minutes. Failures are throttled and audited like a sign-in.
+    """
+    has_password = await session.scalar(
+        select(User.password_hash.is_not(None)).where(User.id == principal.user_id)
+    )
+    if has_password:
+        if not password:
+            raise ApiError(
+                status.HTTP_403_FORBIDDEN,
+                "auth.reconfirmation_required",
+                "Enter your password to confirm this change",
+            )
+        user = await _check_own_password(session, principal, password, action)
+    else:
+        await service.ensure_recent_sign_in(session, principal)
+        user = await two_step.lock_user(session, principal.user_id)
+    if not user.two_step_enabled:
+        return
+    if code:
+        await _check_own_code(session, user, code, action)
+    else:
+        await two_step.ensure_recently_confirmed(session, principal)
+
+
 def _invalid_code(status_code: int) -> ApiError:
     return ApiError(
         status_code,

@@ -133,9 +133,10 @@ async def get_manageable(
 
 class ReferenceState(enum.StrEnum):
     AVAILABLE = "available"
-    # It exists but the caller cannot read it: nothing about it may be shown.
+    # The caller cannot read it, it is elsewhere, or it does not exist (any more): one
+    # placeholder for all of them, so that nothing about it, existence included, is shown.
     RESTRICTED = "restricted"
-    # Purged, or in the trash of a project the caller can read.
+    # In the trash, where the caller could read it.
     REMOVED = "removed"
 
 
@@ -152,17 +153,24 @@ REMOVED = Reference(ReferenceState.REMOVED)
 
 
 async def resolve_references(
-    session: AsyncSession, principal: Principal, item_ids: Iterable[uuid.UUID]
+    session: AsyncSession,
+    principal: Principal,
+    item_ids: Iterable[uuid.UUID],
+    *,
+    workspace_id: uuid.UUID | None = None,
 ) -> dict[uuid.UUID, Reference]:
     """Resolve item ids (citations, parents, evidence) into what the caller may see of each.
 
     Only ``AVAILABLE`` references carry the item. Render the others as
-    placeholders, and never show how many of them there are.
+    placeholders, and never show how many of them there are. Nothing is looked
+    up beyond the caller's scope: an id the caller cannot reach, whether it
+    exists or not, is ``RESTRICTED``. With ``workspace_id`` (the workspace of the
+    content holding the reference), items of other workspaces count as unreachable.
     """
     ids = set(item_ids)
     if not ids:
         return {}
-    scope = permissions.access_scope_cte(principal)
+    scope = permissions.access_scope_cte(principal, workspace_id=workspace_id)
     within_reach = await session.scalars(
         select(MemoryItem).join(scope, reachable(principal, scope)).where(MemoryItem.id.in_(ids))
     )
@@ -174,9 +182,8 @@ async def resolve_references(
             references[item.id] = RESTRICTED
         else:
             references[item.id] = Reference(ReferenceState.AVAILABLE, item)
-    existing = set(await session.scalars(select(MemoryItem.id).where(MemoryItem.id.in_(ids))))
     for item_id in ids - references.keys():
-        references[item_id] = RESTRICTED if item_id in existing else REMOVED
+        references[item_id] = RESTRICTED
     return references
 
 

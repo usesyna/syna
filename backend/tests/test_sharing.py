@@ -318,6 +318,11 @@ async def test_the_preview_says_exactly_what_the_public_reads(
         # The viewer's name is not written in the page; the editor's is.
         "people": 1,
         "workspace_name_shown": False,
+        "page_ids": [root["id"], child["id"], grandchild["id"]],
+        "attachment_ids": [shown],
+        # Only for a page that already has a link.
+        "new_subpages": None,
+        "new_attachments": None,
     }
     without = await preview(world.editor, root["id"])
     assert (without["subpages"], without["citations"], without["page_mentions"]) == (0, 1, 3)
@@ -420,6 +425,68 @@ async def test_every_inline_shape_is_made_safe(world: World, anonymous: AsyncCli
     assert "commentAnchor" not in dumped
 
 
+async def test_public_content_keeps_only_known_shapes_and_safe_addresses(
+    world: World, anonymous: AsyncClient
+) -> None:
+    await allow(world)
+    root = await page(world.owner, world.general, "Handbook", level_rank=10)
+    shown = await upload(world.owner, world.general, 0)
+
+    def link(href: str, **extra: str) -> dict:
+        return {"type": "link", "attrs": {"href": href, **extra}}
+
+    unsafe = [
+        "javascript:alert(1)",
+        " JaVaScRiPt:alert(1)",
+        "java\tscript:alert(1)",
+        "data:text/html;base64,PHNjcmlwdD4=",
+        "vbscript:msgbox(1)",
+        "//evil.example.com/x",
+        "/api/v1/auth/me",
+        "https:/no-host",
+    ]
+    await store(
+        root["id"],
+        paragraph(
+            t("safe", link("https://example.com/a", target="_blank", onclick="steal()")),
+            t(" mail", link("mailto:team@example.com")),
+            *(t(f" bad{i}", link(href)) for i, href in enumerate(unsafe)),
+            t(" colored", {"type": "textColor", "attrs": {"stringValue": "red"}}),
+            t(" odd", {"type": "blink"}, {"type": "italic"}),
+            {"type": "script", "content": [t("alert(1)")]},
+        ),
+        image("HTTPS://example.com/a.png"),
+        image(attachment_url(shown)),
+        *(image(href) for href in unsafe),
+        {
+            "type": "blockContainer",
+            "attrs": {"id": str(uuid.uuid4())},
+            "content": [{"type": "iframe", "attrs": {"src": "https://evil.example.com"}}],
+        },
+    )
+    token = (await publish(world.owner, root["id"]))["link"]["token"]
+    served = (await read(anonymous, token)).json()
+    blocks = served["content"]["content"][0]["content"]
+
+    assert blocks[0]["content"][0]["content"] == [
+        t("safe", link("https://example.com/a")),
+        t(" mail", link("mailto:team@example.com")),
+        *(t(f" bad{i}") for i in range(len(unsafe))),
+        t(" colored", {"type": "textColor", "attrs": {"stringValue": "red"}}),
+        t(" odd", {"type": "italic"}),
+    ]
+    assert [block["content"][0]["attrs"]["url"] for block in blocks[1 : 3 + len(unsafe)]] == [
+        "HTTPS://example.com/a.png",
+        f"/api/v1/public/shares/{token}/attachments/{shown}",
+        *([""] * len(unsafe)),
+    ]
+    # A block of a type the editor does not know keeps its container, nothing else.
+    assert blocks[-1] == {"type": "blockContainer", "attrs": {"id": blocks[-1]["attrs"]["id"]}}
+    dumped = json.dumps(served).lower()
+    for gone in ("javascript", "vbscript", "data:", "evil", 'script"', "onclick", "_blank"):
+        assert gone not in dumped, gone
+
+
 # --- Safety rails ---------------------------------------------------------------
 
 
@@ -431,22 +498,21 @@ async def test_sub_pages_follow_the_level_of_the_shared_page_at_view_time(
     root = await page(owner, world.general, "Root", level_rank=0)
     low = await page(owner, world.general, "Low", parent_id=root["id"], level_rank=0)
     mid = await page(owner, world.general, "Mid", parent_id=root["id"], level_rank=10)
+    extra = await page(owner, world.general, "Extra", parent_id=root["id"], level_rank=0)
     token = (await publish(world.editor, root["id"], include_subpages=True))["link"]["token"]
 
     def titles(response: Response) -> list[str]:
         return [p["title"] for p in response.json()["pages"]]
 
-    assert titles(await read(anonymous, token)) == ["Root", "Low"]
+    assert titles(await read(anonymous, token)) == ["Root", "Low", "Extra"]
     # A sub-page raised above the shared page leaves the link at once...
     await level(owner, low["id"], 10)
-    assert titles(await read(anonymous, token)) == ["Root"]
+    assert titles(await read(anonymous, token)) == ["Root", "Extra"]
     await assert_gone(anonymous, token, f"/pages/{low['id']}")
     # ...and lowering it again does not publish it again.
     await level(owner, low["id"], 0)
-    assert titles(await read(anonymous, token)) == ["Root"]
-    # Nor does restoring a trashed sub-page.
-    extra = await page(owner, world.general, "Extra", parent_id=root["id"], level_rank=0)
     assert titles(await read(anonymous, token)) == ["Root", "Extra"]
+    # Nor does restoring a trashed sub-page.
     await owner.client.delete(f"/pages/{extra['id']}")
     await owner.client.post(f"/pages/{extra['id']}/restore")
     assert titles(await read(anonymous, token)) == ["Root"]
@@ -461,6 +527,88 @@ async def test_sub_pages_follow_the_level_of_the_shared_page_at_view_time(
     await change(world.editor, root["id"], resume=True, confirm=True)
     assert titles(await read(anonymous, token)) == ["Root", "Low", "Extra"]
     assert (await state(world.viewer, low["id"]))["published_via_page_id"] == root["id"]
+
+
+async def test_pages_and_files_added_after_publishing_wait_for_a_new_confirmation(
+    world: World, anonymous: AsyncClient
+) -> None:
+    await allow(world)
+    owner = world.owner
+    root = await page(owner, world.general, "Root", level_rank=0)
+    child = await page(owner, world.general, "Child", parent_id=root["id"], level_rank=0)
+    shown = await upload(owner, world.general, 0, "shown.png")
+    await store(root["id"], paragraph(t("Version one")), image(attachment_url(shown)))
+    token = (await publish(world.editor, root["id"], include_subpages=True))["link"]["token"]
+
+    def titles(response: Response) -> list[str]:
+        return [p["title"] for p in response.json()["pages"]]
+
+    def urls(response: Response) -> list[str]:
+        blocks = response.json()["content"]["content"][0]["content"]
+        return [
+            b["content"][0]["attrs"]["url"] for b in blocks if b["content"][0]["type"] == "image"
+        ]
+
+    # A page created under the shared page, one moved there and a file pasted later.
+    created = await page(owner, world.general, "Created later", parent_id=root["id"], level_rank=0)
+    elsewhere = await page(owner, world.general, "Moved later", level_rank=0)
+    moved = await owner.client.post(
+        f"/pages/{elsewhere['id']}/move", json={"parent_id": child["id"]}
+    )
+    assert moved.status_code == 200, moved.text
+    pasted = await upload(owner, world.general, 0, "pasted.png")
+    await store(
+        root["id"],
+        paragraph(t("Version two")),
+        image(attachment_url(shown)),
+        image(attachment_url(pasted)),
+    )
+
+    served = await read(anonymous, token)
+    assert titles(served) == ["Root", "Child"]
+    # Edits of a confirmed page stay live; the new file is an empty address, like any file
+    # the link does not serve.
+    assert "Version two" in json.dumps(served.json()["content"])
+    assert urls(served) == [f"/api/v1/public/shares/{token}/attachments/{shown}", ""]
+    await assert_gone(anonymous, token, f"/pages/{created['id']}")
+    await assert_gone(anonymous, token, f"/pages/{elsewhere['id']}")
+    await assert_gone(anonymous, token, f"/attachments/{pasted}")
+    assert (await state(world.viewer, created["id"]))["published"] is False
+
+    # Who manages the link sees what is waiting; readers of the page do not.
+    link = (await state(world.editor, root["id"]))["link"]
+    assert (link["pending_subpages"], link["pending_attachments"]) == (2, 1)
+    link = (await state(world.viewer, root["id"]))["link"]
+    assert (link["pending_subpages"], link["pending_attachments"]) == (None, None)
+    shown_preview = await preview(world.editor, root["id"], include_subpages=True)
+    assert (shown_preview["new_subpages"], shown_preview["new_attachments"]) == (2, 1)
+    assert set(shown_preview["page_ids"]) == {
+        root["id"],
+        child["id"],
+        created["id"],
+        elsewhere["id"],
+    }
+    assert set(shown_preview["attachment_ids"]) == {shown, pasted}
+
+    # Confirming publishes exactly the pages and files of the preview it echoes.
+    assert (await change(world.editor, root["id"], 409, resume=True))["code"] == (
+        "public_link.confirmation_required"
+    )
+    await page(owner, world.general, "After the preview", parent_id=root["id"], level_rank=0)
+    await change(
+        world.editor,
+        root["id"],
+        resume=True,
+        confirm=True,
+        page_ids=shown_preview["page_ids"],
+        attachment_ids=shown_preview["attachment_ids"],
+    )
+    served = await read(anonymous, token)
+    assert titles(served) == ["Root", "Child", "Moved later", "Created later"]
+    assert urls(served)[1] == f"/api/v1/public/shares/{token}/attachments/{pasted}"
+    assert (await read(anonymous, token, f"/attachments/{pasted}")).status_code == 200
+    link = (await state(world.editor, root["id"]))["link"]
+    assert (link["pending_subpages"], link["pending_attachments"]) == (1, 0)
 
 
 @pytest.mark.parametrize("how", ["raise", "trash", "move", "setting"])
@@ -522,7 +670,61 @@ async def test_a_link_stops_when_who_confirmed_it_can_no_longer_publish(
     )
     assert demoted.status_code == 200, demoted.text
     await assert_gone(anonymous, token)
-    assert (await state(world.owner, target["id"]))["link"]["status"] == "unavailable"
+    link = (await state(world.owner, target["id"]))["link"]
+    assert (link["status"], link["suspended_reason"]) == ("suspended", "cannot_publish")
+
+
+async def test_links_follow_the_current_publishing_rule_and_can_be_taken_over(
+    world: World, anonymous: AsyncClient
+) -> None:
+    async def member(actor: Actor, **fields) -> None:
+        response = await world.owner.client.patch(
+            f"/workspaces/{world.acme}/members/{actor.id}", json=fields
+        )
+        assert response.status_code == 200, response.text
+
+    async def suspended(page_id: str, token: str) -> None:
+        await assert_gone(anonymous, token)
+        link = (await state(world.owner, page_id))["link"]
+        assert (link["status"], link["suspended_reason"]) == ("suspended", "cannot_publish")
+        assert (await state(world.admin, page_id))["published"] is False
+
+    # An admin publishes while only admins may, then becomes an editor.
+    await allow(world, "admins")
+    by_admin = await page(world.owner, world.general, "By admin", level_rank=0)
+    admin_token = (await publish(world.admin, by_admin["id"]))["link"]["token"]
+    await member(world.admin, role="editor")
+    await suspended(by_admin["id"], admin_token)
+
+    # An editor publishes while editors may; then only admins may.
+    await allow(world, "editors")
+    assert (await read(anonymous, admin_token)).status_code == 200
+    by_editor = await page(world.owner, world.general, "By editor", level_rank=0)
+    editor_token = (await publish(world.editor, by_editor["id"]))["link"]["token"]
+    await allow(world, "admins")
+    await suspended(by_editor["id"], editor_token)
+    await suspended(by_admin["id"], admin_token)
+
+    # A clearance below the level of the page, or leaving the workspace, stops it too.
+    await allow(world, "editors")
+    assert (await read(anonymous, editor_token)).status_code == 200
+    internal = await page(world.owner, world.general, "Internal", level_rank=10)
+    internal_token = (await publish(world.editor, internal["id"]))["link"]["token"]
+    await member(world.editor, clearance_rank=0)
+    await suspended(internal["id"], internal_token)
+    assert (await read(anonymous, editor_token)).status_code == 200
+    removed = await world.owner.client.delete(f"/workspaces/{world.acme}/members/{world.editor.id}")
+    assert removed.status_code == 204, removed.text
+    await suspended(by_editor["id"], editor_token)
+
+    # Who may publish now takes the link over with a new confirmation; the address stays.
+    owner_view = await state(world.owner, by_editor["id"])
+    assert (owner_view["can_manage"], owner_view["link"]["token"]) == (True, editor_token)
+    await change(world.owner, by_editor["id"], resume=True, confirm=True)
+    assert (await read(anonymous, editor_token)).status_code == 200
+    link = (await state(world.owner, by_editor["id"]))["link"]
+    assert (link["status"], link["suspended_reason"]) == ("active", None)
+    assert link["confirmed_by"]["id"] == str(world.owner.id)
 
 
 async def test_expiry_and_revocation(
@@ -696,7 +898,7 @@ async def test_changes_are_audited_and_the_token_stays_secret(
     assert "/public/shares/<token>/pages/x" in record.getMessage()
 
 
-async def test_admins_list_and_revoke_every_link_of_the_workspace(
+async def test_admins_list_and_revoke_the_links_of_pages_they_can_open(
     world: World, anonymous: AsyncClient
 ) -> None:
     await allow(world)
@@ -704,28 +906,48 @@ async def test_admins_list_and_revoke_every_link_of_the_workspace(
     await publish(world.editor, mine["id"])
     confidential = await page(world.owner, world.general, "Board", level_rank=30)
     token = (await publish(world.owner, confidential["id"]))["link"]["token"]
+    stopped = await page(world.owner, world.general, "Old board", level_rank=30)
+    await publish(world.owner, stopped["id"])
+    await world.owner.client.delete(f"/pages/{stopped['id']}")
 
+    # The admin's clearance (20) does not cover the board pages: their links, active or
+    # suspended, are not listed at all.
     listed = await world.admin.client.get(f"/workspaces/{world.acme}/public-links")
     assert listed.status_code == 200
     rows = listed.json()
-    # The admin cannot open the board page: its title stays hidden.
     assert [(row["page_title"], row["created_by"]["name"], row["status"]) for row in rows] == [
-        (None, "Olivia Owner", "active"),
         ("Team page", "Editor", "active"),
     ]
     assert all("token" not in row for row in rows)
     assert (
         await world.editor.client.get(f"/workspaces/{world.acme}/public-links")
     ).status_code == 403
+    by_owner = (await world.owner.client.get(f"/workspaces/{world.acme}/public-links")).json()
+    assert [(row["page_title"], row["status"]) for row in by_owner] == [
+        ("Old board", "suspended"),
+        ("Board", "active"),
+        ("Team page", "active"),
+    ]
+
+    # Nor can the admin stop a link they cannot see.
+    hidden = await world.admin.client.delete(
+        f"/workspaces/{world.acme}/public-links/{by_owner[1]['id']}"
+    )
+    assert (hidden.status_code, hidden.json()["code"]) == (404, "public_link.not_found")
+    assert (await read(anonymous, token)).status_code == 200
+    revoked = await world.owner.client.delete(
+        f"/workspaces/{world.acme}/public-links/{by_owner[1]['id']}"
+    )
+    assert revoked.status_code == 204
+    await assert_gone(anonymous, token)
 
     revoked = await world.admin.client.delete(
         f"/workspaces/{world.acme}/public-links/{rows[0]['id']}"
     )
     assert revoked.status_code == 204
-    await assert_gone(anonymous, token)
-    assert len((await world.admin.client.get(f"/workspaces/{world.acme}/public-links")).json()) == 1
+    assert (await world.admin.client.get(f"/workspaces/{world.acme}/public-links")).json() == []
     other = await world.outsider.client.delete(
-        f"/workspaces/{world.acme}/public-links/{rows[1]['id']}"
+        f"/workspaces/{world.acme}/public-links/{by_owner[0]['id']}"
     )
     assert other.status_code == 404
 

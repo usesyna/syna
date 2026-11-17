@@ -165,6 +165,41 @@ class ProjectUpdate(BaseModel):
     visibility: ProjectVisibility | None = None
     default_level_rank: int | None = None
     fact_review_mode: FactReviewMode | None = None
+    confirm_widening: bool = Field(
+        default=False,
+        description="Required to change the visibility from `private` to `workspace`: it "
+        "gives every member of the workspace access. Preview it first with `dry_run`.",
+    )
+    dry_run: bool = Field(
+        default=False, description="Change nothing; return what the visibility change would do."
+    )
+
+
+class AudienceGain(BaseModel):
+    role: Role
+    clearance_rank: int
+    count: int = Field(description="Members with this role and clearance who gain access.")
+
+
+class ProjectVisibilityChange(BaseModel):
+    """Who gains access to the project with a visibility change (nobody when narrowing)."""
+
+    from_visibility: ProjectVisibility
+    to_visibility: ProjectVisibility
+    gained_total: int
+    gained_access: list[AudienceGain] = Field(
+        description="Members who reach the project only after the change, counted by their "
+        "role and clearance, without names. They read its content up to their clearance."
+    )
+
+
+class ProjectUpdated(ProjectOut):
+    """The project after the change, or as it is for a ``dry_run``."""
+
+    applied: bool = Field(description="False for a dry run: nothing changed.")
+    visibility_change: ProjectVisibilityChange | None = Field(
+        description="Present when the body changes the visibility."
+    )
 
 
 class ProjectMemberOut(BaseModel):
