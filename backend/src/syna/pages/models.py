@@ -150,6 +150,8 @@ class PageRevision(Base):
 class ReferenceTarget(enum.StrEnum):
     MEMORY_ITEM = "memory_item"
     PAGE = "page"
+    # A whiteboard embedded in the page as a block (see ``syna.pages.document``).
+    WHITEBOARD = "whiteboard"
 
 
 class PageReference(Base):
