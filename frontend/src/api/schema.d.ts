@@ -2135,8 +2135,8 @@ export interface paths {
     /**
      * Add Conversation Bot
      * @description Add a bot of the workspace: managers of a channel (and admins who read it), or a
-     *     participant of a direct conversation. The bot then reads the whole history. In a private
-     *     channel or a direct conversation it takes a browser session.
+     *     participant of a direct conversation. The bot then reads the whole history: it takes a
+     *     browser session (403 `auth.session_required` for a token).
      */
     put: operations['add_conversation_bot']
     post?: never
@@ -2469,8 +2469,8 @@ export interface paths {
     /**
      * Create Channel Webhook
      * @description Create an address where an external system posts in the channel. The secret is shown
-     *     once. Posts appear as the webhook (`author_kind` `integration`), never as a person. In a
-     *     private channel it takes a browser session (403 `auth.session_required` for a token).
+     *     once. Posts appear as the webhook (`author_kind` `integration`), never as a person. It
+     *     takes a browser session (403 `auth.session_required` for a token).
      */
     post: operations['create_channel_webhook']
     delete?: never
@@ -5327,7 +5327,8 @@ export interface paths {
     head?: never
     /**
      * Update Channel Webhook
-     * @description Rename it, change how its posts look, or pause it.
+     * @description Rename it, change how its posts look, or pause it. Resuming a paused one takes a
+     *     browser session (403 `auth.session_required` for a token).
      */
     patch: operations['update_channel_webhook']
     trace?: never
@@ -5363,7 +5364,8 @@ export interface paths {
     put?: never
     /**
      * Rotate Channel Webhook Secret
-     * @description A new secret, shown once: the previous one stops working at once.
+     * @description A new secret, shown once: the previous one stops working at once. It takes a browser
+     *     session (403 `auth.session_required` for a token).
      */
     post: operations['rotate_channel_webhook_secret']
     delete?: never
