@@ -200,7 +200,17 @@ async def test_the_next_sync_applies_what_changed_between_commits():
         )
     ).pull()
 
-    source = repository_with_files(C2, {})
+    source = repository_with_files(
+        C2,
+        {
+            "README.md": "# App 2",
+            "docs/a.md": "# A",
+            "docs/new.md": "# New",
+            "docs/renamed.md": "# Old",
+            "src/app.py": "x",
+            "node_modules/x/readme.md": "# x",
+        },
+    )
     add_compare(
         source,
         C1,
@@ -213,11 +223,6 @@ async def test_the_next_sync_applies_what_changed_between_commits():
             change("src/app.py", "x", "modified"),
             change("node_modules/x/readme.md", "# x"),
         ],
-    )
-    add_files(
-        source,
-        "unused",
-        {"README.md": "# App 2", "docs/new.md": "# New", "docs/renamed.md": "# Old"},
     )
     result = await files_run(source).pull(first.cursor)
 
@@ -232,8 +237,9 @@ async def test_the_next_sync_applies_what_changed_between_commits():
     assert result.upserts[0].title == "App 2"
     assert result.deletes == [file_id("docs/b.md"), file_id("docs/old.md")]
     assert result.cursor["repositories"]["octo/app"]["files"]["head"] == C2
-    # The tree is not read again.
-    assert not [path for path in paths(source) if "/git/trees/" in path]
+    # The tree is listed once, to apply the cap; unchanged files are not downloaded.
+    assert len([path for path in paths(source) if "/git/trees/" in path]) == 1
+    assert sha_of(b"# A") not in " ".join(paths(source))
 
 
 async def test_nothing_is_read_when_the_branch_did_not_move():
@@ -250,7 +256,15 @@ async def test_a_copied_file_keeps_its_source_and_a_file_that_outgrew_the_limit_
         repository_with_files(C1, {"docs/a.md": "# A", "docs/b.md": "# B"}), max_file_size_kb=1
     ).pull()
 
-    source = repository_with_files(C2, {})
+    source = repository_with_files(
+        C2,
+        {
+            "docs/a.md": "# A",
+            "docs/copy.md": "# A",
+            "docs/b.md": "x" * 2000,
+            "docs/blob.md": b"\0\1",
+        },
+    )
     add_compare(
         source,
         C1,
@@ -260,9 +274,6 @@ async def test_a_copied_file_keeps_its_source_and_a_file_that_outgrew_the_limit_
             change("docs/b.md", "x" * 2000, "modified"),
             change("docs/blob.md", b"\0\1", "added"),
         ],
-    )
-    add_files(
-        source, "unused", {"docs/copy.md": "# A", "docs/b.md": "x" * 2000, "docs/blob.md": b"\0\1"}
     )
     result = await files_run(source, max_file_size_kb=1).pull(first.cursor)
 
@@ -322,6 +333,76 @@ async def test_a_comparison_under_300_files_is_applied():
     result = await files_run(source).pull(first.cursor)
     assert (result.upserts, result.deletes) == ([], [])
     assert result.cursor["repositories"]["octo/app"]["files"]["head"] == C2
+
+
+def blobs_read(source: MockSource) -> list[str]:
+    return [path.rsplit("/", 1)[1] for path in paths(source) if "/git/blobs/" in path]
+
+
+async def capped_change(before: dict[str, str], after: dict[str, str], changes, **config):
+    """A sync capped at one file, then the next one after ``changes`` turned before into after."""
+    first = await files_run(repository_with_files(C1, before), max_files_per_repository=1).pull()
+    source = repository_with_files(C2, after)
+    add_compare(source, C1, C2, changes)
+    result = await files_run(source, max_files_per_repository=1, **config).pull(first.cursor)
+    return first, source, result
+
+
+async def test_a_change_to_a_file_beyond_the_cap_does_not_import_it():
+    first, source, result = await capped_change(
+        {"docs/a.md": "# A", "docs/b.md": "# B"},
+        {"docs/a.md": "# A", "docs/b.md": "# B 2"},
+        [change("docs/b.md", "# B 2", "modified")],
+    )
+    assert ids(first) == [file_id("docs/a.md")]
+    assert ids(result) == []
+    assert file_id("docs/a.md") not in result.deletes
+    assert blobs_read(source) == []
+
+
+async def test_a_file_added_before_the_others_in_path_order_takes_the_place_of_the_last():
+    _, source, result = await capped_change(
+        {"docs/a.md": "# A", "docs/b.md": "# B"},
+        {"docs/0.md": "# Zero", "docs/a.md": "# A", "docs/b.md": "# B"},
+        [change("docs/0.md", "# Zero")],
+    )
+    assert ids(result) == [file_id("docs/0.md")]
+    assert result.deletes == [file_id("docs/a.md")]
+    # Only the new file is downloaded.
+    assert blobs_read(source) == [sha_of(b"# Zero")]
+
+
+async def test_a_removed_file_lets_the_next_one_in():
+    _, source, result = await capped_change(
+        {"docs/a.md": "# A", "docs/b.md": "# B"},
+        {"docs/b.md": "# B"},
+        [change("docs/a.md", "", "removed")],
+    )
+    assert result.deletes == [file_id("docs/a.md")]
+    assert ids(result) == [file_id("docs/b.md")]
+    assert blobs_read(source) == [sha_of(b"# B")]
+
+
+async def test_repeated_changes_never_go_beyond_the_cap():
+    stored: set[str] = set()
+    cursor = None
+    tree = {"docs/m.md": "# M"}
+    source = repository_with_files(C1, tree)
+    result = await files_run(source, max_files_per_repository=1).pull(cursor)
+    commits = [C1]
+    for step in range(5):
+        stored |= set(ids(result))
+        stored -= set(result.deletes)
+        cursor = result.cursor
+        name = f"docs/{chr(ord('l') - step)}.md"  # each new file comes first in path order
+        tree = {**tree, name: f"# {name}"}
+        commits.append(commit_sha(f"step {step}"))
+        source = repository_with_files(commits[-1], tree)
+        add_compare(source, commits[-2], commits[-1], [change(name, f"# {name}")])
+        result = await files_run(source, max_files_per_repository=1).pull(cursor)
+    stored |= set(ids(result))
+    stored -= set(result.deletes)
+    assert stored == {file_id("docs/h.md")}
 
 
 async def test_the_configured_branch_is_read_instead_of_the_default_one():
@@ -463,9 +544,8 @@ async def test_a_full_read_resumes_where_the_interruption_left_it():
     assert "after" not in done
 
     # The following sync catches up with the new commit.
-    follow = repository_with_files(C2, {})
+    follow = repository_with_files(C2, {**files, "docs/f00.md": "# new"})
     add_compare(follow, C1, C2, [change("docs/f00.md", "# new", "modified")])
-    add_files(follow, "unused", {"docs/f00.md": "# new"})
     caught_up = await files_run(follow).pull(resumed.cursor)
     assert ids(caught_up) == [file_id("docs/f00.md")]
 

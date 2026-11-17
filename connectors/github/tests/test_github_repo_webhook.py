@@ -40,7 +40,7 @@ def pushed_source() -> MockSource:
             change("src/app.py", "x", "modified"),
         ],
     )
-    add_files(source, "unused", {"README.md": "# App 2", "docs/new.md": "# New"})
+    add_files(source, C2, {"README.md": "# App 2", "docs/new.md": "# New", "src/app.py": "x"})
     return source
 
 
@@ -153,6 +153,28 @@ async def test_a_push_to_a_private_repository_follows_the_private_setting():
 
     usual = await connect_all(pushed_source()).webhook(push(repository=repository(private=True)))
     assert not any(event.item.restricted for event in usual.events if isinstance(event, ItemUpsert))
+
+
+async def test_a_push_keeps_the_files_within_the_cap_in_path_order():
+    source = MockSource()
+    add_compare(
+        source,
+        C1,
+        C2,
+        [change("docs/0.md", "# Zero"), change("docs/b.md", "# B 2", "modified")],
+    )
+    add_files(source, C2, {"docs/0.md": "# Zero", "docs/a.md": "# A", "docs/b.md": "# B 2"})
+    result = await connect_all(source, max_files_per_repository=1).webhook(push())
+
+    upserts = [event.item.external_id for event in result.events if isinstance(event, ItemUpsert)]
+    deletes = [event.external_id for event in result.events if isinstance(event, ItemDelete)]
+    assert upserts == [f"{REPO_ID}:file:docs/0.md"]
+    assert f"{REPO_ID}:file:docs/a.md" in deletes
+    assert f"{REPO_ID}:file:docs/b.md" in deletes
+    # One listing of the tree; unchanged files are not downloaded.
+    reads = [request.url.path for request in source.requests]
+    assert len([path for path in reads if "/git/trees/" in path]) == 1
+    assert len([path for path in reads if "/git/blobs/" in path]) == 1
 
 
 async def test_a_push_that_cannot_be_compared_is_left_to_the_next_sync():

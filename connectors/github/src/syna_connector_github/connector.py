@@ -3,6 +3,7 @@
 import base64
 import hashlib
 import json
+from bisect import bisect_left
 from collections import Counter
 from collections.abc import AsyncIterator
 from typing import Any, NamedTuple
@@ -37,7 +38,14 @@ from syna_connector_sdk import (
 
 from .actions import AddCommentInput, AddedComment, CreatedIssue, CreateIssueInput
 from .config import GitHubConfig, GitHubSecrets
-from .files import PathFilter, describe_skipped, file_external_id, file_item, select_files
+from .files import (
+    PathFilter,
+    describe_skipped,
+    eligible_files,
+    file_external_id,
+    file_item,
+    select_files,
+)
 from .mapping import (
     Repository,
     comment_item,
@@ -505,7 +513,7 @@ class GitHubConnector(Connector[GitHubConfig, GitHubSecrets]):
             if changes is not None:
                 skipped: Counter[str] = Counter()
                 async for event in self._file_events(
-                    ctx, repository, head.branch, changes, restricted, skipped
+                    ctx, repository, head.branch, head.commit, changes, restricted, skipped
                 ):
                     yield event
                 files["head"] = head.commit
@@ -563,12 +571,33 @@ class GitHubConnector(Connector[GitHubConfig, GitHubSecrets]):
         ctx: GitHubContext,
         repository: Repository,
         branch: str,
+        commit: str,
         changes: list[dict[str, Any]],
         restricted: bool,
         skipped: Counter[str],
     ) -> AsyncIterator[ItemEvent]:
-        """Events for the files of a comparison: added, modified, removed and renamed."""
-        filter_ = PathFilter(ctx.config)
+        """Events for the files of a comparison: added, modified, removed and renamed.
+
+        What is imported is decided as in a full read: the tree of ``commit`` is listed and the
+        first files in path order are kept, up to the cap. A changed file is imported when it
+        is kept and deleted otherwise. An unchanged file is touched only when the changes may
+        have moved it across the cap: files added before it push it out, files removed before
+        it let it in. Only the files to import are downloaded.
+        """
+        config = ctx.config
+        filter_ = PathFilter(config)
+        found, _ = eligible_files(await self._blobs(ctx, repository, commit), config)
+        cap = config.max_files_per_repository
+        kept = {entry["path"]: entry for entry in found[:cap]}
+        added, removed = set(), set()
+        for change in changes:
+            if change["status"] != "removed":
+                added.add(change["filename"])
+            if change["status"] == "renamed":
+                removed.add(change["previous_filename"])
+            elif change["status"] not in ("added", "copied"):
+                removed.add(change["filename"])
+
         for change in changes:
             path = change["filename"]
             if change["status"] == "renamed" and filter_.classify(change["previous_filename"]):
@@ -577,15 +606,36 @@ class GitHubConnector(Connector[GitHubConfig, GitHubSecrets]):
             if not kind:
                 continue
             item = None
-            if change["status"] != "removed":
+            if change["status"] != "removed" and path in kept:
                 item = await self._file_item(
-                    ctx, repository, branch, path, change["sha"], kind, restricted, skipped
+                    ctx, repository, branch, path, kept[path]["sha"], kind, restricted, skipped
                 )
             if item:
                 yield ItemUpsert(item)
             else:
-                # Removed, or no longer readable (grown too large, turned binary).
+                # Removed, beyond the cap, or no longer readable (too large, turned binary).
                 yield ItemDelete(file_external_id(repository, path))
+
+        removed_before = sorted(path for path in removed if filter_.classify(path))
+        changed = 0
+        for rank, entry in enumerate(found):
+            path = entry["path"]
+            if path in added:
+                changed += 1
+                continue
+            # Unchanged files before this one, the same before and after the changes. Its
+            # rank before was that, plus at most the changed files that came before it then.
+            unchanged = rank - changed
+            if unchanged >= cap:
+                break
+            kind = filter_.classify(path)
+            if rank >= cap:
+                yield ItemDelete(file_external_id(repository, path))
+            elif kind and unchanged + bisect_left(removed_before, path) >= cap:
+                item = await self._file_item(
+                    ctx, repository, branch, path, entry["sha"], kind, restricted, skipped
+                )
+                yield ItemUpsert(item) if item else ItemDelete(file_external_id(repository, path))
 
     async def _file_item(
         self,
@@ -708,7 +758,13 @@ class GitHubConnector(Connector[GitHubConfig, GitHubSecrets]):
             return [
                 event
                 async for event in self._file_events(
-                    ctx, repository, branch, changes, restricts(config, repository), Counter()
+                    ctx,
+                    repository,
+                    branch,
+                    payload["after"],
+                    changes,
+                    restricts(config, repository),
+                    Counter(),
                 )
             ]
         except ConnectorError as error:

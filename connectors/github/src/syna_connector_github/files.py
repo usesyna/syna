@@ -112,19 +112,31 @@ def select_files(
     Files that merely do not match the patterns are not counted: only the ones the admin
     would expect to see.
     """
+    found, skipped = eligible_files(entries, config)
+    chosen = found[: config.max_files_per_repository]
+    if len(found) > len(chosen):
+        skipped["over_limit"] = len(found) - len(chosen)
+    return chosen, skipped
+
+
+def eligible_files(
+    entries: Iterable[dict[str, Any]], config: GitHubConfig
+) -> tuple[list[dict[str, Any]], Counter[str]]:
+    """The tree entries that match and fit the size limit, sorted by path, before the cap.
+
+    The cap keeps the first ones: ``select_files`` is this list cut at the limit.
+    """
     filter_ = PathFilter(config)
     skipped: Counter[str] = Counter()
-    chosen = []
+    found = []
     for entry in sorted(entries, key=lambda entry: entry["path"]):
         if entry.get("mode") == "120000" or not filter_.classify(entry["path"]):
             continue  # symbolic links hold a path, not content
         if entry.get("size", 0) > config.max_file_size_kb * 1024:
             skipped["too_large"] += 1
-        elif len(chosen) >= config.max_files_per_repository:
-            skipped["over_limit"] += 1
         else:
-            chosen.append(entry)
-    return chosen, skipped
+            found.append(entry)
+    return found, skipped
 
 
 def describe_skipped(skipped: Counter[str], config: GitHubConfig) -> list[str]:
