@@ -18,6 +18,7 @@ async def fetch_page(capture_id: str) -> None:
 
 @jobs.sweeper("capture.sweep_fetches")
 async def sweep_fetches(session: AsyncSession) -> int:
+    await service.give_up_stalled(session)
     stale = await service.stale_fetches(session)
     await service.requeue(session, stale)
     return len(stale)

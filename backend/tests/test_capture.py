@@ -4,7 +4,11 @@ Acme's General project has the default level 10: owner (everything), admin
 (20), editor (10), viewer (0).
 """
 
+import asyncio
+import threading
+import time
 import uuid
+from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
 
 import httpx
@@ -14,7 +18,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.auth.models import UserSession
 from syna.capture import service
-from syna.capture.extract import readable
+from syna.capture import tasks as capture_tasks
+from syna.capture.extract import Readable, TooComplex, readable
 from syna.capture.models import Capture, CaptureToken, FetchState
 from syna.memory.models import MemoryItem
 from syna.pages.models import Page
@@ -39,6 +44,11 @@ ARTICLE = """<!doctype html><html><head><title>Ignored title</title>
 
 def page_html() -> str:
     return ARTICLE.replace("{filler}", "<p>" + "More details. " * 20 + "</p>")
+
+
+@pytest.fixture(autouse=True)
+def _no_earlier_captures() -> None:
+    service.hourly_limiter.clear()
 
 
 async def capture(sender: httpx.AsyncClient, expect: int = 201, **fields) -> dict:
@@ -71,6 +81,26 @@ def test_the_readable_text_leaves_out_scripts_navigation_and_boilerplate() -> No
         assert noise not in page.text
     assert readable("<title> A  page </title><p>Short</p>").title == "A page"
     assert readable("<p>Only <b>body</b></p><nav>x</nav>").text == "Only body"
+
+
+def test_unclosed_paragraphs_and_list_items_do_not_pile_up() -> None:
+    items = "".join(f"<li>Item {number}" for number in range(2000))
+    page = readable(f"<p>First<p>Second<ul>{items}</ul><p>After the list")
+
+    assert page.text.startswith("First\nSecond\nItem 0\nItem 1\n")
+    assert page.text.endswith("Item 1999\nAfter the list")
+
+
+def test_pathological_pages_are_refused_in_linear_time() -> None:
+    nested = "<b>a" * (service.MAX_PAGE_BYTES // 4)
+    unmatched = "<div>" * 500 + "</a>" * (service.MAX_PAGE_BYTES // 4)
+
+    for html in (nested, unmatched):
+        started = time.perf_counter()
+        with pytest.raises(TooComplex):
+            readable(html)
+        # Quadratic work took hours on the first and minutes on the second.
+        assert time.perf_counter() - started < 5
 
 
 # --- The inbox --------------------------------------------------------------
@@ -261,6 +291,146 @@ async def test_too_many_redirects_and_unreachable_sites(db: AsyncSession, world:
 
     assert "too many" in (await fetch_with(db, looping["id"], loop)).fetch_error
     assert "could not be reached" in (await fetch_with(db, down["id"], unreachable)).fetch_error
+
+
+async def test_a_page_too_complex_to_read_fails_calmly(db: AsyncSession, world: World) -> None:
+    created = await capture(world.editor.client, url="https://example.com/deep")
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nested = "<b>a" * (service.MAX_PAGE_BYTES // 4)
+        return httpx.Response(200, headers={"content-type": "text/html"}, text=nested)
+
+    stored = await fetch_with(db, created["id"], handler)
+
+    assert stored.fetch_state is FetchState.FAILED
+    assert stored.fetch_error == "This page is too complex to read: only the link was kept"
+
+
+async def test_the_page_is_read_off_the_event_loop(
+    db: AsyncSession, world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    created = await capture(world.editor.client, url="https://example.com/page")
+    threads = []
+
+    def recording(html: str) -> Readable:
+        threads.append(threading.current_thread())
+        return readable(html)
+
+    monkeypatch.setattr(service, "readable", recording)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, headers={"content-type": "text/html"}, text=page_html())
+
+    stored = await fetch_with(db, created["id"], handler)
+
+    assert stored.fetch_state is FetchState.DONE
+    assert len(threads) == 1
+    assert threads[0] is not threading.main_thread()
+
+
+async def test_the_whole_fetch_has_a_deadline(
+    db: AsyncSession, world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A site that keeps sending a byte now and then never trips the timeout of each read."""
+    monkeypatch.setattr(service, "FETCH_DEADLINE", 0.2)
+    created = await capture(world.editor.client, url="https://example.com/slow")
+
+    async def trickle() -> AsyncIterator[bytes]:
+        while True:
+            yield b"<p>"
+            await asyncio.sleep(0.01)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, headers={"content-type": "text/html"}, content=trickle())
+
+    stored = await asyncio.wait_for(fetch_with(db, created["id"], handler), timeout=30)
+
+    assert stored.fetch_state is FetchState.FAILED
+    assert stored.fetch_error == "The site took too long to answer"
+
+
+async def test_pages_being_read_and_captures_per_hour_are_limited(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    editor = world.editor.client
+    monkeypatch.setattr(service, "MAX_PENDING_FETCHES", 2)
+    first = await capture(editor, url="https://example.com/1")
+    await capture(editor, url="https://example.com/2")
+
+    held = await capture(editor, 429, url="https://example.com/3")
+
+    assert (held["code"], held["params"]) == ("capture.too_many_pending", {"limit": 2})
+    # Text needs no reading, and other people are not held back.
+    await capture(editor, text="A thought")
+    await capture(world.admin.client, url="https://example.com/1")
+    # Asking to read a page again counts as well.
+    await editor.delete(f"/capture/{first['id']}")
+    third = await capture(editor, url="https://example.com/3", text="Selected")
+    refetched = await editor.post(f"/capture/{third['id']}/fetch")
+    assert refetched.status_code == 200
+    again = await capture(editor, 429, url="https://example.com/4")
+    assert again["code"] == "capture.too_many_pending"
+
+    monkeypatch.setattr(service.hourly_limiter, "limit", 5)
+    response = await editor.post("/capture", json={"text": "One more"})
+    assert response.status_code == 429
+    assert response.json()["code"] == "capture.rate_limited"
+    assert int(response.headers["retry-after"]) > 0
+    assert (await world.admin.client.post("/capture", json={"text": "Mine"})).status_code == 201
+
+
+async def test_the_sweeper_leaves_running_and_exhausted_fetches_alone(
+    db: AsyncSession, world: World
+) -> None:
+    created = await capture(world.editor.client, url="https://example.com/stuck")
+    capture_id = uuid.UUID(created["id"])
+    old = datetime.now(UTC) - service.STALE_FETCH - timedelta(minutes=1)
+    await db.execute(update(Capture).values(fetch_requested_at=old))
+    await db.execute(text("UPDATE procrastinate_jobs SET status = 'doing'"))
+    await db.commit()
+
+    # Its job is running: queueing it again would read the page twice at once.
+    assert await service.stale_fetches(db) == []
+
+    await db.execute(text("UPDATE procrastinate_jobs SET status = 'failed'"))
+    await db.commit()
+    assert await service.stale_fetches(db) == [capture_id]
+
+    def unreachable(request: httpx.Request) -> httpx.Response:
+        raise RuntimeError("the worker stopped while reading")
+
+    # Each run counts; after the last attempt the capture fails for good.
+    for _ in range(service.MAX_FETCH_ATTEMPTS):
+        with pytest.raises(RuntimeError):
+            await fetch_with(db, created["id"], unreachable)
+        await db.rollback()
+    stored = await fetch_with(db, created["id"], unreachable)
+    assert stored.fetch_state is FetchState.FAILED
+    assert stored.fetch_attempts == service.MAX_FETCH_ATTEMPTS
+    assert "several attempts" in stored.fetch_error
+    assert await service.stale_fetches(db) == []
+    await capture_tasks.sweep_fetches.func()
+    waiting = "SELECT count(*) FROM procrastinate_jobs WHERE status = 'todo'"
+    assert await db.scalar(text(waiting)) == 0
+
+    # Asking again starts over.
+    retried = await world.editor.client.post(f"/capture/{created['id']}/fetch")
+    assert retried.json()["fetch"]["state"] == "pending"
+    assert (await db.get_one(Capture, capture_id, populate_existing=True)).fetch_attempts == 0
+
+
+async def test_a_fetch_stuck_for_long_is_given_up(db: AsyncSession, world: World) -> None:
+    created = await capture(world.editor.client, url="https://example.com/stalled")
+    long_ago = datetime.now(UTC) - service.GIVE_UP_FETCH - timedelta(minutes=1)
+    await db.execute(update(Capture).values(fetch_requested_at=long_ago))
+    await db.execute(text("UPDATE procrastinate_jobs SET status = 'doing'"))
+    await db.commit()
+
+    await capture_tasks.sweep_fetches.func()
+
+    stored = await db.get_one(Capture, uuid.UUID(created["id"]), populate_existing=True)
+    assert stored.fetch_state is FetchState.FAILED
+    assert "several attempts" in stored.fetch_error
 
 
 # --- Filing -----------------------------------------------------------------
