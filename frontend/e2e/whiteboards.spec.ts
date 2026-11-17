@@ -374,6 +374,19 @@ test('the project shows a preview of the board', async () => {
   })
 })
 
+test('leaving the board and coming straight back shows the drawing at once', async () => {
+  await openBoard(page)
+  await expect.poll(async () => live(await sceneOf(page)).length).toBe(3)
+  // Back within a second: the same connection serves the board again.
+  await page
+    .getByRole('navigation', { name: 'Breadcrumb' })
+    .getByRole('link', { name: 'Orbit' })
+    .click()
+  await expect(page).toHaveURL(new RegExp(`${projectPath}$`))
+  await page.goBack()
+  await expect.poll(async () => live(await sceneOf(page)).length).toBe(3)
+})
+
 test('move a board to the trash, undo, then restore it from the trash', async () => {
   await openBoard(page)
   await page.getByRole('button', { name: 'Whiteboard actions' }).click()
