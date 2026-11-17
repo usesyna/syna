@@ -278,7 +278,9 @@ async def test_an_answer_triggers_no_rule(
         )
     )
     await db.commit()
-    assert any("Syna (assistant)" in body for body in bodies)
+    # The question is mirrored; the answer never is.
+    assert any("when is the launch?" in body for body in bodies)
+    assert not any(SECRET in body for body in bodies)
     assert len(await runs_of(rule["id"])) == 1
     assert await waiting_jobs() == []
     # No other rule, the default ones among them, ran on what the conversation added.

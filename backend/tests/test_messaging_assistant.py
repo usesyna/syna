@@ -276,32 +276,65 @@ async def test_citations_are_checked_for_each_reader_also_one_who_joins_later(
     assert question["id"] != str(request.reply_id)
 
 
-async def test_an_answer_leaves_the_memory_when_the_readership_widens(
-    world: World, responder: FakeResponder, db: AsyncSession, peer: Actor
+async def test_answers_of_the_assistant_are_never_in_the_memory(
+    world: World, responder: FakeResponder, db: AsyncSession
 ) -> None:
     responder.result = Result("answered", "The zephyr code is 1234.")
     channel = await create_channel(world.editor, world.general, "core", is_private=True)
-    question = await post(world.editor, channel, ASK)
+    question = await post(world.editor, channel, "[[syna]] what is the falcon code?")
+    direct = await open_direct(world.editor, world.acme, world.viewer)
+    asked = await post(world.editor, direct, "[[syna]] and the falcon code here?")
+    await answer_all(db)
+    for conversation in (channel, direct):
+        await tasks.sync_memory.func(conversation_id=conversation["id"])
+
+    bodies = []
+    for message in (question, asked):
+        item = await db.scalar(
+            select(MemoryItem).where(MemoryItem.external_id == f"thread:{message['id']}")
+        )
+        bodies.append(item.body)
+    await db.commit()
+    for body in bodies:
+        # The question stays, as what its person wrote; the answer is not mirrored.
+        assert "falcon code" in body
+        assert "zephyr" not in body
+        assert "Syna (assistant)" not in body
+
+
+async def test_a_migration_rewrites_mirrors_holding_an_answer(
+    world: World, responder: FakeResponder, db: AsyncSession
+) -> None:
+    from sqlalchemy import update
+
+    from syna.messaging.models import Conversation
+
+    from .migration_support import run_migration
+
+    responder.result = Result("answered", "The zephyr code is 1234.")
+    channel = await create_channel(world.editor, world.general, "core", is_private=True)
+    question = await post(world.editor, channel, "[[syna]] what is the falcon code?")
     await answer_all(db)
     await tasks.sync_memory.func(conversation_id=channel["id"])
+    # A mirror written before answers were left out of the memory.
+    external_id = f"thread:{question['id']}"
+    await db.execute(
+        update(MemoryItem)
+        .where(MemoryItem.external_id == external_id)
+        .values(body=MemoryItem.body + "\n\n**Syna (assistant)**: The zephyr code is 1234.")
+    )
+    await db.commit()
 
-    async def mirrored() -> str:
-        item = await db.scalar(
-            select(MemoryItem)
-            .where(MemoryItem.external_id == f"thread:{question['id']}")
-            .execution_options(populate_existing=True)
-        )
-        await db.commit()
-        return item.body
-
-    assert "**Syna (assistant)**" in await mirrored()
-    assert "zephyr" in await mirrored()
-
-    await add_member(world.editor, channel, peer)
-    await post(world.editor, channel, "a later reply", thread_root_id=question["id"])
+    await run_migration("91df871d6274")
+    marked = await db.scalar(
+        select(Conversation.memory_rebuild_requested_at).where(Conversation.id == channel["id"])
+    )
+    await db.commit()
+    assert marked is not None
     await tasks.sync_memory.func(conversation_id=channel["id"])
-    body = await mirrored()
-    assert "a later reply" in body
+    body = await db.scalar(select(MemoryItem.body).where(MemoryItem.external_id == external_id))
+    await db.commit()
+    assert "falcon code" in body
     assert "zephyr" not in body
 
 

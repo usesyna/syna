@@ -273,8 +273,8 @@ class IntegrationThread(Base):
 class AssistantRequest(Base):
     """A question asked to the assistant by mentioning it, and the answer it got.
 
-    The readers of the conversation when it was answered, and its level and
-    visibility then, are kept to tell whether the readership widened since
+    The readers of the conversation when it was answered, its level and
+    visibility then, and every item the answer was written from are kept
     (``syna.messaging.assistant``).
     """
 

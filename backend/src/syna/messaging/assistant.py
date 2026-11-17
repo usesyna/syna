@@ -65,14 +65,11 @@ text of bots and integrations marked as untrusted) as a ``history`` argument.
 Limits
 ------
 The answer is computed from what all its readers could access when it was
-written. Readers who join later read its text (the citations stay checked per
-reader). In the memory, an answer is part of the item of its thread, at the
-conversation's own level and audience; it is left out of the memory when it
-was written from content above the conversation's level, and once the
-conversation's readership widened beyond the one it was computed for: a lower
-level, a channel made public, or, for a private conversation, a member who
-was not a reader then. A public channel whose readers gain access by other
-means (a person joining the workspace, a raised clearance) is not detected.
+written, and checked again for the readers of the moment right before it is
+posted. Every item it was written from is recorded: a reader who cannot read
+all of them now (a reader who joined later, a source raised or trashed) gets
+it withheld (``syna.messaging.messages.withheld``). Answers are never mirrored
+into the memory (``syna.messaging.mirror``).
 """
 
 import logging
@@ -90,7 +87,7 @@ from syna.auth.models import User
 from syna.auth.principal import principal_of_user
 from syna.db import SessionLocal
 from syna.messaging import messages
-from syna.messaging.access import member_ids, readers_now, recipients, to_readers
+from syna.messaging.access import readers_now, recipients, to_readers
 from syna.messaging.integration_models import AssistantRequest
 from syna.messaging.models import AuthorKind, Conversation, Message
 from syna.messaging.references import mentioned_users, parse_mentions, with_names
@@ -439,8 +436,7 @@ async def answer(request_id: uuid.UUID) -> None:
         request.item_ids = item_ids
         request.reader_ids = sorted(reader_ids)
         request.project_id = conversation.project_id
-        # An answer written from content above the conversation's level keeps that level:
-        # the memory leaves it out (``widened_answers``).
+        # The highest level of what the answer was written from.
         request.level_rank = conversation.level_rank
         if answer_rank is not None and conversation.level_rank is not None:
             request.level_rank = max(conversation.level_rank, answer_rank)
@@ -485,36 +481,3 @@ async def sweep_assistant_requests(session: AsyncSession) -> int:
             session, ANSWER_TASK, idempotency_key=f"assistant:{request_id}", request_id=request_id
         )
     return len(waiting)
-
-
-# --- The memory -------------------------------------------------------------
-
-
-async def widened_answers(
-    session: AsyncSession, conversation: Conversation, message_ids: Sequence[uuid.UUID]
-) -> set[uuid.UUID]:
-    """The answers among ``message_ids`` whose conversation is now read by more people than
-    the ones they were computed for (see the limits above)."""
-    rows = list(
-        await session.scalars(
-            select(AssistantRequest).where(AssistantRequest.reply_id.in_(message_ids))
-        )
-    )
-    if not rows:
-        return set()
-    members = await member_ids(session, conversation.id) if conversation.is_private else set()
-    widened = set()
-    for row in rows:
-        lower = (
-            row.level_rank is not None
-            and conversation.level_rank is not None
-            and conversation.level_rank < row.level_rank
-        )
-        if (
-            lower
-            or row.project_id != conversation.project_id
-            or (row.is_private and not conversation.is_private)
-            or (conversation.is_private and not members <= set(row.reader_ids or ()))
-        ):
-            widened.add(row.reply_id)
-    return widened
