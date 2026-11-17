@@ -162,7 +162,8 @@
     "pinFailed": "Non è stato possibile cambiare il fissato",
     "saveFailed": "Non è stato possibile aggiornare i messaggi salvati",
     "followFailed": "Non è stato possibile cambiare come segui il thread",
-    "unreadFailed": "Non è stato possibile segnarlo come da leggere"
+    "unreadFailed": "Non è stato possibile segnarlo come da leggere",
+    "previewFailed": "Impossibile rimuovere l'anteprima"
   },
   "reactions": {
     "add": "Aggiungi una reazione",
@@ -465,5 +466,17 @@
     "offHelp": "Le conversazioni dirette e di gruppo restano fuori dalla memoria: la ricerca e Chiedi a Syna non le vedono mai. I canali seguono la loro impostazione.",
     "on": "I messaggi diretti vengono conservati nella memoria",
     "off": "I messaggi diretti restano fuori dalla memoria"
+  },
+  "author": {
+    "bot": "Bot",
+    "integration": "Integrazione",
+    "assistant": "Assistente",
+    "botHelp": "Pubblicato da un bot di questo spazio di lavoro. Il testo non è di una persona.",
+    "integrationHelp": "Pubblicato da un webhook in ingresso o da una connessione. Il testo non è di una persona.",
+    "assistantHelp": "Scritto dall'assistente di questo spazio di lavoro."
+  },
+  "previews": {
+    "remove": "Rimuovi anteprima",
+    "removeLabel": "Rimuovi l'anteprima di {{site}}"
   }
 }

@@ -11,6 +11,7 @@ import { Composer } from '../composer/Composer'
 import type { ComposerHandle } from '../composer/Composer'
 import { useTyping } from '../events'
 import { MessageRow } from '../message/MessageRow'
+import { sameAuthor } from '../message/author'
 import type { RowContext } from '../message/MessageRow'
 import { conversationTitle } from '../names'
 import { TypingLine } from './TypingLine'
@@ -128,7 +129,7 @@ export function ThreadPanel({
                   const previous = thread.items[index - 1]
                   const grouped = Boolean(
                     previous &&
-                    previous.author_id === reply.author_id &&
+                    sameAuthor(previous, reply) &&
                     Date.parse(reply.created_at) - Date.parse(previous.created_at) < 5 * 60_000,
                   )
                   return (

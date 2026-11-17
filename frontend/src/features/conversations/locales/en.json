@@ -162,7 +162,8 @@
     "pinFailed": "Couldn't change the pin",
     "saveFailed": "Couldn't change your saved messages",
     "followFailed": "Couldn't change how you follow the thread",
-    "unreadFailed": "Couldn't mark it unread"
+    "unreadFailed": "Couldn't mark it unread",
+    "previewFailed": "Could not remove the preview"
   },
   "reactions": {
     "add": "Add reaction",
@@ -465,5 +466,17 @@
     "offHelp": "Direct and group conversations stay out of memory: search and Ask Syna never see them. Channels follow their own setting.",
     "on": "Direct messages are kept in memory",
     "off": "Direct messages are kept out of memory"
+  },
+  "author": {
+    "bot": "Bot",
+    "integration": "Integration",
+    "assistant": "Assistant",
+    "botHelp": "Posted by a bot of this workspace. Its text is not from a person.",
+    "integrationHelp": "Posted by an incoming webhook or a connection. Its text is not from a person.",
+    "assistantHelp": "Written by the assistant of this workspace."
+  },
+  "previews": {
+    "remove": "Remove preview",
+    "removeLabel": "Remove the preview of {{site}}"
   }
 }

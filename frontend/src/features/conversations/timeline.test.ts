@@ -19,6 +19,9 @@ function message(seq: number, overrides: Partial<Message> = {}): Message {
     conversation_id: 'c',
     seq,
     author_id: 'ada',
+    author_kind: 'person',
+    integration: null,
+    link_previews: [],
     body: `message ${seq}`,
     mentions: [],
     thread_root_id: null,
@@ -96,7 +99,9 @@ describe('timeline', () => {
     let item = withReaction(message(1), '🎉', 'ada', true)
     item = withReaction(item, '🎉', 'ada', true)
     item = withReaction(item, '🎉', 'bob', true)
-    expect(item.reactions).toEqual([{ emoji: '🎉', count: 2, user_ids: ['ada', 'bob'] }])
+    expect(item.reactions).toEqual([
+      { emoji: '🎉', count: 2, user_ids: ['ada', 'bob'], custom_emoji_id: null },
+    ])
     item = withReaction(withReaction(item, '🎉', 'ada', false), '🎉', 'bob', false)
     expect(item.reactions).toEqual([])
   })

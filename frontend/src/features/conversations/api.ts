@@ -409,6 +409,15 @@ export function setReaction(messageId: string, emoji: string, present: boolean) 
   )
 }
 
+/** Removes the preview of one link of a message (its author). */
+export function removeLinkPreview(messageId: string, url: string) {
+  return unwrap(
+    api.DELETE('/api/v1/messages/{message_id}/previews', {
+      params: { path: { message_id: messageId }, query: { url } },
+    }),
+  )
+}
+
 export function setPinned(messageId: string, pinned: boolean) {
   const options = { params: { path: { message_id: messageId } } }
   return unwrap(

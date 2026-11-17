@@ -40,6 +40,7 @@ import type { Conversation, Member, Message, NotifyLevel } from '../api'
 import { ConversationDetails } from '../manage/ConversationDetails'
 import type { DetailsTab } from '../manage/ConversationDetails'
 import { MessageBody } from '../message/MessageBody'
+import { AuthorName } from '../message/author'
 import type { PeopleDirectory } from '../people'
 import { formatTime } from '../time'
 
@@ -261,9 +262,7 @@ function PinsButton({
                     className="block w-full cursor-pointer px-3 py-2 text-left hover:bg-subtle"
                   >
                     <span className="flex items-baseline gap-2 text-xs text-fg-subtle">
-                      <b className="font-semibold text-fg">
-                        {people.name(message.author_id) ?? t('people.someone')}
-                      </b>
+                      <AuthorName message={message} className="text-fg" />
                       {formatTime(message.created_at, i18n.language)}
                     </span>
                     {message.body ? (
