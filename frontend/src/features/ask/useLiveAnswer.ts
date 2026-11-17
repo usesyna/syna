@@ -118,8 +118,9 @@ export function useLiveAnswer({ onResult, onRestore }: Options) {
         pending.current = ''
         if (!mine()) return
         current.current = null
-        callbacks.current.onResult(result, { ...turn, query }, request)
+        // Cleared first: the saved turn takes its place in the same render.
         setLive(null)
+        callbacks.current.onResult(result, { ...turn, query }, request)
       } catch (error) {
         cancelFrame()
         const rest = pending.current
