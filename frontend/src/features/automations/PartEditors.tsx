@@ -24,7 +24,7 @@ import { Trans, useTranslation } from 'react-i18next'
 import { api, unwrap } from '@/api/client'
 import { useLevels, useMe, useProjects } from '@/api/hooks'
 import type { Workspace } from '@/api/hooks'
-import { levelName } from '@/components/LevelTag'
+import { LevelTag, levelName } from '@/components/LevelTag'
 import { Button } from '@/components/ui/Button'
 import { Checkbox, Switch } from '@/components/ui/Checkbox'
 import {
@@ -606,35 +606,48 @@ function ConditionField({
       ) : (
         <p className="text-sm text-fg-subtle">{t('editor.conditions.noConnections')}</p>
       )
-    case 'level':
+    case 'level': {
+      const low = levels.find((level) => level.rank === conditions.min_level_rank)
+      const high = levels.find((level) => level.rank === conditions.max_level_rank)
       return (
-        <div className="flex flex-wrap items-end gap-2">
-          {(['min_level_rank', 'max_level_rank'] as const).map((field) => (
-            <FormField
-              key={field}
-              label={t(`editor.conditions.${field === 'min_level_rank' ? 'levelFrom' : 'levelTo'}`)}
-              className="min-w-32 flex-1"
-            >
-              <Select
-                value={conditions[field] ?? ''}
-                onChange={(event) =>
-                  onChange({
-                    ...conditions,
-                    [field]: event.target.value === '' ? null : Number(event.target.value),
-                  })
-                }
+        <div className="grid gap-2">
+          <div className="flex flex-wrap items-end gap-2">
+            {(['min_level_rank', 'max_level_rank'] as const).map((field) => (
+              <FormField
+                key={field}
+                label={t(
+                  `editor.conditions.${field === 'min_level_rank' ? 'levelFrom' : 'levelTo'}`,
+                )}
+                className="min-w-32 flex-1"
               >
-                <option value="">{t('editor.conditions.anyLevel')}</option>
-                {levels.map((level) => (
-                  <option key={level.rank} value={level.rank}>
-                    {levelName(level, tCommon)}
-                  </option>
-                ))}
-              </Select>
-            </FormField>
-          ))}
+                <Select
+                  value={conditions[field] ?? ''}
+                  onChange={(event) =>
+                    onChange({
+                      ...conditions,
+                      [field]: event.target.value === '' ? null : Number(event.target.value),
+                    })
+                  }
+                >
+                  <option value="">{t('editor.conditions.anyLevel')}</option>
+                  {levels.map((level) => (
+                    <option key={level.rank} value={level.rank}>
+                      {levelName(level, tCommon)}
+                    </option>
+                  ))}
+                </Select>
+              </FormField>
+            ))}
+          </div>
+          {low || high ? (
+            <div className="flex flex-wrap items-center gap-1.5 text-xs text-fg-muted">
+              {low ? <LevelTag level={low} /> : null}
+              {high && high.rank !== low?.rank ? <LevelTag level={high} /> : null}
+            </div>
+          ) : null}
         </div>
       )
+    }
     case 'labels':
       return (
         <LabelInput
