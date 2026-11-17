@@ -3,8 +3,10 @@
 import uuid
 
 from .conftest import World
+from .database_support import create_database
 from .messaging import create_channel, post
 from .test_comments import note, page
+from .test_whiteboards import create as create_board
 
 
 async def test_the_pages_a_message_links_to_resolve_for_the_reader(world: World) -> None:
@@ -67,6 +69,8 @@ async def test_a_page_of_messages_resolves_in_one_call(world: World) -> None:
         "kind": None,
         "level_rank": None,
         "project_id": None,
+        "page_id": None,
+        "whiteboard_id": None,
     }
     assert references[str(world.viewer.id)]["title"] == "Viewer"
     assert (references[roadmap["id"]]["title"], references[roadmap["id"]]["kind"]) == (
@@ -89,6 +93,8 @@ async def test_a_page_of_messages_resolves_in_one_call(world: World) -> None:
             "kind": None,
             "level_rank": None,
             "project_id": None,
+            "page_id": None,
+            "whiteboard_id": None,
         }
     assert "Board" not in str(references)
     assert "reorg" not in str(references)
@@ -157,3 +163,47 @@ async def test_the_batch_is_bounded_and_closed_to_guests_bots_and_tokens(world: 
     client, _ = await api.token(world.editor, include_conversations=True)
     allowed = await client.post("/message-references", json={"message_ids": [message["id"]]})
     assert [r["title"] for r in allowed.json()["references"]] == ["Viewer"]
+
+
+async def test_whiteboards_and_databases_resolve_as_for_one_message(world: World) -> None:
+    board = await create_board(world.owner, world.general, "Sketch", level_rank=0)
+    hidden = await create_board(world.owner, world.general, "Reorg", level_rank=30)
+    database = await create_database(world.owner, world.general, "Customers", level_rank=0)
+    launch = await create_channel(world.editor, world.general, "launch", level_rank=0)
+    message = await post(
+        world.editor,
+        launch,
+        f"[[whiteboard:{board['id']}]] [[whiteboard:{hidden['id']}]] [[page:{database['id']}]]",
+    )
+
+    found = by_id(await lookup(world.viewer, message))
+    assert found[board["id"]] == {
+        "type": "whiteboard",
+        "id": board["id"],
+        "state": "available",
+        "title": "Sketch",
+        "kind": "whiteboard",
+        "level_rank": 0,
+        "project_id": world.general,
+        "page_id": None,
+        "whiteboard_id": None,
+    }
+    # One the reader cannot open is a placeholder, like one that does not exist.
+    assert found[hidden["id"]] == {
+        "type": "whiteboard",
+        "id": hidden["id"],
+        "state": "restricted",
+        "title": None,
+        "kind": None,
+        "level_rank": None,
+        "project_id": None,
+        "page_id": None,
+        "whiteboard_id": None,
+    }
+    assert (found[database["id"]]["type"], found[database["id"]]["kind"]) == ("page", "database")
+
+    single = await world.viewer.client.get(f"/messages/{message['id']}/references")
+    assert [(b["whiteboard_id"], b["state"], b["title"]) for b in single.json()["whiteboards"]] == [
+        (board["id"], "available", "Sketch"),
+        (hidden["id"], "restricted", None),
+    ]

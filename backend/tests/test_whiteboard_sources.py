@@ -111,3 +111,17 @@ async def test_the_agent_server_names_the_whiteboard(
         assert is_the_board(described, board)
         # Not the short link of a page: there is no page with this id.
         assert described["link"].endswith(f"/memory/{board['mirror']}")
+
+
+async def test_the_references_of_a_page_of_messages_name_the_whiteboard(
+    world: World, board: dict
+) -> None:
+    channel = await create_channel(world.editor, world.general, "birds")
+    message = await post(world.editor, channel, f"See [[memory:{board['mirror']}]]")
+    response = await world.editor.client.post(
+        "/message-references", json={"message_ids": [message["id"]]}
+    )
+    assert response.status_code == 200, response.text
+    [reference] = response.json()["references"]
+    assert (reference["type"], reference["id"]) == ("memory", board["mirror"])
+    assert is_the_board(reference, board)
