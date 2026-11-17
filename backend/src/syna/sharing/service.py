@@ -530,6 +530,9 @@ async def preview(
     for body in rendered.values():
         for name, count in content.placeholders(body).items():
             counts[name] += count
+    snapshots = list(
+        await session.scalars(select(Page.content_json).where(Page.id.in_(served.page_ids)))
+    )
     return PublicLinkPreview(
         title=served.root.title,
         project_id=page.project_id,
@@ -540,14 +543,8 @@ async def preview(
         citations=counts[content.CITATION_PLACEHOLDER],
         page_mentions=counts[content.MENTION_PLACEHOLDER],
         people=counts[content.PERSON_PLACEHOLDER],
-        living_blocks=sum(
-            map(
-                content.living_blocks,
-                await session.scalars(
-                    select(Page.content_json).where(Page.id.in_(served.page_ids))
-                ),
-            )
-        ),
+        living_blocks=sum(map(content.living_blocks, snapshots)),
+        embedded_whiteboards=sum(map(content.embedded_whiteboards, snapshots)),
         workspace_name_shown=workspace_settings.get_settings(workspace).public_links_show_workspace,
         page_ids=[shared.id for shared in served.pages],
         attachment_ids=sorted(served.attachments),

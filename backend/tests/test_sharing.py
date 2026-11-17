@@ -349,6 +349,7 @@ async def test_the_preview_says_exactly_what_the_public_reads(
         # The viewer's name is not written in the page; the editor's is.
         "people": 1,
         "living_blocks": 0,
+        "embedded_whiteboards": 0,
         "workspace_name_shown": False,
         "page_ids": [root["id"], child["id"], grandchild["id"]],
         "attachment_ids": [shown],

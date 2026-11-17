@@ -1,8 +1,10 @@
 """Whiteboards embedded in pages: the block, references, backlinks, the preview and every
 consumer of page content."""
 
+import json
 import uuid
 
+from httpx import AsyncClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -225,3 +227,52 @@ async def test_the_page_mirror_holds_no_whiteboard_text(world: World, db: AsyncS
     assert sketch["id"] not in (mirror.body or "")
     content = (await world.owner.client.get(f"/pages/{host['id']}/content")).json()
     assert content["text"] == "Intro"
+
+
+async def test_public_links_serve_nothing_of_whiteboards(
+    world: World, anonymous: AsyncClient
+) -> None:
+    allowed = await world.owner.client.patch(
+        f"/workspaces/{world.acme}/settings", json={"public_links": "editors"}
+    )
+    assert allowed.status_code == 200, allowed.text
+    root = await page(world.owner, world.general, "Handbook", level_rank=0)
+    child = await page(world.owner, world.general, "Chapter", parent_id=root["id"])
+    nested = await board(world.owner, world.general, "Nested", parent_page_id=root["id"])
+    shown = await board(world.owner, world.general, "Shown", level_rank=0)
+    await world.owner.client.put(
+        f"/whiteboards/{shown['id']}/preview", content=PNG, headers={"content-type": "image/png"}
+    )
+    await store(root["id"], paragraph("Written by hand"), embed(shown["id"]), embed(nested["id"]))
+
+    preview = await world.owner.client.post(
+        f"/pages/{root['id']}/public-link/preview", json={"include_subpages": True}
+    )
+    assert preview.status_code == 200, preview.text
+    shown_preview = preview.json()
+    # Nested whiteboards are not sub-pages of the link; embedded ones are left out and said so.
+    assert shown_preview["subpages"] == 1
+    assert shown_preview["page_ids"] == [root["id"], child["id"]]
+    assert shown_preview["embedded_whiteboards"] == 2
+    scope = {
+        name: shown_preview[name]
+        for name in ("page_ids", "attachment_ids", "level_rank", "project_id")
+    }
+    created = await world.owner.client.post(
+        f"/pages/{root['id']}/public-link",
+        json={"confirm": True, "include_subpages": True, **scope},
+    )
+    assert created.status_code == 201, created.text
+    token = created.json()["link"]["token"]
+
+    served = await anonymous.get(f"/public/shares/{token}")
+    assert served.status_code == 200, served.text
+    body = json.dumps(served.json())
+    assert "Written by hand" in body
+    for hidden in ("whiteboard", "Shown", "Nested", shown["id"], nested["id"]):
+        assert hidden not in body
+    # The block is dropped with its container: no empty block stands in for it.
+    blocks = served.json()["content"]["content"][0]["content"]
+    assert len(blocks) == 1
+    for path in (f"/pages/{nested['id']}", f"/whiteboards/{shown['id']}/preview"):
+        assert (await anonymous.get(f"/public/shares/{token}{path}")).status_code == 404

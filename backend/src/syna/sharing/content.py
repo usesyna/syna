@@ -20,7 +20,8 @@ what is served.
   editor (:data:`NODE_TYPES`, :data:`MARK_TYPES`) go through: anything else is
   dropped with its content, an unknown mark is dropped from its text. A living
   block is left out with everything it holds: it is derived from memory that
-  the page's signed-in readers can open, never for anonymous readers. A link or
+  the page's signed-in readers can open, never for anonymous readers. An
+  embedded whiteboard is left out with its block: no id, title or preview. A link or
   a media address goes through only with an ``http``, ``https`` or ``mailto``
   scheme (a link mark keeps nothing but its ``href``); any other address is
   emptied and a link without a safe address keeps only its text.
@@ -163,6 +164,11 @@ def living_blocks(snapshot: Any) -> int:
     return sum(1 for node in _nodes(snapshot) if node.get("type") == LIVING_BLOCK)
 
 
+def embedded_whiteboards(snapshot: Any) -> int:
+    """How many whiteboard blocks a page holds: a public link leaves them out."""
+    return sum(1 for node in _nodes(snapshot) if node.get("type") == document.WHITEBOARD_BLOCK)
+
+
 def mentioned_users(snapshot: Any) -> set[uuid.UUID]:
     found = set()
     for node in _nodes(snapshot):
@@ -271,7 +277,7 @@ def _node(node: Json, context: _Context) -> Json | None:
         if name and name.casefold() in context.text:
             return {"type": "text", "text": name}
         return {"type": PERSON_PLACEHOLDER}
-    if node_type not in NODE_TYPES or _holds_living_block(node):
+    if node_type not in NODE_TYPES or _holds_left_out_block(node):
         return None
     result: Json = {"type": node_type}
     if node_type == "text":
@@ -290,11 +296,16 @@ def _node(node: Json, context: _Context) -> Json | None:
     return result
 
 
-def _holds_living_block(node: Json) -> bool:
-    """A block whose content is a living block: its nested blocks are the derived content."""
+# Blocks left out of a public link with the block that holds them.
+_LEFT_OUT_BLOCKS = frozenset({LIVING_BLOCK, document.WHITEBOARD_BLOCK})
+
+
+def _holds_left_out_block(node: Json) -> bool:
+    """A block whose content is a living block (its nested blocks are the derived content)
+    or an embedded whiteboard: the whole block is left out."""
     content = node.get("content")
     return isinstance(content, list) and any(
-        isinstance(child, dict) and child.get("type") == LIVING_BLOCK for child in content
+        isinstance(child, dict) and child.get("type") in _LEFT_OUT_BLOCKS for child in content
     )
 
 
