@@ -13,8 +13,14 @@ import type { SourceKind } from './sources'
 export const CITE_LINK_GAP = 12
 
 const chipBase = cn(
-  'relative inline-flex h-5.5 items-center gap-1.25 rounded-xs border pr-1.75 pl-1.25 align-[0.08em] text-[0.875em] leading-none whitespace-nowrap',
+  'relative mx-px inline-flex h-[1.45em] items-center gap-1.25 rounded-sm border pr-1.75 pl-1.25 align-[0.06em] text-[0.875em] leading-none whitespace-nowrap',
   '[&>svg]:size-3.25 [&>svg]:stroke-[1.9]',
+)
+
+/** An @-mention of a person or page in text: pine on its soft tint, never a pill. */
+export const mentionClasses = cn(
+  'rounded-xs bg-secondary-soft px-1 pt-px pb-0.5 font-medium whitespace-nowrap text-secondary-text',
+  'transition-colors duration-(--duration-fast) ease-out hover:bg-[color-mix(in_srgb,var(--color-secondary-soft)_80%,var(--color-secondary-text))]',
 )
 
 interface CitationChipProps extends Omit<ComponentProps<'a'>, 'title'> {
@@ -51,9 +57,10 @@ export function CitationChip({
       className={cn(
         chipBase,
         vars,
-        'cursor-pointer border-border bg-subtle text-fg-muted',
-        'transition-[background-color,border-color] duration-(--duration-fast) ease-out',
-        'hover:border-border-strong hover:bg-muted',
+        'cursor-pointer border-border-strong bg-subtle text-fg-muted',
+        'transition-[background-color,border-color,box-shadow] duration-(--duration-fast) ease-out',
+        'hover:border-secondary-text hover:bg-raised hover:shadow-control',
+        'focus-visible:shadow-focus focus-visible:outline-none',
         'data-[state=open]:border-(--source) data-[state=open]:bg-(--source-soft)',
         // The connector: the one place the node motif carries meaning.
         'data-[state=open]:before:absolute data-[state=open]:before:top-full data-[state=open]:before:left-2.5 data-[state=open]:before:h-(--cite-link,12px) data-[state=open]:before:border-l-[1.5px] data-[state=open]:before:border-(--source)',
@@ -118,7 +125,7 @@ export function CitationPreview({ memory, className }: CitationPreviewProps) {
       aria-label={t('citation.preview')}
       className={cn(
         vars,
-        'w-102 max-w-full rounded-md border border-border-strong bg-raised text-sm leading-normal text-fg shadow-pop',
+        'glass w-102 max-w-full rounded-lg text-sm leading-normal text-fg',
         className,
       )}
     >
@@ -145,7 +152,7 @@ export function CitationPreview({ memory, className }: CitationPreviewProps) {
         </div>
         <p className="mt-1 text-fg-muted">{memory.excerpt}</p>
       </div>
-      <div className="flex flex-wrap items-center gap-2 border-t border-border px-3.5 py-2 text-xs text-fg-subtle">
+      <div className="flex flex-wrap items-center gap-2 border-t border-glass-divider px-3.5 py-2 text-xs text-fg-subtle">
         {memory.footnote ? <span>{memory.footnote}</span> : null}
         <span className="flex-1" />
         {memory.autoExtracted ? <AutoExtractedBadge /> : null}
@@ -198,7 +205,7 @@ export function Citation({ memory, open, defaultOpen, onOpenChange, ...props }: 
           alignOffset={-14}
           sideOffset={CITE_LINK_GAP}
           collisionPadding={8}
-          className="z-50"
+          className="z-(--z-float) origin-(--radix-hover-card-content-transform-origin) data-[state=closed]:anim-exit data-[state=open]:anim-pop"
         >
           <CitationPreview memory={memory} />
         </HoverCard.Content>
