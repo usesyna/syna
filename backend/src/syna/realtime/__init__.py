@@ -91,7 +91,10 @@ workspace because recipients are resolved at delivery; the stream of an ended
 session is closed as soon as the change is committed, and sessions are checked
 again at every heartbeat. A session that does not satisfy the two-step
 verification a workspace requires receives none of the events of that
-workspace.
+workspace. After a change that can revoke access (membership, role, clearance,
+project visibility, a conversation member removed, a channel made private or
+raised), the frames already waiting for a slow client are checked again before
+they are sent.
 """
 
 from syna.realtime.hub import Hub, client_message, hub

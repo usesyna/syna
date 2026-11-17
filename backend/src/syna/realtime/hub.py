@@ -83,17 +83,23 @@ class Connection:
         # Durable events up to this sequence were replayed or are left to the client.
         self.last_seq = 0
         self.closing: tuple[int, str] | None = None
-        self.queue: asyncio.Queue[tuple[int | None, str] | None] = asyncio.Queue(QUEUE_SIZE)
+        # (seq, frame, recipients, epoch) of each frame waiting to be sent.
+        self.queue: asyncio.Queue[tuple[int | None, str, Recipients | None, int] | None] = (
+            asyncio.Queue(QUEUE_SIZE)
+        )
+        # Grows with every change that may have revoked access (see ``revoke``).
+        self.epoch = 0
+        self.rechecked: dict[Recipients, bool] = {}
 
     @property
     def user_id(self) -> uuid.UUID:
         return self.principal.user_id
 
-    def send(self, text: str, seq: int | None = None) -> None:
+    def send(self, text: str, seq: int | None = None, recipients: Recipients | None = None) -> None:
         if self.closing is not None:
             return
         try:
-            self.queue.put_nowait((seq, text))
+            self.queue.put_nowait((seq, text, recipients, self.epoch))
         except asyncio.QueueFull:
             self.close(CLOSE_SLOW_CONSUMER, "Too many events are waiting: reconnect")
 
@@ -104,6 +110,27 @@ class Connection:
             while not self.queue.empty():
                 self.queue.get_nowait()
             self.queue.put_nowait(None)
+
+    def revoke(self) -> None:
+        """Access may have been revoked: the frames already waiting are checked again
+        against the access of now before they are sent (``_write``)."""
+        self.epoch += 1
+        self.rechecked = {}
+
+
+async def _still_allowed(connection: Connection, recipients: Recipients) -> bool:
+    """Whether a frame queued before the last revocation may still go to the connection."""
+    if recipients not in connection.rechecked:
+        epoch = connection.epoch
+        async with SessionLocal() as session:
+            allowed = bool(
+                await resolve(session, recipients, [connection.user_id])
+            ) and not await TwoStepHold(recipients).holds_out(session, connection)
+        if epoch != connection.epoch:
+            # Revoked again meanwhile: check with the access of now.
+            return await _still_allowed(connection, recipients)
+        connection.rechecked[recipients] = allowed
+    return connection.rechecked[recipients]
 
 
 def _conninfo() -> str:
@@ -202,6 +229,10 @@ class Hub:
                 await self._deliver(session, recipients, text, None)
         elif kind == "sessions":
             await self._check_sessions(uuid.UUID(message["user_id"]))
+        elif kind == "revoke":
+            user_id = message.get("user_id")
+            for connection in self.connections(uuid.UUID(user_id) if user_id else None):
+                connection.revoke()
         elif kind == "reconnect":
             # What the sessions of the person satisfy changed: they come back and are
             # resolved again.
@@ -237,7 +268,7 @@ class Hub:
         for user_id in await resolve(session, recipients, list(self._connections)):
             for connection in self.connections(user_id):
                 if not await held.holds_out(session, connection):
-                    connection.send(text, seq)
+                    connection.send(text, seq, recipients)
 
     # --- Heartbeat and revocation -------------------------------------------
 
@@ -411,7 +442,13 @@ async def _write(websocket: WebSocket, connection: Connection) -> None:
             code, reason = connection.closing or (1000, "")
             await websocket.close(code, reason)
             return
-        seq, text = item
+        seq, text, recipients, epoch = item
+        if (
+            recipients is not None
+            and epoch < connection.epoch
+            and not await _still_allowed(connection, recipients)
+        ):
+            continue
         if seq is None or seq > connection.last_seq:
             await websocket.send_text(text)
 
@@ -510,3 +547,23 @@ async def _on_event(session: AsyncSession, event: events.Event) -> None:
 
 
 events.subscribe(_on_event, actions=_SESSION_ENDED | _SESSION_CHANGED | _ACCESS_CHANGED)
+
+# Changes after which frames already queued for a slow client may no longer be its own.
+_REVOKING = _ACCESS_CHANGED | {
+    "conversation_member.remove",
+    "conversation.change_visibility",
+    "conversation.change_level",
+}
+
+
+async def _on_revoking_event(session: AsyncSession, event: events.Event) -> None:
+    """Have every process check the frames waiting for the people concerned again."""
+    user_id = None
+    if event.target_type == "user" and event.target_id:
+        user_id = event.target_id
+    elif "user_id" in event.metadata:
+        user_id = str(event.metadata["user_id"])
+    await notify(session, {"k": "revoke", "user_id": user_id})
+
+
+events.subscribe(_on_revoking_event, actions=_REVOKING)
