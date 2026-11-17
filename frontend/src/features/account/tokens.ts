@@ -6,10 +6,11 @@ export type Token = Schemas['TokenOut']
 
 export const tokenKeys = { all: ['tokens'] as const }
 
-export function useTokens() {
+export function useTokens(options: { refetchInterval?: number } = {}) {
   return useQuery({
     queryKey: tokenKeys.all,
     queryFn: () => unwrap(api.GET('/api/v1/auth/tokens')),
+    refetchInterval: options.refetchInterval,
   })
 }
 

@@ -33,6 +33,9 @@ export const paths = {
   enrolTwoStep: (next?: string) =>
     `/account/security?setup=1${next ? `&next=${encodeURIComponent(next)}` : ''}`,
   tokens: '/account/tokens',
+  /** Guided setup of an agent; `workspace` starts the token from that workspace. */
+  connectAgent: (workspace?: string) =>
+    workspace ? `/connect-agent?workspace=${encodeURIComponent(workspace)}` : '/connect-agent',
   admin: (section?: AdminSection) => (section ? `/admin/${section}` : '/admin'),
 }
 

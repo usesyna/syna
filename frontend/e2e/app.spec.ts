@@ -173,20 +173,26 @@ test('create an access token, use it, and revoke it', async ({ request }) => {
 
   const dialog = page.getByRole('dialog', { name: 'Create an access token' })
   await dialog.getByRole('textbox', { name: 'Name' }).fill('Laptop script')
-  await dialog.getByLabel('Workspaces').selectOption({ label: 'Acme Corp' })
+  await dialog.getByLabel('Workspace', { exact: true }).selectOption({ label: 'Acme Corp' })
+  await dialog.getByRole('radio', { name: 'Only some projects' }).click()
   await dialog.getByRole('checkbox', { name: 'Atlas' }).click()
-  await dialog.getByLabel('Highest level it can see').selectOption({ label: 'Internal' })
-  await dialog.getByLabel('Expires').selectOption({ label: 'In 30 days' })
-  await dialog.getByRole('button', { name: 'Create token' }).click()
+  await dialog.getByRole('radio', { name: 'Internal' }).click()
+  await dialog.getByRole('radio', { name: '30 days' }).click()
+  await dialog.getByRole('button', { name: 'Review' }).click()
+  const review = page.getByRole('dialog', { name: 'Review before you create' })
+  await expect(review.getByRole('heading', { name: 'It will never be able to' })).toBeVisible()
+  await review.getByRole('button', { name: 'Create token' }).click()
 
   const shown = page.getByRole('dialog', { name: 'Your new token' })
   const token = await shown.getByRole('textbox', { name: 'Access token' }).inputValue()
   expect(token).toMatch(/^syna_pat_/)
   await shown.getByRole('button', { name: "I've copied it" }).click()
 
-  const row = page.getByRole('row', { name: /Laptop script/ })
+  const row = page.getByRole('listitem').filter({ hasText: 'Laptop script' })
   await expect(row).toContainText('Read only')
-  await expect(row).toContainText('Acme Corp, 1 project, up to Internal')
+  await expect(row).toContainText(
+    "Reads in Acme Corp, only the project Atlas, up to Internal. Can't change anything.",
+  )
 
   const auth = { Authorization: `Bearer ${token}` }
   expect((await request.get('/api/v1/auth/me', { headers: auth })).status()).toBe(200)

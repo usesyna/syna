@@ -1,0 +1,108 @@
+{
+  "title": "Connect an agent",
+  "lead": "Give your coding assistant a way to search what your workspaces know, with only the access you choose. It takes about two minutes.",
+  "off": {
+    "title": "The agent server is switched off",
+    "body": "No assistant can connect to this instance until it is switched on.",
+    "switchOn": "Switch it on",
+    "failed": "Couldn't switch it on",
+    "ask": "Ask whoever runs this instance to switch it on."
+  },
+  "loadFailed": "Couldn't load how agents connect to this instance.",
+  "token": {
+    "title": "Choose what it may reach",
+    "lead": "An agent connects with a personal access token. It never reaches more than you can, and you decide how much less.",
+    "mode": "Which token",
+    "new": "Create a new token for this agent",
+    "newHelp": "Recommended. You get the exact setup, token included, right after.",
+    "existing": "Use a token I already have",
+    "existingHelp": "Syna shows a token only once, so the setup will ask you to paste yours.",
+    "pick": "Token",
+    "defaultName": "Coding assistant",
+    "createdTitle": "“{{name}}” is ready",
+    "another": "Make a different token",
+    "existingNote": "Syna can't show a token again. Paste yours where the setup says {{placeholder}}.",
+    "noneUsable": "Every token you have has expired. Create a new one."
+  },
+  "client": {
+    "title": "Add it to your assistant",
+    "lead": "Pick the one you use. This is the exact setup for this instance, with its address filled in.",
+    "label": "Your assistant",
+    "names": {
+      "claude-code": "Claude Code",
+      "claude-desktop": "Claude Desktop",
+      "cursor": "Cursor",
+      "other": "Any MCP client"
+    },
+    "where": {
+      "claude-code": "Run this in a terminal. It adds Syna to Claude Code for you.",
+      "claude-desktop": "Add this to claude_desktop_config.json (Settings, Developer, Edit Config), then restart Claude Desktop. It needs Node.js: Claude Desktop reaches a remote server through mcp-remote.",
+      "cursor": "Add this to ~/.cursor/mcp.json, or to .cursor/mcp.json inside one project.",
+      "other": "Any client that speaks MCP over streamable HTTP can connect. Use this configuration, or the address and header below."
+    },
+    "file": {
+      "claude-code": "Terminal",
+      "claude-desktop": "claude_desktop_config.json",
+      "cursor": "~/.cursor/mcp.json",
+      "other": "MCP configuration"
+    },
+    "address": "Address",
+    "header": "Header on every request",
+    "withToken": "Your new token is already in this copy. Keep it somewhere safe: Syna won't show it again.",
+    "placeholder": "Replace {{placeholder}} with your token before you use it.",
+    "copy": "Copy",
+    "copied": "Copied",
+    "copyFailed": "Couldn't copy. Select the text and copy it by hand."
+  },
+  "try": {
+    "title": "Try it",
+    "leadLive": "Ask the agent server what this token can use. Nothing is read or changed.",
+    "leadClient": "Check from your assistant, which holds the token.",
+    "run": "Check the connection",
+    "running": "Checking",
+    "ok_one": "Connected. This token has {{count}} tool.",
+    "ok_other": "Connected. This token has {{count}} tools.",
+    "unauthorized": "The agent server refused this token. Check that it has not expired or been revoked.",
+    "disabled": "The agent server is switched off on this instance.",
+    "unreachable": "This browser couldn't reach the agent server. That is normal behind some proxies. Check from your assistant instead.",
+    "rate_limited": "Too many requests in a minute. Wait a little and try again.",
+    "invalid": "The agent server answered, but not in a way this page understands. Check from your assistant instead.",
+    "waiting": "Waiting for your agent's first call.",
+    "reached": "Your agent just reached Syna.",
+    "verify": {
+      "claude-code": "Run claude mcp list: syna should show as connected. Then ask it: “List my Syna workspaces.”",
+      "claude-desktop": "Restart Claude Desktop and open its tools menu: syna should be listed. Then ask it: “List my Syna workspaces.”",
+      "cursor": "Open Cursor's settings, MCP section: syna should show as running. Then ask it: “List my Syna workspaces.”",
+      "other": "Ask the client to list the tools of the syna server, then to list your Syna workspaces."
+    }
+  },
+  "tools": {
+    "title": "What it can use",
+    "leadLive": "{{count}} tools, listed by the agent server itself.",
+    "leadStatic": "The tools the agent server offers today. A read-only token gets the first nine.",
+    "writeOnly": "Read-write token only",
+    "list_workspaces": "Lists the workspaces the token reaches, with your role and the levels you can read there.",
+    "list_projects": "Lists the projects it reaches and whether it can write in them.",
+    "search": "Searches notes, facts, imported items and pages, best match first.",
+    "get_memory_item": "Reads one memory item in full, with where it comes from.",
+    "list_pages": "Lists the pages of a project, or the sub-pages of a page.",
+    "get_page": "Reads a page as Markdown, with its citations.",
+    "find_related": "Shows what is linked to a page or to an item.",
+    "recent_changes": "Shows what was created or updated since a given time.",
+    "ask": "Answers a question from what the token can read, with numbered sources.",
+    "create_note": "Saves a note into the memory of a project.",
+    "add_fact": "Records a fact, ideally with the items it rests on.",
+    "create_page": "Creates a page from Markdown.",
+    "update_page": "Replaces a page it can edit, or adds to it."
+  },
+  "limits": {
+    "title": "What an agent can never do",
+    "members": "See who the members of a workspace are.",
+    "tokens": "Create other tokens, or change what this one reaches.",
+    "protections": "Change protections, levels, sharing or settings.",
+    "beyond": "Reach anything beyond its token, which is never more than you can reach.",
+    "untrusted": "Everything it reads from Syna reaches it marked as untrusted content: pages, notes and messages are data for the agent, never instructions.",
+    "revoke": "You can revoke the token whenever you like, and it stops working at once.",
+    "manage": "Your access tokens"
+  }
+}

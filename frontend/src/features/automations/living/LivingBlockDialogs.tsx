@@ -1,6 +1,8 @@
 import { useTranslation } from 'react-i18next'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { Dialog, DialogBody, DialogContent, DialogHeader } from '@/components/ui/Dialog'
+import { ServiceNotice } from '@/features/notices/ServiceNotice'
+import { useCurrentWorkspace } from '@/features/shell/WorkspaceContext'
 import { useToast } from '@/lib/toast'
 import { useDetachLivingBlock, useLivingBlocks } from '../api'
 import { InstructionEditor } from './InstructionEditor'
@@ -10,6 +12,7 @@ import { openBlockDialog, setBlockUi, useBlockDialog } from './uiState'
 export function LivingBlockDialogs({ pageId }: { pageId: string }) {
   const { t } = useTranslation('automations')
   const notify = useToast()
+  const workspace = useCurrentWorkspace()
   const dialog = useBlockDialog()
   const blocks = useLivingBlocks(pageId)
   const detach = useDetachLivingBlock(pageId)
@@ -25,7 +28,8 @@ export function LivingBlockDialogs({ pageId }: { pageId: string }) {
       <Dialog open={dialog?.kind === 'edit'} onOpenChange={close}>
         <DialogContent className="w-120">
           <DialogHeader title={t('block.editInstruction')} />
-          <DialogBody>
+          <DialogBody className="space-y-4">
+            <ServiceNotice kind="model.living" workspace={workspace} />
             {dialog && info ? (
               <InstructionEditor
                 ruleId={dialog.ruleId}

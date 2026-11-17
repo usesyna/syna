@@ -1,33 +1,103 @@
 {
   "title": "Home",
   "welcome": "Welcome, {{name}}",
-  "leadPersonal": "This is your personal workspace: a second brain that only you can see. A few steps get you to a first useful answer.",
-  "leadCompany": "This is {{workspace}}, shared with the people you invite. A few steps get your team to its first useful answer.",
+  "leadPersonal": "This is your personal workspace: a second brain that only you can see.",
+  "leadCompany": "This is {{workspace}}, shared with the people you invite.",
   "leadMember": "This is {{workspace}}. Here's where to start.",
-  "checklist": "Get started",
-  "progress": "{{done}} of {{total}} done",
-  "done": "Done",
-  "steps": {
-    "invite": {
-      "title": "Invite your team",
-      "body": "Send a link to the people who should find answers here. You decide what each person can see.",
-      "action": "Invite people"
+  "firstRun": {
+    "introCompany": "Syna is where your company's knowledge lives: what your people write and what your tools know, kept together and tied to who may see it.",
+    "introPersonal": "Syna is your second brain: what you write and what your tools know, kept together and private to you until you decide otherwise.",
+    "ask": "Ask it anything in plain words, and every answer comes with the sources it was built from.",
+    "title": "Three ways to begin",
+    "waiting": "Nothing has been added here yet. What the people of this workspace write and connect will show up on this page.",
+    "sample": {
+      "title": "Explore a sample company",
+      "body": "Adds a small fictional company with projects, pages, sources and facts, so you can see Syna at work before connecting anything. You can remove it in one click.",
+      "action": "Load the sample company",
+      "loading": "Adding the company.",
+      "progress": "{{done}} of {{total}} steps",
+      "ready": "The sample company is ready to explore.",
+      "open": "Open the sample company",
+      "failed": "The sample company didn't finish loading. Start again to clear it and try once more.",
+      "retry": "Start again",
+      "error": "Couldn't load the sample company"
     },
     "source": {
-      "title": "Connect a source",
+      "title": "Connect a first source",
       "body": "Bring in tickets, pull requests or messages, so Syna learns from the work as it happens.",
       "action": "Connect a source"
     },
     "page": {
-      "title": "Write the first page",
+      "title": "Write a first page",
       "body": "Capture something worth keeping: a decision, a how-to, the people to call for what.",
       "bodyPersonal": "Write down something you want to remember: an idea, a decision, a how-to.",
       "action": "Open {{project}}"
-    },
-    "ask": {
-      "title": "Ask your first question",
-      "body": "Ask in plain words and get a short answer, with the sources it comes from.",
-      "action": "Ask Syna"
     }
+  },
+  "jump": {
+    "title": "Jump in",
+    "ask": {
+      "title": "Ask a question",
+      "body": "Get a short answer, with the sources it comes from."
+    },
+    "search": {
+      "title": "Search",
+      "body": "Find a page, a fact or a message across the workspace."
+    },
+    "project": {
+      "title": "Open {{project}}",
+      "body": "Pick up where the pages are."
+    }
+  },
+  "checklist": {
+    "title": "Set up Syna",
+    "progress": "{{done}} of {{total}} done",
+    "done": "Done",
+    "hide": "Hide",
+    "steps": {
+      "model": {
+        "title": "Add a model provider",
+        "body": "Ask and living blocks need one to write answers. Search works without it.",
+        "action": "Choose a provider"
+      },
+      "source": {
+        "title": "Connect a source",
+        "body": "Bring in tickets, pull requests or messages, so Syna learns from the work as it happens.",
+        "action": "Connect a source"
+      },
+      "invite": {
+        "title": "Invite your team",
+        "body": "Send a link to the people who should find answers here. You decide what each person can see.",
+        "action": "Invite people"
+      },
+      "twoStep": {
+        "title": "Turn on two-step verification",
+        "body": "A code from your phone on top of your password, so that a stolen password isn't enough.",
+        "action": "Set it up"
+      },
+      "agent": {
+        "title": "Connect an agent",
+        "body": "Let your coding assistant search what you know, with only the access you choose.",
+        "action": "Connect an agent"
+      }
+    }
+  },
+  "sample": {
+    "bannerTitle": "This is a sample workspace",
+    "bannerBody": "Everything in it is made up, so you can look around freely. Remove it whenever you are done.",
+    "bannerBodyMember": "Everything in it is made up, so you can look around freely. Its owner can remove it.",
+    "who": "Who is here",
+    "whoTitle": "People in this sample",
+    "whoLead": "The accounts that belong to this sample workspace. The other people named in its pages are made up and have no account.",
+    "whoFailed": "Couldn't load the people of this workspace.",
+    "demo": "Demo account",
+    "close": "Close",
+    "remove": "Remove it",
+    "removeTitle": "Remove the sample workspace?",
+    "removeBody": "This deletes the whole sample workspace for good: its projects, pages, notes and facts, connected sources, saved answers, conversations, rules, and everyone's access to it.",
+    "removeSafe": "Nothing outside the sample is touched, and you can load it again later.",
+    "removeBusy": "The sample may still be finishing some background work. Wait a moment and try again.",
+    "removeConfirm": "Remove the sample",
+    "removed": "Sample workspace removed"
   }
 }
