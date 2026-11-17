@@ -10,6 +10,7 @@ import {
   Search,
   ServerCog,
   Settings,
+  ShieldCheck,
   Upload,
   UserRound,
   Users,
@@ -30,6 +31,8 @@ import { useImportCommands } from '@/features/imports/useImportCommands'
 import { ProjectPageTree } from '@/features/pages/tree/ProjectPageTree'
 import { usePageCommands } from '@/features/pages/usePageCommands'
 import { CreateProjectDialog } from '@/features/projects/CreateProjectDialog'
+import { useSyncLanguage } from '@/features/account/useSyncLanguage'
+import { WorkspaceUnavailable } from '@/features/account/WorkspaceUnavailable'
 import { PaletteSearch } from '@/features/search/PaletteSearch'
 import { useSourceShell } from '@/features/sources/useSourceShell'
 import { BoardIcon } from '@/features/whiteboards/BoardIcon'
@@ -65,6 +68,7 @@ export function ShellLayout() {
   const me = useMe().data!
   const label = useWorkspaceLabel()
   const signOut = useSignOut()
+  useSyncLanguage()
   const [creatingWorkspace, setCreatingWorkspace] = useState(false)
   const [creatingProject, setCreatingProject] = useState(false)
   const [crumbs, setCrumbs] = useState<Crumb[]>([])
@@ -284,6 +288,13 @@ export function ShellLayout() {
       onSelect: () => void navigate(paths.account),
     },
     {
+      id: 'security',
+      label: tShell('palette.security'),
+      group: tShell('palette.account'),
+      icon: <ShieldCheck aria-hidden />,
+      onSelect: () => void navigate(paths.security),
+    },
+    {
       id: 'tokens',
       label: tShell('palette.tokens'),
       group: tShell('palette.account'),
@@ -346,7 +357,7 @@ export function ShellLayout() {
         }
       >
         <CloseDrawerOnNavigate pathname={pathname} />
-        {unknownWorkspace ? <NotFoundPage workspace /> : <Outlet />}
+        {unknownWorkspace ? <WorkspaceUnavailable slug={slug!} /> : <Outlet />}
       </AppShell>
       <CreateWorkspaceDialog open={creatingWorkspace} onOpenChange={setCreatingWorkspace} />
       <CreateProjectDialog

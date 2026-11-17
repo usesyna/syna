@@ -29,6 +29,7 @@
     "account": "Account",
     "switchTo": "Switch to {{name}}",
     "accountSettings": "Account and preferences",
+    "security": "Security and two-step verification",
     "tokens": "Access tokens",
     "signOut": "Sign out",
     "ask": "Ask Syna…",

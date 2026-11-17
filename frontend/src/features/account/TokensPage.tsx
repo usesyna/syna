@@ -143,6 +143,7 @@ function TokenRow({ token, onRevoke }: { token: Token; onRevoke: () => void }) {
         {token.max_level_rank !== null ? (
           <MaxLevel rank={token.max_level_rank} workspaceId={token.workspace_id} />
         ) : null}
+        {token.include_conversations ? <>, {t('tokens.withConversations')}</> : null}
       </TableCell>
       <TableCell variant="date">
         {token.last_used_at ? date(token.last_used_at) : t('tokens.never')}

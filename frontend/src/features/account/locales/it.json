@@ -2,22 +2,157 @@
   "title": "Account",
   "tabs": {
     "label": "Sezioni dell'account",
-    "profile": "Profilo e preferenze",
+    "profile": "Profilo",
+    "security": "Sicurezza",
     "tokens": "Token di accesso"
   },
   "profile": {
     "title": "Profilo",
+    "lead": "Come ti vedono le persone con cui lavori.",
     "name": "Nome",
-    "email": "Email",
+    "nameHelp": "Lo vedono gli altri nei tuoi spazi di lavoro.",
+    "nameRequired": "Inserisci il tuo nome.",
+    "save": "Salva",
+    "saved": "Nome salvato",
+    "emailHelp": "Per cambiare l'email, chiedi a chi gestisce Syna.",
     "admin": "Ti occupi di questa istanza di Syna: persone, impostazioni e backup.",
-    "change": "Per cambiare nome o email, chiedi a chi gestisce Syna.",
     "adminBadge": "Amministratore dell'istanza"
   },
-  "preferences": {
-    "title": "Preferenze",
-    "lead": "Salvate in questo browser.",
-    "theme": "Tema",
-    "language": "Lingua"
+  "language": {
+    "title": "Lingua",
+    "lead": "La lingua in cui Syna ti parla. Ti segue in ogni browser da cui accedi.",
+    "notSaved": "Non è stato possibile salvare la lingua"
+  },
+  "appearance": {
+    "title": "Aspetto",
+    "lead": "Chiaro, scuro, oppure come il tuo dispositivo.",
+    "help": "Salvato in questo browser."
+  },
+  "confirm": {
+    "title": "Conferma che sei tu",
+    "body": "Per la tua sicurezza, questa modifica richiede un codice aggiornato della tua app di autenticazione. La richiesta prosegue appena il codice viene accettato.",
+    "submit": "Conferma e continua",
+    "cancel": "Annulla"
+  },
+  "twoStep": {
+    "title": "Verifica in due passaggi",
+    "lead": "Un secondo passaggio quando accedi, così una password rubata non basta.",
+    "on": "La verifica in due passaggi è attiva",
+    "onBody": "Quando accedi, ti viene chiesto un codice della tua app di autenticazione.",
+    "since": "Attivata il {{date}}. Quando accedi, ti viene chiesto un codice della tua app di autenticazione.",
+    "noCodes": "Nessun codice di recupero rimasto",
+    "codesLeft_one": "{{count}} codice di recupero rimasto",
+    "codesLeft_other": "{{count}} codici di recupero rimasti",
+    "lowLabel": "Ne restano pochi.",
+    "lowHelp": "Se perdi il telefono, i codici di recupero sono la strada per rientrare. Genera una nuova serie finché puoi.",
+    "noCodesHelp": "Se perdi il telefono potresti restare chiuso fuori dal tuo account. Genera subito una nuova serie di codici di recupero.",
+    "regenerate": "Genera nuovi codici di recupero",
+    "turnOff": "Disattiva",
+    "offBody": "Con la verifica in due passaggi attiva, per accedere servono la password e un codice di sei cifre generato da un'app di autenticazione sul telefono. Attivarla richiede circa un minuto.",
+    "heldLabel": "Per ora è chiuso per te.",
+    "held_one": "{{names}} chiede ai suoi membri di usare la verifica in due passaggi. Attivala per aprirlo.",
+    "held_other": "{{names}} chiedono ai loro membri di usare la verifica in due passaggi. Attivala per aprirli.",
+    "needsPassword": "Questo account non ha una password, perché accedi con l'accesso unico. Imposta prima una password nella sezione Password qui sotto: la verifica in due passaggi protegge l'accesso con password.",
+    "turnOn": "Attiva",
+    "cancel": "Annulla"
+  },
+  "enrol": {
+    "progress": "Passaggio {{step}} di {{total}}",
+    "cancel": "Annulla",
+    "back": "Indietro",
+    "continue": "Continua",
+    "password": {
+      "title": "Attiva la verifica in due passaggi",
+      "lead": "Ci vuole circa un minuto e ti serve il telefono con un'app di autenticazione. Prima di tutto, conferma che sei tu.",
+      "label": "La tua password",
+      "help": "Te la chiediamo di nuovo perché cambia il modo in cui accedi.",
+      "required": "Inserisci la password."
+    },
+    "scan": {
+      "title": "Inquadra il codice con l'app",
+      "lead": "Apri la tua app di autenticazione, aggiungi un nuovo account e inquadra questo codice.",
+      "qrLabel": "Codice QR che aggiunge Syna alla tua app di autenticazione",
+      "manualTitle": "Non riesci a inquadrarlo?",
+      "manual": "Scrivi invece questa chiave di configurazione nell'app.",
+      "secretLabel": "Chiave di configurazione",
+      "copy": "Copia",
+      "copied": "Copiata",
+      "copyFailed": "Non è stato possibile copiare. Seleziona la chiave e copiala a mano.",
+      "samePhone": "Lo stai configurando proprio su questo telefono?",
+      "openApp": "Aprilo nella tua app di autenticazione",
+      "apps": "Va bene qualsiasi app di autenticazione, per esempio Google Authenticator, Microsoft Authenticator, 1Password o Aegis."
+    },
+    "code": {
+      "title": "Inserisci il primo codice",
+      "lead": "La tua app ora mostra un codice di sei cifre per Syna. Inseriscilo per verificare che funzioni.",
+      "help": "Il codice cambia ogni 30 secondi. Se non viene accettato, aspetta il successivo.",
+      "submit": "Attiva"
+    },
+    "codes": {
+      "title": "Salva i codici di recupero",
+      "lead": "Fallo adesso, prima di chiudere questa finestra. Se perdi il telefono, questi codici sono l'unico modo per rientrare nel tuo account e vengono mostrati solo questa volta.",
+      "continue": "Torna dove eri",
+      "done": "Fatto"
+    }
+  },
+  "recovery": {
+    "fileTitle": "Codici di recupero di Syna",
+    "fileAccount": "Account: {{email}}",
+    "fileCreated": "Creati il: {{date}}",
+    "fileNote": "Ogni codice vale una sola volta, al posto del codice della tua app di autenticazione. Conserva questo file in un posto sicuro, lontano dal telefono, ed eliminalo quando non ti serve più.",
+    "listLabel": "Codici di recupero",
+    "copy": "Copia i codici",
+    "copied": "Copiati",
+    "copyFailed": "Non è stato possibile copiare. Seleziona i codici e copiali a mano.",
+    "download": "Scarica come file di testo",
+    "help": "Conservali in un gestore di password, oppure stampali e custodiscili in un posto sicuro. Ognuno vale una volta sola.",
+    "saved": "Ho salvato i codici di recupero in un posto sicuro"
+  },
+  "regenerate": {
+    "title": "Genera nuovi codici di recupero",
+    "lead": "I codici attuali smettono di funzionare e ne arrivano dieci nuovi al loro posto. Ti chiediamo la password e un codice per essere sicuri che sei tu.",
+    "submit": "Genera nuovi codici",
+    "doneTitle": "I tuoi nuovi codici di recupero",
+    "doneLead": "I vecchi codici non funzionano più. Salva subito questi: vengono mostrati solo questa volta."
+  },
+  "disable": {
+    "title": "Disattivare la verifica in due passaggi?",
+    "lead": "Per accedere basterà di nuovo la password. Gli spazi di lavoro che richiedono la verifica in due passaggi resteranno chiusi per te finché non la riattivi. Inserisci la password e un codice per confermare.",
+    "submit": "Disattiva",
+    "done": "La verifica in due passaggi è disattivata"
+  },
+  "password": {
+    "title": "Password",
+    "lead": "Scegline una che non usi da nessun'altra parte.",
+    "current": "Password attuale",
+    "currentRequired": "Inserisci la password attuale.",
+    "new": "Nuova password",
+    "newRequired": "Inserisci una nuova password.",
+    "tooShort": "Usa almeno {{min}} caratteri.",
+    "help": "Almeno {{min}} caratteri.",
+    "repeat": "Ripeti la nuova password",
+    "mismatch": "Le due password non coincidono.",
+    "effect": "Cambiando la password esci da tutti gli altri dispositivi.",
+    "submit": "Cambia password",
+    "setSubmit": "Imposta password",
+    "changed": "Password cambiata",
+    "set": "Password impostata",
+    "noneYet": "Accedi con l'accesso unico, quindi questo account non ha ancora una password. Impostane una se vuoi accedere anche con email e password, o usare la verifica in due passaggi."
+  },
+  "sessions": {
+    "title": "Dove hai effettuato l'accesso",
+    "lead": "I browser con l'accesso attivo al tuo account in questo momento, in ordine di inizio.",
+    "ended": "Sessione terminata",
+    "othersEnded": "Sei uscito da tutti gli altri dispositivi",
+    "endOthers": "Esci da tutti gli altri dispositivi",
+    "endOthersHelp": "Termina tutte le sessioni tranne questa. Usalo se hai lasciato un browser con l'accesso attivo da qualche parte.",
+    "onlyThis": "Questo è l'unico browser con l'accesso attivo.",
+    "signedIn": "Accesso {{when}}",
+    "current": "Questo browser",
+    "detail": "Iniziata il {{started}}. Termina il {{expires}}.",
+    "signOut": "Esci",
+    "signOutThis": "Esci da questo browser",
+    "signOutLabel": "Termina la sessione iniziata il {{when}}"
   },
   "tokens": {
     "title": "Token di accesso",
@@ -47,7 +182,8 @@
     "revokeBody": "Tutto ciò che usa questo token smette subito di funzionare. Non si può annullare.",
     "revokeConfirm": "Revoca token",
     "cancel": "Annulla",
-    "revoked": "Token “{{name}}” revocato"
+    "revoked": "Token “{{name}}” revocato",
+    "withConversations": "con le conversazioni"
   },
   "create": {
     "title": "Crea un token di accesso",
@@ -68,6 +204,9 @@
     "level": "Livello più alto che può vedere",
     "levelHelp": "I contenuti sopra questo livello di riservatezza restano nascosti al token.",
     "levelAll": "Fino al mio livello di accesso",
+    "conversations": "Conversazioni private",
+    "conversationsLabel": "Includi le mie conversazioni private",
+    "conversationsHelp": "Permette al token di leggere ciò che è condiviso solo con le persone dei canali privati e delle conversazioni dirette di cui fai parte. Lascialo disattivato se il programma non ne ha bisogno.",
     "expiry": "Scadenza",
     "expiryHelp": "Un token che scade non resta dimenticato per sempre in uno script.",
     "days_one": "Tra {{count}} giorno",
@@ -81,5 +220,20 @@
     "tokenLabel": "Token di accesso",
     "usage": "Invialo nell'intestazione Authorization come Bearer, seguito dal token.",
     "done": "L'ho copiato"
+  },
+  "required": {
+    "pageTitle": "Serve la verifica in due passaggi",
+    "title": "{{name}} chiede la verifica in due passaggi",
+    "titleMany": "Alcuni dei tuoi spazi di lavoro chiedono la verifica in due passaggi",
+    "body": "Per proteggere ciò che contiene, i suoi membri accedono con un secondo passaggio: un codice di sei cifre generato da un'app di autenticazione. Attivarla richiede circa un minuto, poi torni subito qui.",
+    "bodyMany": "Per proteggere ciò che contengono, {{names}} chiedono ai loro membri di accedere con un secondo passaggio: un codice di sei cifre generato da un'app di autenticazione. Attivarla richiede circa un minuto, poi torni subito qui.",
+    "steps": {
+      "install": "Tieni pronta sul telefono un'app di autenticazione.",
+      "scan": "Inquadra un codice con l'app e inserisci il primo codice che mostra.",
+      "save": "Conserva i codici di recupero in un posto sicuro."
+    },
+    "start": "Attiva la verifica in due passaggi",
+    "elsewhere": "Vai al mio spazio di lavoro",
+    "others": "Intanto gli altri tuoi spazi di lavoro continuano a funzionare."
   }
 }

@@ -11,6 +11,10 @@ export default {
           lazy: async () => ({ Component: (await import('./ProfilePage')).ProfilePage }),
         },
         {
+          path: 'security',
+          lazy: async () => ({ Component: (await import('./SecurityPage')).SecurityPage }),
+        },
+        {
           path: 'tokens',
           lazy: async () => ({ Component: (await import('./TokensPage')).TokensPage }),
         },

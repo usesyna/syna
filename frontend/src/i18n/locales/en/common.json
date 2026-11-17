@@ -221,12 +221,32 @@
     "tooLarge": "This file is too large to upload.",
     "tooLargeLimit": "This file is too large to upload: the limit is {{limit}} MB.",
     "endpointBlocked": "Syna can't connect to this address. Use a public https address, or ask an instance admin to allow it.",
-    "crossSite": "This request came from another address than the one Syna runs on. Open Syna from its usual address and try again.",
     "actionTargetNotFound": "This item isn't among what this source imported for you. Check what you typed, or pick something you can open in Syna.",
+    "invalidCode": "That code isn't right. Use the current code from your authenticator app, or a recovery code you haven't used yet.",
+    "challengeExpired": "This sign-in took too long and has expired. Enter your email and password again.",
+    "confirmationRequired": "This change needs a fresh code from your authenticator app.",
+    "recentSignInRequired": "For your security, sign out and sign in again, then repeat this.",
+    "workspaceTwoStep": "This workspace asks its members to turn on two-step verification before they can open it.",
+    "twoStepPasswordRequired": "Set a password first: two-step verification protects signing in with a password.",
+    "twoStepNotEnabled": "Two-step verification is already off for this account. Reload the page.",
+    "requireNeedsOwnTwoStep": "Turn on two-step verification for your own account first, otherwise you would lose access to this workspace.",
+    "sessionGone": "This session has already ended.",
+    "reconfirmationRequired": "Enter your own password to confirm this change.",
+    "resetOwnTwoStep": "You can't reset your own two-step verification here. Turn it off from Security in your account, with your password and a code.",
+    "crossSite": "Syna refused this change because the page wasn't opened from Syna's own address. Open Syna from its usual address and try again; if it keeps happening, tell whoever runs it.",
     "withDetail": "The server refused this: {{detail}}"
   },
   "load": {
     "title": "This couldn't be loaded",
     "retry": "Try again"
+  },
+  "code": {
+    "label": "Verification code",
+    "help": "The six digits shown in your authenticator app. They change every 30 seconds.",
+    "recoveryLabel": "Recovery code",
+    "recoveryHelp": "One of the codes you saved when you turned on two-step verification. Each one works only once.",
+    "useRecovery": "Use a recovery code instead",
+    "useApp": "Use the code from your app instead",
+    "incomplete": "Enter all six digits of the code."
   }
 }

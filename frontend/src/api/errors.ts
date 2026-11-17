@@ -48,6 +48,17 @@ const KNOWN_CODES: Record<string, ErrorKey> = {
   'models.endpoint_blocked': 'endpointBlocked',
   'auth.cross_site_request': 'crossSite',
   'connection.action_target_not_found': 'actionTargetNotFound',
+  'auth.invalid_code': 'invalidCode',
+  'auth.two_step_challenge_invalid': 'challengeExpired',
+  'auth.two_step_confirmation_required': 'confirmationRequired',
+  'auth.recent_sign_in_required': 'recentSignInRequired',
+  'workspace.two_step_required': 'workspaceTwoStep',
+  'two_step.password_required': 'twoStepPasswordRequired',
+  'two_step.not_enabled': 'twoStepNotEnabled',
+  'settings.two_step_not_set_up': 'requireNeedsOwnTwoStep',
+  'session.not_found': 'sessionGone',
+  'auth.reconfirmation_required': 'reconfirmationRequired',
+  'two_step.reset_own_account': 'resetOwnTwoStep',
 }
 
 type ErrorKey =
@@ -94,6 +105,17 @@ type ErrorKey =
   | 'endpointBlocked'
   | 'crossSite'
   | 'actionTargetNotFound'
+  | 'invalidCode'
+  | 'challengeExpired'
+  | 'confirmationRequired'
+  | 'recentSignInRequired'
+  | 'workspaceTwoStep'
+  | 'twoStepPasswordRequired'
+  | 'twoStepNotEnabled'
+  | 'requireNeedsOwnTwoStep'
+  | 'sessionGone'
+  | 'reconfirmationRequired'
+  | 'resetOwnTwoStep'
   | 'withDetail'
 
 function keyForStatus(status: number): ErrorKey {

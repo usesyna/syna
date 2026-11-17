@@ -221,12 +221,32 @@
     "tooLarge": "Questo file è troppo grande per essere caricato.",
     "tooLargeLimit": "Questo file è troppo grande per essere caricato: il limite è {{limit}} MB.",
     "endpointBlocked": "Syna non può collegarsi a questo indirizzo. Usa un indirizzo https pubblico, oppure chiedi a un amministratore dell'istanza di consentirlo.",
-    "crossSite": "La richiesta arriva da un indirizzo diverso da quello su cui gira Syna. Apri Syna dal suo indirizzo abituale e riprova.",
     "actionTargetNotFound": "Questo elemento non è tra quelli che la fonte ha importato per te. Controlla cosa hai scritto, oppure scegli qualcosa che puoi aprire in Syna.",
+    "invalidCode": "Il codice non è corretto. Usa il codice attuale della tua app di autenticazione, oppure un codice di recupero non ancora usato.",
+    "challengeExpired": "L'accesso ha impiegato troppo tempo ed è scaduto. Inserisci di nuovo email e password.",
+    "confirmationRequired": "Questa modifica richiede un codice aggiornato della tua app di autenticazione.",
+    "recentSignInRequired": "Per la tua sicurezza, esci e accedi di nuovo, poi ripeti l'operazione.",
+    "workspaceTwoStep": "Questo spazio di lavoro chiede ai suoi membri di attivare la verifica in due passaggi prima di poterlo aprire.",
+    "twoStepPasswordRequired": "Imposta prima una password: la verifica in due passaggi protegge l'accesso con password.",
+    "twoStepNotEnabled": "La verifica in due passaggi è già disattivata per questo account. Ricarica la pagina.",
+    "requireNeedsOwnTwoStep": "Attiva prima la verifica in due passaggi sul tuo account, altrimenti perderesti l'accesso a questo spazio di lavoro.",
+    "sessionGone": "Questa sessione è già terminata.",
+    "reconfirmationRequired": "Inserisci la tua password per confermare questa modifica.",
+    "resetOwnTwoStep": "Qui non puoi reimpostare la tua verifica in due passaggi. Disattivala da Sicurezza nel tuo account, con la password e un codice.",
+    "crossSite": "Syna ha rifiutato questa modifica perché la pagina non è stata aperta dall'indirizzo di Syna. Apri Syna dal suo indirizzo abituale e riprova; se continua, avvisa chi la gestisce.",
     "withDetail": "Il server ha rifiutato la richiesta: {{detail}}"
   },
   "load": {
     "title": "Non è stato possibile caricarlo",
     "retry": "Riprova"
+  },
+  "code": {
+    "label": "Codice di verifica",
+    "help": "Le sei cifre mostrate dalla tua app di autenticazione. Cambiano ogni 30 secondi.",
+    "recoveryLabel": "Codice di recupero",
+    "recoveryHelp": "Uno dei codici che hai salvato quando hai attivato la verifica in due passaggi. Ognuno vale una volta sola.",
+    "useRecovery": "Usa invece un codice di recupero",
+    "useApp": "Usa invece il codice dell'app",
+    "incomplete": "Inserisci tutte e sei le cifre del codice."
   }
 }

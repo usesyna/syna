@@ -3,8 +3,9 @@ import { NavLink, Outlet } from 'react-router'
 import { Page } from '@/components/Page'
 import { navTabClasses } from '@/components/ui/Tabs'
 import { paths } from '@/lib/paths'
+import { TwoStepConfirmProvider } from './confirmation'
 
-/** Account pages: who you are, how Syna looks for you, and your access tokens. */
+/** Account pages: who you are, how you sign in and stay safe, and your access tokens. */
 export function AccountLayout() {
   const { t } = useTranslation('account')
   return (
@@ -16,12 +17,18 @@ export function AccountLayout() {
         <NavLink to={paths.account} end className={navTabClasses}>
           {t('tabs.profile')}
         </NavLink>
+        <NavLink to={paths.security} className={navTabClasses}>
+          {t('tabs.security')}
+        </NavLink>
         <NavLink to={paths.tokens} className={navTabClasses}>
           {t('tabs.tokens')}
         </NavLink>
       </nav>
       <div className="pt-8">
-        <Outlet />
+        {/* Creating a token and changing the password may ask for a code: one dialog serves both. */}
+        <TwoStepConfirmProvider>
+          <Outlet />
+        </TwoStepConfirmProvider>
       </div>
     </Page>
   )

@@ -23,7 +23,9 @@
     "nameHelpPersonal": "Only you see it. While it matches your own name it's shown as “Personal”.",
     "nameRequired": "Give the workspace a name.",
     "save": "Save",
-    "saved": "Workspace renamed to “{{name}}”"
+    "saved": "Workspace renamed to “{{name}}”",
+    "securityTitle": "Security",
+    "securityLead": "Rules for how people reach this workspace."
   },
   "projects": {
     "title": "Projects",
@@ -314,5 +316,19 @@
     "embeddings": "Also prepare everything again for search by meaning (uses the embedding model, which may cost)",
     "confirm": "Rebuild",
     "started": "The search index is being rebuilt"
+  },
+  "twoStep": {
+    "label": "Require two-step verification",
+    "effect": "Members who haven't turned on two-step verification can't open this workspace, and their sessions and access tokens stop reaching it, until they do. They see a short explanation and can set it up in about a minute. People who sign in through single sign-on already satisfy it.",
+    "advice": "Tell your team first, so nobody is surprised. Their roles, clearances and content stay exactly as they are.",
+    "nowRequired": "Two-step verification is now required",
+    "nowOptional": "Two-step verification is no longer required",
+    "firstLabel": "Your turn first.",
+    "first": "You need two-step verification on your own account before you can require it, otherwise you would lose access to this workspace.",
+    "firstLink": "Turn it on in your account",
+    "confirmTitle": "Require two-step verification?",
+    "confirmBody": "From now on, every member without two-step verification loses access to this workspace until they turn it on. That includes their access tokens.",
+    "confirmKeep": "Nothing is deleted and nobody's role changes. You can switch this off at any time.",
+    "confirm": "Require it"
   }
 }
