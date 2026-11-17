@@ -1,0 +1,26 @@
+{
+  "documentTitle": "Configurazione",
+  "title": "Configura Syna",
+  "lead": "Stai creando il primo account su questo server. È il tuo: avrai subito uno spazio personale e ti occuperai dell'istanza.",
+  "token": "Codice di configurazione",
+  "tokenHelp": "Un codice monouso che dimostra che sei tu ad aver installato Syna.",
+  "where": {
+    "title": "Dove trovo il codice di configurazione?",
+    "log": "Chi ha installato Syna lo trova nel log del server, scritto all'avvio.",
+    "command": "Può anche stamparlo di nuovo con il comando",
+    "env": "Se il server è stato avviato con SYNA_SETUP_TOKEN impostato, il codice è quel valore."
+  },
+  "tokenRequired": "Incolla il codice di configurazione.",
+  "name": "Il tuo nome",
+  "namePlaceholder": "Ada Lovelace",
+  "nameRequired": "Inserisci il tuo nome, come lo vedranno gli altri.",
+  "email": "Email",
+  "emailHelp": "La userai per accedere.",
+  "emailRequired": "Inserisci la tua email.",
+  "emailInvalid": "Non sembra un indirizzo email. Controlla che sia scritto bene.",
+  "password": "Password",
+  "passwordHelp": "Almeno 8 caratteri.",
+  "passwordRequired": "Scegli una password.",
+  "passwordShort": "Usa almeno 8 caratteri.",
+  "submit": "Crea il mio account"
+}

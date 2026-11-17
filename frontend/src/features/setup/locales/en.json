@@ -1,0 +1,26 @@
+{
+  "documentTitle": "Set up",
+  "title": "Set up Syna",
+  "lead": "You're creating the first account on this server. It's yours: you'll get a personal workspace right away and you'll look after the instance.",
+  "token": "Setup token",
+  "tokenHelp": "A one-time code that proves you're the one who installed Syna.",
+  "where": {
+    "title": "Where do I find the setup token?",
+    "log": "Whoever installed Syna finds it in the server log, written when the server starts.",
+    "command": "They can also print it again by running",
+    "env": "If the server was started with SYNA_SETUP_TOKEN set, the token is that value."
+  },
+  "tokenRequired": "Paste the setup token.",
+  "name": "Your name",
+  "namePlaceholder": "Ada Lovelace",
+  "nameRequired": "Enter your name, as others will see it.",
+  "email": "Email",
+  "emailHelp": "You'll use it to sign in.",
+  "emailRequired": "Enter your email.",
+  "emailInvalid": "This doesn't look like an email address. Check it for typos.",
+  "password": "Password",
+  "passwordHelp": "At least 8 characters.",
+  "passwordRequired": "Choose a password.",
+  "passwordShort": "Use at least 8 characters.",
+  "submit": "Create my account"
+}
