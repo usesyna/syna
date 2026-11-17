@@ -74,6 +74,7 @@ body { background: var(--canvas-grain), var(--canvas-ambient); background-color:
     <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/></symbol>
     <symbol id="i-chev-d" viewBox="0 0 24 24"><path d="m7 10 5 5 5-5"/></symbol>
     <symbol id="i-chev-r" viewBox="0 0 24 24"><path d="m10 7 5 5-5 5"/></symbol>
+    <symbol id="i-updown" viewBox="0 0 24 24"><path d="m8 9.5 4-4 4 4"/><path d="m8 14.5 4 4 4-4"/></symbol>
     <symbol id="i-page" viewBox="0 0 24 24"><path d="M6.5 3.5h7l4.5 4.5v11a1.5 1.5 0 0 1-1.5 1.5h-10A1.5 1.5 0 0 1 5 19V5a1.5 1.5 0 0 1 1.5-1.5Z"/><path d="M13.5 3.5V8H18M8.5 12.5h7M8.5 16h5"/></symbol>
     <symbol id="i-db" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M3.5 9.5h17M3.5 14.5h17M9.5 9.5v10"/></symbol>
     <symbol id="i-wb" viewBox="0 0 24 24"><rect x="3.5" y="4" width="17" height="13" rx="2.5"/><path d="M8 21l2-4M16 21l-2-4"/><path d="M7.5 12.5c1.5-3 3-3 4 0s2.5 3 4.5-2"/></symbol>
@@ -219,10 +220,10 @@ body { background: var(--canvas-grain), var(--canvas-ambient); background-color:
       <table class="spec-table">
         <thead><tr><th>Theme</th><th>Material</th><th>Worst backdrop</th><th>Resulting surface</th><th class="num">fg</th><th class="num">fg-muted</th><th class="num">subtle</th><th class="num">pine</th><th class="num">success</th><th class="num">danger</th><th class="num">subtle, selected row</th></tr></thead>
         <tbody>
-          <tr><td>Light</td><td>Chrome</td><td>darkest point of the canvas</td><td><span class="sw" style="background:#D2E1DB"></span><code>#D2E1DB</code></td><td class="num">12.09</td><td class="num">6.07</td><td class="num">6.07</td><td class="num">5.86</td><td class="num">5.93</td><td class="num">5.64</td><td class="num">5.34</td></tr>
+          <tr><td>Light</td><td>Chrome</td><td>darkest point of the canvas</td><td><span class="sw" style="background:#CEDED7"></span><code>#CEDED7</code></td><td class="num">11.71</td><td class="num">5.88</td><td class="num">5.88</td><td class="num">5.67</td><td class="num">5.74</td><td class="num">5.46</td><td class="num">5.18</td></tr>
           <tr><td>Light</td><td>Bar</td><td>pure black content</td><td><span class="sw" style="background:#D9DAD8"></span><code>#D9DAD8</code></td><td class="num">11.62</td><td class="num">5.83</td><td class="num">5.83</td><td class="num">5.63</td><td class="num">5.70</td><td class="num">5.42</td><td class="num">5.14</td></tr>
           <tr><td>Light</td><td>Float</td><td>pure black content</td><td><span class="sw" style="background:#D5D8D6"></span><code>#D5D8D6</code></td><td class="num">11.38</td><td class="num">5.72</td><td class="num">5.72</td><td class="num">5.52</td><td class="num">5.58</td><td class="num">5.31</td><td class="num">5.04</td></tr>
-          <tr><td>Light</td><td>Modal</td><td>pure black under the veil</td><td><span class="sw" style="background:#CFD2D0"></span><code>#CFD2D0</code></td><td class="num">10.74</td><td class="num">5.39</td><td class="num">5.39</td><td class="num">5.20</td><td class="num">5.27</td><td class="num">5.01</td><td class="num">4.77</td></tr>
+          <tr><td>Light</td><td>Modal</td><td>pure black under the veil</td><td><span class="sw" style="background:#CED2CF"></span><code>#CED2CF</code></td><td class="num">10.67</td><td class="num">5.36</td><td class="num">5.36</td><td class="num">5.17</td><td class="num">5.23</td><td class="num">4.97</td><td class="num">4.73</td></tr>
           <tr><td>Dark</td><td>Chrome</td><td>lightest point of the canvas</td><td><span class="sw" style="background:#223730"></span><code>#223730</code></td><td class="num">10.78</td><td class="num">6.90</td><td class="num">6.48</td><td class="num">6.98</td><td class="num">6.46</td><td class="num">6.08</td><td class="num">5.23</td></tr>
           <tr><td>Dark</td><td>Bar</td><td>pure white content, dimmed 50%</td><td><span class="sw" style="background:#333937"></span><code>#333937</code></td><td class="num">10.01</td><td class="num">6.41</td><td class="num">6.02</td><td class="num">6.48</td><td class="num">6.00</td><td class="num">5.65</td><td class="num">4.89</td></tr>
           <tr><td>Dark</td><td>Float</td><td>pure white content, dimmed 50%</td><td><span class="sw" style="background:#353F3B"></span><code>#353F3B</code></td><td class="num">9.27</td><td class="num">5.93</td><td class="num">5.57</td><td class="num">6.00</td><td class="num">5.56</td><td class="num">5.23</td><td class="num">4.55</td></tr>
@@ -234,11 +235,11 @@ body { background: var(--canvas-grain), var(--canvas-ambient); background-color:
       <h3>The six lowest pairs</h3>
       <ul class="worst">
           <li><b class="num">4.55</b> dark, <code>glass-fg-subtle</code> on float (menus, popovers, toasts) + selected row</li>
-          <li><b class="num">4.58</b> light, <code>fg-muted</code> on modal (palette, dialogs, sheets) + pressed row</li>
+          <li><b class="num">4.55</b> light, <code>fg-muted</code> on modal (palette, dialogs, sheets) + pressed row</li>
+          <li><b class="num">4.56</b> light, <code>on-accent</code> on coral button, hover</li>
           <li><b class="num">4.64</b> dark, <code>on-secondary</code> on pine button</li>
           <li><b class="num">4.65</b> dark, <code>fg-muted</code> on float (menus, popovers, toasts) + pressed row</li>
-          <li><b class="num">4.77</b> light, <code>glass-fg-subtle</code> on modal (palette, dialogs, sheets) + selected row</li>
-          <li><b class="num">4.85</b> light, <code>fg-muted</code> on float (menus, popovers, toasts) + pressed row</li>
+          <li><b class="num">4.73</b> light, <code>glass-fg-subtle</code> on modal (palette, dialogs, sheets) + selected row</li>
       </ul>
       <h3>Fallbacks</h3>
       <ul class="list">
@@ -279,7 +280,7 @@ body { background: var(--canvas-grain), var(--canvas-ambient); background-color:
     <section>
       <h2>Porting notes</h2>
       <h3>Tokens</h3>
-      <p>Replace <code>frontend/src/styles/tokens.css</code> with <code>design/glass/tokens.css</code> and keep the self-hosted font stacks. Every existing name is still there. The dark selector is now <code>[data-theme="dark"]</code> so a subtree can carry a theme; it still matches the root. Values that changed on purpose: <code>--color-overlay</code> (now the veil), the dark surface steps, <code>--shadow-pop</code> and <code>--shadow-dialog</code>, and the text tones of success, danger, warning and the restricted and confidential levels, which are a step stronger so they hold on glass.</p>
+      <p>Replace <code>frontend/src/styles/tokens.css</code> with <code>design/glass/tokens.css</code> and keep the self-hosted font stacks. Every existing name is still there. The dark selector is now <code>[data-theme="dark"]</code> so a subtree can carry a theme; it still matches the root. Values that changed on purpose: <code>--color-overlay</code> (now the veil), the dark surface steps, <code>--shadow-pop</code> and <code>--shadow-dialog</code>, the text tones of success, danger, warning and the restricted and confidential levels, which are a step stronger so they hold on glass, and the dark hover tones of the pine and destructive buttons, which now darken as they do in light so the label keeps 4.5:1.</p>
       <p>New names: <code>--canvas-ambient</code>, <code>--canvas-grain</code>, <code>--glass-tint-{chrome,bar,float,modal}</code>, <code>--glass-solid-{chrome,bar,float,modal}</code>, <code>--glass-veil</code>, <code>--glass-blur-{chrome,float,modal}</code>, <code>--glass-saturate</code>, <code>--glass-dim</code>, <code>--glass-filter-{chrome,float,modal}</code>, <code>--glass-sheen</code>, <code>--glass-border</code>, <code>--glass-highlight</code>, <code>--glass-rim</code>, <code>--glass-edge</code>, <code>--glass-divider</code>, <code>--glass-shadow-{1,2,3}</code>, <code>--glass-fill-{hover,active,selected,accent,control}</code>, <code>--glass-fg-subtle</code>, <code>--shadow-sheet</code>, <code>--focus-ring-inner</code>, <code>--focus-ring</code>, <code>--radius-xl</code>, <code>--space-2-5</code>, <code>--shell-gap</code>, <code>--duration-slow</code>, <code>--ease-in</code>, <code>--ease-spring</code>, <code>--press-scale</code>, <code>--z-{bar,float,modal,toast}</code>.</p>
       <p>In <code>index.css</code>, map the new colours, radius, shadows and easings into <code>@theme</code> as the existing ones are, and add the materials as utilities so components never spell out a backdrop filter:</p>
 <pre><code>@utility glass {
@@ -298,10 +299,12 @@ body { background: var(--canvas-grain), var(--canvas-ambient); background-color:
         <li><strong>App shell.</strong> The root paints the canvas (<code>--canvas-grain</code> over <code>--canvas-ambient</code>) and lays out three panes with an 8 px gap and 8 px padding. The sidebar becomes a floating <code>glass-chrome</code> pane with a 12 px radius instead of bare canvas.</li>
         <li><strong>Top bar.</strong> It leaves the document flow: positioned over the sheet’s scroll container, which gets <code>padding-top: var(--topbar-height)</code>. A scroll listener toggles the hairline. The level tag, saved state, presence and share live here.</li>
         <li><strong>Docked panels</strong> (Ask Syna, memory detail, thread) are <code>glass-chrome</code> siblings of the sheet, not children of it. Answers and memory text sit on a <code>paper</code> inset inside the panel.</li>
-        <li><strong>Menu, popover, slash menu, toast.</strong> Replace <code>bg-raised border shadow-pop</code> with <code>glass</code>, radius 12, items radius 8. Keyboard selection uses <code>--glass-fill-accent</code>.</li>
+        <li><strong>Menu, popover, slash menu, toast.</strong> Replace <code>bg-raised border shadow-pop</code> with <code>glass</code>, radius 12, items radius 8. Keyboard selection uses <code>--glass-fill-accent</code>. Render them in a portal on the body: the sheet clips its children, and a blurred layer inside another blurred layer shows nothing.</li>
         <li><strong>Dialog and command palette.</strong> <code>glass-modal</code>, radius 16, over a veil that uses <code>--glass-veil</code> with no blur. Choice rows, the audience preview and the palette preview stay solid.</li>
         <li><strong>Level tag.</strong> One component, three forms: filled, unfilled for dense lists, button with a chevron. The icon comes from four shield glyphs that fill up with the level’s position in the workspace list. It adds a 1 px inner line in its own colour.</li>
-        <li><strong>Memory rows.</strong> With the panel open, a row is two lines: title, then kind, source and project. Checked, level and time keep their columns.</li>
+        <li><strong>Memory rows.</strong> A row is two lines: title, then kind, source and project. Checked, level and time keep their columns; on a phone only the level stays and the title may wrap to two lines.</li>
+        <li><strong>Empty state.</strong> Left aligned and typographic: a title, one sentence, the two actions. No icon tile.</li>
+        <li><strong>Hover on message rows</strong> in chat shows a small solid toolbar, not glass: it appears on every row the pointer crosses.</li>
         <li><strong>Phone.</strong> Below 760 px the sidebar is a <code>glass-modal</code> sheet over the veil, the memory detail rises as a sheet, and the page editor gets a floating glass question field.</li>
       </ul>
       <h3>Where blur must not be used</h3>
