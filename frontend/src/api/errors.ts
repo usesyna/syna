@@ -46,6 +46,15 @@ const KNOWN_CODES: Record<string, ErrorKey> = {
   'attachment.too_large': 'tooLarge',
   'request.too_large': 'tooLarge',
   'models.endpoint_blocked': 'endpointBlocked',
+  'auth.invalid_code': 'invalidCode',
+  'auth.two_step_challenge_invalid': 'challengeExpired',
+  'auth.two_step_confirmation_required': 'confirmationRequired',
+  'auth.recent_sign_in_required': 'recentSignInRequired',
+  'workspace.two_step_required': 'workspaceTwoStep',
+  'two_step.password_required': 'twoStepPasswordRequired',
+  'two_step.not_enabled': 'twoStepNotEnabled',
+  'settings.two_step_not_set_up': 'requireNeedsOwnTwoStep',
+  'session.not_found': 'sessionGone',
 }
 
 type ErrorKey =
@@ -90,6 +99,15 @@ type ErrorKey =
   | 'instanceAdminRequired'
   | 'tooLarge'
   | 'endpointBlocked'
+  | 'invalidCode'
+  | 'challengeExpired'
+  | 'confirmationRequired'
+  | 'recentSignInRequired'
+  | 'workspaceTwoStep'
+  | 'twoStepPasswordRequired'
+  | 'twoStepNotEnabled'
+  | 'requireNeedsOwnTwoStep'
+  | 'sessionGone'
   | 'withDetail'
 
 function keyForStatus(status: number): ErrorKey {

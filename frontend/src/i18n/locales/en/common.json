@@ -215,6 +215,15 @@
     "tooLarge": "This file is too large to upload.",
     "tooLargeLimit": "This file is too large to upload: the limit is {{limit}} MB.",
     "endpointBlocked": "Syna can't connect to this address. Use a public https address, or ask an instance admin to allow it.",
+    "invalidCode": "That code isn't right. Use the current code from your authenticator app, or a recovery code you haven't used yet.",
+    "challengeExpired": "This sign-in took too long and has expired. Enter your email and password again.",
+    "confirmationRequired": "This change needs a fresh code from your authenticator app.",
+    "recentSignInRequired": "For your security, sign out and sign in again, then repeat this.",
+    "workspaceTwoStep": "This workspace asks its members to turn on two-step verification before they can open it.",
+    "twoStepPasswordRequired": "Set a password first: two-step verification protects signing in with a password.",
+    "twoStepNotEnabled": "Two-step verification is already off for this account. Reload the page.",
+    "requireNeedsOwnTwoStep": "Turn on two-step verification for your own account first, otherwise you would lose access to this workspace.",
+    "sessionGone": "This session has already ended.",
     "withDetail": "The server refused this: {{detail}}"
   },
   "load": {

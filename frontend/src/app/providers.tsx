@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
-import { isApiError, onUnauthorized } from '@/api/client'
+import { isApiError, onTwoStepRequired, onUnauthorized } from '@/api/client'
 import { queryKeys } from '@/api/hooks'
 import { TooltipProvider } from '@/components/ui/Tooltip'
 import { ThemeProvider } from '@/lib/theme'
@@ -32,6 +32,17 @@ export function Providers({ children }: { children: ReactNode }) {
       }),
     [queryClient],
   )
+
+  // A workspace that began requiring two-step verification: reload who can reach what,
+  // so the shell explains it instead of every request failing.
+  useEffect(() => {
+    let last = 0
+    return onTwoStepRequired(() => {
+      if (Date.now() - last < 5000) return
+      last = Date.now()
+      void queryClient.invalidateQueries({ queryKey: queryKeys.me })
+    })
+  }, [queryClient])
 
   return (
     <ThemeProvider>

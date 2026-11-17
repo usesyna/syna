@@ -215,6 +215,15 @@
     "tooLarge": "Questo file è troppo grande per essere caricato.",
     "tooLargeLimit": "Questo file è troppo grande per essere caricato: il limite è {{limit}} MB.",
     "endpointBlocked": "Syna non può collegarsi a questo indirizzo. Usa un indirizzo https pubblico, oppure chiedi a un amministratore dell'istanza di consentirlo.",
+    "invalidCode": "Il codice non è corretto. Usa il codice attuale della tua app di autenticazione, oppure un codice di recupero non ancora usato.",
+    "challengeExpired": "L'accesso ha impiegato troppo tempo ed è scaduto. Inserisci di nuovo email e password.",
+    "confirmationRequired": "Questa modifica richiede un codice aggiornato della tua app di autenticazione.",
+    "recentSignInRequired": "Per la tua sicurezza, esci e accedi di nuovo, poi ripeti l'operazione.",
+    "workspaceTwoStep": "Questo spazio di lavoro chiede ai suoi membri di attivare la verifica in due passaggi prima di poterlo aprire.",
+    "twoStepPasswordRequired": "Imposta prima una password: la verifica in due passaggi protegge l'accesso con password.",
+    "twoStepNotEnabled": "La verifica in due passaggi è già disattivata per questo account. Ricarica la pagina.",
+    "requireNeedsOwnTwoStep": "Attiva prima la verifica in due passaggi sul tuo account, altrimenti perderesti l'accesso a questo spazio di lavoro.",
+    "sessionGone": "Questa sessione è già terminata.",
     "withDetail": "Il server ha rifiutato la richiesta: {{detail}}"
   },
   "load": {
