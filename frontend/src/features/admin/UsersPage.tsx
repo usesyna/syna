@@ -262,6 +262,7 @@ function ChangeDialog({
         ? unwrap(
             api.POST('/api/v1/instance/users/{user_id}/two-step/reset', {
               params: { path: { user_id: user.id } },
+              body: {},
             }),
           )
         : unwrap(
