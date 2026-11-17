@@ -731,7 +731,7 @@ export function LabelInput({
   )
   return (
     <div className="grid gap-2">
-      <div className="flex min-h-(--control-md) flex-wrap items-center gap-1 rounded-sm border border-border-control bg-surface px-1.5 py-1 focus-within:border-focus focus-within:ring-3 focus-within:ring-focus-soft">
+      <div className="flex min-h-(--control-md) flex-wrap items-center gap-1 rounded-sm border border-border-control bg-surface px-1.5 py-1 focus-within:border-focus focus-within:shadow-[inset_0_0_0_0.5px_var(--color-focus),0_0_0_3px_var(--color-focus-soft)]">
         {labels.map((item) => (
           <span
             key={item}
