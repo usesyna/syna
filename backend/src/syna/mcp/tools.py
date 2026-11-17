@@ -314,6 +314,25 @@ async def still_authorized(call: Call, *, writes: bool = False, rolled_back: boo
     if refusal == "changed":
         target = TOOLS[call.tool].target if call.tool in TOOLS else "item"
         raise ToolError(f"{target}.not_found", f"{target.replace('_', ' ').capitalize()} not found")
+    if refusal == "busy":
+        raise ToolError(
+            "server.busy",
+            "What this answer was made from changed while it was made: make the call again.",
+        )
+
+
+def _recheck_items(call: Call, item_ids: list[uuid.UUID]) -> None:
+    """Memory items an answer shows without loading them: they must all still be readable,
+    under the person's access as it is, when the final check runs."""
+    if not item_ids:
+        return
+    scope = permissions.access_scope_cte(call.principal)
+    call.authorization.recheck(
+        select(MemoryItem.id)
+        .join(scope, memory_access.readable(call.principal, scope))
+        .where(MemoryItem.id.in_(item_ids)),
+        [(item_id,) for item_id in set(item_ids)],
+    )
 
 
 async def _audit_write(
@@ -602,13 +621,12 @@ async def search(call: Call, args: Search) -> Outcome:
         cursor=args.cursor,
         match="any",
     )
+    # Hits are not loaded as objects: the person's access as it is right before the answer
+    # leaves (project, level, audience, trash, review) is applied to them again then.
+    _recheck_items(call, [hit.item_id for hit in results.hits])
     names = await Names.load(call.session, {hit.workspace_id for hit in results.hits})
     hits, lines = [], []
     for number, hit in enumerate(results.hits, start=1):
-        # A hit is not loaded as an object: it is followed with what the search read.
-        call.authorization.follow(
-            MemoryItem, hit.item_id, project_id=hit.project_id, level_rank=hit.level_rank
-        )
         level = names.level(hit.workspace_id, hit.level_rank)
         snippet = _snippet(hit.snippet)
         hits.append(

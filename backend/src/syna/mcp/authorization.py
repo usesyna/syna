@@ -35,10 +35,11 @@ seen, or waits for the write.
 import functools
 import uuid
 from collections import defaultdict
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
-from sqlalchemy import event, inspect, select
+from sqlalchemy import Select, event, inspect, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Mapper, ORMExecuteState, Session, UOWTransaction
 
@@ -49,9 +50,17 @@ from syna.auth.principal import Principal, principal_of_token
 from syna.workspaces.models import ProjectMember, Role, WorkspaceMember
 
 # The columns access to a content row depends on, when its table has them.
-_ACCESS_COLUMNS = ("project_id", "level_rank", "audience_id", "trashed_at", "review_status")
+_ACCESS_COLUMNS = (
+    "project_id",
+    "level_rank",
+    "audience_id",
+    "is_private",
+    "trashed_at",
+    "review_status",
+)
 
-type Refusal = Literal["revoked", "changed"]
+# ``busy``: what an answer was computed from changed; the same call can be made again.
+type Refusal = Literal["revoked", "changed", "busy"]
 
 
 @functools.cache
@@ -131,6 +140,11 @@ class Authorization:
     written: set[str] = field(default_factory=set)
     # A row the call loaded had changed already when the call changed its table.
     stale: bool = False
+    # Statements that read, under the person's access as it is when they run, the rows an
+    # answer was made from; what they read then; the refusal when they read otherwise.
+    rechecks: list[tuple[Select[Any], frozenset[tuple[Any, ...]], Refusal]] = field(
+        default_factory=list
+    )
 
     async def start(self, session: AsyncSession, principal: Principal) -> Refusal | None:
         """Note what the token allows now and follow what the session loads from here on."""
@@ -166,6 +180,9 @@ class Authorization:
             return "revoked"
         if await self._content_changed(session, rolled_back):
             return "changed"
+        for query, rows, refusal in self.rechecks:
+            if frozenset(tuple(row) for row in await session.execute(query)) != rows:
+                return refusal
         return None
 
     def _lost(self, now: _Scope, rolled_back: bool) -> bool:
@@ -190,11 +207,29 @@ class Authorization:
         of a query), with the access columns it was read with."""
         self.loaded.setdefault((cls, (identity,)), access)
 
+    def recheck(
+        self, query: Select[Any], rows: Iterable[tuple[Any, ...]], refusal: Refusal = "changed"
+    ) -> None:
+        """An answer made from rows read as plain values (search hits) leaves only if
+        ``query``, which applies the person's access as it is when it runs, reads exactly
+        ``rows`` with the final check."""
+        self.rechecks.append((query, frozenset(rows), refusal))
+
+    async def fingerprint(
+        self, session: AsyncSession, query: Select[Any], refusal: Refusal = "busy"
+    ) -> None:
+        """Read ``query`` now, before an answer is computed from what it selects (the rows a
+        total counts), and again with the final check: the answer leaves only if it reads
+        the same then."""
+        rows = [tuple(row) for row in await session.execute(query)]
+        self.recheck(query, rows, refusal)
+
     def rebase(self) -> None:
         """Forget the content loaded so far: for a tool that reads again what it returns and
         leaves out what changed (``ask``), after expiring the session."""
         self.loaded.clear()
         self.written_rows.clear()
+        self.rechecks.clear()
 
     def _loaded(self, session: Session, instance: object) -> None:
         state = inspect(instance)

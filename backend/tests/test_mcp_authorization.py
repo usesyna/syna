@@ -22,6 +22,7 @@ from syna.db import SessionLocal
 from syna.mcp import tools
 from syna.memory.models import MemoryItem
 from syna.messaging.models import Conversation
+from syna.messaging.tasks import sync_memory
 from syna.pages import document
 from syna.pages.models import Page
 from syna.pages.realtime import RoomManager, rooms
@@ -30,7 +31,7 @@ from syna.workspaces.models import WorkspaceMember
 from .conftest import Api, World, wait_until_blocked
 from .database_support import add_property, create_database, create_row
 from .mcp_support import call, connect, ok
-from .messaging import create_channel, history
+from .messaging import create_channel, history, post
 from .search_support import run_jobs
 from .test_mcp_conversations import revoke
 from .test_pages_realtime import Collaborator, Server, eventually, server  # noqa: F401
@@ -577,4 +578,100 @@ async def test_content_loaded_before_a_statement_changed_its_table_is_still_comp
         late = await call(client, "trash_rows", database_id=database["id"], row_ids=[row["id"]])
 
     assert late.error["code"] == "database_row.not_found"
+    assert SECRET not in late.dump()
+
+
+async def _made_private(world: World, channel: dict, note: dict) -> None:
+    response = await world.editor.client.patch(
+        f"/conversations/{channel['id']}", json={"is_private": True}
+    )
+    assert response.status_code == 200, response.text
+
+
+async def _trashed(world: World, channel: dict, note: dict) -> None:
+    await _set(
+        MemoryItem,
+        MemoryItem.id == uuid.UUID(note["id"]),
+        trashed_at=func.now(),
+        trash_reason="user",
+    )
+
+
+async def _held_for_review(world: World, channel: dict, note: dict) -> None:
+    await _set(
+        MemoryItem,
+        MemoryItem.id == uuid.UUID(note["id"]),
+        kind="fact",
+        origin="auto",
+        review_status="pending",
+    )
+
+
+@pytest.mark.parametrize("change", [_made_private, _trashed, _held_for_review])
+async def test_search_hits_pass_the_readers_current_visibility_before_they_leave(
+    api: Api, world: World, monkeypatch: pytest.MonkeyPatch, change
+) -> None:
+    """Hits are read as plain values: right before the answer leaves, the reader's access
+    as it is now is applied to them again, every part of it (a public channel made
+    private, an item trashed, a fact held for review), not only project and level."""
+    channel = await create_channel(world.editor, world.general, "Launch", level_rank=0)
+    await post(world.editor, channel, f"the {SECRET} waits")
+    await sync_memory.func(conversation_id=channel["id"])
+    _, owner_token = await api.token(world.owner)
+    async with connect(owner_token["token"]) as client:
+        note = (
+            await ok(
+                client,
+                "create_note",
+                project_id=world.general,
+                title=f"{SECRET} note",
+                text=f"The {SECRET} note.",
+                level_rank=0,
+            )
+        ).data["item"]
+    await run_jobs()
+    _, created = await api.token(world.viewer, include_conversations=True)
+    async with connect(created["token"]) as client:
+        found = await ok(client, "search", query=SECRET)
+    titles = " ".join(hit["title"] or "" for hit in found.data["hits"])
+    assert "Launch" in titles, titles
+    assert f"{SECRET} note" in titles, titles
+    spec = tools.TOOLS["search"]
+
+    async def then_changed(call, args):
+        outcome = await spec.handler(call, args)
+        await change(world, channel, note)
+        return outcome
+
+    monkeypatch.setitem(tools.TOOLS, "search", dataclasses.replace(spec, handler=then_changed))
+    async with connect(created["token"]) as client:
+        late = await call(client, "search", query=SECRET)
+
+    assert late.error["code"] == "memory_item.not_found"
+    assert SECRET not in late.dump()
+
+
+async def test_message_hits_pass_the_readers_current_access_before_they_leave(
+    api: Api, world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A public channel the reader never joined, made private while their search runs:
+    its messages do not leave."""
+    channel = await create_channel(world.editor, world.general, "Launch", level_rank=0)
+    await post(world.editor, channel, f"the {SECRET} waits")
+    _, created = await api.token(world.viewer, include_conversations=True)
+    spec = tools.TOOLS["search_messages"]
+
+    async def then_private(call, args):
+        outcome = await spec.handler(call, args)
+        assert SECRET in outcome.text
+        await _made_private(world, channel, {})
+        return outcome
+
+    monkeypatch.setitem(
+        tools.TOOLS, "search_messages", dataclasses.replace(spec, handler=then_private)
+    )
+    async with connect(created["token"]) as client:
+        late = await call(client, "search_messages", query=SECRET)
+
+    assert late.error["code"] == "conversation.not_found"
     assert SECRET not in late.dump()
