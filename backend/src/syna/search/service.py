@@ -103,6 +103,7 @@ __all__ = [
     "Match",
     "Readable",
     "RetrievedChunk",
+    "Rewritten",
     "SearchFilters",
     "SearchHit",
     "SearchResults",
@@ -362,6 +363,20 @@ def _readable_chunks(
 
 
 @dataclass(frozen=True, slots=True)
+class Rewritten:
+    """A query a model wrote from earlier answers (a follow-up made standalone).
+
+    It may carry content of ``workspace_id`` up to ``level_rank``: it is embedded
+    only by that workspace's provider, within its ceiling. Other workspaces are
+    searched by meaning with ``words``, what the person typed.
+    """
+
+    words: str
+    workspace_id: uuid.UUID
+    level_rank: int
+
+
+@dataclass(frozen=True, slots=True)
 class _QueryVector:
     model: str
     dimensions: int
@@ -369,8 +384,36 @@ class _QueryVector:
     vector: list[float]
 
 
+def _embedding_jobs(
+    groups: list[list[uuid.UUID]],
+    query: str,
+    rewritten: Rewritten | None,
+    ceilings: dict[uuid.UUID, int | None],
+) -> list[tuple[str, list[uuid.UUID], int]]:
+    """What each group of workspaces sharing a model embeds: text, workspaces, level."""
+    if rewritten is None:
+        # The query is the caller's own text, not content of a level.
+        return [(query, workspace_ids, 0) for workspace_ids in groups]
+    jobs = []
+    origin, words = rewritten.workspace_id, _clean(rewritten.words)
+    ceiling = ceilings.get(origin)
+    for workspace_ids in groups:
+        if origin in workspace_ids and (ceiling is None or rewritten.level_rank <= ceiling):
+            jobs.append((query, [origin], rewritten.level_rank))
+            workspace_ids = [
+                workspace_id for workspace_id in workspace_ids if workspace_id != origin
+            ]
+        if workspace_ids and words:
+            jobs.append((words, workspace_ids, 0))
+    return jobs
+
+
 async def _query_vectors(
-    session: AsyncSession, user_id: uuid.UUID | None, query: str, workspaces: list[Workspace]
+    session: AsyncSession,
+    user_id: uuid.UUID | None,
+    query: str,
+    workspaces: list[Workspace],
+    rewritten: Rewritten | None = None,
 ) -> tuple[list[_QueryVector], Notice | None]:
     """Embed the query once per embedding model of the target workspaces."""
     groups: dict[tuple[str, str | None], list[uuid.UUID]] = {}
@@ -382,15 +425,20 @@ async def _query_vectors(
         groups.setdefault((model_config.model, model_config.base_url), []).append(workspace.id)
     if not groups:
         return [], "no_model"
+    ceilings = {
+        workspace.id: get_settings(workspace).external_processing_max_rank
+        for workspace in workspaces
+    }
     vectors = []
-    for workspace_ids in groups.values():
+    for embedded, workspace_ids, level_rank in _embedding_jobs(
+        list(groups.values()), query, rewritten, ceilings
+    ):
         try:
-            # The query is the caller's own text, not content of a level.
             embeddings = await asyncio.wait_for(
                 llm.embed(
-                    [query],
+                    [embedded],
                     feature="search.query",
-                    max_level_rank=0,
+                    max_level_rank=level_rank,
                     workspace_id=workspace_ids[0],
                     user_id=user_id,
                 ),
@@ -606,6 +654,7 @@ async def _ranked_chunks(
     filters: SearchFilters,
     within_ceiling: bool,
     match: Match,
+    rewritten: Rewritten | None = None,
 ) -> tuple[list[_Scored], Mode, Notice | None]:
     """Every candidate chunk with its fused score, best first."""
     base = _readable_chunks(
@@ -616,7 +665,7 @@ async def _ranked_chunks(
         lists = [await _any_word_candidates(session, base, question)]
     else:
         lists = [await _text_candidates(session, base, query)]
-    query_vectors, notice = await _query_vectors(session, user_id, query, workspaces)
+    query_vectors, notice = await _query_vectors(session, user_id, query, workspaces, rewritten)
     for query_vector in query_vectors:
         lists.append(await _vector_candidates(session, base, query_vector))
     current = await _still_readable(
@@ -894,6 +943,7 @@ async def retrieve(
     k: int = 8,
     within_ceiling: bool = True,
     match: Match = "any",
+    rewritten: Rewritten | None = None,
 ) -> list[RetrievedChunk]:
     """The ``k`` passages that best match ``query`` among what the caller can read.
 
@@ -908,6 +958,9 @@ async def retrieve(
     ranked by how much of the question it covers, rare words weighing more,
     and by how close together they are. Chunks matching only common words are
     dropped. The vectors, when there are any, are fused with this ranking.
+
+    Pass ``rewritten`` when a model wrote ``query`` from earlier answers (see
+    :class:`Rewritten`).
     """
     query = _clean(query)
     workspaces = await _workspaces(session, principal, workspace_ids)
@@ -924,6 +977,7 @@ async def retrieve(
         k=k,
         within_ceiling=within_ceiling,
         match=match,
+        rewritten=rewritten,
     )
 
 
@@ -1006,9 +1060,19 @@ async def _passages(
     k: int,
     within_ceiling: bool,
     match: Match,
+    rewritten: Rewritten | None = None,
 ) -> list[RetrievedChunk]:
     scored, _, _ = await _ranked_chunks(
-        session, visibility, user_id, query, workspaces, project_ids, filters, within_ceiling, match
+        session,
+        visibility,
+        user_id,
+        query,
+        workspaces,
+        project_ids,
+        filters,
+        within_ceiling,
+        match,
+        rewritten,
     )
     top = scored[:k]
     loaded = await _load(session, visibility, [entry.candidate.chunk_id for entry in top])

@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.ask import conversations
 from syna.ask import service as ask_service
+from syna.ask.models import AskTurn
 from syna.auth import service as auth_service
 from syna.db import SessionLocal
 from syna.memory import service as memory
@@ -257,3 +258,85 @@ async def test_a_replayed_answer_declares_the_current_level_of_its_sources(
     await ask(world.owner.client, "And where?", conversation_id=first["conversation_id"])
 
     assert declared == [30]
+
+
+# --- A follow-up rewritten from earlier answers ------------------------------------------
+
+
+@pytest.fixture
+async def gate(db: AsyncSession, world: World, fake: FakeChat) -> uuid.UUID:
+    """An Acme note of level 10, and readable content of level 0 elsewhere."""
+    code = await note(
+        db, world.owner, world.general, "Gate code", "The gate code is 4471.", level_rank=10
+    )
+    await note(db, world.owner, world.general, "Falcon colour", "The falcon is grey.", level_rank=0)
+    await note(
+        db, world.owner, world.other_general, "Heron diet", "The heron eats fish.", level_rank=0
+    )
+    await run_jobs()
+    return code.id
+
+
+def record(monkeypatch: pytest.MonkeyPatch, name: str) -> list[dict]:
+    """The keyword arguments of every call of ``syna.llm.<name>``."""
+    calls, original = [], getattr(ask_service.llm, name)
+
+    async def recorded(*args, **kwargs):
+        calls.append({"input": args[0], **kwargs})
+        return await original(*args, **kwargs)
+
+    monkeypatch.setattr(ask_service.llm, name, recorded)
+    return calls
+
+
+async def test_a_rewritten_query_is_embedded_only_for_the_workspace_it_came_from(
+    monkeypatch: pytest.MonkeyPatch, world: World, fake: FakeChat, gate: uuid.UUID
+) -> None:
+    first = await ask(world.editor.client, "gate code")
+    assert "4471" in first["answer"]
+    embedded = record(monkeypatch, "embed")
+    fake.rewrite = "where is the gate 4471"
+
+    await ask(world.editor.client, "And where?", conversation_id=first["conversation_id"])
+
+    rewritten = [call for call in embedded if "4471" in call["input"][0]]
+    assert rewritten
+    for call in rewritten:
+        assert call["workspace_id"] == uuid.UUID(world.acme)
+        assert call["max_level_rank"] == 10
+    # Every other workspace searched by meaning with the asker's own words.
+    others = [call for call in embedded if call["workspace_id"] != uuid.UUID(world.acme)]
+    assert {call["input"][0] for call in others} <= {"And where?"}
+
+
+async def test_a_rewritten_query_counts_in_the_level_of_the_answer(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch, world: World, fake: FakeChat, gate: uuid.UUID
+) -> None:
+    first = await ask(world.editor.client, "gate code", workspace_id=world.acme)
+    streamed = record(monkeypatch, "stream")
+    fake.rewrite = "what colour is the falcon"
+
+    turn = await ask(
+        world.editor.client, "And its colour?", conversation_id=first["conversation_id"]
+    )
+
+    assert turn["outcome"] == "answered"
+    assert [source["title"] for source in turn["sources"]] == ["Falcon colour"]
+    [call] = streamed
+    assert call["max_level_rank"] == 10
+    saved = await db.get(AskTurn, uuid.UUID(turn["id"]))
+    assert saved.level_rank == 10
+
+
+async def test_a_rewritten_query_is_not_given_to_the_model_of_another_workspace(
+    world: World, fake: FakeChat, gate: uuid.UUID
+) -> None:
+    first = await ask(world.editor.client, "gate code")
+    fake.rewrite = "what does the heron eat"
+
+    turn = await ask(world.editor.client, "And then?", conversation_id=first["conversation_id"])
+
+    assert [source["title"] for source in turn["sources"]] == ["Heron diet"]
+    [_, prompt] = fake.prompts()
+    assert "And then?" in prompt
+    assert "what does the heron eat" not in prompt
