@@ -48,6 +48,9 @@ class Principal:
     project_ids: frozenset[uuid.UUID] | None = None
     # Set when the token cannot read above a level.
     max_level_rank: int | None = None
+    # False for a token created without the conversations option: private channels
+    # and direct conversations stay out of its reach.
+    conversations: bool = True
 
 
 async def principal_from_session_token(session: AsyncSession, token: str) -> Principal | None:
@@ -92,6 +95,7 @@ async def principal_from_access_token(session: AsyncSession, token: str) -> Prin
         token_id=pat.id,
         project_ids=frozenset(pat.project_ids) if pat.project_ids is not None else None,
         max_level_rank=pat.max_level_rank,
+        conversations=pat.conversations,
     )
 
 
