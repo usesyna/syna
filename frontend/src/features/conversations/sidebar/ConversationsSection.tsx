@@ -475,13 +475,16 @@ function ArrangedRow({
 }
 
 const LEVEL_DOT: Record<string, string> = {
-  public: 'bg-level-public',
-  internal: 'bg-level-internal',
-  restricted: 'bg-level-restricted',
-  confidential: 'bg-level-confidential',
+  public: 'border-level-public',
+  internal: 'border-level-internal',
+  restricted: 'border-level-restricted',
+  confidential: 'border-level-confidential',
 }
 
-/** A channel's level when it differs from its project's: a dot, named in a tooltip. */
+/**
+ * A channel's level when it differs from its project's: a hollow dot, named in a tooltip. Hollow,
+ * so that a warm level never reads as a second unread badge.
+ */
 function LevelDot({ level }: { level: Level }) {
   const { t } = useTranslation()
   const name = levelName(level, t)
@@ -491,8 +494,8 @@ function LevelDot({ level }: { level: Level }) {
       <span className="inline-grid size-4 shrink-0 place-items-center">
         <i
           aria-hidden
-          className={cn('size-1.5 rounded-full', key && LEVEL_DOT[key])}
-          style={key ? undefined : { backgroundColor: level.color }}
+          className={cn('size-1.5 rounded-full border-[1.5px]', key && LEVEL_DOT[key])}
+          style={key ? undefined : { borderColor: level.color }}
         />
         <span className="sr-only">{name}</span>
       </span>
