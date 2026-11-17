@@ -521,7 +521,8 @@
         "summary": "summary",
         "labels": "labels"
       }
-    }
+    },
+    "narrow": "Only if: narrow down the items it acts on"
   },
   "names": {
     "summarise": "Summarise items",

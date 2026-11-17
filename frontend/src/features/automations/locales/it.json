@@ -521,7 +521,8 @@
         "summary": "riassunto",
         "labels": "etichette"
       }
-    }
+    },
+    "narrow": "Solo se: restringi gli elementi su cui agisce"
   },
   "names": {
     "summarise": "Riassumi elementi",

@@ -405,25 +405,46 @@ function SentenceBuilder({
       onOpenChange={(next) => onOpenChange(next ? part : null)}
     >
       <PopoverTrigger asChild>
-        <button
-          type="button"
-          aria-label={t('editor.editPart', {
-            part: t(`editor.parts.${part}`),
-            text: typeof text === 'string' ? text : '',
-          })}
-          aria-invalid={invalid(part) || undefined}
-          className={cn(
-            'syna-token inline cursor-pointer rounded-xs px-0.5 text-left text-secondary-text [box-decoration-break:clone]',
-            'underline decoration-secondary/40 decoration-dotted decoration-2 underline-offset-[0.3em]',
-            'transition-[background-color,text-decoration-color] duration-(--duration-fast) ease-out',
-            'hover:bg-secondary-soft hover:decoration-secondary data-[state=open]:bg-secondary-soft data-[state=open]:decoration-secondary',
-            'aria-invalid:text-danger-text aria-invalid:decoration-danger',
-            dashed &&
-              'inline-flex items-center gap-1 rounded-sm border border-dashed border-border-control px-2 align-middle text-sm font-medium text-fg-muted no-underline hover:text-fg',
-          )}
-        >
-          {text}
-        </button>
+        {dashed ? (
+          <button
+            type="button"
+            aria-label={t('editor.narrow')}
+            aria-invalid={invalid(part) || undefined}
+            className={cn(
+              'inline-flex cursor-pointer items-center gap-1 rounded-sm border border-dashed border-border-control px-2 py-0.5 text-sm font-medium text-fg-muted',
+              'transition-colors duration-(--duration-fast) ease-out hover:bg-secondary-soft hover:text-fg data-[state=open]:bg-secondary-soft',
+              'aria-invalid:border-danger aria-invalid:text-danger-text',
+            )}
+          >
+            {text}
+          </button>
+        ) : (
+          // A span, not a button: a button cannot wrap across lines inside the sentence.
+          <span
+            role="button"
+            tabIndex={0}
+            aria-label={t('editor.editPart', {
+              part: t(`editor.parts.${part}`),
+              text: typeof text === 'string' ? text : '',
+            })}
+            aria-invalid={invalid(part) || undefined}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter' || event.key === ' ') {
+                event.preventDefault()
+                event.currentTarget.click()
+              }
+            }}
+            className={cn(
+              'syna-token cursor-pointer rounded-xs px-0.5 text-secondary-text [box-decoration-break:clone]',
+              'underline decoration-secondary/40 decoration-dotted decoration-2 underline-offset-[0.3em]',
+              'transition-[background-color,text-decoration-color] duration-(--duration-fast) ease-out',
+              'hover:bg-secondary-soft hover:decoration-secondary data-[state=open]:bg-secondary-soft data-[state=open]:decoration-secondary',
+              'aria-invalid:text-danger-text aria-invalid:decoration-danger',
+            )}
+          >
+            {text}
+          </span>
+        )}
       </PopoverTrigger>
       <PopoverContent
         align="start"
