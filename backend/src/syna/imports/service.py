@@ -106,8 +106,15 @@ async def _check_target(
     access: ProjectAccess,
     parent_page_id: uuid.UUID | None,
     level_rank: int | None,
+    *,
+    keep: int | None = None,
 ) -> int:
-    """The level of the imported pages: by default the parent's, or the project's at the root."""
+    """The level of the imported pages.
+
+    ``level_rank`` when given; otherwise ``keep``, raised to the parent's level
+    when the parent requires more; otherwise the parent's, or the project's at
+    the root.
+    """
     if parent_page_id is None:
         floor = None
         default = await session.scalar(
@@ -125,7 +132,12 @@ async def _check_target(
         if found.page.kind is not PageKind.DOC:
             raise _conflict("Pages can only be imported under a doc page")
         floor = default = found.page.level_rank
-    level = default if level_rank is None else level_rank
+    if level_rank is not None:
+        level = level_rank
+    elif keep is not None:
+        level = keep if floor is None else max(keep, floor)
+    else:
+        level = default
     if floor is not None and level < floor:
         raise _conflict("A page cannot be less confidential than its parent")
     await ensure_level_exists(session, access.workspace_id, level)
@@ -264,24 +276,51 @@ async def change_target(
     row: Import,
     changes: dict[str, Any],
 ) -> None:
-    """Choose another parent page or level before confirming."""
+    """Choose another parent page or level before confirming.
+
+    Another parent never lowers the level: it is kept, or raised to the
+    parent's. Only an explicit lower ``level_rank`` lowers it, for someone
+    cleared for both levels, and the change is recorded with who gains access.
+    """
     if row.state is not ImportState.ANALYZED:
         raise _conflict("Only an import that is not confirmed yet can change its target")
     access = await permissions.require_project_access(
         session, principal, row.project_id, Role.EDITOR
     )
+    await _lock_project(session, row.project_id)
     parent_page_id = changes.get("parent_page_id", row.parent_page_id)
-    # A new parent without a level takes the parent's level by default.
-    level_rank = changes.get("level_rank")
-    if level_rank is None and "parent_page_id" not in changes:
-        level_rank = row.level_rank
-    row.level_rank = await _check_target(session, principal, access, parent_page_id, level_rank)
+    old = row.level_rank
+    level = await _check_target(
+        session, principal, access, parent_page_id, changes.get("level_rank"), keep=old
+    )
+    gained = 0
+    if level < old:
+        permissions.ensure_can_assign_level(access, old)
+        gained = await audience_size(
+            session, row.workspace_id, row.project_id, level
+        ) - await audience_size(session, row.workspace_id, row.project_id, old)
+    row.level_rank = level
     row.parent_page_id = parent_page_id
     if row.archive_id is not None:
         archive = await session.get(Attachment, row.archive_id)
         if archive is not None:
-            archive.level_rank = row.level_rank
+            archive.level_rank = level
     await session.flush()
+    await _emit(
+        session,
+        row,
+        "change_target",
+        parent_page_id=parent_page_id,
+        gained_access=gained,
+        **{"from": old, "to": level},
+    )
+
+
+async def _lock_project(session: AsyncSession, project_id: uuid.UUID) -> None:
+    """Hold off tree and level changes in the project until the transaction ends."""
+    await session.execute(
+        select(Project.id).where(Project.id == project_id).with_for_update(read=True)
+    )
 
 
 async def confirm(session: AsyncSession, principal: Principal, row: Import) -> None:
@@ -293,6 +332,7 @@ async def confirm(session: AsyncSession, principal: Principal, row: Import) -> N
     access = await permissions.require_project_access(
         session, principal, row.project_id, Role.EDITOR
     )
+    await _lock_project(session, row.project_id)
     await _check_target(session, principal, access, row.parent_page_id, row.level_rank)
     _set_state(row, ImportState.QUEUED)
     row.error = None

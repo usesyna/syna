@@ -18,7 +18,7 @@ from syna.imports.models import Import, ImportState
 from syna.storage import tasks as storage_tasks
 from syna.storage.models import Attachment
 
-from .conftest import Actor, World
+from .conftest import Actor, Api, World
 from .documents import PNG, make_pdf, make_zip
 
 WIKI = "0123456789abcdef0123456789abcdef"
@@ -400,6 +400,91 @@ async def test_the_target_can_change_before_confirming_and_cancel_drops_the_arch
     await storage_tasks.purge.func()
     assert await db.scalar(select(Attachment.id)) is None
     assert (await world.admin.client.post(f"/imports/{import_id}/confirm")).status_code == 409
+
+
+async def test_a_new_parent_never_lowers_the_level_of_an_import(
+    world: World, api: Api, db: AsyncSession
+) -> None:
+    public = await world.owner.client.post(
+        f"/projects/{world.general}/pages",
+        json={"title": "Public", "kind": "doc", "level_rank": 0},
+    )
+    restricted = await world.owner.client.post(
+        f"/projects/{world.general}/pages",
+        json={"title": "Restricted", "kind": "doc", "level_rank": 20},
+    )
+    analysis = await analyze(world.owner, world.general, notion_export(), level_rank=30)
+    import_id = analysis.json()["id"]
+
+    moved = await world.owner.client.patch(
+        f"/imports/{import_id}", json={"parent_page_id": public.json()["id"]}
+    )
+
+    assert moved.status_code == 200, moved.text
+    assert moved.json()["target"]["level_rank"] == 30
+    assert moved.json()["target"]["audience"] == 1
+    assert await db.scalar(select(Attachment.level_rank)) == 30
+    listed = await world.viewer.client.get(f"/projects/{world.general}/attachments")
+    assert listed.json() == []
+
+    # A parent that requires more raises it; lowering is an explicit, recorded choice.
+    low = await analyze(world.owner, world.general, obsidian_vault(), level_rank=10)
+    raised = await world.owner.client.patch(
+        f"/imports/{low.json()['id']}", json={"parent_page_id": restricted.json()["id"]}
+    )
+    assert raised.json()["target"]["level_rank"] == 20
+
+    lowered = await world.owner.client.patch(f"/imports/{import_id}", json={"level_rank": 0})
+    assert lowered.status_code == 200, lowered.text
+    assert lowered.json()["target"] == {
+        "parent_page_id": public.json()["id"],
+        "level_rank": 0,
+        "audience": 4,
+    }
+    [recorded, *_] = await api.audit(world.owner, world.acme, action="import.change_target")
+    assert recorded["target_id"] == import_id
+    assert recorded["metadata"]["from"] == 30
+    assert recorded["metadata"]["to"] == 0
+    assert recorded["metadata"]["gained_access"] == 3
+
+
+async def test_lowering_an_import_needs_clearance_for_both_levels(world: World, api: Api) -> None:
+    analysis = await analyze(world.admin, world.general, notion_export(), level_rank=20)
+    import_id = analysis.json()["id"]
+    capped, _ = await api.token(world.admin, max_level_rank=10)
+
+    # The import is above the token's level: it does not exist for it.
+    assert (await capped.patch(f"/imports/{import_id}", json={"level_rank": 0})).status_code == 404
+    lowered = await world.admin.client.patch(f"/imports/{import_id}", json={"level_rank": 10})
+    assert lowered.status_code == 200, lowered.text
+    assert lowered.json()["target"]["level_rank"] == 10
+
+
+async def test_confirming_checks_the_parent_as_it_is_now(world: World) -> None:
+    parent = await world.admin.client.post(
+        f"/projects/{world.general}/pages", json={"title": "Imports", "kind": "doc"}
+    )
+    parent_id = parent.json()["id"]
+    analysis = await analyze(world.admin, world.general, notion_export(), parent_page_id=parent_id)
+    import_id = analysis.json()["id"]
+    assert analysis.json()["target"]["level_rank"] == 10
+
+    raised = await world.admin.client.put(f"/pages/{parent_id}/level", json={"level_rank": 20})
+    assert raised.status_code == 200, raised.text
+    refused = await world.admin.client.post(f"/imports/{import_id}/confirm")
+    assert refused.status_code == 409
+    assert (await world.admin.client.get(f"/imports/{import_id}")).json()["state"] == "analyzed"
+
+    # Confirmed, then the parent goes to the trash before the run: nothing is created.
+    assert (
+        await world.admin.client.patch(f"/imports/{import_id}", json={"parent_page_id": parent_id})
+    ).json()["target"]["level_rank"] == 20
+    assert (await world.admin.client.post(f"/imports/{import_id}/confirm")).status_code == 200
+    assert (await world.admin.client.delete(f"/pages/{parent_id}")).status_code in (200, 204)
+    await tasks.run.func(import_id=import_id)
+    failed = (await world.admin.client.get(f"/imports/{import_id}")).json()
+    assert failed["state"] == "failed"
+    assert failed["root_page_id"] is None
 
 
 # --- Permissions ------------------------------------------------------------
