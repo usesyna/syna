@@ -1,0 +1,885 @@
+"""Rows: values, order, duplication, the trash, bulk changes, templates and plain text.
+
+A row is a page of kind ``row`` under its database page, so creating,
+trashing, restoring and purging it goes through ``syna.pages.service``: it
+takes the level of the database (or a higher one), its body is a page document
+with revisions, and trashing the database trashes its rows.
+
+Writing values
+--------------
+* Every update checks the version the caller read (``base_version``) against
+  ``database_rows.version`` under a row lock: a stale write is refused with 409.
+* A relation or files cell may hold rows or files the caller cannot read. They
+  are never shown to the caller, and an update keeps them: the caller replaces
+  only what it can see.
+* A two-way relation is kept consistent on both sides in the same transaction.
+* ``database_row.update`` carries the changed values in its payload, enough
+  for a realtime channel to broadcast the change.
+"""
+
+import uuid
+from collections.abc import Iterable, Mapping, Sequence
+from datetime import UTC, datetime
+from typing import Any
+
+from sqlalchemy import func, select, text, update
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from syna import events, permissions
+from syna.databases.access import (
+    DatabaseAccess,
+    Reader,
+    RowAccess,
+    conflict,
+    get_row,
+    load_database,
+    not_found,
+)
+from syna.databases.compute import Computer, row_from, rows_select
+from syna.databases.models import DatabaseRow, DatabaseTemplate
+from syna.databases.properties import (
+    AUTOMATIC,
+    COMPUTED,
+    REFERENCE_TYPES,
+    TITLE_ID,
+    Property,
+    PropertyType,
+    Schema,
+    clean_value,
+    invalid,
+    is_empty,
+)
+from syna.databases.query import row_json
+from syna.pages import document
+from syna.pages import service as pages
+from syna.pages.models import Page, PageKind
+from syna.pages.service import PageAccess
+from syna.permissions import Principal
+from syna.storage.models import Attachment
+from syna.workspaces.models import Role, WorkspaceMember
+
+T = PropertyType
+MAX_BULK = 500
+_UNSET: Any = object()
+
+
+# --- Values -----------------------------------------------------------------
+
+
+def clean_input(
+    schema: Schema, raw: Mapping[str, Any], *, skip_unknown: bool = False
+) -> tuple[dict[str, Any], str | None]:
+    """Values written by a client, keyed by property id (or exact name), and the title if any."""
+    cleaned: dict[str, Any] = {}
+    title = None
+    for key, value in raw.items():
+        prop = schema.get(key) or schema.by_name(key)
+        if prop is None:
+            if skip_unknown:
+                continue
+            raise invalid(f"Unknown property {key!r}")
+        if prop.type is T.TITLE:
+            title = clean_value(prop, value) if value is not None else ""
+        else:
+            cleaned[prop.id] = clean_value(prop, value)
+    return cleaned, title
+
+
+async def check_references(
+    session: AsyncSession,
+    principal: Principal,
+    workspace_id: uuid.UUID,
+    schema: Schema,
+    cleaned: Mapping[str, Any],
+) -> None:
+    """People must be members of the workspace; files and related rows readable by the caller."""
+    reader = Reader(principal)
+    for property_id, value in cleaned.items():
+        prop = schema.get(property_id)
+        if prop is None or not value or prop.type not in (T.PERSON, T.FILES, T.RELATION):
+            continue
+        ids = [uuid.UUID(item) for item in value]
+        if prop.type is T.PERSON:
+            statement = select(WorkspaceMember.user_id).where(
+                WorkspaceMember.workspace_id == workspace_id,
+                WorkspaceMember.user_id.in_(ids),
+            )
+            what = "a person who is not a member of this workspace"
+        elif prop.type is T.FILES:
+            statement = select(Attachment.id).where(
+                Attachment.id.in_(ids),
+                Attachment.workspace_id == workspace_id,
+                Attachment.trashed_at.is_(None),
+                reader.can_read(Attachment.project_id, Attachment.level_rank),
+            )
+            what = "a file that was not found"
+        else:
+            statement = select(Page.id).where(
+                Page.id.in_(ids),
+                Page.kind == PageKind.ROW,
+                Page.parent_id == uuid.UUID(prop.config["database_id"]),
+                Page.trashed_at.is_(None),
+                reader.can_read(Page.project_id, Page.level_rank),
+            )
+            what = "a related row that was not found"
+        found = set(await session.scalars(statement))
+        if len(found) != len(ids):
+            raise invalid(f"{prop.name}: {what}")
+
+
+async def readable_references(
+    session: AsyncSession, reader: Reader, schema: Schema, values: Iterable[Mapping[str, Any]]
+) -> set[str]:
+    """Which of the rows and files referenced by these values the reader can read."""
+    rows: set[uuid.UUID] = set()
+    files: set[uuid.UUID] = set()
+    for value in values:
+        for prop in schema.all:
+            if prop.type in REFERENCE_TYPES:
+                target = files if prop.type is T.FILES else rows
+                target.update(uuid.UUID(item) for item in value.get(prop.id) or [])
+    readable: set[str] = set()
+    if rows:
+        found = await session.scalars(
+            select(Page.id).where(
+                Page.id.in_(rows),
+                Page.trashed_at.is_(None),
+                reader.can_read(Page.project_id, Page.level_rank),
+            )
+        )
+        readable.update(str(item) for item in found)
+    if files:
+        found = await session.scalars(
+            select(Attachment.id).where(
+                Attachment.id.in_(files),
+                Attachment.trashed_at.is_(None),
+                reader.can_read(Attachment.project_id, Attachment.level_rank),
+            )
+        )
+        readable.update(str(item) for item in found)
+    return readable
+
+
+def merge(
+    schema: Schema, current: Mapping[str, Any], cleaned: Mapping[str, Any], readable: set[str]
+) -> dict[str, Any]:
+    """The values after an update; references the caller cannot see are kept."""
+    result = dict(current)
+    for property_id, value in cleaned.items():
+        prop = schema.get(property_id)
+        if prop is not None and prop.type in REFERENCE_TYPES:
+            kept = [item for item in current.get(property_id) or [] if item not in readable]
+            value = list(dict.fromkeys([*value, *kept]))
+        if is_empty(value):
+            result.pop(property_id, None)
+        else:
+            result[property_id] = value
+    return result
+
+
+async def _sync_two_way(
+    session: AsyncSession,
+    schema: Schema,
+    row_id: uuid.UUID,
+    before: Mapping[str, Any],
+    after: Mapping[str, Any],
+) -> None:
+    """Mirror the changes of two-way relations on the related rows."""
+    for prop in schema.active:
+        partner = prop.config.get("related_property_id")
+        if prop.type is not T.RELATION or not prop.config.get("two_way") or not partner:
+            continue
+        old, new = set(before.get(prop.id) or []), set(after.get(prop.id) or [])
+        params = {"pid": partner, "row": str(row_id)}
+        added, removed = sorted(new - old), sorted(old - new)
+        if added:
+            await session.execute(
+                text(
+                    "INSERT INTO database_rows (id) SELECT id FROM pages "
+                    "WHERE id = ANY(CAST(:targets AS uuid[])) ON CONFLICT DO NOTHING"
+                ),
+                {"targets": added},
+            )
+            await session.execute(
+                text(
+                    """
+                    UPDATE database_rows SET version = version + 1, values = jsonb_set(
+                        values, ARRAY[CAST(:pid AS text)],
+                        COALESCE(values -> CAST(:pid AS text), '[]'::jsonb)
+                        || jsonb_build_array(CAST(:row AS text)))
+                    WHERE id = ANY(CAST(:targets AS uuid[]))
+                    AND NOT COALESCE(values -> CAST(:pid AS text), '[]'::jsonb)
+                        @> jsonb_build_array(CAST(:row AS text))
+                    """
+                ),
+                {**params, "targets": added},
+            )
+        if removed:
+            await session.execute(
+                text(
+                    """
+                    UPDATE database_rows SET version = version + 1, values = jsonb_set(
+                        values, ARRAY[CAST(:pid AS text)], COALESCE((
+                            SELECT jsonb_agg(item)
+                            FROM jsonb_array_elements(values -> CAST(:pid AS text)) item
+                            WHERE item <> to_jsonb(CAST(:row AS text))
+                        ), '[]'::jsonb))
+                    WHERE id = ANY(CAST(:targets AS uuid[]))
+                    AND values -> CAST(:pid AS text) @> jsonb_build_array(CAST(:row AS text))
+                    """
+                ),
+                {**params, "targets": removed},
+            )
+
+
+async def _lock_row(session: AsyncSession, row_id: uuid.UUID) -> DatabaseRow:
+    """The values of a row under a lock; a row page created elsewhere gets them now."""
+    await session.execute(insert(DatabaseRow).values(id=row_id).on_conflict_do_nothing())
+    row = await session.scalar(
+        select(DatabaseRow)
+        .where(DatabaseRow.id == row_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    assert row is not None
+    return row
+
+
+async def _touch(session: AsyncSession, row_ids: Sequence[uuid.UUID], user_id: uuid.UUID) -> None:
+    await session.execute(
+        update(Page)
+        .where(Page.id.in_(row_ids))
+        .values(updated_at=datetime.now(UTC), updated_by_id=user_id)
+        .execution_options(synchronize_session=False)
+    )
+
+
+def _status_defaults(schema: Schema, values: dict[str, Any]) -> None:
+    for prop in schema.active:
+        if prop.type is T.STATUS and values.get(prop.id) is None:
+            default = prop.config.get("default_option_id")
+            if default:
+                values[prop.id] = default
+
+
+async def _store_body(
+    session: AsyncSession, page_id: uuid.UUID, body: str, editor_id: uuid.UUID
+) -> None:
+    doc = document.load(None)
+    document.replace_content(doc, document.from_text(body))
+    plain, snapshot = document.derive(doc)
+    await pages.store_content(
+        session, page_id, state=doc.get_update(), text=plain, snapshot=snapshot, editor_id=editor_id
+    )
+
+
+# --- Order ------------------------------------------------------------------
+
+
+async def _fill_positions(session: AsyncSession, database_id: uuid.UUID) -> None:
+    """Give every row of the database a position (rows made through the pages API have none)."""
+    params = {"database_id": database_id}
+    await session.execute(
+        text(
+            "INSERT INTO database_rows (id) SELECT id FROM pages "
+            "WHERE parent_id = :database_id AND kind = 'row' ON CONFLICT DO NOTHING"
+        ),
+        params,
+    )
+    await session.execute(
+        text(
+            """
+            UPDATE database_rows AS r SET position = s.base + s.n
+            FROM (
+                SELECT d.id, row_number() OVER (ORDER BY p.created_at, p.id) AS n,
+                    (SELECT COALESCE(max(x.position), 0) FROM database_rows x
+                     JOIN pages y ON y.id = x.id WHERE y.parent_id = :database_id) AS base
+                FROM database_rows d JOIN pages p ON p.id = d.id
+                WHERE p.parent_id = :database_id AND d.position IS NULL
+            ) AS s
+            WHERE r.id = s.id
+            """
+        ),
+        params,
+    )
+
+
+async def _renumber(session: AsyncSession, database_id: uuid.UUID) -> None:
+    await session.execute(
+        text(
+            """
+            UPDATE database_rows AS r SET position = s.n
+            FROM (
+                SELECT d.id, row_number() OVER (ORDER BY d.position, p.created_at, p.id) AS n
+                FROM database_rows d JOIN pages p ON p.id = d.id
+                WHERE p.parent_id = :database_id
+            ) AS s
+            WHERE r.id = s.id
+            """
+        ),
+        {"database_id": database_id},
+    )
+
+
+def _rows_of(database_id: uuid.UUID) -> Any:
+    return select(Page.id).where(Page.parent_id == database_id, Page.kind == PageKind.ROW)
+
+
+async def _position(
+    session: AsyncSession,
+    database_id: uuid.UUID,
+    reader: Reader,
+    *,
+    before_id: uuid.UUID | None = None,
+    after_id: uuid.UUID | None = None,
+    moving: uuid.UUID | None = None,
+) -> float:
+    """A position before a row, after a row, or last."""
+    if before_id is None and after_id is None:
+        highest = await session.scalar(
+            select(func.max(DatabaseRow.position)).where(DatabaseRow.id.in_(_rows_of(database_id)))
+        )
+        return (highest or 0) + 1
+    await _fill_positions(session, database_id)
+    for attempt in range(2):
+        anchor_id = before_id or after_id
+        # Only a row the caller can read can be placed next to.
+        anchor = await session.scalar(
+            select(DatabaseRow.position)
+            .join(Page, Page.id == DatabaseRow.id)
+            .where(
+                DatabaseRow.id == anchor_id,
+                Page.parent_id == database_id,
+                Page.kind == PageKind.ROW,
+                Page.trashed_at.is_(None),
+                reader.can_read(Page.project_id, Page.level_rank),
+            )
+        )
+        if anchor is None:
+            raise not_found("Row to place this one next to")
+        others = DatabaseRow.id.in_(_rows_of(database_id))
+        if moving is not None:
+            others = others & (DatabaseRow.id != moving)
+        if before_id is not None:
+            neighbour = await session.scalar(
+                select(func.max(DatabaseRow.position)).where(others, DatabaseRow.position < anchor)
+            )
+            position = anchor - 1 if neighbour is None else (neighbour + anchor) / 2
+        else:
+            neighbour = await session.scalar(
+                select(func.min(DatabaseRow.position)).where(others, DatabaseRow.position > anchor)
+            )
+            position = anchor + 1 if neighbour is None else (neighbour + anchor) / 2
+        if position not in (anchor, neighbour) or attempt:
+            return position
+        await _renumber(session, database_id)
+    raise AssertionError("unreachable")
+
+
+# --- Rows -------------------------------------------------------------------
+
+
+async def create_row(
+    session: AsyncSession,
+    principal: Principal,
+    found: DatabaseAccess,
+    *,
+    title: str = "",
+    icon: str | None = None,
+    values: Mapping[str, Any] | None = None,
+    level_rank: int | None = None,
+    template_id: uuid.UUID | None = None,
+    body: str | None = None,
+    before_id: uuid.UUID | None = None,
+    after_id: uuid.UUID | None = None,
+) -> uuid.UUID:
+    """Create a row; returns its id.
+
+    ``values`` are keyed by property id (or exact name). A template gives the
+    defaults for the title, icon, values and body; what is passed wins. The row
+    takes the level of the database unless a higher one is given.
+    """
+    permissions.ensure_role(found.access, Role.EDITOR)
+    if found.page.trashed_at is not None:
+        raise conflict("This database is in the trash")
+    schema = Schema(found.database.properties)
+    raw: dict[str, Any] = {}
+    if template_id is not None:
+        template = await get_template(session, found, template_id)
+        template_values, _ = clean_input(schema, template.values, skip_unknown=True)
+        raw.update(template_values)
+        title = title or template.title
+        icon = icon or template.icon
+        body = body if body is not None else template.body
+    cleaned, value_title = clean_input(schema, values or {})
+    raw.update(cleaned)
+    title = clean_value(schema.require(TITLE_ID), title or value_title or "")
+    await check_references(session, principal, found.page.workspace_id, schema, raw)
+    _status_defaults(schema, raw)
+
+    # Placed before the page exists: placing fills in the positions of the other rows.
+    position = await _position(
+        session, found.id, Reader(principal), before_id=before_id, after_id=after_id
+    )
+    page = await pages.create_page(
+        session,
+        principal,
+        found.access,
+        title=title,
+        kind=PageKind.ROW,
+        icon=icon,
+        parent_id=found.id,
+        level_rank=level_rank,
+    )
+    database = await load_database(session, found.id, for_update=True)
+    number = database.next_number
+    database.next_number = number + 1
+    stored = {key: value for key, value in raw.items() if not is_empty(value)}
+    session.add(DatabaseRow(id=page.id, values=stored, version=0, position=position, number=number))
+    await session.flush()
+    await _sync_two_way(session, schema, page.id, {}, stored)
+    if body:
+        await _store_body(session, page.id, body, found.access.user_id)
+    await events.emit(
+        session,
+        "database_row.create",
+        workspace_id=page.workspace_id,
+        target_type="database_row",
+        target_id=page.id,
+        metadata={"database_id": found.id},
+        payload={"database_id": found.id, "title": title, "values": stored, "version": 0},
+        audit=False,
+    )
+    return page.id
+
+
+async def update_row(
+    session: AsyncSession,
+    principal: Principal,
+    found: RowAccess,
+    *,
+    values: Mapping[str, Any] | None = None,
+    title: str | None = None,
+    icon: str | None = _UNSET,
+    base_version: int | None = None,
+) -> int:
+    """Change values, the title or the icon of a row; returns the new version.
+
+    With ``base_version``, the write is refused (409) when the row changed since
+    that version. Values are keyed by property id (or exact name); ``None``
+    empties a value.
+    """
+    permissions.ensure_role(found.access, Role.EDITOR)
+    if found.page.trashed_at is not None:
+        raise conflict("This row is in the trash")
+    row = await _lock_row(session, found.id)
+    if base_version is not None and base_version != row.version:
+        raise conflict(
+            f"The row changed since version {base_version}: it is now at version "
+            f"{row.version}. Read it again before writing."
+        )
+    database = await load_database(session, found.database_id)
+    schema = Schema(database.properties)
+    cleaned, value_title = clean_input(schema, values or {})
+    if title is None:
+        title = value_title
+    await check_references(session, principal, found.page.workspace_id, schema, cleaned)
+    readable = await readable_references(session, Reader(principal), schema, [row.values])
+    before = dict(row.values)
+    after = merge(schema, before, cleaned, readable)
+
+    page_changes: dict[str, Any] = {}
+    if title is not None:
+        title = clean_value(schema.require(TITLE_ID), title)
+        if title != found.page.title:
+            page_changes["title"] = title
+    if icon is not _UNSET and icon != found.page.icon:
+        page_changes["icon"] = icon
+    changed = [key for key in cleaned if before.get(key) != after.get(key)]
+    if not changed and not page_changes:
+        return row.version
+
+    row.values = after
+    row.version += 1
+    await session.flush()
+    await _sync_two_way(session, schema, row.id, before, after)
+    if page_changes:
+        await pages.update_page(session, PageAccess(found.page, found.access, False), page_changes)
+    await _touch(session, [row.id], found.access.user_id)
+    version = await session.scalar(select(DatabaseRow.version).where(DatabaseRow.id == row.id))
+    await events.emit(
+        session,
+        "database_row.update",
+        workspace_id=found.page.workspace_id,
+        target_type="database_row",
+        target_id=row.id,
+        metadata={"database_id": found.database_id, "changed": changed},
+        payload={
+            "database_id": found.database_id,
+            "version": version,
+            "values": {key: after.get(key) for key in changed},
+            **page_changes,
+        },
+        audit=False,
+    )
+    return version or 0
+
+
+async def move_row(
+    session: AsyncSession,
+    principal: Principal,
+    found: RowAccess,
+    *,
+    before_id: uuid.UUID | None = None,
+    after_id: uuid.UUID | None = None,
+) -> float:
+    """Place a row before or after another one in the manual order, or last."""
+    permissions.ensure_role(found.access, Role.EDITOR)
+    if found.id in (before_id, after_id):
+        raise invalid("A row cannot be placed next to itself")
+    row = await _lock_row(session, found.id)
+    row.position = await _position(
+        session,
+        found.database_id,
+        Reader(principal),
+        before_id=before_id,
+        after_id=after_id,
+        moving=found.id,
+    )
+    await session.flush()
+    await events.emit(
+        session,
+        "database_row.move",
+        workspace_id=found.page.workspace_id,
+        target_type="database_row",
+        target_id=found.id,
+        metadata={"database_id": found.database_id},
+        payload={"database_id": found.database_id, "position": row.position},
+        audit=False,
+    )
+    return row.position
+
+
+async def duplicate_row(
+    session: AsyncSession, principal: Principal, found: RowAccess, database: DatabaseAccess
+) -> uuid.UUID:
+    """Copy a row, as the caller sees it, right after the original: values, title and body.
+
+    References the caller cannot read are not copied. Flush the realtime room
+    of the source first so that its body is current.
+    """
+    schema = Schema(database.database.properties)
+    current = found.row.values if found.row is not None else {}
+    readable = await readable_references(session, Reader(principal), schema, [current])
+    values: dict[str, Any] = {}
+    for key, value in current.items():
+        prop = schema.get(key)
+        if prop is None or prop.type in COMPUTED | AUTOMATIC:
+            continue
+        if prop.type in REFERENCE_TYPES:
+            value = [item for item in value if item in readable]
+        values[key] = value
+    row_id = await create_row(
+        session,
+        principal,
+        database,
+        title=found.page.title,
+        icon=found.page.icon,
+        values=values,
+        level_rank=found.page.level_rank,
+        after_id=found.id,
+    )
+    source = (
+        await session.execute(
+            select(Page.state, Page.content_text, Page.content_json).where(Page.id == found.id)
+        )
+    ).one()
+    if source.state:
+        await pages.store_content(
+            session,
+            row_id,
+            state=source.state,
+            text=source.content_text,
+            snapshot=source.content_json,
+            editor_id=found.access.user_id,
+        )
+    return row_id
+
+
+async def _readable_rows(
+    session: AsyncSession,
+    principal: Principal,
+    database: DatabaseAccess,
+    row_ids: Sequence[uuid.UUID],
+) -> list[Page]:
+    """The live rows of the database among ``row_ids``; 404 unless the caller can read all."""
+    ids = list(dict.fromkeys(row_ids))
+    if not ids or len(ids) > MAX_BULK:
+        raise invalid(f"Pass from 1 to {MAX_BULK} rows")
+    reader = Reader(principal)
+    found = list(
+        await session.scalars(
+            select(Page)
+            .where(
+                Page.id.in_(ids),
+                Page.parent_id == database.id,
+                Page.kind == PageKind.ROW,
+                Page.trashed_at.is_(None),
+                reader.can_read(Page.project_id, Page.level_rank),
+            )
+            .order_by(Page.id)
+        )
+    )
+    if len(found) != len(ids):
+        raise not_found("Row")
+    return found
+
+
+async def bulk_update(
+    session: AsyncSession,
+    principal: Principal,
+    database: DatabaseAccess,
+    row_ids: Sequence[uuid.UUID],
+    values: Mapping[str, Any],
+) -> list[uuid.UUID]:
+    """Set the same values on many rows; returns the ids of the rows that changed."""
+    permissions.ensure_role(database.access, Role.EDITOR)
+    rows_ = await _readable_rows(session, principal, database, row_ids)
+    schema = Schema(database.database.properties)
+    cleaned, title = clean_input(schema, values)
+    if title is not None:
+        raise invalid("Titles are changed one row at a time")
+    if not cleaned:
+        raise invalid("Pass at least one value")
+    await check_references(session, principal, database.page.workspace_id, schema, cleaned)
+    locked = [await _lock_row(session, page.id) for page in rows_]
+    readable = await readable_references(
+        session, Reader(principal), schema, [row.values for row in locked]
+    )
+    changed = []
+    for row in locked:
+        # A two-way relation inside the database may have changed it meanwhile.
+        await session.refresh(row)
+        before = dict(row.values)
+        after = merge(schema, before, cleaned, readable)
+        if after == before:
+            continue
+        row.values = after
+        row.version += 1
+        await session.flush()
+        await _sync_two_way(session, schema, row.id, before, after)
+        changed.append(row.id)
+    if changed:
+        await _touch(session, changed, database.access.user_id)
+    await events.emit(
+        session,
+        "database_row.bulk_update",
+        workspace_id=database.page.workspace_id,
+        target_type="database",
+        target_id=database.id,
+        metadata={"count": len(changed), "property_ids": sorted(cleaned)},
+        payload={"database_id": database.id, "row_ids": changed, "values": cleaned},
+    )
+    return changed
+
+
+async def bulk_trash(
+    session: AsyncSession,
+    principal: Principal,
+    database: DatabaseAccess,
+    row_ids: Sequence[uuid.UUID],
+) -> list[uuid.UUID]:
+    """Move many rows to the trash; returns the ids of the pages trashed (rows and sub-pages)."""
+    permissions.ensure_role(database.access, Role.EDITOR)
+    rows_ = await _readable_rows(session, principal, database, row_ids)
+    trashed: list[uuid.UUID] = []
+    for page in rows_:
+        trashed.extend(await pages.trash_page(session, PageAccess(page, database.access, False)))
+    await events.emit(
+        session,
+        "database_row.bulk_trash",
+        workspace_id=database.page.workspace_id,
+        target_type="database",
+        target_id=database.id,
+        metadata={"count": len(rows_)},
+        payload={"database_id": database.id, "row_ids": [page.id for page in rows_]},
+    )
+    return trashed
+
+
+async def trash_row(session: AsyncSession, found: RowAccess) -> list[uuid.UUID]:
+    permissions.ensure_role(found.access, Role.EDITOR)
+    return await pages.trash_page(session, PageAccess(found.page, found.access, False))
+
+
+async def restore_row(session: AsyncSession, found: RowAccess) -> list[uuid.UUID]:
+    """Take a row out of the trash; its database must not be in the trash."""
+    permissions.ensure_role(found.access, Role.EDITOR)
+    database_trashed = await session.scalar(
+        select(Page.trashed_at).where(Page.id == found.database_id)
+    )
+    if database_trashed is not None:
+        raise conflict("The database of this row is in the trash: restore the database first")
+    return await pages.restore_page(session, PageAccess(found.page, found.access, False))
+
+
+async def purge_row(session: AsyncSession, found: RowAccess) -> list[uuid.UUID]:
+    permissions.ensure_role(found.access, Role.ADMIN)
+    return await pages.purge_page(session, PageAccess(found.page, found.access, False))
+
+
+# --- Reading ----------------------------------------------------------------
+
+
+async def read_row(
+    session: AsyncSession, principal: Principal, found: RowAccess
+) -> tuple[dict[str, Any], dict[str, str]]:
+    """A row with its cells as the caller sees them, and the names of the people it shows."""
+    record = (await session.execute(rows_select().where(Page.id == found.id))).one()
+    row = row_from(record)
+    database = await load_database(session, found.database_id)
+    schema = Schema(database.properties)
+    computer = Computer(session, Reader(principal))
+    computer.use_schema(found.database_id, schema)
+    computer.remember([row])
+    await computer.prepare([row], schema)
+    cells = await computer.cells(row, schema)
+    return row_json(row, cells), {str(key): value for key, value in computer.users.items()}
+
+
+async def row_text(
+    session: AsyncSession, row_id: uuid.UUID, *, principal: Principal | None = None
+) -> str:
+    """The row as plain text: its title, then one ``Property: value`` line per non-empty value.
+
+    With a principal, as that caller sees it. Without one (indexing, the memory
+    mirror), references and computed values only use content in the project of
+    the row and at most at its level, so the text can live at the row's level.
+    """
+    if principal is not None:
+        found = await get_row(session, principal, row_id, in_trash=None)
+        reader = Reader(principal)
+        page = found.page
+    else:
+        loaded = await session.get(Page, row_id)
+        if loaded is None or loaded.kind is not PageKind.ROW:
+            raise not_found("Row")
+        page = loaded
+        reader = Reader(project_id=page.project_id, level_rank=page.level_rank)
+    record = (await session.execute(rows_select().where(Page.id == page.id))).one()
+    row = row_from(record)
+    schema = Schema((await load_database(session, row.database_id)).properties)
+    computer = Computer(session, reader)
+    computer.use_schema(row.database_id, schema)
+    computer.remember([row])
+    await computer.prepare([row], schema)
+    lines = [row.title or "Untitled"]
+    for prop in schema.active:
+        if prop.type is T.TITLE:
+            continue
+        value = await computer.text(row, schema, prop)
+        # An unchecked box is the empty value of a checkbox.
+        if value and not (prop.type is T.CHECKBOX and not row.values.get(prop.id)):
+            lines.append(f"{prop.name}: {value}")
+    return "\n".join(lines)
+
+
+# --- Templates --------------------------------------------------------------
+
+
+async def list_templates(session: AsyncSession, database_id: uuid.UUID) -> list[DatabaseTemplate]:
+    templates = await session.scalars(
+        select(DatabaseTemplate)
+        .where(DatabaseTemplate.database_id == database_id)
+        .order_by(DatabaseTemplate.position, DatabaseTemplate.created_at, DatabaseTemplate.id)
+    )
+    return list(templates)
+
+
+async def get_template(
+    session: AsyncSession, database: DatabaseAccess, template_id: uuid.UUID
+) -> DatabaseTemplate:
+    template = await session.get(DatabaseTemplate, template_id, populate_existing=True)
+    if template is None or template.database_id != database.id:
+        raise not_found("Template")
+    return template
+
+
+def _template_name(name: str) -> str:
+    cleaned = " ".join(name.split())
+    if not cleaned or len(cleaned) > 120:
+        raise invalid("A template name has 1 to 120 characters")
+    return cleaned
+
+
+async def _template_values(
+    session: AsyncSession,
+    principal: Principal,
+    database: DatabaseAccess,
+    values: Mapping[str, Any],
+) -> dict[str, Any]:
+    schema = Schema(database.database.properties)
+    cleaned, _ = clean_input(schema, values)
+    await check_references(session, principal, database.page.workspace_id, schema, cleaned)
+    return {key: value for key, value in cleaned.items() if not is_empty(value)}
+
+
+async def save_template(
+    session: AsyncSession,
+    principal: Principal,
+    database: DatabaseAccess,
+    template: DatabaseTemplate | None,
+    changes: Mapping[str, Any],
+) -> DatabaseTemplate:
+    """Create a template (``template`` is None) or change the fields given in ``changes``."""
+    permissions.ensure_role(database.access, Role.EDITOR)
+    if template is None:
+        position = await session.scalar(
+            select(func.coalesce(func.max(DatabaseTemplate.position), -1) + 1).where(
+                DatabaseTemplate.database_id == database.id
+            )
+        )
+        template = DatabaseTemplate(
+            database_id=database.id, position=position or 0, created_by_id=database.access.user_id
+        )
+        template.name = _template_name(changes.get("name") or "")
+        session.add(template)
+    elif changes.get("name") is not None:
+        template.name = _template_name(changes["name"])
+    title_prop = Property(TITLE_ID, "Title", T.TITLE)
+    if changes.get("title") is not None:
+        template.title = clean_value(title_prop, changes["title"])
+    if "icon" in changes:
+        template.icon = changes["icon"]
+    if changes.get("body") is not None:
+        template.body = changes["body"]
+    if changes.get("values") is not None:
+        template.values = await _template_values(session, principal, database, changes["values"])
+    await session.flush()
+    await events.emit(
+        session,
+        "database_template.save",
+        workspace_id=database.page.workspace_id,
+        target_type="database_template",
+        target_id=template.id,
+        metadata={"database_id": database.id},
+        payload={"name": template.name},
+    )
+    return template
+
+
+async def delete_template(
+    session: AsyncSession, database: DatabaseAccess, template: DatabaseTemplate
+) -> None:
+    permissions.ensure_role(database.access, Role.EDITOR)
+    await events.emit(
+        session,
+        "database_template.delete",
+        workspace_id=database.page.workspace_id,
+        target_type="database_template",
+        target_id=template.id,
+        metadata={"database_id": database.id},
+    )
+    await session.delete(template)
+    await session.flush()
