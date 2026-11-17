@@ -405,7 +405,8 @@
   "empty": {
     "table": "No rows yet. Press New, or click the line below, to add the first.",
     "tableReader": "No rows here yet.",
-    "filtered": "No rows match. Change the filter or the search to see more."
+    "filtered": "No rows match. Change the filter or the search to see more.",
+    "cards": "No rows yet. Press New to add the first."
   },
   "announce": {
     "rowAdded": "Row added",
@@ -485,5 +486,30 @@
     "trashRows": "The rows couldn't be moved to the trash",
     "restoreRows": "Some rows couldn't be restored",
     "moveRow": "The row couldn't be moved"
+  },
+  "board": {
+    "label": "Board grouped by {{name}}",
+    "role": "board",
+    "card": "card",
+    "column_one": "{{name}}, {{count}} card",
+    "column_other": "{{name}}, {{count}} cards",
+    "columnActions": "Column actions",
+    "addIn": "New card in {{name}}",
+    "moveLeft": "Move column left",
+    "moveRight": "Move column right",
+    "hide": "Hide this column",
+    "show": "Show",
+    "hiddenGroups": "Hidden columns",
+    "cardTitle": "Card title",
+    "help": "Press Space to pick the card up, arrows to move it, Space again to drop it, Escape to cancel. Enter opens it.",
+    "helpReader": "Arrows move between cards. Enter opens one.",
+    "lifted": "Picked up “{{title}}”. Use the arrows to move it, Space to drop it, Escape to cancel.",
+    "over": "Over {{group}}, position {{position}} of {{count}}",
+    "dropped": "“{{title}}” moved to {{group}}, position {{position}}",
+    "cancelled": "Move cancelled",
+    "setupTitle": "Choose the columns of the board",
+    "setup": "A board makes a column for each option of a select or status, or for each person.",
+    "setupNone": "Add a select, status or person property: a board makes a column for each of its values.",
+    "choose": "Group by…"
   }
 }

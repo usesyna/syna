@@ -30,11 +30,23 @@ export function dateProperty(properties: Property[]): Property | undefined {
   )
 }
 
+/** A few properties that read well on a card: people, options and a date. */
+function cardProperties(properties: Property[], except: string | null): string[] {
+  const preferred = ['person', 'select', 'multi_select', 'status', 'date']
+  return properties
+    .filter((prop) => prop.id !== except && preferred.includes(prop.type))
+    .sort((a, b) => preferred.indexOf(a.type) - preferred.indexOf(b.type))
+    .slice(0, 3)
+    .map((prop) => prop.id)
+}
+
 /** Sensible settings for a new view of a layout. */
 export function initialConfig(layout: Layout, database: Database): Partial<ViewConfig> {
   if (layout === 'board') {
     const prop = boardProperty(database.properties)
-    return prop ? { group_by: prop.id } : {}
+    return prop
+      ? { group_by: prop.id, visible_properties: cardProperties(database.properties, prop.id) }
+      : {}
   }
   if (layout === 'calendar' || layout === 'timeline') {
     const prop = dateProperty(database.properties)
@@ -42,7 +54,13 @@ export function initialConfig(layout: Layout, database: Database): Partial<ViewC
   }
   if (layout === 'gallery') {
     const files = database.properties.find((prop) => prop.type === 'files')
-    return { cover: files?.id ?? null }
+    return {
+      cover: files?.id ?? null,
+      visible_properties: cardProperties(database.properties, null),
+    }
+  }
+  if (layout === 'list') {
+    return { visible_properties: cardProperties(database.properties, null) }
   }
   return {}
 }

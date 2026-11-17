@@ -410,3 +410,94 @@ export function writeRow(
 export function hasPendingWrites(): boolean {
   return pendingByRow.size > 0
 }
+
+/**
+ * Moves a row between the cached groups of a property, as a drop on a board
+ * does: out of the lists of its old group, into the list of its new one
+ * before `beforeId`, with the counts following.
+ */
+export function relocateRow(
+  queryClient: QueryClient,
+  databaseId: string,
+  row: Row,
+  groupBy: string,
+  fromKey: string | null,
+  toKey: string | null,
+  beforeId: string | null,
+): void {
+  const moving = fromKey !== toKey
+  for (const [key, data] of rowLists(queryClient, databaseId)) {
+    if (!data || !data.pages.length) continue
+    const spec = key[3] as { group_by?: string | null } | undefined
+    const group = key[4] as string | null
+    let pages = data.pages
+    if (spec?.group_by !== groupBy) {
+      pages = pages.map((page) => ({
+        ...page,
+        rows: page.rows.map((item) => (item.id === row.id ? row : item)),
+      }))
+    } else if (group === '*') {
+      pages = pages.map((page, index) => ({
+        ...page,
+        rows: page.rows.map((item) => (item.id === row.id ? row : item)),
+        groups:
+          index === 0 && moving && page.groups
+            ? page.groups.map((item) => ({
+                ...item,
+                count: item.count + (item.key === toKey ? 1 : 0) - (item.key === fromKey ? 1 : 0),
+              }))
+            : page.groups,
+      }))
+    } else if (group !== fromKey && group !== toKey) {
+      pages = pages.map((page) => ({
+        ...page,
+        rows: page.rows.map((item) => (item.id === row.id ? row : item)),
+      }))
+    } else {
+      const holds = pages.some((page) => page.rows.some((item) => item.id === row.id))
+      if (holds) {
+        pages = pages.map((page, index) => ({
+          ...page,
+          rows: page.rows.filter((item) => item.id !== row.id),
+          total: index === 0 && moving ? Math.max(0, page.total - 1) : page.total,
+        }))
+      }
+      if (group === toKey) {
+        let placed = false
+        pages = pages.map((page) => {
+          if (placed || !beforeId) return page
+          const at = page.rows.findIndex((item) => item.id === beforeId)
+          if (at === -1) return page
+          placed = true
+          return { ...page, rows: [...page.rows.slice(0, at), row, ...page.rows.slice(at)] }
+        })
+        if (!placed) {
+          const last = pages.length - 1
+          pages = pages.map((page, index) =>
+            index === last ? { ...page, rows: [...page.rows, row] } : page,
+          )
+        }
+        if (moving) {
+          pages = pages.map((page, index) =>
+            index === 0 ? { ...page, total: page.total + 1 } : page,
+          )
+        }
+      }
+    }
+    queryClient.setQueryData<RowPages>(key, { ...data, pages })
+  }
+}
+
+/** The value a row takes when it moves from one group of a property to another. */
+export function groupValue(
+  type: string,
+  current: unknown,
+  fromKey: string | null,
+  toKey: string | null,
+): unknown {
+  if (type === 'select' || type === 'status') return toKey
+  const list = Array.isArray(current) ? current.map(String) : []
+  const without = fromKey === null ? list : list.filter((item) => item !== fromKey)
+  if (toKey === null) return []
+  return without.includes(toKey) ? without : [...without, toKey]
+}

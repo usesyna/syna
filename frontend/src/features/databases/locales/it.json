@@ -405,7 +405,8 @@
   "empty": {
     "table": "Ancora nessuna riga. Premi Nuova, o fai clic sulla riga qui sotto, per aggiungere la prima.",
     "tableReader": "Qui non ci sono ancora righe.",
-    "filtered": "Nessuna riga corrisponde. Cambia il filtro o la ricerca per vederne altre."
+    "filtered": "Nessuna riga corrisponde. Cambia il filtro o la ricerca per vederne altre.",
+    "cards": "Ancora nessuna riga. Premi Nuova per aggiungere la prima."
   },
   "announce": {
     "rowAdded": "Riga aggiunta",
@@ -485,5 +486,30 @@
     "trashRows": "Non è stato possibile spostare le righe nel cestino",
     "restoreRows": "Alcune righe non sono state ripristinate",
     "moveRow": "Non è stato possibile spostare la riga"
+  },
+  "board": {
+    "label": "Bacheca raggruppata per {{name}}",
+    "role": "bacheca",
+    "card": "scheda",
+    "column_one": "{{name}}, {{count}} scheda",
+    "column_other": "{{name}}, {{count}} schede",
+    "columnActions": "Azioni sulla colonna",
+    "addIn": "Nuova scheda in {{name}}",
+    "moveLeft": "Sposta la colonna a sinistra",
+    "moveRight": "Sposta la colonna a destra",
+    "hide": "Nascondi questa colonna",
+    "show": "Mostra",
+    "hiddenGroups": "Colonne nascoste",
+    "cardTitle": "Titolo della scheda",
+    "help": "Premi Spazio per prendere la scheda, le frecce per spostarla, di nuovo Spazio per lasciarla, Esc per annullare. Invio la apre.",
+    "helpReader": "Le frecce spostano tra le schede. Invio ne apre una.",
+    "lifted": "Hai preso “{{title}}”. Usa le frecce per spostarla, Spazio per lasciarla, Esc per annullare.",
+    "over": "Su {{group}}, posizione {{position}} di {{count}}",
+    "dropped": "“{{title}}” spostata in {{group}}, posizione {{position}}",
+    "cancelled": "Spostamento annullato",
+    "setupTitle": "Scegli le colonne della bacheca",
+    "setup": "Una bacheca crea una colonna per ogni opzione di una selezione o di uno stato, oppure per ogni persona.",
+    "setupNone": "Aggiungi una proprietà di selezione, stato o persona: la bacheca crea una colonna per ciascuno dei suoi valori.",
+    "choose": "Raggruppa per…"
   }
 }
