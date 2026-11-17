@@ -1,0 +1,41 @@
+{
+  "create": {
+    "title": "New project",
+    "lead": "A project groups the pages and sources of one topic, team or client.",
+    "name": "Project name",
+    "namePlaceholder": "Website relaunch",
+    "nameRequired": "Give the project a name.",
+    "visibility": "Who can see it",
+    "workspace": "Everyone in {{workspace}}",
+    "workspaceHelp": "Every member can open it, with the role they have in the workspace.",
+    "private": "Only people you add",
+    "privateHelp": "Workspace owners and admins can always see it. You can add people after creating it.",
+    "level": "Default confidentiality level",
+    "levelHelp": "New pages and imported items start at this level. People only see content up to their own clearance, so a higher level means fewer readers.",
+    "review": "Facts Syna extracts from your sources",
+    "reviewHelp": "Syna can pull short facts out of tickets, messages and documents. Choose what happens to them.",
+    "auto": "Use them right away",
+    "autoHelp": "They show up in answers straight away, labelled as auto-extracted until someone checks them.",
+    "queue": "Review them first",
+    "queueHelp": "They wait in the review inbox and are used only after someone approves them.",
+    "submit": "Create project",
+    "cancel": "Cancel",
+    "created": "Project “{{name}}” created"
+  },
+  "home": {
+    "eyebrow": "Project",
+    "default": "Every workspace starts with this project. Use it for anything that doesn't belong to a more specific one.",
+    "everyone": "Everyone in the workspace",
+    "private": "Private",
+    "visibilityLabel": "Who can see it",
+    "auto": "Facts used right away",
+    "queue": "Facts reviewed first",
+    "reviewLabel": "Extracted facts",
+    "levelLabel": "New content starts at",
+    "emptyTitle": "No pages yet",
+    "emptyBody": "The pages, databases and whiteboards of this project will be listed here, together with the sources that feed it.",
+    "source": "Connect a source",
+    "ask": "Ask Syna",
+    "notFound": "This project doesn't exist, or you don't have access to it."
+  }
+}

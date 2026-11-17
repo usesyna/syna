@@ -13,10 +13,11 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Outlet, useLocation, useNavigate, useParams } from 'react-router'
 import { errorMessage } from '@/api/errors'
-import { personalWorkspace, useMe, useProjects } from '@/api/hooks'
+import { isAdminRole, personalWorkspace, useMe, useProjects } from '@/api/hooks'
 import type { Workspace } from '@/api/hooks'
 import { useSignOut } from '@/api/session'
 import { Avatar } from '@/components/ui/Avatar'
+import { CreateProjectDialog } from '@/features/projects/CreateProjectDialog'
 import { lastWorkspace, paths, rememberWorkspace } from '@/lib/paths'
 import { useToast } from '@/lib/toast'
 import { AppShell } from './AppShell'
@@ -43,6 +44,7 @@ export function ShellLayout() {
   const label = useWorkspaceLabel()
   const signOut = useSignOut()
   const [creatingWorkspace, setCreatingWorkspace] = useState(false)
+  const [creatingProject, setCreatingProject] = useState(false)
   const [crumbs, setCrumbs] = useState<string[]>([])
 
   const { workspaces } = me
@@ -186,6 +188,9 @@ export function ShellLayout() {
             onCreateWorkspace={() => setCreatingWorkspace(true)}
             nav={nav}
             projects={sidebarProjects}
+            onCreateProject={
+              isAdminRole(workspace.role) ? () => setCreatingProject(true) : undefined
+            }
             projectsLoading={projects.isPending}
             sources={[]}
             sourcesHref={sourcesHref}
@@ -211,6 +216,12 @@ export function ShellLayout() {
         {unknownWorkspace ? <NotFoundPage workspace /> : <Outlet />}
       </AppShell>
       <CreateWorkspaceDialog open={creatingWorkspace} onOpenChange={setCreatingWorkspace} />
+      <CreateProjectDialog
+        workspace={workspace}
+        workspaceLabel={workspaceName}
+        open={creatingProject}
+        onOpenChange={setCreatingProject}
+      />
     </ShellPageContext.Provider>
   )
 }
