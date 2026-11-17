@@ -479,3 +479,47 @@ async def test_a_run_that_posted_a_digest_is_hidden_from_who_no_longer_reads_a_s
     await db.commit()
     assert (await world.editor.client.get(url)).json()["items"] == []
     assert len((await world.admin.client.get(url)).json()["items"]) == 1
+
+
+async def test_a_digest_is_not_posted_when_its_owner_lost_the_channel_while_it_was_written(
+    world: World, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from sqlalchemy import update
+
+    from syna.workspaces.models import WorkspaceMember
+
+    channel = await create_channel(world.admin, world.general, "weekly", level_rank=10)
+    rule = await create_rule(
+        world.admin,
+        world.acme,
+        name="Weekly",
+        trigger={"type": "manual"},
+        action={"type": "digest", "target": "channel", "conversation_id": channel["id"]},
+    )
+    await note(db, world.editor, world.general, "Roadmap", "Launch on 3 May.", level_rank=0)
+    await run_due()
+    original = actions._digest_statements
+
+    async def then_lower(*args, **kwargs):
+        result = await original(*args, **kwargs)
+        # The owner of the rule no longer reads the channel; its other readers read the item.
+        async with SessionLocal() as session:
+            await session.execute(
+                update(WorkspaceMember)
+                .where(
+                    WorkspaceMember.workspace_id == uuid.UUID(world.acme),
+                    WorkspaceMember.user_id == world.admin.id,
+                )
+                .values(clearance_rank=0)
+            )
+            await session.commit()
+        return result
+
+    monkeypatch.setattr(actions, "_digest_statements", then_lower)
+    assert (await world.admin.client.post(f"/automation-rules/{rule['id']}/run")).is_success
+    await run_due()
+
+    assert await rule_messages(db, channel) == []
+    last = (await runs_of(rule["id"]))[-1]
+    assert last.written_count == 0
+    assert last.error == CHANGED
