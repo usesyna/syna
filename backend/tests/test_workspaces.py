@@ -1,10 +1,19 @@
 """Workspaces, members, levels, projects and project members."""
 
+import asyncio
+import uuid
+
 from httpx import AsyncClient
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
-from syna.permissions import UNLIMITED_CLEARANCE
+from syna import permissions
+from syna.auth.models import User
+from syna.permissions import UNLIMITED_CLEARANCE, Role
+from syna.workspaces import invites
+from syna.workspaces.models import Invite
 
-from .conftest import Actor, Api, World
+from .conftest import Actor, Api, World, wait_until_blocked
 
 DEFAULT_LEVELS = [("Public", 0), ("Internal", 10), ("Restricted", 20), ("Confidential", 30)]
 
@@ -470,6 +479,21 @@ async def test_owner_suspension_follows_the_owner_rules(world: World) -> None:
     assert (await world.owner.client.get(f"/workspaces/{world.acme}")).status_code == 404
 
 
+async def test_co_owner_with_a_deactivated_account_cannot_act(world: World) -> None:
+    owner_url = f"/workspaces/{world.acme}/members/{world.owner.id}"
+    admin_url = f"/workspaces/{world.acme}/members/{world.admin.id}"
+    owner = world.owner.client
+    assert (await owner.patch(admin_url, json={"role": "owner"})).status_code == 200
+    deactivated = await owner.patch(f"/instance/users/{world.admin.id}", json={"is_active": False})
+    assert deactivated.status_code == 200
+
+    # The remaining active owner is the last one able to act.
+    assert (await owner.patch(owner_url, json={"role": "admin"})).status_code == 409
+    assert (await owner.patch(owner_url, json={"status": "suspended"})).status_code == 409
+    assert (await owner.delete(owner_url)).status_code == 409
+    assert (await member(world.owner, world.acme, world.owner))["role"] == "owner"
+
+
 # --- Access overview --------------------------------------------------------
 
 
@@ -632,6 +656,50 @@ async def test_inviting_again_replaces_the_pending_invite(
     ]
     assert (await anonymous.get(f"/auth/invites/{first}")).status_code == 404
     assert (await anonymous.get(f"/auth/invites/{second}")).status_code == 200
+
+
+async def test_concurrent_invites_of_the_same_email_leave_one_pending(
+    db: AsyncSession, world: World
+) -> None:
+    owner = await permissions.require_workspace_access(
+        db, world.owner.principal, uuid.UUID(world.acme)
+    )
+    await invites.create_invites(
+        db, owner, emails=["new@example.com"], role=Role.OWNER, clearance_rank=0, projects=[]
+    )
+
+    replacement = asyncio.create_task(
+        world.owner.client.post(
+            f"/workspaces/{world.acme}/invites",
+            json={"email": "new@example.com", "role": "viewer", "clearance_rank": 0},
+        )
+    )
+    await wait_until_blocked(replacement)
+    await db.commit()
+
+    assert (await replacement).status_code == 201
+    pending = (await world.owner.client.get(f"/workspaces/{world.acme}/invites")).json()
+    assert [(invite["email"], invite["role"]) for invite in pending] == [
+        ("new@example.com", "viewer")
+    ]
+
+
+async def test_revoking_an_invite_while_it_is_accepted_does_not_report_success(
+    api: Api, db: AsyncSession, world: World
+) -> None:
+    token = await api.invite(world.owner, world.acme, world.outsider.email, role="viewer")
+    invite = await invites.get_pending_invite(db, token, lock=True)
+    await invites.accept_invite(db, invite, await db.get_one(User, world.outsider.id))
+
+    revoke = asyncio.create_task(
+        world.owner.client.delete(f"/workspaces/{world.acme}/invites/{invite.id}")
+    )
+    await wait_until_blocked(revoke)
+    await db.commit()
+
+    assert (await revoke).status_code == 404
+    assert (await world.outsider.client.get(f"/workspaces/{world.acme}")).status_code == 200
+    assert await db.scalar(select(Invite.accepted_at).where(Invite.id == invite.id)) is not None
 
 
 async def test_bulk_invite_skips_members_and_returns_a_token_each(world: World) -> None:

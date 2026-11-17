@@ -17,6 +17,7 @@ from syna.auth.models import PersonalAccessToken, User, UserSession
 from syna.config import get_settings
 from syna.permissions import Principal
 from syna.security import PAT_PREFIX, hash_password, hash_token, new_token, verify_password
+from syna.workspaces.models import WorkspaceMember
 
 
 async def get_user_by_email(session: AsyncSession, email: str) -> User | None:
@@ -24,17 +25,34 @@ async def get_user_by_email(session: AsyncSession, email: str) -> User | None:
 
 
 async def check_password(session: AsyncSession, email: str, password: str) -> User | None:
-    """The account with this email if the password is right. Says nothing about its status."""
+    """The account with this email if the password is right. Says nothing about its status.
+
+    The account is then locked until the caller commits and read again, status
+    included: a password reset or a deactivation that committed during the check
+    is seen, and one that comes later waits, then ends the session the caller
+    is about to open.
+    """
     user = await get_user_by_email(session, email)
     password_hash = user.password_hash if user else None
-    if not await asyncio.to_thread(verify_password, password, password_hash):
+    if not await asyncio.to_thread(verify_password, password, password_hash) or user is None:
         return None
-    return user
+    current = await session.scalar(
+        select(User)
+        .where(User.id == user.id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if current is None or current.password_hash != password_hash:
+        return None
+    return current
 
 
 async def set_password(session: AsyncSession, user: User, password: str) -> None:
     """Replace the password and end every browser session of the user."""
     user.password_hash = await asyncio.to_thread(hash_password, password)
+    # Update (and lock) the account first, so a sign-in in progress either sees the
+    # new password or opens its session before the sessions are ended.
+    await session.flush()
     await session.execute(delete(UserSession).where(UserSession.user_id == user.id))
     await session.flush()
 
@@ -102,6 +120,22 @@ async def create_access_token(
 
     A token can only be limited to a workspace and to projects its owner reaches.
     """
+    # Lock the account, and the memberships a bound token depends on, before the
+    # checks: a concurrent deactivation, removal or suspension is either seen
+    # below or waits, then revokes this token too.
+    active = await session.scalar(
+        select(User.id)
+        .where(User.id == principal.user_id, User.is_active)
+        .with_for_update(read=True)
+    )
+    if active is None:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Not authenticated")
+    if workspace_id is not None or project_ids is not None:
+        await session.execute(
+            select(WorkspaceMember.id)
+            .where(WorkspaceMember.user_id == principal.user_id)
+            .with_for_update(read=True)
+        )
     if workspace_id is not None:
         await permissions.require_workspace_access(session, principal, workspace_id)
     if project_ids is not None:

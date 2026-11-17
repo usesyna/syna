@@ -7,7 +7,9 @@ databases. The schema is dropped and rebuilt with the Alembic migrations once
 per run, and every table is truncated after each test.
 """
 
+import asyncio
 import os
+import time
 import uuid
 from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass
@@ -91,13 +93,34 @@ async def _clean_state() -> AsyncIterator[None]:
         + ["procrastinate_jobs", "procrastinate_periodic_defers", "procrastinate_workers"]
     )
     async with engine.begin() as conn:
+        # The audit log rejects TRUNCATE; only the test cleanup lifts that, in its transaction.
+        await conn.execute(
+            text("ALTER TABLE audit_events DISABLE TRIGGER audit_events_no_truncate")
+        )
         await conn.execute(text(f"TRUNCATE {tables} CASCADE"))
+        await conn.execute(text("ALTER TABLE audit_events ENABLE TRIGGER audit_events_no_truncate"))
 
 
 @pytest.fixture
 async def db() -> AsyncIterator[AsyncSession]:
     async with SessionLocal() as session:
         yield session
+
+
+async def wait_until_blocked(task: asyncio.Task) -> None:
+    """Wait (up to 5 seconds) until ``task`` is done or some transaction waits for a lock.
+
+    Used to interleave a request with a transaction a test holds open: the test
+    starts the request, waits here, then commits.
+    """
+    deadline = time.monotonic() + 5
+    async with engine.connect() as conn:
+        while not task.done() and time.monotonic() < deadline:
+            waiting = await conn.scalar(text("SELECT count(*) FROM pg_locks WHERE NOT granted"))
+            await conn.rollback()
+            if waiting:
+                return
+            await asyncio.sleep(0.01)
 
 
 @dataclass

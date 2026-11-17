@@ -5,7 +5,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 from httpx import AsyncClient
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import delete, func, select, text, update
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -96,7 +96,11 @@ async def test_audit_events_cannot_be_changed_or_deleted(db: AsyncSession) -> No
     await events.emit(db, "thing.create")
     await db.commit()
 
-    for statement in (update(AuditEvent).values(action="tampered"), delete(AuditEvent)):
+    for statement in (
+        update(AuditEvent).values(action="tampered"),
+        delete(AuditEvent),
+        text("TRUNCATE audit_events"),
+    ):
         with pytest.raises(DBAPIError, match="append-only"):
             await db.execute(statement)
         await db.rollback()
@@ -238,6 +242,7 @@ async def test_workspace_changes_are_recorded_in_the_workspace_log(api: Api, wor
         "member.change_status",
         "member.change_status",
         "project.change_visibility",
+        "project.rename",
         "project.change_default_level",
         "project_member.add",
         "project_member.change_role",
@@ -265,6 +270,46 @@ async def test_workspace_changes_are_recorded_in_the_workspace_log(api: Api, wor
     assert by_action["token.create"]["target_id"] == token["id"]
     assert all(event["workspace_id"] == world.acme for event in new)
     assert all(event["actor"] is not None and event["ip"] for event in new)
+
+
+async def test_workspace_and_project_settings_changes_are_recorded(api: Api, world: World) -> None:
+    owner, acme, general = world.owner.client, f"/workspaces/{world.acme}", world.general
+    before = len(await api.audit(world.owner, world.acme))
+
+    renamed = await owner.patch(acme, json={"name": "Acme Inc", "slug": "acme-inc"})
+    assert renamed.status_code == 200
+    await owner.patch(acme, json={"name": "Acme Inc", "slug": "acme-inc"})
+    changed = {"name": "Main", "fact_review_mode": "queue"}
+    assert (await owner.patch(f"/projects/{general}", json=changed)).status_code == 200
+    await owner.patch(f"/projects/{general}", json=changed)
+
+    log = await api.audit(world.owner, world.acme)
+    new = log[: len(log) - before]
+    # Patches that change nothing record nothing.
+    assert actions(new)[::-1] == [
+        "workspace.update",
+        "project.rename",
+        "project.change_fact_review_mode",
+    ]
+    by_action = {event["action"]: event for event in new}
+    assert by_action["workspace.update"]["metadata"] == {
+        "changes": {
+            "name": {"from": "Acme", "to": "Acme Inc"},
+            "slug": {"from": "acme", "to": "acme-inc"},
+        }
+    }
+    assert by_action["workspace.update"]["target_id"] == world.acme
+    assert by_action["project.rename"]["metadata"] == {
+        "name": "General",
+        "from": "General",
+        "to": "Main",
+    }
+    assert by_action["project.change_fact_review_mode"]["metadata"] == {
+        "name": "Main",
+        "from": "auto",
+        "to": "queue",
+    }
+    assert all(event["target_id"] == general for event in new[:2])
 
 
 async def test_world_setup_left_its_trail(api: Api, world: World) -> None:
@@ -372,3 +417,17 @@ async def test_audit_log_is_paginated_newest_first(world: World) -> None:
     times = [item["occurred_at"] for item in seen]
     assert times == sorted(times, reverse=True)
     assert (await world.owner.client.get(url, params={"limit": 0})).status_code == 422
+
+
+async def test_audit_cursor_from_another_log_matches_nothing(api: Api, world: World) -> None:
+    """An event id of another workspace, or of the instance log, reveals nothing as a cursor."""
+    [newest_other, *_] = await api.audit(world.owner, world.other)
+    [newest_instance, *_] = await api.audit(world.owner)
+    acme = f"/workspaces/{world.acme}/audit"
+
+    for cursor in (newest_other["id"], newest_instance["id"]):
+        page = (await world.admin.client.get(acme, params={"cursor": cursor})).json()
+        assert page == {"items": [], "next_cursor": None}
+    [newest_acme, *_] = await api.audit(world.owner, world.acme)
+    instance = await world.owner.client.get("/instance/audit", params={"cursor": newest_acme["id"]})
+    assert instance.json() == {"items": [], "next_cursor": None}

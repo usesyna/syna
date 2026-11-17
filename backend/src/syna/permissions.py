@@ -65,7 +65,7 @@ existence is not revealed, 403 when the role or clearance is insufficient):
 * :func:`ensure_role`: the access object carries at least the given role.
 * :func:`ensure_can_assign_level`: nobody assigns a level above their clearance.
 * :func:`ensure_can_grant`: only owners grant the owner role; nobody grants a
-  clearance above their own.
+  clearance above their own (the owner role counts as unlimited clearance).
 * :func:`ensure_can_modify_member`: only owners modify or remove owners.
 * :func:`ensure_can_create_workspace`: the instance setting ``workspace_creation``.
 
@@ -419,9 +419,16 @@ def ensure_can_assign_level(access: WorkspaceAccess | ProjectAccess, level_rank:
 def ensure_can_grant(
     access: WorkspaceAccess, *, role: Role | None = None, clearance_rank: int | None = None
 ) -> None:
-    """Check the role and clearance ``access`` is about to give to another member."""
-    if role is Role.OWNER and access.role is not Role.OWNER:
-        raise _forbidden("Only an owner can grant the owner role")
+    """Check the role and clearance ``access`` is about to give to another member.
+
+    The owner role carries unlimited clearance, so a token whose level is capped
+    cannot grant it either.
+    """
+    if role is Role.OWNER:
+        if access.role is not Role.OWNER:
+            raise _forbidden("Only an owner can grant the owner role")
+        if access.clearance_rank < UNLIMITED_CLEARANCE:
+            raise _forbidden("You cannot grant the owner role: its clearance is above your own")
     if clearance_rank is not None and clearance_rank > access.clearance_rank:
         raise _forbidden("You cannot grant a clearance above your own")
 

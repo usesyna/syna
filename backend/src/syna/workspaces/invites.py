@@ -71,7 +71,13 @@ async def create_invites(
     Emails that already belong to a member are skipped. A new invite replaces
     the pending ones of the same email.
     """
-    workspace = await session.get_one(Workspace, actor.workspace_id)
+    # Invites of a workspace are created one transaction at a time, so a replaced
+    # pending invite is always seen and deleted by the next one.
+    workspace = await session.scalar(
+        select(Workspace).where(Workspace.id == actor.workspace_id).with_for_update(key_share=True)
+    )
+    if workspace is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Workspace not found")
     if workspace.kind is WorkspaceKind.PERSONAL:
         raise HTTPException(
             status.HTTP_409_CONFLICT, "A personal workspace cannot have other members"
@@ -156,8 +162,11 @@ async def list_pending_invites(session: AsyncSession, workspace_id: uuid.UUID) -
 async def delete_invite(
     session: AsyncSession, workspace_id: uuid.UUID, invite_id: uuid.UUID
 ) -> None:
+    # Locked like an acceptance does: an invite accepted meanwhile is no longer pending.
     invite = await session.scalar(
-        select(Invite).where(Invite.id == invite_id, Invite.workspace_id == workspace_id, *_PENDING)
+        select(Invite)
+        .where(Invite.id == invite_id, Invite.workspace_id == workspace_id, *_PENDING)
+        .with_for_update()
     )
     if invite is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Invite not found")
