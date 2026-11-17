@@ -46,6 +46,19 @@ def github_api(api: str) -> MockSource:
             "content": base64.b64encode(README).decode(),
         },
     )
+    # The file cap is checked against the tree of the pushed commit.
+    source.add(
+        "GET",
+        f"{api}/repos/octo/app/git/trees/{C2}",
+        params={"recursive": 1},
+        json={
+            "sha": f"tree-{C2}",
+            "truncated": False,
+            "tree": [
+                {"path": "README.md", "mode": "100644", "type": "blob", "sha": sha, "size": 7}
+            ],
+        },
+    )
     return source
 
 
@@ -136,24 +149,55 @@ async def test_push_release_and_repository_events_reach_a_personal_connection(
         },
     }
 
-    for event, payload, delivery in (("push", push, "d-1"), ("release", release, "d-2")):
+    issue = {
+        "id": 5001,
+        "number": 1,
+        "title": "Crash on start",
+        "body": "It crashes",
+        "state": "open",
+        "html_url": "https://github.com/octo/app/issues/1",
+        "user": {"login": "ada", "id": 7},
+        "labels": [],
+        "assignees": [],
+        "milestone": None,
+        "created_at": "2026-01-01T09:00:00Z",
+        "updated_at": "2026-02-01T10:00:00Z",
+    }
+    comment = {
+        "id": 900,
+        "body": "Same here",
+        "html_url": "https://github.com/octo/app/issues/1#issuecomment-900",
+        "issue_url": "https://api.github.com/repos/octo/app/issues/1",
+        "user": {"login": "ada", "id": 7},
+        "created_at": "2026-02-01T11:00:00Z",
+        "updated_at": "2026-02-01T11:00:00Z",
+    }
+
+    for event, payload, delivery in (
+        ("push", push, "d-1"),
+        ("release", release, "d-2"),
+        ("issues", {"action": "opened", "issue": issue}, "d-5"),
+        ("issue_comment", {"action": "created", "issue": issue, "comment": comment}, "d-6"),
+    ):
         response = await deliver(anonymous, connection, event, payload, delivery)
         assert response.status_code == 202, response.text
-    await apply_pending(db)
+        await apply_pending(db)
 
-    assert set(await items_of(db, connection["id"])) == {
-        f"{REPO_ID}:file:README.md",
-        f"{REPO_ID}:release:7",
-    }
+    stored = await items_of(db, connection["id"])
+    assert len(stored) == 4
+    assert {f"{REPO_ID}:file:README.md", f"{REPO_ID}:release:7"} <= set(stored)
     assert [request.url.path for request in guarded[-1].requests] == [
         f"/repos/octo/app/compare/{C1}...{C2}",
+        f"/repos/octo/app/git/trees/{C2}",
         f"/repos/octo/app/git/blobs/{hashlib.sha1(README).hexdigest()}",
     ]
 
     deleted = await deliver(anonymous, connection, "repository", {"action": "deleted"}, "d-3")
     assert deleted.status_code == 202, deleted.text
     await apply_pending(db)
+    # The three deletes of the repository take its issues, their comments, files and releases.
     items = await items_of(db, connection["id"])
+    assert len(items) == 4
     assert all(item.trashed_at is not None for item in items.values())
 
     # An owner who can no longer add content: the address answers as for a paused connection.
