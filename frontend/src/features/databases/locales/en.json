@@ -556,5 +556,35 @@
     "setup": "Add a date property: each row becomes a bar from its start to its end.",
     "help": "Enter opens the row. Alt with left and right moves it by a day; add Shift to change its end.",
     "scrollTo": "Show “{{title}}”"
+  },
+  "calc": {
+    "calculate": "Calculate",
+    "row": "Calculations",
+    "menuLabel": "Calculate {{name}}",
+    "title": "Calculate {{name}}",
+    "none": "None",
+    "tooLargeHelp": "Too many rows or values to compute this here. Narrow the view with a filter to see it.",
+    "noValue": "No value",
+    "days_one": "{{count}} day",
+    "days_other": "{{count}} days",
+    "fn": {
+      "count": "Count",
+      "count_values": "With value",
+      "count_unique": "Unique",
+      "count_empty": "Empty",
+      "percent_empty": "% empty",
+      "percent_not_empty": "% filled",
+      "sum": "Sum",
+      "average": "Average",
+      "median": "Median",
+      "min": "Min",
+      "max": "Max",
+      "range": "Range",
+      "earliest": "Earliest",
+      "latest": "Latest"
+    },
+    "board": "Calculate over the cards",
+    "boardButton": "Calculate over the cards",
+    "remove": "Remove the calculation"
   }
 }

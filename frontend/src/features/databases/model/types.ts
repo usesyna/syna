@@ -120,6 +120,8 @@ export interface ViewConfig {
   cover: string | null
   card_size: 'small' | 'medium' | 'large'
   wrap_cells: boolean
+  /** `{property id: function}`: the calculations under the columns, in the table and the board. */
+  calculations: Record<string, string>
 }
 
 export const DEFAULT_CONFIG: ViewConfig = {
@@ -135,6 +137,7 @@ export const DEFAULT_CONFIG: ViewConfig = {
   cover: null,
   card_size: 'medium',
   wrap_cells: false,
+  calculations: {},
 }
 
 /** The configuration of a view with every key present. */

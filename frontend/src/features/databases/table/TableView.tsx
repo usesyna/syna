@@ -22,7 +22,7 @@ import {
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/Popover'
 import { Skeleton } from '@/components/ui/Skeleton'
 import { cn } from '@/lib/cn'
-import { flattenRows, useRows } from '../api'
+import { flattenRows, useCalculations, useRows } from '../api'
 import { CellDisplay } from '../components/CellDisplay'
 import { CellEditor } from '../components/CellEditor'
 import type { Direction } from '../components/CellEditor'
@@ -34,6 +34,8 @@ import { useDatabaseContext } from '../context'
 import { valuesForFilter, quickFilter } from '../model/filters'
 import { keyAction, parseTsv, pasteTargets, toTsv } from '../model/grid'
 import type { CellPos } from '../model/grid'
+import { groupResults, usableCalculations } from '../model/calculations'
+import type { CalculationResult } from '../model/calculations'
 import { isEditable } from '../model/types'
 import type { GroupKey, Property, PropertyType, Row } from '../model/types'
 import { cellText, cellValue, parseCellText } from '../model/values'
@@ -45,6 +47,7 @@ import { PropertyDialog } from '../properties/PropertyDialog'
 import { PropertyMenu } from '../properties/PropertyMenu'
 import { useViewControls } from '../viewContext'
 import { GridStore, parseSlice, useRowSlice } from './gridStore'
+import { CalculationsRow } from './CalculationsRow'
 import { SelectionBar } from './SelectionBar'
 import { usePlaceInView } from '../properties/AddProperty'
 
@@ -142,6 +145,12 @@ export function TableView({ scroller }: { scroller: HTMLElement | null }) {
     const users = flat.data?.pages.flatMap((page) => page.users) ?? []
     if (users.length) context.learnUsers(users)
   }, [flat.data, context])
+  // The numbers under the columns: one request for the table and all its groups.
+  const calculations = useMemo(
+    () => usableCalculations(config.calculations, visible),
+    [config.calculations, visible],
+  )
+  const calc = useCalculations(database.id, spec, calculations)
 
   const groups = useMemo(
     () =>
@@ -1046,6 +1055,8 @@ export function TableView({ scroller }: { scroller: HTMLElement | null }) {
                     onRows={reportSection}
                     selected={selected}
                     contentWidth={contentWidth}
+                    results={groupResults(calc.data, section.group.key)}
+                    calculating={calc.isFetching}
                     onAdd={
                       canEdit
                         ? () => {
@@ -1112,6 +1123,16 @@ export function TableView({ scroller }: { scroller: HTMLElement | null }) {
                 <Plus aria-hidden className="size-3.5" />
                 {t('rows.new')}
               </button>
+            ) : null}
+            {!loading && !grouped ? (
+              <CalculationsRow
+                columns={columns}
+                template={template}
+                width={contentWidth}
+                results={calc.data?.results}
+                loading={calc.isFetching}
+                gutter={GUTTER}
+              />
             ) : null}
             {!loading && !grouped && rows.length === 0 && !flat.isFetching ? (
               <p className="sticky left-0 px-3 py-6 text-sm text-fg-subtle">
@@ -1485,6 +1506,8 @@ function GroupSection({
   onRows,
   selected,
   contentWidth,
+  results,
+  calculating,
   onAdd,
 }: {
   api: TableApi
@@ -1497,6 +1520,9 @@ function GroupSection({
   onRows: (key: GroupKey, rows: Row[]) => void
   selected: Set<string>
   contentWidth: number
+  /** The calculations over the rows of this group. */
+  results: CalculationResult[] | undefined
+  calculating: boolean
   onAdd?: () => void
 }) {
   const { t } = useTranslation('databases')
@@ -1579,6 +1605,14 @@ function GroupSection({
               {t('rows.new')}
             </button>
           ) : null}
+          <CalculationsRow
+            columns={api.columns}
+            template={api.template}
+            width={contentWidth}
+            results={results}
+            loading={calculating}
+            gutter={GUTTER}
+          />
         </div>
       ) : null}
     </div>

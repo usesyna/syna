@@ -556,5 +556,35 @@
     "setup": "Aggiungi una proprietà data: ogni riga diventa una barra dall'inizio alla fine.",
     "help": "Invio apre la riga. Alt con sinistra e destra la sposta di un giorno; con anche Maiusc ne cambi la fine.",
     "scrollTo": "Mostra “{{title}}”"
+  },
+  "calc": {
+    "calculate": "Calcola",
+    "row": "Calcoli",
+    "menuLabel": "Calcola {{name}}",
+    "title": "Calcola {{name}}",
+    "none": "Nessuno",
+    "tooLargeHelp": "Troppe righe o valori per calcolarlo qui. Restringi la vista con un filtro per vederlo.",
+    "noValue": "Nessun valore",
+    "days_one": "{{count}} giorno",
+    "days_other": "{{count}} giorni",
+    "fn": {
+      "count": "Conteggio",
+      "count_values": "Con valore",
+      "count_unique": "Univoci",
+      "count_empty": "Vuote",
+      "percent_empty": "% vuote",
+      "percent_not_empty": "% con valore",
+      "sum": "Somma",
+      "average": "Media",
+      "median": "Mediana",
+      "min": "Minimo",
+      "max": "Massimo",
+      "range": "Intervallo",
+      "earliest": "Prima",
+      "latest": "Ultima"
+    },
+    "board": "Calcola sulle schede",
+    "boardButton": "Calcola sulle schede",
+    "remove": "Rimuovi il calcolo"
   }
 }
