@@ -57,7 +57,16 @@ Conditions narrow which items a rule acts on. Empty conditions match everything.
 
 ### Posting in a channel
 
-A digest or a notification can go to a channel you can read. The rule editor does not offer this yet: it is set through the API (`target: "channel"` with a `conversation_id` on a digest, a `conversation_id` on a notification). Only items every reader of the channel can read are posted: from the channel's project or a project open to the whole workspace, at or below the channel's level, never content of another private audience. A channel with a guest in it receives nothing. A channel that can never receive what the rule produces is refused when you save the rule. What a rule posts is labelled as an integration, never goes into the memory, notifies nobody, and starts no rule.
+A digest or a notification can go to a channel you can read. In the rule editor, a digest has **In a channel** next to the page choices, and a notification has **Also post in a channel**; then pick the channel. A digest posts what changed, with its sources; a notification posts a link to the item. Through the API it is `target: "channel"` with a `conversation_id` on a digest, and a `conversation_id` on a notification.
+
+Only items every reader of the channel can read are posted: from the channel's project or a project open to the whole workspace, at or below the channel's level, never content of another private audience. What does not qualify is skipped, and the run history counts it. The editor refuses a channel that can never receive what the rule produces, and says why:
+
+- a guest is in the channel (guests read nothing of the memory);
+- the channel is read by people who cannot read the rule's project;
+- the channel's level is lower than every item the rule reads;
+- it is a direct conversation or an archived channel.
+
+In the channel, the message carries the **Integration** label, like messages of incoming webhooks and connections: it was not written by a person. What a rule posts never goes into the memory, notifies nobody (mentions and links in it stay plain text), and starts no rule. If the channel is later archived or goes out of reach, the run says so and posts nothing.
 
 ### What rules write, and who can read it
 

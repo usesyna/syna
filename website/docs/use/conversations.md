@@ -114,4 +114,4 @@ A guest is someone from outside the company invited into one or more channels. T
 
 ## Bots and integrations
 
-Messages posted by a bot, an incoming webhook or a rule carry a label (**Bot**, **Integration**) and are not from a person. See [Bots and incoming webhooks](../admin/bots-and-webhooks.md).
+Messages that no person wrote carry a label: **Bot** for a bot of the workspace, **Integration** for an incoming webhook, a connection or an automation rule. Point at the label to see which. See [Bots and incoming webhooks](../admin/bots-and-webhooks.md) and, for rules that post in a channel, [Rules](rules.md#posting-in-a-channel).
