@@ -12,7 +12,8 @@ background job that runs after the message is posted or edited:
 * only ``https`` addresses on public networks, through ``syna.net``; every
   redirect (at most :data:`MAX_REDIRECTS`) is checked like the first address;
 * :data:`FETCH_TIMEOUT` seconds and :data:`MAX_BYTES` for the whole fetch, an
-  HTML answer only;
+  HTML answer only, uncompressed (a compressed answer gives no preview) and in
+  a text charset (another gives no preview);
 * only the title, the description and the site name are read (``og:``,
   ``twitter:`` and plain ``<title>`` / ``description``), as plain text cut to
   :data:`TITLE_LENGTH`, :data:`DESCRIPTION_LENGTH` and :data:`SITE_LENGTH`.
@@ -27,10 +28,11 @@ not bring it back.
 Workspace settings: ``link_previews`` (default on) switches previews off;
 ``integration_link_previews`` (default off) lets messages of bots and
 integrations get previews: otherwise an integration could make the server
-fetch any address it likes.
+fetch any address it likes. The assistant's answers never get one.
 """
 
 import asyncio
+import codecs
 import contextlib
 import hashlib
 import re
@@ -210,7 +212,12 @@ async def _fetch_html(url: str) -> str | None:
             async with http.stream(
                 "GET",
                 url,
-                headers={"User-Agent": "Syna-LinkPreview/1", "Accept": "text/html"},
+                headers={
+                    "User-Agent": "Syna-LinkPreview/1",
+                    "Accept": "text/html",
+                    # What is read is what is held: never a body that expands in memory.
+                    "Accept-Encoding": "identity",
+                },
             ) as response:
                 if response.is_redirect:
                     location = response.headers.get("location")
@@ -225,20 +232,43 @@ async def _fetch_html(url: str) -> str | None:
                 kind = response.headers.get("content-type", "").split(";")[0].strip().lower()
                 if kind not in ("text/html", "application/xhtml+xml"):
                     return None
+                encoding = response.headers.get("content-encoding", "identity").strip().lower()
+                charset = _text_charset(response.charset_encoding)
+                if encoding not in ("", "identity") or charset is None:
+                    return None
                 body = bytearray()
-                async for chunk in response.aiter_bytes():
+                async for chunk in response.aiter_raw():
                     body.extend(chunk)
                     if len(body) >= MAX_BYTES:
                         break
-                return bytes(body[:MAX_BYTES]).decode(response.encoding or "utf-8", "replace")
+                return bytes(body[:MAX_BYTES]).decode(charset, "replace")
     return None
+
+
+def _text_charset(name: str | None) -> str | None:
+    """The charset a page declares if it is a known text encoding, UTF-8 when it declares
+    none, otherwise None (``hex`` or ``base64`` are codecs, not charsets)."""
+    if name is None:
+        return "utf-8"
+    try:
+        info = codecs.lookup(name)
+    except LookupError:
+        return None
+    return info.name if info._is_text_encoding else None
 
 
 async def fetch(url: str) -> dict[str, str | None] | None:
     """The preview of a page, or None when nothing could be read."""
     try:
         html = await asyncio.wait_for(_fetch_html(url), FETCH_TIMEOUT)
-    except (TimeoutError, net.BlockedDestination, httpx.HTTPError, OSError, ValueError):
+    except (
+        TimeoutError,
+        net.BlockedDestination,
+        httpx.HTTPError,
+        OSError,
+        ValueError,
+        LookupError,
+    ):
         return None
     if html is None:
         return None
@@ -295,6 +325,9 @@ async def _wanted(session: AsyncSession, message: Message) -> bool:
     workspace = await session.get_one(Workspace, conversation.workspace_id)
     settings = workspace_settings(workspace)
     if not settings.link_previews:
+        return False
+    if message.author_kind is AuthorKind.ASSISTANT:
+        # Its answers are cleaned of links; were one left, the server would not fetch it.
         return False
     if message.author_kind in (AuthorKind.BOT, AuthorKind.INTEGRATION):
         return settings.integration_link_previews

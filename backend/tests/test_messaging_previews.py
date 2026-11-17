@@ -42,8 +42,17 @@ class Site:
             return httpx.Response(200, text=PAGE, headers={"Content-Type": "text/html"})
         return response
 
+    def streamed(self, request: httpx.Request) -> httpx.Response:
+        """As a network answers: a body still to be read, as it was sent."""
+        answer = self.handler(request)
+        if not answer.is_stream_consumed:
+            return answer
+        return httpx.Response(
+            answer.status_code, headers=answer.headers, stream=httpx.ByteStream(answer.content)
+        )
+
     def client(self) -> httpx.AsyncClient:
-        return httpx.AsyncClient(transport=httpx.MockTransport(self.handler))
+        return httpx.AsyncClient(transport=httpx.MockTransport(self.streamed))
 
 
 @pytest.fixture
@@ -253,3 +262,70 @@ async def test_previews_go_with_the_text_they_came_from(
     )
     await db.commit()
     assert stored == []
+
+
+async def test_a_page_in_an_odd_charset_or_compressed_gives_no_preview(
+    world: World, site: Site, db: AsyncSession
+) -> None:
+    import gzip
+
+    site.pages["https://example.com/hex"] = httpx.Response(
+        200, content=PAGE.encode(), headers={"Content-Type": "text/html; charset=hex"}
+    )
+    site.pages["https://example.com/unknown"] = httpx.Response(
+        200, content=PAGE.encode(), headers={"Content-Type": "text/html; charset=nope-42"}
+    )
+    # Ten megabytes that fit in a few kilobytes on the wire.
+    bomb = gzip.compress(b"<html><head><title>" + b" " * (10 * 1024 * 1024))
+    site.pages["https://example.com/bomb"] = httpx.Response(
+        200,
+        stream=httpx.ByteStream(bomb),
+        headers={"Content-Type": "text/html", "Content-Encoding": "gzip"},
+    )
+    channel = await create_channel(world.editor, world.general, "links")
+    message = await post(
+        world.editor,
+        channel,
+        "https://example.com/hex https://example.com/unknown https://example.com/bomb",
+    )
+    await refresh(message)
+    assert await shown(world, message) == []
+    # Each is remembered as a page without a preview: not fetched again by a retry.
+    failed = await db.scalars(select(LinkPreviewCache.url).where(~LinkPreviewCache.ok))
+    assert set(failed) == {
+        "https://example.com/hex",
+        "https://example.com/unknown",
+        "https://example.com/bomb",
+    }
+
+
+async def test_the_body_is_asked_uncompressed(
+    world: World, site: Site, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen: list[httpx.Request] = []
+    handler = site.handler
+
+    def recording(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return handler(request)
+
+    monkeypatch.setattr(site, "handler", recording)
+    assert await previews.fetch("https://example.com/plan") is not None
+    assert seen[0].headers["accept-encoding"] == "identity"
+
+
+async def test_the_assistant_answers_get_no_preview(
+    world: World, site: Site, db: AsyncSession
+) -> None:
+    from syna.messaging.models import AuthorKind
+
+    channel = await create_channel(world.editor, world.general, "links")
+    message = await post(world.editor, channel, "https://example.com/from-the-assistant")
+    await db.execute(
+        Message.__table__.update()
+        .where(Message.id == uuid.UUID(message["id"]))
+        .values(author_kind=AuthorKind.ASSISTANT.value)
+    )
+    await db.commit()
+    await refresh(message)
+    assert site.requests == []
