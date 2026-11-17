@@ -38,6 +38,7 @@ from syna.permissions import Principal, Role
 from syna.storage.backend import CHUNK_SIZE, BlobNotFound, get_storage
 from syna.storage.models import Attachment
 from syna.storage.service import safe_file_name
+from syna.whiteboards import document as board_document
 from syna.whiteboards.models import Whiteboard
 from syna.whiteboards.service import visible_whiteboards
 from syna.workspaces import service as workspaces
@@ -723,6 +724,33 @@ async def _write_attachments(
         await progress("attachments", 70 + number * 25 // len(attachments))
 
 
+def _cards(content: _Content, board: Whiteboard, elements: Any) -> list[dict[str, Any]]:
+    """The cards of a whiteboard: each a link to the file of its target, with its title,
+    when the export holds the target; nothing but what the card itself holds otherwise."""
+    here = posixpath.dirname(content.board_paths[board.id])
+    pages = {page.id: page.title for page in content.pages}
+    boards = {entry.id: entry.title for entry in content.whiteboards}
+    cards = []
+    for element in elements if isinstance(elements, list) else []:
+        card = board_document.card_of(element) if isinstance(element, dict) else None
+        if card is None:
+            continue
+        titles, paths = (
+            (boards, content.board_paths) if card.kind == "whiteboard" else (pages, content.paths)
+        )
+        held = card.id in paths
+        cards.append(
+            {
+                "element_id": element.get("id"),
+                "kind": card.kind,
+                "id": card.id,
+                "title": (titles[card.id] or "Untitled") if held else None,
+                "path": posixpath.relpath(paths[card.id], here) if held else None,
+            }
+        )
+    return cards
+
+
 async def _write_whiteboards(
     session: AsyncSession, content: _Content, archive: _Zip, files: dict[uuid.UUID, str]
 ) -> int:
@@ -765,6 +793,7 @@ async def _write_whiteboards(
                 "updated_at": board.updated_at.isoformat(),
                 "elements": scene.get("elements") or [],
                 "images": images,
+                "cards": _cards(content, board, scene.get("elements")),
             }
             archive.text(
                 content.board_paths[board.id],
@@ -834,7 +863,8 @@ async def _manifest(
             "whiteboards": "whiteboards/<project>/<title>.json, or <title>.json in the folder "
             "of the page a whiteboard is kept under (parent_page_id): Excalidraw elements, "
             "and images as paths of attachments/. A whiteboard or a database shown in a page "
-            "is a link to its file.",
+            "is a link to its file; so is a card on a whiteboard (cards: title and path only "
+            "for what this export holds).",
             "memory": "memory/items.jsonl, one item per line; facts list their evidence.",
             "attachments": "attachments/<id>/<file name>, described in attachments/index.jsonl.",
         },
