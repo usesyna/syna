@@ -138,9 +138,9 @@ Team conversations live next to the knowledge they are about.
 
 - Hybrid search: PostgreSQL full-text search plus pgvector cosine similarity, fused with reciprocal rank fusion.
 - A search can target one project, one workspace or every workspace the user belongs to. The access scope filter always applies.
-- Embeddings come from an OpenAI-compatible API. The vector dimension is instance-wide (`SYNA_EMBEDDING_DIMENSIONS`, default 1536) as a storage constraint. Every chunk records the embedding model that produced it; a query is only compared with vectors of the same model, and changing the model of a workspace starts a reindex job.
-- Syna works without any model key: pages and full-text search keep working, while chat, automations and semantic search explain what is missing.
-- Items are searchable by full text immediately; embeddings are computed asynchronously by the worker.
+- Items are searchable by full text as soon as they are saved. Each text is analysed in three ways at once (exact words, English and Italian stems, accents ignored), so a mixed-language workspace needs no language setting.
+- Embeddings come from an OpenAI-compatible API and are computed in the background by the worker, only for content within the workspace's external processing ceiling. Every chunk records the model and the dimensions (`SYNA_EMBEDDING_DIMENSIONS`, default 1536) that produced its vector, and a query is only compared with vectors of the current model. Changing the model re-embeds the workspace in the background; until it is done, search uses full text and the vectors already made with the new model.
+- Syna works without any model key: pages and full-text search keep working, a search reports that it matched words only, and chat, automations and semantic search explain what is missing.
 
 ### LLM providers
 
