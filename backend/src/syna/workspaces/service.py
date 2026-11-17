@@ -12,12 +12,13 @@ import uuid
 
 from fastapi import status
 from sqlalchemy import ColumnElement, delete, or_, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import InstrumentedAttribute
 
 from syna import events, permissions
 from syna.auth.models import PersonalAccessToken, User
-from syna.errors import ApiError
+from syna.errors import ApiError, raise_on_unique, unique_constraint
 from syna.permissions import Principal, ProjectAccess, WorkspaceAccess
 from syna.workspaces.models import (
     ConfidentialityLevel,
@@ -53,6 +54,8 @@ DEFAULT_PROJECT_NAME = "General"
 DEFAULT_PROJECT_LEVEL_RANK = 10
 
 _SLUG_MAX_LENGTH = 63
+# Derived slugs taken by concurrent requests before giving up.
+_SLUG_ATTEMPTS = 3
 
 
 def _conflict(code: str, detail: str, **params: object) -> ApiError:
@@ -111,6 +114,46 @@ async def _resolve_slug(
     return slug
 
 
+async def _add_with_slug(
+    session: AsyncSession,
+    row: Workspace | Project,
+    column: InstrumentedAttribute[str],
+    *scope: ColumnElement[bool],
+    requested: str | None,
+    name: str,
+    fallback: str,
+    target: str,
+    constraint: str,
+) -> None:
+    """Insert ``row`` with a free slug.
+
+    A concurrent request can take the slug between the check and the insert: a
+    requested slug is then a conflict, a derived one is derived again.
+    """
+    for attempt in range(_SLUG_ATTEMPTS):
+        row.slug = await _resolve_slug(
+            session,
+            column,
+            *scope,
+            requested=requested,
+            name=name,
+            fallback=fallback,
+            target=target,
+        )
+        try:
+            async with session.begin_nested():
+                session.add(row)
+                await session.flush()
+            return
+        except IntegrityError as exc:
+            if unique_constraint(exc) != constraint:
+                raise
+            if requested is not None:
+                raise _slug_taken(target) from exc
+            if attempt == _SLUG_ATTEMPTS - 1:
+                raise
+
+
 # --- Workspaces -------------------------------------------------------------
 
 
@@ -123,12 +166,17 @@ async def create_workspace(
     slug: str | None = None,
 ) -> Workspace:
     """Create a workspace with the default levels, its owner and the default project."""
-    slug = await _resolve_slug(
-        session, Workspace.slug, requested=slug, name=name, fallback="workspace", target="workspace"
+    workspace = Workspace(name=name, kind=kind)
+    await _add_with_slug(
+        session,
+        workspace,
+        Workspace.slug,
+        requested=slug,
+        name=name,
+        fallback="workspace",
+        target="workspace",
+        constraint="uq_workspaces_slug",
     )
-    workspace = Workspace(name=name, slug=slug, kind=kind)
-    session.add(workspace)
-    await session.flush()
     session.add_all(
         ConfidentialityLevel(workspace_id=workspace.id, name=level, rank=rank, color=color)
         for level, rank, color in DEFAULT_LEVELS
@@ -207,7 +255,8 @@ async def update_workspace(
             raise _slug_taken("workspace")
         changes["slug"] = {"from": workspace.slug, "to": slug}
         workspace.slug = slug
-    await session.flush()
+    with raise_on_unique({"uq_workspaces_slug": lambda: _slug_taken("workspace")}):
+        await session.flush()
     if changes:
         await events.emit(
             session,
@@ -271,7 +320,13 @@ async def create_level(
     await _ensure_level_name_free(session, workspace_id, name)
     level = ConfidentialityLevel(workspace_id=workspace_id, name=name, rank=rank, color=color)
     session.add(level)
-    await session.flush()
+    with raise_on_unique(
+        {
+            "uq_confidentiality_levels_workspace_id_rank": _level_rank_taken,
+            "uq_confidentiality_levels_workspace_id_name": _level_name_taken,
+        }
+    ):
+        await session.flush()
     await events.emit(
         session,
         "level.create",
@@ -307,7 +362,8 @@ async def update_level(
         changes["color"] = {"from": level.color, "to": color}
         level.color = color
     if changes:
-        await session.flush()
+        with raise_on_unique({"uq_confidentiality_levels_workspace_id_name": _level_name_taken}):
+            await session.flush()
         await events.emit(
             session,
             "level.update",
@@ -567,25 +623,24 @@ async def create_project(
 ) -> Project:
     await ensure_level_exists(session, actor.workspace_id, default_level_rank)
     permissions.ensure_can_assign_level(actor, default_level_rank)
-    slug = await _resolve_slug(
+    project = Project(
+        workspace_id=actor.workspace_id,
+        name=name,
+        visibility=visibility,
+        default_level_rank=default_level_rank,
+        fact_review_mode=fact_review_mode,
+    )
+    await _add_with_slug(
         session,
+        project,
         Project.slug,
         Project.workspace_id == actor.workspace_id,
         requested=slug,
         name=name,
         fallback="project",
         target="project",
+        constraint="uq_projects_workspace_id_slug",
     )
-    project = Project(
-        workspace_id=actor.workspace_id,
-        name=name,
-        slug=slug,
-        visibility=visibility,
-        default_level_rank=default_level_rank,
-        fact_review_mode=fact_review_mode,
-    )
-    session.add(project)
-    await session.flush()
     await events.emit(
         session,
         "project.create",
@@ -714,7 +769,8 @@ async def add_project_member(
         workspace_id=actor.workspace_id, project_id=actor.project_id, user_id=user_id, role=role
     )
     session.add(member)
-    await session.flush()
+    with raise_on_unique({"uq_project_members_project_id_user_id": _project_member_exists}):
+        await session.flush()
     await _record_project_member(session, "project_member.add", actor, user, role=role)
     return _project_member_out(member, user)
 

@@ -13,7 +13,8 @@ from typing import Literal
 
 from fastapi import status
 from pydantic import BaseModel, Field, SecretStr, field_validator
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import crypto, events
@@ -150,10 +151,16 @@ async def update_slot(
     )
     if payload.api_key is not None:
         ciphertext = crypto.encrypt(payload.api_key.get_secret_value())
-        if stored is None:
-            session.add(LlmApiKey(workspace_id=workspace_id, slot=slot, ciphertext=ciphertext))
-        else:
-            stored.ciphertext = ciphertext
+        # An upsert: a concurrent request may store a key for the slot meanwhile.
+        upsert = insert(LlmApiKey).values(
+            workspace_id=workspace_id, slot=slot, ciphertext=ciphertext
+        )
+        await session.execute(
+            upsert.on_conflict_do_update(
+                index_elements=[LlmApiKey.workspace_id, LlmApiKey.slot],
+                set_={"ciphertext": upsert.excluded.ciphertext, "updated_at": func.now()},
+            )
+        )
         key_change = "replaced" if stored else "set"
     elif stored is not None and endpoint_changed:
         await session.delete(stored)

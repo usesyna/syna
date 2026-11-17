@@ -20,6 +20,7 @@ from syna.config import Settings
 from syna.instance import users as instance_users
 from syna.permissions import UNLIMITED_CLEARANCE, Role
 from syna.security import hash_token
+from syna.workspaces import invites
 from syna.workspaces import service as workspaces_service
 from syna.workspaces.models import Invite
 
@@ -381,6 +382,31 @@ async def test_invite_errors_have_codes(api: Api, anonymous: AsyncClient, world:
     assert no_details.json()["code"] == "invite.account_details_required"
     assert must_log_in.json()["code"] == "invite.account_exists"
     assert unknown.json()["code"] == "invite.not_found"
+
+
+async def test_one_person_accepting_two_invites_at_once_gets_a_conflict(
+    api: Api, anonymous: AsyncClient, db: AsyncSession, world: World
+) -> None:
+    """Both acceptances create the account: the one that loses the race is told to log in."""
+    token = await api.invite(world.owner, world.acme, "new@example.com")
+    other_token = await api.invite(world.owner, world.other, "new@example.com")
+    invite = await invites.get_pending_invite(db, other_token, lock=True)
+    user = await provision_user(
+        db,
+        Identity("local", "new@example.com", "new@example.com", "New"),
+        {"password": PASSWORD},
+    )
+    await invites.accept_invite(db, invite, user)
+
+    racing = asyncio.create_task(
+        anonymous.post(f"/auth/invites/{token}/accept", json={"name": "New", "password": PASSWORD})
+    )
+    await wait_until_blocked(racing)
+    await db.commit()
+
+    response = await racing
+    assert (response.status_code, response.json()["code"]) == (409, "invite.account_exists")
+    assert (await anonymous.get(f"/auth/invites/{token}")).status_code == 200
 
 
 # --- Personal access tokens -------------------------------------------------

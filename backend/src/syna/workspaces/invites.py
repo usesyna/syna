@@ -19,7 +19,7 @@ from syna import events, permissions
 from syna.auth.models import User
 from syna.config import get_settings
 from syna.db import SessionDep
-from syna.errors import ApiError, responses
+from syna.errors import ApiError, raise_on_unique, responses
 from syna.permissions import WorkspaceAccess, require_workspace_role
 from syna.security import hash_token, new_token
 from syna.workspaces import service
@@ -235,7 +235,9 @@ async def accept_invite(session: AsyncSession, invite: Invite, user: User) -> No
             clearance_rank=invite.clearance_rank,
         )
     )
-    await session.flush()
+    # Two invites of the same person can be accepted at the same time.
+    with raise_on_unique({"uq_workspace_members_workspace_id_user_id": _already_member}):
+        await session.flush()
     # Projects deleted since the invite was sent are skipped.
     granted = {
         uuid.UUID(entry["project_id"]): Role(entry["role"]) if entry["role"] else None

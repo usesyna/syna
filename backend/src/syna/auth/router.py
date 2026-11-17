@@ -31,7 +31,7 @@ from syna.auth.schemas import (
 from syna.auth.throttle import login_throttle
 from syna.config import get_settings
 from syna.db import SessionDep
-from syna.errors import ApiError, responses
+from syna.errors import ApiError, raise_on_unique, responses
 from syna.instance import setup as instance_setup
 from syna.workspaces import invites
 from syna.workspaces import service as workspaces
@@ -234,9 +234,11 @@ async def accept_invite(
             "invite.account_details_required",
             "Name and password are required to create the account",
         )
-    user = await provision_user(
-        session, _local_identity(invite.email, payload.name), {"password": payload.password}
-    )
+    # Two invites of the same new person can be accepted at the same time.
+    with raise_on_unique({"uq_users_email": _account_exists}):
+        user = await provision_user(
+            session, _local_identity(invite.email, payload.name), {"password": payload.password}
+        )
     await invites.accept_invite(session, invite, user)
     return await _log_in(session, response, user.id)
 
