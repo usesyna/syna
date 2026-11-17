@@ -82,6 +82,7 @@
     "conversationArchive": "{{actor}} archived {{name}}",
     "conversationArchiveAuto": "{{name}} was archived because nobody is left in it",
     "conversationUnarchive": "{{actor}} brought {{name}} back from the archive",
+    "conversationCall": "{{actor}} started a call in {{name}} on {{host}}",
     "conversationLevel": "{{actor}} changed the level of {{name}} from {{from}} to {{to}}",
     "conversationPrivate": "{{actor}} made {{name}} private",
     "conversationPublic": "{{actor}} made {{name}} public",

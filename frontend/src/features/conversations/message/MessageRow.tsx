@@ -45,6 +45,7 @@ import type { TimelineMessage } from '../timeline'
 import { GuestTag } from '@/features/guests/GuestTag'
 import { AssistantBody } from '../assistant/AssistantBody'
 import { QuestionLine } from '../assistant/AnsweringRow'
+import { CallCard } from '@/features/calls/CallCard'
 import { Attachments } from './Attachments'
 import { AuthorAvatar, AuthorTag, authorOf } from './author'
 import { LinkPreviews } from './LinkPreviews'
@@ -117,12 +118,14 @@ export const MessageRow = memo(function MessageRow({
   )
   const time = formatTime(message.created_at, i18n.language)
   const canAct = !outgoing && !deleted
+  // A call message has no text of its own to edit or copy.
+  const editable = mine && !message.call
 
   function onKeyDown(event: React.KeyboardEvent) {
     if (event.target !== event.currentTarget || !canAct || event.metaKey || event.ctrlKey) return
     const keys: Record<string, (() => void) | undefined> = {
       r: !compact && context.openThread ? () => context.openThread!(message.id) : undefined,
-      e: mine && !archived ? () => onEditingChange(true) : undefined,
+      e: editable && !archived ? () => onEditingChange(true) : undefined,
       Delete: mine ? () => setConfirmDelete(true) : undefined,
       Backspace: mine ? () => setConfirmDelete(true) : undefined,
       p: () => actions.pin(message),
@@ -206,7 +209,7 @@ export const MessageRow = memo(function MessageRow({
             <IconButton label={t('actions.more')} icon={<MoreHorizontal aria-hidden />} />
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-56">
-            {mine ? (
+            {editable ? (
               <DropdownMenuItem
                 icon={<Pencil aria-hidden />}
                 shortcut="E"
@@ -218,7 +221,7 @@ export const MessageRow = memo(function MessageRow({
             <DropdownMenuItem icon={<Link2 aria-hidden />} shortcut="L" onSelect={copyLink}>
               {t('actions.copyLink')}
             </DropdownMenuItem>
-            {message.body ? (
+            {message.body && !message.call ? (
               <DropdownMenuItem
                 icon={<Copy aria-hidden />}
                 onSelect={() =>
@@ -346,7 +349,15 @@ export const MessageRow = memo(function MessageRow({
           <p className="mt-0.5 text-sm text-fg-subtle italic">{t('message.deleted')}</p>
         ) : (
           <>
-            {message.body ? (
+            {message.call ? (
+              <CallCard
+                call={message.call}
+                name={author}
+                createdAt={message.created_at}
+                showTime={grouped}
+                compact={compact}
+              />
+            ) : message.body ? (
               <div className="flex flex-wrap items-baseline gap-x-1.5">
                 {writer.kind === 'assistant' ? (
                   <AssistantBody

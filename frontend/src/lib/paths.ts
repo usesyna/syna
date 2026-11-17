@@ -49,7 +49,16 @@ export const paths = {
 }
 
 export type SettingsSection =
-  'agents' | 'access' | 'levels' | 'models' | 'activity' | 'sharing' | 'data' | 'emoji' | 'bots'
+  | 'agents'
+  | 'access'
+  | 'levels'
+  | 'models'
+  | 'activity'
+  | 'sharing'
+  | 'data'
+  | 'calls'
+  | 'emoji'
+  | 'bots'
 export type ProjectTab = 'review' | 'memories' | 'automations' | 'health' | 'graph' | 'settings'
 export type AdminSection = 'sign-in' | 'status' | 'usage' | 'activity'
 

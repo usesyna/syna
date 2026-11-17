@@ -3810,6 +3810,46 @@
         "title": "BotUserName",
         "type": "object"
       },
+      "CallCreate": {
+        "properties": {
+          "thread_root_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Start the call in this thread of the conversation.",
+            "title": "Thread Root Id"
+          }
+        },
+        "title": "CallCreate",
+        "type": "object"
+      },
+      "CallOut": {
+        "description": "A call started in the conversation: the link of the service it happens in.",
+        "properties": {
+          "host": {
+            "description": "Where the link leads, to show next to it (`meet.jit.si`).",
+            "title": "Host",
+            "type": "string"
+          },
+          "url": {
+            "description": "An https link, opened as it is and never as markup.",
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url",
+          "host"
+        ],
+        "title": "CallOut",
+        "type": "object"
+      },
       "CaptureCreate": {
         "properties": {
           "client": {
@@ -13125,6 +13165,68 @@
         "title": "Me",
         "type": "object"
       },
+      "MeetingLinkOut": {
+        "properties": {
+          "host": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where it leads (`zoom.us`).",
+            "title": "Host"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The caller's own meeting link, or null.",
+            "title": "Url"
+          }
+        },
+        "required": [
+          "url",
+          "host"
+        ],
+        "title": "MeetingLinkOut",
+        "type": "object"
+      },
+      "MeetingLinkUpdate": {
+        "properties": {
+          "url": {
+            "maxLength": 1000,
+            "minLength": 1,
+            "title": "Url",
+            "type": "string"
+          },
+          "workspace_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The workspace where the link is about to be used: it is also checked against the hosts that workspace allows.",
+            "title": "Workspace Id"
+          }
+        },
+        "required": [
+          "url"
+        ],
+        "title": "MeetingLinkUpdate",
+        "type": "object"
+      },
       "MemberAdd": {
         "properties": {
           "confirm_widening": {
@@ -14370,6 +14472,17 @@
             "title": "Broadcast",
             "type": "boolean"
           },
+          "call": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CallOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set on a call message (`body` is then the fixed text `started a call`): the link to open in a new tab and its host. Null once the message is deleted."
+          },
           "conversation_id": {
             "format": "uuid",
             "title": "Conversation Id",
@@ -14548,6 +14661,7 @@
           "author_kind",
           "integration",
           "system",
+          "call",
           "body",
           "mentions",
           "withheld",
@@ -24339,6 +24453,30 @@
       },
       "WorkspaceOut": {
         "properties": {
+          "call_room_host": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The host of the rooms a call opens with `rooms` or `both` (the template itself stays with the admins).",
+            "title": "Call Room Host"
+          },
+          "calls": {
+            "default": "off",
+            "description": "How calls are started in conversations (the workspace setting `calls`), so that the conversation screens offer them, guests included.",
+            "enum": [
+              "off",
+              "rooms",
+              "personal",
+              "both"
+            ],
+            "title": "Calls",
+            "type": "string"
+          },
           "clearance_rank": {
             "description": "2147483647 for owners, whose clearance is unlimited.",
             "title": "Clearance Rank",
@@ -24414,7 +24552,9 @@
           "is_sample",
           "time_zone",
           "index_direct_messages",
-          "guests"
+          "guests",
+          "calls",
+          "call_room_host"
         ],
         "title": "WorkspaceOut",
         "type": "object"
@@ -24552,6 +24692,40 @@
       },
       "WorkspaceSettings": {
         "properties": {
+          "call_link_hosts": {
+            "description": "Hosts people's own meeting links may use (`zoom.us` also allows its subdomains). Empty: any https host.",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 20,
+            "title": "Call Link Hosts",
+            "type": "array"
+          },
+          "call_link_template": {
+            "anyOf": [
+              {
+                "maxLength": 300,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "An https address with `{room}` once in its path or query, such as `https://meet.jit.si/{room}`: the room name and the participants' traffic go there.",
+            "title": "Call Link Template"
+          },
+          "calls": {
+            "default": "off",
+            "description": "Calls in conversations, held by the service the company already uses (``syna.messaging.calls``): off; `rooms`, a fresh random room on the server of `call_link_template`; `personal`, the meeting link each person saved; `both`, the person's own link when they saved one, a fresh room otherwise.",
+            "enum": [
+              "off",
+              "rooms",
+              "personal",
+              "both"
+            ],
+            "title": "Calls",
+            "type": "string"
+          },
           "custom_emoji": {
             "default": "everyone",
             "description": "Who adds custom emoji: every member (guests never), or admins only.",
@@ -24692,13 +24866,49 @@
           "custom_emoji",
           "link_previews",
           "integration_link_previews",
-          "index_direct_messages"
+          "index_direct_messages",
+          "calls",
+          "call_link_template",
+          "call_link_hosts"
         ],
         "title": "WorkspaceSettings",
         "type": "object"
       },
       "WorkspaceSettingsInput": {
         "properties": {
+          "call_link_hosts": {
+            "description": "Hosts people's own meeting links may use (`zoom.us` also allows its subdomains). Empty: any https host.",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 20,
+            "title": "Call Link Hosts",
+            "type": "array"
+          },
+          "call_link_template": {
+            "anyOf": [
+              {
+                "maxLength": 300,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "An https address with `{room}` once in its path or query, such as `https://meet.jit.si/{room}`: the room name and the participants' traffic go there.",
+            "title": "Call Link Template"
+          },
+          "calls": {
+            "description": "Calls in conversations, held by the service the company already uses (``syna.messaging.calls``): off; `rooms`, a fresh random room on the server of `call_link_template`; `personal`, the meeting link each person saved; `both`, the person's own link when they saved one, a fresh room otherwise.",
+            "enum": [
+              "off",
+              "rooms",
+              "personal",
+              "both"
+            ],
+            "title": "Calls",
+            "type": "string"
+          },
           "custom_emoji": {
             "description": "Who adds custom emoji: every member (guests never), or admins only.",
             "enum": [
@@ -26361,6 +26571,177 @@
           }
         ],
         "summary": "Set My Away",
+        "tags": [
+          "messaging",
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/me/meeting-link": {
+      "delete": {
+        "operationId": "clear_meeting_link",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Clear Meeting Link",
+        "tags": [
+          "messaging",
+          "auth"
+        ]
+      },
+      "get": {
+        "description": "The caller's own meeting link, which starting a call posts where calls use it.",
+        "operationId": "get_meeting_link",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MeetingLinkOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Get Meeting Link",
+        "tags": [
+          "messaging",
+          "auth"
+        ]
+      },
+      "put": {
+        "description": "Save the caller's own meeting link: https only, stored without credentials.",
+        "operationId": "set_meeting_link",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MeetingLinkUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MeetingLinkOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Set Meeting Link",
         "tags": [
           "messaging",
           "auth"
@@ -35085,6 +35466,118 @@
           }
         ],
         "summary": "Add Conversation Bot",
+        "tags": [
+          "messaging"
+        ]
+      }
+    },
+    "/api/v1/conversations/{conversation_id}/calls": {
+      "post": {
+        "description": "Post a call message: its \"Join\" opens the service the workspace uses for calls\n(setting `calls`) in a new tab. A browser session only; the rules of posting a\nmessage apply. 409 `call.off` when calls are off, `call.link_required` when the\ncaller must save their own meeting link first; 422 `call.host_not_allowed` when the\nworkspace does not allow the host of that link.",
+        "operationId": "start_call",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Conversation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CallCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MessageOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many attempts: retry after `params.retry_after` seconds."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Start Call",
         "tags": [
           "messaging"
         ]

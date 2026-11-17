@@ -1,0 +1,84 @@
+{
+  "start": {
+    "label": "Start a call",
+    "labelOn": "Start a call on {{host}}",
+    "inThread": "Start a call in this thread",
+    "starting": "Starting the call…",
+    "failed": "Couldn't start the call"
+  },
+  "message": {
+    "started": "{{name}} started a call",
+    "join": "Join",
+    "joinLabel": "Join the call on {{host}} (opens in a new tab)",
+    "unsafe": "This call's link can't be opened from here."
+  },
+  "link": {
+    "dialogTitle": "Add your meeting link",
+    "dialogLead": "Calls here use each person's own meeting room. Paste the link of yours once and Syna posts it whenever you start a call.",
+    "notAllowedLead": "This workspace doesn't accept links from {{host}}. Paste a link from a service it allows, or ask an admin which ones.",
+    "label": "Your meeting link",
+    "placeholder": "https://zoom.us/j/…",
+    "help": "Your Zoom personal room, a Google Meet or Teams link you keep, a Whereby room…",
+    "required": "Paste a link first.",
+    "privacy": "Anyone who gets the link can try to join, as your meeting service allows.",
+    "saveAndStart": "Save and start call",
+    "cancel": "Cancel",
+    "save": "Save",
+    "remove": "Remove",
+    "saved": "Meeting link saved",
+    "removed": "Meeting link removed",
+    "sectionTitle": "Meeting link",
+    "sectionLead": "Your own meeting room. In workspaces that use people's own links, starting a call posts this one.",
+    "current": "Calls you start open {{host}}."
+  },
+  "errors": {
+    "not_https": "Use an https link, such as https://zoom.us/j/…",
+    "malformed": "That doesn't look like a meeting link. Copy it again from your meeting service.",
+    "too_long": "That link is too long to keep.",
+    "hostNotAllowed": "This workspace doesn't accept links from {{host}}.",
+    "linkRequired": "Add your meeting link first.",
+    "off": "Calls are turned off in this workspace.",
+    "rateLimited": "Too many calls in a short time. Try again in a moment."
+  },
+  "settings": {
+    "title": "Calls",
+    "lead": "Start a call from any conversation with the video service your company already uses. Syna posts the link; the call itself happens in that service.",
+    "mode": "How calls start",
+    "modes": {
+      "off": "Off",
+      "rooms": "Rooms on a server",
+      "personal": "People's own meeting links",
+      "both": "Both"
+    },
+    "modeHelp": {
+      "off": "Nobody sees “Start a call”.",
+      "rooms": "Each call gets a new room with a random name on a server you choose, such as Jitsi.",
+      "personal": "Each person saves their own link once (Zoom, Google Meet, Teams…) and Syna posts it.",
+      "both": "A new room on your server, unless the person saved their own link."
+    },
+    "template": "Link template",
+    "templateHelp": "An https address with {room} where the room name goes.",
+    "templatePlaceholder": "https://meet.example.com/{room}",
+    "jitsi": "Use Jitsi's public server",
+    "goesTo": "The room name and everyone's audio and video go to {{host}}. Syna sends nothing else there: rooms are random and never named after a conversation.",
+    "hosts": "Allowed services",
+    "hostsHelp": "Hosts separated by commas. Empty: any https link. zoom.us also covers us02web.zoom.us.",
+    "hostsPlaceholder": "zoom.us, meet.google.com",
+    "save": "Save",
+    "saved": "Call settings saved",
+    "templateRequired": "Add a link template, or use Jitsi's public server.",
+    "templateErrors": {
+      "too_long": "The template is too long.",
+      "unsafe": "Remove spaces and quotes from the template.",
+      "not_https": "The template must start with https://",
+      "host": "Write the server's name after https://, without a user or password.",
+      "room": "Put {room} once, in the path or after the ?",
+      "placeholder": "Only {room} can go between braces."
+    },
+    "hostInvalid": "“{{host}}” isn't a host. Write names such as zoom.us.",
+    "honestTitle": "What leaves Syna",
+    "honest": "Syna doesn't carry the call: audio and video go through the service you choose, under its own rules. Anyone who has a call's link can try to join as that service allows, so a link is only as private as the service makes it, and confidentiality levels don't apply inside the call.",
+    "honestKept": "Inside Syna the link stays in its conversation: the memory, search, e-mails and push notifications only say that someone started a call.",
+    "confidential": "For confidential work, run your own Jitsi server or use links with a waiting room."
+  }
+}

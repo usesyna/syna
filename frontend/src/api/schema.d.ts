@@ -329,6 +329,31 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/auth/me/meeting-link': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Get Meeting Link
+     * @description The caller's own meeting link, which starting a call posts where calls use it.
+     */
+    get: operations['get_meeting_link']
+    /**
+     * Set Meeting Link
+     * @description Save the caller's own meeting link: https only, stored without credentials.
+     */
+    put: operations['set_meeting_link']
+    post?: never
+    /** Clear Meeting Link */
+    delete: operations['clear_meeting_link']
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/auth/me/password': {
     parameters: {
       query?: never
@@ -2142,6 +2167,30 @@ export interface paths {
     post?: never
     /** Remove Conversation Bot */
     delete: operations['remove_conversation_bot']
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/conversations/{conversation_id}/calls': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Start Call
+     * @description Post a call message: its "Join" opens the service the workspace uses for calls
+     *     (setting `calls`) in a new tab. A browser session only; the rules of posting a
+     *     message apply. 409 `call.off` when calls are off, `call.link_required` when the
+     *     caller must save their own meeting link first; 422 `call.host_not_allowed` when the
+     *     workspace does not allow the host of that link.
+     */
+    post: operations['start_call']
+    delete?: never
     options?: never
     head?: never
     patch?: never
@@ -8406,6 +8455,30 @@ export interface components {
       /** Name */
       name: string
     }
+    /** CallCreate */
+    CallCreate: {
+      /**
+       * Thread Root Id
+       * @description Start the call in this thread of the conversation.
+       */
+      thread_root_id?: string | null
+    }
+    /**
+     * CallOut
+     * @description A call started in the conversation: the link of the service it happens in.
+     */
+    CallOut: {
+      /**
+       * Host
+       * @description Where the link leads, to show next to it (`meet.jit.si`).
+       */
+      host: string
+      /**
+       * Url
+       * @description An https link, opened as it is and never as markup.
+       */
+      url: string
+    }
     /** CaptureCreate */
     CaptureCreate: {
       /**
@@ -12315,6 +12388,29 @@ export interface components {
        */
       workspaces_requiring_two_step: components['schemas']['TwoStepRequiredWorkspace'][]
     }
+    /** MeetingLinkOut */
+    MeetingLinkOut: {
+      /**
+       * Host
+       * @description Where it leads (`zoom.us`).
+       */
+      host: string | null
+      /**
+       * Url
+       * @description The caller's own meeting link, or null.
+       */
+      url: string | null
+    }
+    /** MeetingLinkUpdate */
+    MeetingLinkUpdate: {
+      /** Url */
+      url: string
+      /**
+       * Workspace Id
+       * @description The workspace where the link is about to be used: it is also checked against the hosts that workspace allows.
+       */
+      workspace_id?: string | null
+    }
     /** MemberAdd */
     MemberAdd: {
       /**
@@ -12817,6 +12913,8 @@ export interface components {
        * @description A reply also sent to the conversation.
        */
       broadcast: boolean
+      /** @description Set on a call message (`body` is then the fixed text `started a call`): the link to open in a new tab and its host. Null once the message is deleted. */
+      call: components['schemas']['CallOut'] | null
       /**
        * Conversation Id
        * Format: uuid
@@ -17189,6 +17287,18 @@ export interface components {
     /** WorkspaceOut */
     WorkspaceOut: {
       /**
+       * Call Room Host
+       * @description The host of the rooms a call opens with `rooms` or `both` (the template itself stays with the admins).
+       */
+      call_room_host: string | null
+      /**
+       * Calls
+       * @description How calls are started in conversations (the workspace setting `calls`), so that the conversation screens offer them, guests included.
+       * @default off
+       * @enum {string}
+       */
+      calls: 'off' | 'rooms' | 'personal' | 'both'
+      /**
        * Clearance Rank
        * @description 2147483647 for owners, whose clearance is unlimited.
        */
@@ -17275,6 +17385,23 @@ export interface components {
     }
     /** WorkspaceSettings */
     WorkspaceSettings: {
+      /**
+       * Call Link Hosts
+       * @description Hosts people's own meeting links may use (`zoom.us` also allows its subdomains). Empty: any https host.
+       */
+      call_link_hosts: string[]
+      /**
+       * Call Link Template
+       * @description An https address with `{room}` once in its path or query, such as `https://meet.jit.si/{room}`: the room name and the participants' traffic go there.
+       */
+      call_link_template: string | null
+      /**
+       * Calls
+       * @description Calls in conversations, held by the service the company already uses (``syna.messaging.calls``): off; `rooms`, a fresh random room on the server of `call_link_template`; `personal`, the meeting link each person saved; `both`, the person's own link when they saved one, a fresh room otherwise.
+       * @default off
+       * @enum {string}
+       */
+      calls: 'off' | 'rooms' | 'personal' | 'both'
       /**
        * Custom Emoji
        * @description Who adds custom emoji: every member (guests never), or admins only.
@@ -17367,6 +17494,22 @@ export interface components {
     }
     /** WorkspaceSettings */
     WorkspaceSettingsInput: {
+      /**
+       * Call Link Hosts
+       * @description Hosts people's own meeting links may use (`zoom.us` also allows its subdomains). Empty: any https host.
+       */
+      call_link_hosts?: string[]
+      /**
+       * Call Link Template
+       * @description An https address with `{room}` once in its path or query, such as `https://meet.jit.si/{room}`: the room name and the participants' traffic go there.
+       */
+      call_link_template?: string | null
+      /**
+       * Calls
+       * @description Calls in conversations, held by the service the company already uses (``syna.messaging.calls``): off; `rooms`, a fresh random room on the server of `call_link_template`; `personal`, the meeting link each person saved; `both`, the person's own link when they saved one, a fresh room otherwise.
+       * @enum {string}
+       */
+      calls?: 'off' | 'rooms' | 'personal' | 'both'
       /**
        * Custom Emoji
        * @description Who adds custom emoji: every member (guests never), or admins only.
@@ -18512,6 +18655,140 @@ export interface operations {
       }
       /** @description Too many attempts: retry after `params.retry_after` seconds. */
       429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  get_meeting_link: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['MeetingLinkOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  set_meeting_link: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['MeetingLinkUpdate']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['MeetingLinkOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  clear_meeting_link: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
         headers: {
           [name: string]: unknown
         }
@@ -24452,6 +24729,86 @@ export interface operations {
       }
       /** @description The request is not valid. */
       422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  start_call: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        conversation_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['CallCreate']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['MessageOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Too many attempts: retry after `params.retry_after` seconds. */
+      429: {
         headers: {
           [name: string]: unknown
         }

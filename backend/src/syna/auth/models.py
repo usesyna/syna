@@ -48,6 +48,9 @@ class User(UpdatedAtMixin, Base):
     language: Mapped[str | None] = mapped_column(String(8))
     # Set as away by hand: shown as away while connected, until set active again.
     away: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    # The person's own meeting link (a Zoom personal room), posted when they start a call
+    # (``syna.messaging.calls``). Https, without credentials.
+    meeting_link: Mapped[str | None] = mapped_column(String(1000))
     # Two-step verification (``syna.auth.two_step``). The secret is encrypted with
     # ``syna.crypto``; it is set and inactive while the person is setting it up.
     totp_secret: Mapped[str | None] = mapped_column(Text)

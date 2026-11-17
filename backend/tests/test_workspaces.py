@@ -647,6 +647,9 @@ DEFAULT_MESSAGING = {
     "notification_text": "summary",
     "notification_text_limit": "full",
     "custom_emoji": "everyone",
+    "calls": "off",
+    "call_link_template": None,
+    "call_link_hosts": [],
 }
 
 

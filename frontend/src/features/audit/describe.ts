@@ -210,6 +210,8 @@ export function describeEvent(
         : t('events.conversationArchiveAuto', { name: conversation })
     case 'conversation.unarchive':
       return t('events.conversationUnarchive', { actor, name: conversation })
+    case 'conversation.start_call':
+      return t('events.conversationCall', { actor, name: conversation, host: text(meta.host) })
     case 'conversation.change_level':
       return t('events.conversationLevel', {
         actor,

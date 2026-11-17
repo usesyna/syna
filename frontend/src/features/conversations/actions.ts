@@ -172,6 +172,7 @@ export function useMessageActions(conversation: Conversation, me: string) {
         author_id: me,
         author_kind: 'person',
         integration: null,
+        call: null,
         link_previews: [],
         body,
         mentions: mentionsOf(body),

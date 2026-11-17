@@ -234,6 +234,7 @@ async def list_workspaces(session: AsyncSession, principal: Principal) -> list[W
 
 
 def workspace_out(workspace: Workspace, role: Role, clearance_rank: int) -> WorkspaceOut:
+    from syna.messaging import calls
     from syna.workspaces import settings
 
     return WorkspaceOut(
@@ -249,6 +250,8 @@ def workspace_out(workspace: Workspace, role: Role, clearance_rank: int) -> Work
             None if role is Role.GUEST else settings.get_settings(workspace).index_direct_messages
         ),
         guests=None if role is Role.GUEST else settings.get_settings(workspace).guests,
+        calls=settings.get_settings(workspace).calls,
+        call_room_host=calls.template_host(settings.get_settings(workspace)),
     )
 
 
