@@ -28,6 +28,7 @@ from syna.automations.schedule import next_run_at
 from syna.automations.schemas import RuleMemoryTrigger, RulePageTrigger
 from syna.memory.models import MemoryItem
 from syna.memory.service import AUTOMATION_SOURCE_TYPE
+from syna.messaging import mirror as conversations
 from syna.pages.models import Page
 from syna.workspaces.models import Workspace
 from syna.workspaces.settings import get_settings
@@ -70,6 +71,9 @@ def _may_match(rule: AutomationRule, metadata: dict) -> bool:
 
 async def on_memory_event(session: AsyncSession, event: events.Event) -> None:
     if written_by_rule() or event.workspace_id is None or event.target_id is None:
+        return
+    # An answer of the assistant comes from the memory: it is not news for the rules.
+    if conversations.writing_answers_alone():
         return
     metadata = event.metadata
     # Pages have their own trigger; automation facts and summaries are rules' own output.

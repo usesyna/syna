@@ -35,7 +35,9 @@ out: it comes from the memory already, and so it never triggers a rule.
 
 Answers of the assistant are part of the item of their thread; one is left
 out once the conversation is read by more people than the answer was computed
-for (``syna.messaging.assistant.widened_answers``).
+for (``syna.messaging.assistant.widened_answers``). A write that only its
+answers caused says so (:func:`writing_answers_alone`): they come from the
+memory already and are not news for automation rules.
 
 The mirror follows the conversation in two ways:
 
@@ -56,7 +58,10 @@ The mirror follows the conversation in two ways:
   conversations that stayed marked, so a lost job loses nothing.
 """
 
+import contextlib
 import uuid
+from collections.abc import Iterator
+from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 
@@ -529,6 +534,27 @@ async def _rebuild(session: AsyncSession, conversation_id: uuid.UUID) -> None:
     await session.flush()
 
 
+_only_answers: ContextVar[bool] = ContextVar("syna_mirror_only_answers", default=False)
+
+
+@contextlib.contextmanager
+def _answers_alone(alone: bool) -> Iterator[None]:
+    token = _only_answers.set(alone)
+    try:
+        yield
+    finally:
+        _only_answers.reset(token)
+
+
+def writing_answers_alone() -> bool:
+    """Whether the mirror is writing what only answers of the assistant changed.
+
+    For the subscribers of the memory's events: nothing a person wrote is new in
+    the items written meanwhile.
+    """
+    return _only_answers.get()
+
+
 async def sync_step(session: AsyncSession, conversation_id: uuid.UUID) -> bool:
     """Mirror a batch of the marked messages of a conversation; the caller commits.
 
@@ -556,7 +582,7 @@ async def sync_step(session: AsyncSession, conversation_id: uuid.UUID) -> bool:
         return True
     marked = (
         await session.execute(
-            select(Message.id, Message.thread_root_id)
+            select(Message.id, Message.thread_root_id, Message.author_kind)
             .where(Message.conversation_id == conversation_id, _MARKED)
             .order_by(Message.seq)
             .limit(BATCH)
@@ -570,12 +596,13 @@ async def sync_step(session: AsyncSession, conversation_id: uuid.UUID) -> bool:
     if placement is not None:
         roots = {row.thread_root_id or row.id for row in marked}
         started = await session.scalars(select(Message.created_at).where(Message.id.in_(roots)))
-        for root_id in sorted(roots):
-            await _mirror_thread(session, conversation, placement, root_id)
-        # A message leaves the item of its day when it gets its first reply, and comes back
-        # when the last one is deleted.
-        for day in sorted({at.astimezone(UTC).date() for at in started}):
-            await _mirror_day(session, conversation, placement, day)
+        with _answers_alone(all(row.author_kind is AuthorKind.ASSISTANT for row in marked)):
+            for root_id in sorted(roots):
+                await _mirror_thread(session, conversation, placement, root_id)
+            # A message leaves the item of its day when it gets its first reply, and comes
+            # back when the last one is deleted.
+            for day in sorted({at.astimezone(UTC).date() for at in started}):
+                await _mirror_day(session, conversation, placement, day)
     await session.execute(
         update(Message)
         .where(Message.id.in_([row.id for row in marked]))

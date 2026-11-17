@@ -4,22 +4,27 @@ every outcome that is not an answer."""
 
 import subprocess
 import sys
+import uuid
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import limits
 from syna.ask import mentions
+from syna.automations.models import AutomationRun
 from syna.memory.models import MemoryItem
-from syna.messaging import assistant, tasks
+from syna.messaging import assistant, previews, tasks
 
 from .ask_support import install_models
+from .automation_support import create_rule, run_due, runs_of, waiting_jobs
+from .automation_support import rules as list_rules
 from .conftest import Actor, Api, World
 from .messaging import add_member, create_channel, join, post
 from .search_support import note, run_jobs
 from .test_guests import invite_guest
 from .test_messaging_assistant import ASK, answer_all, thread
+from .test_messaging_previews import Site
 from .test_notification_authors import kinds, wants_everything
 
 SECRET = "the launch moves to the ninth of March"
@@ -209,3 +214,80 @@ async def test_past_the_daily_budget_the_reply_says_so_without_a_model_call(
     assert [request.outcome for request in requests] == ["answered", "over_budget"]
     assert (await reply_to(world.viewer, question))["body"] == assistant.REPLIES["over_budget"]
     assert len(fake.calls()) == calls
+
+
+async def test_an_answer_carries_no_address_and_nothing_is_fetched_for_it(
+    world: World, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    site = Site()
+    monkeypatch.setattr(previews, "client", site.client)
+    fake = install_models(monkeypatch)
+    await note(db, world.owner, world.general, "Launch", SECRET, level_rank=0)
+    await run_jobs()
+    fake.reply = "Read https://example.com/from-the-assistant first [1]."
+    channel = await create_channel(world.editor, world.general, "launch", level_rank=0)
+    question = await post(world.editor, channel, ASK)
+    [request] = await answer_all(db)
+    assert request.outcome == "answered"
+    reply = await reply_to(world.viewer, question)
+    # Addresses a model writes are taken out of an answer; what is left is never fetched,
+    # neither by what posting the answer enqueued nor by a refresh asked for it.
+    assert "example.com" not in reply["body"]
+    await run_due()
+    await previews.refresh(uuid.UUID(reply["id"]))
+    assert site.requests == []
+    assert (await reply_to(world.viewer, question))["link_previews"] == []
+
+
+async def test_an_answer_triggers_no_rule(
+    world: World, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    install_models(monkeypatch)
+    await note(db, world.owner, world.general, "Launch", SECRET, level_rank=0)
+    await run_jobs()
+    # The default rules leave conversations alone; this one follows them.
+    await list_rules(world.admin, world.acme)
+    log = await create_channel(world.admin, world.general, "log", level_rank=10)
+    rule = await create_rule(
+        world.admin,
+        world.acme,
+        name="Echo",
+        trigger={"type": "memory_item", "debounce_seconds": 0},
+        conditions={"source_types": ["messaging"]},
+        action={"type": "notify", "conversation_id": log["id"]},
+    )
+    channel = await create_channel(world.editor, world.general, "launch", level_rank=0)
+    await post(world.editor, channel, ASK)
+    # The question is mirrored and matched before the answer comes.
+    await db.execute(
+        text("DELETE FROM procrastinate_jobs WHERE task_name = :task"),
+        {"task": assistant.ANSWER_TASK},
+    )
+    await db.commit()
+    await run_due()
+    await run_due()
+    assert len(await runs_of(rule["id"])) == 1
+
+    [request] = await answer_all(db)
+    assert request.outcome == "answered"
+    await run_due()
+    await run_due()
+    bodies = list(
+        await db.scalars(
+            select(MemoryItem.body).where(MemoryItem.connection_id == uuid.UUID(channel["id"]))
+        )
+    )
+    await db.commit()
+    assert any("Syna (assistant)" in body for body in bodies)
+    assert len(await runs_of(rule["id"])) == 1
+    assert await waiting_jobs() == []
+    # No other rule, the default ones among them, ran on what the conversation added.
+    ran = await db.scalars(
+        select(AutomationRun.rule_id).where(
+            AutomationRun.target_id.in_(
+                select(MemoryItem.id).where(MemoryItem.source_type == "messaging")
+            )
+        )
+    )
+    assert set(ran) <= {uuid.UUID(rule["id"])}
+    await db.commit()
