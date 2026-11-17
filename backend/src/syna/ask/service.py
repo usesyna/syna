@@ -405,7 +405,37 @@ def _rewrite_prompt(question: str, history: Sequence[HistoryTurn], nonce: str) -
     )
 
 
+def _replayed(
+    turn: HistoryTurn,
+    workspace_id: uuid.UUID,
+    current: dict[uuid.UUID, Readable],
+    ceilings: dict[uuid.UUID, int | None],
+) -> HistoryTurn:
+    """An earlier turn as it may be given to the model of ``workspace_id`` now.
+
+    Its answer is classified by the highest current level of what it depended
+    on, never below the level it was written at. It is left out when another
+    workspace's model wrote it, when the asker can no longer read all it
+    depended on, or when any of that is now above the ceiling of its own
+    workspace or of this one.
+    """
+    if turn.answer is None or turn.workspace_id != workspace_id:
+        return HistoryTurn(turn.question)
+    if not all(item in current for item in turn.item_ids):
+        return HistoryTurn(turn.question)
+    for item in (current[item] for item in turn.item_ids):
+        own = ceilings.get(item.workspace_id)
+        if own is not None and item.level_rank > own:
+            return HistoryTurn(turn.question)
+    rank = max([turn.level_rank, *(current[item].level_rank for item in turn.item_ids)])
+    ceiling = ceilings.get(workspace_id)
+    if ceiling is not None and rank > ceiling:
+        return HistoryTurn(turn.question)
+    return dataclasses.replace(turn, level_rank=rank)
+
+
 async def _standalone(
+    session: AsyncSession,
     question: str,
     history: Sequence[HistoryTurn],
     workspace: Workspace | None,
@@ -415,7 +445,7 @@ async def _standalone(
     """The follow-up as a standalone query, and the items of the answers it was given.
 
     Right before the model is called, the items of every earlier answer are
-    read again: an answer the asker can no longer read in full is left out.
+    read again (:func:`_replayed`).
     """
     if not history or workspace is None:
         return question, ()
@@ -423,16 +453,10 @@ async def _standalone(
     current = await recheck({item for turn in history if turn.answer for item in turn.item_ids})
     if current is None:
         return question, ()
-    ceiling = get_settings(workspace).external_processing_max_rank
-    shared = []
-    for turn in history:
-        usable = (
-            turn.answer is not None
-            and turn.workspace_id == workspace.id
-            and (ceiling is None or turn.level_rank <= ceiling)
-            and all(item in current for item in turn.item_ids)
-        )
-        shared.append(turn if usable else HistoryTurn(turn.question))
+    ceilings = await _current_ceilings(
+        session, {workspace.id, *(item.workspace_id for item in current.values())}
+    )
+    shared = [_replayed(turn, workspace.id, current, ceilings) for turn in history]
     try:
         completion = await llm.complete(
             [llm.Message("user", _rewrite_prompt(question, shared, secrets.token_hex(6)))],
@@ -617,7 +641,9 @@ async def _run(
     query, history_items = question, ()
     if mode == "answer" and history:
         rewriter = _rewrite_workspace(workspaces, history)
-        query, history_items = await _standalone(question, history, rewriter, user_id, recheck)
+        query, history_items = await _standalone(
+            session, question, history, rewriter, user_id, recheck
+        )
         if history_items:
             # The rewriting took a while: the query is searched only while its sources are read.
             current = await recheck(history_items)

@@ -214,3 +214,46 @@ async def test_a_follow_up_leaves_out_an_answer_its_asker_lost_meanwhile(
     [rewrite] = fake.prompts(FAST_MODEL)
     assert "4471" not in rewrite
     assert "falcon internal" in rewrite
+
+
+# --- Earlier answers, replayed to rewrite a follow-up -----------------------------------
+
+
+async def test_an_answer_whose_source_was_raised_above_the_ceiling_is_not_replayed(
+    db: AsyncSession, world: World, fake: FakeChat, falcons: dict
+) -> None:
+    await set_ceiling(world, 10)
+    first = await ask(world.owner.client, "falcon internal", workspace_id=world.acme)
+    assert "4471" in first["answer"]
+    # The owner still reads it, but it may no longer be sent to the provider.
+    await memory.raise_level(db, world.owner.principal, falcons["internal"], 30)
+    await db.commit()
+    fake.rewrite = "where does the falcon nest"
+
+    await ask(world.owner.client, "And where?", conversation_id=first["conversation_id"])
+
+    [rewrite] = fake.prompts(FAST_MODEL)
+    assert "falcon internal" in rewrite
+    assert "4471" not in rewrite
+    assert not prompted(fake, "4471 [1]")
+
+
+async def test_a_replayed_answer_declares_the_current_level_of_its_sources(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch, world: World, fake: FakeChat, falcons: dict
+) -> None:
+    first = await ask(world.owner.client, "falcon internal", workspace_id=world.acme)
+    await memory.raise_level(db, world.owner.principal, falcons["internal"], 30)
+    await db.commit()
+    declared = []
+    original = ask_service.llm.complete
+
+    async def complete(*args, **kwargs):
+        declared.append(kwargs["max_level_rank"])
+        return await original(*args, **kwargs)
+
+    monkeypatch.setattr(ask_service.llm, "complete", complete)
+    fake.rewrite = "where does the falcon nest"
+
+    await ask(world.owner.client, "And where?", conversation_id=first["conversation_id"])
+
+    assert declared == [30]
