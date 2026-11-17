@@ -42,14 +42,7 @@ export const paths = {
 }
 
 export type SettingsSection =
-  | 'projects'
-  | 'access'
-  | 'levels'
-  | 'models'
-  | 'activity'
-  | 'sharing'
-  | 'emoji'
-  | 'bots'
+  'projects' | 'access' | 'levels' | 'models' | 'activity' | 'sharing' | 'emoji' | 'bots'
 export type AdminSection = 'sign-in' | 'status' | 'usage' | 'activity'
 
 /**
