@@ -1,5 +1,5 @@
 import { Tooltip as TooltipPrimitive } from 'radix-ui'
-import type { ReactNode } from 'react'
+import type { FocusEvent, ReactNode } from 'react'
 import { cn } from '@/lib/cn'
 import { Kbd } from './Kbd'
 
@@ -17,6 +17,15 @@ interface TooltipProps {
   className?: string
 }
 
+/**
+ * A tooltip opens on focus only when the focus shows (keyboard). Focus moved by
+ * code, such as a panel or a sheet opening on its close button, or after a tap,
+ * leaves it closed. Preventing the default skips Radix's own focus handler.
+ */
+function keyboardFocusOnly(event: FocusEvent<HTMLElement>) {
+  if (!event.currentTarget.matches(':focus-visible')) event.preventDefault()
+}
+
 export function Tooltip({
   content,
   shortcut,
@@ -30,7 +39,9 @@ export function Tooltip({
 }: TooltipProps) {
   return (
     <TooltipPrimitive.Root open={open} defaultOpen={defaultOpen} onOpenChange={onOpenChange}>
-      <TooltipPrimitive.Trigger asChild>{children}</TooltipPrimitive.Trigger>
+      <TooltipPrimitive.Trigger asChild onFocus={keyboardFocusOnly}>
+        {children}
+      </TooltipPrimitive.Trigger>
       <TooltipPrimitive.Portal>
         <TooltipPrimitive.Content
           side={side}
