@@ -271,6 +271,7 @@ async def _read(session: AsyncSession, token: str, page_id: str | None) -> Publi
         id=page.id,
         title=page.title,
         kind=page.kind,
+        full_width=page.full_width,
         content=rendered.get(page.id),
         workspace_name=opened.workspace_name,
         pages=[
