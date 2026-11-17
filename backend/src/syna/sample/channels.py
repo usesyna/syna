@@ -222,6 +222,7 @@ async def _scheduled(context: SampleContext, spec: Json) -> uuid.UUID:
     )
     row = await scheduled.create(
         context.session,
+        context.principal(spec["by"]),
         access,
         scheduled.ScheduledCreate(body=_text(context, spec["text"]), send_at=send_at),
     )
