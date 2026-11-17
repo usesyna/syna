@@ -27,6 +27,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, permissions
+from syna.databases import formula
 from syna.databases.access import (
     DatabaseAccess,
     Reader,
@@ -750,14 +751,33 @@ async def read_row(
     return row_json(row, cells), {str(key): value for key, value in computer.users.items()}
 
 
+def reads_other_content(schema: Schema, prop: Property, seen: frozenset[str] = frozenset()) -> bool:
+    """Whether a cell shows content of other rows or files: relations, files, rollups,
+    and formulas that read one of them, directly or through other formulas."""
+    if prop.type in (T.RELATION, T.FILES, T.ROLLUP):
+        return True
+    if prop.type is not T.FORMULA or prop.id in seen:
+        return False
+    try:
+        node = formula.parse(prop.config.get("expression", ""))
+    except formula.FormulaError:
+        return False
+    return any(
+        (ref := schema.by_name(name)) is not None
+        and reads_other_content(schema, ref, seen | {prop.id})
+        for name in formula.references(node)
+    )
+
+
 async def row_text(
     session: AsyncSession, row_id: uuid.UUID, *, principal: Principal | None = None
 ) -> str:
     """The row as plain text: its title, then one ``Property: value`` line per non-empty value.
 
     With a principal, as that caller sees it. Without one (indexing, the memory
-    mirror), references and computed values only use content in the project of
-    the row and at most at its level, so the text can live at the row's level.
+    mirror), only the row's own values: a cell that shows content of other rows
+    or files (see :func:`reads_other_content`) is left out, because the mirror
+    is not rewritten when that content is raised, moved or trashed.
     """
     if principal is not None:
         found = await get_row(session, principal, row_id, in_trash=None)
@@ -779,6 +799,8 @@ async def row_text(
     lines = [row.title or "Untitled"]
     for prop in schema.active:
         if prop.type is T.TITLE:
+            continue
+        if principal is None and reads_other_content(schema, prop):
             continue
         value = await computer.text(row, schema, prop)
         # An unchecked box is the empty value of a checkbox.

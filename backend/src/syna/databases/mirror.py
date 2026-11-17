@@ -1,7 +1,9 @@
 """Databases and rows in the memory, through the mirror every page has (``syna.pages.mirror``).
 
-A row's mirror holds its values as text (:func:`syna.databases.rows.row_text`, at the
-row's own level), then its body; a database's mirror holds its description. Row
+A row's mirror holds its own values as text (:func:`syna.databases.rows.row_text`),
+then its body; a database's mirror holds its description. What a row reads from
+other rows or files (relation titles, rollups, formulas over them) stays out of
+the mirror: raising, moving or trashing those would not rewrite it. Row
 changes refresh the mirror of the row; bulk changes, imports and schema changes
 mark the rows, which the sweeper of the pages syncs within minutes.
 """

@@ -380,11 +380,10 @@ async def test_duplicates_only_copy_what_the_caller_sees(world: World, linked: d
 async def test_plain_text_for_indexing_stays_within_the_row_audience(
     world: World, linked: dict, db: AsyncSession
 ) -> None:
-    # Without a principal the text only uses content its own readers can read.
+    # Without a principal the text only holds the row's own values: nothing it reads
+    # from related rows, which could be raised or moved without the text following.
     text = await rows_service.row_text(db, uuid.UUID(linked["task"]["id"]))
-    assert "Alpha" in text
-    assert "Falcon" not in text
-    assert "Count: 1" in text
+    assert text == "Plan"
     owner_text = (
         await world.owner.client.get(f"/database-rows/{linked['task']['id']}/text")
     ).json()
