@@ -1,0 +1,73 @@
+# Una lavagna sotto una pagina e pagine che incorporano una lavagna o viste di un database.
+# Nel testo, una riga con solo {{whiteboard:<chiave>}} o {{database:<chiave>:<nome della vista>}}
+# diventa il blocco incorporato.
+
+whiteboards:
+  - key: board-release
+    project: engineering
+    parent: release-process
+    by: writer
+    title: Il percorso di una release candidate
+    shapes:
+      - {id: checklist, x: 0, y: -240, color: grey, label: "Checklist\ndi rilascio"}
+      - {id: security, x: 320, y: -240, color: grey, label: "Revisione di sicurezza\n(se crea un link)"}
+      - {id: reconnect, x: 640, y: -240, color: grey, label: "Test di riconnessione\nsenza rete"}
+      - {id: pr, x: 0, y: 0, color: blue, label: Pull request}
+      - {id: review, x: 320, y: 0, color: green, label: Revisione e test verdi}
+      - {id: staging, x: 640, y: 0, color: green, label: rc su staging}
+      - {id: pilot, x: 960, y: 0, color: yellow, label: Account del pilota}
+      - {id: gonogo, x: 960, y: 260, color: red, label: Go/no-go}
+      - {id: everyone, x: 640, y: 260, color: green, label: Tutti gli account}
+      - {id: stores, x: 320, y: 260, color: blue, label: App negli store}
+      - {id: server, x: 0, y: 260, color: green, label: Rilascio del server}
+      - {id: support, x: 960, y: 520, color: yellow, label: "Avviso\nall'assistenza"}
+    arrows:
+      - {from: checklist, to: pr, label: ogni modifica}
+      - {from: pr, to: review}
+      - {from: security, to: review}
+      - {from: reconnect, to: staging}
+      - {from: review, to: staging}
+      - {from: staging, to: pilot, label: una settimana}
+      - {from: pilot, to: gonogo}
+      - {from: gonogo, to: everyone, label: via libera}
+      - {from: everyone, to: stores, label: 3 giorni prima}
+      - {from: stores, to: server}
+      - {from: gonogo, to: support}
+    notes:
+      - {x: 0, y: 440, text: "Le app arrivano negli store tre giorni prima\ndel server che le richiede."}
+
+pages:
+  - key: release-summary
+    project: engineering
+    parent: engineering-handbook
+    by: writer
+    title: Il rilascio in sintesi
+    needs: [board-release]
+    body: |
+      # Il rilascio in sintesi
+
+      Ogni modifica di Squadra arriva ai clienti passando dagli stessi punti: revisione, release candidate su staging, account del pilota, tutti gli account. Il processo completo, con i comandi, è nel {{page:release-process}}.
+
+      {{whiteboard:board-release}}
+
+      Una release candidate impiega circa due settimane: la prima solo gli account del pilota, la seconda tutti gli altri. Se un problema non entra in tempo finisce in {{page:known-issues}} e il rilascio non si ferma.
+  - key: work-status
+    project: launch
+    parent: launch-plan
+    by: writer
+    title: Stato dei lavori
+    needs: [launch-tasks]
+    body: |
+      # Stato dei lavori
+
+      Una fotografia delle attività del lancio, letta direttamente dal database {{page:launch-tasks}}: se cambia lo stato di un'attività, cambia anche qui.
+
+      ## Per stato
+
+      {{database:launch-tasks:Per stato}}
+
+      ## Prossime scadenze
+
+      {{database:launch-tasks:Calendario}}
+
+      Le attività scadute e ancora aperte si rivedono ogni lunedì nel riepilogo del lancio. Il piano completo resta nel {{page:launch-plan}}.

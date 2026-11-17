@@ -17,6 +17,7 @@ from syna.sample import (
     databases,
     discussions,
     documents,
+    embeds,
     memory,
     rules,
     sources,
@@ -51,5 +52,7 @@ CONTRIBUTIONS: list[Contribution] = [
 # What came later, each part added once whatever exists (see ``syna.sample.content.once``).
 TOPUP: list[Contribution] = [
     databases.add_tracking,
+    embeds.add_nested_board,
+    embeds.add_embed_pages,
 ]
 CONTRIBUTIONS += TOPUP

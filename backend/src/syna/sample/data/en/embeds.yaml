@@ -1,0 +1,73 @@
+# A whiteboard under a page, and pages that embed a whiteboard or views of a database.
+# In the text, a line that is only {{whiteboard:<key>}} or {{database:<key>:<view name>}}
+# becomes the embedded block.
+
+whiteboards:
+  - key: board-release
+    project: engineering
+    parent: release-process
+    by: writer
+    title: The path of a release candidate
+    shapes:
+      - {id: checklist, x: 0, y: -240, color: grey, label: "Release\nchecklist"}
+      - {id: security, x: 320, y: -240, color: grey, label: "Security review\n(if it creates a link)"}
+      - {id: reconnect, x: 640, y: -240, color: grey, label: "Reconnection test\nwithout signal"}
+      - {id: pr, x: 0, y: 0, color: blue, label: Pull request}
+      - {id: review, x: 320, y: 0, color: green, label: Review and green tests}
+      - {id: staging, x: 640, y: 0, color: green, label: rc on staging}
+      - {id: pilot, x: 960, y: 0, color: yellow, label: Pilot accounts}
+      - {id: gonogo, x: 960, y: 260, color: red, label: Go/no-go}
+      - {id: everyone, x: 640, y: 260, color: green, label: Every account}
+      - {id: stores, x: 320, y: 260, color: blue, label: Apps in the stores}
+      - {id: server, x: 0, y: 260, color: green, label: Server release}
+      - {id: support, x: 960, y: 520, color: yellow, label: "Heads-up\nto support"}
+    arrows:
+      - {from: checklist, to: pr, label: every change}
+      - {from: pr, to: review}
+      - {from: security, to: review}
+      - {from: reconnect, to: staging}
+      - {from: review, to: staging}
+      - {from: staging, to: pilot, label: one week}
+      - {from: pilot, to: gonogo}
+      - {from: gonogo, to: everyone, label: go}
+      - {from: everyone, to: stores, label: 3 days before}
+      - {from: stores, to: server}
+      - {from: gonogo, to: support}
+    notes:
+      - {x: 0, y: 440, text: "Apps reach the stores three days before\nthe server release that needs them."}
+
+pages:
+  - key: release-summary
+    project: engineering
+    parent: engineering-handbook
+    by: writer
+    title: A release in short
+    needs: [board-release]
+    body: |
+      # A release in short
+
+      Every change to Dispatch reaches customers through the same steps: review, a release candidate on staging, the pilot accounts, every account. The full process, with the commands, is in the {{page:release-process}}.
+
+      {{whiteboard:board-release}}
+
+      A release candidate takes about two weeks: the first week only the pilot accounts, the second everyone else. A problem that does not make it in time goes into {{page:known-issues}} and the release does not stop.
+  - key: work-status
+    project: launch
+    parent: launch-plan
+    by: writer
+    title: Work status
+    needs: [launch-tasks]
+    body: |
+      # Work status
+
+      A snapshot of the launch tasks, read straight from the {{page:launch-tasks}} database: when a task changes status, it changes here too.
+
+      ## By status
+
+      {{database:launch-tasks:By status}}
+
+      ## Next due dates
+
+      {{database:launch-tasks:Calendar}}
+
+      Tasks that are overdue and still open are reviewed every Monday in the launch digest. The full plan stays in the {{page:launch-plan}}.

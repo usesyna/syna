@@ -48,7 +48,9 @@ from .conftest import PASSWORD, clean_state
 from .search_support import run_jobs
 
 DATA = content.load("en")
-PAGE_TITLES = {page["key"]: page["title"] for page in DATA["pages"]["pages"]}
+PAGE_TITLES = {
+    page["key"]: page["title"] for page in [*DATA["pages"]["pages"], *DATA["embeds"]["pages"]]
+}
 ITEM_TITLES = {item["key"]: item["title"] for item in DATA["memory"]["ingested"]}
 
 
@@ -260,7 +262,7 @@ async def test_the_sample_company_is_complete(seeded: demo.DemoResult, db: Async
 
     board = await db.scalar(
         select(Whiteboard)
-        .where(Whiteboard.workspace_id == workspace_id)
+        .where(Whiteboard.workspace_id == workspace_id, Whiteboard.parent_page_id.is_(None))
         .options(undefer(Whiteboard.content_json))
     )
     kinds = {element["type"] for element in board.content_json["elements"]}
@@ -673,3 +675,74 @@ async def test_the_customers_relate_to_the_tasks_and_roll_up_what_is_open(
     tasks_schema = (await clients["reader"].get(f"/databases/{tasks.id}")).json()["properties"]
     back = next(prop for prop in tasks_schema if prop["type"] == "relation")
     assert all(not row["values"].get(back["id"]) for row in seen)
+
+
+# --- A whiteboard under a page, and pages that embed things ---------------------
+
+
+def _blocks(node: dict) -> list[dict]:
+    """The leaves of a page document that are not text, in order."""
+    found = []
+    for child in node.get("content") or []:
+        if child.get("type") in ("paragraph", "whiteboard", "databaseView", "heading"):
+            found.append(child)
+        else:
+            found += _blocks(child)
+    return found
+
+
+async def test_a_whiteboard_is_nested_under_the_release_process_and_embedded_in_a_page(
+    seeded: demo.DemoResult, db: AsyncSession, clients: dict[str, AsyncClient]
+) -> None:
+    workspace_id = seeded.workspace_id
+    process = await _page(db, workspace_id, "release-process")
+    board = await db.scalar(
+        select(Whiteboard)
+        .where(Whiteboard.workspace_id == workspace_id, Whiteboard.parent_page_id == process.id)
+        .options(undefer(Whiteboard.content_json))
+    )
+    assert board.title == "The path of a release candidate"
+    shapes = [e for e in board.content_json["elements"] if e["type"] in ("rectangle", "ellipse")]
+    assert len(shapes) == 12
+    assert len([e for e in board.content_json["elements"] if e["type"] == "text"]) >= 12
+    children = (await clients["reader"].get(f"/pages/{process.id}/children")).json()
+    assert [(node["node"], node["title"]) for node in children if node["node"] == "whiteboard"] == [
+        ("whiteboard", board.title)
+    ]
+
+    summary = await _page(db, workspace_id, "release-summary")
+    assert summary.parent_id == (await _page(db, workspace_id, "engineering-handbook")).id
+    content = await db.scalar(select(Page.content_json).where(Page.id == summary.id))
+    kinds = [block["type"] for block in _blocks(content) if block["type"] != "heading"]
+    assert kinds == ["paragraph", "whiteboard", "paragraph"]
+    block = next(block for block in _blocks(content) if block["type"] == "whiteboard")
+    assert block["attrs"]["whiteboardId"] == str(board.id)
+    references = (await clients["reader"].get(f"/pages/{summary.id}/references")).json()
+    assert [(w["whiteboard_id"], w["state"]) for w in references["whiteboards"]] == [
+        (str(board.id), "available")
+    ]
+    backlinks = (await clients["reader"].get(f"/whiteboards/{board.id}/backlinks")).json()
+    assert str(summary.id) in {link["id"] for link in backlinks}
+
+
+async def test_the_status_page_shows_two_views_of_the_tasks_database(
+    seeded: demo.DemoResult, db: AsyncSession, clients: dict[str, AsyncClient]
+) -> None:
+    status_page = await _page(db, seeded.workspace_id, "work-status")
+    tasks = await _database(db, seeded.workspace_id, "Launch tasks")
+    content = await db.scalar(select(Page.content_json).where(Page.id == status_page.id))
+    embeds = [block["attrs"] for block in _blocks(content) if block["type"] == "databaseView"]
+    assert [attrs["databaseId"] for attrs in embeds] == [str(tasks.id)] * 2
+    described = (await clients["reader"].get(f"/databases/{tasks.id}")).json()
+    layouts = {view["id"]: view["layout"] for view in described["views"]}
+    assert [layouts[attrs["viewId"]] for attrs in embeds] == ["board", "calendar"]
+    references = (await clients["reader"].get(f"/pages/{status_page.id}/references")).json()
+    assert {
+        mention["page_id"] for mention in references["mentions"] if mention["kind"] == "database"
+    } == {str(tasks.id)}
+    # What the embedded view shows is read with the access of whoever reads the page.
+    shown = await clients["reader"].post(
+        f"/databases/{tasks.id}/query", json={"view_id": embeds[0]["viewId"]}
+    )
+    assert shown.status_code == 200
+    assert len(shown.json()["rows"]) >= 15
