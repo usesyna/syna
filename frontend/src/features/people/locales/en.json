@@ -64,7 +64,8 @@
     "owner": "Everything an admin does, sees content at every level, and can make others owners. A workspace always keeps at least one.",
     "admin": "Manages people, projects, levels, sources and settings, and sees content up to their clearance.",
     "editor": "Writes pages and adds their own sources, and sees content up to their clearance.",
-    "viewer": "Reads, searches and asks questions, up to their clearance."
+    "viewer": "Reads, searches and asks questions, up to their clearance.",
+    "guest": "An outside person who only takes part in the conversations they were added to. Reaches nothing else."
   },
   "explain": {
     "summary": "What roles and clearances mean",
@@ -118,5 +119,14 @@
     "confirm": "Leave workspace",
     "done": "You left {{workspace}}"
   },
-  "withdraw": "Withdraw"
+  "withdraw": "Withdraw",
+  "regenerate": {
+    "button": "New link",
+    "label": "Create a new link for {{email}}",
+    "title": "Create a new link for {{email}}?",
+    "body": "The link you sent before stops working at once, and the invitation gets a fresh expiry. Do this when the link was lost or went to the wrong place.",
+    "confirm": "Create new link",
+    "doneTitle": "New link ready",
+    "doneLead": "Send this link to {{email}}. The previous one no longer works. This one works once and is valid until {{date}}."
+  }
 }

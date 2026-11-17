@@ -1,0 +1,166 @@
+{
+  "title": "Notifiche",
+  "lead": "Menzioni, risposte e messaggi per te, in ogni conversazione e pagina che puoi leggere.",
+  "bell": "Notifiche",
+  "bellUnread_one": "Notifiche, {{count}} non letta",
+  "bellUnread_other": "Notifiche, {{count}} non lette",
+  "someone": "Qualcuno",
+  "unread": "Non letta",
+  "view": {
+    "label": "Mostra",
+    "all": "Tutte",
+    "unread": "Non lette"
+  },
+  "markAll": "Segna tutte come lette",
+  "more": "Mostra precedenti",
+  "settings": {
+    "inApp": {
+      "title": "Nell'app",
+      "lead": "Sempre attive",
+      "body": "Menzioni, risposte e messaggi diretti arrivano sempre alla campanella. Qui sotto scegli cosa ti raggiunge anche fuori dall'app e quando non vuoi essere disturbato."
+    },
+    "saveFailed": "Impossibile salvare la modifica",
+    "email": {
+      "title": "Email",
+      "lead": "Per ciò che non hai visto",
+      "switch": "Inviami email sulle notifiche",
+      "delay": "Attesa prima dell'email",
+      "delayHelp": "L'email parte solo se la notifica è ancora non letta dopo questo tempo.",
+      "minutes_one": "{{count}} minuto",
+      "minutes_other": "{{count}} minuti",
+      "hours_one": "{{count}} ora",
+      "hours_other": "{{count}} ore",
+      "offNote": "Nessuna email viene inviata. Le notifiche arrivano comunque alla campanella.",
+      "unavailable": "Questo server non invia email, quindi qui non c'è nulla da impostare."
+    },
+    "push": {
+      "title": "Push",
+      "lead": "Su questo dispositivo",
+      "checking": "Controllo questo dispositivo",
+      "state": {
+        "unsupported": "Questo browser non riceve notifiche push",
+        "unavailable": "Le notifiche push non sono configurate su questo server",
+        "blocked": "Le notifiche sono bloccate in questo browser",
+        "on": "Le notifiche push sono attive su questo dispositivo",
+        "off": "Le notifiche push sono disattivate su questo dispositivo"
+      },
+      "body": {
+        "unsupported": "Su iPhone e iPad aggiungi prima Syna alla schermata Home e aprila da lì. Gli altri browser senza supporto push non possono usarle.",
+        "unavailable": "Un amministratore deve impostare le chiavi push del server prima che i dispositivi possano iscriversi. Email e campanella funzionano comunque.",
+        "blocked": "Hai bloccato le notifiche per questo sito. Consentile dalle impostazioni del sito nel browser, poi torna qui e attiva le push.",
+        "on": "Le notifiche ti raggiungono anche con Syna chiuso, tranne durante le ore di silenzio o una pausa.",
+        "off": "Attivale per ricevere menzioni e messaggi su questo dispositivo quando Syna è chiuso. Il browser ti chiederà il permesso."
+      },
+      "failure": {
+        "blocked": "Il browser ha bloccato le notifiche per questo sito. Consentile dalle sue impostazioni.",
+        "dismissed": "Non hai dato il permesso, quindi le push restano disattivate. Puoi riprovare quando vuoi.",
+        "unsupported": "Questo browser non riceve notifiche push.",
+        "failed": "Impossibile iscrivere questo dispositivo. Riprova tra poco."
+      },
+      "turnOn": "Attiva",
+      "turnOff": "Disattiva",
+      "offFailed": "Impossibile disattivare le push",
+      "test": "Invia una prova",
+      "testSent": "Prova inviata al dispositivo",
+      "testFailed": "La prova non è arrivata",
+      "others": "Altri dispositivi",
+      "unnamed": "Dispositivo senza nome",
+      "lastUsed": "usato {{when}}",
+      "remove": "Rimuovi"
+    },
+    "quiet": {
+      "title": "Ore di silenzio",
+      "lead": "Per stare tranquilli",
+      "switch": "Non disturbare ogni giorno",
+      "from": "Dalle",
+      "until": "Fino alle",
+      "save": "Salva orari",
+      "overnight": "Nessuna email o push dalle {{from}} alle {{until}} del mattino dopo.",
+      "sameDay": "Nessuna email o push dalle {{from}} alle {{until}}.",
+      "problem": {
+        "incomplete": "Indica sia l'inizio sia la fine.",
+        "same": "L'inizio e la fine non possono coincidere.",
+        "invalid": "Usa un orario come 22:00."
+      },
+      "zone": "Fuso orario",
+      "zoneHelp": "Le ore di silenzio e i messaggi programmati seguono questo fuso."
+    },
+    "pause": {
+      "title": "Pausa",
+      "help": "Ferma email e push per un po'. La campanella continua a raccogliere.",
+      "hour": "Per un'ora",
+      "tomorrow": "Fino a domani mattina",
+      "week": "Per una settimana",
+      "until": "In pausa fino a {{when}}.",
+      "resume": "Riprendi ora"
+    },
+    "text": {
+      "title": "Testo dei messaggi",
+      "lead": "Fuori dall'app",
+      "legend": "Cosa portano email e push",
+      "default": "Segui lo spazio di lavoro",
+      "defaultHelp": "Usa ciò che ha deciso ogni spazio di lavoro.",
+      "summary": "Solo chi e dove",
+      "summaryHelp": "Nessun testo di messaggi o commenti esce da Syna.",
+      "full": "Includi il testo",
+      "fullHelp": "L'inizio del messaggio, per rispondere senza aprirlo.",
+      "ceiling": "Uno spazio di lavoro può fissare un limite: dove consente solo i riepiloghi, vale più di questa scelta."
+    },
+    "levels": {
+      "title": "Conversazioni",
+      "lead": "Una per una",
+      "body": "Di cosa ti avvisa ogni conversazione di {{name}}. I messaggi diretti avvisano di tutto, i canali delle menzioni.",
+      "empty": "Non hai ancora aderito a nessuna conversazione qui.",
+      "muted": "Silenziata",
+      "for": "Avvisami per {{name}}",
+      "all": "Ogni messaggio",
+      "mentions": "Menzioni",
+      "nothing": "Niente"
+    }
+  },
+  "elsewhere_one": "{{count}} non letta in un altro spazio di lavoro",
+  "elsewhere_other": "{{count}} non lette in altri spazi di lavoro",
+  "empty": {
+    "title": "Ancora niente",
+    "body": "Quando qualcuno ti menziona, risponde in una discussione che segui o ti scrive, lo trovi qui.",
+    "unreadTitle": "Sei in pari",
+    "unreadBody": "Nessuna notifica da leggere. Menzioni e risposte compariranno qui appena arrivano."
+  },
+  "kinds": {
+    "mention": "ti ha menzionato",
+    "mention_place": "ti ha menzionato in {{place}}",
+    "direct_message": "ti ha scritto",
+    "direct_message_place": "ti ha scritto",
+    "thread_reply": "ha risposto in una discussione",
+    "thread_reply_place": "ha risposto in una discussione in {{place}}",
+    "message": "ha scritto",
+    "message_place": "ha scritto in {{place}}",
+    "conversation_added": "ti ha aggiunto a una conversazione",
+    "conversation_added_place": "ti ha aggiunto a {{place}}",
+    "comment_mention": "ti ha menzionato in un commento",
+    "comment_mention_place": "ti ha menzionato in un commento su {{place}}",
+    "comment_reply": "ha risposto a un commento",
+    "comment_reply_place": "ha risposto a un commento su {{place}}",
+    "comment_thread_opened": "ha aperto una discussione",
+    "comment_thread_opened_place": "ha aperto una discussione su {{place}}",
+    "comment_thread_resolved": "ha risolto una discussione",
+    "comment_thread_resolved_place": "ha risolto una discussione su {{place}}",
+    "scheduled_message_failed": "Un messaggio programmato non è stato inviato. Aprilo per correggerlo o inviarlo subito.",
+    "scheduled_message_failed_place": "Un messaggio programmato per {{place}} non è stato inviato. Aprilo per correggerlo o inviarlo subito.",
+    "other": "ha novità per te",
+    "other_place": "ha novità per te in {{place}}"
+  },
+  "unsubscribe": {
+    "documentTitle": "Notifiche via email",
+    "workingTitle": "Disattivo le email",
+    "doneTitle": "Le email di notifica sono disattivate",
+    "doneBody": "Non riceverai più email su menzioni, risposte e messaggi.",
+    "stillOn": "Le notifiche nell'app e le notifiche push sui tuoi dispositivi non cambiano. Puoi riattivare le email dalle impostazioni delle notifiche.",
+    "settings": "Impostazioni notifiche",
+    "home": "Vai a Syna",
+    "failedTitle": "Questo link non ha funzionato",
+    "failedBody": "Potrebbe essere incompleto o non più valido. Accedi e disattiva le email dalle impostazioni delle notifiche.",
+    "retry": "Riprova"
+  },
+  "settingsLink": "Impostazioni notifiche"
+}

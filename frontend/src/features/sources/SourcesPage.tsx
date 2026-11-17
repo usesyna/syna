@@ -1,36 +1,372 @@
-import { Plug } from 'lucide-react'
+import { Plus } from 'lucide-react'
+import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Link } from 'react-router'
-import { useDefaultProject } from '@/api/hooks'
-import { Page } from '@/components/Page'
+import { Link, useNavigate } from 'react-router'
+import { isAdminRole, useLevels, useMe, useProjects } from '@/api/hooks'
+import type { Level, Project } from '@/api/hooks'
+import { LevelTag } from '@/components/LevelTag'
+import { LoadError } from '@/components/LoadError'
 import { Button } from '@/components/ui/Button'
-import { EmptyState } from '@/components/ui/EmptyState'
-import { useCurrentWorkspace, usePageTitle } from '@/features/shell/WorkspaceContext'
-import { paths } from '@/lib/paths'
+import { DotSeparator } from '@/components/ui/Citation'
+import { Skeleton } from '@/components/ui/Skeleton'
+import { Tooltip } from '@/components/ui/Tooltip'
+import { useShortcuts } from '@/features/memories/keys'
+import { TopBarSlot, useCurrentWorkspace, usePageTitle } from '@/features/shell/WorkspaceContext'
+import { cn } from '@/lib/cn'
+import { formatNumber } from '@/lib/format'
+import { useConnections, useOverview } from './api'
+import type { Connection, Overview } from './api'
+import { canManage, creatableScopes } from './access'
+import { Catalogue } from './CatalogPage'
+import { ConnectionActions } from './ConnectionActions'
+import { sortConnections } from './health'
+import {
+  ConnectorGlyph,
+  HealthLabel,
+  ProblemNote,
+  SourcesFrame,
+  When,
+  gutter,
+  useConnectorName,
+  useHealthSentence,
+  useNow,
+} from './parts'
+import { sourcePaths } from './paths'
 
 export function SourcesPage() {
   const { t } = useTranslation('sources')
   const workspace = useCurrentWorkspace()
-  const project = useDefaultProject(workspace.id)
+  const navigate = useNavigate()
+  const connections = useConnections(workspace.id)
+  const isAdmin = workspace.kind === 'company' && isAdminRole(workspace.role)
+  const overview = useOverview(workspace.id, isAdmin)
+  const canCreate = creatableScopes(workspace).length > 0
   usePageTitle(t('title'))
+  useShortcuts({ c: () => void navigate(sourcePaths.catalogue(workspace.slug)) }, canCreate)
+
+  const list = connections.data ?? []
+  const empty = connections.isSuccess && list.length === 0
+
   return (
-    <Page title={t('title')} lead={t('lead')}>
-      <EmptyState
-        icon={Plug}
-        titleAs="h2"
-        title={t('emptyTitle')}
-        description={t('emptyBody')}
-        actions={
-          <>
-            {project ? (
-              <Button asChild variant="primary">
-                <Link to={paths.project(workspace.slug, project.slug)}>{t('page')}</Link>
-              </Button>
-            ) : null}
-          </>
-        }
-        className="max-w-none rounded-lg border border-dashed border-border-strong p-6"
-      />
-    </Page>
+    <SourcesFrame title={t('title')} lead={empty ? undefined : t('lead')}>
+      {canCreate && !empty ? (
+        <TopBarSlot slot="actions">
+          <Tooltip content={t('home.connect')} shortcut="c">
+            <Button asChild variant="primary" size="sm">
+              <Link to={sourcePaths.catalogue(workspace.slug)}>
+                <Plus aria-hidden />
+                {t('home.connect')}
+              </Link>
+            </Button>
+          </Tooltip>
+        </TopBarSlot>
+      ) : null}
+      {connections.isPending ? (
+        <RowsLoading />
+      ) : connections.isError ? (
+        <div className={gutter}>
+          <LoadError
+            error={connections.error}
+            onRetry={connections.refetch}
+            className="p-0 sm:p-0"
+          />
+        </div>
+      ) : empty ? (
+        <EmptySources canCreate={canCreate} />
+      ) : (
+        <>
+          {isAdmin && overview.data ? <AdminOverview overview={overview.data} /> : null}
+          <ConnectionGroups connections={list} />
+        </>
+      )}
+    </SourcesFrame>
+  )
+}
+
+function RowsLoading() {
+  const { t } = useTranslation()
+  return (
+    <div aria-busy className="border-t border-border-strong">
+      <span className="sr-only">{t('ui.loading')}</span>
+      {[0, 1, 2].map((index) => (
+        <div
+          key={index}
+          className={cn(gutter, 'flex h-16 items-center gap-3 border-b border-border')}
+          style={{ opacity: 1 - index * 0.2 }}
+        >
+          <Skeleton className="size-7 rounded-sm" />
+          <div className="grid flex-1 gap-2">
+            <Skeleton className="h-3 w-1/3" />
+            <Skeleton className="h-2 w-1/4" />
+          </div>
+        </div>
+      ))}
+    </div>
+  )
+}
+
+/** No connection yet: what a source is, and the catalogue right there. */
+function EmptySources({ canCreate }: { canCreate: boolean }) {
+  const { t } = useTranslation('sources')
+  return (
+    <div className={cn(gutter, 'grid gap-8')}>
+      <div className="max-w-(--measure)">
+        <h2 className="font-display text-xl font-semibold tracking-heading">{t('empty.title')}</h2>
+        <p className="mt-1 text-fg-muted">{t('empty.body')}</p>
+        {canCreate ? null : <p className="mt-3 text-sm text-fg-subtle">{t('empty.askAdmin')}</p>}
+      </div>
+      {canCreate ? <Catalogue compact /> : null}
+    </div>
+  )
+}
+
+/** For admins: how the shared connections are doing, at a glance. */
+function AdminOverview({ overview }: { overview: Overview }) {
+  const { t, i18n } = useTranslation('sources')
+  const shared = Object.values(overview.shared).reduce((sum, count) => sum + count, 0)
+  const personal = Object.values(overview.personal).reduce((sum, count) => sum + count, 0)
+  const attention = overview.attention.length
+  const stats = [
+    { label: t('overview.shared'), value: shared },
+    { label: t('overview.attention'), value: attention, alert: attention > 0 },
+    {
+      label: t('overview.failedRuns'),
+      value: overview.failed_runs_24h,
+      alert: overview.failed_runs_24h > 0,
+    },
+    { label: t('overview.personal'), value: personal },
+  ]
+  return (
+    <section aria-label={t('overview.label')} className={cn(gutter, 'mb-8')}>
+      <dl className="flex flex-wrap gap-x-8 gap-y-3">
+        {stats.map((stat) => (
+          <div key={stat.label} className="grid gap-0.5">
+            <dt className="text-xs font-semibold text-fg-subtle">{stat.label}</dt>
+            <dd
+              className={cn(
+                'font-display text-xl leading-tight font-semibold tabular-nums',
+                stat.alert ? 'text-danger-text' : 'text-fg',
+              )}
+            >
+              {formatNumber(stat.value, i18n.language)}
+            </dd>
+          </div>
+        ))}
+      </dl>
+      <p className="mt-3 max-w-[62ch] text-xs text-fg-subtle">{t('overview.personalNote')}</p>
+    </section>
+  )
+}
+
+// One line per source: name, connector and project; then level, state, last
+// import and what to do. Rows share the columns of the list (subgrid), so the
+// actions column is as wide as its widest button. On a phone the state moves
+// under the name and the main action under the problem, so the text keeps the
+// width of the row.
+const columns =
+  'grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 @3xl:grid-cols-[minmax(0,1fr)_7.5rem_10rem_7.5rem_auto]'
+const row = 'col-span-full grid grid-cols-subgrid'
+
+function ConnectionGroups({ connections }: { connections: Connection[] }) {
+  const { t } = useTranslation('sources')
+  const workspace = useCurrentWorkspace()
+  const userId = useMe().data?.user.id
+  const projects = useProjects(workspace.id).data ?? []
+  const levels = useLevels(workspace.id).data ?? []
+  const now = useNow()
+  const viewer = { role: workspace.role, kind: workspace.kind, userId }
+  // Header and rows of one group, on the columns of the whole list.
+  const rows = (items: Connection[], label: ReactNode) => (
+    <>
+      <div
+        className={cn(
+          gutter,
+          row,
+          'sticky top-0 z-1 h-8 items-center border-b border-border-strong bg-surface text-xs font-semibold text-fg-subtle',
+        )}
+      >
+        <span className="truncate">{label}</span>
+        <span aria-hidden className="hidden @3xl:block">
+          {t('list.level')}
+        </span>
+        <span aria-hidden className="hidden @3xl:block">
+          {t('list.status')}
+        </span>
+        <span aria-hidden className="hidden text-right @3xl:block">
+          {t('meta.lastSuccess')}
+        </span>
+      </div>
+      <ul className={row}>
+        {sortConnections(items).map((connection) => (
+          <ConnectionRow
+            key={connection.id}
+            connection={connection}
+            projects={projects}
+            levels={levels}
+            now={now}
+            manage={canManage(connection, viewer)}
+          />
+        ))}
+      </ul>
+    </>
+  )
+  if (workspace.kind === 'personal') {
+    return (
+      <div className="@container">
+        <div className={columns}>
+          {rows(connections, t('list.count', { count: connections.length }))}
+        </div>
+      </div>
+    )
+  }
+  const shared = connections.filter((connection) => connection.scope === 'shared')
+  const personal = connections.filter((connection) => connection.scope === 'personal')
+  // Both groups share one grid, so their columns line up.
+  return (
+    <div className="@container">
+      <div className={cn(columns, 'gap-y-10')}>
+        {shared.length > 0 ? (
+          <section aria-labelledby="sources-shared" className={cn(row, 'content-start')}>
+            <GroupHead
+              id="sources-shared"
+              title={t('groups.shared')}
+              help={t('groups.sharedHelp')}
+            />
+            {rows(shared, t('list.count', { count: shared.length }))}
+          </section>
+        ) : null}
+        {personal.length > 0 ? (
+          <section aria-labelledby="sources-personal" className={cn(row, 'content-start')}>
+            <GroupHead
+              id="sources-personal"
+              title={t('groups.personal')}
+              help={t('groups.personalHelp')}
+            />
+            {rows(personal, t('list.count', { count: personal.length }))}
+          </section>
+        ) : null}
+      </div>
+    </div>
+  )
+}
+
+function GroupHead({ id, title, help }: { id: string; title: string; help: string }) {
+  return (
+    <div className={cn(gutter, 'col-span-full mb-2 flex flex-wrap items-baseline gap-x-3')}>
+      <h2 id={id} className="font-display text-lg font-semibold tracking-heading">
+        {title}
+      </h2>
+      <p className="text-sm text-fg-subtle">{help}</p>
+    </div>
+  )
+}
+
+interface ConnectionRowProps {
+  connection: Connection
+  projects: Project[]
+  levels: Level[]
+  now: number
+  manage: boolean
+}
+
+function ConnectionRow({ connection, projects, levels, now, manage }: ConnectionRowProps) {
+  const { t, i18n } = useTranslation('sources')
+  const workspace = useCurrentWorkspace()
+  const connectorName = useConnectorName()
+  const sentence = useHealthSentence()
+  const { health } = connection
+  const project = projects.find((item) => item.id === connection.project_id)
+  const level = levels.find((item) => item.rank === connection.level_rank)
+  const href =
+    connection.state === 'draft' && manage
+      ? sourcePaths.draft(workspace.slug, connection.connector, connection.id)
+      : sourcePaths.connection(workspace.slug, connection.id)
+  const items =
+    connection.state !== 'draft'
+      ? t('meta.items', {
+          count: health.item_count,
+          formatted: formatNumber(health.item_count, i18n.language),
+        })
+      : null
+  const next =
+    health.next_sync_at && connection.state === 'active' && !health.running ? (
+      <span>
+        {t('meta.nextRun')} <When value={health.next_sync_at} now={now} />
+      </span>
+    ) : null
+  const last = health.last_success_at ? <When value={health.last_success_at} now={now} /> : null
+  const problem = health.problem && connection.state !== 'draft' ? health.problem : null
+
+  return (
+    <li
+      className={cn(
+        gutter,
+        row,
+        'group/row relative items-center gap-y-2 border-b border-border py-3 text-sm',
+        'transition-colors duration-(--duration-fast) ease-out hover:bg-subtle has-[a:focus-visible]:bg-subtle',
+      )}
+    >
+      <div className="flex min-w-0 items-center gap-3">
+        <ConnectorGlyph connector={connection.connector} size="sm" />
+        <div className="grid min-w-0 leading-snug">
+          <Link
+            to={href}
+            className="truncate text-md font-semibold text-fg outline-none after:absolute after:inset-0 after:content-[''] focus-visible:after:shadow-[inset_2px_0_0_var(--color-focus)]"
+          >
+            {connection.name}
+          </Link>
+          <span className="flex min-w-0 items-center gap-1.5 text-xs text-fg-subtle">
+            {[
+              connectorName(connection.connector, connection.connector_name),
+              project?.name ?? t('target.unknownProject'),
+              connection.private ? t('target.onlyYou') : null,
+            ]
+              .filter(Boolean)
+              .map((part, index) => (
+                <span key={index} className="flex min-w-0 items-center gap-1.5 truncate">
+                  {index ? <DotSeparator /> : null}
+                  <span className="truncate">{part}</span>
+                </span>
+              ))}
+          </span>
+        </div>
+      </div>
+
+      {/* Level, state and last import: columns on wide rows, one line under the name on a phone. */}
+      <div className="col-span-full flex flex-wrap items-center gap-x-3 gap-y-1 pl-10 text-xs text-fg-subtle tabular-nums @3xl:contents">
+        <span className="@3xl:col-start-2 @3xl:row-start-1">
+          {level ? <LevelTag level={level} plain /> : null}
+        </span>
+        <span className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 @max-3xl:order-first @3xl:col-start-3 @3xl:row-start-1 @3xl:grid @3xl:gap-0">
+          <HealthLabel connection={connection} />
+          <span className="truncate">{next ?? items}</span>
+        </span>
+        {last || connection.state !== 'draft' ? (
+          <span
+            className={cn(
+              'whitespace-nowrap @3xl:col-start-4 @3xl:row-start-1 @3xl:text-right @3xl:text-sm @3xl:text-fg-muted',
+              !last && '@max-3xl:hidden',
+            )}
+          >
+            <span className="@3xl:sr-only">{t('meta.lastSuccess')} </span>
+            {last ?? t('meta.never')}
+          </span>
+        ) : null}
+      </div>
+      <span className="sr-only">{sentence(connection)}</span>
+
+      {problem ? (
+        <ProblemNote problem={problem} className="relative col-span-full @3xl:ml-10" />
+      ) : null}
+
+      {manage ? (
+        <ConnectionActions
+          connection={connection}
+          className="relative contents @3xl:col-start-5 @3xl:row-start-1 @3xl:flex @3xl:justify-self-end"
+          primaryClassName="relative @max-3xl:order-last @max-3xl:col-span-full @max-3xl:ml-10 @max-3xl:justify-self-start"
+          menuClassName="relative @max-3xl:col-start-2 @max-3xl:row-start-1 @max-3xl:justify-self-end"
+        />
+      ) : null}
+    </li>
   )
 }

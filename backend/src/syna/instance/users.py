@@ -11,7 +11,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events
 from syna.auth import service as auth
+from syna.auth import two_step
 from syna.auth.models import User
+from syna.auth.principal import Principal
 from syna.errors import ApiError
 
 
@@ -45,11 +47,14 @@ async def update_user(
     *,
     is_active: bool | None,
     is_instance_admin: bool | None,
+    actor: Principal | None = None,
 ) -> User:
     """Activate or deactivate an account, grant or revoke the instance admin role.
 
     The instance always keeps one active instance admin. Deactivating an account
-    ends its sessions and revokes its tokens.
+    ends its sessions and revokes its tokens. A change that hands out the role,
+    or gives it back by reactivating an admin, needs a recent second step of the
+    ``actor`` when they have two-step verification on.
     """
     # Locking the admins with the target makes the last-admin rule hold under concurrency.
     rows = (
@@ -76,6 +81,11 @@ async def update_user(
             "user.last_instance_admin",
             "The instance must keep one active instance admin",
         )
+
+    grants = bool(is_instance_admin) and not user.is_instance_admin
+    restores = bool(is_active) and not user.is_active and user.is_instance_admin
+    if actor is not None and (grants or restores):
+        await two_step.ensure_recently_confirmed(session, actor)
 
     if is_instance_admin:
         await grant_instance_admin(session, user)

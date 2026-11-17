@@ -1,7 +1,9 @@
 import { useTranslation } from 'react-i18next'
-import { NavLink } from 'react-router'
+import { useEffect, useRef } from 'react'
+import { NavLink, useLocation } from 'react-router'
+import { hasCapability, isAdminRole, useInstance } from '@/api/hooks'
 import type { Workspace } from '@/api/hooks'
-import { cn } from '@/lib/cn'
+import { navTabClasses } from '@/components/ui/Tabs'
 import { paths } from '@/lib/paths'
 import type { SettingsSection } from '@/lib/paths'
 
@@ -10,20 +12,45 @@ type Section = 'general' | 'people' | SettingsSection
 const COMPANY: Section[] = [
   'general',
   'people',
-  'projects',
   'access',
   'levels',
   'models',
+  'agents',
+  'sharing',
+  'data',
+  'emoji',
+  'bots',
   'activity',
 ]
-// A personal workspace has no roles, levels or sharing to manage.
-const PERSONAL: Section[] = ['general', 'models']
+// A personal workspace has no roles or levels to manage; its pages can still be published.
+const PERSONAL: Section[] = ['general', 'models', 'agents', 'sharing', 'data']
+// What every member of a company workspace may open; the rest is for owners and admins.
+const MEMBER: Section[] = ['people', 'agents']
 
-export function settingsSections(workspace: Workspace): Section[] {
-  return workspace.kind === 'personal' ? PERSONAL : COMPANY
+/**
+ * The sections this person may open, in order: everything for the owners and admins,
+ * the people of the workspace and connecting an agent for every other member, nothing
+ * for a guest. "Connect an agent" only while the instance runs its agent server.
+ */
+export function settingsSections(
+  workspace: Pick<Workspace, 'kind' | 'role'>,
+  agents: boolean,
+): Section[] {
+  const all = workspace.kind === 'personal' ? PERSONAL : COMPANY
+  const allowed = isAdminRole(workspace.role)
+    ? all
+    : workspace.role === 'guest'
+      ? []
+      : all.filter((section) => MEMBER.includes(section))
+  return allowed.filter((section) => agents || section !== 'agents')
 }
 
-function sectionPath(workspace: string, section: Section): string {
+/** The sections of the settings this person may open in the current workspace. */
+export function useSettingsSections(workspace: Workspace): Section[] {
+  return settingsSections(workspace, hasCapability(useInstance().data, 'mcp'))
+}
+
+export function sectionPath(workspace: string, section: Section): string {
   if (section === 'general') return paths.settings(workspace)
   if (section === 'people') return paths.people(workspace)
   return paths.settings(workspace, section)
@@ -37,27 +64,31 @@ export function sectionOf(pathname: string): Section | undefined {
   return COMPANY.includes(section as Section) ? (section as Section) : undefined
 }
 
-const tabClasses = cn(
-  'relative inline-flex h-9 shrink-0 items-center text-sm font-medium whitespace-nowrap text-fg-subtle hover:text-fg',
-  'aria-[current=page]:font-semibold aria-[current=page]:text-fg',
-  'aria-[current=page]:after:absolute aria-[current=page]:after:inset-x-0 aria-[current=page]:after:-bottom-px aria-[current=page]:after:h-0.5 aria-[current=page]:after:bg-fg',
-)
-
 /** The sections of the workspace settings, as tabs above each settings page. */
 export function SettingsNav({ workspace }: { workspace: Workspace }) {
   const { t } = useTranslation('settings')
+  const { pathname } = useLocation()
+  const bar = useRef<HTMLElement>(null)
+  const sections = useSettingsSections(workspace)
+  // With a dozen tabs the bar scrolls on a phone: the current one stays in view.
+  useEffect(() => {
+    bar.current
+      ?.querySelector('[aria-current=page]')
+      ?.scrollIntoView({ inline: 'nearest', block: 'nearest' })
+  }, [pathname])
   return (
     <div className="mx-auto w-full max-w-200 px-5 pt-4 sm:px-10 sm:pt-6">
       <nav
+        ref={bar}
         aria-label={t('nav.label')}
-        className="flex gap-5 overflow-x-auto border-b border-border"
+        className="flex gap-4 overflow-x-auto border-b border-border"
       >
-        {settingsSections(workspace).map((section) => (
+        {sections.map((section) => (
           <NavLink
             key={section}
             to={sectionPath(workspace.slug, section)}
             end={section === 'general'}
-            className={tabClasses}
+            className={navTabClasses}
           >
             {t(`nav.${section}`)}
           </NavLink>

@@ -1,0 +1,728 @@
+import { useQueryClient } from '@tanstack/react-query'
+import { ChevronLeft, ChevronRight, Ellipsis, EyeOff, Plus } from 'lucide-react'
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import type { KeyboardEvent, PointerEvent as ReactPointerEvent } from 'react'
+import { createPortal } from 'react-dom'
+import { useTranslation } from 'react-i18next'
+import { Button, IconButton } from '@/components/ui/Button'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/DropdownMenu'
+import { EmptyState } from '@/components/ui/EmptyState'
+import { Select } from '@/components/ui/Input'
+import { Skeleton } from '@/components/ui/Skeleton'
+import { cn } from '@/lib/cn'
+import { flattenRows, groupValue, relocateRow, useRows } from '../api'
+import { useAnnounce } from '../components/Announcer'
+import { GroupLabel, groupName } from '../components/GroupLabel'
+import { RowCard } from '../components/RowCard'
+import { useDatabaseContext } from '../context'
+import { GROUPABLE_TYPES } from '../model/types'
+import type { GroupKey, Property, QueryGroup, Row } from '../model/types'
+import { orderGroups } from '../model/viewState'
+import { useNewRow } from '../useNewRow'
+import { BoardCalculationButton, BoardCalculationLine } from './BoardCalculation'
+import { useViewControls } from '../viewContext'
+
+const PAGE = 50
+const WIDTHS = { small: 232, medium: 272, large: 320 } as const
+const DRAG_THRESHOLD = 4
+const EDGE = 64
+
+interface DropTarget {
+  key: GroupKey
+  /** Position among the cards of the column, the moved card left out. */
+  index: number
+}
+
+interface Dragging {
+  row: Row
+  fromKey: GroupKey
+  target: DropTarget
+  /** Pointer drags float a copy of the card; keyboard moves only show the target. */
+  pointer: boolean
+}
+
+/** The board layout: a column per option or person, cards moved between them. */
+export function BoardView() {
+  const { t } = useTranslation('databases')
+  const { database, canEdit, actions, cells, openRow } = useDatabaseContext()
+  const controls = useViewControls()
+  const { config, spec, saved } = controls
+  const queryClient = useQueryClient()
+  const announce = useAnnounce()
+  const groupProp = database.properties.find((prop) => prop.id === config.group_by)
+  const usable = groupProp && GROUPABLE_TYPES.has(groupProp.type)
+  const groupsQuery = useRows(database.id, spec, { pageSize: 1, enabled: Boolean(usable) })
+  const groups = useMemo(
+    () => orderGroups(groupsQuery.data?.pages[0]?.groups ?? [], config),
+    [groupsQuery.data, config],
+  )
+  // "No value" is a column only while some card has no value.
+  const shown = groups.filter(
+    (group) => !group.hidden && !(group.key === null && group.count === 0),
+  )
+  const hidden = groups.filter((group) => group.hidden)
+  const width = WIDTHS[config.card_size] ?? WIDTHS.medium
+  const sorted = spec.sorts.length > 0
+  const boardRef = useRef<HTMLDivElement>(null)
+  const [dragging, setDragging] = useState<Dragging | null>(null)
+  const draggingRef = useRef<Dragging | null>(null)
+  useLayoutEffect(() => {
+    draggingRef.current = dragging
+  }, [dragging])
+  const overlayRef = useRef<HTMLDivElement>(null)
+  const properties = useMemo(
+    () => controls.visible.filter((prop) => prop.id !== config.group_by),
+    [controls.visible, config.group_by],
+  )
+
+  const nameOf = useCallback(
+    (key: GroupKey) => (groupProp ? groupName(groupProp, key, cells.userName, t as never) : ''),
+    [groupProp, cells.userName, t],
+  )
+
+  /** The cards of a column as the DOM shows them, the moved one left out. */
+  const cardsOf = useCallback((key: GroupKey, except?: string) => {
+    const column = boardRef.current?.querySelector<HTMLElement>(
+      `[data-board-column="${String(key)}"]`,
+    )
+    return Array.from(column?.querySelectorAll<HTMLElement>('[data-card-id]') ?? []).filter(
+      (card) => card.dataset.cardId !== except,
+    )
+  }, [])
+
+  const drop = useCallback(
+    (state: Dragging) => {
+      if (!groupProp) return
+      const { row, fromKey, target } = state
+      const cards = cardsOf(target.key, row.id)
+      const beforeId = cards[target.index]?.dataset.cardId ?? null
+      const afterId = target.index > 0 ? (cards[target.index - 1]?.dataset.cardId ?? null) : null
+      const sameSpot =
+        fromKey === target.key &&
+        cardsOf(fromKey).findIndex((card) => card.dataset.cardId === row.id) === target.index
+      if (sameSpot) return
+      const value =
+        fromKey === target.key
+          ? row.values[groupProp.id]
+          : groupValue(groupProp.type, row.values[groupProp.id], fromKey, target.key)
+      const moved: Row = { ...row, values: { ...row.values, [groupProp.id]: value } }
+      relocateRow(queryClient, database.id, moved, groupProp.id, fromKey, target.key, beforeId)
+      if (fromKey !== target.key) {
+        void actions.updateRow(row, { values: { [groupProp.id]: value } })
+      }
+      if (!sorted) {
+        void actions.moveRow(row, beforeId ? { beforeId } : afterId ? { afterId } : {})
+      }
+      announce(
+        t('board.dropped', {
+          title: row.title || t('untitled'),
+          group: nameOf(target.key),
+          position: target.index + 1,
+        }),
+      )
+    },
+    [groupProp, cardsOf, queryClient, database.id, actions, sorted, announce, t, nameOf],
+  )
+
+  // --- Pointer dragging ---------------------------------------------------------
+
+  const targetAt = useCallback(
+    (x: number, y: number, rowId: string): DropTarget | null => {
+      const columns = Array.from(
+        boardRef.current?.querySelectorAll<HTMLElement>('[data-board-column]') ?? [],
+      )
+      for (const column of columns) {
+        const box = column.getBoundingClientRect()
+        if (x < box.left || x > box.right) continue
+        const key = column.dataset.boardColumn === 'null' ? null : column.dataset.boardColumn!
+        const cards = cardsOf(key, rowId)
+        let index = cards.length
+        for (let i = 0; i < cards.length; i += 1) {
+          const rect = cards[i]!.getBoundingClientRect()
+          if (y < rect.top + rect.height / 2) {
+            index = i
+            break
+          }
+        }
+        return { key, index }
+      }
+      return null
+    },
+    [cardsOf],
+  )
+
+  const startPointer = useCallback(
+    (event: ReactPointerEvent<HTMLElement>, row: Row, fromKey: GroupKey) => {
+      if (!canEdit || event.button !== 0 || (event.target as HTMLElement).closest('a,button,input'))
+        return
+      const card = event.currentTarget
+      const box = card.getBoundingClientRect()
+      const start = { x: event.clientX, y: event.clientY }
+      const offset = { x: event.clientX - box.left, y: event.clientY - box.top }
+      let active = false
+      let last = { x: event.clientX, y: event.clientY }
+      let frame = 0
+
+      const place = () => {
+        const overlay = overlayRef.current
+        if (overlay)
+          overlay.style.transform = `translate3d(${last.x - offset.x}px, ${last.y - offset.y}px, 0) rotate(1.5deg)`
+      }
+      const scroll = () => {
+        const board = boardRef.current
+        if (!board || !active) return
+        const rect = board.getBoundingClientRect()
+        const speed = last.x < rect.left + EDGE ? -1 : last.x > rect.right - EDGE ? 1 : 0
+        if (speed) board.scrollLeft += speed * 14
+        frame = requestAnimationFrame(scroll)
+      }
+      const onMove = (move: PointerEvent) => {
+        last = { x: move.clientX, y: move.clientY }
+        if (!active) {
+          if (Math.hypot(move.clientX - start.x, move.clientY - start.y) < DRAG_THRESHOLD) return
+          active = true
+          document.body.style.userSelect = 'none'
+          const first = { row, fromKey, target: { key: fromKey, index: 0 }, pointer: true }
+          draggingRef.current = first
+          setDragging(first)
+          frame = requestAnimationFrame(scroll)
+        }
+        place()
+        const target = targetAt(move.clientX, move.clientY, row.id)
+        const current = draggingRef.current
+        if (
+          target &&
+          current &&
+          (target.key !== current.target.key || target.index !== current.target.index)
+        ) {
+          const next = { ...current, target }
+          draggingRef.current = next
+          setDragging(next)
+        }
+      }
+      const finish = (commit: boolean) => {
+        window.removeEventListener('pointermove', onMove)
+        window.removeEventListener('pointerup', onUp)
+        window.removeEventListener('keydown', onKey, true)
+        cancelAnimationFrame(frame)
+        document.body.style.userSelect = ''
+        const state = draggingRef.current
+        draggingRef.current = null
+        setDragging(null)
+        if (commit && state) drop(state)
+      }
+      const onUp = () => {
+        if (!active) {
+          finish(false)
+          return
+        }
+        finish(true)
+      }
+      const onKey = (key: globalThis.KeyboardEvent) => {
+        if (key.key === 'Escape' && active) {
+          key.preventDefault()
+          key.stopPropagation()
+          finish(false)
+          announce(t('board.cancelled'))
+        }
+      }
+      window.addEventListener('pointermove', onMove)
+      window.addEventListener('pointerup', onUp)
+      window.addEventListener('keydown', onKey, true)
+      requestAnimationFrame(place)
+    },
+    [canEdit, targetAt, drop, announce, t],
+  )
+
+  useEffect(() => {
+    if (dragging?.pointer && overlayRef.current) overlayRef.current.style.width = `${width}px`
+  }, [dragging, width])
+
+  // --- Keyboard -------------------------------------------------------------------
+
+  const columnKeys = shown.map((group) => group.key)
+
+  function focusCard(key: GroupKey, index: number) {
+    const cards = cardsOf(key)
+    const card = cards[Math.max(0, Math.min(cards.length - 1, index))]
+    card?.focus()
+  }
+
+  function onCardKey(event: KeyboardEvent<HTMLElement>, row: Row, key: GroupKey) {
+    const cards = cardsOf(key)
+    const index = cards.findIndex((card) => card.dataset.cardId === row.id)
+    const column = columnKeys.indexOf(key)
+    const current = draggingRef.current
+    if (current && !current.pointer) {
+      event.preventDefault()
+      const { target } = current
+      const targetColumn = columnKeys.indexOf(target.key)
+      let next: DropTarget
+      if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+        const step = event.key === 'ArrowLeft' ? -1 : 1
+        const nextKey =
+          columnKeys[Math.max(0, Math.min(columnKeys.length - 1, targetColumn + step))]!
+        const size = cardsOf(nextKey, row.id).length
+        next = { key: nextKey, index: Math.min(target.index, size) }
+      } else if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+        const size = cardsOf(target.key, row.id).length
+        next = {
+          key: target.key,
+          index: Math.max(0, Math.min(size, target.index + (event.key === 'ArrowUp' ? -1 : 1))),
+        }
+      } else if (event.key === ' ' || event.key === 'Enter') {
+        setDragging(null)
+        drop(current)
+        requestAnimationFrame(() =>
+          boardRef.current?.querySelector<HTMLElement>(`[data-card-id="${row.id}"]`)?.focus(),
+        )
+        return
+      } else if (event.key === 'Escape') {
+        setDragging(null)
+        announce(t('board.cancelled'))
+        return
+      } else {
+        return
+      }
+      setDragging({ ...current, target: next })
+      announce(
+        t('board.over', {
+          group: nameOf(next.key),
+          position: next.index + 1,
+          count: cardsOf(next.key, row.id).length + 1,
+        }),
+      )
+      return
+    }
+    switch (event.key) {
+      case 'ArrowDown':
+      case 'ArrowUp':
+        event.preventDefault()
+        focusCard(key, index + (event.key === 'ArrowDown' ? 1 : -1))
+        break
+      case 'ArrowLeft':
+      case 'ArrowRight': {
+        event.preventDefault()
+        const nextKey = columnKeys[column + (event.key === 'ArrowLeft' ? -1 : 1)]
+        if (nextKey !== undefined) focusCard(nextKey, index)
+        break
+      }
+      case ' ':
+        if (!canEdit) break
+        event.preventDefault()
+        setDragging({ row, fromKey: key, target: { key, index }, pointer: false })
+        announce(t('board.lifted', { title: row.title || t('untitled') }))
+        break
+      case 'Enter':
+        event.preventDefault()
+        openRow(row)
+        break
+      default:
+        break
+    }
+  }
+
+  // --- Group order and visibility ------------------------------------------------
+
+  function moveGroup(key: GroupKey, step: -1 | 1) {
+    const order = groups.map((group) => group.key)
+    const index = order.indexOf(key)
+    const target = index + step
+    if (target < 0 || target >= order.length) return
+    const next = [...order]
+    next.splice(index, 1)
+    next.splice(target, 0, key)
+    controls.saveConfig({ group_order: next })
+  }
+
+  function setHidden(key: GroupKey, hide: boolean) {
+    const current = saved.hidden_groups
+    controls.saveConfig({
+      hidden_groups: hide
+        ? [...current.filter((item) => item !== key), key]
+        : current.filter((item) => item !== key),
+    })
+  }
+
+  if (!usable) return <BoardSetup />
+
+  return (
+    <div
+      ref={boardRef}
+      role="region"
+      aria-label={t('board.label', { name: groupProp.name })}
+      aria-roledescription={t('board.role')}
+      className="flex snap-x snap-mandatory items-start gap-3 overflow-x-auto overscroll-x-contain px-4 pt-2 pb-6 sm:snap-none sm:px-0"
+    >
+      {groupsQuery.isPending
+        ? Array.from({ length: 3 }, (_, index) => (
+            <div
+              key={index}
+              className="grid shrink-0 gap-2 rounded-lg bg-subtle p-2"
+              style={{ width }}
+            >
+              <Skeleton className="w-24" />
+              <Skeleton className="h-16 w-full rounded-md" />
+              <Skeleton className="h-16 w-full rounded-md" />
+            </div>
+          ))
+        : shown.map((group, index) => (
+            <BoardColumn
+              key={String(group.key)}
+              group={group}
+              groupProp={groupProp}
+              width={width}
+              properties={properties}
+              dragging={dragging}
+              first={index === 0}
+              last={index === shown.length - 1}
+              onPointerDown={startPointer}
+              onCardKey={onCardKey}
+              onMove={(step) => moveGroup(group.key, step)}
+              onHide={() => setHidden(group.key, true)}
+            />
+          ))}
+      {hidden.length ? (
+        <section
+          aria-label={t('board.hiddenGroups')}
+          className="w-56 shrink-0 snap-start rounded-lg p-2"
+        >
+          <h3 className="mb-2 px-1 text-xs font-semibold text-fg-subtle">
+            {t('board.hiddenGroups')}
+          </h3>
+          <ul className="grid gap-1">
+            {hidden.map((group) => (
+              <li
+                key={String(group.key)}
+                className="flex h-8 items-center gap-2 rounded-sm px-1 text-sm hover:bg-subtle"
+              >
+                <GroupLabel prop={groupProp} groupKey={group.key} />
+                <span className="text-xs text-fg-subtle tabular-nums">{group.count}</span>
+                {canEdit ? (
+                  <Button
+                    size="xs"
+                    variant="ghost"
+                    className="ml-auto"
+                    onClick={() => setHidden(group.key, false)}
+                  >
+                    {t('board.show')}
+                  </Button>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+      {dragging?.pointer
+        ? createPortal(
+            <div
+              ref={overlayRef}
+              aria-hidden
+              className="pointer-events-none fixed top-0 left-0 z-50 will-change-transform"
+              style={{ width }}
+            >
+              <RowCard
+                row={dragging.row}
+                properties={properties}
+                className="border-border-strong shadow-dialog"
+              />
+            </div>,
+            document.body,
+          )
+        : null}
+    </div>
+  )
+}
+
+interface ColumnProps {
+  group: QueryGroup
+  groupProp: Property
+  width: number
+  properties: Property[]
+  dragging: Dragging | null
+  first: boolean
+  last: boolean
+  onPointerDown: (event: ReactPointerEvent<HTMLElement>, row: Row, key: GroupKey) => void
+  onCardKey: (event: KeyboardEvent<HTMLElement>, row: Row, key: GroupKey) => void
+  onMove: (step: -1 | 1) => void
+  onHide: () => void
+}
+
+const BoardColumn = memo(function BoardColumn({
+  group,
+  groupProp,
+  width,
+  properties,
+  dragging,
+  first,
+  last,
+  onPointerDown,
+  onCardKey,
+  onMove,
+  onHide,
+}: ColumnProps) {
+  const { t } = useTranslation('databases')
+  const { database, canEdit, actions, learnUsers, openRow } = useDatabaseContext()
+  const { spec } = useViewControls()
+  const newRow = useNewRow()
+  const query = useRows(database.id, spec, { group: group.key, pageSize: PAGE })
+  const rows = useMemo(() => flattenRows(query.data), [query.data])
+  const [naming, setNaming] = useState<string | null>(null)
+  useEffect(() => {
+    const users = query.data?.pages.flatMap((page) => page.users) ?? []
+    if (users.length) learnUsers(users)
+  }, [query.data, learnUsers])
+
+  const target = dragging?.target.key === group.key ? dragging.target.index : null
+  // Where each card stands once the moved one is taken out: the drop line goes before `target`.
+  const movingId = dragging?.row.id
+  const placed = useMemo(() => placeCards(rows, movingId), [rows, movingId])
+  const settled = placed.filter((entry) => !entry.moving).length
+
+  async function addCard() {
+    const value =
+      group.key === null
+        ? undefined
+        : groupProp.type === 'select' || groupProp.type === 'status'
+          ? group.key
+          : [group.key]
+    const row = await newRow({
+      values: value === undefined ? {} : { [groupProp.id]: value },
+      open: false,
+    })
+    if (row) setNaming(row.id)
+  }
+
+  return (
+    <section
+      data-board-column={String(group.key)}
+      aria-label={t('board.column', {
+        count: group.count,
+        name: groupName(groupProp, group.key, () => undefined, t as never),
+      })}
+      className={cn(
+        'flex shrink-0 snap-start flex-col rounded-lg bg-subtle/70 p-1.5 transition-colors duration-(--duration-fast)',
+        target !== null && dragging?.fromKey !== group.key && 'bg-secondary-soft/50',
+      )}
+      style={{ width }}
+    >
+      <header className="group/column flex h-9 items-center gap-1.5 px-1.5">
+        <GroupLabel prop={groupProp} groupKey={group.key} />
+        <span className="text-xs font-medium text-fg-subtle tabular-nums">{group.count}</span>
+        <span className="flex-1" />
+        {canEdit ? (
+          <>
+            <BoardCalculationButton />
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <IconButton
+                  size="xs"
+                  label={t('board.columnActions')}
+                  icon={<Ellipsis aria-hidden className="size-3.5" />}
+                  className="opacity-0 group-hover/column:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100 pointer-coarse:opacity-100"
+                />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <DropdownMenuItem
+                  icon={<ChevronLeft aria-hidden />}
+                  disabled={first}
+                  onSelect={() => onMove(-1)}
+                >
+                  {t('board.moveLeft')}
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  icon={<ChevronRight aria-hidden />}
+                  disabled={last}
+                  onSelect={() => onMove(1)}
+                >
+                  {t('board.moveRight')}
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem icon={<EyeOff aria-hidden />} onSelect={onHide}>
+                  {t('board.hide')}
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+            <IconButton
+              size="xs"
+              label={t('board.addIn', {
+                name: groupName(groupProp, group.key, () => undefined, t as never),
+              })}
+              icon={<Plus aria-hidden className="size-3.5" />}
+              onClick={() => void addCard()}
+            />
+          </>
+        ) : null}
+      </header>
+      <BoardCalculationLine groupKey={group.key} />
+      <ol className="grid min-h-12 gap-1.5 pb-1">
+        {query.isPending ? (
+          <li>
+            <Skeleton className="h-16 w-full rounded-md" />
+          </li>
+        ) : null}
+        {placed.map(({ row, moving: isMoving, position }) => {
+          const showLine = target !== null && !isMoving && position === target
+          return (
+            <li key={row.id} className="relative">
+              {showLine ? <DropLine /> : null}
+              {naming === row.id ? (
+                <NameCard
+                  row={row}
+                  onDone={(title) => {
+                    setNaming(null)
+                    if (title) void actions.updateRow(row, { title })
+                  }}
+                />
+              ) : (
+                <RowCard
+                  row={row}
+                  properties={properties}
+                  data-card-id={row.id}
+                  tabIndex={0}
+                  role="button"
+                  aria-roledescription={t('board.card')}
+                  aria-describedby="board-help"
+                  aria-pressed={isMoving && !dragging?.pointer ? true : undefined}
+                  onPointerDown={(event) => onPointerDown(event, row, group.key)}
+                  onClick={(event) => {
+                    if (!dragging && !(event.target as HTMLElement).closest('a,button'))
+                      openRow(row)
+                  }}
+                  onKeyDown={(event) => onCardKey(event, row, group.key)}
+                  className={cn(
+                    'cursor-pointer select-none outline-offset-1',
+                    canEdit && 'cursor-grab active:cursor-grabbing',
+                    isMoving && dragging?.pointer && 'border-dashed opacity-40 shadow-none',
+                    isMoving && !dragging?.pointer && 'ring-2 ring-focus',
+                  )}
+                />
+              )}
+            </li>
+          )
+        })}
+        {target !== null && settled <= target ? (
+          <li className="relative h-1">
+            <DropLine />
+          </li>
+        ) : null}
+      </ol>
+      {query.hasNextPage ? (
+        <Button
+          size="sm"
+          variant="ghost"
+          className="justify-start"
+          onClick={() => void query.fetchNextPage()}
+          loading={query.isFetchingNextPage}
+        >
+          {t('rows.loadMore', { count: Math.min(PAGE, group.count - rows.length) })}
+        </Button>
+      ) : null}
+      {canEdit ? (
+        <Button
+          size="sm"
+          variant="ghost"
+          className="justify-start text-fg-subtle"
+          onClick={() => void addCard()}
+        >
+          <Plus aria-hidden className="size-3.5" />
+          {t('rows.new')}
+        </Button>
+      ) : null}
+      <p id="board-help" className="sr-only">
+        {canEdit ? t('board.help') : t('board.helpReader')}
+      </p>
+    </section>
+  )
+})
+
+function placeCards(rows: Row[], movingId: string | undefined) {
+  const placed: { row: Row; moving: boolean; position: number }[] = []
+  let position = 0
+  for (const row of rows) {
+    const moving = row.id === movingId
+    placed.push({ row, moving, position })
+    if (!moving) position += 1
+  }
+  return placed
+}
+
+function DropLine() {
+  return (
+    <span aria-hidden className="absolute inset-x-1 -top-[4px] h-0.5 rounded-full bg-secondary" />
+  )
+}
+
+function NameCard({ row, onDone }: { row: Row; onDone: (title: string) => void }) {
+  const { t } = useTranslation('databases')
+  const [title, setTitle] = useState(row.title)
+  const done = useRef(false)
+  const finish = (value: string) => {
+    if (done.current) return
+    done.current = true
+    onDone(value.trim())
+  }
+  return (
+    <div className="rounded-md border border-focus bg-surface px-3 py-2 shadow-control ring-2 ring-focus-soft">
+      <input
+        autoFocus
+        aria-label={t('board.cardTitle')}
+        value={title}
+        maxLength={255}
+        placeholder={t('untitled')}
+        onChange={(event) => setTitle(event.target.value)}
+        onBlur={() => finish(title)}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter') {
+            event.preventDefault()
+            finish(title)
+          } else if (event.key === 'Escape') {
+            event.preventDefault()
+            finish('')
+          }
+        }}
+        className="w-full bg-transparent text-sm font-semibold caret-accent outline-none placeholder:text-fg-disabled"
+      />
+    </div>
+  )
+}
+
+/** A board needs a property to make its columns from. */
+function BoardSetup() {
+  const { t } = useTranslation('databases')
+  const { database, canEdit } = useDatabaseContext()
+  const controls = useViewControls()
+  const options = database.properties.filter((prop) => GROUPABLE_TYPES.has(prop.type))
+  return (
+    <div className="px-4 py-10 sm:px-0">
+      <EmptyState
+        titleAs="h2"
+        title={t('board.setupTitle')}
+        description={options.length ? t('board.setup') : t('board.setupNone')}
+        actions={
+          canEdit && options.length ? (
+            <Select
+              aria-label={t('group.title')}
+              value=""
+              onChange={(event) => controls.saveConfig({ group_by: event.target.value || null })}
+              className="w-56"
+            >
+              <option value="">{t('board.choose')}</option>
+              {options.map((prop) => (
+                <option key={prop.id} value={prop.id}>
+                  {prop.name}
+                </option>
+              ))}
+            </Select>
+          ) : undefined
+        }
+      />
+    </div>
+  )
+}

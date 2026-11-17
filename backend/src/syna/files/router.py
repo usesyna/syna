@@ -71,7 +71,7 @@ def _reject_oversized_body(request: Request) -> None:
     """Refuse early when the announced body cannot fit the files allowed in one upload."""
     length = request.headers.get("content-length")
     limit = service.MAX_FILES_PER_UPLOAD * storage.upload_limit_bytes() + _MULTIPART_OVERHEAD
-    if length and length.isdigit() and int(length) > limit:
+    if length and length.isascii() and length.isdigit() and int(length) > limit:
         raise storage.too_large_error()
 
 

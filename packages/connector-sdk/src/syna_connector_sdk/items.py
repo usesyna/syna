@@ -82,9 +82,20 @@ class ItemUpsert:
 
 @dataclass(frozen=True)
 class ItemDelete:
-    """The item is gone from the source. Its descendants (by parent id) go with it."""
+    """The item is gone from the source. Its descendants (by parent id) go with it.
+
+    With ``prefix=True``, every item of the connection whose external id starts
+    with ``external_id`` goes, with its descendants: for a connector whose ids
+    name a container (a repository, a project), everything the container left,
+    whatever was stored before its parent or by an older version.
+    """
 
     external_id: str
+    prefix: bool = False
+
+    def __post_init__(self) -> None:
+        if self.prefix and not self.external_id:
+            raise ValueError("A prefix delete needs a non-empty prefix")
 
 
 @dataclass(frozen=True)

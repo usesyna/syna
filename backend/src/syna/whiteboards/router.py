@@ -1,5 +1,6 @@
 """Whiteboards: levels, trash, the scene, images, previews and the realtime endpoint."""
 
+import hashlib
 import uuid
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
@@ -13,21 +14,25 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from syna.auth.principal import Principal, PrincipalDep
 from syna.config import get_settings
 from syna.db import SessionDep
-from syna.errors import ApiError
+from syna.errors import ApiError, responses
 from syna.pages import realtime as pages_realtime
+from syna.pages import references
+from syna.pages.schemas import PageBacklink
 from syna.permissions import ProjectAccess, require_project_role
 from syna.storage import service as storage
 from syna.storage.router import INLINE_TYPES, _reject_oversized_body
-from syna.whiteboards import document, realtime, service
+from syna.whiteboards import cards, document, realtime, service
 from syna.whiteboards.models import Whiteboard
 from syna.whiteboards.realtime import rooms
 from syna.whiteboards.schemas import (
+    WhiteboardCards,
     WhiteboardCreate,
     WhiteboardFile,
     WhiteboardImage,
     WhiteboardLevelChange,
     WhiteboardLevelUpdate,
     WhiteboardMove,
+    WhiteboardMoved,
     WhiteboardOut,
     WhiteboardScene,
     WhiteboardSceneUpdate,
@@ -69,7 +74,10 @@ async def _out(
     session: AsyncSession, principal: Principal, whiteboard_id: uuid.UUID
 ) -> WhiteboardOut:
     """The whiteboard as the API returns it, read again so that it reflects the last change."""
-    return service.whiteboard_out(await service.get_whiteboard(session, principal, whiteboard_id))
+    found = await service.get_whiteboard(session, principal, whiteboard_id)
+    out = service.whiteboard_out(found)
+    out.breadcrumbs = await service.breadcrumbs(session, principal, found.whiteboard)
+    return out
 
 
 # --- Whiteboards ------------------------------------------------------------
@@ -83,13 +91,29 @@ async def list_whiteboards(
     return await service.list_whiteboards(session, principal, access.project_id)
 
 
-@router.post("/projects/{project_id}/whiteboards", status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/projects/{project_id}/whiteboards",
+    status_code=status.HTTP_201_CREATED,
+    responses=responses(404, 409),
+)
 async def create_whiteboard(
     payload: WhiteboardCreate, access: AsProjectEditor, principal: PrincipalDep, session: SessionDep
 ) -> WhiteboardOut:
-    """Create a whiteboard. Its level defaults to the default level of the project."""
+    """Create a whiteboard, at the top level of the project or under one of its pages.
+
+    Its level defaults to the level of the page, or to the default level of the
+    project. A page the caller cannot open, of another project or in the trash
+    is 404 ``whiteboard.parent_not_found``; a database is 409
+    ``whiteboard.parent_not_allowed``; a level below the page's is 409
+    ``whiteboard.level_below_parent``.
+    """
     board = await service.create_whiteboard(
-        session, access, title=payload.title, level_rank=payload.level_rank
+        session,
+        access,
+        title=payload.title,
+        level_rank=payload.level_rank,
+        parent_page_id=payload.parent_page_id,
+        principal=principal,
     )
     await session.commit()
     return await _out(session, principal, board.id)
@@ -136,19 +160,88 @@ async def change_whiteboard_level(
     return outcome
 
 
-@router.post("/whiteboards/{whiteboard_id}/move")
+@router.post("/whiteboards/{whiteboard_id}/move", responses=responses(404, 409))
 async def move_whiteboard(
     payload: WhiteboardMove, found: Editable, principal: PrincipalDep, session: SessionDep
-) -> WhiteboardOut:
-    """Move the whiteboard to another project of the same workspace, with its images.
+) -> WhiteboardMoved:
+    """Move the whiteboard under a page or to the top level, in its project or another
+    project of the same workspace, with its images.
 
-    The caller needs the editor role in both projects.
+    Under a page (``parent_page_id``, which the caller must be able to open, in
+    the target project, not in the trash nor a database) it is placed before
+    ``before_id`` or last, and raised to the page's level when that is higher.
+    Another project needs the editor role there too. A move whose target
+    readers would gain access (``move_change``) is previewed with ``dry_run``
+    and needs ``confirm_widening`` and a browser session (409
+    ``whiteboard.widening_confirmation_required`` with ``params.move_change``).
+    Errors: 404 ``whiteboard.parent_not_found``, 409 ``whiteboard.parent_not_allowed``,
+    409 ``whiteboard.before_not_sibling``.
     """
-    moved = await service.move_whiteboard(session, principal, found, payload.project_id)
-    await session.commit()
+    whiteboard_id = found.whiteboard.id
+    moved, change = await service.move_whiteboard(
+        session,
+        principal,
+        found,
+        payload.project_id,
+        parent_page_id=payload.parent_page_id,
+        before_id=payload.before_id,
+        dry_run=payload.dry_run,
+        confirm_widening=payload.confirm_widening,
+    )
+    if payload.dry_run:
+        await session.rollback()
+    else:
+        await session.commit()
     if moved:
-        rooms.recheck([found.whiteboard.id])
-    return await _out(session, principal, found.whiteboard.id)
+        rooms.recheck([whiteboard_id])
+    out = await _out(session, principal, whiteboard_id)
+    return WhiteboardMoved(**out.model_dump(), applied=not payload.dry_run, move_change=change)
+
+
+@router.get("/whiteboards/{whiteboard_id}/backlinks")
+async def list_whiteboard_backlinks(
+    found: Readable, principal: PrincipalDep, session: SessionDep
+) -> list[PageBacklink]:
+    """The pages that embed the whiteboard (or cite its memory mirror) and the whiteboards
+    that show it as a card, among the ones the caller can open, most recently changed first.
+    Empty while the whiteboard is in the trash."""
+    linking = await references.backlinks_of(session, principal, found.whiteboard)
+    boards = await cards.boards_showing(session, principal, found.whiteboard)
+    return sorted(
+        [
+            *(
+                PageBacklink(
+                    id=page.id,
+                    project_id=page.project_id,
+                    kind=page.kind,
+                    title=page.title,
+                    icon=page.icon,
+                    level_rank=page.level_rank,
+                    updated_at=page.updated_at,
+                )
+                for page in linking
+            ),
+            *(cards.backlink(board) for board in boards),
+        ],
+        key=lambda backlink: backlink.updated_at,
+        reverse=True,
+    )
+
+
+@router.get("/whiteboards/{whiteboard_id}/cards")
+async def list_whiteboard_cards(
+    found: Readable, principal: PrincipalDep, session: SessionDep
+) -> WhiteboardCards:
+    """What each card of the whiteboard stands for, as the caller may see it.
+
+    Each target once, from the scene as stored, including what connected editors
+    drew until now. A target the caller cannot open, of another workspace or that
+    does not exist answers ``restricted`` with nothing but the kind and id the card
+    holds; one in a trash the caller can read answers ``removed``. At most
+    ``limits.WHITEBOARD_CARDS_RESOLVED`` targets are resolved (``truncated``).
+    """
+    await rooms.flush(found.whiteboard.id)
+    return await cards.resolve(session, principal, found.whiteboard)
 
 
 # --- Trash ------------------------------------------------------------------
@@ -362,21 +455,30 @@ async def put_whiteboard_preview(request: Request, found: Editable, session: Ses
     response_class=Response,
     responses={200: {"content": {"image/png": {}, "image/svg+xml": {}}}},
 )
-async def get_whiteboard_preview(found: Readable, session: SessionDep) -> Response:
-    """The preview image of the whiteboard, for whoever can open it."""
+async def get_whiteboard_preview(
+    request: Request, found: Readable, session: SessionDep
+) -> Response:
+    """The preview image of the whiteboard, for whoever can open it.
+
+    Also what a page shows for an embedded whiteboard. The answer carries an
+    ``ETag`` of the image: a browser keeps it privately and revalidates it on
+    every use (``If-None-Match`` answers 304 when it did not change), so access
+    is checked every time and nobody else is served it.
+    """
     preview = await service.get_preview(session, found.whiteboard.id)
     if preview is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "This whiteboard has no preview")
     data, content_type = preview
-    return Response(
-        data,
-        media_type=content_type,
-        headers={
-            "X-Content-Type-Options": "nosniff",
-            "Content-Security-Policy": "default-src 'none'; sandbox",
-            "Cache-Control": "private, no-cache",
-        },
-    )
+    etag = f'"{hashlib.sha256(data).hexdigest()[:32]}"'
+    headers = {
+        "X-Content-Type-Options": "nosniff",
+        "Content-Security-Policy": "default-src 'none'; sandbox",
+        "Cache-Control": "private, no-cache",
+        "ETag": etag,
+    }
+    if etag in {tag.strip() for tag in request.headers.get("if-none-match", "").split(",")}:
+        return Response(status_code=status.HTTP_304_NOT_MODIFIED, headers=headers)
+    return Response(data, media_type=content_type, headers=headers)
 
 
 # --- Realtime ---------------------------------------------------------------

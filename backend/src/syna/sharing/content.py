@@ -13,14 +13,20 @@ what is served.
 * The content (:func:`sanitize`), from the stored JSON snapshot: memory
   citations become placeholders without an id; mentions of pages outside the
   link become placeholders; a mention of a person becomes the person's name
-  as plain text only when that name is already written in the page, otherwise
+  as plain text only when that name is already written in the page outside
+  its living blocks, otherwise
   a placeholder, and never carries the person's id; comment anchors are
   removed; attachments keep a link (through the token) only when they qualify,
   otherwise their address is emptied. Only the node types and marks of the
   editor (:data:`NODE_TYPES`, :data:`MARK_TYPES`) go through: anything else is
   dropped with its content, an unknown mark is dropped from its text. A living
   block is left out with everything it holds: it is derived from memory that
-  the page's signed-in readers can open, never for anonymous readers. A link or
+  the page's signed-in readers can open, never for anonymous readers. An
+  embedded whiteboard or database is left out with its block: no id, title,
+  preview or rows. Columns keep their layout and are made safe like the rest:
+  a column left with nothing (it held only blocks that are left out or
+  emptied) is dropped, a column list left without columns too, and a width
+  that is not a positive number is removed. A link or
   a media address goes through only with an ``http``, ``https`` or ``mailto``
   scheme (a link mark keeps nothing but its ``href``); any other address is
   emptied and a link without a safe address keeps only its text.
@@ -30,9 +36,10 @@ what is served.
   an empty address, whatever the reason, so the reader cannot tell why.
 """
 
+import math
 import re
 import uuid
-from collections.abc import Collection, Iterator
+from collections.abc import Collection
 from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import urlsplit
@@ -65,6 +72,8 @@ NODE_TYPES = frozenset(
         "doc",
         "blockGroup",
         "blockContainer",
+        document.COLUMN_LIST,
+        document.COLUMN,
         "paragraph",
         "heading",
         "quote",
@@ -112,6 +121,7 @@ class SharedPage:
     title: str
     kind: PageKind
     position: int
+    full_width: bool
 
 
 @dataclass(slots=True)
@@ -137,21 +147,10 @@ def _uuid(value: Any) -> uuid.UUID | None:
         return None
 
 
-def _nodes(snapshot: Any) -> Iterator[Json]:
-    pending = [snapshot]
-    while pending:
-        node = pending.pop()
-        if isinstance(node, list):
-            pending.extend(node)
-        elif isinstance(node, dict):
-            yield node
-            pending.append(node.get("content"))
-
-
 def attachment_ids(snapshot: Any) -> set[uuid.UUID]:
     """The attachments a page shows (see "Attachments" in ``syna.pages.document``)."""
     found = set()
-    for node in _nodes(snapshot):
+    for node in document.nodes(snapshot):
         for value in (node.get("attrs") or {}).values():
             if isinstance(value, str):
                 found.update(filter(None, map(_uuid, _ATTACHMENT_URL.findall(value))))
@@ -160,12 +159,26 @@ def attachment_ids(snapshot: Any) -> set[uuid.UUID]:
 
 def living_blocks(snapshot: Any) -> int:
     """How many living blocks a page holds: a public link leaves them out."""
-    return sum(1 for node in _nodes(snapshot) if node.get("type") == LIVING_BLOCK)
+    return sum(1 for node in document.nodes(snapshot) if node.get("type") == LIVING_BLOCK)
+
+
+def embedded_whiteboards(snapshot: Any) -> int:
+    """How many whiteboard blocks a page holds: a public link leaves them out."""
+    return sum(
+        1 for node in document.nodes(snapshot) if node.get("type") == document.WHITEBOARD_BLOCK
+    )
+
+
+def embedded_databases(snapshot: Any) -> int:
+    """How many databases a page shows: a public link leaves them out."""
+    return sum(
+        1 for node in document.nodes(snapshot) if node.get("type") == document.DATABASE_VIEW_BLOCK
+    )
 
 
 def mentioned_users(snapshot: Any) -> set[uuid.UUID]:
     found = set()
-    for node in _nodes(snapshot):
+    for node in document.nodes(snapshot):
         if node.get("type") == document.USER_MENTION:
             user_id = _uuid((node.get("attrs") or {}).get(document.USER_ATTRIBUTE))
             if user_id is not None:
@@ -192,13 +205,23 @@ def sanitize(
     pages: set[uuid.UUID],
     attachments: set[uuid.UUID],
     names: dict[uuid.UUID, str],
-    text: str,
 ) -> Json | None:
     """The snapshot of a page as the public may read it (see the module docstring)."""
     if not isinstance(snapshot, dict):
         return None
-    context = _Context(token, pages, attachments, names, text.casefold())
+    context = _Context(token, pages, attachments, names, _written_text(snapshot).casefold())
     return _node(snapshot, context)
+
+
+def _written_text(node: Any) -> str:
+    """The text of a snapshot without the blocks a public link leaves out: what people wrote."""
+    if not isinstance(node, dict) or _holds_left_out_block(node):
+        return ""
+    if isinstance(node.get("text"), str):
+        return node["text"]
+    children = [child for child in node.get("content") or [] if isinstance(child, dict)]
+    joiner = "" if any(child.get("type") == "text" for child in children) else "\n"
+    return joiner.join(_written_text(child) for child in children)
 
 
 def _attr(value: Any, context: _Context) -> Any:
@@ -271,7 +294,7 @@ def _node(node: Json, context: _Context) -> Json | None:
         if name and name.casefold() in context.text:
             return {"type": "text", "text": name}
         return {"type": PERSON_PLACEHOLDER}
-    if node_type not in NODE_TYPES or _holds_living_block(node):
+    if node_type not in NODE_TYPES or _holds_left_out_block(node):
         return None
     result: Json = {"type": node_type}
     if node_type == "text":
@@ -287,20 +310,56 @@ def _node(node: Json, context: _Context) -> Json | None:
         kept = [child for child in children if child is not None]
         if kept:
             result["content"] = kept
+    if node_type in (document.COLUMN_LIST, document.COLUMN):
+        return _layout(result)
     return result
 
 
-def _holds_living_block(node: Json) -> bool:
-    """A block whose content is a living block: its nested blocks are the derived content."""
+def _layout(node: Json) -> Json | None:
+    """A column or a column list as the public may read it, or None when nothing is left in it.
+
+    In a column, a container left empty (it held a block the public may not receive) is
+    dropped too: it shows nothing and would keep an empty column open.
+    """
+    if node.get("type") == document.COLUMN:
+        kept = [child for child in node.get("content") or [] if child.get("content")]
+        if kept:
+            node["content"] = kept
+        else:
+            node.pop("content", None)
+    if not node.get("content"):
+        return None
+    width = (node.get("attrs") or {}).pop(document.COLUMN_WIDTH_ATTRIBUTE, None)
+    if (
+        isinstance(width, int | float)
+        and not isinstance(width, bool)
+        and math.isfinite(width)
+        and width > 0
+    ):
+        node["attrs"][document.COLUMN_WIDTH_ATTRIBUTE] = width
+    if node.get("attrs") == {}:
+        del node["attrs"]
+    return node
+
+
+# Blocks left out of a public link with the block that holds them.
+_LEFT_OUT_BLOCKS = frozenset(
+    {LIVING_BLOCK, document.WHITEBOARD_BLOCK, document.DATABASE_VIEW_BLOCK}
+)
+
+
+def _holds_left_out_block(node: Json) -> bool:
+    """A block whose content is a living block (its nested blocks are the derived content)
+    or an embedded whiteboard or database: the whole block is left out."""
     content = node.get("content")
     return isinstance(content, list) and any(
-        isinstance(child, dict) and child.get("type") == LIVING_BLOCK for child in content
+        isinstance(child, dict) and child.get("type") in _LEFT_OUT_BLOCKS for child in content
     )
 
 
 def placeholders(content: Json | None) -> dict[str, int]:
     counts = dict.fromkeys(PLACEHOLDERS, 0)
-    for node in _nodes(content):
+    for node in document.nodes(content):
         if node.get("type") in counts:
             counts[node["type"]] += 1
     return counts
@@ -327,7 +386,14 @@ async def publication(
     preview) means everything that qualifies now. None when the shared page
     cannot be published at all (gone, trashed, elsewhere, above the ceiling).
     """
-    columns = (Page.id, Page.parent_id, Page.title, Page.kind, Page.position)
+    columns = (
+        Page.id,
+        Page.parent_id,
+        Page.title,
+        Page.kind,
+        Page.position,
+        Page.full_width,
+    )
     tree = (
         select(Page.id, Page.parent_id)
         .where(
@@ -377,11 +443,9 @@ async def publication(
 
 async def snapshots(
     session: AsyncSession, page_ids: set[uuid.UUID]
-) -> dict[uuid.UUID, tuple[Json | None, str]]:
-    rows = await session.execute(
-        select(Page.id, Page.content_json, Page.content_text).where(Page.id.in_(page_ids))
-    )
-    return {row.id: (row.content_json, row.content_text) for row in rows}
+) -> dict[uuid.UUID, Json | None]:
+    rows = await session.execute(select(Page.id, Page.content_json).where(Page.id.in_(page_ids)))
+    return {row.id: row.content_json for row in rows}
 
 
 async def qualifying_attachments(
@@ -428,7 +492,7 @@ async def render(
     Also fills ``publication.attachments`` with the attachments these pages may show.
     """
     stored = await snapshots(session, page_ids)
-    referenced = {i for snapshot, _ in stored.values() for i in attachment_ids(snapshot)}
+    referenced = {i for snapshot in stored.values() for i in attachment_ids(snapshot)}
     allowed = await qualifying_attachments(
         session, referenced, workspace_id=workspace_id, project_id=project_id, ceiling=ceiling
     )
@@ -436,12 +500,10 @@ async def render(
         allowed &= publication.confirmed_attachments
     publication.attachments |= allowed
     names = await user_names(
-        session, {i for snapshot, _ in stored.values() for i in mentioned_users(snapshot)}
+        session, {i for snapshot in stored.values() for i in mentioned_users(snapshot)}
     )
     shared = publication.page_ids
     return {
-        page_id: sanitize(
-            snapshot, token=token, pages=shared, attachments=allowed, names=names, text=text
-        )
-        for page_id, (snapshot, text) in stored.items()
+        page_id: sanitize(snapshot, token=token, pages=shared, attachments=allowed, names=names)
+        for page_id, snapshot in stored.items()
     }

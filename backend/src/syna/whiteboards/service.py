@@ -13,16 +13,29 @@ from typing import Any
 
 from fastapi import HTTPException, status
 from sqlalchemy import Select, delete, func, select, update
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, jobs, permissions
 from syna.auth.models import User
+from syna.db import after_outer_commit
+from syna.errors import ApiError
 from syna.memory import service as memory
+from syna.memory.models import WHITEBOARD_SOURCE_TYPE
+from syna.pages import service as pages
+from syna.pages.models import Page, PageKind, ReferenceTarget
+from syna.pages.schemas import PageBreadcrumb
 from syna.pages.service import TRASH_RETENTION
 from syna.permissions import Principal, ProjectAccess
 from syna.storage import service as storage
 from syna.storage.models import Attachment
-from syna.whiteboards.models import MirrorState, Whiteboard, WhiteboardImage
+from syna.whiteboards import document
+from syna.whiteboards.models import (
+    MirrorState,
+    Whiteboard,
+    WhiteboardImage,
+    WhiteboardReference,
+)
 from syna.whiteboards.schemas import (
     WhiteboardAudienceMember,
     WhiteboardLevelChange,
@@ -30,14 +43,18 @@ from syna.whiteboards.schemas import (
     WhiteboardTrashed,
 )
 from syna.workspaces.models import Project, Role
-from syna.workspaces.service import ensure_level_exists
+from syna.workspaces.schemas import ContentMoveChange
+from syna.workspaces.service import ensure_level_exists, ensure_widening_confirmed, move_change
 
 # How long after a change of the text the memory mirror is refreshed: edits keep arriving
 # while people draw, and the mirror follows once they pause.
 MIRROR_DELAY = timedelta(seconds=30)
 # A mirror still pending after this long is enqueued again by the sweeper.
 MIRROR_STALE_AFTER = timedelta(minutes=10)
-MIRROR_SOURCE_TYPE = "whiteboard"
+MIRROR_SOURCE_TYPE = WHITEBOARD_SOURCE_TYPE
+
+# A whiteboard that shows more targets keeps the first ones: the scene is written by clients.
+MAX_REFERENCES = 1000
 
 # The largest preview a client may store.
 PREVIEW_MAX_BYTES = 512 * 1024
@@ -124,6 +141,8 @@ def whiteboard_out(found: WhiteboardAccess) -> WhiteboardOut:
         id=board.id,
         workspace_id=board.workspace_id,
         project_id=board.project_id,
+        parent_page_id=board.parent_page_id,
+        position=board.position,
         title=board.title,
         level_rank=board.level_rank,
         version=board.version,
@@ -279,20 +298,88 @@ async def enqueue_mirror(
 # --- Creating and changing --------------------------------------------------
 
 
+async def breadcrumbs(
+    session: AsyncSession, principal: Principal, board: Whiteboard
+) -> list[PageBreadcrumb]:
+    """The parent page and its ancestors the caller can open, from the root down."""
+    if board.parent_page_id is None:
+        return []
+    return await pages.path_to(session, principal, board.project_id, board.parent_page_id)
+
+
+async def _parent_page(
+    session: AsyncSession, principal: Principal, page_id: uuid.UUID, project_id: uuid.UUID
+) -> Page:
+    """A page to nest a whiteboard under: one the caller can open, in the project, not trashed.
+
+    Anything else is answered as a page that does not exist.
+    """
+    found = await pages.find_page(session, principal, page_id)
+    if found is None or found.page.project_id != project_id or found.page.trashed_at is not None:
+        raise ApiError(
+            status.HTTP_404_NOT_FOUND,
+            "whiteboard.parent_not_found",
+            "The page to put the whiteboard under was not found in this project",
+        )
+    if found.page.kind is PageKind.DATABASE:
+        raise ApiError(
+            status.HTTP_409_CONFLICT,
+            "whiteboard.parent_not_allowed",
+            "Only rows go inside a database",
+        )
+    return found.page
+
+
+def _below_parent() -> ApiError:
+    return ApiError(
+        status.HTTP_409_CONFLICT,
+        "whiteboard.level_below_parent",
+        "A whiteboard cannot be less confidential than the page it is under",
+    )
+
+
 async def create_whiteboard(
-    session: AsyncSession, access: ProjectAccess, *, title: str, level_rank: int | None
+    session: AsyncSession,
+    access: ProjectAccess,
+    *,
+    title: str,
+    level_rank: int | None,
+    parent_page_id: uuid.UUID | None = None,
+    principal: Principal | None = None,
 ) -> Whiteboard:
-    """Create a whiteboard. It takes the default level of the project unless told otherwise."""
+    """Create a whiteboard, at the top level or last under a page of the project.
+
+    It takes the level of its page, or the default level of the project, unless
+    told otherwise; never one below its page. Under a page the caller must be
+    able to open that page (``principal``).
+    """
+    floor = None
+    position = 0
+    if parent_page_id is not None:
+        if principal is None:
+            raise ValueError("A whiteboard is put under a page on behalf of someone")
+        await pages.lock_tree(session, access.project_id)
+        parent = await _parent_page(session, principal, parent_page_id, access.project_id)
+        floor = parent.level_rank
+        position = await pages.next_position(session, access.project_id, parent.id)
     if level_rank is None:
-        level_rank = await session.scalar(
-            select(Project.default_level_rank).where(Project.id == access.project_id)
+        level_rank = (
+            floor
+            if floor is not None
+            else await session.scalar(
+                select(Project.default_level_rank).where(Project.id == access.project_id)
+            )
         )
     else:
+        if floor is not None and level_rank < floor:
+            raise _below_parent()
         await ensure_level_exists(session, access.workspace_id, level_rank)
     permissions.ensure_can_assign_level(access, level_rank)
     board = Whiteboard(
         workspace_id=access.workspace_id,
         project_id=access.project_id,
+        parent_page_id=parent_page_id,
+        position=position,
         title=title,
         level_rank=level_rank,
         created_by_id=access.user_id,
@@ -307,7 +394,11 @@ async def create_whiteboard(
         workspace_id=board.workspace_id,
         target_type="whiteboard",
         target_id=board.id,
-        metadata={"project_id": board.project_id, "level_rank": level_rank},
+        metadata={
+            "project_id": board.project_id,
+            "parent_page_id": parent_page_id,
+            "level_rank": level_rank,
+        },
         payload={"title": title},
     )
     return board
@@ -359,40 +450,110 @@ async def _images_changing(
 
 
 async def move_whiteboard(
-    session: AsyncSession, principal: Principal, found: WhiteboardAccess, project_id: uuid.UUID
-) -> bool:
-    """Move a whiteboard to another project of the same workspace; returns whether it moved.
+    session: AsyncSession,
+    principal: Principal,
+    found: WhiteboardAccess,
+    project_id: uuid.UUID | None = None,
+    *,
+    parent_page_id: uuid.UUID | None = None,
+    before_id: uuid.UUID | None = None,
+    dry_run: bool = False,
+    confirm_widening: bool = False,
+) -> tuple[bool, ContentMoveChange | None]:
+    """Move a whiteboard under a page or to the top level, in its project or another one
+    of the same workspace; returns whether who reads it changed, and who gains access.
 
-    The caller needs the editor role in both projects. The images uploaded for the
-    whiteboard go with it.
+    ``project_id`` None stays in the project. ``parent_page_id`` None is the top
+    level; under a page the whiteboard is placed before ``before_id`` (a child
+    of that page) or last, and raised to the page's level when that is higher.
+    Another project needs the editor role there too; the images uploaded for the
+    whiteboard go with it. As for pages, ``dry_run`` only previews, and a move
+    that widens who reads it needs ``confirm_widening`` and a person at a browser.
     """
+    source_project = found.whiteboard.project_id
+    target_project = project_id or source_project
+    # The tree first, then the whiteboard: the order of the page operations.
+    await pages.lock_tree(session, source_project, target_project)
     found = await _fresh(session, found)
     board = found.whiteboard
-    if project_id == board.project_id:
-        return False
-    target = await permissions.require_project_access(session, principal, project_id, Role.EDITOR)
-    if target.workspace_id != board.workspace_id:
-        raise _conflict("A whiteboard cannot be moved to another workspace")
-    permissions.ensure_can_assign_level(target, board.level_rank)
-    origin = board.project_id
-    board.project_id = project_id
+    if board.project_id != source_project:
+        raise _conflict("The whiteboard was moved in the meantime: try again")
+    access = found.access
+    if target_project != board.project_id:
+        access = await permissions.require_project_access(
+            session, principal, target_project, Role.EDITOR
+        )
+        if access.workspace_id != board.workspace_id:
+            raise _conflict("A whiteboard cannot be moved to another workspace")
+    parent = None
+    if parent_page_id is not None:
+        parent = await _parent_page(session, principal, parent_page_id, target_project)
+    if before_id is not None:
+        if parent is None or before_id == board.id:
+            raise ApiError(
+                status.HTTP_409_CONFLICT,
+                "whiteboard.before_not_sibling",
+                "The child to place the whiteboard before is not under the page",
+            )
+        before_id = await pages.sibling_before(
+            session, principal, before_id, target_project, parent.id
+        )
+    level = max(board.level_rank, parent.level_rank if parent is not None else board.level_rank)
+    permissions.ensure_can_assign_level(access, board.level_rank)
+    change = None
+    if target_project != board.project_id:
+        change = await move_change(
+            session, board.workspace_id, board.project_id, target_project, {level}, 1
+        )
+    if dry_run:
+        return False, change
+    ensure_widening_confirmed(
+        principal, change, confirm_widening, "whiteboard.widening_confirmation_required"
+    )
+    origin = {"project_id": board.project_id, "parent_page_id": board.parent_page_id}
+    old_level = board.level_rank
+    # One statement: the parent page must always be in the project of the whiteboard.
+    board.project_id = target_project
+    board.parent_page_id = parent_page_id
+    board.level_rank = level
+    if parent is None:
+        board.position = 0
     await session.flush()
-    await storage.align_attachments(
-        session,
-        await _image_ids(session, board.id),
-        project_id=project_id,
-        level_rank=board.level_rank,
-    )
-    await _mirror(session, board, await _text(session, board))
-    await events.emit(
-        session,
-        "whiteboard.move",
-        workspace_id=board.workspace_id,
-        target_type="whiteboard",
-        target_id=board.id,
-        metadata={"from": {"project_id": origin}, "to": {"project_id": project_id}},
-    )
-    return True
+    if parent is not None:
+        await pages.place(session, target_project, parent.id, board.id, before_id)
+        await session.refresh(board, ["position"])
+    widened = target_project != origin["project_id"] or level != old_level
+    if widened:
+        await storage.align_attachments(
+            session,
+            await _image_ids(session, board.id),
+            project_id=target_project,
+            level_rank=level,
+        )
+        await _mirror(session, board, await _text(session, board))
+    if origin != {"project_id": target_project, "parent_page_id": parent_page_id}:
+        await events.emit(
+            session,
+            "whiteboard.move",
+            workspace_id=board.workspace_id,
+            target_type="whiteboard",
+            target_id=board.id,
+            metadata={
+                "from": origin,
+                "to": {"project_id": target_project, "parent_page_id": parent_page_id},
+                "gained_access": change.gained_total if change is not None else 0,
+            },
+        )
+    if level != old_level:
+        await events.emit(
+            session,
+            "whiteboard.change_level",
+            workspace_id=board.workspace_id,
+            target_type="whiteboard",
+            target_id=board.id,
+            metadata={"from": old_level, "to": level, "reason": "move"},
+        )
+    return widened, change
 
 
 # --- Confidentiality level --------------------------------------------------
@@ -439,6 +600,10 @@ async def change_level(
     await ensure_level_exists(session, board.workspace_id, level_rank)
     permissions.ensure_can_assign_level(found.access, level_rank)
     lowering = level_rank < old
+    if lowering and board.parent_page_id is not None:
+        floor = await session.scalar(select(Page.level_rank).where(Page.id == board.parent_page_id))
+        if floor is not None and level_rank < floor:
+            raise _below_parent()
     audience = await _audience(session, board, min(old, level_rank), max(old, level_rank))
     images = await _images_changing(session, board.id, level_rank)
     applied = not dry_run and level_rank != old
@@ -447,6 +612,8 @@ async def change_level(
             raise _conflict(
                 "Lowering the level lets more people open the whiteboard: confirm it explicitly"
             )
+        if lowering:
+            permissions.ensure_browser_session(principal)
         board.level_rank = level_rank
         await session.flush()
         await storage.set_attachment_level(session, images, level_rank=level_rank)
@@ -500,6 +667,14 @@ async def restore_whiteboard(session: AsyncSession, found: WhiteboardAccess) -> 
     """Take a whiteboard out of the trash; its memory mirror comes back with the current text."""
     found = await _fresh(session, found, in_trash=True)
     board = found.whiteboard
+    if board.parent_page_id is not None:
+        parent_trashed = await session.scalar(
+            select(Page.trashed_at).where(Page.id == board.parent_page_id)
+        )
+        if parent_trashed is not None:
+            # Like a sub-page whose parent is still in the trash: back at the top level.
+            board.parent_page_id = None
+            board.position = 0
     board.trashed_at = None
     await session.flush()
     await _mirror(session, board, await _text(session, board))
@@ -515,10 +690,18 @@ async def restore_whiteboard(session: AsyncSession, found: WhiteboardAccess) -> 
 async def list_trash(
     session: AsyncSession, principal: Principal, project_id: uuid.UUID
 ) -> list[WhiteboardTrashed]:
-    """Trashed whiteboards the caller can open, newest first."""
+    """Trashed whiteboards the caller can open, newest first.
+
+    A whiteboard trashed together with its page is not listed: it comes back
+    with the page, as a sub-page does.
+    """
     rows = await session.execute(
         visible_whiteboards(principal, project_id=project_id)
-        .where(Whiteboard.trashed_at.is_not(None))
+        .outerjoin(Page, Page.id == Whiteboard.parent_page_id)
+        .where(
+            Whiteboard.trashed_at.is_not(None),
+            Page.trashed_at.is_distinct_from(Whiteboard.trashed_at),
+        )
         .order_by(Whiteboard.trashed_at.desc(), Whiteboard.id)
     )
     return [
@@ -639,6 +822,7 @@ async def store_content(
         .values(**values)
         .execution_options(synchronize_session=False)
     )
+    await replace_references(session, whiteboard_id, snapshot)
     if pending:
         await enqueue_mirror(session, whiteboard_id, delay=MIRROR_DELAY)
     await events.emit(
@@ -653,6 +837,50 @@ async def store_content(
         audit=False,
     )
     return version
+
+
+def _reference_of(card: document.Card) -> tuple[ReferenceTarget, uuid.UUID]:
+    kind = ReferenceTarget.WHITEBOARD if card.kind == "whiteboard" else ReferenceTarget.PAGE
+    return kind, card.id
+
+
+async def replace_references(
+    session: AsyncSession, whiteboard_id: uuid.UUID, snapshot: dict[str, Any] | None
+) -> None:
+    """Make the stored targets of a whiteboard's cards equal to the ones of its scene.
+
+    Every store of the document comes through here (realtime, scene replacement,
+    sample content), so the rows follow every change of the scene. A card for
+    the whiteboard itself is not a reference, as a page never links to itself.
+    """
+    elements = (snapshot or {}).get("elements")
+    found = document.cards(elements if isinstance(elements, list) else [])
+    wanted = [_reference_of(card) for card in found if card.id != whiteboard_id]
+    kept = set(wanted[:MAX_REFERENCES])
+    stored = (
+        await session.execute(
+            select(
+                WhiteboardReference.id,
+                WhiteboardReference.target_type,
+                WhiteboardReference.target_id,
+            ).where(WhiteboardReference.whiteboard_id == whiteboard_id)
+        )
+    ).all()
+    gone = [row.id for row in stored if (row.target_type, row.target_id) not in kept]
+    if gone:
+        await session.execute(delete(WhiteboardReference).where(WhiteboardReference.id.in_(gone)))
+    new = kept - {(row.target_type, row.target_id) for row in stored}
+    if new:
+        await session.execute(
+            insert(WhiteboardReference)
+            .values(
+                [
+                    {"whiteboard_id": whiteboard_id, "target_type": kind, "target_id": target}
+                    for kind, target in sorted(new)
+                ]
+            )
+            .on_conflict_do_nothing()
+        )
 
 
 async def add_image(session: AsyncSession, found: WhiteboardAccess, attachment: Attachment) -> None:
@@ -694,3 +922,77 @@ async def get_preview(session: AsyncSession, whiteboard_id: uuid.UUID) -> tuple[
     if row is None or row.preview is None or row.preview_type is None:
         return None
     return row.preview, row.preview_type
+
+
+# --- Following the pages ----------------------------------------------------
+
+
+async def _purge_detached(
+    session: AsyncSession, whiteboard_ids: list[uuid.UUID], reason: str
+) -> None:
+    """Delete the whiteboards a page purge detached, with their images and mirrors."""
+    images = list(
+        await session.scalars(
+            select(WhiteboardImage.attachment_id).where(
+                WhiteboardImage.whiteboard_id.in_(whiteboard_ids)
+            )
+        )
+    )
+    rows = (
+        await session.execute(
+            delete(Whiteboard)
+            .where(Whiteboard.id.in_(whiteboard_ids))
+            .returning(Whiteboard.id, Whiteboard.workspace_id)
+        )
+    ).all()
+    for row in rows:
+        await _record_purge(session, row.workspace_id, row.id, reason)
+    await storage.purge_attachments(session, images)
+
+
+async def _follow_pages(session: AsyncSession, event: events.Event) -> None:
+    """Bring the whiteboards a page change carried along in step, in its transaction.
+
+    The page service changed their rows (trash, restore, level, project); their
+    memory mirrors and images follow here, and their realtime rooms check their
+    clients again once the change is committed.
+    """
+    ids = [uuid.UUID(str(value)) for value in event.payload.get("whiteboard_ids") or ()]
+    if not ids:
+        return
+    if event.action == "page.purge":
+        await _purge_detached(session, ids, str(event.metadata.get("reason") or "manual"))
+        return
+    await session.flush()
+    boards = await session.scalars(
+        select(Whiteboard)
+        .where(Whiteboard.id.in_(ids))
+        .order_by(Whiteboard.id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    for board in boards:
+        if event.action in ("page.move", "page.change_level"):
+            await storage.align_attachments(
+                session,
+                await _image_ids(session, board.id),
+                project_id=board.project_id,
+                level_rank=board.level_rank,
+            )
+        if board.trashed_at is None:
+            await _mirror(session, board, await _text(session, board))
+        else:
+            await memory.remove_page_mirror(session, board.id)
+
+    def recheck() -> None:
+        from syna.whiteboards.realtime import rooms
+
+        rooms.recheck(ids)
+
+    after_outer_commit(session, f"whiteboards-recheck:{uuid.uuid4()}", recheck)
+
+
+events.subscribe(
+    _follow_pages,
+    actions=("page.trash", "page.restore", "page.move", "page.change_level", "page.purge"),
+)

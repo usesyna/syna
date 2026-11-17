@@ -7,13 +7,15 @@ import { useFieldControl } from './FormField'
 import { iconSm } from './icon'
 import { Kbd } from './Kbd'
 
+/** A text field: always solid, since people type on paper, even inside glass. */
 export const inputClasses = cn(
-  'block w-full rounded-sm border border-border-control bg-surface text-md text-fg caret-accent',
+  'block w-full rounded-sm border border-border-control bg-raised text-md text-fg caret-secondary-text shadow-control',
   'transition-[border-color,box-shadow] duration-(--duration-fast) ease-out',
   'placeholder:text-fg-subtle',
-  'enabled:hover:border-fg-disabled',
-  'focus-visible:border-focus focus-visible:ring-3 focus-visible:ring-focus-soft focus-visible:outline-none',
-  'aria-invalid:border-danger aria-invalid:enabled:hover:border-danger aria-invalid:focus-visible:ring-danger-soft',
+  'enabled:hover:border-fg-subtle',
+  // The ring is drawn inside the edge, with a soft halo.
+  'focus-visible:border-focus focus-visible:shadow-[inset_0_0_0_0.5px_var(--color-focus),0_0_0_3px_var(--color-focus-soft)] focus-visible:outline-none',
+  'aria-invalid:border-danger aria-invalid:enabled:hover:border-danger aria-invalid:focus-visible:shadow-[inset_0_0_0_0.5px_var(--color-danger),0_0_0_3px_color-mix(in_srgb,var(--color-danger)_18%,transparent)]',
   'disabled:cursor-not-allowed disabled:border-border disabled:bg-subtle disabled:text-fg-disabled disabled:placeholder:text-fg-disabled',
 )
 

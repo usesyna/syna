@@ -8,9 +8,12 @@ structured content plus a compact text rendering; a refusal is a
 
 Tools are registered with :func:`tool`. A write tool (``writes=True``) is listed
 and callable only with a token that is not read-only; the services check the
-role in the target project on top of that.
+role in the target project on top of that. A conversation tool
+(``conversations=True``, :mod:`syna.mcp.conversations`) is listed and callable
+only with a token created with the conversations option.
 """
 
+import dataclasses
 import uuid
 from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass, field
@@ -19,12 +22,14 @@ from typing import Annotated, Any, Literal
 
 from pycrdt import Doc
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints
-from sqlalchemy import select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, permissions
 from syna.ask import router as ask_router
 from syna.ask import service as ask_service
+from syna.auth.models import PersonalAccessToken, User
+from syna.auth.principal import still_valid
 from syna.databases import access as database_access
 from syna.databases import rows as database_rows
 from syna.databases.properties import Schema
@@ -32,7 +37,7 @@ from syna.mcp import content
 from syna.memory import access as memory_access
 from syna.memory import service as memory
 from syna.memory.access import ReferenceState
-from syna.memory.models import FactOrigin, MemoryItem, MemoryKind
+from syna.memory.models import FactOrigin, MemoryItem, MemoryKind, mirrored
 from syna.pages import document
 from syna.pages import references as page_references
 from syna.pages import service as pages
@@ -41,6 +46,9 @@ from syna.pages.realtime import DocumentTooLarge, PageGone, VersionConflict, roo
 from syna.permissions import Principal, Role
 from syna.search import service as search_service
 from syna.search.text import SnippetPart
+from syna.whiteboards import cards as board_cards
+from syna.whiteboards import service as whiteboards
+from syna.whiteboards.realtime import rooms as board_rooms
 from syna.workspaces import service as workspaces
 from syna.workspaces.models import ConfidentialityLevel, Project, Workspace
 
@@ -62,10 +70,10 @@ class Call:
 
 @dataclass(frozen=True, slots=True)
 class Outcome:
+    """What a tool returns. All of it is labelled untrusted (``content.UNTRUSTED_PREFACE``)."""
+
     data: Json
     text: str
-    # Some of the text comes from imported sources: see ``content.is_untrusted``.
-    untrusted: bool = False
 
 
 class ToolError(Exception):
@@ -94,6 +102,8 @@ class ToolSpec:
     writes: bool
     # What a "not found" refers to when the service does not say: memory_item, page, ...
     target: str
+    # Returns or writes conversation text: only for tokens with the conversations option.
+    conversations: bool = False
 
     def input_schema(self) -> Json:
         return self.arguments.model_json_schema()
@@ -109,19 +119,27 @@ def tool(
     description: str,
     target: str,
     writes: bool = False,
+    conversations: bool = False,
 ) -> Callable[[Handler], Handler]:
     """Register a tool. Its input schema is the JSON schema of ``arguments``."""
 
     def register(handler: Handler) -> Handler:
-        TOOLS[name] = ToolSpec(name, description, arguments, handler, writes, target)
+        TOOLS[name] = ToolSpec(name, description, arguments, handler, writes, target, conversations)
         return handler
 
     return register
 
 
 def available(principal: Principal) -> list[ToolSpec]:
-    """The tools a token may call: write tools only with a token that is not read-only."""
-    return [spec for spec in TOOLS.values() if not spec.writes or not principal.read_only]
+    """The tools a token may call: write tools only with a token that is not read-only,
+    conversation tools only with one that reaches conversations."""
+    conversations = permissions.reaches_conversations(principal)
+    return [
+        spec
+        for spec in TOOLS.values()
+        if (not spec.writes or not principal.read_only)
+        and (not spec.conversations or conversations)
+    ]
 
 
 # --- Building blocks --------------------------------------------------------
@@ -187,21 +205,8 @@ class Names:
         return f"{self.workspaces.get(workspace_id, '?')} / {self.projects.get(project_id, '?')}"
 
 
-def _page_id(item: MemoryItem) -> uuid.UUID | None:
-    if item.kind is not MemoryKind.PAGE or item.external_id is None:
-        return None
-    try:
-        return uuid.UUID(item.external_id)
-    except ValueError:
-        return None
-
-
-def _item_untrusted(item: MemoryItem) -> bool:
-    return content.is_untrusted(item.kind, item.source_type, item.origin)
-
-
 def _item_summary(item: MemoryItem, names: Names) -> Json:
-    page_id = _page_id(item)
+    page_id, whiteboard_id = mirrored(item)
     return {
         "id": item.id,
         "uri": content.memory_uri(item.id),
@@ -214,10 +219,11 @@ def _item_summary(item: MemoryItem, names: Names) -> Json:
         "link": content.page_link(page_id) if page_id else content.memory_link(item.id),
         "source_url": item.url,
         "page_id": page_id,
+        "whiteboard_id": whiteboard_id,
         "origin": item.origin,
         "verified": item.verified,
         "occurred_at": item.occurred_at,
-        "untrusted": _item_untrusted(item),
+        "untrusted": True,
     }
 
 
@@ -279,6 +285,39 @@ async def _readable_pages(
     return {row.Page.id: row.Page for row in rows}
 
 
+async def still_authorized(call: Call, *, writes: bool = False) -> None:
+    """Read the token again right before a tool writes or returns content.
+
+    A call may outlast the moment its request was authenticated: a token revoked or
+    expired meanwhile, an owner deactivated, gets a ``auth.token_revoked`` tool error
+    and what it wrote is rolled back. For a write the token's row stays locked until
+    the commit, so a revocation either comes first and is seen, or waits for the write.
+    """
+    principal = call.principal
+    stmt = (
+        select(PersonalAccessToken.read_only, PersonalAccessToken.include_conversations)
+        .join(User, User.id == PersonalAccessToken.user_id)
+        .where(
+            PersonalAccessToken.id == principal.token_id,
+            PersonalAccessToken.user_id == principal.user_id,
+            or_(
+                PersonalAccessToken.expires_at.is_(None),
+                PersonalAccessToken.expires_at > func.now(),
+            ),
+            User.is_active,
+        )
+    )
+    if writes:
+        stmt = stmt.with_for_update(key_share=True, of=PersonalAccessToken)
+    row = (await call.session.execute(stmt)).one_or_none()
+    if (
+        row is None
+        or (writes and row.read_only)
+        or (principal.include_conversations and not row.include_conversations)
+    ):
+        raise ToolError("auth.token_revoked", "This token no longer authenticates.")
+
+
 async def _audit_write(
     call: Call,
     *,
@@ -287,7 +326,11 @@ async def _audit_write(
     target_id: uuid.UUID,
     **metadata: Any,
 ) -> None:
-    """Record a write made through MCP: who (the token's user), with which token and tool."""
+    """Record a write made through MCP: who (the token's user), with which token and tool.
+
+    Every write ends here, before its commit: the token is read again first
+    (:func:`still_authorized`), so a write of a token revoked meanwhile is rolled back."""
+    await still_authorized(call, writes=True)
     await events.emit(
         call.session,
         "mcp.write",
@@ -446,7 +489,7 @@ class Search(Arguments):
         default=None, description="Only what happened before this time (ISO 8601)."
     )
     limit: int = Field(default=10, ge=1, le=50)
-    cursor: str | None = Field(default=None, description="next_cursor of a previous search.")
+    cursor: str | None = Field(default=None, description="next_cursor of the previous call.")
 
 
 @tool(
@@ -455,12 +498,22 @@ class Search(Arguments):
     target="memory_item",
     description=(
         "Search the company's knowledge (imported items, notes, facts and pages) that this "
-        "token can read, best match first. Each hit has its id, title, kind, where it lives, "
-        "its confidentiality level, a link and a snippet with the matching words in **bold**. "
+        "token can read, best match first. A hit needs any meaningful word of the query, not "
+        "all of them: those covering more of it, and its rarer words, come first; put a "
+        "phrase in double quotes to keep it whole. Each hit has its id, title, kind, where it "
+        "lives, its confidentiality level, a link and a snippet with the matching words in "
+        "**bold**. "
         "Read a hit in full with get_memory_item, or get_page when it has a page_id."
     ),
 )
 async def search(call: Call, args: Search) -> Outcome:
+    """Search for an agent, which asks in sentences more often than in exact words.
+
+    ``match="any"``: a hit needs any meaningful word of the query, ranked by
+    coverage, as for a question. Every-word matching (``match="all"``) stays the
+    mode of the search box, where people type the exact words they look for; an
+    agent keeps a phrase whole with double quotes.
+    """
     results = await search_service.search(
         call.session,
         call.principal,
@@ -474,11 +527,11 @@ async def search(call: Call, args: Search) -> Outcome:
         ),
         limit=args.limit,
         cursor=args.cursor,
+        match="any",
     )
     names = await Names.load(call.session, {hit.workspace_id for hit in results.hits})
     hits, lines = [], []
     for number, hit in enumerate(results.hits, start=1):
-        untrusted = content.is_untrusted(hit.kind, hit.source_type, hit.origin)
         level = names.level(hit.workspace_id, hit.level_rank)
         snippet = _snippet(hit.snippet)
         hits.append(
@@ -498,12 +551,13 @@ async def search(call: Call, args: Search) -> Outcome:
                 ),
                 "source_url": hit.url,
                 "page_id": hit.page_id,
+                "whiteboard_id": hit.whiteboard_id,
                 "source_type": hit.source_type,
                 "origin": hit.origin,
                 "verified": hit.verified,
                 "occurred_at": hit.occurred_at,
                 "snippet": snippet,
-                "untrusted": untrusted,
+                "untrusted": True,
             }
         )
         label = hit.kind.value if hit.kind is not MemoryKind.SOURCE else hit.item_type
@@ -513,7 +567,6 @@ async def search(call: Call, args: Search) -> Outcome:
             f"{content.memory_uri(hit.item_id)}"
             f"\n   {' '.join(snippet.split())}"
         )
-    untrusted = any(hit["untrusted"] for hit in hits)
     footer = []
     if results.mode == "text":
         footer.append("(Matched words only: meaning-based search is not available right now.)")
@@ -524,16 +577,7 @@ async def search(call: Call, args: Search) -> Outcome:
         lines + footer,
         "Nothing found that this token can read.",
     )
-    return Outcome(
-        {
-            "hits": hits,
-            "mode": results.mode,
-            "next_cursor": results.next_cursor,
-            "untrusted_content": untrusted,
-        },
-        text,
-        untrusted,
-    )
+    return Outcome({"hits": hits, "mode": results.mode, "next_cursor": results.next_cursor}, text)
 
 
 class GetMemoryItem(Arguments):
@@ -558,7 +602,9 @@ def _provenance(item: MemoryItem) -> Json:
     description=(
         "Read one memory item in full: its text, where it comes from (provenance and source "
         "link), its confidentiality level and, among what you can read, the facts derived "
-        "from it or, for a fact, the evidence it rests on."
+        "from it or, for a fact, the evidence it rests on. The mirror of a whiteboard also "
+        "lists the pages, databases and whiteboards it shows as cards ('restricted' for one "
+        "you cannot read)."
     ),
 )
 async def get_memory_item(call: Call, args: GetMemoryItem) -> Outcome:
@@ -588,7 +634,6 @@ async def get_memory_item(call: Call, args: GetMemoryItem) -> Outcome:
     )
     summary = _item_summary(item, names)
     key = "evidence" if item.kind is MemoryKind.FACT else "facts"
-    untrusted = any(_item_untrusted(i) for i in shown)
     data = {
         "item": {
             **summary,
@@ -601,8 +646,10 @@ async def get_memory_item(call: Call, args: GetMemoryItem) -> Outcome:
             "parent": _item_summary(parent, names) if parent else None,
         },
         key: [_item_summary(i, names) for i in related],
-        "untrusted_content": untrusted,
     }
+    shown_cards = await _board_cards(call, mirrored(item).whiteboard_id)
+    if shown_cards is not None:
+        data["cards"] = shown_cards
     written = item.client_name or ("an agent" if item.created_by_token_id else None)
     lines = [
         _item_line(item, names),
@@ -619,7 +666,53 @@ async def get_memory_item(call: Call, args: GetMemoryItem) -> Outcome:
     if related:
         lines += ["", "Evidence:" if key == "evidence" else "Facts derived from it:"]
         lines += [f"- {_item_line(i, names)}" for i in related]
-    return Outcome(data, "\n".join(lines), untrusted)
+    if shown_cards:
+        lines += ["", "Cards on the whiteboard:"]
+        lines += [
+            f"- {entry.get('title') or entry.get('state')} [{entry['kind']}] {entry['uri']}"
+            for entry in shown_cards
+        ]
+    return Outcome(data, "\n".join(lines))
+
+
+def _card_uri(kind: str, target_id: uuid.UUID) -> str:
+    if kind == "whiteboard":
+        return content.whiteboard_uri(target_id)
+    if kind == "database":
+        return content.database_uri(target_id)
+    return content.page_uri(target_id)
+
+
+async def _board_cards(call: Call, whiteboard_id: uuid.UUID | None) -> list[Json] | None:
+    """The cards of the whiteboard a memory item mirrors, resolved for the caller.
+
+    None when the item mirrors no whiteboard the caller can open. A target the
+    caller cannot read, or that is in the trash, is a placeholder with its state.
+    """
+    if whiteboard_id is None:
+        return None
+    found = await whiteboards.find_whiteboard(call.session, call.principal, whiteboard_id)
+    if found is None or found.whiteboard.trashed_at is not None:
+        return None
+    await board_rooms.flush(whiteboard_id)
+    resolved = await board_cards.resolve(call.session, call.principal, found.whiteboard)
+    shown = []
+    for entry in resolved.cards:
+        reference: Json = {
+            "kind": entry.kind,
+            "id": entry.id,
+            "uri": _card_uri(entry.kind, entry.id),
+        }
+        if entry.state is ReferenceState.AVAILABLE:
+            reference |= {
+                "title": entry.title,
+                "project_id": entry.project_id,
+                "level_rank": entry.level_rank,
+            }
+        else:
+            reference["state"] = entry.state.value
+        shown.append(reference)
+    return shown
 
 
 # --- Pages ------------------------------------------------------------------
@@ -639,7 +732,9 @@ class ListPages(Arguments):
     description=(
         "List pages you can open: the root pages of a project (project_id) or the sub-pages of "
         "a page (parent_id). has_children tells whether a page has sub-pages to list. The rows "
-        "of a database are listed only with the database as parent_id."
+        "of a database are listed only with the database as parent_id. The whiteboards kept "
+        "under a page are listed among its sub-pages with node 'whiteboard': get_page does "
+        "not read them."
     ),
 )
 async def list_pages(call: Call, args: ListPages) -> Outcome:
@@ -656,17 +751,26 @@ async def list_pages(call: Call, args: ListPages) -> Outcome:
     else:
         raise ToolError("request.invalid", "Give project_id or parent_id")
     nodes = await pages.list_children(
-        call.session, call.principal, project_id=project_id, parent_id=parent_id
+        call.session, call.principal, project_id=project_id, parent_id=parent_id, whiteboards=True
     )
     workspace_id = await call.session.scalar(
         select(Project.workspace_id).where(Project.id == project_id)
     )
     names = await Names.load(call.session, [workspace_id], [project_id])
+    # A whiteboard kept under the page is one of its children, told apart by ``node``.
+    kinds = {node.id: getattr(node, "kind", "whiteboard") for node in nodes}
+    uris = {
+        node.id: content.whiteboard_uri(node.id)
+        if node.node == "whiteboard"
+        else content.page_uri(node.id)
+        for node in nodes
+    }
     out = [
         {
             "id": node.id,
-            "uri": content.page_uri(node.id),
-            "kind": node.kind,
+            "node": node.node,
+            "uri": uris[node.id],
+            "kind": kinds[node.id],
             "title": node.title,
             "level": names.level(workspace_id, node.level_rank),
             "has_children": node.has_children,
@@ -675,10 +779,10 @@ async def list_pages(call: Call, args: ListPages) -> Outcome:
         for node in nodes
     ]
     lines = [
-        f"- {node.title or '(untitled)'} [{node.kind}, "
-        f"{names.level_name(workspace_id, node.level_rank)}] {content.page_uri(node.id)}"
+        f"- {node.title or '(untitled)'} [{kinds[node.id]}, "
+        f"{names.level_name(workspace_id, node.level_rank)}] {uris[node.id]}"
         + (
-            (" (has rows)" if node.kind is PageKind.DATABASE else " (has sub-pages)")
+            (" (has rows)" if kinds[node.id] is PageKind.DATABASE else " (has sub-pages)")
             if node.has_children
             else ""
         )
@@ -700,7 +804,7 @@ class _RenderedPage:
     markdown: str
     citations: list[Json]
     mentions: list[Json]
-    untrusted: bool
+    whiteboards: list[Json]
 
 
 async def _render(call: Call, page: Page, snapshot: Json | None, names: Names) -> _RenderedPage:
@@ -715,10 +819,21 @@ async def _render(call: Call, page: Page, snapshot: Json | None, names: Names) -
     names.workspaces |= more.workspaces
     names.projects |= more.projects
     names.levels |= more.levels
+    board_ids = document.embedded_whiteboards(snapshot)
+    boards = {
+        board.id: board
+        for board in (
+            await page_references.readable_whiteboards(
+                call.session, call.principal, board_ids, workspace_id=page.workspace_id
+            )
+        ).values()
+        if board.trashed_at is None
+    }
     markdown = content.to_markdown(
         snapshot,
         {item_id: items[item_id].title or "" for item_id in items},
         {page_id: mentioned[page_id].title for page_id in mentioned},
+        {board_id: boards[board_id].title for board_id in boards},
     )
     citations = [
         _item_summary(items[item_id], names)
@@ -732,9 +847,19 @@ async def _render(call: Call, page: Page, snapshot: Json | None, names: Names) -
         else {"id": page_id, "uri": content.page_uri(page_id), "state": content.RESTRICTED}
         for page_id in sorted(page_ids - {page.id})
     ]
-    return _RenderedPage(
-        markdown, citations, mentions, any(_item_untrusted(item) for item in items.values())
-    )
+    whiteboards = [
+        {
+            "id": board_id,
+            "uri": content.whiteboard_uri(board_id),
+            "title": boards[board_id].title,
+            "project_id": boards[board_id].project_id,
+            "level_rank": boards[board_id].level_rank,
+        }
+        if board_id in boards
+        else {"id": board_id, "uri": content.whiteboard_uri(board_id), "state": content.RESTRICTED}
+        for board_id in board_ids
+    ]
+    return _RenderedPage(markdown, citations, mentions, whiteboards)
 
 
 class GetPage(Arguments):
@@ -747,10 +872,14 @@ class GetPage(Arguments):
     target="page",
     description=(
         "Read a page as Markdown. Citations of memory items read [title](syna://memory/<id>) "
-        "and links to pages [title](syna://page/<id>); one you cannot read shows 'restricted'. "
+        "and links to pages [title](syna://page/<id>); a whiteboard shown in the page is a "
+        "paragraph [title](syna://whiteboard/<id>), a database shown in it [title]"
+        "(syna://database/<id>) (with /views/<view id> for a saved view); one you cannot read "
+        "shows 'restricted'. "
         "Keep those links when you write the page back with update_page. 'version' is what "
-        "update_page takes as base_version. A database row starts with its values; a "
-        "database shows its description and properties."
+        "update_page takes as base_version. A database row starts with its values, then its "
+        "body ('body': what update_page writes; values change with update_row); a database "
+        "shows its description and properties."
     ),
 )
 async def get_page(call: Call, args: GetPage) -> Outcome:
@@ -771,13 +900,14 @@ async def get_page(call: Call, args: GetPage) -> Outcome:
             **_page_summary(page, names),
             "version": version,
             "path": [{"id": crumb.id, "title": crumb.title} for crumb in crumbs],
-            "can_edit": found.access.role.at_least(Role.EDITOR) and page.kind is PageKind.DOC,
+            "can_edit": found.access.role.at_least(Role.EDITOR) and page.kind in DOCUMENT_KINDS,
         },
         **structure,
+        **({"body": rendered.markdown.strip()} if page.kind is PageKind.ROW else {}),
         "markdown": "\n\n".join(part for part in (heading, rendered.markdown.strip()) if part),
         "citations": rendered.citations,
         "mentions": rendered.mentions,
-        "untrusted_content": rendered.untrusted,
+        "whiteboards": rendered.whiteboards,
     }
     path = " / ".join([*(crumb.title or "(untitled)" for crumb in crumbs), page.title])
     lines = [
@@ -794,7 +924,7 @@ async def get_page(call: Call, args: GetPage) -> Outcome:
             else f"(a {page.kind} page: its content is not text)"
         ),
     ]
-    return Outcome(data, "\n".join(lines), rendered.untrusted)
+    return Outcome(data, "\n".join(lines))
 
 
 def _one_line(text: str) -> str:
@@ -809,9 +939,16 @@ async def _database_part(call: Call, page: Page) -> tuple[Json, str]:
     ``list_pages``.
     """
     if page.kind is PageKind.ROW:
-        _, values = await database_rows.row_values(call.session, page.id, principal=call.principal)
+        too_large: list[str] = []
+        _, values = await database_rows.row_values(
+            call.session, page.id, principal=call.principal, too_large=too_large
+        )
         properties = [{"name": name, "value": value} for name, value in values]
         lines = [f"- **{_one_line(name)}:** {_one_line(value)}" for name, value in values]
+        # Computed within the budget of the database services: an error, never the text.
+        error = {"error": "Too large to compute", "code": "too_large"}
+        properties += [{"name": name, **error} for name in too_large]
+        lines += [f"- **{_one_line(name)}:** {error['error']}" for name in too_large]
         return {"database_id": page.parent_id, "properties": properties}, "\n".join(lines)
     if page.kind is PageKind.DATABASE:
         found = await database_access.get_database(call.session, call.principal, page.id)
@@ -901,12 +1038,8 @@ async def find_related(call: Call, args: FindRelated) -> Outcome:
     for key, group in related_items.items():
         data[key] = [_item_summary(i, names) for i in group]
         lines += [f"{key}:", *[f"- {_item_line(i, names)}" for i in group]] if group else []
-    untrusted = any(_item_untrusted(i) for i in every_item)
-    data["untrusted_content"] = untrusted
     return Outcome(
-        data,
-        _lines(f"Related to {subject['uri']}:", lines, "Nothing related that you can read."),
-        untrusted,
+        data, _lines(f"Related to {subject['uri']}:", lines, "Nothing related that you can read.")
     )
 
 
@@ -976,17 +1109,15 @@ async def recent_changes(call: Call, args: RecentChanges) -> Outcome:
                 {"type": "memory_item", "change": change, "at": at, **_item_summary(entry, names)}
             )
             lines.append(f"- {at.isoformat()} {change}: {_item_line(entry, names)}")
-    untrusted = any(c.get("untrusted") for c in changes)
     if more:
         lines.append("(More changes: call again with a later 'since' or a narrower scope.)")
     return Outcome(
-        {"changes": changes, "more": more, "untrusted_content": untrusted},
+        {"changes": changes, "more": more},
         _lines(
             f"Changes since {args.since.isoformat()}:",
             lines,
             "Nothing changed that you can read.",
         ),
-        untrusted,
     )
 
 
@@ -1009,6 +1140,7 @@ _ASK_HEADERS = {
     "not_covered": "The knowledge this token can read does not cover this question.",
     "no_model": "No chat model is configured: these are the most relevant passages.",
     "provider_error": "The model could not answer this time.",
+    "withheld": "The answer relied on content this token can no longer read: it is not shown.",
 }
 
 
@@ -1020,8 +1152,9 @@ _ASK_HEADERS = {
         "Ask a question and get a short answer written only from the knowledge this token can "
         "read, citing its sources by number like [1]; each source has its id, title, kind and "
         "link. When that knowledge does not cover the question, the outcome is not_covered: "
-        "there is no answer from general knowledge. Nothing is kept: the question is not saved "
-        "as a conversation and is not logged."
+        "there is no answer from general knowledge. When access changed while the answer was "
+        "written, the outcome is withheld and there is no answer. Nothing is kept: the question "
+        "is not saved as a conversation and is not logged."
     ),
 )
 async def ask(call: Call, args: Ask) -> Outcome:
@@ -1046,16 +1179,27 @@ async def ask(call: Call, args: Ask) -> Outcome:
         workspace_ids=[workspace_id] if workspace_id else None,
         project_ids=[project_id] if project_id else None,
     )
-    # The answer was written from every item it depended on, cited or not.
+    # The model took a while: the token and every item the answer was written from,
+    # cited or not, are read again, as they are now.
+    call.session.expire_all()
+    if not await still_valid(call.session, call.principal):
+        raise ToolError("auth.invalid_token", "This access token is no longer valid")
     depended = await _readable_items(
         call.session,
         call.principal,
         {*result.item_ids, *(source.passage.item_id for source in result.sources)},
     )
-    names = await Names.load(call.session, {s.passage.workspace_id for s in result.sources})
+    outcome = result.outcome
+    if outcome == "answered" and not set(result.item_ids) <= depended.keys():
+        outcome = "withheld"
+    shown = [source for source in result.sources if source.passage.item_id in depended]
+    names = await Names.load(
+        call.session, {depended[s.passage.item_id].workspace_id for s in shown}
+    )
     sources, lines = [], []
-    for source in result.sources:
-        passage = source.passage
+    for source in shown:
+        item = depended[source.passage.item_id]
+        passage = dataclasses.replace(source.passage, title=item.title, level_rank=item.level_rank)
         link = (
             content.page_link(passage.page_id)
             if passage.page_id
@@ -1070,26 +1214,22 @@ async def ask(call: Call, args: Ask) -> Outcome:
                 "kind": passage.kind,
                 "item_type": passage.item_type,
                 "page_id": passage.page_id,
+                "whiteboard_id": passage.whiteboard_id,
                 "level": names.level(passage.workspace_id, passage.level_rank),
                 "link": link,
                 "excerpt": passage.text,
-                "untrusted": content.is_untrusted(
-                    passage.kind, passage.source_type, passage.origin
-                ),
+                "untrusted": True,
             }
         )
         label = passage.kind.value if passage.kind is not MemoryKind.SOURCE else passage.item_type
         line = f"[{source.number}] {passage.title or '(untitled)'} ({label}) {link}"
-        if result.outcome == "no_model":
+        if outcome == "no_model":
             line += f"\n    {' '.join(passage.text.split())}"
         lines.append(line)
-    untrusted = any(source["untrusted"] for source in sources) or any(
-        _item_untrusted(item) for item in depended.values()
-    )
-    text = [_ASK_HEADERS[result.outcome] + (":" if result.outcome == "answered" else "")]
-    if result.answer and result.outcome == "answered":
+    text = [_ASK_HEADERS[outcome] + (":" if outcome == "answered" else "")]
+    if result.answer and outcome == "answered":
         text.append(result.answer)
-    if result.outcome == "provider_error":
+    if outcome == "provider_error":
         text.append("Try again later." if result.retryable else "Asking again will not help.")
     if result.ceiling_limited:
         text.append("(Some content you can read is not sent to the model and was left out.)")
@@ -1097,16 +1237,14 @@ async def ask(call: Call, args: Ask) -> Outcome:
         text += ["", "Sources:", *lines]
     return Outcome(
         {
-            "outcome": result.outcome,
-            "answer": result.answer if result.outcome == "answered" else None,
+            "outcome": outcome,
+            "answer": result.answer if outcome == "answered" else None,
             "sources": sources,
             "ceiling_limited": result.ceiling_limited,
             "retryable": result.retryable,
             "saved": False,
-            "untrusted_content": untrusted,
         },
         "\n".join(text),
-        untrusted,
     )
 
 
@@ -1314,24 +1452,25 @@ class UpdatePage(Arguments):
     description=(
         "Change a page you can edit, from Markdown. 'replace' needs the base_version you read "
         "with get_page and fails with page.version_conflict when someone changed the page "
-        "since: read it again and retry. 'append' adds to the end. People editing the page "
-        "at the same time receive the change; its history records that an agent wrote it."
+        "since: read it again and retry. 'append' adds to the end. Markdown has no columns: "
+        "'replace' turns a page laid out in columns into one column, 'append' keeps them. "
+        "People editing the page at the same time receive the change; its history records "
+        "that an agent wrote it. On a database row it writes the row's body, never its "
+        "values (see update_row)."
     ),
 )
 async def update_page(call: Call, args: UpdatePage) -> Outcome:
     if args.mode == "replace" and args.base_version is None:
         raise ToolError("request.invalid", "base_version is required to replace a page")
     found = await pages.get_page(call.session, call.principal, args.id, Role.EDITOR, in_trash=False)
-    if found.page.kind is PageKind.ROW:
+    if found.page.kind not in DOCUMENT_KINDS:
         raise ToolError(
-            "page.not_text",
-            "This is a row of a database: its values and content are changed in Syna, not here",
-        )
-    if found.page.kind is not PageKind.DOC:
-        raise ToolError(
-            "page.not_text", f"This is a {found.page.kind} page: only doc pages hold text"
+            "page.not_text", f"This is a {found.page.kind} page: only doc pages and rows hold text"
         )
     found = await pages.lock_for_content(call.session, found)
+    # The room stores the content in a transaction of its own, which the rollback of this
+    # call does not undo: the token is read again before it, under the lock.
+    await still_authorized(call, writes=True)
     page_content = content.from_markdown(args.markdown)
 
     def write(doc: Doc) -> bool:

@@ -1,0 +1,190 @@
+import { leafFits, toApiFilter } from './filters'
+import type { FilterNode, GroupKey, Property, QueryGroup, Sort, ViewConfig } from './types'
+import { GROUPABLE_TYPES, NOT_SORTABLE } from './types'
+
+/**
+ * Changes to the filter, the sorts or the grouping that are not saved in the
+ * view yet. They live in the URL, so that a link shows the same rows and a
+ * reload keeps them, until someone saves them for everyone or resets them.
+ */
+export interface Adhoc {
+  filter?: FilterNode | null
+  sorts?: Sort[]
+  group_by?: string | null
+}
+
+export function isAdhocEmpty(adhoc: Adhoc): boolean {
+  return adhoc.filter === undefined && adhoc.sorts === undefined && adhoc.group_by === undefined
+}
+
+function toBase64Url(text: string): string {
+  const bytes = new TextEncoder().encode(text)
+  let binary = ''
+  for (const byte of bytes) binary += String.fromCharCode(byte)
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+}
+
+function fromBase64Url(text: string): string {
+  const padded = text.replace(/-/g, '+').replace(/_/g, '/')
+  const binary = atob(padded + '='.repeat((4 - (padded.length % 4)) % 4))
+  return new TextDecoder().decode(Uint8Array.from(binary, (char) => char.charCodeAt(0)))
+}
+
+export function encodeAdhoc(adhoc: Adhoc): string | null {
+  return isAdhocEmpty(adhoc) ? null : toBase64Url(JSON.stringify(adhoc))
+}
+
+export function decodeAdhoc(text: string | null): Adhoc {
+  if (!text) return {}
+  try {
+    const value = JSON.parse(fromBase64Url(text)) as unknown
+    if (!value || typeof value !== 'object') return {}
+    const { filter, sorts, group_by } = value as Record<string, unknown>
+    const adhoc: Adhoc = {}
+    if (filter === null || (filter && typeof filter === 'object')) {
+      adhoc.filter = filter as FilterNode | null
+    }
+    if (Array.isArray(sorts)) adhoc.sorts = sorts as Sort[]
+    if (group_by === null || typeof group_by === 'string') adhoc.group_by = group_by
+    return adhoc
+  } catch {
+    return {}
+  }
+}
+
+/** The configuration the rows are shown with: the saved view, with the unsaved changes on top. */
+export function effectiveConfig(config: ViewConfig, adhoc: Adhoc): ViewConfig {
+  return {
+    ...config,
+    filter: adhoc.filter !== undefined ? adhoc.filter : config.filter,
+    sorts: adhoc.sorts ?? config.sorts,
+    group_by: adhoc.group_by !== undefined ? adhoc.group_by : config.group_by,
+  }
+}
+
+/** Drops from the unsaved changes what equals the saved view, so that "Reset" only shows when needed. */
+export function normalizeAdhoc(config: ViewConfig, adhoc: Adhoc): Adhoc {
+  const next: Adhoc = {}
+  if (adhoc.filter !== undefined && !sameJson(adhoc.filter, config.filter))
+    next.filter = adhoc.filter
+  if (adhoc.sorts !== undefined && !sameJson(adhoc.sorts, config.sorts)) next.sorts = adhoc.sorts
+  if (adhoc.group_by !== undefined && adhoc.group_by !== config.group_by) {
+    next.group_by = adhoc.group_by
+  }
+  return next
+}
+
+/**
+ * What "Save for everyone" writes into the view: the unsaved changes of a link
+ * (its query string), or null when it holds none. Read from the link as it is at
+ * that moment, not as the last render saw it, so that a change made just before
+ * the click (ungrouping, say) is saved too.
+ */
+export function unsavedPatch(config: ViewConfig, search: string): Partial<ViewConfig> | null {
+  const adhoc = normalizeAdhoc(config, decodeAdhoc(new URLSearchParams(search).get('a')))
+  if (isAdhocEmpty(adhoc)) return null
+  return {
+    ...(adhoc.filter !== undefined ? { filter: toApiFilter(adhoc.filter) } : {}),
+    ...(adhoc.sorts !== undefined ? { sorts: adhoc.sorts } : {}),
+    ...(adhoc.group_by !== undefined ? { group_by: adhoc.group_by } : {}),
+  }
+}
+
+function sameJson(a: unknown, b: unknown): boolean {
+  return JSON.stringify(a ?? null) === JSON.stringify(b ?? null)
+}
+
+export interface QuerySpec {
+  filter: FilterNode | null
+  sorts: Sort[]
+  group_by: string | null
+  search: string
+  /**
+   * The view the rows are read for. When it is set, `filter` takes the place of the
+   * view's own for this query (`filter_mode: "replace"`), so what is shown while a
+   * filter is only being tried is exactly what saving it would give.
+   */
+  view_id?: string
+}
+
+/**
+ * The query sent for a configuration. Conditions on deleted properties and
+ * sorts that the API refuses are left out, so a stale view still loads.
+ */
+export function querySpec(
+  config: ViewConfig,
+  properties: Property[],
+  search: string,
+  viewId?: string,
+): QuerySpec {
+  const known = new Map(properties.map((prop) => [prop.id, prop]))
+  const prune = (node: FilterNode | null): FilterNode | null => {
+    if (!node) return null
+    if ('and' in node)
+      return { and: node.and.map(prune).filter((child): child is FilterNode => !!child) }
+    if ('or' in node)
+      return { or: node.or.map(prune).filter((child): child is FilterNode => !!child) }
+    // A condition that no longer fits its property is left out, as the server does.
+    return leafFits(known.get(node.property), node) ? node : null
+  }
+  const groupProp = config.group_by ? known.get(config.group_by) : undefined
+  return {
+    filter: toApiFilter(prune(config.filter)),
+    sorts: config.sorts.filter((sort) => {
+      const prop = known.get(sort.property)
+      return prop && !NOT_SORTABLE.has(prop.type)
+    }),
+    group_by: groupProp && GROUPABLE_TYPES.has(groupProp.type) ? groupProp.id : null,
+    search: search.trim(),
+    ...(viewId ? { view_id: viewId } : {}),
+  }
+}
+
+/** The groups in the order of the view, with those it hides marked. */
+export function orderGroups(groups: QueryGroup[], config: ViewConfig): QueryGroup[] {
+  const order = config.group_order
+  const position = (key: GroupKey) => {
+    const index = order.indexOf(key)
+    return index === -1 ? order.length : index
+  }
+  const hidden = new Set(config.hidden_groups)
+  return groups
+    .map((group, index) => ({ group, index }))
+    .sort((a, b) => position(a.group.key) - position(b.group.key) || a.index - b.index)
+    .map(({ group }) => ({ ...group, hidden: hidden.has(group.key) }))
+    .filter((group) => !(config.hide_empty_groups && group.count === 0))
+}
+
+/** The properties a view shows, in its order; the title always comes first. */
+export function visibleProperties(properties: Property[], config: ViewConfig): Property[] {
+  const title = properties.find((prop) => prop.type === 'title')
+  const rest = properties.filter((prop) => prop.type !== 'title')
+  if (!config.visible_properties) return title ? [title, ...rest] : rest
+  const byId = new Map(rest.map((prop) => [prop.id, prop]))
+  const shown = config.visible_properties
+    .map((id) => byId.get(id))
+    .filter((prop): prop is Property => prop !== undefined)
+  return title ? [title, ...shown] : shown
+}
+
+/** The ids in display order after hiding or showing one property. */
+export function toggleVisible(
+  properties: Property[],
+  config: ViewConfig,
+  propertyId: string,
+  visible: boolean,
+): string[] {
+  const current = visibleProperties(properties, config)
+    .filter((prop) => prop.type !== 'title')
+    .map((prop) => prop.id)
+  if (visible) return current.includes(propertyId) ? current : [...current, propertyId]
+  return current.filter((id) => id !== propertyId)
+}
+
+/** The ids in display order after moving one before another (or last). */
+export function moveVisible(order: string[], id: string, beforeId: string | null): string[] {
+  const without = order.filter((item) => item !== id)
+  const index = beforeId ? without.indexOf(beforeId) : -1
+  if (index === -1) return [...without, id]
+  return [...without.slice(0, index), id, ...without.slice(index)]
+}

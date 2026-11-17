@@ -66,15 +66,24 @@ class NoteOutput(BaseModel):
     id: str
 
 
+class CommentOutput(BaseModel):
+    id: str
+    url: str
+
+
 class CommentInput(BaseModel):
     item: str = Field(description="External id of the item to comment on.")
     text: str = Field(min_length=1)
 
 
+# Where the fake source keeps the comments the comment action writes.
+COMMENTS_URL = "https://fake.example/comments"
+
+
 def item(n: int | str, **fields) -> Item:
     return Item(
         external_id=str(n),
-        type="issue",
+        type=fields.pop("type", "issue"),
         title=fields.pop("title", f"Item {n}"),
         body=fields.pop("body", f"Body {n}"),
         updated_at=fields.pop("updated_at", datetime(2026, 3, 1, tzinfo=UTC)),
@@ -87,7 +96,8 @@ class Scenario:
     """What the fake source holds and how it misbehaves."""
 
     # Pages of a sync; the cursor is the index of the next page.
-    pages: list[list[Item | str]] = field(default_factory=list)
+    # A string is the external id of a delete.
+    pages: list[list[Item | str | ItemDelete]] = field(default_factory=list)
     # Raised when the given page starts, once.
     fail_at: dict[int, BaseException] = field(default_factory=dict)
     # Raised after the first event of the given page, once.
@@ -104,6 +114,9 @@ class Scenario:
     holding: asyncio.Event = field(default_factory=asyncio.Event)
     cursors: list[dict] = field(default_factory=list)
     actions_run: list[str] = field(default_factory=list)
+    # Set when the comment action starts; it then waits for ``action_release`` when given.
+    action_started: asyncio.Event = field(default_factory=asyncio.Event)
+    action_release: asyncio.Event | None = None
 
 
 class FakeConnector(Connector[FakeConfig, FakeSecrets]):
@@ -156,7 +169,10 @@ class FakeConnector(Connector[FakeConfig, FakeSecrets]):
             if index in scenario.fail_at:
                 raise scenario.fail_at.pop(index)
             for position, entry in enumerate(scenario.pages[index]):
-                yield ItemDelete(entry) if isinstance(entry, str) else ItemUpsert(entry)
+                if isinstance(entry, ItemDelete):
+                    yield entry
+                else:
+                    yield ItemDelete(entry) if isinstance(entry, str) else ItemUpsert(entry)
                 if position == 0 and index in scenario.crash_at:
                     raise scenario.crash_at.pop(index)
             yield Checkpoint({"page": index + 1})
@@ -184,9 +200,13 @@ class FakeConnector(Connector[FakeConfig, FakeSecrets]):
         description="Comment on an item of the source.",
         target=lambda input: Target(external_id=input.item),
     )
-    async def comment(self, ctx: Context, input: CommentInput) -> NoteOutput:
+    async def comment(self, ctx: Context, input: CommentInput) -> CommentOutput:
+        self.scenario.action_started.set()
+        if self.scenario.action_release is not None:
+            await self.scenario.action_release.wait()
         self.scenario.actions_run.append(f"comment on {input.item}")
-        return NoteOutput(id=f"comment-{len(self.scenario.actions_run)}")
+        number = len(self.scenario.actions_run)
+        return CommentOutput(id=f"comment-{number}", url=f"{COMMENTS_URL}/{number}")
 
 
 def install(monkeypatch, scenario: Scenario | None = None) -> Scenario:

@@ -33,7 +33,10 @@ may have had are dropped. The job sends one provider request at a time and
 checks each just before it leaves: it reads the ceiling and the items again
 and keeps those rows locked until the provider answers, so a raise, a trash or
 a lower ceiling waits for the request in flight (at most
-``REQUEST_TIMEOUT_SECONDS``) and stops whatever was not sent yet. Retryable
+``REQUEST_TIMEOUT_SECONDS``) and stops whatever was not sent yet. The request
+and the writing of its vectors never wait for a lock a change holds (the
+request is tried again a moment later, the entry is left for the next batch),
+so a change never ends in a deadlock with them. Retryable
 provider errors are retried with backoff by the job, then by the sweeper; a
 refusal that retrying cannot fix (a rejected key) sets ``failed`` with the
 reason, retried hourly or when the model changes.
@@ -54,6 +57,7 @@ import time
 import uuid
 from datetime import timedelta
 
+from psycopg.errors import LockNotAvailable
 from sqlalchemy import (
     ColumnElement,
     Select,
@@ -68,6 +72,7 @@ from sqlalchemy import (
     select,
     update,
 )
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, jobs, llm
@@ -98,6 +103,8 @@ JOB_BUDGET_SECONDS = 60
 # The items of a request stay locked while it is in flight: a change of their
 # level waits for it, never longer than this.
 REQUEST_TIMEOUT_SECONDS = 30
+# A request that found its items locked by a change is tried again after this long.
+BUSY_RETRY_SECONDS = 0.5
 SWEEP_LIMIT = 200
 # Pending this long means its job was lost or gave up.
 PENDING_GRACE = timedelta(minutes=10)
@@ -283,17 +290,22 @@ async def on_memory_event(session: AsyncSession, event: events.Event) -> None:
     """Subscriber: index the item in the transaction of its change.
 
     A failure here never fails the change: it is logged, and the sweeper
-    repairs the entry later.
+    repairs the entry later. Until then the item has no chunks: chunks of its
+    previous text never stay searchable beside its new one.
     """
     if event.target_id is None:
         return
+    item_id = uuid.UUID(event.target_id)
     # The change's own pending writes must not end up inside the savepoint below.
     await session.flush()
     try:
         async with session.begin_nested():
-            await index_item(session, uuid.UUID(event.target_id))
+            await index_item(session, item_id)
     except Exception:
-        logger.exception("Could not index memory item %s; the sweeper will retry", event.target_id)
+        logger.exception("Could not index memory item %s; the sweeper will retry", item_id)
+        # Without an entry, the sweeper rebuilds the chunks.
+        await session.execute(delete(MemoryChunk).where(MemoryChunk.item_id == item_id))
+        await session.execute(delete(IndexedItem).where(IndexedItem.item_id == item_id))
 
 
 async def on_workspace_event(session: AsyncSession, event: events.Event) -> None:
@@ -305,12 +317,16 @@ async def on_workspace_event(session: AsyncSession, event: events.Event) -> None
     else:
         relevant = "external_processing_max_rank" in event.metadata.get("changes", {})
     if relevant:
-        await jobs.enqueue(
-            session,
-            RECONCILE_TASK,
-            workspace_id=event.workspace_id,
-            idempotency_key=f"{RECONCILE_TASK}:{event.workspace_id}",
-        )
+        await _enqueue_reconcile(session, event.workspace_id)
+
+
+async def _enqueue_reconcile(session: AsyncSession, workspace_id: uuid.UUID) -> None:
+    await jobs.enqueue(
+        session,
+        RECONCILE_TASK,
+        workspace_id=workspace_id,
+        idempotency_key=f"{RECONCILE_TASK}:{workspace_id}",
+    )
 
 
 def _stale_items(workspace_id: uuid.UUID | None, limit: int) -> Select:
@@ -383,6 +399,10 @@ async def request_reindex(
 # --- Embeddings -------------------------------------------------------------
 
 
+class _Busy(Exception):
+    """Rows a request must lock are held by a change in progress."""
+
+
 async def _set_state(
     session: AsyncSession, entry_ids: list[uuid.UUID], state: EmbeddingState, **values: object
 ) -> None:
@@ -405,12 +425,69 @@ def _pending_of(workspace_id: uuid.UUID) -> Select:
     )
 
 
+def _free(entry_ids: Select | list[uuid.UUID]) -> Select:
+    """Those of the given entries that no change is updating, locked in id order.
+
+    The job never waits for an entry: a change of level holds it while taking
+    its other rows in its own order. What is skipped is left to that change,
+    or to the next batch.
+    """
+    return (
+        select(IndexedItem.id, IndexedItem.item_id)
+        .where(IndexedItem.id.in_(entry_ids))
+        .order_by(IndexedItem.id)
+        .with_for_update(skip_locked=True)
+    )
+
+
+async def _free_entries(
+    session: AsyncSession, entry_ids: list[uuid.UUID]
+) -> dict[uuid.UUID, uuid.UUID]:
+    """Lock the entries of :func:`_free` and return the item of each."""
+    return {row.id: row.item_id for row in await session.execute(_free(entry_ids))}
+
+
+async def _put_above_ceiling(session: AsyncSession, entry_ids: list[uuid.UUID]) -> bool:
+    """Drop the vectors of the items of these entries, then mark them above the ceiling.
+
+    Returns whether some were left for the next batch: the entries a change is
+    updating, and the items one of whose vectors a change holds. The chunks are
+    never waited for either: a purge deletes the chunks of an item before its
+    entry, and would wait for the entry held here while this waited for them.
+    An item left out keeps its state with its vectors: it is marked only once
+    they are gone.
+    """
+    free = await _free_entries(session, entry_ids)
+    # No vector is added meanwhile: the job writes them holding the entry.
+    with_vector = (
+        await session.execute(
+            select(MemoryChunk.id, MemoryChunk.item_id).where(
+                MemoryChunk.item_id.in_(list(free.values())),
+                MemoryChunk.embedding_model.is_not(None),
+            )
+        )
+    ).all()
+    free_chunks = set(
+        await session.scalars(
+            select(MemoryChunk.id)
+            .where(MemoryChunk.id.in_([chunk.id for chunk in with_vector]))
+            .with_for_update(skip_locked=True)
+        )
+    )
+    held = {chunk.item_id for chunk in with_vector if chunk.id not in free_chunks}
+    done = {entry_id: item_id for entry_id, item_id in free.items() if item_id not in held}
+    await _clear_vectors(session, list(done.values()))
+    await _set_state(session, list(done), EmbeddingState.ABOVE_CEILING, embedding_error=None)
+    return len(done) < len(entry_ids)
+
+
 async def _set_all_pending(
     session: AsyncSession, workspace_id: uuid.UUID, state: EmbeddingState, error: str | None
 ) -> None:
+    free = _free(_pending_of(workspace_id)).with_only_columns(IndexedItem.id)
     await session.execute(
         update(IndexedItem)
-        .where(IndexedItem.id.in_(_pending_of(workspace_id)))
+        .where(IndexedItem.id.in_(free))
         .values(embedding_state=state, embedding_error=error, embedding_requested_at=func.now())
     )
 
@@ -425,27 +502,38 @@ async def _embed_request(
     those rows, so it waits for the request in flight, and the request carries
     only what may be sent at that moment. Chunks of items that may no longer be
     sent, or that are gone, are missing from the result.
+
+    The locks are never waited for: a change in progress holds some of those
+    rows and may be about to wait for others the request would hold. The
+    request raises :class:`_Busy` instead, without sending anything.
     """
     async with SessionLocal() as session:
-        workspace = await session.scalar(
-            select(Workspace).where(Workspace.id == workspace_id).with_for_update(read=True)
-        )
-        if workspace is None:
-            return {}
-        ceiling = ceiling_of(workspace)
-        items = {
-            row.id: row
-            for row in await session.execute(
-                select(MemoryItem.id, MemoryItem.title, MemoryItem.level_rank)
-                .where(
-                    MemoryItem.id.in_(list({chunk.item_id for chunk in chunks})),
-                    MemoryItem.trashed_at.is_(None),
-                )
-                .order_by(MemoryItem.id)
-                .with_for_update(read=True)
+        try:
+            workspace = await session.scalar(
+                select(Workspace)
+                .where(Workspace.id == workspace_id)
+                .with_for_update(read=True, nowait=True)
             )
-            if not _above(row.level_rank, ceiling)
-        }
+            if workspace is None:
+                return {}
+            ceiling = ceiling_of(workspace)
+            items = {
+                row.id: row
+                for row in await session.execute(
+                    select(MemoryItem.id, MemoryItem.title, MemoryItem.level_rank)
+                    .where(
+                        MemoryItem.id.in_(list({chunk.item_id for chunk in chunks})),
+                        MemoryItem.trashed_at.is_(None),
+                    )
+                    .order_by(MemoryItem.id)
+                    .with_for_update(read=True, nowait=True)
+                )
+                if not _above(row.level_rank, ceiling)
+            }
+        except OperationalError as error:
+            if isinstance(error.orig, LockNotAvailable):
+                raise _Busy from None
+            raise
         # Read after the locks: the chunks as they are now.
         rows = await session.execute(
             select(MemoryChunk.id, MemoryChunk.item_id, MemoryChunk.body).where(
@@ -515,15 +603,9 @@ async def _embed_batch(workspace_id: uuid.UUID) -> bool:
             await session.commit()
             return False
         model, dimensions = target
-        above = [row for row in rows if _above(row.level_rank, ceiling)]
-        if above:
-            await _clear_vectors(session, [row.item_id for row in above])
-            await _set_state(
-                session,
-                [row.id for row in above],
-                EmbeddingState.ABOVE_CEILING,
-                embedding_error=None,
-            )
+        above = [row.id for row in rows if _above(row.level_rank, ceiling)]
+        # What a change is updating waits for the next batch, after a pause.
+        busy = bool(above) and await _put_above_ceiling(session, above)
         eligible = {row.item_id: row for row in rows if not _above(row.level_rank, ceiling)}
         chunks = (
             await session.execute(
@@ -561,6 +643,10 @@ async def _embed_batch(workspace_id: uuid.UUID) -> bool:
             received |= await _embed_request(
                 workspace_id, pending[start : start + per_request], model, dimensions
             )
+        except _Busy:
+            # A change of these items goes first; what was not sent stays pending.
+            busy = True
+            break
         except llm.NotConfigured:
             async with SessionLocal() as session:
                 await _set_all_pending(session, workspace_id, EmbeddingState.NOT_CONFIGURED, None)
@@ -568,15 +654,17 @@ async def _embed_batch(workspace_id: uuid.UUID) -> bool:
             return False
         except llm.CeilingExceeded:
             async with SessionLocal() as session:
-                await _clear_vectors(session, list(batch))
-                await _set_state(session, entry_ids, EmbeddingState.ABOVE_CEILING)
+                left = await _put_above_ceiling(session, entry_ids)
                 await session.commit()
+            if left:
+                await asyncio.sleep(BUSY_RETRY_SECONDS)
             return True
         except llm.ProviderError as error:
             async with SessionLocal() as session:
+                free = await _free_entries(session, entry_ids)
                 await session.execute(
                     update(IndexedItem)
-                    .where(IndexedItem.id.in_(entry_ids))
+                    .where(IndexedItem.id.in_(list(free)))
                     .values(
                         embedding_attempts=IndexedItem.embedding_attempts + 1,
                         embedding_error=str(error),
@@ -591,12 +679,24 @@ async def _embed_batch(workspace_id: uuid.UUID) -> bool:
             return False
 
     async with SessionLocal() as session:
+        # Entries a change is updating are left for the next batch, never waited for.
         current = {
             entry.id: entry
             for entry in await session.scalars(
-                select(IndexedItem).where(IndexedItem.id.in_(entry_ids)).with_for_update()
+                select(IndexedItem)
+                .where(IndexedItem.id.in_(entry_ids))
+                .with_for_update(skip_locked=True)
             )
         }
+        # The chunks are never waited for either: a purge deletes the chunks of an item
+        # before its entry, and would wait for the entry held here while this waited for them.
+        free_chunks = set(
+            await session.scalars(
+                select(MemoryChunk.id)
+                .where(MemoryChunk.id.in_(list(received)))
+                .with_for_update(skip_locked=True)
+            )
+        )
         written = set()
         for item_id in batch:
             entry = current.get(eligible[item_id].id)
@@ -607,6 +707,9 @@ async def _embed_batch(workspace_id: uuid.UUID) -> bool:
                 or entry.content_hash != eligible[item_id].content_hash
                 or any(chunk.id not in received for chunk in batch[item_id])
             ):
+                continue
+            if any(chunk.id not in free_chunks for chunk in batch[item_id]):
+                busy = True
                 continue
             written.add(item_id)
             entry.embedding_state = EmbeddingState.EMBEDDED
@@ -625,6 +728,8 @@ async def _embed_batch(workspace_id: uuid.UUID) -> bool:
                     )
                 )
         await session.commit()
+    if busy:
+        await asyncio.sleep(BUSY_RETRY_SECONDS)
     return True
 
 
@@ -639,25 +744,51 @@ async def embed_pending(workspace_id: uuid.UUID) -> None:
         await session.commit()
 
 
-async def reconcile_embeddings(session: AsyncSession, workspace_id: uuid.UUID) -> None:
-    """Align the embedding states of a workspace with its model and ceiling. The caller commits."""
+async def reconcile_embeddings(session: AsyncSession, workspace_id: uuid.UUID) -> bool:
+    """Align the embedding states of a workspace with its model and ceiling. The caller commits.
+
+    Above the ceiling, the rows of an item are taken in the order of a change:
+    the item, its entry, its chunks. An item a change holds is never waited for
+    (that change may be about to wait for rows held here): it keeps its state
+    with its vectors, and the result says that some were left, to reconcile
+    again once the caller has committed.
+    """
     workspace = await session.get(Workspace, workspace_id)
     if workspace is None:
-        return
+        return False
     ceiling = ceiling_of(workspace)
     target = await current_model(session, workspace)
     in_workspace = MemoryItem.workspace_id == workspace_id
+    left = False
     if ceiling is not None:
-        above = select(MemoryItem.id).where(in_workspace, MemoryItem.level_rank > ceiling)
-        await _clear_vectors(session, above)
-        await session.execute(
-            update(IndexedItem)
-            .where(
-                IndexedItem.item_id.in_(above),
-                IndexedItem.embedding_state != EmbeddingState.ABOVE_CEILING,
-            )
-            .values(embedding_state=EmbeddingState.ABOVE_CEILING, embedding_error=None)
+        # Above the ceiling with a vector, or not marked so.
+        unaligned = select(MemoryItem.id).where(
+            in_workspace,
+            MemoryItem.level_rank > ceiling,
+            or_(
+                exists().where(
+                    MemoryChunk.item_id == MemoryItem.id, MemoryChunk.embedding_model.is_not(None)
+                ),
+                exists().where(
+                    IndexedItem.item_id == MemoryItem.id,
+                    IndexedItem.embedding_state != EmbeddingState.ABOVE_CEILING,
+                ),
+            ),
         )
+        free = unaligned.order_by(MemoryItem.id).limit(SWEEP_LIMIT)
+        while item_ids := list(
+            await session.scalars(free.with_for_update(read=True, skip_locked=True))
+        ):
+            await session.execute(
+                update(IndexedItem)
+                .where(
+                    IndexedItem.item_id.in_(item_ids),
+                    IndexedItem.embedding_state != EmbeddingState.ABOVE_CEILING,
+                )
+                .values(embedding_state=EmbeddingState.ABOVE_CEILING, embedding_error=None)
+            )
+            await _clear_vectors(session, item_ids)
+        left = bool(await session.scalar(select(unaligned.exists())))
     within = select(MemoryItem.id).where(in_workspace)
     if ceiling is not None:
         within = within.where(MemoryItem.level_rank <= ceiling)
@@ -672,7 +803,7 @@ async def reconcile_embeddings(session: AsyncSession, workspace_id: uuid.UUID) -
             )
             .values(embedding_state=EmbeddingState.NOT_CONFIGURED, embedding_error=None)
         )
-        return
+        return left
     model, dimensions = target
     outdated = exists().where(
         MemoryChunk.item_id == IndexedItem.item_id,
@@ -706,6 +837,23 @@ async def reconcile_embeddings(session: AsyncSession, workspace_id: uuid.UUID) -
     pending = marked.rowcount or await session.scalar(select(exists(_pending_of(workspace_id))))
     if pending:
         await enqueue_embedding(session, workspace_id)
+    return left
+
+
+async def reconcile_workspace(workspace_id: uuid.UUID) -> None:
+    """The job of a workspace whose model or ceiling changed: reconcile it, again while a
+    change holds items above the ceiling, then hand over if some remain."""
+    deadline = time.monotonic() + JOB_BUDGET_SECONDS
+    while time.monotonic() < deadline:
+        async with SessionLocal() as session:
+            left = await reconcile_embeddings(session, workspace_id)
+            await session.commit()
+        if not left:
+            return
+        await asyncio.sleep(BUSY_RETRY_SECONDS)
+    async with SessionLocal() as session:
+        await _enqueue_reconcile(session, workspace_id)
+        await session.commit()
 
 
 async def reconcile_all() -> None:
@@ -720,7 +868,8 @@ async def reconcile_all() -> None:
         )
     for workspace_id in workspace_ids:
         async with SessionLocal() as session:
-            await reconcile_embeddings(session, workspace_id)
+            if await reconcile_embeddings(session, workspace_id):
+                await _enqueue_reconcile(session, workspace_id)
             await session.commit()
 
 

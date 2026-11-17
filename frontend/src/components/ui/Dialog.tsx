@@ -4,6 +4,11 @@ import type { ComponentProps, ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { cn } from '@/lib/cn'
 import { IconButton } from './Button'
+import { ModalLayer } from './layer'
+
+/** The flat veil behind modal glass: fades in, never blurred. */
+export const veilClasses =
+  'veil fixed inset-0 z-(--z-modal) data-[state=open]:anim-fade data-[state=closed]:anim-fade-out'
 
 export const Dialog = DialogPrimitive.Root
 export const DialogTrigger = DialogPrimitive.Trigger
@@ -17,16 +22,17 @@ interface DialogContentProps extends ComponentProps<typeof DialogPrimitive.Conte
 export function DialogContent({ className, container, children, ...props }: DialogContentProps) {
   return (
     <DialogPrimitive.Portal container={container}>
-      <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-overlay" />
+      <DialogPrimitive.Overlay className={veilClasses} />
       <DialogPrimitive.Content
         className={cn(
-          'fixed top-1/2 left-1/2 z-50 w-110 max-w-[calc(100vw-2rem)] -translate-x-1/2 -translate-y-1/2',
-          'rounded-lg border border-border-strong bg-raised text-fg shadow-dialog',
+          'fixed top-1/2 left-1/2 z-(--z-modal) w-120 max-w-[calc(100vw-2rem)] -translate-x-1/2 -translate-y-1/2',
+          'glass-modal overflow-hidden rounded-xl text-fg outline-none',
+          'data-[state=open]:anim-rise data-[state=closed]:anim-exit',
           className,
         )}
         {...props}
       >
-        {children}
+        <ModalLayer>{children}</ModalLayer>
       </DialogPrimitive.Content>
     </DialogPrimitive.Portal>
   )
@@ -43,7 +49,7 @@ export function DialogHeader({ title, closable = true, className }: DialogHeader
   const { t } = useTranslation()
   return (
     <div className={cn('flex items-start gap-3 px-5 pt-5', className)}>
-      <DialogPrimitive.Title className="font-display text-xl leading-snug font-semibold tracking-heading">
+      <DialogPrimitive.Title className="flex-1 font-display text-xl leading-tight font-semibold tracking-heading">
         {title}
       </DialogPrimitive.Title>
       {closable ? (
@@ -52,7 +58,7 @@ export function DialogHeader({ title, closable = true, className }: DialogHeader
             label={t('ui.close')}
             tooltip={false}
             icon={<X aria-hidden />}
-            className="-mt-1 -mr-2 ml-auto"
+            className="-mt-1 -mr-2"
           />
         </DialogPrimitive.Close>
       ) : null}
@@ -61,7 +67,7 @@ export function DialogHeader({ title, closable = true, className }: DialogHeader
 }
 
 export function DialogBody({ className, ...props }: ComponentProps<'div'>) {
-  return <div className={cn('space-y-3 px-5 pt-2 pb-5 text-fg-muted', className)} {...props} />
+  return <div className={cn('space-y-3 px-5 pt-3 pb-5 text-fg-muted', className)} {...props} />
 }
 
 export function DialogDescription({
@@ -75,7 +81,7 @@ export function DialogFooter({ className, ...props }: ComponentProps<'div'>) {
   return (
     <div
       className={cn(
-        'flex flex-wrap justify-end gap-2 rounded-b-[calc(var(--radius-lg)-1px)] border-t border-border bg-subtle px-5 py-3',
+        'flex flex-wrap justify-end gap-2 border-t border-glass-divider bg-glass-hover px-5 py-3',
         className,
       )}
       {...props}

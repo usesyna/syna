@@ -16,13 +16,18 @@ What other domains may use (automations, MCP, sample data):
 * :mod:`syna.databases.rows`: ``create_row(session, principal, found, title=,
   icon=, values=, level_rank=, template_id=, body=)``, ``update_row(session,
   principal, found_row, values=, title=, icon=, base_version=)``,
-  ``bulk_update``, ``bulk_trash``, ``duplicate_row``, ``read_row`` and
+  ``create_rows(session, principal, found, [(title, values)])`` (many rows in a
+  few writes, as an import does), ``bulk_update``, ``bulk_trash``,
+  ``bulk_restore``, ``duplicate_row``, ``read_row`` and
   ``row_text(session, row_id, principal=None)``: the row as plain text (title,
   then ``Property: value`` lines) for search and the memory mirror, and
   ``row_values(...)``: the same as ``(title, [(property name, text)])``.
 * :mod:`syna.databases.query`: ``query(session, principal, found,
-  QuerySpec(view_id=, filter=, sorts=, group_by=, group=, search=, cursor=,
-  limit=))``.
+  QuerySpec(view_id=, filter=, filter_mode=, sorts=, group_by=, group=,
+  search=, cursor=, limit=))``.
+* :mod:`syna.databases.calculations`: ``calculate(session, principal, found,
+  QuerySpec(...), calculations=None)``: the calculations of a view under its
+  columns and per group, over what the caller can read.
 * :mod:`syna.databases.access`: ``get_database`` and ``get_row`` (404 when out
   of reach), and :class:`~syna.databases.access.Reader`.
 * :mod:`syna.databases.formula`: the formula language.
@@ -34,6 +39,7 @@ Events (``syna.events``): ``database.create``, ``database.update``,
 ``database_row.create``, ``database_row.update`` and ``database_row.move`` (not
 audited: signals with the changed values in the payload, for a realtime
 channel), ``database_row.bulk_update``, ``database_row.bulk_trash``,
+``database_row.bulk_restore``,
 ``database_template.save`` and ``.delete``. Rows also emit the page events
 (``page.create``, ``page.rename``, ``page.trash``...). Names, titles and values
 travel in the payload, never in the audit metadata.

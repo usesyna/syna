@@ -10,22 +10,23 @@ export const buttonVariants = cva(
   [
     'inline-flex shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-sm border border-transparent',
     'leading-none font-semibold whitespace-nowrap select-none',
-    'transition-[background-color,border-color,color] duration-(--duration-fast) ease-out',
-    'active:translate-y-[0.5px]',
-    'disabled:translate-y-0 disabled:cursor-not-allowed disabled:border-transparent disabled:bg-muted disabled:text-fg-disabled disabled:shadow-none',
-    'aria-disabled:translate-y-0 aria-disabled:cursor-not-allowed aria-disabled:border-transparent aria-disabled:bg-muted aria-disabled:text-fg-disabled aria-disabled:shadow-none',
+    'transition-[background-color,border-color,color,box-shadow,transform] duration-(--duration-fast) ease-out',
+    'press focus-visible:outline-none focus-visible:shadow-focus',
+    'disabled:cursor-not-allowed disabled:border-transparent disabled:bg-muted disabled:text-fg-disabled disabled:shadow-none',
+    'aria-disabled:cursor-not-allowed aria-disabled:border-transparent aria-disabled:bg-muted aria-disabled:text-fg-disabled aria-disabled:shadow-none',
     'aria-busy:pointer-events-none',
   ],
   {
     variants: {
       variant: {
-        primary: 'bg-secondary text-on-secondary hover:not-disabled:bg-secondary-hover',
+        primary:
+          'bg-secondary text-on-secondary shadow-button hover:not-disabled:bg-secondary-hover',
         secondary:
-          'border-border-control bg-surface text-fg shadow-control hover:not-disabled:border-fg-disabled hover:not-disabled:bg-subtle',
+          'border-border-strong bg-raised text-fg shadow-control hover:not-disabled:border-border-control hover:not-disabled:bg-subtle focus-visible:border-border-control',
         ghost:
-          'text-fg-muted hover:not-disabled:bg-muted hover:not-disabled:text-fg disabled:bg-transparent aria-disabled:bg-transparent',
-        destructive: 'bg-danger text-on-danger hover:not-disabled:bg-danger-hover',
-        accent: 'bg-accent text-on-accent hover:not-disabled:bg-accent-hover',
+          'text-fg-muted hover:not-disabled:bg-glass-hover hover:not-disabled:text-fg active:not-disabled:bg-glass-active data-[state=open]:bg-glass-active data-[state=open]:text-fg aria-pressed:bg-glass-accent aria-pressed:text-secondary-text disabled:bg-transparent aria-disabled:bg-transparent',
+        destructive: 'bg-danger text-on-danger shadow-button hover:not-disabled:bg-danger-hover',
+        accent: 'bg-accent text-on-accent shadow-button hover:not-disabled:bg-accent-hover',
       },
       size: {
         xs: 'h-(--control-xs) px-2 text-xs',
@@ -35,7 +36,7 @@ export const buttonVariants = cva(
       },
       iconOnly: {
         true: 'px-0',
-        false: '',
+        false: '[&>svg:first-child]:-ml-0.5',
       },
     },
     compoundVariants: [
@@ -43,6 +44,8 @@ export const buttonVariants = cva(
       { iconOnly: true, size: 'sm', className: 'w-(--control-sm)' },
       { iconOnly: true, size: 'md', className: 'w-(--control-md)' },
       { iconOnly: true, size: 'lg', className: 'w-(--control-lg)' },
+      // Icon buttons are quieter than text buttons: subtle until hovered.
+      { iconOnly: true, variant: 'ghost', className: 'text-fg-subtle' },
     ],
     defaultVariants: { variant: 'secondary', size: 'md', iconOnly: false },
   },

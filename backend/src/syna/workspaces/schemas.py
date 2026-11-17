@@ -33,6 +33,14 @@ class WorkspaceOut(BaseModel):
     is_sample: bool = Field(
         description="Filled with sample content, to try Syna; it can be removed in one action."
     )
+    time_zone: str = Field(
+        description="IANA time zone of the workspace (`Europe/Rome`), which schedules follow."
+    )
+    index_direct_messages: bool | None = Field(
+        description="Whether direct and group conversations are mirrored into the memory, which "
+        "the conversation screens tell everyone about (the other settings are for admins: "
+        "`/settings`). Null for a guest, who is never in an audience of the memory."
+    )
 
 
 class WorkspaceCreate(BaseModel):
@@ -120,6 +128,9 @@ class InviteOut(BaseModel):
     role: Role
     clearance_rank: int
     projects: list[InviteProject]
+    conversation_ids: list[uuid.UUID] = Field(
+        default_factory=list, description="Guests: the conversations they join on acceptance."
+    )
     invited_by_name: str | None
     created_at: datetime
     expires_at: datetime
@@ -128,6 +139,11 @@ class InviteOut(BaseModel):
 class InviteCreated(InviteOut):
     token: str = Field(description="Shown only once: it is stored hashed.")
     link: str = Field(description="Invitation link, `<public base URL>/invite/<token>`.")
+    emailed: bool = Field(
+        default=False,
+        description="Whether the invitation is being sent by e-mail (SMTP configured and an "
+        "address that receives e-mail). Otherwise, share the link.",
+    )
 
 
 class InviteSkipped(BaseModel):
@@ -196,6 +212,24 @@ class ProjectVisibilityChange(BaseModel):
     )
 
 
+class ContentMoveChange(BaseModel):
+    """Who gains access when content moves to another project (pages, whiteboards)."""
+
+    from_project_id: uuid.UUID
+    to_project_id: uuid.UUID
+    items: int = Field(description="How many pages (the subtree) or whiteboards move.")
+    gained_total: int
+    gained_access: list[AudienceGain] = Field(
+        description="Members who read some of the moved content only after the move, counted "
+        "by their role in the target project and their clearance, without names."
+    )
+    widening: bool = Field(
+        description="Whether the move needs `confirm_widening`: somebody gains access, or the "
+        "content leaves a private project for one open to the whole workspace (everyone "
+        "who joins later gains access too)."
+    )
+
+
 class ProjectUpdated(ProjectOut):
     """The project after the change, or as it is for a ``dry_run``."""
 
@@ -250,8 +284,14 @@ class AccessMember(BaseModel):
     )
 
 
+class Seats(BaseModel):
+    members: int = Field(description="Members of the workspace, guests excluded.")
+    guests: int = Field(description="Guests: people who only take part in some conversations.")
+
+
 class AccessOverview(BaseModel):
     """Who reaches what: read it by member or by project."""
 
     projects: list[AccessProject]
     members: list[AccessMember]
+    seats: Seats

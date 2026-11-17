@@ -304,7 +304,7 @@ function DailyChart({ days }: { days: Day[] }) {
             {current && active !== null ? (
               <div
                 aria-hidden
-                className="pointer-events-none absolute bottom-full mb-2 -translate-x-1/2 rounded-md bg-inverse px-2.5 py-1.5 text-xs whitespace-nowrap text-fg-inverse shadow-pop"
+                className="pointer-events-none absolute bottom-full mb-2 -translate-x-1/2 rounded-sm bg-inverse px-2.5 py-1.5 text-xs whitespace-nowrap text-fg-inverse shadow-tooltip"
                 style={{
                   left: `clamp(4rem, ${((active + 0.5) / days.length) * 100}%, calc(100% - 4rem))`,
                 }}

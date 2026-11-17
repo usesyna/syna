@@ -1,0 +1,60 @@
+import { useProjects, useWorkspaces } from '@/api/hooks'
+import { useCurrentWorkspace } from '@/features/shell/WorkspaceContext'
+import { useWorkspaceLabel } from '@/features/shell/workspaceLabel'
+import { mirrorPath } from '@/lib/mirrors'
+import { paths } from '@/lib/paths'
+import type { AskSource } from './api'
+
+/**
+ * Where a source opens: a page or whiteboard of this workspace opens as itself, any other
+ * item of this workspace in the memory panel, and an item of another workspace
+ * on its own page there.
+ */
+export type SourceTarget =
+  { kind: 'link'; href: string } | { kind: 'panel'; itemId: string } | { kind: 'none' }
+
+export function useSourceTargets() {
+  const workspace = useCurrentWorkspace()
+  const workspaces = useWorkspaces()
+  const label = useWorkspaceLabel()
+  const projects = useProjects(workspace.id).data
+
+  const target = (source: AskSource): SourceTarget => {
+    if (source.state !== 'available' || !source.item_id) return { kind: 'none' }
+    if (source.workspace_id && source.workspace_id !== workspace.id) {
+      const other = workspaces.find((item) => item.id === source.workspace_id)
+      return other
+        ? { kind: 'link', href: paths.memory(other.slug, source.item_id) }
+        : { kind: 'none' }
+    }
+    const project = projects?.find((item) => item.id === source.project_id)
+    const mirror = project ? mirrorPath(workspace.slug, project.slug, source) : null
+    if (mirror) return { kind: 'link', href: mirror }
+    return { kind: 'panel', itemId: source.item_id }
+  }
+
+  /** Where it lives: its project here, or the other workspace it belongs to. */
+  const place = (source: AskSource): string | null => {
+    if (source.workspace_id && source.workspace_id !== workspace.id) {
+      const other = workspaces.find((item) => item.id === source.workspace_id)
+      return other ? label(other) : null
+    }
+    return projects?.find((item) => item.id === source.project_id)?.name ?? null
+  }
+
+  /** A link to paste elsewhere: the original in its source, or the item in Syna. */
+  const shareLink = (source: AskSource): string | null => {
+    if (source.url) return source.url
+    const found = target(source)
+    if (found.kind === 'link') return `${window.location.origin}${found.href}`
+    if (found.kind === 'panel') {
+      return `${window.location.origin}${paths.memory(workspace.slug, found.itemId)}`
+    }
+    return null
+  }
+
+  const isPersonal = (source: AskSource) =>
+    workspaces.find((item) => item.id === source.workspace_id)?.kind === 'personal'
+
+  return { target, place, shareLink, isPersonal }
+}

@@ -28,12 +28,14 @@ class Role(enum.StrEnum):
     ADMIN = "admin"
     EDITOR = "editor"
     VIEWER = "viewer"
+    # An external person who only takes part in the conversations they were added to.
+    GUEST = "guest"
 
     def at_least(self, minimum: "Role") -> bool:
         return _ROLE_ORDER[self] >= _ROLE_ORDER[minimum]
 
 
-_ROLE_ORDER = {Role.VIEWER: 0, Role.EDITOR: 1, Role.ADMIN: 2, Role.OWNER: 3}
+_ROLE_ORDER = {Role.GUEST: -1, Role.VIEWER: 0, Role.EDITOR: 1, Role.ADMIN: 2, Role.OWNER: 3}
 
 
 class MembershipStatus(enum.StrEnum):
@@ -191,6 +193,13 @@ class Invite(Base):
     clearance_rank: Mapped[int] = mapped_column(Integer)
     # Project memberships created on acceptance: [{"project_id": "...", "role": "editor" | null}].
     project_memberships: Mapped[list[dict[str, Any]]] = mapped_column(
+        JSONB, server_default=text("'[]'::jsonb")
+    )
+    # Guests only: the conversations they join on acceptance, as id strings.
+    conversation_ids: Mapped[list[str]] = mapped_column(JSONB, server_default=text("'[]'::jsonb"))
+    # Guests only: those of ``conversation_ids`` that were private when the invitation was made
+    # (by a person at a browser). Any other conversation private by then is skipped.
+    private_conversation_ids: Mapped[list[str]] = mapped_column(
         JSONB, server_default=text("'[]'::jsonb")
     )
     token_hash: Mapped[str] = mapped_column(String(64), unique=True)

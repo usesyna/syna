@@ -1,0 +1,110 @@
+import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
+import { api, unwrap } from '@/api/client'
+import type { Schemas } from '@/api/client'
+import type { Workspace } from '@/api/hooks'
+import { memoryKeys } from '@/features/memories/api'
+
+export type ReviewEntry = Schemas['ReviewEntry']
+export type Decision = 'approve' | 'reject' | 'resolve' | 'dismiss'
+
+export const reviewKeys = {
+  /** Every review count: refreshed after each decision. */
+  counts: ['memory', 'review-count'] as const,
+  count: (workspaceId: string, projectId: string | undefined) =>
+    ['memory', 'review-count', workspaceId, projectId ?? 'all'] as const,
+}
+
+/** The review inbox of the projects the person edits, or of one project, newest first. */
+export function useReviewQueue(workspace: Workspace, projectId?: string) {
+  return useInfiniteQuery({
+    queryKey: [...memoryKeys.review(workspace.id), projectId ?? 'all'],
+    queryFn: ({ pageParam }) =>
+      unwrap(
+        api.GET('/api/v1/memory/review', {
+          params: {
+            query: {
+              workspace_id: workspace.id,
+              project_id: projectId,
+              cursor: pageParam,
+              limit: 50,
+            },
+          },
+        }),
+      ),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (page) => page.next_cursor ?? undefined,
+  })
+}
+
+/** How many entries wait in the review inbox of the workspace, or of one project. */
+export function useReviewCount(workspaceId: string, projectId?: string, enabled = true) {
+  return useQuery({
+    queryKey: reviewKeys.count(workspaceId, projectId),
+    queryFn: async () =>
+      (
+        await unwrap(
+          api.GET('/api/v1/memory/review/count', {
+            params: { query: { workspace_id: workspaceId, project_id: projectId } },
+          }),
+        )
+      ).count,
+    enabled,
+    staleTime: 30_000,
+  })
+}
+
+/** A pending fact is approved or rejected; a reported item has its reports closed. */
+export function isPendingFact(entry: ReviewEntry): boolean {
+  return entry.item.kind === 'fact' && entry.item.review_status === 'pending'
+}
+
+/** Safe to approve without reading: every source is readable and unchanged. */
+export function isSafeToBulkApprove(entry: ReviewEntry): boolean {
+  return (
+    isPendingFact(entry) &&
+    entry.reports.length === 0 &&
+    entry.evidence.length > 0 &&
+    entry.evidence.every((evidence) => evidence.state === 'available' && !evidence.changed)
+  )
+}
+
+/** Sends one decision. Edits of the text go with an approval. */
+export async function sendDecision(
+  entry: ReviewEntry,
+  decision: Decision,
+  edit?: { title: string | null; body: string },
+) {
+  if (decision === 'approve' || decision === 'reject') {
+    return unwrap(
+      api.POST('/api/v1/memory/items/{item_id}/review', {
+        params: { path: { item_id: entry.item.id } },
+        body: {
+          decision,
+          ...(edit ? { title: edit.title || undefined, body: edit.body } : {}),
+        },
+      }),
+    )
+  }
+  const resolution = decision === 'resolve' ? 'resolved' : 'dismissed'
+  for (const report of entry.reports) {
+    await unwrap(
+      api.POST('/api/v1/memory/reports/{report_id}/resolve', {
+        params: { path: { report_id: report.id } },
+        body: { resolution },
+      }),
+    )
+  }
+}
+
+export async function approveAll(entries: ReviewEntry[]) {
+  return unwrap(
+    api.POST('/api/v1/memory/review/decisions', {
+      body: {
+        decisions: entries.map((entry) => ({
+          item_id: entry.item.id,
+          decision: 'approve' as const,
+        })),
+      },
+    }),
+  )
+}

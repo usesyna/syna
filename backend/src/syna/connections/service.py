@@ -11,31 +11,33 @@ Functions add and flush; the caller commits. Every function that takes a
 Anything else is "not found", so a connection never reveals that it exists.
 """
 
+import asyncio
 import secrets as random_tokens
 import uuid
 from collections import Counter
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
 
 import httpx
 from fastapi import HTTPException, status
 from pydantic import ValidationError
-from sqlalchemy import ColumnElement, and_, func, or_, select
+from sqlalchemy import ColumnElement, and_, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from syna_connector_sdk import Capability, Connector, Estimate, Resource, Target
 
 from syna import events, jobs, permissions
-from syna.audiences.models import AudienceMember
 from syna.audiences.service import create_audience
 from syna.config import get_settings
 from syna.connections import engine, registry, tasks
 from syna.connections.errors import (
+    FROM_CONNECTOR,
     ConnectionFailure,
     EngineError,
     Problem,
     ProblemCode,
+    Sentence,
     describe_validation,
     problem_of,
 )
@@ -80,6 +82,7 @@ __all__ = [
     "list_unrestricted",
     "pause_connection",
     "preview_audience",
+    "reads_everything",
     "request_sync",
     "resume_connection",
     "retry_connection",
@@ -94,6 +97,9 @@ MAX_SYNC_INTERVAL = 7 * 24 * 60
 DEFAULT_SYNC_INTERVAL = 60
 #: Rough pace of a first import, to tell an admin how long it takes.
 ITEMS_PER_MINUTE = 500
+#: Longest an action may take in the source. The items it changes stay locked meanwhile, so a
+#: change of their level waits for it, never longer than this.
+ACTION_TIMEOUT_SECONDS = 30
 
 
 def _not_found() -> HTTPException:
@@ -170,13 +176,8 @@ def _can_see(
 
 
 async def _audiences(session: AsyncSession, principal: Principal) -> set[uuid.UUID]:
-    """The audiences whose content the credential reaches (see ``permissions.audience_visible``)."""
-    if principal.token_id is not None and not principal.include_conversations:
-        return set()
-    rows = await session.scalars(
-        select(AudienceMember.audience_id).where(AudienceMember.user_id == principal.user_id)
-    )
-    return set(rows)
+    """The audiences whose content the credential reaches."""
+    return set(await session.scalars(permissions.audiences_reached(principal)))
 
 
 async def get_connection(
@@ -490,6 +491,13 @@ async def _retarget(
         was_private,
     ):
         return
+    if (
+        (was_private and not private)
+        or level_rank < connection.level_rank
+        or project_id != connection.project_id
+    ):
+        # What it imports from now on may reach other people.
+        permissions.ensure_browser_session(principal)
     before = await preview_audience(session, connection)
     after = await preview_audience(
         session, connection, project_id=project_id, level_rank=level_rank, private=private
@@ -633,10 +641,22 @@ class StepOutcome:
     fix: str | None = None
     resources: list[Resource] | None = None
     estimate: Estimate | None = None
+    # The code of the sentences (FROM_CONNECTOR when a connector wrote them) and their values.
+    message_code: str = FROM_CONNECTOR
+    fix_code: str | None = None
+    params: Mapping[str, Any] = field(default_factory=dict)
 
     @classmethod
     def failed(cls, problem: Problem) -> "StepOutcome":
-        return cls(ok=False, message=problem.message, code=problem.code, fix=problem.fix)
+        return cls(
+            ok=False,
+            message=problem.message,
+            code=problem.code,
+            fix=problem.fix,
+            message_code=problem.message_code,
+            fix_code=problem.fix_code,
+            params=problem.params,
+        )
 
 
 async def check(
@@ -650,7 +670,11 @@ async def check(
         return StepOutcome.failed(problem_of(exc))
     if not result.ok:
         return StepOutcome(
-            ok=False, message=result.message, code=ProblemCode.CHECK_FAILED, fix=result.fix
+            ok=False,
+            message=result.message,
+            code=ProblemCode.CHECK_FAILED,
+            fix=result.fix,
+            fix_code=FROM_CONNECTOR if result.fix else None,
         )
     return StepOutcome(ok=True, message=result.message)
 
@@ -670,7 +694,13 @@ async def discover(
         if count
         else "The credentials work but give access to nothing to import."
     )
-    return StepOutcome(ok=True, message=message, resources=resources)
+    return StepOutcome(
+        ok=True,
+        message=message,
+        resources=resources,
+        message_code="connection.check.discovered" if count else "connection.check.nothing_found",
+        params={"count": count},
+    )
 
 
 async def estimate(
@@ -684,7 +714,9 @@ async def estimate(
         return StepOutcome.failed(problem_of(exc))
     if result is None:
         return StepOutcome(
-            ok=True, message="The size of the first import cannot be estimated in advance."
+            ok=True,
+            message="The size of the first import cannot be estimated in advance.",
+            message_code="connection.check.estimate_unknown",
         )
     minutes = max(1, -(-result.items // ITEMS_PER_MINUTE))
     message = (
@@ -693,7 +725,13 @@ async def estimate(
     )
     if result.note:
         message += f" {result.note}"
-    return StepOutcome(ok=True, message=message, estimate=result)
+    return StepOutcome(
+        ok=True,
+        message=message,
+        estimate=result,
+        message_code="connection.check.estimate",
+        params={"items": result.items, "minutes": minutes, "note": result.note or None},
+    )
 
 
 async def activate(
@@ -702,8 +740,13 @@ async def activate(
     connection_id: uuid.UUID,
     *,
     transport: httpx.AsyncBaseTransport | None = None,
+    schedule: bool = True,
 ) -> Connection:
-    """Check the connection once more and start it: the first sync is a full one."""
+    """Check the connection once more and start it: the first sync is a full one.
+
+    Without ``schedule`` no sync is queued or due: the caller runs the one it
+    wants inline (the sample data, against a fake service).
+    """
     connection = await get_connection(session, principal, connection_id, manage=True)
     if connection.state is not ConnectionState.DRAFT:
         raise _conflict("Only a connection being set up can be activated")
@@ -718,7 +761,11 @@ async def activate(
         raise _conflict("Only a connection being set up can be activated")
     connection.state = ConnectionState.ACTIVE
     connection.cursor = {}
-    await _schedule_now(session, connection, RunTrigger.ACTIVATE)
+    if schedule:
+        await _schedule_now(session, connection, RunTrigger.ACTIVATE)
+    else:
+        connection.next_sync_at = None
+        await session.flush()
     await _emit(session, "activate", connection)
     return connection
 
@@ -770,7 +817,10 @@ async def pause_connection(
     await engine.pause(
         session,
         connection,
-        "Paused: nothing is imported until someone resumes it.",
+        Sentence(
+            "connection.state.paused_manually",
+            "Paused: nothing is imported until someone resumes it.",
+        ),
         reason="manual",
     )
     return connection
@@ -784,9 +834,9 @@ async def resume_connection(
         raise _conflict("Only a paused connection can be resumed")
     problem = await engine.owner_problem(session, connection)
     if problem is not None:
-        raise _conflict(problem)
+        raise _conflict(problem.text)
     connection.state = ConnectionState.ACTIVE
-    connection.state_message = None
+    connection.state_message = connection.state_message_code = None
     await _schedule_now(session, connection, RunTrigger.MANUAL)
     await _emit(session, "resume", connection)
     return connection
@@ -803,7 +853,7 @@ async def retry_connection(
         raise _conflict("An import of this connection is already running")
     connection.state = ConnectionState.ACTIVE
     connection.consecutive_failures = 0
-    connection.error_code = connection.error_message = connection.error_fix = None
+    engine.clear_error(connection)
     await _schedule_now(session, connection, RunTrigger.RETRY)
     await _emit(session, "retry", connection)
     return connection
@@ -834,6 +884,7 @@ async def delete_connection(
         return
     connection.state = ConnectionState.DISABLED
     connection.state_message = "Being removed with everything it imported."
+    connection.state_message_code = "connection.state.being_removed"
     connection.next_sync_at = None
     connection.remove_requested_at = _now()
     await session.flush()
@@ -872,10 +923,11 @@ async def run_action(
     must see the connection (so read at its level; the owner for a personal
     one) and edit its target project. An action that changes an existing
     object also needs a caller who can read the item imported for it (see
-    :func:`_require_target`). Every attempt that reaches the connector is
-    audited (``connection.run_action``); a failure raises ``ConnectionFailure``
-    carrying the problem, after the failure event is emitted, so the caller
-    commits before letting it through.
+    :func:`_require_target`); that item stays locked until the caller commits,
+    and the source has ``ACTION_TIMEOUT_SECONDS`` to finish. Every attempt that
+    reaches the connector is audited (``connection.run_action``); a failure
+    raises ``ConnectionFailure`` carrying the problem, after the failure event is
+    emitted, so the caller commits before letting it through.
     """
     connection = await get_connection(session, principal, connection_id)
     await permissions.require_project_access(session, principal, connection.project_id, Role.EDITOR)
@@ -895,10 +947,14 @@ async def run_action(
         raise _invalid(describe_validation(exc)) from None
     await _require_target(session, principal, connection, spec.targets(payload))
     try:
-        async with engine.connection_context(connection, transport=transport) as (connector, ctx):
-            output = await connector.run_action(ctx, name, payload)
+        async with asyncio.timeout(ACTION_TIMEOUT_SECONDS):
+            async with engine.connection_context(connection, transport=transport) as (
+                connector,
+                ctx,
+            ):
+                output = await connector.run_action(ctx, name, payload)
     except Exception as exc:
-        problem = problem_of(exc)
+        problem = _late() if isinstance(exc, TimeoutError) else problem_of(exc)
         await _emit(
             session,
             "run_action",
@@ -910,6 +966,16 @@ async def run_action(
         raise ConnectionFailure(problem) from None
     await _emit(session, "run_action", connection, action=name)
     return output.model_dump(mode="json")
+
+
+def _late() -> Problem:
+    return Problem.of(
+        ProblemCode.SOURCE_UNAVAILABLE,
+        "The source did not answer in time.",
+        "Check in the source whether the change was made before trying again.",
+        message_code="connection.source_timeout",
+        fix_code="connection.fix.check_the_change",
+    )
 
 
 def _target_not_found() -> ApiError:
@@ -946,15 +1012,22 @@ async def _require_target(
 
     Not imported and not readable are the same answer, given before the source
     is asked anything, so an action never reveals what the caller cannot see.
+    The matched items are locked (``FOR SHARE``) before they are checked and stay
+    locked until the caller's transaction ends: a raise of their level waiting
+    for the lock is applied after the action, and one that got there first is
+    seen by the check.
     """
     if not targets:
         return
     found = list(
         await session.scalars(
-            select(MemoryItem.id).where(
+            select(MemoryItem.id)
+            .where(
                 MemoryItem.connection_id == connection.id,
                 or_(*(_matches(target) for target in targets)),
             )
+            .order_by(MemoryItem.id)
+            .with_for_update(read=True)
         )
     )
     if not found:
@@ -1017,6 +1090,7 @@ async def accept_unrestricted(
     session: AsyncSession, principal: Principal, connection_id: uuid.UUID, item_id: uuid.UUID
 ) -> MemoryItem:
     """Lower the item to the level of the connection, through the audited lowering."""
+    permissions.ensure_browser_session(principal)
     connection, restriction = await _lifted(session, principal, connection_id, item_id)
     item, _ = await memory_access.get_manageable(session, principal, item_id)
     if item.level_rank > connection.level_rank:
@@ -1043,23 +1117,83 @@ async def keep_restricted(
 
 def health_sentence(connection: Connection) -> str:
     """The state of a connection, for an admin who never reads logs."""
+    return health(connection).text
+
+
+def health(connection: Connection) -> Sentence:
+    """:func:`health_sentence` with its code and the values it states."""
     match connection.state:
         case ConnectionState.DRAFT:
-            return "Setup is not finished: check the connection, then activate it."
+            return Sentence(
+                "connection.health.draft",
+                "Setup is not finished: check the connection, then activate it.",
+            )
         case ConnectionState.DISABLED | ConnectionState.PAUSED:
-            return connection.state_message or "Paused: nothing is imported."
+            if connection.state_message:
+                return Sentence(
+                    connection.state_message_code or FROM_CONNECTOR, connection.state_message
+                )
+            return Sentence("connection.health.paused", "Paused: nothing is imported.")
         case ConnectionState.ERROR:
             fix = f" {connection.error_fix}" if connection.error_fix else ""
-            return f"Stopped: {connection.error_message}{fix}"
+            return Sentence(
+                "connection.health.stopped",
+                f"Stopped: {connection.error_message}{fix}",
+                _problem_values(connection),
+            )
     if _running(connection):
-        return "Importing now."
+        return Sentence("connection.health.importing", "Importing now.")
     if connection.consecutive_failures:
-        return f"The last import failed: {connection.error_message} It is retried automatically."
+        return Sentence(
+            "connection.health.last_failed",
+            f"The last import failed: {connection.error_message} It is retried automatically.",
+            _problem_values(connection),
+        )
     if not engine.has_capability(connection, Capability.PULL):
-        return "Ready: changes arrive as the source sends them."
+        return Sentence(
+            "connection.health.ready", "Ready: changes arrive as the source sends them."
+        )
     if connection.last_success_at is None:
-        return "Waiting for the first import."
-    return "Up to date."
+        return Sentence("connection.health.waiting", "Waiting for the first import.")
+    return Sentence("connection.health.up_to_date", "Up to date.")
+
+
+def _problem_values(connection: Connection) -> dict[str, Any]:
+    """The sentences of the last error by code, as the health sentence states them."""
+    return {
+        "message": connection.error_message,
+        "message_code": connection.error_message_code or FROM_CONNECTOR,
+        "fix": connection.error_fix,
+        "fix_code": connection.error_fix_code,
+        "problem_params": dict(connection.error_params or {}),
+    }
+
+
+async def reads_everything(
+    session: AsyncSession, principal: Principal, connection: Connection
+) -> bool:
+    """Whether the caller reads whatever the connection may import, the items its source
+    restricts included (kept at the top level of the workspace), and everything it has
+    imported, wherever it went then.
+
+    Only they see totals and source ids in its history: those count and name items
+    others may not know exist. The audience is checked when the connection is loaded;
+    what it imported for another target (a project, or an audience it had before it was
+    opened) is read through the caller's access and credential like any item.
+    """
+    access = await permissions.get_project_access(session, principal, connection.project_id)
+    if access is None:
+        return False
+    if access.clearance_rank < await engine.top_level_rank(session, connection.workspace_id):
+        return False
+    scope = permissions.access_scope_cte(principal, workspace_id=connection.workspace_id)
+    out_of_reach = await session.scalar(
+        select(MemoryItem.id)
+        .outerjoin(scope, memory_access.reachable(principal, scope))
+        .where(MemoryItem.connection_id == connection.id, scope.c.project_id.is_(None))
+        .limit(1)
+    )
+    return out_of_reach is None
 
 
 async def item_counts(
@@ -1157,7 +1291,10 @@ async def _pause_for_owner(session: AsyncSession, event: events.Event) -> None:
         await engine.pause(
             session,
             connection,
-            "Paused because its owner no longer has access.",
+            Sentence(
+                "connection.state.owner_lost_access",
+                "Paused because its owner no longer has access.",
+            ),
             reason=event.action,
         )
 
@@ -1171,8 +1308,11 @@ async def _check_owners(session: AsyncSession, event: events.Event) -> None:
     """A change of role, clearance or project access: owners who can no longer feed their
     personal connections see them paused, once the change is committed.
 
-    Until then, pulls and webhook deliveries check the owner themselves. A workspace that
-    starts requiring two-step verification checks every owner in it.
+    In the transaction of the change, the syncs running for the connections concerned
+    lose their lease, so they stop before their next write and commit nothing more; the
+    next sync checks the owner when it starts, like pulls and webhook deliveries do until
+    the job has run. A workspace that starts requiring two-step verification checks
+    every owner in it.
     """
     if event.workspace_id is None or event.target_id is None:
         return
@@ -1184,6 +1324,20 @@ async def _check_owners(session: AsyncSession, event: events.Event) -> None:
         user_id, project_id = event.target_id, None
     else:
         user_id, project_id = event.metadata.get("user_id"), event.target_id
+    running = update(Connection).where(
+        Connection.workspace_id == event.workspace_id,
+        Connection.owner_id.is_not(None),
+        Connection.lease_token.is_not(None),
+    )
+    if user_id is not None:
+        running = running.where(Connection.owner_id == uuid.UUID(str(user_id)))
+    if project_id is not None:
+        running = running.where(Connection.project_id == uuid.UUID(str(project_id)))
+    await session.execute(
+        running.values(lease_token=None, lease_until=None).execution_options(
+            synchronize_session=False
+        )
+    )
     await jobs.enqueue(
         session,
         tasks.check_owners,

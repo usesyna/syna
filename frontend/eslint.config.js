@@ -13,5 +13,10 @@ export default tseslint.config(
     files: ['**/*.{ts,tsx}'],
     languageOptions: { globals: globals.browser },
   },
+  {
+    // The service worker runs outside the page, with its own globals.
+    files: ['public/sw.js'],
+    languageOptions: { globals: globals.serviceworker },
+  },
   prettier,
 )

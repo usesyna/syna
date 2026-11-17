@@ -5,13 +5,14 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import permissions
 from syna.auth.models import User
 from syna.auth.principal import PrincipalDep
 from syna.db import SessionDep
-from syna.errors import responses
+from syna.errors import ApiError, responses
 from syna.permissions import Principal, WorkspaceAccess, require_workspace_role
 from syna.sample import service
 from syna.sample.models import SampleState, SampleWorkspace
@@ -104,6 +105,13 @@ async def create_sample_workspace(
     return SampleWorkspaceStatus(sample=_progress(sample), offered=False)
 
 
+# The removal deletes what the jobs of a sample just loaded (embeddings, mirrors) are
+# writing, in another order than theirs: Postgres ends such a deadlock by aborting one
+# side, sometimes the removal. Nothing of it was done then, so it is simply done again.
+REMOVAL_ATTEMPTS = 3
+DEADLOCK = "40P01"
+
+
 @router.delete(
     "/workspaces/{workspace_id}/sample",
     status_code=status.HTTP_204_NO_CONTENT,
@@ -112,7 +120,23 @@ async def create_sample_workspace(
 async def remove_sample_workspace(access: AsOwner, session: SessionDep) -> None:
     """Delete a sample workspace with all its content, for good. Owners only.
 
-    Refused for any workspace that is not a sample.
+    Refused for any workspace that is not a sample. While its content is still being
+    written in the background the removal is tried again; 409 `sample.busy` when it
+    keeps losing: ask again in a moment.
     """
-    await service.remove_sample_workspace(session, access.workspace_id)
-    await session.commit()
+    workspace_id = access.workspace_id
+    for attempt in range(1, REMOVAL_ATTEMPTS + 1):
+        try:
+            await service.remove_sample_workspace(session, workspace_id)
+            await session.commit()
+            return
+        except DBAPIError as error:
+            await session.rollback()
+            if getattr(error.orig, "sqlstate", None) != DEADLOCK:
+                raise
+            if attempt == REMOVAL_ATTEMPTS:
+                raise ApiError(
+                    status.HTTP_409_CONFLICT,
+                    "sample.busy",
+                    "The sample workspace is still being prepared: try again in a moment",
+                ) from error

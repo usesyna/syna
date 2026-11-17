@@ -92,6 +92,12 @@ class AskTurn(Base):
     model: Mapped[str | None] = mapped_column(String(128))
     feedback: Mapped[str | None] = mapped_column(String(8))
     feedback_reason: Mapped[str | None] = mapped_column(Text)
+    # What was searched: the question, or a follow-up made standalone.
+    query: Mapped[str | None] = mapped_column(Text)
+    # Whether the question was counted in the knowledge health feed (nothing points to the entry).
+    logged_unanswered: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    # The asker stopped the answer: ``answer`` is what had been written so far.
+    stopped: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
 
 
 class AskUnanswered(Base):
@@ -132,6 +138,17 @@ class AskUnanswered(Base):
     status: Mapped[str] = mapped_column(String(16), server_default=text("'open'"))
     # The page that now answers it.
     page_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("pages.id", ondelete="SET NULL"))
+    # What an answer voted down relied on: only people who can read all of it see the
+    # entry. Its highest level, its projects and its private audiences ...
+    level_rank: Mapped[int] = mapped_column(Integer, server_default=text("0"))
+    project_ids: Mapped[list[uuid.UUID]] = mapped_column(
+        ARRAY(Uuid), server_default=text("'{}'::uuid[]")
+    )
+    audience_ids: Mapped[list[uuid.UUID]] = mapped_column(
+        ARRAY(Uuid), server_default=text("'{}'::uuid[]")
+    )
+    # ... or, when that could not be established, workspace owners and admins only.
+    admins_only: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
 
 
 class AskPreference(UpdatedAtMixin, Base):

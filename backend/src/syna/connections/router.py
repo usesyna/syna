@@ -336,8 +336,14 @@ async def list_connection_runs(
     cursor: str | None = None,
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
 ) -> ConnectionRunPage:
-    """Sync runs, most recent first."""
+    """Sync runs, most recent first.
+
+    Totals, item errors and summaries that count items are given only to callers who can
+    read everything the connection may import; others get when each run happened and
+    its outcome.
+    """
     connection = await service.get_connection(session, principal, connection_id, manage=True)
+    full = await service.reads_everything(session, principal, connection)
     stmt = select(ConnectionRun).where(ConnectionRun.connection_id == connection.id)
     if cursor is not None:
         stmt = stmt.where(
@@ -350,7 +356,7 @@ async def list_connection_runs(
     )
     page = runs[:limit]
     return ConnectionRunPage(
-        items=[ConnectionRunOut.of(run) for run in page],
+        items=[ConnectionRunOut.of(run, full=full) for run in page],
         next_cursor=_encode_cursor(page[-1].created_at, page[-1].id) if len(runs) > limit else None,
     )
 
@@ -359,15 +365,20 @@ async def list_connection_runs(
 async def list_webhook_deliveries(
     connection_id: uuid.UUID, principal: PrincipalDep, session: SessionDep
 ) -> list[WebhookDeliveryOut]:
-    """The most recent webhook requests received, with their status only."""
+    """The most recent webhook requests received, with their status only.
+
+    How many items each carried, and what applying it did, only for callers who can read
+    everything the connection may import.
+    """
     connection = await service.get_connection(session, principal, connection_id, manage=True)
+    full = await service.reads_everything(session, principal, connection)
     deliveries = await session.scalars(
         select(WebhookDelivery)
         .where(WebhookDelivery.connection_id == connection.id)
         .order_by(WebhookDelivery.created_at.desc(), WebhookDelivery.id.desc())
         .limit(MAX_DELIVERIES)
     )
-    return [WebhookDeliveryOut.of(delivery) for delivery in deliveries]
+    return [WebhookDeliveryOut.of(delivery, full=full) for delivery in deliveries]
 
 
 # --- Actions ----------------------------------------------------------------
@@ -447,7 +458,7 @@ async def keep_restricted_item(
 async def _read_body(request: Request) -> bytes | None:
     """The body, or None when it is larger than the limit."""
     declared = request.headers.get("content-length")
-    if declared and declared.isdigit() and int(declared) > MAX_WEBHOOK_BYTES:
+    if declared and declared.isascii() and declared.isdigit() and int(declared) > MAX_WEBHOOK_BYTES:
         return None
     body = bytearray()
     async for chunk in request.stream():

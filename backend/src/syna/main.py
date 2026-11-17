@@ -8,6 +8,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from syna import errors, openapi
 from syna.api import api_router
+from syna.capture import service as capture_service
 from syna.config import get_settings
 from syna.cross_site import CrossSiteMiddleware
 from syna.crypto import verify_secret_key
@@ -16,7 +17,13 @@ from syna.events import RequestContextMiddleware
 from syna.extensions import load_extensions, registry
 from syna.files import service as files_service
 from syna.instance.setup import announce_setup_token
-from syna.limits import MB, MULTIPART_ENVELOPE, BodySizeLimitMiddleware
+from syna.limits import (
+    EMOJI_MAX_BYTES,
+    INCOMING_WEBHOOK_MAX_BYTES,
+    MB,
+    MULTIPART_ENVELOPE,
+    BodySizeLimitMiddleware,
+)
 from syna.mcp import server as mcp_server
 
 API_PREFIX = "/api/v1"
@@ -30,7 +37,10 @@ def _upload_limit() -> int:
 # every other request gets SYNA_REQUEST_MAX_MB.
 BODY_LIMITS = (
     (rf"{API_PREFIX}/projects/[^/]+/attachments", _upload_limit),
+    (rf"{API_PREFIX}/conversations/[^/]+/attachments", _upload_limit),
     (rf"{API_PREFIX}/whiteboards/[^/]+/images", _upload_limit),
+    (rf"{API_PREFIX}/workspaces/[^/]+/emoji", lambda: EMOJI_MAX_BYTES + MULTIPART_ENVELOPE),
+    (rf"{API_PREFIX}/hooks/channels/[^/]+", lambda: INCOMING_WEBHOOK_MAX_BYTES),
     (
         rf"{API_PREFIX}/projects/[^/]+/files",
         lambda: files_service.MAX_FILES_PER_UPLOAD * get_settings().upload_max_mb * MB + 256 * 1024,
@@ -43,6 +53,8 @@ BODY_LIMITS = (
         rf"{API_PREFIX}/whiteboards/[^/]+/scene",
         lambda: max(get_settings().realtime_max_document_bytes, get_settings().request_max_mb * MB),
     ),
+    # Quick capture takes a selection and a note, never a file: far below the default.
+    (rf"{API_PREFIX}/capture(/.*)?", lambda: capture_service.MAX_BODY_BYTES),
 )
 
 

@@ -70,6 +70,12 @@ nothing to the plain text and so never reaches the memory mirror; public share
 links strip it. When it disappears from the document the thread stays, shown
 as detached with the passage quoted when it was created.
 
+Someone who may only view a page cannot write the mark (the server drops their document
+edits): the server writes it for them, and nothing else (:func:`anchor_passage`). A passage
+is a block, by the ``id`` of its ``blockContainer``, and a range of the text of that block
+in UTF-16 code units, the unit of a browser string, where an inline node counts for the
+text it reads as in the plain text (a line break one unit, a mention none).
+
 Attachments
 -----------
 A media block (``image``, ``file``, ``video``, ``audio``) that shows an
@@ -84,7 +90,7 @@ A region of a page that an automation rule keeps up to date
 ``none``) whose nested blocks are what the rule generated::
 
     blockContainer {id}
-      livingBlock {ruleId, updatedAt, sources, status, contentHash}
+      livingBlock {ruleId, updatedAt, sources, status, state, contentHash}
       blockGroup
         blockContainer {id}
           bulletListItem
@@ -96,8 +102,12 @@ All attributes are strings: ``ruleId`` is the rule that owns the block,
 ``updatedAt`` the ISO 8601 time of the last change of its content,
 ``sources`` a JSON array of the memory item ids it cites, ``status`` is
 ``pending`` (not generated yet), ``ready`` or ``empty`` (nothing found: the
-nested block says so) and ``contentHash`` identifies the generated content, so
-an unchanged result is not written again. In ProseMirror JSON the block reads
+nested block says so). ``state`` is what clients translate (the nested text is
+for clients that only read text): ``preparing`` (waiting for its first
+refresh), ``pending`` (emptied, waiting for a refresh), ``ready``, ``empty`` or
+``failed`` (the last refresh failed; what is shown is from before).
+``contentHash`` identifies the generated content, so an unchanged result is not
+written again. In ProseMirror JSON the block reads
 ``{"type": "livingBlock", "attrs": {"ruleId": ..., ...}}`` followed by the
 ``blockGroup`` of its content.
 
@@ -107,12 +117,68 @@ touched. People may edit the nested blocks, which the next refresh replaces.
 Detaching replaces the block by its nested blocks, which become ordinary
 content. A ``livingBlock`` without a rule that owns it is ignored.
 
+Embedded whiteboards
+--------------------
+A whiteboard (``syna.whiteboards``) shown in a page is a block of type
+``whiteboard`` (content ``none``) whose one attribute ``whiteboardId`` holds
+the id of the whiteboard as a string::
+
+    blockContainer {id}
+      whiteboard {whiteboardId: "<whiteboard id>"}
+
+In ProseMirror JSON it reads ``{"type": "whiteboard", "attrs": {"whiteboardId":
+...}}``. Like the inline references it carries only the id: the whiteboard is
+never copied into the page, adds nothing to the plain text, and what a reader
+sees of it (title, level, preview) is decided when the page is read
+(``GET /pages/{id}/references``, ``GET /whiteboards/{id}/preview``). The server
+keeps it in ``page_references`` as a target of kind ``whiteboard``.
+
+Embedded databases
+------------------
+A database shown in a page (an inline database, or a view of one kept
+elsewhere) is a block of type ``databaseView`` (content ``none``) with the id
+of the database page in ``databaseId`` and, optionally, one of its saved views
+in ``viewId`` (missing, deleted or of another database: the first view)::
+
+    blockContainer {id}
+      databaseView {databaseId: "<database page id>", viewId: "<view id>"}
+
+In ProseMirror JSON: ``{"type": "databaseView", "attrs": {"databaseId": ...,
+"viewId": ...}}``. A database is a page, so the block is a reference of kind
+``page`` to it, resolved like a page mention. Its rows are never copied into
+the page: the editor reads them through the database query endpoints, which
+filter them for the reader, and they add nothing to the plain text. An inline
+database is a database page created under the page that shows it.
+
+Columns
+-------
+A page can be laid out in columns (the editor's ``@blocknote/xl-multi-column``).
+A ``columnList`` sits among the blocks of a ``blockGroup`` and holds two or more
+``column`` elements, each holding ordinary blocks; ``width`` is the share of
+the row a column takes (a number, 1 by default)::
+
+    blockGroup
+      blockContainer {id} ...
+      columnList {id}
+        column {id, width: 1.4}
+          blockContainer {id} ...
+        column {id, width: 0.6}
+          blockContainer {id} ...
+
+Columns are layout only: every reader of the document sees the blocks inside
+them exactly as at the top level, in reading order (the first column top to
+bottom, then the next). Readers walk the document with :func:`nodes` (the JSON
+snapshot) and :func:`block_containers` (the Yjs document), which go through
+columns like through any other element.
+
 Other kinds of page (whiteboards, databases) lay out their document on their
 own; the server stores and synchronizes it without interpreting it.
 """
 
+import hashlib
 import math
 import uuid
+from collections.abc import Iterator
 from typing import Any
 
 from pycrdt import Doc, XmlElement, XmlFragment, XmlText
@@ -126,6 +192,17 @@ PAGE_MENTION = "pageMention"
 MENTION_ATTRIBUTE = "pageId"
 USER_MENTION = "userMention"
 USER_ATTRIBUTE = "userId"
+# The block that shows a whiteboard (see "Embedded whiteboards").
+WHITEBOARD_BLOCK = "whiteboard"
+WHITEBOARD_ATTRIBUTE = "whiteboardId"
+# The block that shows a database (see "Embedded databases").
+DATABASE_VIEW_BLOCK = "databaseView"
+DATABASE_ATTRIBUTE = "databaseId"
+VIEW_ATTRIBUTE = "viewId"
+# The layout blocks of columns (see "Columns").
+COLUMN_LIST = "columnList"
+COLUMN = "column"
+COLUMN_WIDTH_ATTRIBUTE = "width"
 # The mark of a passage a comment thread is anchored to (see "Comment anchors").
 COMMENT_ANCHOR = "commentAnchor"
 ANCHOR_ATTRIBUTE = "threadId"
@@ -150,6 +227,105 @@ def is_comment_anchor(mark_type: Any) -> bool:
     return isinstance(mark_type, str) and (
         mark_type == COMMENT_ANCHOR or mark_type.startswith(f"{COMMENT_ANCHOR}--")
     )
+
+
+class AnchorError(ValueError):
+    """The passage is not where it was said to be: the block is gone, or its text is not."""
+
+
+def _is_anchored(node: XmlText, thread_id: str) -> bool:
+    for _, attributes in node.diff():
+        for key, value in (attributes or {}).items():
+            if (
+                is_comment_anchor(key)
+                and isinstance(value, dict)
+                and value.get(ANCHOR_ATTRIBUTE) == thread_id
+            ):
+                return True
+    return False
+
+
+def _find_block(node: XmlElement | XmlFragment, block_id: str) -> XmlElement | None:
+    for child in node.children:
+        if not isinstance(child, XmlElement):
+            continue
+        if child.tag == "blockContainer" and child.attributes.get("id") == block_id:
+            return child
+        found = _find_block(child, block_id)
+        if found is not None:
+            return found
+    return None
+
+
+def _units(text: str) -> int:
+    return len(text.encode("utf-16-le")) // 2
+
+
+def _slice(text: str, start: int, end: int) -> str:
+    """The part of ``text`` between two UTF-16 positions; a position inside a surrogate
+    pair is not a position."""
+    units = text.encode("utf-16-le")
+    try:
+        return units[2 * start : 2 * end].decode("utf-16-le")
+    except UnicodeDecodeError:
+        raise AnchorError("The range starts or ends inside a character") from None
+
+
+def anchor_passage(
+    doc: Doc, thread_id: str, block_id: str, start: int, end: int, quote: str
+) -> bool:
+    """Mark a passage of a doc page with the anchor of a comment thread, changing nothing else.
+
+    ``start`` and ``end`` are positions in the text of the block (see "Comment anchors");
+    the text between them must be ``quote``, the passage as the thread was opened on it.
+    Returns whether the document changed: it does not when the thread is already
+    anchored. Raises :class:`AnchorError` when the passage is not there.
+    """
+    thread_id = thread_id.lower()
+    block = _find_block(_fragment(doc), block_id)
+    content = None
+    if block is not None:
+        content = next(
+            (
+                child
+                for child in block.children
+                if isinstance(child, XmlElement) and child.tag != "blockGroup"
+            ),
+            None,
+        )
+    if content is None or not any(isinstance(child, XmlText) for child in content.children):
+        raise AnchorError("There is no text there")
+    pieces: list[tuple[XmlText | None, str]] = []
+    for child in content.children:
+        if isinstance(child, XmlText):
+            raw = [chunk for chunk, _ in child.diff()]
+            if any(not isinstance(chunk, str) for chunk in raw) or "\x00" in "".join(raw):
+                raise AnchorError("This text cannot be anchored")
+            pieces.append((child, _text(child)))
+        else:
+            pieces.append((None, _inline(child)))
+    if any(node is not None and _is_anchored(node, thread_id) for node, _ in pieces):
+        return False
+    block_text = "".join(text for _, text in pieces)
+    if not 0 <= start < end <= _units(block_text) or _slice(block_text, start, end) != quote:
+        raise AnchorError("The text there is not the passage of the thread")
+    mark = {
+        f"{COMMENT_ANCHOR}--{hashlib.sha256(thread_id.encode()).hexdigest()[:16]}": {
+            ANCHOR_ATTRIBUTE: thread_id
+        }
+    }
+    position = 0
+    with doc.transaction():
+        for node, text in pieces:
+            length = _units(text)
+            first, last = max(start, position), min(end, position + length)
+            if node is not None and first < last:
+                local = first - position, last - position
+                head = len(_slice(text, 0, local[0]).encode())
+                size = len(_slice(text, *local).encode())
+                node.format(head, head + size, mark)
+            position += length
+    return True
 
 
 def load(state: bytes | None) -> Doc:
@@ -278,20 +454,36 @@ def _text_nodes(node: XmlText) -> list[Json]:
     return nodes
 
 
+def nodes(snapshot: Any) -> Iterator[Json]:
+    """Every node of a JSON snapshot, depth first in document order.
+
+    Blocks inside columns come in reading order, like any other nested content.
+    """
+    pending: list[Any] = [snapshot]
+    while pending:
+        node = pending.pop()
+        if isinstance(node, list):
+            pending.extend(reversed(node))
+        elif isinstance(node, dict):
+            yield node
+            content = node.get("content")
+            if isinstance(content, list):
+                pending.extend(reversed(content))
+
+
 def references(snapshot: Json | None) -> tuple[set[uuid.UUID], set[uuid.UUID]]:
-    """The ids of the memory items cited and of the pages mentioned in a JSON snapshot."""
+    """The ids of the memory items cited and of the pages mentioned in a JSON snapshot.
+
+    A database shown in the page (``databaseView``) is one of the pages.
+    """
     items: set[uuid.UUID] = set()
     pages: set[uuid.UUID] = set()
     targets = {
         MEMORY_CITATION: (CITATION_ATTRIBUTE, items),
         PAGE_MENTION: (MENTION_ATTRIBUTE, pages),
+        DATABASE_VIEW_BLOCK: (DATABASE_ATTRIBUTE, pages),
     }
-    pending: list[Any] = [snapshot]
-    while pending:
-        node = pending.pop()
-        if not isinstance(node, dict):
-            continue
-        pending.extend(node.get("content") or [])
+    for node in nodes(snapshot):
         target = targets.get(node.get("type"))
         if target is None:
             continue
@@ -302,6 +494,27 @@ def references(snapshot: Json | None) -> tuple[set[uuid.UUID], set[uuid.UUID]]:
         except (ValueError, TypeError, AttributeError):
             continue
     return items, pages
+
+
+def block_targets(snapshot: Json | None, block_type: str, attribute: str) -> list[uuid.UUID]:
+    """The ids held by the blocks of one type in a JSON snapshot, in document order, once each.
+
+    An id that is not a UUID is ignored.
+    """
+    found: dict[uuid.UUID, None] = {}
+    for node in nodes(snapshot):
+        if node.get("type") != block_type:
+            continue
+        try:
+            found.setdefault(uuid.UUID(str((node.get("attrs") or {}).get(attribute))), None)
+        except ValueError:
+            continue
+    return list(found)
+
+
+def embedded_whiteboards(snapshot: Json | None) -> list[uuid.UUID]:
+    """The whiteboards a page shows, in document order (see "Embedded whiteboards")."""
+    return block_targets(snapshot, WHITEBOARD_BLOCK, WHITEBOARD_ATTRIBUTE)
 
 
 def from_text(text: str) -> Json:
@@ -379,3 +592,92 @@ def _append(parent: XmlElement | XmlFragment, nodes: list[Json]) -> None:
         for key, value in node.get("attrs", {}).items():
             element.attributes[key] = value
         _append(element, node.get("content", []))
+
+
+# --- Living blocks ----------------------------------------------------------
+
+LIVING_BLOCK = "livingBlock"
+LIVING_PLACEHOLDER = "This block is waiting to be refreshed."
+
+
+def block_containers(
+    node: XmlElement | XmlFragment, *, into_living: bool = False
+) -> Iterator[tuple[XmlElement | XmlFragment, int, XmlElement]]:
+    """Every ``blockContainer`` under ``node`` in reading order, with its parent and position.
+
+    Columns are gone through like any other element. What a living block holds
+    (replaced at every refresh) is skipped unless ``into_living``. Collect the
+    results before changing the document.
+    """
+    for index, child in enumerate(node.children):
+        if not isinstance(child, XmlElement):
+            continue
+        if child.tag != "blockContainer":
+            yield from block_containers(child, into_living=into_living)
+            continue
+        yield node, index, child
+        if into_living or not is_living_container(child):
+            yield from block_containers(child, into_living=into_living)
+
+
+def is_living_container(container: XmlElement) -> bool:
+    """Whether a ``blockContainer`` is the container of a living block."""
+    first = next((sub for sub in container.children if isinstance(sub, XmlElement)), None)
+    return first is not None and first.tag == LIVING_BLOCK
+
+
+def _living_containers(node: XmlElement | XmlFragment) -> list[XmlElement]:
+    """The containers of the living blocks under ``node``, outermost first."""
+    return [
+        container for _, _, container in block_containers(node) if is_living_container(container)
+    ]
+
+
+def living_block_elements(doc: Doc) -> list[XmlElement]:
+    """The ``livingBlock`` element of every living block of the document."""
+    return [
+        next(child for child in container.children if isinstance(child, XmlElement))
+        for container in _living_containers(_fragment(doc))
+    ]
+
+
+def blank_living_blocks(doc: Doc, rule_ids: set[str] | None = None) -> bool:
+    """Replace what living blocks hold by a placeholder, pending a refresh; all, or a rule's.
+
+    Generated content is only as readable as its sources are now: a revision
+    never serves it, and a block whose sources changed waits for its rule.
+    Returns whether anything changed.
+    """
+    changed = False
+    with doc.transaction():
+        for container in _living_containers(_fragment(doc)):
+            elements = [child for child in container.children if isinstance(child, XmlElement)]
+            block = elements[0]
+            if rule_ids is not None and block.attributes.get("ruleId") not in rule_ids:
+                continue
+            group = next((child for child in elements[1:] if child.tag == "blockGroup"), None)
+            if group is None:
+                group = container.children.append(XmlElement("blockGroup"))
+            for key, value in (
+                ("updatedAt", ""),
+                ("sources", "[]"),
+                ("status", "pending"),
+                ("state", "pending"),
+            ):
+                block.attributes[key] = value
+            if "contentHash" in block.attributes:
+                del block.attributes["contentHash"]
+            del group.children[:]
+            _append(group, [_placeholder()])
+            changed = True
+    return changed
+
+
+def _placeholder() -> Json:
+    style = {"backgroundColor": "default", "textColor": "default", "textAlignment": "left"}
+    paragraph = {
+        "type": "paragraph",
+        "attrs": style,
+        "content": [{"type": "text", "text": LIVING_PLACEHOLDER}],
+    }
+    return {"type": "blockContainer", "attrs": {"id": str(uuid.uuid4())}, "content": [paragraph]}

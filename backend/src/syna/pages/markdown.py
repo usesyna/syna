@@ -4,7 +4,9 @@
 strikethrough and task lists, optionally Obsidian ``[[wikilinks]]``) into the
 ProseMirror JSON of a doc page, the layout described in ``syna.pages.document``:
 ``document.replace_content(doc, content)`` writes it into a Yjs document.
-:func:`page_content_to_markdown` goes the other way, for export.
+:func:`page_content_to_markdown` goes the other way, for export. Markdown has
+no columns: the blocks of a page laid out in columns are written one column
+after the other, in reading order, and nothing makes columns from Markdown.
 
 Markdown is untrusted input: raw HTML is kept as text, link and image targets go
 through resolvers, and only ``http``, ``https``, ``mailto`` and relative
@@ -30,7 +32,17 @@ type Json = dict[str, Any]
 
 # Where a link to another page points; the frontend routes it to the page.
 PAGE_LINK_PREFIX = "/pages/"
+# The blocks of an embedded whiteboard and database (``syna.pages.document``), written as
+# a link line.
+WHITEBOARD_BLOCK = "whiteboard"
+DATABASE_VIEW_BLOCK = "databaseView"
+_EMBEDS = {
+    WHITEBOARD_BLOCK: ("whiteboardId", "Whiteboard", "/whiteboards/"),
+    DATABASE_VIEW_BLOCK: ("databaseId", "Database", PAGE_LINK_PREFIX),
+}
 MAX_HEADING_LEVEL = 3
+# The layout block of columns (``syna.pages.document``): its ``column`` elements hold blocks.
+COLUMN_LIST = "columnList"
 
 _BLOCK_ATTRIBUTES = {"backgroundColor": "default", "textColor": "default", "textAlignment": "left"}
 _SAFE_SCHEMES = ("http:", "https:", "mailto:")
@@ -557,6 +569,14 @@ def _block_markdown(block: Json, number: int) -> tuple[str, int]:
         return f"[{_escape(name)}]({_destination(attrs.get('url'))})", 0
     if kind == "divider":
         return "---", 0
+    if kind in _EMBEDS:
+        # Only the address: whether the reader may see the title is not known here.
+        attribute, label, prefix = _EMBEDS[kind]
+        try:
+            target = uuid.UUID(str(attrs.get(attribute)))
+        except ValueError:
+            return "", 0
+        return f"[{label}]({prefix}{target})", 0
     return _escape_line_starts(_escape(_plain(block))), 0
 
 
@@ -568,6 +588,14 @@ def _group_markdown(group: Json) -> str:
     previous: str | None = None
     number = 0
     for container in group.get("content", []):
+        if container.get("type") == COLUMN_LIST:
+            # Layout only: each column is written as blocks of its own, one after the other.
+            for column in container.get("content", []):
+                inner = _group_markdown(column)
+                if inner:
+                    parts.append(("\n\n" if parts else "") + inner)
+            previous = None
+            continue
         children = container.get("content", [])
         block = next((c for c in children if c.get("type") != "blockGroup"), None)
         nested = next((c for c in children if c.get("type") == "blockGroup"), None)
@@ -585,7 +613,7 @@ def _group_markdown(group: Json) -> str:
                 )
                 separator = "\n" if all_items else "\n\n"
                 text = text + separator + _indent(inner, indent or 4)
-        if not text.strip() and kind == "paragraph":
+        if not text.strip() and kind in ("paragraph", *_EMBEDS):
             previous = kind
             continue
         # Items of one list stay together; a list of another kind starts after a blank line.

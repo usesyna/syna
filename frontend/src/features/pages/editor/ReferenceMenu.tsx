@@ -1,0 +1,304 @@
+import { SuggestionMenu } from '@blocknote/core/extensions'
+import { SuggestionMenuController, useBlockNoteEditor, useExtensionState } from '@blocknote/react'
+import type { DefaultReactSuggestionItem, SuggestionMenuProps } from '@blocknote/react'
+import { useQueryClient } from '@tanstack/react-query'
+import { FileText } from 'lucide-react'
+import { useCallback, useEffect } from 'react'
+import { useTranslation } from 'react-i18next'
+import { api, unwrap } from '@/api/client'
+import { useProjects } from '@/api/hooks'
+import { Kbd } from '@/components/ui/Kbd'
+import { Spinner } from '@/components/ui/Spinner'
+import { iconSm } from '@/components/ui/icon'
+import { ItemIcon, ItemLevel, useTypeName } from '@/features/memories/marks'
+import { suggest, suggestionPlace } from '@/features/search/api'
+import type { MemoryKind } from '@/features/search/api'
+import { cn } from '@/lib/cn'
+import { pageKeys } from '../api'
+import { recentPageIds } from '../recent'
+import { useReferences } from './references'
+import type { PageEditor } from './schema'
+
+export type PickerMode = 'all' | 'memory' | 'page'
+
+const TRIGGER = '@'
+// Fast enough to follow typing, slow enough to skip most keystrokes.
+const TYPING_MS = 80
+const RECENT = 5
+
+// What the slash menu asked for, until the picker closes. One picker is open at a time.
+let mode: PickerMode = 'all'
+// What was typed after "@", for the hint shown while nothing is listed.
+let lastQuery = ''
+
+/** Opens the picker from a command, for citations or page links only. */
+export function openReferencePicker(editor: PageEditor, next: Exclude<PickerMode, 'all'>) {
+  mode = next
+  editor.getExtension(SuggestionMenu)?.openSuggestionMenu(TRIGGER, {
+    deleteTriggerCharacter: true,
+    ignoreQueryLength: true,
+  })
+}
+
+interface ReferenceItem extends DefaultReactSuggestionItem {
+  key: string
+  target: 'page' | 'memory'
+  id: string
+  kind?: MemoryKind
+  sourceType?: string
+  itemType?: string
+  projectId?: string
+  /** Where the server says it lives, for results; recent pages use the project list. */
+  place?: string
+  levelRank?: number
+}
+
+const MEMORY_KINDS: MemoryKind[] = ['source', 'fact']
+
+/**
+ * The "@" picker: pages and memories whose title starts like what is typed,
+ * inserted as a page mention or a memory citation. Two keystrokes to a citation.
+ */
+export function ReferenceMenu() {
+  const { t } = useTranslation('pages')
+  const editor = useBlockNoteEditor() as unknown as PageEditor
+  const references = useReferences()
+  const queryClient = useQueryClient()
+  const workspace = references?.workspace
+  // The mode chosen in the slash menu lasts until the picker closes.
+  const open = useExtensionState(SuggestionMenu, {
+    selector: (state) => Boolean(state?.show) && state?.triggerCharacter === TRIGGER,
+  })
+  useEffect(() => {
+    if (!open) mode = 'all'
+  }, [open])
+
+  const getItems = useCallback(
+    async (query: string): Promise<ReferenceItem[]> => {
+      lastQuery = query
+      if (!workspace || !references) return []
+      const text = query.trim()
+      if (!text) {
+        if (mode === 'memory') return []
+        const pages = await Promise.all(
+          recentPageIds(workspace.id)
+            .filter((id) => id !== references.pageId)
+            .slice(0, RECENT)
+            .map((id) =>
+              queryClient
+                .fetchQuery({
+                  queryKey: pageKeys.page(id),
+                  queryFn: () =>
+                    unwrap(
+                      api.GET('/api/v1/pages/{page_id}', { params: { path: { page_id: id } } }),
+                    ),
+                  staleTime: 60_000,
+                })
+                .catch(() => null),
+            ),
+        )
+        return pages
+          .filter((page) => page && !page.trashed_at)
+          .map((page) => ({
+            key: `page-${page!.id}`,
+            target: 'page' as const,
+            id: page!.id,
+            title: page!.title || t('untitled'),
+            group: t('references.recent'),
+            projectId: page!.project_id,
+            levelRank: page!.level_rank,
+            onItemClick: () => {},
+          }))
+      }
+      await new Promise((resolve) => setTimeout(resolve, TYPING_MS))
+      const kinds =
+        mode === 'memory' ? MEMORY_KINDS : mode === 'page' ? ['page' as const] : undefined
+      try {
+        const found = await suggest({ q: text, workspaceId: workspace.id, kinds, limit: 8 })
+        const items: ReferenceItem[] = found
+          .filter((item) => item.page_id !== references.pageId)
+          .map((item) =>
+            item.page_id
+              ? {
+                  key: `page-${item.page_id}`,
+                  target: 'page',
+                  id: item.page_id,
+                  title: item.title,
+                  group: t('references.pages'),
+                  projectId: item.project_id,
+                  place: suggestionPlace(item, workspace.id),
+                  levelRank: item.level_rank,
+                  onItemClick: () => {},
+                }
+              : {
+                  key: `memory-${item.item_id}`,
+                  target: 'memory',
+                  id: item.item_id,
+                  title: item.title,
+                  group: t('references.memories'),
+                  kind: item.kind,
+                  sourceType: item.source_type,
+                  itemType: item.item_type,
+                  projectId: item.project_id,
+                  place: suggestionPlace(item, workspace.id),
+                  levelRank: item.level_rank,
+                  onItemClick: () => {},
+                },
+          )
+        // Pages first, then memories, keeping the order of relevance inside each.
+        return [
+          ...items.filter((item) => item.target === 'page'),
+          ...items.filter((item) => item.target === 'memory'),
+        ]
+      } catch {
+        return []
+      }
+    },
+    [workspace, references, queryClient, t],
+  )
+
+  const insert = useCallback(
+    (item: ReferenceItem) => {
+      references?.remember(item.id, {
+        title: item.title,
+        kind: item.kind,
+        sourceType: item.sourceType,
+      })
+      editor.insertInlineContent([
+        item.target === 'page'
+          ? { type: 'pageMention', props: { pageId: item.id } }
+          : { type: 'memoryCitation', props: { itemId: item.id } },
+        ' ',
+      ])
+    },
+    [editor, references],
+  )
+
+  if (!references) return null
+  return (
+    <SuggestionMenuController
+      triggerCharacter={TRIGGER}
+      getItems={getItems}
+      onItemClick={insert}
+      suggestionMenuComponent={ReferenceList}
+    />
+  )
+}
+
+function ReferenceList({
+  items,
+  loadingState,
+  selectedIndex,
+  onItemClick,
+}: SuggestionMenuProps<ReferenceItem>) {
+  const { t } = useTranslation('pages')
+  const references = useReferences()
+  const typeName = useTypeName()
+  const projects = useProjects(references?.workspace.id).data
+  const projectName = new Map(projects?.map((project) => [project.id, project.name]))
+  const personal = references?.workspace.kind === 'personal'
+  const current = mode
+  const loading = loadingState !== 'loaded'
+  const selected = Math.min(selectedIndex ?? 0, items.length - 1)
+
+  return (
+    <div
+      id="bn-suggestion-menu"
+      role="listbox"
+      aria-label={
+        current === 'memory'
+          ? t('references.cite')
+          : current === 'page'
+            ? t('references.link')
+            : t('references.label')
+      }
+      className="w-88 max-w-[calc(100vw-1rem)] overflow-hidden rounded-md border border-border-strong bg-raised text-sm text-fg shadow-pop"
+    >
+      {current !== 'all' ? (
+        <div className="border-b border-border px-3 py-2 text-xs font-semibold text-fg-muted">
+          {current === 'memory' ? t('references.cite') : t('references.link')}
+        </div>
+      ) : null}
+      <div className="max-h-80 overflow-y-auto p-1">
+        {items.map((item, index) => {
+          const header =
+            current === 'all' && (index === 0 || items[index - 1]!.group !== item.group)
+          return (
+            <div key={item.key}>
+              {header ? (
+                <div
+                  className="px-2 pt-2 pb-1 text-xs font-semibold text-fg-subtle"
+                  role="presentation"
+                >
+                  {item.group}
+                </div>
+              ) : null}
+              <div
+                id={`bn-suggestion-menu-item-${index}`}
+                role="option"
+                aria-selected={index === selected}
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => onItemClick?.(item)}
+                className={cn(
+                  'flex min-h-9 cursor-pointer items-center gap-2.5 rounded-sm px-2 py-1 transition-colors duration-(--duration-fast)',
+                  index === selected ? 'bg-muted' : 'hover:bg-subtle',
+                )}
+              >
+                {item.target === 'page' ? (
+                  <FileText aria-hidden className={cn(iconSm, 'shrink-0 text-fg-subtle')} />
+                ) : (
+                  <ItemIcon
+                    item={{ kind: item.kind, source_type: item.sourceType }}
+                    className={cn(iconSm, 'shrink-0')}
+                  />
+                )}
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate font-medium">{item.title}</span>
+                  <span className="block truncate text-xs text-fg-subtle">
+                    {[
+                      item.target === 'memory'
+                        ? typeName({ kind: item.kind, item_type: item.itemType })
+                        : null,
+                      item.place ?? (item.projectId ? projectName.get(item.projectId) : null),
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </span>
+                </span>
+                {personal || item.levelRank === undefined ? null : (
+                  <ItemLevel rank={item.levelRank} plain className="shrink-0 text-xs" />
+                )}
+              </div>
+            </div>
+          )
+        })}
+        {items.length === 0 ? (
+          <div
+            className="flex min-h-9 items-center gap-2 px-2 py-2 text-fg-subtle"
+            role="presentation"
+          >
+            {loading ? <Spinner /> : null}
+            {loading
+              ? t('references.searching')
+              : lastQuery.trim()
+                ? t('references.empty')
+                : current === 'memory'
+                  ? t('references.typeMemory')
+                  : t('references.type')}
+          </div>
+        ) : null}
+      </div>
+      <div className="flex items-center gap-3 border-t border-border bg-subtle px-3 py-1.5 text-xs text-fg-subtle">
+        <span className="inline-flex items-center gap-1">
+          <Kbd>↑</Kbd>
+          <Kbd>↓</Kbd>
+        </span>
+        <span className="inline-flex items-center gap-1">
+          <Kbd>↵</Kbd>
+          {t('references.insert')}
+        </span>
+        {loading && items.length ? <Spinner className="ml-auto" /> : null}
+      </div>
+    </div>
+  )
+}

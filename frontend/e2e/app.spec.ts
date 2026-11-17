@@ -1,5 +1,7 @@
 import { expect, test } from '@playwright/test'
 import type { Browser, BrowserContext, Page } from '@playwright/test'
+import { watchConsole } from './support'
+import { goTo } from './palette'
 
 // Must match e2e/stack.py.
 const SETUP_TOKEN = 'e2e-setup-token'
@@ -29,7 +31,7 @@ async function signIn(target: Page, person: { email: string; password: string })
 }
 
 async function openUserMenu(target: Page) {
-  await target.getByRole('button', { name: 'Preferences' }).click()
+  await target.getByRole('button', { name: /^Account menu:/ }).click()
 }
 
 async function newPage(browser: Browser): Promise<[BrowserContext, Page]> {
@@ -68,6 +70,7 @@ test('first run: setup creates the admin and lands in a personal workspace', asy
 })
 
 test('sign out, refused sign in, and sign in back to the page asked for', async () => {
+  const consoleProblems = watchConsole(page)
   await openUserMenu(page)
   await page.getByRole('menuitem', { name: 'Sign out' }).click()
   await expect(page).toHaveURL(/\/login$/)
@@ -81,6 +84,8 @@ test('sign out, refused sign in, and sign in back to the page asked for', async 
   await signIn(page, ada)
   await expect(page).toHaveURL(/\/account\/tokens$/)
   await expect(page.getByRole('heading', { name: 'Access tokens' })).toBeVisible()
+  // Signing out and in again logs nothing the app did wrong.
+  expect(consoleProblems).toEqual([])
 })
 
 test('create a company workspace and a project in it', async () => {
@@ -169,20 +174,26 @@ test('create an access token, use it, and revoke it', async ({ request }) => {
 
   const dialog = page.getByRole('dialog', { name: 'Create an access token' })
   await dialog.getByRole('textbox', { name: 'Name' }).fill('Laptop script')
-  await dialog.getByLabel('Workspaces').selectOption({ label: 'Acme Corp' })
+  await dialog.getByLabel('Workspace', { exact: true }).selectOption({ label: 'Acme Corp' })
+  await dialog.getByRole('radio', { name: 'Only some projects' }).click()
   await dialog.getByRole('checkbox', { name: 'Atlas' }).click()
-  await dialog.getByLabel('Highest level it can see').selectOption({ label: 'Internal' })
-  await dialog.getByLabel('Expires').selectOption({ label: 'In 30 days' })
-  await dialog.getByRole('button', { name: 'Create token' }).click()
+  await dialog.getByRole('radio', { name: 'Internal' }).click()
+  await dialog.getByRole('radio', { name: '30 days' }).click()
+  await dialog.getByRole('button', { name: 'Review' }).click()
+  const review = page.getByRole('dialog', { name: 'Review before you create' })
+  await expect(review.getByRole('heading', { name: 'It will never be able to' })).toBeVisible()
+  await review.getByRole('button', { name: 'Create token' }).click()
 
   const shown = page.getByRole('dialog', { name: 'Your new token' })
   const token = await shown.getByRole('textbox', { name: 'Access token' }).inputValue()
   expect(token).toMatch(/^syna_pat_/)
   await shown.getByRole('button', { name: "I've copied it" }).click()
 
-  const row = page.getByRole('row', { name: /Laptop script/ })
+  const row = page.getByRole('listitem').filter({ hasText: 'Laptop script' })
   await expect(row).toContainText('Read only')
-  await expect(row).toContainText('Acme Corp, 1 project, up to Internal')
+  await expect(row).toContainText(
+    "Reads in Acme Corp, only the project Atlas, up to Internal. Can't change anything.",
+  )
 
   const auth = { Authorization: `Bearer ${token}` }
   expect((await request.get('/api/v1/auth/me', { headers: auth })).status()).toBe(200)
@@ -196,13 +207,18 @@ test('create an access token, use it, and revoke it', async ({ request }) => {
 test('an expired session sends to sign in, and back to the same page', async () => {
   await page.goto('/w/acme-corp')
   await expect(page.getByRole('heading', { name: 'Welcome, Ada' })).toBeVisible()
+  // Let the home finish loading, so that the first request without a session is the click.
+  await page.waitForLoadState('networkidle')
   await context.clearCookies()
 
-  await page.getByRole('link', { name: 'People', exact: true }).click()
-  await expect(page).toHaveURL(/\/login\?next=%2Fw%2Facme-corp%2Fpeople$/)
+  // A link of the sidebar: the palette would ask the server while typing.
+  await page
+    .getByRole('complementary', { name: 'Workspace' })
+    .getByRole('link', { name: 'General', exact: true })
+    .click()
+  await expect(page).toHaveURL(/\/login\?next=%2Fw%2Facme-corp%2Fp%2Fgeneral$/)
   await signIn(page, ada)
-  await expect(page).toHaveURL(/\/w\/acme-corp\/people$/)
-  await expect(page.getByRole('heading', { name: 'People', level: 1 })).toBeVisible()
+  await expect(page).toHaveURL(/\/w\/acme-corp\/p\/general$/)
 })
 
 // --- Administration -----------------------------------------------------------
@@ -216,9 +232,9 @@ async function memberAction(name: string, action: string) {
   await page.getByRole('menuitem', { name: action }).click()
 }
 
-test('workspace settings open from the sidebar, people first', async () => {
+test('workspace settings open from the palette, people first', async () => {
   await page.goto('/w/acme-corp')
-  await page.getByRole('link', { name: 'Settings', exact: true }).click()
+  await goTo(page, 'Settings')
   await expect(page).toHaveURL(/\/w\/acme-corp\/settings$/)
   await expect(page.getByRole('heading', { name: 'General', level: 1 })).toBeVisible()
 
@@ -303,9 +319,17 @@ test('add a confidentiality level and rename it', async () => {
 })
 
 test('change the settings and the members of a project', async () => {
-  await page.goto('/w/acme-corp/settings/projects')
-  await page.getByRole('table').getByRole('link', { name: 'Atlas' }).click()
-  await expect(page).toHaveURL(/\/settings\/projects\/atlas$/)
+  // Projects are listed under "All projects"; their settings are a tab of their page.
+  await page.goto('/w/acme-corp/projects')
+  await page
+    .getByRole('list', { name: 'All projects' })
+    .getByRole('link', { name: 'Atlas' })
+    .click()
+  await page
+    .getByRole('navigation', { name: 'Sections of Atlas' })
+    .getByRole('link', { name: 'Settings' })
+    .click()
+  await expect(page).toHaveURL(/\/p\/atlas\/settings$/)
 
   // Opening a private project shows who gains access before it happens.
   await page.getByRole('radio', { name: /^Everyone in/ }).check()
@@ -379,6 +403,12 @@ test('model settings: the test button explains an unconfigured provider', async 
   await answers.getByRole('button', { name: 'Save' }).click()
   await expect(answers.getByText('The address must start with https://.')).toBeVisible()
 
+  // A private address the instance does not allow is refused by the server.
+  await answers.getByRole('textbox', { name: /Base URL/ }).fill('https://10.0.0.1/v1')
+  await answers.getByRole('button', { name: 'Save' }).click()
+  await expect(answers.getByText(/Syna can't connect to this address/)).toBeVisible()
+
+  // The e2e stack allows 127.0.0.1, where nothing answers.
   await answers.getByRole('textbox', { name: /Base URL/ }).fill('https://127.0.0.1:9/v1')
   await answers.getByRole('button', { name: 'Save' }).click()
   await expect(answers.getByText('Set for this workspace')).toBeVisible()
@@ -407,7 +437,7 @@ test('rename the workspace', async () => {
 })
 
 test('instance admin: deactivate and reactivate an account', async () => {
-  await page.getByRole('link', { name: 'Instance admin' }).click()
+  await goTo(page, 'Instance admin')
   await expect(page).toHaveURL(/\/admin$/)
   await expect(page.getByRole('heading', { name: 'Users', level: 1 })).toBeVisible()
   await expect(page.getByText(/gives no access to the content of any workspace/)).toBeVisible()
@@ -435,7 +465,8 @@ test('instance status says what needs attention', async () => {
     })
     .click()
   await expect(page.getByRole('heading', { name: 'Status', level: 1 })).toBeVisible()
-  // The end-to-end stack runs no worker.
-  await expect(page.getByText(/No worker is running/)).toBeVisible()
+  // The end-to-end stack runs one worker, for uploads and imports.
+  await expect(page.getByText(/1 worker running, last heard from/)).toBeVisible()
+  await expect(page.getByText(/No worker is running/)).toHaveCount(0)
   await expect(page.getByRole('heading', { name: 'Database' })).toBeVisible()
 })

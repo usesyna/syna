@@ -109,8 +109,11 @@ async def create_public_link(
 ) -> PublicLinkState:
     """Publish the page read-only to anyone with the link.
 
-    Requires ``confirm: true`` after showing the preview. Allowed by the
-    workspace setting ``public_links`` to admins or editors of the project.
+    Requires ``confirm: true`` after showing the preview, with the preview's
+    ``page_ids``, ``attachment_ids``, ``level_rank`` and ``project_id``: 409
+    ``public_link.preview_stale`` (fresh preview in ``params.preview``) when
+    confirming would publish anything else now. Allowed by the workspace setting
+    ``public_links`` to admins or editors of the project.
     """
     await service.create_link(
         session,
@@ -118,8 +121,7 @@ async def create_public_link(
         include_subpages=payload.include_subpages,
         expires_at=payload.expires_at,
         confirm=payload.confirm,
-        page_ids=payload.page_ids,
-        attachment_ids=payload.attachment_ids,
+        scope=payload,
     )
     await session.commit()
     return await _state(session, principal, found)
@@ -134,6 +136,8 @@ async def update_public_link(
 ) -> PublicLinkState:
     """Change or confirm again the link. Including sub-pages, extending or removing the expiry
     and resuming need ``confirm: true``; resuming also publishes what is pending."""
+    # The project first, then the link: the order of the changes that suspend links.
+    found = await service.lock_page(session, found)
     link = await service.live_link(session, found.page.id, lock=True)
     if link is None:
         raise service.not_found()
@@ -151,8 +155,7 @@ async def update_public_link(
         changes,
         resume=payload.resume,
         confirm=payload.confirm,
-        page_ids=payload.page_ids,
-        attachment_ids=payload.attachment_ids,
+        scope=payload,
     )
     await session.commit()
     return await _state(session, principal, found)
@@ -263,6 +266,8 @@ async def _read(session: AsyncSession, token: str, page_id: str | None) -> Publi
     wanted = publication.root.id if page_id is None else _uuid(page_id)
     page = next((page for page in publication.pages if page.id == wanted), None)
     if page is None:
+        # What opening the link withdrew (see ``service._settle``) is kept.
+        await session.commit()
         raise _gone()
     rendered = await service.render(session, opened, {page.id}, token)
     await service.record_view(session, opened.link)
@@ -271,6 +276,7 @@ async def _read(session: AsyncSession, token: str, page_id: str | None) -> Publi
         id=page.id,
         title=page.title,
         kind=page.kind,
+        full_width=page.full_width,
         content=rendered.get(page.id),
         workspace_name=opened.workspace_name,
         pages=[
@@ -321,7 +327,10 @@ async def download_public_attachment(
     if opened is None:
         raise _gone()
     wanted = _uuid(attachment_id)
-    if not await service.served_attachment(session, opened, wanted):
+    served = await service.served_attachment(session, opened, wanted)
+    # What the view withdrew (see ``service._settle``) is kept.
+    await session.commit()
+    if not served:
         raise _gone()
     attachment = await session.get_one(Attachment, wanted)
     try:

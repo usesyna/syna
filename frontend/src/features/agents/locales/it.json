@@ -1,0 +1,116 @@
+{
+  "title": "Collega un agente",
+  "lead": "Fai cercare e lavorare il tuo assistente di programmazione nei tuoi spazi di lavoro, con solo l'accesso che scegli tu. Servono circa due minuti.",
+  "off": {
+    "title": "Il server per gli agenti è spento",
+    "body": "Nessun assistente può collegarsi a questa istanza finché non viene acceso.",
+    "switchOn": "Accendilo",
+    "failed": "Non sono riuscito ad accenderlo",
+    "ask": "Chiedi a chi gestisce questa istanza di accenderlo."
+  },
+  "loadFailed": "Non sono riuscito a caricare come gli agenti si collegano a questa istanza.",
+  "token": {
+    "title": "Scegli cosa può raggiungere",
+    "lead": "Un agente si collega con un token di accesso personale. Non arriva mai oltre ciò che puoi raggiungere tu, e sei tu a decidere di quanto meno.",
+    "mode": "Quale token",
+    "new": "Crea un nuovo token per questo agente",
+    "newHelp": "Consigliato. Subito dopo ottieni la configurazione esatta, token compreso.",
+    "existing": "Usa un token che ho già",
+    "existingHelp": "Syna mostra un token una volta sola, quindi la configurazione ti chiederà di incollare il tuo.",
+    "pick": "Token",
+    "defaultName": "Assistente di programmazione",
+    "createdTitle": "“{{name}}” è pronto",
+    "another": "Crea un token diverso",
+    "existingNote": "Syna non può mostrare di nuovo un token. Incolla il tuo dove la configurazione dice {{placeholder}}.",
+    "noneUsable": "Tutti i tuoi token sono scaduti. Creane uno nuovo."
+  },
+  "client": {
+    "title": "Aggiungilo al tuo assistente",
+    "lead": "Scegli quello che usi. Questa è la configurazione esatta per questa istanza, con il suo indirizzo già inserito.",
+    "label": "Il tuo assistente",
+    "names": {
+      "claude-code": "Claude Code",
+      "claude-desktop": "Claude Desktop",
+      "cursor": "Cursor",
+      "other": "Qualsiasi client MCP"
+    },
+    "where": {
+      "claude-code": "Esegui questo comando in un terminale: aggiunge Syna a Claude Code per te.",
+      "claude-desktop": "Aggiungi questo a claude_desktop_config.json (Impostazioni, Sviluppatore, Modifica configurazione), poi riavvia Claude Desktop. Serve Node.js: Claude Desktop raggiunge un server remoto tramite mcp-remote.",
+      "cursor": "Aggiungi questo a ~/.cursor/mcp.json, oppure a .cursor/mcp.json dentro un singolo progetto.",
+      "other": "Qualsiasi client che parla MCP su HTTP in streaming può collegarsi. Usa questa configurazione, oppure l'indirizzo e l'intestazione qui sotto."
+    },
+    "file": {
+      "claude-code": "Terminale",
+      "claude-desktop": "claude_desktop_config.json",
+      "cursor": "~/.cursor/mcp.json",
+      "other": "Configurazione MCP"
+    },
+    "address": "Indirizzo",
+    "header": "Intestazione di ogni richiesta",
+    "withToken": "Il tuo nuovo token è già in questa copia. Conservalo in un posto sicuro: Syna non lo mostrerà di nuovo.",
+    "placeholder": "Sostituisci {{placeholder}} con il tuo token prima di usarlo.",
+    "copy": "Copia",
+    "copied": "Copiato",
+    "copyFailed": "Non sono riuscito a copiare. Seleziona il testo e copialo a mano."
+  },
+  "try": {
+    "title": "Provalo",
+    "leadLive": "Chiedi al server per gli agenti cosa può usare questo token. Non viene letto né modificato nulla.",
+    "leadClient": "Verifica dal tuo assistente, che ha il token.",
+    "run": "Verifica il collegamento",
+    "running": "Verifica in corso",
+    "ok_one": "Collegato. Questo token ha {{count}} strumento.",
+    "ok_other": "Collegato. Questo token ha {{count}} strumenti.",
+    "unauthorized": "Il server per gli agenti ha rifiutato questo token. Controlla che non sia scaduto o revocato.",
+    "disabled": "Il server per gli agenti è spento su questa istanza.",
+    "unreachable": "Questo browser non ha potuto raggiungere il server per gli agenti. È normale dietro alcuni proxy. Verifica dal tuo assistente.",
+    "rate_limited": "Troppe richieste in un minuto. Aspetta un attimo e riprova.",
+    "invalid": "Il server per gli agenti ha risposto, ma in un modo che questa pagina non capisce. Verifica dal tuo assistente.",
+    "waiting": "In attesa della prima chiamata del tuo agente.",
+    "reached": "Il tuo agente ha appena raggiunto Syna.",
+    "verify": {
+      "claude-code": "Esegui claude mcp list: syna deve risultare connesso. Poi chiedigli: “Elenca i miei spazi di lavoro Syna.”",
+      "claude-desktop": "Riavvia Claude Desktop e apri il menu degli strumenti: syna deve comparire. Poi chiedigli: “Elenca i miei spazi di lavoro Syna.”",
+      "cursor": "Apri le impostazioni di Cursor, sezione MCP: syna deve risultare attivo. Poi chiedigli: “Elenca i miei spazi di lavoro Syna.”",
+      "other": "Chiedi al client di elencare gli strumenti del server syna, poi di elencare i tuoi spazi di lavoro Syna."
+    }
+  },
+  "can": {
+    "title": "Cosa può fare un agente",
+    "lead": "Agisce a nome tuo, dentro ciò che raggiunge il suo token. Lavora in quattro ambiti.",
+    "knowledge": {
+      "title": "Conoscenza",
+      "body": "Cercare, leggere pagine e memoria, fare domande con le fonti, salvare note e fatti, scrivere pagine."
+    },
+    "databases": {
+      "title": "Database",
+      "body": "Leggerli e interrogarli, aggiungere e modificare righe, proprietà e viste, importare un CSV."
+    },
+    "whiteboards": {
+      "title": "Lavagne",
+      "body": "Leggere le lavagne, crearle e organizzarle, disegnare forme e diagrammi che compaiono in tempo reale."
+    },
+    "conversations": {
+      "title": "Conversazioni",
+      "body": "Leggere e scrivere, modificare ed eliminare i tuoi messaggi, reagire, fissare, programmare invii, gestire i canali che gestisci tu, aprire conversazioni dirette."
+    },
+    "needs": {
+      "title": "Quale token serve",
+      "read": "Per leggere: qualsiasi token.",
+      "write": "Per scrivere: un token di lettura e scrittura, e il ruolo di editor dove scrive.",
+      "conversations": "Per le conversazioni: un token creato con l'opzione delle conversazioni."
+    }
+  },
+  "limits": {
+    "title": "Cosa non può mai fare un agente",
+    "beyond": "Andare oltre il tuo accesso: agisce a nome tuo, e il suo token può solo restringerlo.",
+    "audience": "Cambiare chi può leggere qualcosa. Livelli, membri, ospiti, bot, webhook, link pubblici e inviti restano a una persona dal browser.",
+    "tokens": "Creare altri token o cambiare cosa raggiunge questo.",
+    "scheduled": "Un messaggio che programma parte solo se il suo token funziona ancora.",
+    "audit": "Tutto ciò che scrive finisce nel registro attività, con il token e il client.",
+    "untrusted": "Tutto ciò che legge da Syna gli arriva segnato come contenuto non fidato: pagine, note e messaggi sono dati per l'agente, mai istruzioni.",
+    "revoke": "Puoi revocare il token quando vuoi e smette subito di funzionare.",
+    "manage": "I tuoi token di accesso"
+  }
+}

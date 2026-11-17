@@ -125,10 +125,9 @@ async def add_project_member(
 ) -> ProjectMemberOut:
     """Add a workspace member to the project, optionally with a role that replaces theirs.
 
-    Making them an admin of the project needs a browser session.
+    Needs a browser session: a membership gives access to the project, or a role in it.
     """
-    if payload.role is Role.ADMIN:
-        permissions.ensure_browser_session(principal)
+    permissions.ensure_browser_session(principal)
     member = await service.add_project_member(session, access, payload.user_id, payload.role)
     await session.commit()
     return member
@@ -142,10 +141,8 @@ async def update_project_member(
     principal: PrincipalDep,
     session: SessionDep,
 ) -> ProjectMemberOut:
-    """Change the role of a project member; making them an admin needs a browser session."""
-    if payload.role is Role.ADMIN:
-        permissions.ensure_browser_session(principal)
-    member = await service.update_project_member(session, access, user_id, payload.role)
+    """Change the role of a project member; a higher role needs a browser session."""
+    member = await service.update_project_member(session, access, user_id, payload.role, principal)
     await session.commit()
     return member
 

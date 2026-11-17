@@ -1,0 +1,1270 @@
+"""Messages: posting, threads, references, reactions, attachments, edits, deletion,
+pins, saved messages and history.
+
+Functions add and flush; the caller commits. Callers check that the person can
+read the conversation first (``syna.messaging.access``): everyone who can read
+can post. Every change emits its domain event and publishes to the realtime
+stream as its last step.
+
+Answers of the assistant
+------------------------
+An answer is shown only to a reader who can read now every item it was
+written from (``AssistantRequest.item_ids``). To anyone else it is
+**withheld**: the message is there with its author and time, ``withheld`` is
+true with a reason, and its text and references are empty, on every path that
+returns messages. Whoever serializes messages says for whom (a principal, or
+:data:`EVERY_READER` for an event every current reader of the conversation
+receives); full-text search leaves withheld answers out, since matching their
+words would tell what they say.
+
+References
+----------
+A body refers to things with ``[[user:<id>]]``, ``[[everyone]]`` (every member
+of the conversation), ``[[here]]`` (the members present now),
+``[[channel:<id>]]``, ``[[page:<id>]]`` and ``[[memory:<id>]]``. They are
+stored with the message as data, ids only: whoever renders a message resolves
+each reference with the access of the reader, so a message never carries the
+name of a channel or the title of a page its readers may not see.
+"""
+
+import enum
+import uuid
+from collections.abc import Collection, Sequence
+from datetime import UTC, datetime
+from typing import Any
+
+from fastapi import status
+from sqlalchemy import Select, and_, delete, func, or_, select, tuple_
+from sqlalchemy.dialects.postgresql import distinct_on, insert
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
+
+from syna import events, permissions, realtime
+from syna.errors import ApiError
+from syna.messaging import conversations, notifications, throttle, unread
+from syna.messaging.access import (
+    ConversationAccess,
+    deliverable_to_bots,
+    deliverable_to_bots_clause,
+    get_access,
+    message_recipients,
+    readable_conversations,
+    readers_now,
+    recipients,
+    to_readers,
+)
+from syna.messaging.conversations import IN_TIMELINE, ROW_LOCK
+from syna.messaging.integration_models import AssistantRequest
+from syna.messaging.models import (
+    AuthorKind,
+    Conversation,
+    Message,
+    MessageAttachment,
+    MessageReaction,
+    MessageRevision,
+    Notification,
+    SavedMessage,
+    ThreadFollower,
+)
+from syna.messaging.references import mentioned_users, parse_mentions, without_broadcasts
+from syna.messaging.schemas import (
+    IntegrationOut,
+    LinkPreviewOut,
+    MentionOut,
+    MessageAttachmentOut,
+    MessageOut,
+    MessagePage,
+    ReactionOut,
+    RevisionOut,
+    SavedMessageOut,
+    SystemEventOut,
+    ThreadOut,
+    ThreadSummaryOut,
+    ThreadSummaryPage,
+)
+from syna.permissions import Principal
+from syna.storage import service as storage
+from syna.storage.models import Attachment
+
+# Different emoji on one message, and pinned messages in one conversation.
+MAX_REACTIONS = 50
+MAX_PINS = 100
+
+# A deleted message stays visible only as the placeholder a thread hangs from.
+_VISIBLE = or_(Message.deleted_at.is_(None), Message.reply_count > 0)
+
+
+def _not_found() -> ApiError:
+    return ApiError(status.HTTP_404_NOT_FOUND, "message.not_found", "Message not found")
+
+
+def _empty() -> ApiError:
+    return ApiError(
+        status.HTTP_422_UNPROCESSABLE_CONTENT,
+        "message.empty",
+        "A message needs some text or a file",
+    )
+
+
+def _require_live(message: Message) -> None:
+    if message.deleted_at is not None:
+        raise _not_found()
+
+
+async def _lock(session: AsyncSession, message: Message) -> None:
+    """Lock the message and read it again before checking or changing it.
+
+    A deletion committed meanwhile is seen, so nothing publishes the text it
+    removed. Taken before the lock of its thread root (``delete_message``), never
+    after the one of its conversation.
+    """
+    await session.refresh(message, with_for_update=ROW_LOCK)
+
+
+def _require_writable(conversation: Conversation) -> None:
+    if conversation.archived_at is not None:
+        raise ApiError(
+            status.HTTP_409_CONFLICT, "conversation.archived", "This conversation is archived"
+        )
+
+
+# --- References -------------------------------------------------------------
+
+
+async def _mentions(
+    session: AsyncSession, conversation: Conversation, body: str
+) -> list[dict[str, Any]]:
+    """Parse the references, keeping the people only when they are in the workspace. Links
+    to Syna's own pages, memories and conversations are references too."""
+    from syna.messaging.previews import internal_references
+
+    mentions = parse_mentions(body)
+    mentions += [found for found in internal_references(body) if found not in mentions]
+    people = await permissions.members_with_access(
+        session, conversation.workspace_id, mentioned_users(mentions), guests=True
+    )
+    return [
+        mention
+        for mention in mentions
+        if mention["type"] != "user" or uuid.UUID(mention["id"]) in people
+    ]
+
+
+# --- Answers of the assistant ----------------------------------------------
+
+
+class Audience(enum.Enum):
+    """For whom messages are serialized when it is not one principal."""
+
+    # Every person who reads the conversation now: an event of the stream.
+    EVERY_READER = "every_reader"
+    # The answer being posted, which its caller has just checked for the readers.
+    CHECKED = "checked"
+
+
+EVERY_READER = Audience.EVERY_READER
+CHECKED = Audience.CHECKED
+Reader = Principal | Audience
+
+# Why an answer is withheld (``MessageOut.withheld_reason``).
+SOURCES_UNAVAILABLE = "sources_unavailable"
+
+
+async def withheld(
+    session: AsyncSession, messages: Sequence[Message], reader: Reader
+) -> set[uuid.UUID]:
+    """The answers of the assistant among ``messages`` that ``reader`` may not read now:
+    those written from an item they cannot read, and those whose items were not recorded."""
+    answers = [
+        message
+        for message in messages
+        if message.author_kind is AuthorKind.ASSISTANT and message.deleted_at is None
+    ]
+    if not answers or reader is CHECKED:
+        return set()
+    rows = (
+        await session.execute(
+            select(AssistantRequest.reply_id, AssistantRequest.outcome, AssistantRequest.item_ids)
+            .where(AssistantRequest.reply_id.in_([message.id for message in answers]))
+            .execution_options(populate_existing=True)
+        )
+    ).all()
+    found = {row.reply_id: row for row in rows}
+    hidden: set[uuid.UUID] = set()
+    inputs: dict[uuid.UUID, set[uuid.UUID]] = {}
+    for message in answers:
+        row = found.get(message.id)
+        if row is not None and row.outcome != "answered":
+            # A fixed reply: its only references are resolved per reader.
+            continue
+        if row is None or row.item_ids is None:
+            hidden.add(message.id)
+        else:
+            inputs[message.id] = set(row.item_ids)
+    if not inputs:
+        return hidden
+    if isinstance(reader, Principal):
+        from syna.memory.access import ReferenceState, resolve_references
+
+        references = await resolve_references(session, reader, set().union(*inputs.values()))
+        readable = {
+            item_id
+            for item_id, reference in references.items()
+            if reference.state is ReferenceState.AVAILABLE
+        }
+        return hidden | {message_id for message_id, ids in inputs.items() if not ids <= readable}
+    by_conversation = {message.id: message.conversation_id for message in answers}
+    for conversation_id in {by_conversation[message_id] for message_id in inputs}:
+        conversation = await session.get_one(Conversation, conversation_id)
+        mine = {m: ids for m, ids in inputs.items() if by_conversation[m] == conversation_id}
+        readable = await readable_by_everyone(session, conversation, set().union(*mine.values()))
+        hidden |= {message_id for message_id, ids in mine.items() if not ids <= readable}
+    return hidden
+
+
+async def readable_by_everyone(
+    session: AsyncSession,
+    conversation: Conversation,
+    item_ids: Collection[uuid.UUID],
+    reader_ids: Collection[uuid.UUID] | None = None,
+) -> set[uuid.UUID]:
+    """The items every reader of the conversation (now, or ``reader_ids``) can read."""
+    from syna.auth.principal import principal_of_user
+    from syna.search.service import readable_now_shared
+
+    if not item_ids:
+        return set()
+    if reader_ids is None:
+        reader_ids = await readers_now(session, conversation)
+    principals = [await principal_of_user(session, user_id) for user_id in sorted(reader_ids)]
+    readable = await readable_now_shared(
+        session,
+        principals,
+        item_ids,
+        workspace_id=conversation.workspace_id,
+        audience_id=conversation.audience_id if conversation.is_private else None,
+    )
+    return set(readable)
+
+
+# --- Reading ----------------------------------------------------------------
+
+
+async def require_message(
+    session: AsyncSession, principal: Principal, message_id: uuid.UUID
+) -> tuple[Message, ConversationAccess]:
+    """A message of a conversation the caller can read; 404 otherwise (also for a bot and
+    what is not for bots)."""
+    message = await session.get(Message, message_id)
+    access = await get_access(session, principal, message.conversation_id) if message else None
+    if message is None or access is None:
+        raise _not_found()
+    if access.is_bot and not deliverable_to_bots(message):
+        raise _not_found()
+    return message, access
+
+
+def _for(reader: Reader) -> list:
+    """What of a conversation the reader may list: a bot, nothing from the memory."""
+    if isinstance(reader, Principal) and reader.is_bot:
+        return [deliverable_to_bots_clause()]
+    return []
+
+
+def message_out(
+    message: Message,
+    reactions: dict[str, list[uuid.UUID]] | None = None,
+    attachments: Sequence[Attachment] = (),
+    custom: dict[str, uuid.UUID] | None = None,
+    *,
+    hidden: bool = False,
+) -> MessageOut:
+    """``hidden``: an answer of the assistant withheld from the reader (:func:`withheld`)."""
+    deleted = message.deleted_at is not None
+    return MessageOut(
+        id=message.id,
+        conversation_id=message.conversation_id,
+        seq=message.seq,
+        author_id=message.author_id,
+        author_kind=message.author_kind,
+        integration=(
+            IntegrationOut(name=message.integration["name"], icon=message.integration["icon"])
+            if message.integration
+            else None
+        ),
+        system=SystemEventOut.model_validate(message.system_event)
+        if message.system_event
+        else None,
+        body=None if deleted else "" if hidden else message.body,
+        mentions=[]
+        if hidden
+        else [MentionOut.model_validate(mention) for mention in message.mentions],
+        withheld=hidden,
+        withheld_reason=SOURCES_UNAVAILABLE if hidden else None,
+        thread_root_id=message.thread_root_id,
+        broadcast=message.broadcast,
+        reply_count=message.reply_count,
+        reply_user_ids=message.reply_user_ids,
+        last_reply_at=message.last_reply_at,
+        reactions=[
+            ReactionOut(
+                emoji=emoji,
+                count=len(user_ids),
+                user_ids=user_ids,
+                custom_emoji_id=(custom or {}).get(emoji),
+            )
+            for emoji, user_ids in (reactions or {}).items()
+        ],
+        attachments=[MessageAttachmentOut.model_validate(item) for item in attachments],
+        link_previews=[
+            LinkPreviewOut(
+                url=entry["url"],
+                title=entry.get("title"),
+                description=entry.get("description"),
+                site_name=entry.get("site_name"),
+            )
+            for entry in ([] if deleted or hidden else message.link_previews)
+            if not entry.get("removed")
+        ],
+        created_at=message.created_at,
+        edited_at=message.edited_at,
+        deleted_at=message.deleted_at,
+        pinned_at=message.pinned_at,
+        pinned_by_id=message.pinned_by_id,
+    )
+
+
+async def serialize(
+    session: AsyncSession, messages: Sequence[Message], reader: Reader
+) -> list[MessageOut]:
+    """The messages with their reactions and attachments, in the same order, as ``reader``
+    may see them (answers of the assistant may be withheld)."""
+    ids = [message.id for message in messages]
+    hidden = await withheld(session, messages, reader)
+    reactions: dict[uuid.UUID, dict[str, list[uuid.UUID]]] = {}
+    custom: dict[uuid.UUID, dict[str, uuid.UUID]] = {}
+    attachments: dict[uuid.UUID, list[Attachment]] = {}
+    if ids:
+        for message_id, emoji, user_id, custom_id in await session.execute(
+            select(
+                MessageReaction.message_id,
+                MessageReaction.emoji,
+                MessageReaction.user_id,
+                MessageReaction.custom_emoji_id,
+            )
+            .where(MessageReaction.message_id.in_(ids))
+            .order_by(MessageReaction.created_at, MessageReaction.id)
+        ):
+            reactions.setdefault(message_id, {}).setdefault(emoji, []).append(user_id)
+            if custom_id is not None:
+                custom.setdefault(message_id, {})[emoji] = custom_id
+        for message_id, attachment in await session.execute(
+            select(MessageAttachment.message_id, Attachment)
+            .join(Attachment, Attachment.id == MessageAttachment.attachment_id)
+            .where(MessageAttachment.message_id.in_(ids), Attachment.trashed_at.is_(None))
+            .order_by(MessageAttachment.position)
+        ):
+            attachments.setdefault(message_id, []).append(attachment)
+    return [
+        message_out(
+            message,
+            reactions.get(message.id),
+            attachments.get(message.id, ()),
+            custom.get(message.id),
+            hidden=message.id in hidden,
+        )
+        for message in messages
+    ]
+
+
+async def serialize_one(session: AsyncSession, message: Message, reader: Reader) -> MessageOut:
+    return (await serialize(session, [message], reader))[0]
+
+
+async def get_message(session: AsyncSession, message: Message, reader: Reader) -> MessageOut:
+    if message.deleted_at is not None and message.reply_count == 0:
+        raise _not_found()
+    return await serialize_one(session, message, reader)
+
+
+# --- History ----------------------------------------------------------------
+
+
+async def _window(
+    session: AsyncSession,
+    base: Select[tuple[Message]],
+    *,
+    before: int | None,
+    after: int | None,
+    around: int | None,
+    limit: int,
+) -> tuple[list[Message], bool, bool]:
+    """A page of ``base`` in ascending ``seq`` order: ``(messages, has_older, has_newer)``.
+
+    Every query walks an index on ``seq`` from the cursor, so a page costs the
+    same at any depth of the history.
+    """
+
+    async def older(bound: int | None, count: int) -> tuple[list[Message], bool]:
+        stmt = base.order_by(Message.seq.desc()).limit(count + 1)
+        if bound is not None:
+            stmt = stmt.where(Message.seq < bound)
+        rows = list(await session.scalars(stmt))
+        return rows[:count][::-1], len(rows) > count
+
+    async def newer(bound: int, count: int) -> tuple[list[Message], bool]:
+        stmt = base.where(Message.seq > bound).order_by(Message.seq).limit(count + 1)
+        rows = list(await session.scalars(stmt))
+        return rows[:count], len(rows) > count
+
+    if around is not None:
+        # The message itself, then half a page on each side.
+        first, has_older = await older(around + 1, limit // 2 + 1)
+        second, has_newer = await newer(around, limit - len(first))
+        return first + second, has_older, has_newer
+    if after is not None:
+        rows, has_newer = await newer(after, limit)
+        return rows, (await older(after + 1, 0))[1], has_newer
+    rows, has_older = await older(before, limit)
+    return rows, has_older, before is not None and (await newer(before - 1, 0))[1]
+
+
+async def _anchor(
+    session: AsyncSession, conversation: Conversation, message_id: uuid.UUID | None
+) -> int | None:
+    """The ``seq`` of the message a page is anchored to."""
+    if message_id is None:
+        return None
+    seq = await session.scalar(
+        select(Message.seq).where(
+            Message.id == message_id, Message.conversation_id == conversation.id
+        )
+    )
+    if seq is None:
+        raise _not_found()
+    return seq
+
+
+async def history(
+    session: AsyncSession,
+    conversation: Conversation,
+    reader: Reader,
+    *,
+    before: uuid.UUID | None = None,
+    after: uuid.UUID | None = None,
+    around: uuid.UUID | None = None,
+    limit: int = 50,
+) -> MessagePage:
+    """A page of the main timeline: the newest messages, or the ones before, after or
+    around a message."""
+    base = select(Message).where(
+        Message.conversation_id == conversation.id, IN_TIMELINE, _VISIBLE, *_for(reader)
+    )
+    rows, has_older, has_newer = await _window(
+        session,
+        base,
+        before=await _anchor(session, conversation, before),
+        after=await _anchor(session, conversation, after),
+        around=await _anchor(session, conversation, around),
+        limit=limit,
+    )
+    return MessagePage(
+        items=await serialize(session, rows, reader), has_older=has_older, has_newer=has_newer
+    )
+
+
+async def thread(
+    session: AsyncSession,
+    access: ConversationAccess,
+    message: Message,
+    reader: Reader,
+    *,
+    before: uuid.UUID | None = None,
+    after: uuid.UUID | None = None,
+    limit: int = 50,
+) -> ThreadOut:
+    """The first message of a thread and a page of its replies."""
+    root = message
+    if message.thread_root_id is not None:
+        root = await session.get_one(Message, message.thread_root_id)
+    if root.deleted_at is not None and root.reply_count == 0:
+        raise _not_found()
+    base = select(Message).where(
+        Message.thread_root_id == root.id, Message.deleted_at.is_(None), *_for(reader)
+    )
+    rows, has_older, has_newer = await _window(
+        session,
+        base,
+        before=await _anchor(session, access.conversation, before),
+        after=await _anchor(session, access.conversation, after),
+        around=None,
+        limit=limit,
+    )
+    following = await session.scalar(
+        select(ThreadFollower.following).where(
+            ThreadFollower.root_id == root.id, ThreadFollower.user_id == access.user_id
+        )
+    )
+    return ThreadOut(
+        root=await serialize_one(session, root, reader),
+        replies=await serialize(session, rows, reader),
+        has_older=has_older,
+        has_newer=has_newer,
+        following=bool(following),
+    )
+
+
+async def list_my_threads(
+    session: AsyncSession,
+    principal: Principal,
+    workspace_id: uuid.UUID,
+    *,
+    cursor: uuid.UUID | None,
+    limit: int,
+) -> ThreadSummaryPage:
+    """The threads the caller follows, wrote or replied in (unless they stopped following
+    it), with the latest activity first. Only conversations the caller can read now."""
+    me = principal.user_id
+    readable = (
+        readable_conversations(principal, workspace_id=workspace_id)
+        .with_only_columns(Conversation.id)
+        .subquery()
+    )
+    mine = aliased(ThreadFollower)
+    stmt = (
+        select(Message, mine.following)
+        .outerjoin(mine, and_(mine.root_id == Message.id, mine.user_id == me))
+        .where(
+            Message.conversation_id.in_(select(readable.c.id)),
+            Message.thread_root_id.is_(None),
+            Message.reply_count > 0,
+            or_(
+                mine.following.is_(True),
+                and_(
+                    mine.id.is_(None),
+                    or_(Message.author_id == me, Message.reply_user_ids.contains([me])),
+                ),
+            ),
+        )
+        .order_by(Message.last_reply_at.desc(), Message.id.desc())
+        .limit(limit + 1)
+    )
+    if cursor is not None:
+        after = (
+            await session.execute(
+                select(Message.last_reply_at, Message.id).where(
+                    Message.id == cursor, Message.conversation_id.in_(select(readable.c.id))
+                )
+            )
+        ).one_or_none()
+        if after is None:
+            raise _not_found()
+        stmt = stmt.where(tuple_(Message.last_reply_at, Message.id) < tuple_(after[0], after[1]))
+    rows = (await session.execute(stmt)).all()
+    page = rows[:limit]
+    root_ids = [row[0].id for row in page]
+    last_replies: dict[uuid.UUID, Message] = {}
+    unread: dict[uuid.UUID, int] = {}
+    if root_ids:
+        for reply in await session.scalars(
+            select(Message)
+            .ext(distinct_on(Message.thread_root_id))
+            .where(Message.thread_root_id.in_(root_ids), Message.deleted_at.is_(None))
+            .order_by(Message.thread_root_id, Message.seq.desc())
+        ):
+            last_replies[reply.thread_root_id] = reply
+        unread = dict(
+            (
+                await session.execute(
+                    select(Notification.thread_id, func.count())
+                    .where(
+                        Notification.user_id == me,
+                        Notification.thread_id.in_(root_ids),
+                        Notification.conversation_id.is_not(None),
+                        Notification.read_at.is_(None),
+                    )
+                    .group_by(Notification.thread_id)
+                )
+            ).all()
+        )
+    shown = await serialize(
+        session, [row[0] for row in page] + list(last_replies.values()), principal
+    )
+    outs = {message.id: message for message in shown}
+    return ThreadSummaryPage(
+        items=[
+            ThreadSummaryOut(
+                conversation_id=root.conversation_id,
+                root=outs[root.id],
+                reply_count=root.reply_count,
+                last_reply_at=root.last_reply_at,
+                last_reply=outs[last_replies[root.id].id] if root.id in last_replies else None,
+                following=bool(following),
+                unread_count=unread.get(root.id, 0),
+            )
+            for root, following in page
+        ],
+        next_cursor=page[-1][0].id if len(rows) > limit else None,
+    )
+
+
+# --- Events -----------------------------------------------------------------
+
+
+async def _emit(
+    session: AsyncSession,
+    conversation: Conversation,
+    message: Message,
+    action: str,
+    *,
+    wakes_assistant: bool = False,
+) -> None:
+    """The domain event of a message: what a domain mirroring messages needs to place
+    it (project and level, or the people of a private conversation). Not audited."""
+    target = await conversations.conversation_placement(session, conversation)
+    await events.emit(
+        session,
+        action,
+        workspace_id=conversation.workspace_id,
+        target_type="message",
+        target_id=message.id,
+        metadata={
+            **target.metadata(),
+            "seq": message.seq,
+            "author_id": message.author_id,
+            "thread_root_id": message.thread_root_id,
+        },
+        payload={"wakes_assistant": wakes_assistant},
+        audit=False,
+    )
+
+
+async def _publish(
+    session: AsyncSession,
+    conversation: Conversation,
+    type: str,
+    data: dict[str, Any],
+    *,
+    subject: str | None = None,
+    about: Message | None = None,
+) -> None:
+    """``about``: the message the event is about, which may not be for bots."""
+    to = recipients(conversation) if about is None else message_recipients(conversation, about)
+    await realtime.publish(session, type, data, to, subject=subject)
+
+
+def _subject(message: Message) -> str:
+    """Names the stored events that carry the text of a message."""
+    return f"message:{message.id}"
+
+
+async def _publish_message(
+    session: AsyncSession,
+    conversation: Conversation,
+    type: str,
+    message: Message,
+    *,
+    reader: Reader = EVERY_READER,
+    to: Collection[uuid.UUID] | None = None,
+) -> None:
+    """``to``: only these people, while they read the conversation (an answer of the
+    assistant goes to the readers it was checked for)."""
+    data = {"message": await serialize_one(session, message, reader)}
+    await realtime.publish(
+        session,
+        type,
+        data,
+        message_recipients(conversation, message) if to is None else to_readers(conversation, to),
+        subject=_subject(message),
+    )
+
+
+async def publish_updated(
+    session: AsyncSession, conversation: Conversation, message: Message
+) -> None:
+    """Tell the readers that something derived from a message changed (its previews)."""
+    await _publish_message(session, conversation, "message.updated", message)
+
+
+async def _publish_thread(session: AsyncSession, conversation: Conversation, root: Message) -> None:
+    await _publish(
+        session,
+        conversation,
+        "thread.updated",
+        {
+            "conversation_id": conversation.id,
+            "root_id": root.id,
+            "reply_count": root.reply_count,
+            "reply_user_ids": root.reply_user_ids,
+            "last_reply_at": root.last_reply_at,
+        },
+        about=root,
+    )
+
+
+# --- Posting ----------------------------------------------------------------
+
+
+async def _thread_root(
+    session: AsyncSession, conversation: Conversation, message_id: uuid.UUID
+) -> Message:
+    """Lock and return the first message of the thread a reply goes to."""
+    root = await session.scalar(
+        select(Message).where(Message.id == message_id, Message.conversation_id == conversation.id)
+    )
+    if root is not None and root.thread_root_id is not None:
+        # Replying to a reply continues the same thread.
+        root = await session.get(Message, root.thread_root_id)
+    if root is None or (root.deleted_at is not None and root.reply_count == 0):
+        raise ApiError(status.HTTP_404_NOT_FOUND, "message.thread_not_found", "Thread not found")
+    await session.refresh(root, with_for_update=ROW_LOCK)
+    return root
+
+
+async def _follow(session: AsyncSession, root_id: uuid.UUID, user_ids: set[uuid.UUID]) -> None:
+    """Make these people followers of a thread unless they chose to stop following it."""
+    if user_ids:
+        await session.execute(
+            insert(ThreadFollower)
+            .values([{"root_id": root_id, "user_id": user_id} for user_id in user_ids])
+            .on_conflict_do_nothing()
+        )
+
+
+async def _attach(
+    session: AsyncSession,
+    conversation: Conversation,
+    message: Message,
+    attachment_ids: Sequence[uuid.UUID],
+) -> None:
+    """Attach files the author uploaded to this conversation and has not posted yet."""
+    if not attachment_ids:
+        return
+    pending = {
+        row.attachment_id: row
+        for row in await session.scalars(
+            select(MessageAttachment)
+            .join(Attachment, Attachment.id == MessageAttachment.attachment_id)
+            .where(
+                MessageAttachment.attachment_id.in_(attachment_ids),
+                MessageAttachment.conversation_id == conversation.id,
+                MessageAttachment.message_id.is_(None),
+                Attachment.created_by_id == message.author_id,
+                Attachment.trashed_at.is_(None),
+            )
+            .with_for_update(of=MessageAttachment)
+        )
+    }
+    if len(pending) != len(set(attachment_ids)):
+        raise ApiError(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "message.invalid_attachments",
+            "Every attachment must be a file you uploaded to this conversation and have "
+            "not posted yet",
+        )
+    for position, attachment_id in enumerate(dict.fromkeys(attachment_ids)):
+        pending[attachment_id].message_id = message.id
+        pending[attachment_id].position = position
+    await session.flush()
+
+
+async def create_message(
+    session: AsyncSession,
+    conversation: Conversation,
+    author_id: uuid.UUID | None,
+    *,
+    body: str,
+    thread_root_id: uuid.UUID | None = None,
+    broadcast: bool = False,
+    attachment_ids: Sequence[uuid.UUID] = (),
+    author_kind: AuthorKind = AuthorKind.PERSON,
+    integration: dict[str, Any] | None = None,
+    wakes_assistant: bool = False,
+    readers: Collection[uuid.UUID] | None = None,
+) -> Message:
+    """Add a message to a conversation on behalf of ``author_id``.
+
+    The caller has checked that the author can read the conversation.
+    ``author_kind`` says who wrote it; integrations and the assistant have no
+    ``author_id``. A mention of the assistant asks it only with
+    ``wakes_assistant`` (``access.may_wake_assistant``). An answer of the
+    assistant is posted by a caller who has just checked its sources for the
+    current ``readers`` of the conversation, under the lock of the
+    conversation: only they receive it over the stream.
+    """
+    _require_writable(conversation)
+    body = body.strip()
+    if author_kind is AuthorKind.BOT:
+        # A bot mentions people, never everyone: nothing documents a broadcast from one.
+        body = without_broadcasts(body)
+    if not body and not attachment_ids:
+        raise _empty()
+    # Posting locks the conversation: sequences follow the commit order.
+    await session.refresh(conversation, with_for_update=ROW_LOCK)
+    root = None
+    if thread_root_id is not None:
+        root = await _thread_root(session, conversation, thread_root_id)
+    conversation.last_seq += 1
+    message = Message(
+        conversation_id=conversation.id,
+        seq=conversation.last_seq,
+        author_id=author_id,
+        author_kind=author_kind,
+        integration=integration,
+        body=body,
+        mentions=await _mentions(session, conversation, body),
+        thread_root_id=root.id if root is not None else None,
+        broadcast=root is not None and broadcast,
+        reply_user_ids=[],
+    )
+    session.add(message)
+    await session.flush()
+    if root is None or message.broadcast:
+        conversation.last_message_at = message.created_at
+    await _attach(session, conversation, message, attachment_ids)
+    if root is not None:
+        root.reply_count += 1
+        root.last_reply_at = message.created_at
+        if author_id is not None and author_id not in root.reply_user_ids:
+            root.reply_user_ids = [*root.reply_user_ids, author_id]
+        followers = {*mentioned_users(message.mentions)}
+        if author_id is not None and author_kind is AuthorKind.PERSON:
+            followers.add(author_id)
+        if root.author_id is not None:
+            followers.add(root.author_id)
+        await _follow(session, root.id, followers)
+    await session.flush()
+    notified = await notifications.notify_message(session, conversation, message, root)
+    # Before anything is published: the members are sent their unread counts soon.
+    await unread.enqueue(session, conversation.id)
+
+    await _emit(session, conversation, message, "message.create", wakes_assistant=wakes_assistant)
+    await _publish_message(
+        session, conversation, "message.created", message, reader=CHECKED, to=readers
+    )
+    if root is not None:
+        await _publish_thread(session, conversation, root)
+    await notifications.publish_notifications(session, notified)
+    return message
+
+
+async def post_message(
+    session: AsyncSession,
+    access: ConversationAccess,
+    *,
+    body: str,
+    thread_root_id: uuid.UUID | None = None,
+    broadcast: bool = False,
+    attachment_ids: Sequence[uuid.UUID] = (),
+    wakes_assistant: bool = False,
+) -> Message:
+    """Post as the caller. Posting in a public channel joins it; a bot never joins.
+
+    ``wakes_assistant``: the caller is a person at a browser session
+    (``access.may_wake_assistant``).
+    """
+    _require_writable(access.conversation)
+    throttle.admit(throttle.posts, access.user_id)
+    if access.is_bot:
+        return await create_message(
+            session,
+            access.conversation,
+            access.user_id,
+            body=body,
+            thread_root_id=thread_root_id,
+            broadcast=broadcast,
+            attachment_ids=attachment_ids,
+            author_kind=AuthorKind.BOT,
+        )
+    joining = access.member is None
+    # Announced after the message is written: nothing is published before the last write.
+    access = await conversations.ensure_member(session, access, announce=False)
+    message = await create_message(
+        session,
+        access.conversation,
+        access.user_id,
+        body=body,
+        thread_root_id=thread_root_id,
+        broadcast=broadcast,
+        attachment_ids=attachment_ids,
+        wakes_assistant=wakes_assistant,
+    )
+    if joining and access.member is not None:
+        await conversations.publish_member_added(session, access.conversation, access.member)
+    return message
+
+
+# --- Editing and deleting ---------------------------------------------------
+
+
+async def edit_message(
+    session: AsyncSession, access: ConversationAccess, message: Message, body: str
+) -> None:
+    """Replace the text of the caller's own message, keeping the previous one as history."""
+    conversation = access.conversation
+    await _lock(session, message)
+    _require_live(message)
+    _require_writable(conversation)
+    if message.author_id != access.user_id:
+        raise ApiError(
+            status.HTTP_403_FORBIDDEN, "message.not_author", "Only its author can edit a message"
+        )
+    body = body.strip()
+    if message.author_kind is AuthorKind.BOT:
+        body = without_broadcasts(body)
+    if body == message.body:
+        return
+    if not body:
+        has_files = await session.scalar(
+            select(MessageAttachment.id).where(MessageAttachment.message_id == message.id).limit(1)
+        )
+        if has_files is None:
+            raise _empty()
+    session.add(
+        MessageRevision(
+            message_id=message.id,
+            body=message.body,
+            written_at=message.edited_at or message.created_at,
+        )
+    )
+    already_mentioned = mentioned_users(message.mentions)
+    message.body = body
+    message.mentions = await _mentions(session, conversation, body)
+    message.edited_at = datetime.now(UTC)
+    # Previews of links the text no longer has go with the earlier text; new links get
+    # theirs after the edit (``syna.messaging.previews``).
+    from syna.messaging.previews import external_links
+
+    kept = set(external_links(body))
+    message.link_previews = [entry for entry in message.link_previews if entry["url"] in kept]
+    await session.flush()
+    notified = await notifications.notify_mentions(
+        session, conversation, message, mentioned_users(message.mentions) - already_mentioned
+    )
+
+    await _emit(session, conversation, message, "message.update")
+    # The earlier text is not replayed to a client that resumes: it gets the message as
+    # it is now, also when it never received it.
+    await realtime.forget(session, _subject(message))
+    await _publish_message(session, conversation, "message.updated", message)
+    await notifications.publish_notifications(session, notified)
+
+
+async def list_revisions(session: AsyncSession, message: Message) -> list[RevisionOut]:
+    """The previous texts of a message, oldest first."""
+    _require_live(message)
+    rows = await session.scalars(
+        select(MessageRevision)
+        .where(MessageRevision.message_id == message.id)
+        .order_by(MessageRevision.created_at, MessageRevision.id)
+    )
+    return [RevisionOut(body=row.body, written_at=row.written_at) for row in rows]
+
+
+async def delete_message(
+    session: AsyncSession, access: ConversationAccess, message: Message
+) -> None:
+    """Delete a message: its author, or a manager of the channel.
+
+    The content goes (text, history, reactions, files); the row stays, shown as
+    a placeholder only while a thread hangs from it.
+    """
+    conversation = access.conversation
+    await _lock(session, message)
+    _require_live(message)
+    if message.author_id != access.user_id and not access.can_manage:
+        raise ApiError(
+            status.HTTP_403_FORBIDDEN,
+            "message.delete_not_allowed",
+            "Only its author or a channel manager can delete a message",
+        )
+    root = None
+    if message.thread_root_id is not None:
+        root = await session.get_one(Message, message.thread_root_id, with_for_update=ROW_LOCK)
+    message.deleted_at = datetime.now(UTC)
+    message.body = ""
+    message.mentions = []
+    message.link_previews = []
+    message.pinned_at = None
+    message.pinned_by_id = None
+    await session.flush()
+    for table in (MessageRevision, MessageReaction, Notification, SavedMessage):
+        await session.execute(delete(table).where(table.message_id == message.id))
+    # The files are hidden at once and deleted by the blob store, blob first.
+    files = await session.scalars(
+        select(MessageAttachment.attachment_id).where(MessageAttachment.message_id == message.id)
+    )
+    await storage.purge_attachments(session, list(files))
+    if root is not None:
+        replies = (
+            await session.execute(
+                select(Message.author_id, Message.created_at)
+                .where(Message.thread_root_id == root.id, Message.deleted_at.is_(None))
+                .order_by(Message.seq)
+            )
+        ).all()
+        root.reply_count = len(replies)
+        root.reply_user_ids = list(dict.fromkeys(row[0] for row in replies if row[0] is not None))
+        root.last_reply_at = replies[-1][1] if replies else None
+        await session.flush()
+
+    await _emit(session, conversation, message, "message.delete")
+    # Its text is not replayed to a client that resumes either.
+    await realtime.forget(session, _subject(message))
+    await _publish(
+        session,
+        conversation,
+        "message.deleted",
+        {
+            "conversation_id": conversation.id,
+            "message_id": message.id,
+            "seq": message.seq,
+            "thread_root_id": message.thread_root_id,
+        },
+        about=message,
+    )
+    if root is not None:
+        await _publish_thread(session, conversation, root)
+
+
+# --- Reactions --------------------------------------------------------------
+
+
+async def set_reaction(
+    session: AsyncSession,
+    access: ConversationAccess,
+    message: Message,
+    emoji: str,
+    *,
+    present: bool,
+) -> None:
+    """Add or remove the caller's reaction. Doing it twice changes nothing."""
+    conversation = access.conversation
+    _require_live(message)
+    _require_writable(conversation)
+    mine = (MessageReaction.message_id == message.id, MessageReaction.user_id == access.user_id)
+    custom_emoji_id = None
+    if present:
+        from syna.messaging import emoji as custom_emoji
+
+        # A ``:name:`` must be a custom emoji of the workspace.
+        custom_emoji_id = await custom_emoji.reaction_emoji(
+            session, conversation.workspace_id, emoji
+        )
+        used = set(
+            await session.scalars(
+                select(MessageReaction.emoji)
+                .where(MessageReaction.message_id == message.id)
+                .distinct()
+            )
+        )
+        if emoji not in used and len(used) >= MAX_REACTIONS:
+            raise ApiError(
+                status.HTTP_409_CONFLICT,
+                "message.too_many_reactions",
+                "This message has too many different reactions",
+                params={"max": MAX_REACTIONS},
+            )
+        changed = await session.scalar(
+            insert(MessageReaction)
+            .values(
+                message_id=message.id,
+                user_id=access.user_id,
+                emoji=emoji,
+                custom_emoji_id=custom_emoji_id,
+            )
+            .on_conflict_do_nothing()
+            .returning(MessageReaction.id)
+        )
+    else:
+        changed = await session.scalar(
+            delete(MessageReaction)
+            .where(*mine, MessageReaction.emoji == emoji)
+            .returning(MessageReaction.id)
+        )
+    if changed is not None:
+        await _publish(
+            session,
+            conversation,
+            "reaction.added" if present else "reaction.removed",
+            {
+                "conversation_id": conversation.id,
+                "message_id": message.id,
+                "emoji": emoji,
+                "custom_emoji_id": custom_emoji_id,
+                "user_id": access.user_id,
+            },
+            about=message,
+        )
+
+
+# --- Pins -------------------------------------------------------------------
+
+
+async def set_pinned(
+    session: AsyncSession, access: ConversationAccess, message: Message, pinned: bool
+) -> None:
+    conversation = access.conversation
+    await _lock(session, message)
+    _require_live(message)
+    _require_writable(conversation)
+    if (message.pinned_at is not None) == pinned:
+        return
+    if pinned:
+        count = await session.scalar(
+            select(func.count())
+            .select_from(Message)
+            .where(Message.conversation_id == conversation.id, Message.pinned_at.is_not(None))
+        )
+        if (count or 0) >= MAX_PINS:
+            raise ApiError(
+                status.HTTP_409_CONFLICT,
+                "conversation.too_many_pins",
+                "This conversation has too many pinned messages",
+                params={"max": MAX_PINS},
+            )
+    message.pinned_at = datetime.now(UTC) if pinned else None
+    message.pinned_by_id = access.user_id if pinned else None
+    await session.flush()
+    await _publish_message(session, conversation, "message.updated", message)
+
+
+async def list_pins(
+    session: AsyncSession, conversation: Conversation, reader: Reader
+) -> list[MessageOut]:
+    """The pinned messages of a conversation, the most recently pinned first."""
+    rows = await session.scalars(
+        select(Message)
+        .where(
+            Message.conversation_id == conversation.id,
+            Message.pinned_at.is_not(None),
+            *_for(reader),
+        )
+        .order_by(Message.pinned_at.desc())
+    )
+    return await serialize(session, list(rows), reader)
+
+
+# --- Saved messages and followed threads ------------------------------------
+
+
+async def set_saved(
+    session: AsyncSession, access: ConversationAccess, message: Message, saved: bool
+) -> None:
+    """Save a message for later, or forget it. Only the caller ever sees their saved list."""
+    _require_live(message)
+    if saved:
+        await session.execute(
+            insert(SavedMessage)
+            .values(user_id=access.user_id, message_id=message.id)
+            .on_conflict_do_nothing()
+        )
+    else:
+        await session.execute(
+            delete(SavedMessage).where(
+                SavedMessage.user_id == access.user_id, SavedMessage.message_id == message.id
+            )
+        )
+
+
+async def list_saved(
+    session: AsyncSession,
+    principal: Principal,
+    workspace_id: uuid.UUID,
+    *,
+    limit: int,
+    offset: int,
+) -> list[SavedMessageOut]:
+    """The caller's saved messages they can still read, the most recently saved first."""
+    readable = (
+        readable_conversations(principal, workspace_id=workspace_id)
+        .with_only_columns(Conversation.id)
+        .subquery()
+    )
+    rows = (
+        await session.execute(
+            select(Message, SavedMessage.created_at)
+            .join(SavedMessage, SavedMessage.message_id == Message.id)
+            .where(
+                SavedMessage.user_id == principal.user_id,
+                Message.conversation_id.in_(select(readable.c.id)),
+                Message.deleted_at.is_(None),
+            )
+            .order_by(SavedMessage.created_at.desc(), SavedMessage.id)
+            .limit(limit)
+            .offset(offset)
+        )
+    ).all()
+    outs = await serialize(session, [row[0] for row in rows], principal)
+    return [
+        SavedMessageOut(message=out, saved_at=row[1]) for out, row in zip(outs, rows, strict=True)
+    ]
+
+
+async def set_following(
+    session: AsyncSession, access: ConversationAccess, message: Message, following: bool
+) -> None:
+    """Follow the thread of a message (be notified of its replies), or stop."""
+    root_id = message.thread_root_id or message.id
+    await session.execute(
+        insert(ThreadFollower)
+        .values(root_id=root_id, user_id=access.user_id, following=following)
+        .on_conflict_do_update(
+            index_elements=[ThreadFollower.root_id, ThreadFollower.user_id],
+            set_={"following": following},
+        )
+    )
+
+
+# --- Attachments ------------------------------------------------------------
+
+
+async def upload_attachment(
+    session: AsyncSession,
+    access: ConversationAccess,
+    upload: storage.Readable,
+    *,
+    file_name: str | None,
+    content_type: str | None,
+) -> Attachment:
+    """Store a file for a message the caller is about to post in the conversation.
+
+    The file belongs to the conversation, not to a project: it is read only
+    through :func:`get_attachment`, by whoever can read the conversation at
+    that moment.
+    """
+    conversation = access.conversation
+    _require_writable(conversation)
+    attachment = await storage.create_owned_attachment(
+        session,
+        upload,
+        workspace_id=conversation.workspace_id,
+        user_id=access.user_id,
+        file_name=file_name,
+        content_type=content_type,
+    )
+    session.add(MessageAttachment(conversation_id=conversation.id, attachment_id=attachment.id))
+    await session.flush()
+    return attachment
+
+
+async def get_attachment(
+    session: AsyncSession, access: ConversationAccess, attachment_id: uuid.UUID
+) -> Attachment:
+    """A file of a conversation the caller can read. Until it is posted, only for its uploader."""
+    attachment = await session.scalar(
+        select(Attachment)
+        .join(MessageAttachment, MessageAttachment.attachment_id == Attachment.id)
+        .where(
+            Attachment.id == attachment_id,
+            Attachment.trashed_at.is_(None),
+            MessageAttachment.conversation_id == access.conversation.id,
+            or_(
+                MessageAttachment.message_id.is_not(None),
+                Attachment.created_by_id == access.user_id,
+            ),
+        )
+    )
+    if attachment is None:
+        raise ApiError(status.HTTP_404_NOT_FOUND, "attachment.not_found", "Attachment not found")
+    return attachment

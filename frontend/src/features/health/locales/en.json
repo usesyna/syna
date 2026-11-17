@@ -1,0 +1,65 @@
+{
+  "nav": {
+    "label": "Knowledge health",
+    "pages": "Pages to review",
+    "questions": "Unanswered questions",
+    "item": "Knowledge health"
+  },
+  "title": "Knowledge health",
+  "forbidden": {
+    "title": "For editors and admins",
+    "body": "Knowledge health is shown to the editors and admins of a workspace, who keep its pages trustworthy.",
+    "back": "Back to home",
+    "backProject": "Back to the project"
+  },
+  "untitled": "Untitled",
+  "pages": {
+    "title": "Pages to review",
+    "lead": "Pages nobody has edited or confirmed for a long time, so that what people read stays true. Open one to update it, or confirm it is still accurate.",
+    "threshold_one": "A page is listed after {{count}} day without an edit or a review.",
+    "threshold_other": "A page is listed after {{count}} days without an edit or a review.",
+    "thresholdLoading": "Checking the threshold…",
+    "change": "Change it in settings",
+    "project": "Project",
+    "allProjects": "All projects",
+    "total_one": "{{formatted}} page",
+    "total_other": "{{formatted}} pages",
+    "edited": "Edited {{time}}",
+    "reviewedBy": "Reviewed {{date}} by {{name}}",
+    "reviewedOn": "Reviewed {{date}}",
+    "neverReviewed": "Never reviewed",
+    "unused": "Nothing links here, and no memory comes from it.",
+    "linkedFrom_one": "Linked from {{count}} page",
+    "linkedFrom_other": "Linked from {{count}} pages",
+    "citedBy_one": "{{count}} fact in memory comes from it",
+    "citedBy_other": "{{count}} facts in memory come from it",
+    "stillAccurate": "Still accurate",
+    "reviewed": "“{{title}}” confirmed as accurate",
+    "reviewedAgain_one": "It will be listed again after {{count}} day without changes.",
+    "reviewedAgain_other": "It will be listed again after {{count}} days without changes.",
+    "reviewFailed": "The page couldn't be marked as reviewed",
+    "more": "Show more",
+    "showing": "Showing {{shown}} of {{total}}",
+    "emptyTitle": "Everything is up to date",
+    "emptyBody_one": "No page has gone a day without an edit or a review.",
+    "emptyBody_other": "No page has gone {{count}} days without an edit or a review. They will show up here when they do.",
+    "emptyBodyProject_one": "No page of {{name}} has gone a day without an edit or a review.",
+    "emptyBodyProject_other": "No page of {{name}} has gone {{count}} days without an edit or a review. They will show up here when they do."
+  },
+  "line": {
+    "reviewed": "Reviewed {{time}}",
+    "reviewedBy": "Reviewed {{time}} by {{name}}",
+    "mark": "Mark as reviewed",
+    "done": "Marked as reviewed",
+    "failed": "The page couldn't be marked as reviewed"
+  },
+  "threshold": {
+    "title": "Knowledge health",
+    "lead": "Pages that nobody has edited or reviewed for a while are listed for the editors to check.",
+    "label": "Days before a page needs a review",
+    "help": "From 1 to 3650 days. Marking a page as reviewed starts the count again.",
+    "invalid": "Enter a whole number of days, from 1 to {{max}}.",
+    "save": "Save",
+    "saved": "Review threshold saved"
+  }
+}

@@ -53,9 +53,23 @@ describe('errorMessage', () => {
     expect(errorKey(new ApiError(409, { code: 'member.last_owner' }))).toBe('lastOwner')
   })
 
+  it('says who can convert a property when the caller cannot read every row', () => {
+    const error = new ApiError(403, { code: 'database.conversion_needs_full_access' })
+    expect(errorKey(error)).toBe('conversionNeedsFullAccess')
+    expect(errorMessage(error, t)).toContain('such as a workspace owner')
+  })
+
   it('shows the detail of an unknown code', () => {
     const error = new ApiError(409, { code: 'thing.new_rule', detail: 'A new rule applies' })
     expect(errorMessage(error, t)).toBe('The server refused this: A new rule applies')
+  })
+
+  it('names the upload limit when the server gives it', () => {
+    const error = new ApiError(413, { code: 'request.too_large', params: { limit_mb: 25 } })
+    expect(errorMessage(error, t)).toBe('This file is too large to upload: the limit is 25 MB.')
+    expect(errorMessage(new ApiError(413, { code: 'attachment.too_large' }), t)).toBe(
+      'This file is too large to upload.',
+    )
   })
 
   it('falls back on the status code', () => {

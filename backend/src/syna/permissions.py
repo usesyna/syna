@@ -29,7 +29,18 @@ clearance_rank)``, one per project it can reach:
 * a workspace that requires two-step verification is out of the scope of a
   credential that does not satisfy it (``Principal.two_step_verified``). The
   checks below answer 403 ``workspace.two_step_required`` instead of 404 when
-  that is the only reason, so the interface can ask the person to set it up.
+  that is the only reason, so the interface can ask the person to set it up;
+* a ``guest`` membership reaches no project at all, and is left out of the
+  workspace scope unless a caller asks for guests (``guests=True``, or the
+  minimum role ``Role.GUEST`` in the checks and dependencies). A route that
+  does not ask for them therefore answers 404 to a guest, whatever it does.
+  Guests read the conversations they were added to: ``syna.messaging.access``
+  asks for them explicitly (:func:`guest_scope`, :func:`guests_with_access`).
+  An account that is only a guest (:func:`is_guest_only`) is refused with 403
+  ``permission.guest_not_allowed`` on every authenticated route except the ones
+  open to guests (``syna.auth.principal.allow_guests``): authentication and
+  their own account, the conversations, the notifications and the instance
+  description.
 
 A content row is visible when its project is in the scope, its ``level_rank <=
 clearance_rank`` and every registered scope policy agrees.
@@ -38,7 +49,11 @@ A content row can also carry an *audience* (``syna.audiences``): the
 participants of a private channel or of a direct conversation. Such a row is
 visible, on top of the checks above, only to the members of its audience. No
 role gives access to it: not workspace owner or admin, not instance admin. A
-token reaches it only when it was created with ``include_conversations``.
+token reaches it only when it was created with ``include_conversations``
+(:func:`reaches_conversations`: without it a token receives no conversation
+text at all), and the audience of a direct conversation only when the token is
+also limited neither to some projects nor by a level: :func:`audiences_reached`
+is the one place where this is decided.
 
 Public API
 ----------
@@ -66,6 +81,8 @@ SQL constructs (compose them into your own queries):
 
 * :func:`workspace_scope`: ``SELECT workspace_id, role, clearance_rank``: the
   workspaces of the principal, for workspace-level checks.
+* :func:`guest_scope`: ``SELECT workspace_id, clearance_rank``: the workspaces
+  where the principal is a guest.
 * :func:`workspace_access_overview`: ``SELECT user_id, project_id, role,
   clearance_rank`` for every member of a workspace: who reaches what, computed
   by the same rules.
@@ -77,6 +94,22 @@ Lookups (return ``None`` or an empty list when there is no access):
 * :func:`is_instance_admin`
 * :func:`workspaces_requiring_two_step`: the workspaces left out of the scope
   only because the credential does not satisfy their two-step requirement.
+
+Reverse lookups (who reaches something, to fan an event out to the people
+connected right now; they answer for people signed in with a browser session):
+
+* :func:`members_with_access`: which of some users have access to a workspace
+  (guests only when asked).
+* :func:`readers_of`: which of some users see content of a project at a level,
+  scope policies included. Never guests: they see no project content. The
+  readers of a conversation (``syna.messaging.access.readers``) add the guests
+  who are in it; a principal built for a guest has an empty access scope, so
+  whatever is computed as "what every reader can access" is empty for them.
+* :func:`guests_with_access`: which of some users are guests of a workspace with
+  a clearance up to a level.
+* :func:`requires_two_step`: whether a workspace is out of the scope of
+  credentials that do not satisfy two-step verification. The lookups above do
+  not know the credential: whoever delivers to a session checks this as well.
 
 Checks (raise ``HTTPException``, as ``syna.errors.ApiError`` with a code: 404
 when the target is not reachable, so its existence is not revealed, 403 when the
@@ -118,16 +151,16 @@ Extension seam:
 
 import dataclasses
 import uuid
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Collection
 from dataclasses import dataclass
 
 from fastapi import status
-from sqlalchemy import CTE, ColumnElement, Select, and_, case, func, literal, or_, select
+from sqlalchemy import CTE, ColumnElement, Select, and_, case, false, func, literal, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from syna.audiences.models import AudienceMember
+from syna.audiences.models import Audience, AudienceMember
 from syna.auth.models import User
-from syna.auth.principal import Principal, PrincipalDep, SessionPrincipalDep
+from syna.auth.principal import Principal, PrincipalDep, SessionPrincipalDep, is_guest_only
 from syna.db import SessionDep
 from syna.errors import ApiError, declares
 from syna.extensions import registry
@@ -153,6 +186,7 @@ __all__ = [
     "access_scope",
     "access_scope_cte",
     "audience_visible",
+    "audiences_reached",
     "content_visible",
     "ensure_browser_session",
     "ensure_can_assign_level",
@@ -162,14 +196,21 @@ __all__ = [
     "ensure_role",
     "get_project_access",
     "get_workspace_access",
+    "guest_scope",
+    "guests_with_access",
+    "is_guest_only",
     "is_instance_admin",
     "list_project_access",
     "list_workspace_access",
+    "members_with_access",
+    "reaches_conversations",
+    "readers_of",
     "require_instance_admin",
     "require_project_access",
     "require_project_role",
     "require_workspace_access",
     "require_workspace_role",
+    "requires_two_step",
     "workspace_access_overview",
     "workspace_scope",
     "workspaces_requiring_two_step",
@@ -227,6 +268,7 @@ _HAS_ACCESS = and_(
     WorkspaceMember.status == MembershipStatus.ACTIVE,
     WorkspaceMember.user_id.in_(select(User.id).where(User.is_active)),
 )
+_NOT_GUEST = WorkspaceMember.role != Role.GUEST
 
 
 def _reachable_projects(stmt: Select) -> Select:
@@ -243,6 +285,8 @@ def _reachable_projects(stmt: Select) -> Select:
         )
         .where(
             _HAS_ACCESS,
+            # A guest reaches no project, whatever the project memberships say.
+            _NOT_GUEST,
             or_(
                 Project.visibility == ProjectVisibility.WORKSPACE,
                 _IS_MANAGER,
@@ -272,7 +316,14 @@ def _memberships(principal: Principal, workspace_id: uuid.UUID | None) -> list[C
 
 def _role(role: ColumnElement[Role], *, viewer: bool) -> ColumnElement[Role]:
     if viewer:
-        return literal(Role.VIEWER, type_=WorkspaceMember.role.type)
+        # A guest stays a guest: the role ``viewer`` would let them past every check.
+        return case(
+            (
+                WorkspaceMember.role == Role.GUEST,
+                literal(Role.GUEST, type_=WorkspaceMember.role.type),
+            ),
+            else_=literal(Role.VIEWER, type_=WorkspaceMember.role.type),
+        )
     return role
 
 
@@ -282,8 +333,13 @@ def _clearance(principal: Principal) -> ColumnElement[int]:
     return _CLEARANCE
 
 
-def workspace_scope(principal: Principal, *, workspace_id: uuid.UUID | None = None) -> Select:
-    """``SELECT workspace_id, role, clearance_rank`` for the principal's workspaces."""
+def workspace_scope(
+    principal: Principal, *, workspace_id: uuid.UUID | None = None, guests: bool = False
+) -> Select:
+    """``SELECT workspace_id, role, clearance_rank`` for the principal's workspaces.
+
+    The workspaces where the principal is a guest are left out unless ``guests``.
+    """
     limited_to_projects = principal.project_ids is not None
     stmt = select(
         WorkspaceMember.workspace_id,
@@ -292,10 +348,23 @@ def workspace_scope(principal: Principal, *, workspace_id: uuid.UUID | None = No
         ),
         _clearance(principal).label("clearance_rank"),
     ).where(_HAS_ACCESS, *_memberships(principal, workspace_id))
+    if not guests:
+        stmt = stmt.where(_NOT_GUEST)
     if limited_to_projects:
         # Only the workspaces in which the token still reaches one of its projects.
         reachable = access_scope(principal).subquery()
         stmt = stmt.where(WorkspaceMember.workspace_id.in_(select(reachable.c.workspace_id)))
+    return stmt
+
+
+def guest_scope(principal: Principal, *, workspace_id: uuid.UUID | None = None) -> Select:
+    """``SELECT workspace_id, clearance_rank`` for the workspaces where the principal is a
+    guest. A token limited to projects reaches none of them."""
+    stmt = select(
+        WorkspaceMember.workspace_id, _clearance(principal).label("clearance_rank")
+    ).where(_HAS_ACCESS, WorkspaceMember.role == Role.GUEST, *_memberships(principal, workspace_id))
+    if principal.project_ids is not None:
+        stmt = stmt.where(literal(False))
     return stmt
 
 
@@ -333,22 +402,52 @@ def access_scope_cte(
     )
 
 
+def reaches_conversations(principal: Principal) -> bool:
+    """Whether the credential receives what people write to each other at all.
+
+    A browser session does. A personal access token only when it was created
+    with ``include_conversations``: without it, it gets no conversation, no
+    notification about one, nothing restricted to an audience and nothing a
+    conversation contributes to the memory, public channels included
+    (``syna.memory.access.reachable``).
+    """
+    return principal.token_id is None or principal.include_conversations
+
+
+def audiences_reached(principal: Principal) -> Select[tuple[uuid.UUID]]:
+    """``SELECT audience_id`` of the audiences whose content the credential reaches.
+
+    A browser session reaches every audience its user is in. A token only when
+    it :func:`reaches_conversations`, and then not the audiences of direct
+    conversations when it is limited to some projects or capped at a level:
+    what people write to each other belongs to no project and has no level of
+    its own, so no such limit can be said to include it.
+    """
+    reached = select(AudienceMember.audience_id).where(AudienceMember.user_id == principal.user_id)
+    if principal.token_id is None:
+        return reached
+    if not reaches_conversations(principal):
+        return reached.where(false())
+    if principal.project_ids is not None or principal.max_level_rank is not None:
+        reached = reached.join(Audience, Audience.id == AudienceMember.audience_id).where(
+            ~Audience.direct
+        )
+    return reached
+
+
 def audience_visible(
     principal: Principal, audience_id: ColumnElement[uuid.UUID | None]
 ) -> ColumnElement[bool]:
-    """Whether a content row is outside any audience, or the principal is in its audience.
+    """Whether a content row is outside any audience, or the principal reaches its audience.
 
     A row without an audience is unaffected. A row with one is visible only to
     the members of that audience, whatever their role, and through a token only
-    when the token has ``include_conversations``. It never replaces the project
-    and level check: AND it with :func:`content_visible`.
+    within :func:`audiences_reached`. It never replaces the project and level
+    check: AND it with :func:`content_visible`.
     """
-    if principal.token_id is not None and not principal.include_conversations:
+    if not reaches_conversations(principal):
         return audience_id.is_(None)
-    memberships = select(AudienceMember.audience_id).where(
-        AudienceMember.user_id == principal.user_id
-    )
-    return or_(audience_id.is_(None), audience_id.in_(memberships))
+    return or_(audience_id.is_(None), audience_id.in_(audiences_reached(principal)))
 
 
 def content_visible(
@@ -391,9 +490,9 @@ def workspace_access_overview(workspace_id: uuid.UUID) -> Select:
 
 
 async def list_workspace_access(
-    session: AsyncSession, principal: Principal
+    session: AsyncSession, principal: Principal, *, guests: bool = False
 ) -> list[WorkspaceAccess]:
-    rows = await session.execute(workspace_scope(principal))
+    rows = await session.execute(workspace_scope(principal, guests=guests))
     return [
         WorkspaceAccess(principal.user_id, row.workspace_id, row.role, row.clearance_rank)
         for row in rows
@@ -401,10 +500,10 @@ async def list_workspace_access(
 
 
 async def get_workspace_access(
-    session: AsyncSession, principal: Principal, workspace_id: uuid.UUID
+    session: AsyncSession, principal: Principal, workspace_id: uuid.UUID, *, guests: bool = False
 ) -> WorkspaceAccess | None:
     row = (
-        await session.execute(workspace_scope(principal, workspace_id=workspace_id))
+        await session.execute(workspace_scope(principal, workspace_id=workspace_id, guests=guests))
     ).one_or_none()
     if row is None:
         return None
@@ -441,7 +540,7 @@ async def workspaces_requiring_two_step(
     if principal.two_step_verified:
         return []
     verified = dataclasses.replace(principal, two_step_verified=True)
-    reachable = workspace_scope(verified).subquery()
+    reachable = workspace_scope(verified, guests=True).subquery()
     rows = await session.scalars(
         select(reachable.c.workspace_id).where(reachable.c.workspace_id.in_(_REQUIRING_TWO_STEP))
     )
@@ -454,6 +553,7 @@ async def _ensure_not_held_by_two_step(
     *,
     project_id: uuid.UUID | None = None,
     workspace_id: uuid.UUID | None = None,
+    guests: bool = False,
 ) -> None:
     """Raise 403 when the target would be reachable once the credential satisfies two-step."""
     if principal.two_step_verified:
@@ -463,7 +563,7 @@ async def _ensure_not_held_by_two_step(
         access = await get_project_access(session, verified, project_id)
     else:
         assert workspace_id is not None
-        access = await get_workspace_access(session, verified, workspace_id)
+        access = await get_workspace_access(session, verified, workspace_id, guests=guests)
     if access is not None:
         raise _forbidden(
             "workspace.two_step_required",
@@ -477,6 +577,95 @@ async def is_instance_admin(session: AsyncSession, principal: Principal) -> bool
         select(User.id).where(User.id == principal.user_id, User.is_instance_admin, User.is_active)
     )
     return user_id is not None
+
+
+# --- Reverse lookups --------------------------------------------------------
+
+
+async def members_with_access(
+    session: AsyncSession,
+    workspace_id: uuid.UUID,
+    user_ids: Collection[uuid.UUID],
+    *,
+    guests: bool = False,
+) -> set[uuid.UUID]:
+    """The users among ``user_ids`` whose membership of the workspace gives access.
+
+    Guests are left out unless ``guests``.
+    """
+    if not user_ids:
+        return set()
+    stmt = select(WorkspaceMember.user_id).where(
+        _HAS_ACCESS,
+        WorkspaceMember.workspace_id == workspace_id,
+        WorkspaceMember.user_id.in_(user_ids),
+    )
+    if not guests:
+        stmt = stmt.where(_NOT_GUEST)
+    return set(await session.scalars(stmt))
+
+
+async def guests_with_access(
+    session: AsyncSession,
+    workspace_id: uuid.UUID,
+    level_rank: int,
+    user_ids: Collection[uuid.UUID],
+) -> set[uuid.UUID]:
+    """The users among ``user_ids`` who are guests of the workspace, with access and a
+    clearance up to ``level_rank``."""
+    if not user_ids:
+        return set()
+    rows = await session.scalars(
+        select(WorkspaceMember.user_id).where(
+            _HAS_ACCESS,
+            WorkspaceMember.role == Role.GUEST,
+            WorkspaceMember.workspace_id == workspace_id,
+            WorkspaceMember.clearance_rank >= level_rank,
+            WorkspaceMember.user_id.in_(user_ids),
+        )
+    )
+    return set(rows)
+
+
+async def requires_two_step(session: AsyncSession, workspace_id: uuid.UUID) -> bool:
+    """Whether the workspace requires two-step verification from every credential."""
+    required = await session.scalar(
+        select(Workspace.id)
+        .where(Workspace.id == workspace_id)
+        .where(Workspace.id.in_(_REQUIRING_TWO_STEP))
+    )
+    return required is not None
+
+
+async def readers_of(
+    session: AsyncSession,
+    workspace_id: uuid.UUID,
+    project_id: uuid.UUID,
+    level_rank: int,
+    user_ids: Collection[uuid.UUID],
+) -> set[uuid.UUID]:
+    """The users among ``user_ids`` who see content of the project at this level."""
+    if not user_ids:
+        return set()
+    if registry.scope_policies:
+        # A policy is written against the scope of one principal: ask for each user.
+        readers = set()
+        for user_id in user_ids:
+            principal = Principal(user_id=user_id)
+            scope = access_scope_cte(principal, project_id=project_id)
+            visible = content_visible(principal, scope, literal(project_id), literal(level_rank))
+            if await session.scalar(select(scope.c.project_id).where(visible)) is not None:
+                readers.add(user_id)
+        return readers
+    overview = workspace_access_overview(workspace_id).subquery()
+    rows = await session.scalars(
+        select(overview.c.user_id).where(
+            overview.c.project_id == project_id,
+            overview.c.clearance_rank >= level_rank,
+            overview.c.user_id.in_(user_ids),
+        )
+    )
+    return set(rows)
 
 
 # --- Checks -----------------------------------------------------------------
@@ -501,9 +690,13 @@ async def require_workspace_access(
     workspace_id: uuid.UUID,
     minimum: Role = Role.VIEWER,
 ) -> WorkspaceAccess:
-    access = await get_workspace_access(session, principal, workspace_id)
+    """The caller's access to the workspace. Guests count only with the minimum ``GUEST``."""
+    guests = minimum is Role.GUEST
+    access = await get_workspace_access(session, principal, workspace_id, guests=guests)
     if access is None:
-        await _ensure_not_held_by_two_step(session, principal, workspace_id=workspace_id)
+        await _ensure_not_held_by_two_step(
+            session, principal, workspace_id=workspace_id, guests=guests
+        )
         raise ApiError(status.HTTP_404_NOT_FOUND, "workspace.not_found", "Workspace not found")
     ensure_role(access, minimum)
     return access
@@ -593,7 +786,10 @@ async def ensure_can_create_workspace(session: AsyncSession, principal: Principa
 def require_workspace_role(
     minimum: Role = Role.VIEWER,
 ) -> Callable[..., Awaitable[WorkspaceAccess]]:
-    """Dependency for routes with a ``workspace_id`` path parameter."""
+    """Dependency for routes with a ``workspace_id`` path parameter.
+
+    Guests pass only with ``Role.GUEST``: every other route answers them 404.
+    """
 
     @declares(403, 404)
     async def dependency(

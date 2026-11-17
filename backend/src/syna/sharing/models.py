@@ -55,7 +55,8 @@ class PublicLink(UpdatedAtMixin, Base):
     level_rank: Mapped[int] = mapped_column(Integer)
     include_subpages: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
     # The pages (the shared page and its sub-pages) and the files confirmed. A sub-page
-    # raised or trashed since leaves this list; nothing joins it until a new confirmation.
+    # or a file that stopped qualifying since leaves this list for good; nothing joins it
+    # until a new confirmation.
     confirmed_page_ids: Mapped[list[uuid.UUID]] = mapped_column(
         ARRAY(Uuid), server_default=text("'{}'")
     )

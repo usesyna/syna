@@ -12,7 +12,8 @@ clients and stores the document in PostgreSQL:
 * the plain text and the JSON snapshot are derived here from the document,
   never taken from a client.
 
-Access goes through ``syna.permissions`` when a client connects and again every
+Access goes through ``syna.permissions`` when a client connects, again once it
+is in its room (before anything is sent or applied), and again every
 `ACCESS_RECHECK_SECONDS` (at once after a change made through this API): a
 member who lost access is disconnected, one who became a viewer stops being
 able to write. Document updates from viewers are dropped; their awareness
@@ -48,11 +49,9 @@ from pycrdt import (
     handle_sync_message,
     read_message,
 )
-from sqlalchemy import event as sqlalchemy_event
 from sqlalchemy import func, make_url, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import Session
 from starlette.websockets import WebSocketState
 
 from syna import events
@@ -60,7 +59,7 @@ from syna.auth.models import User
 from syna.auth.principal import SESSION_COOKIE, principal_from_session_token
 from syna.config import get_settings
 from syna.cross_site import origin_allowed
-from syna.db import SessionLocal
+from syna.db import SessionLocal, after_outer_commit
 from syna.events import Event
 from syna.pages import document, service
 from syna.pages.models import DOCUMENT_KINDS, Page, PageKind
@@ -100,6 +99,12 @@ COLORS = (
 
 _QUERY_AWARENESS = 3
 _EMPTY_UPDATE = b"\x00\x00"
+
+# Before a document is stored, each guard may put back what the server owns in it (the
+# state of living blocks, set by ``syna.automations``): ``guard(session, page_id, doc)``
+# changes ``doc`` in place and returns whether it did. Connected clients receive it.
+DocumentGuard = Callable[[AsyncSession, uuid.UUID, Doc], Awaitable[bool]]
+document_guards: list[DocumentGuard] = []
 # What a protocol message adds around the update it carries: its types and its length.
 _FRAME_OVERHEAD = 16
 
@@ -155,11 +160,12 @@ class Connection:
         self.close_code: int | None = None
         self.close_reason: str | None = None
         # Wakes the watcher: to close the connection, or to check access again now.
+        # Set from the start: access is checked again once the connection is in its room.
         self.wake = asyncio.Event()
-        # Cleared while an access check requested by a change is pending: nothing is
-        # applied from, or sent to, the client until it passes.
+        self.wake.set()
+        # Cleared while an access check is pending (the first one, or one requested by
+        # a change): nothing is applied from, or sent to, the client until it passes.
         self.checked = asyncio.Event()
-        self.checked.set()
         self.generation = 0
         # Token bucket of the messages the client may send.
         self._tokens = float(get_settings().realtime_max_messages_per_second * 2)
@@ -431,13 +437,21 @@ class Room:
             log.exception("Could not store page %s; trying again", self.page_id)
             self._changed()
 
-    async def store(self, *, restored_from_id: uuid.UUID | None = None) -> int:
-        """Store the document if it changed; returns its version. Call with the lock held."""
+    async def store(
+        self,
+        *,
+        restored_from_id: uuid.UUID | None = None,
+        session: AsyncSession | None = None,
+    ) -> int:
+        """Store the document if it changed; returns its version. Call with the lock held.
+
+        With ``session``, the document is stored and committed in its transaction.
+        """
         if not self.dirty and restored_from_id is None:
             return self.version
         self.dirty = False
         try:
-            version = await self.persist(self.doc.get_update(), restored_from_id)
+            version = await self.persist(self.doc.get_update(), restored_from_id, session)
         except BaseException:
             self.dirty = True
             raise
@@ -447,17 +461,21 @@ class Room:
         self.version = version
         return version
 
+    async def _stored(self, session: AsyncSession) -> Any:
+        """The stored ``state`` and ``version``, the row locked until the transaction ends."""
+        return (
+            await session.execute(
+                select(Page.state, Page.version).where(Page.id == self.page_id).with_for_update()
+            )
+        ).one_or_none()
+
     async def merge_stored(self, session: AsyncSession) -> bool:
         """Apply what another process stored since this room last did (an automation's write).
 
         Yjs updates merge, so nothing of either side is lost; connected clients
         receive the difference as an ordinary edit. Call with the lock held.
         """
-        row = (
-            await session.execute(
-                select(Page.state, Page.version).where(Page.id == self.page_id).with_for_update()
-            )
-        ).one_or_none()
+        row = await self._stored(session)
         if row is None or row.version == self.version or not row.state:
             return False
         dirty = self.dirty
@@ -467,11 +485,24 @@ class Room:
         self.version = row.version
         return True
 
-    async def persist(self, state: bytes, restored_from_id: uuid.UUID | None) -> int | None:
+    async def persist(
+        self,
+        state: bytes,
+        restored_from_id: uuid.UUID | None,
+        session: AsyncSession | None = None,
+    ) -> int | None:
         """Write the document to the database; returns its new version, None when it is gone."""
-        async with SessionLocal() as session:
+        async with contextlib.AsyncExitStack() as stack:
+            if session is None:
+                session = await stack.enter_async_context(SessionLocal())
             if await self.merge_stored(session):
                 state = self.doc.get_update()
+            dirty = self.dirty
+            for guard in document_guards if self.kind in DOCUMENT_KINDS else ():
+                if await guard(session, self.page_id, self.doc):
+                    state = self.doc.get_update()
+            # What a guard put back is stored now: it leaves nothing new to store.
+            self.dirty = dirty
             # Other kinds of page lay out their document on their own: nothing to derive yet.
             text, snapshot = (
                 document.derive(self.doc) if self.kind in DOCUMENT_KINDS else ("", None)
@@ -559,8 +590,11 @@ class RoomManager:
     async def flush(self, page_id: uuid.UUID) -> None:
         """Store the pending edits of a page, so that the database holds what editors see."""
         room = self._rooms.get(page_id)
-        while room is not None and room.dirty:
-            async with room.lock:
+        if room is None:
+            return
+        # Under the lock: an autosave in progress has cleared ``dirty`` before it is stored.
+        async with room.lock:
+            while room.dirty:
                 await room.store()
 
     def recheck(self, page_ids: list[uuid.UUID]) -> None:
@@ -603,26 +637,28 @@ class RoomManager:
             # Until nothing is pending: an edit can arrive while the previous ones are stored.
             while room.dirty:
                 await room.store()
+            # The row stays locked from the check of the version until the change is
+            # stored: a write of another process waits, then finds the new version.
             async with SessionLocal() as session:
                 await room.merge_stored(session)
-            if base_version is not None and room.version != base_version:
-                raise VersionConflict(room.version)
-            # The change is made on a copy and measured, so that the document of
-            # connected editors stays within the limit their own updates are held to.
-            draft = document.load(room.doc.get_update())
-            if not change(draft):
-                return room.version
-            update = draft.get_update(room.doc.get_state())
-            try:
-                room.check_document_size(update)
-            except UpdateRejected as rejected:
-                raise DocumentTooLarge(rejected.reason) from None
-            room.doc.apply_update(update)
-            if editor_id is not None:
-                room.last_editor_id = editor_id
-            room.dirty = True
-            with store_context():
-                version = await room.store()
+                if base_version is not None and room.version != base_version:
+                    raise VersionConflict(room.version)
+                # The change is made on a copy and measured, so that the document of
+                # connected editors stays within the limit their own updates are held to.
+                draft = document.load(room.doc.get_update())
+                if not change(draft):
+                    return room.version
+                update = draft.get_update(room.doc.get_state())
+                try:
+                    room.check_document_size(update)
+                except UpdateRejected as rejected:
+                    raise DocumentTooLarge(rejected.reason) from None
+                room.doc.apply_update(update)
+                if editor_id is not None:
+                    room.last_editor_id = editor_id
+                room.dirty = True
+                with store_context():
+                    version = await room.store(session=session)
         await announce_stored(page_id)
         return version
 
@@ -665,7 +701,10 @@ class RoomManager:
             await room.merge_stored(session)
 
     def listen(self) -> None:
-        """Pull the pages other processes announce (see :func:`announce_stored`); idempotent."""
+        """Pull what other processes announce (see :func:`announce_stored`); idempotent.
+
+        Every manager listens for itself and pulls the rooms it holds.
+        """
         if self._listener is None or self._listener.done():
             self._listener = asyncio.create_task(self._listen())
 
@@ -699,8 +738,9 @@ class RoomManager:
 
 rooms = RoomManager()
 
-# Another process (the worker) that stored the document of a page announces it here,
-# so that the process holding the open room merges it at once.
+# Another process (the worker, another API process) that stored the document of a page or
+# of a whiteboard announces it here, so that the process holding the open room merges it
+# at once.
 STORED_CHANNEL = "syna_page_stored"
 
 
@@ -749,17 +789,10 @@ async def _on_access_change(session: AsyncSession, event: Event) -> None:
     """Check the clients again as soon as the change that revokes access is committed.
 
     The handler runs inside the transaction of the change, which the access
-    check made from another session cannot see yet: it waits for the commit.
+    check made from another session cannot see yet: it waits for the commit of
+    the outer transaction (a savepoint of another subscriber is not one).
     """
-    if session.info.get(_RECHECK_PENDING):
-        return
-    session.info[_RECHECK_PENDING] = True
-
-    def after_commit(_: Session) -> None:
-        session.info.pop(_RECHECK_PENDING, None)
-        recheck_all_rooms()
-
-    sqlalchemy_event.listen(session.sync_session, "after_commit", after_commit, once=True)
+    after_outer_commit(session, _RECHECK_PENDING, lambda: recheck_all_rooms())
 
 
 events.subscribe(_on_access_change, actions=ACCESS_EVENTS)
@@ -863,8 +896,7 @@ async def serve(
     """
     manager = manager or rooms
     authorize = authorize or _authorize
-    if manager is rooms:
-        rooms.listen()
+    manager.listen()
     if not _origin_allowed(websocket):
         await websocket.close(status.WS_1008_POLICY_VIOLATION)
         return
@@ -876,6 +908,8 @@ async def serve(
     except _Denied as denied:
         await websocket.close(denied.code)
         return
+    # Unchecked until the watcher checks access again after the join: a change committed
+    # before the connection is in its room is not caught by the room's recheck.
     connection = Connection(websocket, user_id, can_write)
     connection.identity = await manager.identify(user_id)
     try:

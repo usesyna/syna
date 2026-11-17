@@ -8,12 +8,14 @@ What is stored, and the awareness state the server stamps for every client
 (``user.id``, ``user.name`` and ``user.color``), are as for pages.
 """
 
+import contextlib
 import uuid
 from typing import Any
 
 from fastapi import WebSocket
 from pycrdt import Doc
 from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.auth.principal import principal_from_session_token
 from syna.config import get_settings
@@ -34,9 +36,29 @@ class WhiteboardRoom(Room):
     def __init__(self, whiteboard_id: uuid.UUID, state: bytes | None, version: int) -> None:
         super().__init__(whiteboard_id, PageKind.WHITEBOARD, state, version)
 
-    async def persist(self, state: bytes, restored_from_id: uuid.UUID | None) -> int | None:
-        text, snapshot = document.derive(self.doc)
-        async with SessionLocal() as session:
+    async def _stored(self, session: AsyncSession) -> Any:
+        return (
+            await session.execute(
+                select(Whiteboard.state, Whiteboard.version)
+                .where(Whiteboard.id == self.page_id)
+                # Not a key update: the caller's session holds a key share lock meanwhile.
+                .with_for_update(key_share=True)
+            )
+        ).one_or_none()
+
+    async def persist(
+        self,
+        state: bytes,
+        restored_from_id: uuid.UUID | None,
+        session: AsyncSession | None = None,
+    ) -> int | None:
+        async with contextlib.AsyncExitStack() as stack:
+            if session is None:
+                session = await stack.enter_async_context(SessionLocal())
+            # What another process stored since this room last did is kept, as for pages.
+            if await self.merge_stored(session):
+                state = self.doc.get_update()
+            text, snapshot = document.derive(self.doc)
             version = await service.store_content(
                 session,
                 self.page_id,
@@ -73,8 +95,9 @@ class WhiteboardRoomManager(realtime.RoomManager):
         """Replace the scene of a whiteboard; returns the new version.
 
         Raises `VersionConflict` when the content is no longer at ``base_version``,
-        which includes edits made by connected editors in the meantime, and
-        `SceneTooLarge` when the scene would not fit in a document.
+        which includes edits made by connected editors in the meantime and what
+        another process stored, and `SceneTooLarge` when the scene would not fit
+        in a document.
         """
         scratch: Doc = Doc()
         document.replace_scene(scratch, elements, files)
@@ -84,13 +107,18 @@ class WhiteboardRoomManager(realtime.RoomManager):
             # Until nothing is pending: an edit can arrive while the previous ones are stored.
             while room.dirty:
                 await room.store()
-            if room.version != base_version:
-                raise realtime.VersionConflict(room.version)
-            document.replace_scene(room.doc, elements, files)
-            room.size = len(room.doc.get_update())
-            room.last_editor_id = editor_id
-            room.dirty = True
-            return await room.store()
+            # The row stays locked from the check of the version until the scene is stored.
+            async with SessionLocal() as session:
+                await room.merge_stored(session)
+                if room.version != base_version:
+                    raise realtime.VersionConflict(room.version)
+                document.replace_scene(room.doc, elements, files)
+                room.size = len(room.doc.get_update())
+                room.last_editor_id = editor_id
+                room.dirty = True
+                version = await room.store(session=session)
+        await realtime.announce_stored(whiteboard_id)
+        return version
 
 
 rooms = WhiteboardRoomManager()

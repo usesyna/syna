@@ -1,26 +1,32 @@
 """Automation rules, their runs, the workspace overview and living blocks."""
 
 import uuid
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Query, status
 
 from syna import errors, permissions
 from syna.auth.principal import PrincipalDep
 from syna.automations import defaults, engine, living, service
+from syna.automations.models import AutomationRule
 from syna.automations.schemas import (
     AutomationDryRun,
     AutomationDryRunRequest,
     AutomationLivingBlockCreate,
     AutomationLivingBlockOut,
+    AutomationMatches,
     AutomationOverview,
     AutomationRuleCreate,
+    AutomationRuleDraft,
+    AutomationRuleDryRunRequest,
     AutomationRuleOut,
     AutomationRuleUpdate,
     AutomationRunOut,
+    AutomationRunPage,
     AutomationRunQueued,
 )
 from syna.db import SessionDep
+from syna.memory.schemas import MemoryItemOut, rule_ids_of
 from syna.permissions import Principal
 
 router = APIRouter(tags=["automations"])
@@ -31,17 +37,32 @@ async def _out(session: SessionDep, principal: Principal, rule_id: uuid.UUID) ->
     return service.rule_out(found, await service.model_configured(session, found.rule.workspace_id))
 
 
+async def _matches(
+    session: SessionDep, rule: AutomationRule, principal: Principal, limit: int
+) -> AutomationMatches:
+    items = await engine.recent_matches(session, rule, principal, limit)
+    names = await service.readable_rule_names(
+        session, principal, {rule_id for item in items for rule_id in rule_ids_of(item)}
+    )
+    return AutomationMatches(items=[MemoryItemOut.of(item, rule_names=names) for item in items])
+
+
 # --- Rules --------------------------------------------------------------------
 
 
-@router.get("/workspaces/{workspace_id}/automation-rules")
+@router.get("/workspaces/{workspace_id}/automation-rules", responses=errors.responses(404))
 async def list_automation_rules(
-    workspace_id: uuid.UUID, principal: PrincipalDep, session: SessionDep
+    workspace_id: uuid.UUID,
+    principal: PrincipalDep,
+    session: SessionDep,
+    project_id: uuid.UUID | None = None,
 ) -> list[AutomationRuleOut]:
     """The rules on content the caller can read; default rules first.
 
-    The default rules of a workspace created before automations existed are
-    created on first use.
+    With `project_id`, the rules that act in that project: its own, and the
+    workspace-wide rules not limited to other projects. A project the caller
+    cannot reach is not found. The default rules of a workspace created before
+    automations existed are created on first use.
     """
     await permissions.require_workspace_access(session, principal, workspace_id)
     if await defaults.ensure_defaults(session, workspace_id):
@@ -49,7 +70,9 @@ async def list_automation_rules(
     ready = await service.model_configured(session, workspace_id)
     return [
         service.rule_out(found, ready)
-        for found in await service.list_rules(session, principal, workspace_id)
+        for found in await service.list_rules(
+            session, principal, workspace_id, project_id=project_id
+        )
     ]
 
 
@@ -66,19 +89,65 @@ async def create_automation_rule(
 ) -> AutomationRuleOut:
     """Create a rule: editors for a project, admins for the whole workspace.
 
-    The rule runs with the caller's access, checked again on every run.
+    The rule runs with the caller's access, checked again on every run: from a browser
+    session, not with an access token.
     """
     rule = await service.create_rule(session, principal, workspace_id, payload)
     await session.commit()
     return await _out(session, principal, rule.id)
 
 
-@router.get("/workspaces/{workspace_id}/automation-overview")
+@router.post(
+    "/workspaces/{workspace_id}/automation-rules/dry-run",
+    responses=errors.responses(404, 409, 422, 429),
+)
+async def dry_run_unsaved_automation_rule(
+    workspace_id: uuid.UUID,
+    payload: AutomationRuleDryRunRequest,
+    principal: PrincipalDep,
+    session: SessionDep,
+) -> AutomationDryRun:
+    """Show what a rule that is not saved yet would write, like the dry run of a saved rule.
+
+    Needs what creating the rule needs, from a browser session: the caller would be its
+    owner. The model is called and its usage counted against the daily budget; no rule, run
+    or audit event is recorded.
+    """
+    rule = await service.draft_rule(session, principal, workspace_id, payload)
+    return await engine.dry_run(session, rule, principal, payload.item_id, saved=False)
+
+
+@router.post(
+    "/workspaces/{workspace_id}/automation-rules/matches", responses=errors.responses(404, 409, 422)
+)
+async def matches_of_unsaved_automation_rule(
+    workspace_id: uuid.UUID,
+    payload: AutomationRuleDraft,
+    principal: PrincipalDep,
+    session: SessionDep,
+    limit: Annotated[int, Query(ge=1, le=50)] = 10,
+) -> AutomationMatches:
+    """The latest items a rule that is not saved yet would match, to see examples.
+
+    Needs what creating the rule needs, from a browser session. Only items the caller can
+    read appear.
+    """
+    rule = await service.draft_rule(session, principal, workspace_id, payload)
+    return await _matches(session, rule, principal, limit)
+
+
+@router.get("/workspaces/{workspace_id}/automation-overview", responses=errors.responses(404))
 async def get_automation_overview(
-    workspace_id: uuid.UUID, principal: PrincipalDep, session: SessionDep
+    workspace_id: uuid.UUID,
+    principal: PrincipalDep,
+    session: SessionDep,
+    project_id: uuid.UUID | None = None,
 ) -> AutomationOverview:
-    """Rules the caller can see with their last run and failures, and the model budget."""
-    return await service.overview(session, principal, workspace_id)
+    """Rules the caller can see with their last run and failures, and the model budget.
+
+    With `project_id`, only the rules that act in that project, as in the list.
+    """
+    return await service.overview(session, principal, workspace_id, project_id=project_id)
 
 
 @router.get("/automation-rules/{rule_id}", responses=errors.responses(404))
@@ -155,7 +224,7 @@ async def run_automation_rule(
     return AutomationRunQueued(rule_id=rule_id, queued=queued)
 
 
-@router.post("/automation-rules/{rule_id}/dry-run", responses=errors.responses(404, 409, 422))
+@router.post("/automation-rules/{rule_id}/dry-run", responses=errors.responses(404, 409, 422, 429))
 async def dry_run_automation_rule(
     rule_id: uuid.UUID,
     payload: AutomationDryRunRequest,
@@ -170,16 +239,42 @@ async def dry_run_automation_rule(
     return await engine.dry_run(session, found.rule, principal, payload.item_id)
 
 
-@router.get("/automation-rules/{rule_id}/runs", responses=errors.responses(404))
+@router.get("/automation-rules/{rule_id}/matches", responses=errors.responses(404, 409, 422))
+async def matches_of_automation_rule(
+    rule_id: uuid.UUID,
+    principal: PrincipalDep,
+    session: SessionDep,
+    limit: Annotated[int, Query(ge=1, le=50)] = 10,
+) -> AutomationMatches:
+    """The latest items the rule matches (its trigger and conditions), newest first.
+
+    For people who can change the rule. Only items both the caller and the rule's owner
+    can read appear, since the rule acts with its owner's access.
+    """
+    found = await service.get_rule(session, principal, rule_id, edit=True)
+    return await _matches(session, found.rule, principal, limit)
+
+
+@router.get("/automation-rules/{rule_id}/runs", responses=errors.responses(404, 422))
 async def list_automation_runs(
     rule_id: uuid.UUID,
     principal: PrincipalDep,
     session: SessionDep,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
-) -> list[AutomationRunOut]:
-    """The latest runs of a rule, newest first: counts only, never content."""
-    runs = await service.list_runs(session, principal, rule_id, limit=limit)
-    return [AutomationRunOut.model_validate(run, from_attributes=True) for run in runs]
+    cursor: str | None = None,
+    outcome: Annotated[
+        Literal["done", "skipped", "failed"] | None,
+        Query(description="Only runs that ended this way; running ones show without a filter."),
+    ] = None,
+) -> AutomationRunPage:
+    """The runs of a rule, newest first, a page at a time: counts only, never content."""
+    runs, more = await service.list_runs(
+        session, principal, rule_id, limit=limit, cursor=cursor, outcome=outcome
+    )
+    return AutomationRunPage(
+        items=[AutomationRunOut.model_validate(run, from_attributes=True) for run in runs],
+        next_cursor=service.run_cursor(runs[-1]) if more else None,
+    )
 
 
 # --- Living blocks ----------------------------------------------------------------
@@ -204,10 +299,15 @@ async def create_living_block(
     principal: PrincipalDep,
     session: SessionDep,
 ) -> AutomationRuleOut:
-    """Add a block at the end of the page that a rule keeps answering, and fill it now."""
+    """Add a block to the page that a rule keeps answering, and fill it now.
+
+    It goes after `after_block_id`, at the start (`at_start`) or, by default, at the end.
+    """
     rule = await service.create_living_block(session, principal, page_id, payload)
     await session.commit()
-    await living.insert_block(page_id, rule.id)
+    await living.insert_block(
+        page_id, rule.id, after=payload.after_block_id, at_start=payload.at_start
+    )
     await service.first_run(session, rule)
     await session.commit()
     return await _out(session, principal, rule.id)

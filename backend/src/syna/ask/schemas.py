@@ -63,6 +63,9 @@ class AskSourceOut(BaseModel):
     title: str | None = None
     url: str | None = Field(default=None, description="Link to the item in its source.")
     page_id: uuid.UUID | None = Field(default=None, description="Set for a page: open it.")
+    whiteboard_id: uuid.UUID | None = Field(
+        default=None, description="Set for a whiteboard: open it. `page_id` is then null."
+    )
     source_type: str | None = None
     level_rank: int | None = None
     origin: FactOrigin | None = None
@@ -84,6 +87,7 @@ class AskSourceOut(BaseModel):
             title=passage.title,
             url=passage.url,
             page_id=passage.page_id,
+            whiteboard_id=passage.whiteboard_id,
             source_type=passage.source_type,
             level_rank=passage.level_rank,
             origin=passage.origin,
@@ -101,6 +105,7 @@ class AskSourceOut(BaseModel):
         chunk_id: uuid.UUID,
         excerpt: str,
         page_id: uuid.UUID | None,
+        whiteboard_id: uuid.UUID | None,
     ) -> Self:
         return cls(
             state="available",
@@ -113,6 +118,7 @@ class AskSourceOut(BaseModel):
             title=item.title,
             url=item.url,
             page_id=page_id,
+            whiteboard_id=whiteboard_id,
             source_type=item.source_type,
             level_rank=item.level_rank,
             origin=item.origin,
@@ -153,6 +159,21 @@ class AskTurnOut(BaseModel):
     model: str | None
     feedback: Literal["up", "down"] | None
     created_at: datetime
+    query: str | None = Field(
+        default=None,
+        description="What was searched: the question, or a follow-up made standalone. Null "
+        "for turns saved before it was kept.",
+    )
+    logged_unanswered: bool = Field(
+        default=False,
+        description="The question was counted in the workspace's unanswered questions, "
+        "anonymously.",
+    )
+    stopped: bool = Field(
+        default=False,
+        description="The asker stopped the answer: `answer` is the text written until then, "
+        "`sources` those it cites so far.",
+    )
 
 
 class AskStartEvent(BaseModel):
@@ -244,8 +265,14 @@ class AskUnansweredUpdate(BaseModel):
 
 class AskSuggestionOut(BaseModel):
     title: str
+    question: str = Field(
+        description="A question about the page, built from its title, that finds the page."
+    )
     item_id: uuid.UUID
     page_id: uuid.UUID | None
+    whiteboard_id: uuid.UUID | None = Field(
+        description="Set when the topic is a whiteboard: `page_id` is then null."
+    )
 
 
 class AskSuggestions(BaseModel):

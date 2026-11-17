@@ -12,15 +12,19 @@ of the test. A test that needs them asks for the ``periodic_tasks`` fixture.
 """
 
 import asyncio
+import json
 import os
 import time
 import uuid
 from collections.abc import AsyncIterator, Callable
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from pathlib import Path
+from urllib.parse import quote
 
 import psycopg
 import pytest
+import uvicorn
 from alembic import command
 from alembic.config import Config
 from argon2 import PasswordHasher
@@ -30,6 +34,8 @@ from psycopg import sql
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy import make_url, text
 from sqlalchemy.ext.asyncio import AsyncSession
+from websockets.asyncio.client import ClientConnection, connect
+from websockets.exceptions import ConnectionClosed
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 
@@ -56,11 +62,12 @@ os.environ["SYNA_CORS_ORIGINS"] = ""
 os.environ["SYNA_SETUP_TOKEN"] = SETUP_TOKEN = "test-setup-token"
 
 from syna import security  # noqa: E402
-from syna.auth.principal import Principal  # noqa: E402
+from syna.auth.principal import SESSION_COOKIE, Principal  # noqa: E402
 from syna.auth.throttle import login_throttle  # noqa: E402
 from syna.db import Base, SessionLocal, engine  # noqa: E402
 from syna.llm import config as llm_config  # noqa: E402
 from syna.main import app  # noqa: E402
+from syna.realtime.hub import cursor_of  # noqa: E402
 
 # Model providers come from each test, never from the developer's environment.
 llm_config.get_environment = lambda: llm_config.ModelEnvironment.model_construct()
@@ -138,6 +145,13 @@ async def db() -> AsyncIterator[AsyncSession]:
         yield session
 
 
+# Only sessions of the test database: other suites may share the server.
+_LOCK_WAITS = text(
+    "SELECT count(*) FROM pg_locks l JOIN pg_stat_activity a ON a.pid = l.pid "
+    "WHERE NOT l.granted AND a.datname = current_database()"
+)
+
+
 async def wait_until_blocked(task: asyncio.Task) -> None:
     """Wait (up to 5 seconds) until ``task`` is done or some transaction waits for a lock.
 
@@ -147,11 +161,24 @@ async def wait_until_blocked(task: asyncio.Task) -> None:
     deadline = time.monotonic() + 5
     async with engine.connect() as conn:
         while not task.done() and time.monotonic() < deadline:
-            waiting = await conn.scalar(text("SELECT count(*) FROM pg_locks WHERE NOT granted"))
+            waiting = await conn.scalar(_LOCK_WAITS)
             await conn.rollback()
             if waiting:
                 return
             await asyncio.sleep(0.01)
+
+
+async def wait_for_waiters(count: int) -> None:
+    """Wait (up to 5 seconds) until ``count`` locks of the test database are waited for."""
+    deadline = time.monotonic() + 5
+    async with engine.connect() as conn:
+        while time.monotonic() < deadline:
+            waiting = await conn.scalar(_LOCK_WAITS)
+            await conn.rollback()
+            if waiting >= count:
+                return
+            await asyncio.sleep(0.01)
+    raise AssertionError(f"{count} transactions never waited for a lock")
 
 
 @dataclass
@@ -346,3 +373,111 @@ async def world(api: Api) -> World:
         secret=(await api.create_project(owner, acme, "Secret", visibility="private"))["id"],
         other_general=(await api.default_project(owner, other))["id"],
     )
+
+
+# --- Realtime streams -------------------------------------------------------
+
+
+# Seconds a test waits for a frame before failing.
+FRAME_TIMEOUT = 5
+
+
+class Stream:
+    """A WebSocket client of the realtime stream."""
+
+    def __init__(self, socket: ClientConnection, hello: dict) -> None:
+        self.socket = socket
+        self.hello = hello
+
+    async def next(self) -> dict:
+        """The next frame, heartbeats aside. Fails when nothing arrives in time."""
+        while True:
+            frame = json.loads(await asyncio.wait_for(self.socket.recv(), FRAME_TIMEOUT))
+            if frame["type"] != "heartbeat":
+                return frame
+
+    async def expect(self, type: str) -> dict:
+        """The next frame of this type, skipping the others."""
+        while True:
+            frame = await self.next()
+            if frame["type"] == type:
+                return frame
+
+    async def until(self, type: str) -> list[dict]:
+        """Every frame up to and including the next one of this type."""
+        frames = []
+        while not frames or frames[-1]["type"] != type:
+            frames.append(await self.next())
+        return frames
+
+    async def send(self, **message: object) -> None:
+        await self.socket.send(json.dumps(message))
+
+    async def closed(self) -> int:
+        """Wait for the server to close the stream; returns the close code."""
+        try:
+            while True:
+                await asyncio.wait_for(self.socket.recv(), FRAME_TIMEOUT)
+        except ConnectionClosed as closed:
+            return closed.rcvd.code if closed.rcvd else 1006
+
+    async def close(self) -> None:
+        await self.socket.close()
+
+
+class Streams:
+    """Opens streams against the application served on a local port."""
+
+    def __init__(self, url: str) -> None:
+        self.url = url
+        self.open: list[Stream] = []
+
+    async def connect(
+        self, actor: Actor, *, cursor: str | int | None = None, url: str | None = None, **options
+    ) -> Stream:
+        """``cursor``: one received from the stream, or a position of the log (a test)."""
+        if isinstance(cursor, int):
+            cursor = cursor_of(cursor)
+        target = (url or self.url) + (f"?cursor={quote(cursor)}" if cursor is not None else "")
+        cookie = actor.client.cookies.get(SESSION_COOKIE)
+        socket = await connect(
+            target, additional_headers={"Cookie": f"{SESSION_COOKIE}={cookie}"}, **options
+        )
+        stream = Stream(socket, json.loads(await asyncio.wait_for(socket.recv(), FRAME_TIMEOUT)))
+        self.open.append(stream)
+        return stream
+
+
+class _Server(uvicorn.Server):
+    def __init__(self, config: uvicorn.Config) -> None:
+        super().__init__(config)
+        self.ready = asyncio.Event()
+
+    async def startup(self, sockets: list | None = None) -> None:
+        await super().startup(sockets=sockets)
+        self.ready.set()
+
+
+@asynccontextmanager
+async def serve_app(application) -> AsyncIterator[str]:
+    """Serve an ASGI application on a free local port; yields its WebSocket base URL."""
+    server = _Server(
+        uvicorn.Config(application, host="127.0.0.1", port=0, log_level="warning", lifespan="off")
+    )
+    task = asyncio.create_task(server.serve())
+    await asyncio.wait_for(server.ready.wait(), FRAME_TIMEOUT)
+    port = server.servers[0].sockets[0].getsockname()[1]
+    try:
+        yield f"ws://127.0.0.1:{port}"
+    finally:
+        server.should_exit = True
+        await task
+
+
+@pytest.fixture
+async def streams() -> AsyncIterator[Streams]:
+    async with serve_app(app) as url:
+        opened = Streams(f"{url}/api/v1/realtime")
+        yield opened
+        for stream in opened.open:
+            await stream.close()

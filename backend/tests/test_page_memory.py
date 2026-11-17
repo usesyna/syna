@@ -465,7 +465,9 @@ async def test_moving_a_page_moves_its_mirror_and_the_subtree(
     # Back to a workspace project, and under a more confidential parent in it.
     board = await create(world.owner, team_id, "Board", level_rank=30)
     again = await world.owner.client.post(
-        f"/pages/{parent['id']}/move", json={"project_id": team_id, "parent_id": board["id"]}
+        f"/pages/{parent['id']}/move",
+        # Out of a private project: everyone who joins the workspace later gains access.
+        json={"project_id": team_id, "parent_id": board["id"], "confirm_widening": True},
     )
     assert again.status_code == 200, again.text
     for page in (parent, child):

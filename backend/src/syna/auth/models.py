@@ -23,11 +23,21 @@ from sqlalchemy.orm import Mapped, mapped_column
 from syna.db import Base, UpdatedAtMixin, string_enum
 
 
+class UserKind(enum.StrEnum):
+    PERSON = "person"
+    # A bot of a workspace (``syna.messaging.bots``): it signs in only with its tokens and
+    # reaches nothing but the messaging API of the conversations it was added to.
+    BOT = "bot"
+
+
 class User(UpdatedAtMixin, Base):
     __tablename__ = "users"
     __table_args__ = (CheckConstraint("email = lower(email)", name="email_lowercase"),)
 
     email: Mapped[str] = mapped_column(String(320), unique=True)
+    kind: Mapped[UserKind] = mapped_column(
+        string_enum(UserKind, "kind"), server_default=UserKind.PERSON.value
+    )
     name: Mapped[str] = mapped_column(String(120))
     # NULL for an account created through single sign-on until its owner sets a password.
     password_hash: Mapped[str | None] = mapped_column(String(255))
@@ -36,6 +46,8 @@ class User(UpdatedAtMixin, Base):
     is_active: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
     # Language of the interface ("en", "it"); NULL follows the browser.
     language: Mapped[str | None] = mapped_column(String(8))
+    # Set as away by hand: shown as away while connected, until set active again.
+    away: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
     # Two-step verification (``syna.auth.two_step``). The secret is encrypted with
     # ``syna.crypto``; it is set and inactive while the person is setting it up.
     totp_secret: Mapped[str | None] = mapped_column(Text)

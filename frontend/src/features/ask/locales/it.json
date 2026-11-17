@@ -1,8 +1,208 @@
 {
   "title": "Chiedi a Syna",
-  "lead": "Fai una domanda con parole tue. Syna risponde a partire dalle pagine e dalle fonti di questo spazio che puoi vedere, e collega ogni affermazione alla sua origine.",
-  "emptyTitle": "Ancora niente da chiedere",
-  "emptyBody": "Le risposte nascono da ciò che Syna ricorda. Quando ci saranno pagine o una fonte collegata, fai qui la tua prima domanda.",
-  "source": "Collega una fonte",
-  "page": "Scrivi una pagina"
+  "welcome": {
+    "what": "Fai una domanda con parole tue: Syna risponde a partire dalle pagine e dalle fonti del tuo spazio di lavoro, con una fonte numerata dopo ogni affermazione così puoi verificarla. Con una domanda successiva la conversazione continua.",
+    "honest": "Le risposte usano solo ciò che hai il permesso di leggere. Quando non basta per rispondere, Syna te lo dice invece di tirare a indovinare.",
+    "suggestions": "Aggiornate di recente, da chiedere",
+    "about": "Di cosa parla «{{title}}»?",
+    "shortcut": "Premi {{keys}} ovunque in Syna per tornare qui."
+  },
+  "composer": {
+    "stopShort": "Ferma",
+    "label": "La tua domanda",
+    "placeholder": "Fai una domanda…",
+    "followUp": "Fai un'altra domanda…",
+    "send": "Chiedi",
+    "stop": "Ferma la risposta",
+    "sourcesOnly": "Solo fonti",
+    "sourcesOnlyHelp": "Mostra i passaggi più pertinenti, senza scrivere una risposta",
+    "sourcesOnlyOn": "Solo fonti: riceverai i passaggi più pertinenti, senza una risposta scritta.",
+    "honest": "Le risposte usano solo ciò a cui hai accesso.",
+    "keySend": "per chiedere",
+    "keyNewline": "a capo",
+    "keyEdit": "modifica l'ultima domanda"
+  },
+  "scope": {
+    "label": "Cerca in",
+    "change": "Cerca in: {{name}}. Cambia",
+    "workspace": "Tutto {{name}}",
+    "projects": "Un progetto",
+    "all": "Tutti i miei spazi",
+    "locked": "Una conversazione continua a cercare dove è iniziata. Fai una nuova domanda per cercare altrove."
+  },
+  "turn": {
+    "searching": "Sto guardando tra ciò a cui hai accesso…",
+    "reading_one": "Sto leggendo {{count}} fonte…",
+    "reading_other": "Sto leggendo {{count}} fonti…",
+    "searchedFor": "Cercato:",
+    "sourcesOnlyAsked": "Solo fonti, nessuna risposta scritta",
+    "model": "Scritta da {{model}}"
+  },
+  "sources": {
+    "title": "Fonti",
+    "reading": "Fonti in lettura",
+    "passages": "Passaggi più pertinenti",
+    "count_one": "{{count}} fonte",
+    "count_other": "{{count}} fonti",
+    "untitled": "Senza titolo",
+    "fact": "Fatto",
+    "page": "Pagina",
+    "openOriginal": "Apri in {{source}}",
+    "more": "Mostra tutto",
+    "less": "Mostra meno",
+    "restricted": "Una fonte non disponibile per te",
+    "removed": "Una fonte che è stata eliminata",
+    "panel": "Fonte"
+  },
+  "cite": {
+    "label": "Fonte {{number}}: {{title}}",
+    "labelUntitled": "Fonte {{number}}"
+  },
+  "actions": {
+    "copy": "Copia la risposta con le fonti",
+    "helpful": "Utile",
+    "notHelpful": "Non utile",
+    "askAgain": "Chiedi di nuovo",
+    "tryAgain": "Riprova"
+  },
+  "copy": {
+    "done": "Risposta copiata con le fonti",
+    "failed": "Non è stato possibile copiare la risposta. Seleziona il testo e copialo a mano."
+  },
+  "feedback": {
+    "reasonLabel": "Cosa non andava in questa risposta?",
+    "reasonPlaceholder": "Facoltativo: superata, incompleta, fonte sbagliata…",
+    "skip": "Salta",
+    "send": "Invia",
+    "thanksUp": "Grazie, felici che ti sia servita.",
+    "thanksDown": "Grazie per avercelo detto.",
+    "thanksDownLogged": "Grazie. Chi cura queste conoscenze vedrà la domanda, senza il tuo nome."
+  },
+  "notCovered": {
+    "title": "Le conoscenze del tuo spazio non coprono questa domanda",
+    "body": "Syna ha cercato in tutto ciò a cui hai accesso e non ha trovato nulla che risponda. Prova con le parole che userebbe il tuo team, oppure cerca più in largo.",
+    "rephrase": "Riformula la domanda",
+    "widen": "Cerca in tutti i miei spazi",
+    "logged": "La domanda è stata aggiunta, senza il tuo nome, a quelle che gli editor esaminano per colmare le lacune.",
+    "seeList": "Vedi le domande senza risposta"
+  },
+  "noModel": {
+    "title": "Non c'è ancora un modello per scrivere le risposte",
+    "body": "Ecco i passaggi più pertinenti alla tua domanda, così puoi trovare la risposta da te.",
+    "admin": "Puoi configurare un modello nelle impostazioni dello spazio.",
+    "member": "Un amministratore dello spazio può configurarne uno.",
+    "settings": "Configura un modello"
+  },
+  "sourcesOnly": {
+    "lead": "Ecco i passaggi più pertinenti alla tua domanda. Come richiesto, Syna non ha scritto una risposta."
+  },
+  "providerError": {
+    "title": "Il modello non ha completato la risposta",
+    "retryable": "Il fornitore del modello non ha risposto come doveva. Di solito è temporaneo: riprova tra poco.",
+    "final": "Il fornitore del modello ha rifiutato la richiesta, quindi riprovare probabilmente non servirà. Un amministratore dello spazio può controllare le impostazioni del modello."
+  },
+  "withheld": {
+    "title": "Questa risposta non è più visibile",
+    "body": "Si basava su fonti che non puoi più aprire. La tua domanda resta qui: chiedila di nuovo per avere una risposta da ciò che puoi leggere adesso."
+  },
+  "stopped": {
+    "title": "Hai fermato questa risposta",
+    "body": "Non è stato salvato nulla. Chiedi di nuovo quando vuoi.",
+    "bodyKept": "Quanto era stato scritto resta nella conversazione. Chiedi di nuovo quando vuoi."
+  },
+  "broken": {
+    "title": "La risposta si è interrotta",
+    "body": "La connessione è caduta prima che Syna finisse, quindi non è stato salvato nulla. Chiedi di nuovo per avere la risposta completa."
+  },
+  "notes": {
+    "ceiling": "Alcuni contenuti pertinenti non sono stati usati: il loro livello di riservatezza non permette di inviarli al fornitore del modello.",
+    "leftOut": "I contenuti degli altri tuoi spazi sono stati esclusi, perché usano un fornitore di modelli diverso."
+  },
+  "rate": {
+    "body": "Hai fatto molte domande in poco tempo. Potrai chiedere di nuovo tra {{time}}; la tua domanda resta qui.",
+    "seconds_one": "{{count}} secondo",
+    "seconds_other": "{{count}} secondi",
+    "minutes_one": "{{count}} minuto",
+    "minutes_other": "{{count}} minuti"
+  },
+  "list": {
+    "today": "Oggi",
+    "yesterday": "Ieri",
+    "show": "Conversazioni",
+    "hide": "Nascondi le conversazioni",
+    "title": "Conversazioni",
+    "new": "Nuova domanda",
+    "search": "Cerca per titolo",
+    "empty": "Le tue domande vengono salvate qui, solo per te.",
+    "noMatch": "Nessuna conversazione ha questo nel titolo.",
+    "actions": "Azioni per {{title}}",
+    "rename": "Rinomina",
+    "renameLabel": "Titolo della conversazione",
+    "delete": "Elimina",
+    "deleted": "«{{title}}» eliminata",
+    "undo": "Annulla",
+    "deleteFailed": "Non è stato possibile eliminare la conversazione",
+    "health": "Domande senza risposta",
+    "private": "Solo tu le vedi"
+  },
+  "privacy": {
+    "title": "Le tue conversazioni sono private",
+    "private": "Solo tu vedi le tue domande e le risposte di Syna. Non gli amministratori dello spazio, non chi gestisce Syna. Ogni risposta viene ricontrollata su ciò che puoi leggere ogni volta che la apri.",
+    "logLabel": "Aiuta a colmare le lacune",
+    "logHelp": "Quando Syna non sa rispondere a una domanda, o segni una risposta come non utile, il testo della domanda finisce in un elenco che gli editor esaminano. Il tuo nome, e chi l'ha chiesta, non viene mai registrato.",
+    "never": "Le domande fatte a tutti i tuoi spazi insieme non finiscono mai in quell'elenco.",
+    "failed": "Non è stato possibile salvare la tua scelta"
+  },
+  "notFound": {
+    "title": "Questa conversazione non è disponibile",
+    "body": "Non esiste, è stata eliminata oppure è di un'altra persona. Le conversazioni sono private per chi le ha iniziate."
+  },
+  "live": {
+    "asking": "Sto cercando una risposta.",
+    "answered": "Risposta pronta."
+  },
+  "health": {
+    "title": "Domande senza risposta",
+    "lead": "Le domande a cui Chiedi a Syna non ha saputo rispondere con ciò che le persone possono leggere, e le risposte giudicate non utili, dalle più frequenti. Scrivi o aggiorna una pagina e la prossima persona avrà una risposta.",
+    "anonymous": "Syna non registra mai chi ha fatto una domanda, e gli orari sono arrotondati all'ora.",
+    "status": "Mostra",
+    "open": "Aperte",
+    "addressed": "Risolte",
+    "dismissed": "Archiviate",
+    "project": "Progetto",
+    "allProjects": "Tutti i progetti",
+    "myProjects": "Tutti i progetti che curo",
+    "total_one": "{{count}} domanda",
+    "total_other": "{{count}} domande",
+    "notCovered": "Non coperta",
+    "answeredBadly": "Risposta non utile",
+    "times_one": "Chiesta una volta",
+    "times_other": "Chiesta {{count}} volte",
+    "last": "l'ultima {{time}}",
+    "wholeWorkspace": "Tutto lo spazio",
+    "aProject": "Un progetto",
+    "answeredBy": "Risponde la pagina",
+    "write": "Scrivi una pagina su questo",
+    "writeFailed": "Non è stato possibile creare la pagina",
+    "markAddressed": "Segna come risolta",
+    "whichPage": "Quale pagina risponde ora? (facoltativo)",
+    "pagePlaceholder": "Scrivi il titolo di una pagina",
+    "noPage": "Nessuna pagina con questo titolo.",
+    "withoutPage": "Segna come risolta senza pagina",
+    "dismiss": "Archivia",
+    "reopen": "Riapri",
+    "reopened": "Domanda riaperta",
+    "wasAddressed": "Segnata come risolta",
+    "wasDismissed": "Domanda archiviata",
+    "failed": "Non è stato possibile aggiornare la domanda",
+    "emptyTitle": "Nessuna domanda in attesa",
+    "emptyBody": "Quando Chiedi a Syna non sa rispondere, o qualcuno segna una risposta come non utile, la domanda compare qui così puoi colmare la lacuna.",
+    "emptyOther": "Niente qui",
+    "emptyOtherBody": "Le domande che segni come risolte o archivi restano qui, nel caso servano di nuovo.",
+    "forbiddenTitle": "Per amministratori ed editor",
+    "forbiddenBody": "Le domande senza risposta sono visibili agli amministratori dello spazio e agli editor di ciascun progetto. Chiedi a un amministratore se ti servono.",
+    "backToAsk": "Torna a Chiedi a Syna",
+    "backToProject": "Torna al progetto",
+    "emptyBodyProject": "Quando Chiedi a Syna non sa rispondere a una domanda su {{name}}, o qualcuno segna una risposta come non utile, la domanda compare qui così puoi colmare la lacuna."
+  }
 }

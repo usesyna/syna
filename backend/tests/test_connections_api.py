@@ -246,6 +246,73 @@ async def test_item_counts_include_only_what_the_caller_can_read(
     assert [c["health"]["item_count"] for c in listed.json()] == [1]
 
 
+async def test_history_shows_totals_only_to_who_reads_everything_the_connection_may_hold(
+    world: World, monkeypatch, db: AsyncSession, anonymous
+) -> None:
+    pages = [[item(1), item(2, restricted=True), item(3, type="x" * 65, restricted=True)]]
+    install(monkeypatch, Scenario(pages=pages))
+    connection = await activate(world.admin, await create(world.admin, world.acme))
+    await engine.run_sync(uuid.UUID(connection["id"]), force=True)
+    hook = connection["webhook_url"].rsplit("/", 1)[1]
+    body = webhook_body(item("w1", restricted=True))
+    assert (await anonymous.post(f"/hooks/{hook}", content=body, headers=signed(body))).is_success
+    await engine.apply_delivery(await db.scalar(select(WebhookDelivery.id)))
+    url = f"/connections/{connection['id']}"
+    totals = ("seen", "created", "updated", "deleted", "skipped", "failed")
+
+    # The owner reads the top level, where restricted items are kept: everything shows.
+    [run] = (await world.owner.client.get(f"{url}/runs")).json()["items"]
+    assert [run[key] for key in totals] == [3, 2, 0, 0, 0, 1]
+    assert run["errors"] == [
+        {
+            "external_id": "3",
+            "message": "This item could not be stored: invalid type.",
+            "code": "connection.item.invalid",
+            "params": {"fields": ["type"]},
+        }
+    ]
+    assert run["message"] == "Items: 2 new. 1 could not be stored."
+    [delivery] = (await world.owner.client.get(f"{url}/deliveries")).json()
+    assert (delivery["event_count"], delivery["message"]) == (1, "Items: 1 new.")
+
+    # The admin (clearance 20) manages the connection but cannot read those items.
+    [run] = (await world.admin.client.get(f"{url}/runs")).json()["items"]
+    assert [run[key] for key in totals] == [None] * 6
+    assert (run["status"], run["errors"], run["message"]) == ("succeeded", [], "Finished.")
+    assert run["started_at"]
+    assert run["finished_at"]
+    [delivery] = (await world.admin.client.get(f"{url}/deliveries")).json()
+    assert (delivery["status"], delivery["event_count"], delivery["message"]) == (
+        "processed",
+        None,
+        "Processed.",
+    )
+
+
+async def test_history_totals_follow_what_the_caller_reads_of_what_was_imported(
+    api: Api, world: World, scenario: Scenario
+) -> None:
+    # Private to its owner while it synced, then opened: what it imported stays private.
+    created = await create(world.owner, world.acme, scope="personal")
+    connection = await activate(world.owner, created)
+    await engine.run_sync(uuid.UUID(connection["id"]), force=True)
+    url = f"/connections/{connection['id']}"
+    opened = await world.owner.client.patch(url, json={"private": False})
+    assert (opened.status_code, opened.json()["private"]) == (200, False)
+
+    async def totals(client) -> tuple:
+        [run] = (await client.get(f"{url}/runs")).json()["items"]
+        return run["seen"], run["created"], run["message"]
+
+    assert await totals(world.owner.client) == (2, 2, "Items: 2 new.")
+    # A token receives what is restricted to an audience only with the conversations
+    # option, whatever the clearance of its person.
+    plain, _ = await api.token(world.owner)
+    assert await totals(plain) == (None, None, "Finished.")
+    opted, _ = await api.token(world.owner, include_conversations=True)
+    assert await totals(opted) == (2, 2, "Items: 2 new.")
+
+
 async def test_tokens_see_personal_connections_only_within_their_limits(
     api: Api, world: World, scenario: Scenario
 ) -> None:
@@ -313,6 +380,9 @@ async def test_the_setup_steps_answer_in_plain_language(
         "message": "Connected to the fake source.",
         "code": None,
         "fix": None,
+        "message_code": "connection.from_connector",
+        "fix_code": None,
+        "params": {},
     }
 
     discovered = (await world.admin.client.post(f"{base}/discover")).json()
@@ -373,6 +443,9 @@ async def test_connector_errors_become_stable_codes(
         "message": "The source rejected the credentials.",
         "code": "authentication_failed",
         "fix": "Create a new token.",
+        "message_code": "connection.from_connector",
+        "fix_code": "connection.from_connector",
+        "params": {},
     }
     refused = await world.admin.client.post(f"{base}/activate")
     assert refused.status_code == 422
@@ -435,6 +508,11 @@ async def test_connectors_never_reach_private_addresses(world: World, api_url: s
     host = api_url.split("//")[1].split("/")[0].rsplit(":", 1)[0].strip("[]")
     assert host in check["message"]
     assert "SYNA_CONNECTOR_ALLOWED_HOSTS" in check["fix"]
+    assert (check["message_code"], check["fix_code"]) == (
+        "connection.destination_blocked",
+        "connection.fix.allow_destination",
+    )
+    assert check["params"] == {"host": host}
 
 
 @pytest.fixture
@@ -714,6 +792,70 @@ async def test_confirmed_visibility_changes_check_the_owners_of_the_project(
     assert len(await jobs_named(db, "connections.check_owners")) == 1
 
 
+@pytest.mark.parametrize(
+    "change",
+    [
+        "workspace role",
+        "clearance",
+        "project role",
+        "project membership",
+        "project visibility",
+        "two-step required",
+    ],
+)
+async def test_a_running_personal_sync_stops_when_its_owner_loses_access(
+    api: Api, world: World, scenario: Scenario, db: AsyncSession, change: str
+) -> None:
+    member_of_lab = change in ("project role", "project membership")
+    visibility = "private" if member_of_lab else "workspace"
+    lab = await api.create_project(world.owner, world.acme, "Lab", visibility=visibility)
+    project = f"/projects/{lab['id']}"
+    if member_of_lab:
+        added = await world.owner.client.post(
+            f"{project}/members", json={"user_id": str(world.editor.id), "role": "editor"}
+        )
+        assert added.status_code == 201
+    created = await create(world.editor, world.acme, scope="personal", project_id=lab["id"])
+    connection = await activate(world.editor, created)
+    if change == "two-step required":
+        await enrol(world.owner)
+    scenario.pages = [[item(1)], [item(2)]]
+    resume = asyncio.Event()
+    scenario.hold_at[1] = resume
+    running = asyncio.create_task(engine.run_sync(uuid.UUID(connection["id"]), force=True))
+    await asyncio.wait_for(scenario.holding.wait(), 5)
+
+    member = f"/workspaces/{world.acme}/members/{world.editor.id}"
+    try:
+        response = await {
+            "workspace role": lambda: world.owner.client.patch(member, json={"role": "viewer"}),
+            "clearance": lambda: world.owner.client.patch(member, json={"clearance_rank": 0}),
+            "project role": lambda: world.owner.client.patch(
+                f"{project}/members/{world.editor.id}", json={"role": "viewer"}
+            ),
+            "project membership": lambda: world.owner.client.delete(
+                f"{project}/members/{world.editor.id}"
+            ),
+            "project visibility": lambda: world.owner.client.patch(
+                project, json={"visibility": "private"}
+            ),
+            "two-step required": lambda: world.owner.client.patch(
+                f"/workspaces/{world.acme}/settings", json={"require_two_step": True}
+            ),
+        }[change]()
+        assert response.status_code in (200, 204), response.text
+    finally:
+        # The job that pauses the connection has not run yet.
+        resume.set()
+        run_id = await asyncio.wait_for(running, 10)
+
+    async with engine.SessionLocal() as session:
+        run = await session.get(engine.ConnectionRun, run_id)
+    assert run.status == "interrupted"
+    assert set(await items_of(db, connection["id"])) == {"1"}
+    assert (await load(db, connection["id"])).cursor == {"page": 1}
+
+
 async def test_requiring_two_step_pauses_the_connections_of_owners_without_it(
     world: World, scenario: Scenario, db: AsyncSession
 ) -> None:
@@ -901,8 +1043,9 @@ async def test_a_webhook_is_acknowledged_then_applied_like_a_sync(
     stored = await items_of(db, connection["id"])
     assert (stored["w1"].title, stored["w1"].level_rank) == ("Pushed", 20)
     assert stored["w2"].level_rank == 30
+    # Read by the owner: the admin cannot read w2, so the count is not theirs to see.
     deliveries = (
-        await world.admin.client.get(f"/connections/{connection['id']}/deliveries")
+        await world.owner.client.get(f"/connections/{connection['id']}/deliveries")
     ).json()
     assert [(d["status"], d["event_count"], d["delivery_id"]) for d in deliveries] == [
         ("processed", 2, "d-1")
@@ -915,6 +1058,8 @@ async def test_a_webhook_is_acknowledged_then_applied_like_a_sync(
         "event_count",
         "processed_at",
         "message",
+        "message_code",
+        "message_params",
     }
     reloaded = await db.get(WebhookDelivery, delivery.id, populate_existing=True)
     assert reloaded.events is None
@@ -1089,7 +1234,7 @@ async def test_a_delivery_that_could_not_be_stored_keeps_its_content_for_a_retry
     delivery = await db.get(WebhookDelivery, delivery_id, populate_existing=True)
     assert (delivery.status, len(delivery.events)) == (DeliveryStatus.PENDING, 2)
     assert delivery.message == (
-        "The source object w2 could not be stored. The delivery is tried again later."
+        "An item of the source could not be stored. The delivery is tried again later."
     )
     assert await items_of(db, connection["id"]) == {}
     await db.commit()

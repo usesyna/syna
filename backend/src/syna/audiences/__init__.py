@@ -9,7 +9,9 @@ Workspace owners, admins and instance admins get nothing from their role here.
 The domain that owns the content owns its audiences and calls
 ``syna.audiences.service``:
 
-* ``create_audience(session, workspace_id, user_ids=())`` -> ``Audience``
+* ``create_audience(session, workspace_id, user_ids=(), direct=False)`` ->
+  ``Audience``; ``direct`` for the people of a direct conversation, whose
+  content a token limited by project or by level never reaches
 * ``set_audience_members(session, audience_id, user_ids)``: replace the members
 * ``add_audience_members(session, audience_id, user_ids)``
 * ``remove_audience_members(session, audience_id, user_ids)``
@@ -19,5 +21,7 @@ The domain that owns the content owns its audiences and calls
 
 Only members of the workspace can be in an audience, and leaving the workspace
 leaves its audiences. Changes emit ``audience.create``,
-``audience.change_members`` and ``audience.delete``.
+``audience.change_members`` and ``audience.delete``; those of a ``direct``
+audience are not written to the audit log, which must not show who talks to
+whom.
 """

@@ -6,6 +6,7 @@ import uuid
 from types import SimpleNamespace
 
 import pytest
+from procrastinate import periodic
 from procrastinate.worker import Worker
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -15,6 +16,8 @@ from syna.extensions import registry
 from syna.instance.models import InstanceSetting
 from syna.jobs import overview, worker
 from syna.jobs.models import JobError
+
+from .search_support import run_jobs
 
 calls: list[dict] = []
 
@@ -127,6 +130,26 @@ async def test_a_failed_job_keeps_its_error_and_can_be_retried(db: AsyncSession)
     assert await overview.retry_failed_job(db, job_id) is False
 
 
+async def test_the_helper_that_runs_jobs_fails_the_test_when_a_job_failed(
+    db: AsyncSession,
+) -> None:
+    """``run_jobs`` of the test helpers: a job that fails is not left to its retry."""
+    await jobs.enqueue(db, explode, reason="disk full")
+    await db.commit()
+    with pytest.raises(AssertionError, match="RuntimeError: cannot do it: disk full"):
+        await run_jobs()
+
+    # A test that expects the failure says so; what failed before the call does not count.
+    await jobs.enqueue(db, explode, reason="again")
+    await jobs.enqueue(db, record, n=1)
+    await db.commit()
+    await run_jobs(failing=["test.explode"])
+    await jobs.enqueue(db, record, n=2)
+    await db.commit()
+    await run_jobs()
+    assert sorted(call["n"] for call in calls) == [1, 2]
+
+
 async def _periodic_defers(session: AsyncSession) -> int:
     return await session.scalar(text("SELECT count(*) FROM procrastinate_periodic_defers"))
 
@@ -139,21 +162,30 @@ async def test_workers_of_tests_defer_periodic_tasks_only_when_asked(db: AsyncSe
     assert await overview.queue_depth(db) == []
 
 
-async def test_a_test_can_ask_for_the_periodic_tasks(db: AsyncSession, periodic_tasks) -> None:
-    # The deferrer of a worker, run on its own: a short worker run can end before its turn.
+async def test_a_test_can_ask_for_the_periodic_tasks(
+    db: AsyncSession, periodic_tasks, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The deferrer of a worker, run on its own for one round: it defers what is due (tasks
+    # run every minute always are), then waits for the next tick, where it is stopped.
+    round_done = asyncio.Event()
+
+    async def stop_after_the_round(self: periodic.PeriodicDeferrer, next_tick: float) -> None:
+        round_done.set()
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(periodic.PeriodicDeferrer, "wait", stop_after_the_round)
     jobs.load_tasks()
     async with jobs.app.open_async():
         deferrer = asyncio.create_task(Worker._periodic_deferrer(SimpleNamespace(app=jobs.app)))
+        waiting = asyncio.create_task(round_done.wait())
         try:
-            for _ in range(500):
-                if await _periodic_defers(db):
-                    break
-                await db.rollback()
-                await asyncio.sleep(0.01)
+            await asyncio.wait({deferrer, waiting}, return_when=asyncio.FIRST_COMPLETED)
+            assert round_done.is_set(), "the deferrer stopped before deferring anything"
         finally:
-            deferrer.cancel()
-            with contextlib.suppress(asyncio.CancelledError):
-                await deferrer
+            for task in (deferrer, waiting):
+                task.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await task
 
     assert await _periodic_defers(db) > 0
 

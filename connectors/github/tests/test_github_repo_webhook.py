@@ -283,11 +283,7 @@ def repository_event(action: str, **fields):
 
 
 async def test_a_repository_that_turns_private_or_is_deleted_loses_everything_at_once():
-    gone = (
-        ItemDelete(f"{REPO_ID}:repository"),
-        ItemDelete(f"{REPO_ID}:files"),
-        ItemDelete(f"{REPO_ID}:releases"),
-    )
+    gone = (ItemDelete(f"{REPO_ID}#", prefix=True), ItemDelete(f"{REPO_ID}:", prefix=True))
     for mode in ("restricted", "skip"):
         run = connect_all(MockSource(), private_repositories=mode)
         result = await run.webhook(repository_event("privatized", private=True))

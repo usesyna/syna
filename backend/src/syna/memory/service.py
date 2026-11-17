@@ -24,6 +24,7 @@ from syna import events, permissions
 from syna.auth.models import User
 from syna.config import get_settings
 from syna.memory.access import (
+    CONVERSATION_SOURCE_TYPE,
     audience_size,
     get_manageable,
     get_readable,
@@ -173,9 +174,44 @@ def _item_hash(item: MemoryItem) -> str:
     )
 
 
+def _track_labels(
+    item: MemoryItem,
+    before: Sequence[str],
+    *,
+    user_id: uuid.UUID | None = None,
+    rule_id: uuid.UUID | None = None,
+) -> None:
+    """Record who put the labels added since ``before``; the others keep their origin.
+
+    Without an author, or for labels that came with the source, nothing is known.
+    """
+    origins = {
+        label: origin for label, origin in item.label_origins.items() if label in item.labels
+    }
+    author = (
+        {"rule_id": str(rule_id)}
+        if rule_id is not None
+        else {"user_id": str(user_id)}
+        if user_id is not None
+        else None
+    )
+    if author is not None:
+        origins.update({label: author for label in item.labels if label not in before})
+    if origins != item.label_origins:
+        item.label_origins = origins
+
+
 def _ensure_not_page(item: MemoryItem) -> None:
     if item.kind is MemoryKind.PAGE:
         raise RuleViolation("This item mirrors a page: change the page instead")
+
+
+def _ensure_not_mirror(item: MemoryItem) -> None:
+    """The project, level and audience of what mirrors a conversation are the
+    conversation's, changed only through it."""
+    _ensure_not_page(item)
+    if item.source_type == CONVERSATION_SOURCE_TYPE and item.kind is MemoryKind.SOURCE:
+        raise RuleViolation("This item mirrors a conversation: change the conversation instead")
 
 
 def _ensure_fact(item: MemoryItem) -> None:
@@ -583,6 +619,8 @@ async def _update_source(
         existing.author_name = item.author.name if item.author else None
         existing.author_external_id = item.author.external_id if item.author else None
         existing.labels = list(item.labels)
+        # The source's labels replace what was put there since.
+        existing.label_origins = {}
         existing.meta = item.metadata
         existing.content_hash = new_hash
     await session.flush()
@@ -652,28 +690,35 @@ async def upsert_source_item(
 
 
 async def delete_source_item(
-    session: AsyncSession, *, connection_id: uuid.UUID, external_id: str, purge: bool = False
+    session: AsyncSession,
+    *,
+    connection_id: uuid.UUID,
+    external_id: str,
+    purge: bool = False,
+    prefix: bool = False,
 ) -> int:
     """The source deleted an item: remove it with its descendants (by parent).
 
     The children of a parent that was never stored (a channel, a page the
     connection does not import) go too: they name it as ``parent_external_id``.
-    By default they move to the trash, where they are hidden from every reader
-    and purged after the retention; ``purge=True`` deletes them at once. Returns
-    the number of rows affected, 0 when the external id is unknown.
+    With ``prefix``, every item whose external id (or missing parent's) starts
+    with ``external_id`` is removed that way. By default they move to the
+    trash, where they are hidden from every reader and purged after the
+    retention; ``purge=True`` deletes them at once. Returns the number of rows
+    affected, 0 when the external id is unknown.
     """
+    if prefix:
+        own = MemoryItem.external_id.startswith(external_id, autoescape=True)
+        parent = MemoryItem.parent_external_id.startswith(external_id, autoescape=True)
+    else:
+        own = MemoryItem.external_id == external_id
+        parent = MemoryItem.parent_external_id == external_id
     roots = list(
         await session.scalars(
             select(MemoryItem.id)
             .where(
                 MemoryItem.connection_id == connection_id,
-                or_(
-                    MemoryItem.external_id == external_id,
-                    and_(
-                        MemoryItem.parent_external_id == external_id,
-                        MemoryItem.parent_id.is_(None),
-                    ),
-                ),
+                or_(own, and_(parent, MemoryItem.parent_id.is_(None))),
             )
             .with_for_update()
         )
@@ -823,6 +868,7 @@ async def create_note(
         body_format="markdown",
         url=url,
         labels=list(labels),
+        label_origins={label: {"user_id": str(principal.user_id)} for label in labels},
         meta={},
         author_name=await _user_name(session, principal.user_id),
         author_user_id=principal.user_id,
@@ -927,7 +973,10 @@ async def update_item(
     _ensure_not_page(item)
     if item.connection_id is not None:
         raise RuleViolation("This item is imported by a connection: change it in its source")
+    before = list(item.labels)
     changed = _apply_edit(item, changes)
+    if "labels" in changed:
+        _track_labels(item, before, user_id=principal.user_id)
     if changed:
         await session.flush()
         await _refresh_evidence_changed(session, [item.id])
@@ -948,9 +997,16 @@ async def set_summary(session: AsyncSession, item_id: uuid.UUID, summary: str | 
 
 
 async def set_labels(
-    session: AsyncSession, item_id: uuid.UUID, *, add: Iterable[str], remove: Iterable[str] = ()
+    session: AsyncSession,
+    item_id: uuid.UUID,
+    *,
+    add: Iterable[str],
+    remove: Iterable[str] = (),
+    rule_id: uuid.UUID | None = None,
 ) -> MemoryItem:
     """Labels an automation assigns: they live on the item, with its project, level and audience.
+
+    ``rule_id`` is the rule that puts the labels there, shown with them.
 
     The content hash is left alone: the labels are not what the source says, so
     a sync of an unchanged item keeps them and facts derived from the item are
@@ -963,7 +1019,9 @@ async def set_labels(
     labels = [label for label in item.labels if label not in removed]
     labels += [label for label in dict.fromkeys(add) if label not in labels]
     if labels != item.labels:
+        before = item.labels
         item.labels = labels
+        _track_labels(item, before, rule_id=rule_id)
         await session.flush()
         await _emit(session, "update", item, changed=["labels"])
     return item
@@ -1079,6 +1137,9 @@ async def create_fact(
         body=body,
         body_format="markdown",
         labels=list(labels),
+        label_origins=(
+            {label: {"user_id": str(principal.user_id)} for label in labels} if principal else {}
+        ),
         meta=dict(metadata or {}),
         author_name=await _user_name(session, principal.user_id) if written_by_hand else None,
         author_user_id=principal.user_id if written_by_hand else None,
@@ -1230,7 +1291,7 @@ async def _load_for_level_change(
     session: AsyncSession, principal: Principal, item_id: uuid.UUID, level_rank: int
 ) -> tuple[MemoryItem, ProjectAccess]:
     item, access = await get_manageable(session, principal, item_id)
-    _ensure_not_page(item)
+    _ensure_not_mirror(item)
     await ensure_level_exists(session, item.workspace_id, level_rank)
     return item, access
 
@@ -1301,6 +1362,7 @@ async def lower_level(
     item, _ = await _load_for_level_change(session, principal, item_id, level_rank)
     if level_rank >= item.level_rank:
         raise RuleViolation("This is not a lower level than the one the item has")
+    permissions.ensure_browser_session(principal)
     if item.kind is MemoryKind.FACT:
         floor = await _evidence_floor(session, item)
         if floor is not None and level_rank < floor:

@@ -31,10 +31,8 @@ export function NotFoundPage({ standalone = false, workspace = false }: NotFound
   )
   if (!standalone) return <div className="px-5 py-10 sm:px-12">{content}</div>
   return (
-    <main className="grid min-h-dvh place-items-center bg-canvas p-6">
-      <div className="w-full max-w-110 rounded-lg border border-border-canvas bg-surface p-8">
-        {content}
-      </div>
+    <main className="canvas-ambient grid min-h-dvh place-items-center p-6">
+      <div className="paper w-full max-w-110 rounded-xl p-8">{content}</div>
     </main>
   )
 }

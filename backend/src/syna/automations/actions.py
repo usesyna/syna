@@ -11,18 +11,27 @@ import json
 import re
 import uuid
 from collections import Counter
+from collections.abc import Collection
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
 from fastapi import HTTPException
-from sqlalchemy import or_, select
+from sqlalchemy import delete, func, or_, select, update
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, llm, permissions
 from syna.automations import living
-from syna.automations.models import AutomationPageBlock, AutomationRule, AutomationRun, RunStatus
+from syna.automations.models import (
+    AutomationModelUsage,
+    AutomationOutboundWrite,
+    AutomationPageBlock,
+    AutomationRule,
+    AutomationRun,
+    RunStatus,
+)
 from syna.automations.origin import rule_writes
 from syna.automations.schemas import (
     MODEL_TEMPLATE_FIELDS,
@@ -38,14 +47,20 @@ from syna.automations.schemas import (
     RuleSummariseAction,
 )
 from syna.connections import service as connections
-from syna.connections.errors import ConnectionFailure
+from syna.connections.errors import ConnectionFailure, ProblemCode
 from syna.connections.models import Connection, ConnectionState
+from syna.db import SessionLocal
 from syna.errors import ApiError
 from syna.llm.pricing import estimate_cost
 from syna.memory import service as memory
 from syna.memory.access import get_readable, readable_items
 from syna.memory.errors import ItemNotFound
 from syna.memory.models import FactEvidence, FactOrigin, MemoryItem, MemoryKind
+from syna.messaging import access as conversation_access
+from syna.messaging import assistant as conversation_assistant
+from syna.messaging import hooks as conversation_hooks
+from syna.messaging.models import RULE_SOURCE_PREFIX, Conversation, ConversationKind
+from syna.messaging.references import literal
 from syna.pages import service as pages
 from syna.pages.models import Page, PageKind
 from syna.permissions import Principal, Role
@@ -77,6 +92,14 @@ class ActionFailed(Exception):
     """The action cannot be done; the message is shown in the run history."""
 
 
+class SourcesChanged(ActionFailed):
+    """What the run read changed while it ran (level, project, audience, trash): nothing is
+    sent or written. The message says nothing about which source or how."""
+
+    def __init__(self) -> None:
+        super().__init__("What this rule read changed while it ran, so nothing was written.")
+
+
 @dataclass
 class RunContext:
     session: AsyncSession
@@ -88,7 +111,11 @@ class RunContext:
     ceiling: int | None
     model_ready: bool
     budget_left: int
+    # The daily number of model calls of the workspace (``engine.DAILY_MODEL_CALLS``).
+    budget_limit: int
     dry_run: bool = False
+    # Who asked for a dry run: they see its preview, so it holds only what they can read too.
+    caller: Principal | None = None
     read: int = 0
     written: int = 0
     skipped: Counter[str] = field(default_factory=Counter)
@@ -98,6 +125,14 @@ class RunContext:
     cost: Decimal | None = None
     # What a dry run would have written.
     preview: dict[str, Any] = field(default_factory=dict)
+    # The run this is (None in a dry run), and how long a sign of progress keeps it.
+    run_id: uuid.UUID | None = None
+    lease: timedelta = timedelta(minutes=15)
+    # A batch: the last item looked at, and whether items remain after it.
+    checkpoint: tuple[datetime, uuid.UUID] | None = None
+    more: bool = False
+    # Every item the run looked at, kept with the run for its history.
+    inputs: set[uuid.UUID] = field(default_factory=set)
 
     @property
     def action(self) -> Any:
@@ -181,26 +216,161 @@ def _labels_schema(labels: list[str]) -> dict[str, Any]:
     )
 
 
+async def model_calls_today(session: AsyncSession, workspace_id: uuid.UUID) -> int:
+    used = await session.scalar(
+        select(AutomationModelUsage.calls).where(
+            AutomationModelUsage.workspace_id == workspace_id,
+            AutomationModelUsage.day == datetime.now(UTC).date(),
+        )
+    )
+    return used or 0
+
+
+async def reserve_model_call(workspace_id: uuid.UUID, limit: int) -> bool:
+    """Count one model call of the workspace today, unless that exceeds ``limit``.
+
+    In a transaction of its own, committed at once: concurrent runs and dry
+    runs each take their own call, whatever becomes of their own transaction.
+    """
+    if limit <= 0:
+        return False
+    usage = insert(AutomationModelUsage).values(
+        workspace_id=workspace_id, day=datetime.now(UTC).date(), calls=1
+    )
+    async with SessionLocal() as session:
+        reserved = await session.scalar(
+            usage.on_conflict_do_update(
+                index_elements=["workspace_id", "day"],
+                set_={"calls": AutomationModelUsage.calls + 1},
+                where=AutomationModelUsage.calls < limit,
+            ).returning(AutomationModelUsage.calls)
+        )
+        await session.commit()
+    return reserved is not None
+
+
+async def release_model_call(workspace_id: uuid.UUID) -> None:
+    async with SessionLocal() as session:
+        await session.execute(
+            update(AutomationModelUsage)
+            .where(
+                AutomationModelUsage.workspace_id == workspace_id,
+                AutomationModelUsage.day == datetime.now(UTC).date(),
+                AutomationModelUsage.calls > 0,
+            )
+            .values(calls=AutomationModelUsage.calls - 1)
+        )
+        await session.commit()
+
+
+async def current_levels(
+    ctx: RunContext,
+    item_ids: Collection[uuid.UUID],
+    scope: "PageScope | None" = None,
+    *,
+    channel: Conversation | None = None,
+    lock: bool = False,
+) -> dict[uuid.UUID, int] | None:
+    """The current level of each item, or None when one of them may no longer be used.
+
+    Read again right before a model call and before a result is written, posted
+    or shown (``search.readable_now``, as answers do): every item must still be
+    readable by the rule's owner, and by the caller of a dry run, and for a page
+    in the scope of its readers, and for a ``channel`` by everyone who reads it
+    now (:func:`channel_reads`), the owner and the caller among them. With
+    ``lock`` the items and their projects are share-locked until the
+    transaction ends, so no level, audience, trash or visibility change runs
+    between this check and the write; the channel is locked before them, for
+    update: a change of its settings and a member (or a guest) added to it wait
+    for the post.
+    """
+    ids = set(item_ids)
+    if not ids:
+        return {}
+    if channel is not None:
+        # As the channel is now: its level, its audience, archived or not.
+        await ctx.session.refresh(channel, with_for_update=True if lock else None)
+        for reader in (ctx.principal, ctx.caller):
+            if reader is not None and (
+                await conversation_access.get_access(ctx.session, reader, channel.id) is None
+            ):
+                return None
+    if lock:
+        await ctx.session.execute(
+            select(MemoryItem.id)
+            .where(MemoryItem.id.in_(ids))
+            .order_by(MemoryItem.id)
+            .with_for_update(read=True)
+        )
+        project_ids = select(MemoryItem.project_id).where(MemoryItem.id.in_(ids))
+        await ctx.session.execute(
+            select(Project.id)
+            .where(Project.id.in_(project_ids))
+            .order_by(Project.id)
+            .with_for_update(read=True)
+        )
+    levels: dict[uuid.UUID, int] = {}
+    for reader in (ctx.principal, ctx.caller):
+        if reader is None:
+            continue
+        now = await search.readable_now(ctx.session, reader, ids, workspace_ids=[ctx.workspace.id])
+        if now.keys() != ids:
+            return None
+        levels = {item_id: readable.level_rank for item_id, readable in now.items()}
+    if scope is not None and not await inputs_in_scope(ctx.session, ids, scope):
+        return None
+    if channel is not None and not await channel_reads(ctx.session, channel, ids):
+        return None
+    return levels
+
+
 async def ask(
-    ctx: RunContext, *, feature: str, task: str, sources: list[Source], schema: dict[str, Any]
+    ctx: RunContext,
+    *,
+    feature: str,
+    task: str,
+    sources: list[Source],
+    schema: dict[str, Any],
+    scope: "PageScope | None" = None,
+    channel: Conversation | None = None,
 ) -> dict[str, Any] | None:
-    """One model call on ``sources``; the parsed JSON, or None when it is not an object."""
-    if ctx.model_calls >= ctx.budget_left:
+    """One model call on ``sources``; the parsed JSON, or None when it is not an object.
+
+    The sources were read a while ago: right before the call they are read again
+    and sent at their current level (:func:`current_levels`), and a dry run's
+    result is checked once more before it is shown. ``scope`` is the scope of
+    the page the result is for, ``channel`` the channel it is posted in.
+    """
+    if not await reserve_model_call(ctx.workspace.id, ctx.budget_limit):
         raise BudgetExhausted()
+    await renew_lease(ctx)
+    levels = await current_levels(
+        ctx, [source.item_id for source in sources], scope, channel=channel
+    )
+    if levels is None or not all(ctx.within_ceiling(level) for level in levels.values()):
+        await release_model_call(ctx.workspace.id)
+        raise SourcesChanged()
     per_source = max(2_000, min(MAX_SOURCE_CHARS, MAX_SOURCES_CHARS // max(len(sources), 1)))
     prompt = "\n\n".join([task, *(_source_block(source, per_source) for source in sources)])
-    completion = await llm.complete(
-        [llm.Message("user", prompt)],
-        feature=feature,
-        max_level_rank=max((source.level_rank for source in sources), default=0),
-        workspace_id=ctx.workspace.id,
-        user_id=ctx.rule.owner_id,
-        slot="fast",
-        system=SYSTEM,
-        max_tokens=4_000,
-        json_schema=schema,
-    )
+    try:
+        completion = await llm.complete(
+            [llm.Message("user", prompt)],
+            feature=feature,
+            max_level_rank=max(levels.values(), default=0),
+            workspace_id=ctx.workspace.id,
+            user_id=ctx.rule.owner_id,
+            slot="fast",
+            system=SYSTEM,
+            max_tokens=4_000,
+            json_schema=schema,
+        )
+    except llm.LlmError:
+        # Refused or failed before an answer: the call is given back.
+        await release_model_call(ctx.workspace.id)
+        raise
     ctx.usage(completion)
+    if ctx.dry_run and await current_levels(ctx, levels, scope, channel=channel) is None:
+        raise SourcesChanged()
     return completion.data if isinstance(completion.data, dict) else None
 
 
@@ -387,12 +557,15 @@ async def classify(ctx: RunContext, item: MemoryItem) -> None:
         return ctx.skip("unchanged")
     if not ctx.dry_run:
         with rule_writes():
-            await memory.set_labels(ctx.session, item.id, add=chosen, remove=action.labels)
+            await memory.set_labels(
+                ctx.session, item.id, add=chosen, remove=action.labels, rule_id=ctx.rule.id
+            )
     ctx.written += 1
 
 
 async def notify(ctx: RunContext, item: MemoryItem) -> None:
-    """A notification event with ids only, for the chosen people who can read the item."""
+    """A notification event with ids only, for the chosen people who can read the item, and
+    a message with the item's id in the chosen channel when all its readers can read it."""
     action: RuleNotifyAction = ctx.action
     ctx.read += 1
     recipients = []
@@ -405,21 +578,138 @@ async def notify(ctx: RunContext, item: MemoryItem) -> None:
             continue
         recipients.append(user_id)
     ctx.preview["recipient_ids"] = recipients
-    if not recipients:
+    channel = None
+    if action.conversation_id is not None:
+        channel = await _channel(ctx, action.conversation_id)
+        # The item as it is now, not as the run loaded it, and until the post is committed.
+        if channel is not None and (
+            await current_levels(ctx, [item.id], channel=channel, lock=not ctx.dry_run) is None
+        ):
+            ctx.skip("confidentiality")
+            channel = None
+        ctx.preview["conversation_id"] = channel.id if channel is not None else None
+    if not recipients and channel is None:
         return
     if not ctx.dry_run:
         with rule_writes():
-            await events.emit(
-                ctx.session,
-                "automation.notify",
-                workspace_id=ctx.workspace.id,
-                target_type="memory_item",
-                target_id=item.id,
-                metadata={"rule_id": ctx.rule.id, "recipient_ids": recipients},
-                payload={"rule_id": ctx.rule.id, "item_id": item.id, "recipient_ids": recipients},
-                audit=False,
-            )
+            if recipients:
+                await events.emit(
+                    ctx.session,
+                    "automation.notify",
+                    workspace_id=ctx.workspace.id,
+                    target_type="memory_item",
+                    target_id=item.id,
+                    metadata={"rule_id": ctx.rule.id, "recipient_ids": recipients},
+                    payload={
+                        "rule_id": ctx.rule.id,
+                        "item_id": item.id,
+                        "recipient_ids": recipients,
+                    },
+                    audit=False,
+                )
+            if channel is not None:
+                await _post(ctx, channel, f"[[memory:{item.id}]]")
     ctx.written += 1
+
+
+# --- Channels -------------------------------------------------------------------
+
+
+async def _channel(ctx: RunContext, conversation_id: uuid.UUID) -> Conversation | None:
+    """The channel a rule posts in, while its owner (and the caller of a dry run) reads it."""
+    readers = [ctx.principal] if ctx.caller is None else [ctx.principal, ctx.caller]
+    for reader in readers:
+        found = await conversation_access.get_access(ctx.session, reader, conversation_id)
+        if found is None:
+            ctx.skip("channel_unavailable")
+            return None
+    channel = found.conversation
+    if (
+        channel.kind is not ConversationKind.CHANNEL
+        or channel.workspace_id != ctx.workspace.id
+        or channel.archived_at is not None
+    ):
+        ctx.skip("channel_unavailable")
+        return None
+    return channel
+
+
+async def channel_has_guests(session: AsyncSession, channel: Conversation) -> bool:
+    """Guests read the channel but nothing of the memory."""
+    members = await conversation_access.member_ids(session, channel.id)
+    assert channel.level_rank is not None
+    return bool(
+        await permissions.guests_with_access(
+            session, channel.workspace_id, channel.level_rank, members
+        )
+    )
+
+
+async def within_channel_audience(
+    session: AsyncSession, channel: Conversation, item: MemoryItem
+) -> bool:
+    """Whether every reader of the channel reads the item, as for a connection: the channel's
+    project or one the whole workspace reads, at or below the channel's level, no other
+    private audience, and no guest among the readers."""
+    assert channel.project_id is not None
+    assert channel.level_rank is not None
+    audience = channel.audience_id if channel.is_private else None
+    return (
+        item.workspace_id == channel.workspace_id
+        and item.level_rank <= channel.level_rank
+        and item.audience_id in (None, audience)
+        and await within_connection_audience(session, channel.project_id, item.project_id)
+        and not await channel_has_guests(session, channel)
+    )
+
+
+async def channel_reads(
+    session: AsyncSession, channel: Conversation, item_ids: Collection[uuid.UUID]
+) -> bool:
+    """Whether everyone who reads the channel now reads every item, as it is now.
+
+    The items are loaded again: each must be within the audience of the channel
+    (:func:`within_channel_audience`, which holds for who joins later too) and
+    readable by every current reader, checked as an answer of the assistant in a
+    conversation is (``search.readable_now_shared`` over
+    ``assistant.reader_principals``).
+    """
+    ids = set(item_ids)
+    items = list(
+        await session.scalars(
+            select(MemoryItem)
+            .where(MemoryItem.id.in_(ids))
+            .execution_options(populate_existing=True)
+        )
+    )
+    if len(items) != len(ids) or channel.archived_at is not None:
+        return False
+    for item in items:
+        if not await within_channel_audience(session, channel, item):
+            return False
+    readers = await conversation_assistant.reader_principals(session, channel)
+    readable = await search.readable_now_shared(
+        session,
+        readers,
+        ids,
+        workspace_id=channel.workspace_id,
+        audience_id=channel.audience_id if channel.is_private else None,
+    )
+    return readable.keys() == ids
+
+
+async def _post(ctx: RunContext, channel: Conversation, body: str) -> None:
+    """Post as the rule: an integration message, which the memory leaves out."""
+    try:
+        await conversation_hooks.post_integration_message(
+            ctx.session,
+            channel,
+            name=ctx.rule.name,
+            body=body,
+            source=f"{RULE_SOURCE_PREFIX}{ctx.rule.id}",
+        )
+    except ApiError as refused:
+        raise ActionFailed(f"The message could not be posted: {refused.detail}") from None
 
 
 def _field(item: MemoryItem, name: str) -> str:
@@ -460,6 +750,20 @@ def render_inputs(action: RuleConnectionAction, item: MemoryItem) -> dict[str, s
 TARGET_NOT_FOUND = "connection.action_target_not_found"
 
 
+async def within_connection_audience(
+    session: AsyncSession, connection_project_id: uuid.UUID, project_id: uuid.UUID
+) -> bool:
+    """Whether content of a project may reach a connection held in another project.
+
+    Everyone who reads what the connection holds must already read the content:
+    the same project, or a project the whole workspace reads.
+    """
+    if project_id == connection_project_id:
+        return True
+    visibility = await session.scalar(select(Project.visibility).where(Project.id == project_id))
+    return visibility is ProjectVisibility.WORKSPACE
+
+
 async def connection_action(ctx: RunContext, item: MemoryItem) -> None:
     action: RuleConnectionAction = ctx.action
     connection = await ctx.session.get(Connection, action.connection_id)
@@ -474,10 +778,13 @@ async def connection_action(ctx: RunContext, item: MemoryItem) -> None:
         # The owner no longer sees the connection (its level, project or owner).
         return ctx.skip("no_access")
     ctx.read += 1
+    # As the item is now, not as the run loaded it.
+    await ctx.session.refresh(item)
     # What reaches the other system must not be more confidential than what the connection holds.
-    if item.level_rank > connection.level_rank or item.audience_id not in (
-        None,
-        connection.audience_id,
+    if (
+        item.level_rank > connection.level_rank
+        or item.audience_id not in (None, connection.audience_id)
+        or not await within_connection_audience(ctx.session, connection.project_id, item.project_id)
     ):
         return ctx.skip("confidentiality")
     inputs = render_inputs(action, item)
@@ -485,23 +792,111 @@ async def connection_action(ctx: RunContext, item: MemoryItem) -> None:
     if ctx.dry_run:
         ctx.written += 1
         return
+    key = f"{ctx.run_id}:{item.id}"
+    earlier = await _start_outward(ctx, connection.id, key)
+    if earlier == "done":
+        return ctx.skip("duplicate")
+    if earlier == "started":
+        raise ActionFailed(
+            "An earlier attempt sent this action and stopped before the source answered: it may "
+            "have been delivered, so it is not sent again. Check the source."
+        )
+    await renew_lease(ctx)
     try:
         with rule_writes():
-            await connections.run_action(
+            output = await connections.run_action(
                 ctx.session, ctx.principal, connection.id, action.action, inputs
             )
     except ConnectionFailure as failure:
+        if failure.problem.code in NOT_DELIVERED:
+            await _settle_outward(key, None)
         # The failure was audited by the connection: keep that record.
         await ctx.session.commit()
         raise ActionFailed(f"The connection refused the action: {failure.detail}") from None
-    except ApiError as refused:
-        if refused.code != TARGET_NOT_FOUND:
-            raise ActionFailed(f"The action could not run: {refused.detail}") from None
-        # The owner cannot read what the action would change (or it was never imported).
-        return ctx.skip("no_access")
     except HTTPException as refused:
+        # Refused before it reached the source: nothing was sent.
+        await _settle_outward(key, None)
+        if isinstance(refused, ApiError) and refused.code == TARGET_NOT_FOUND:
+            # The owner cannot read what the action would change (or it was never imported).
+            return ctx.skip("no_access")
         raise ActionFailed(f"The action could not run: {refused.detail}") from None
+    url = output.get("url")
+    # Its address there: when the source sends it back, it triggers no rule (``origin``).
+    await _settle_outward(key, url if isinstance(url, str) and url else "")
     ctx.written += 1
+
+
+# A source that answered with one of these did not carry the action out.
+NOT_DELIVERED = frozenset(
+    {
+        ProblemCode.AUTHENTICATION_FAILED,
+        ProblemCode.PERMISSION_DENIED,
+        ProblemCode.INVALID_CONFIGURATION,
+        ProblemCode.CHECK_FAILED,
+        ProblemCode.RATE_LIMITED,
+        ProblemCode.UNSUPPORTED,
+        ProblemCode.CONNECTOR_MISSING,
+        ProblemCode.SECRETS_UNREADABLE,
+        ProblemCode.INVALID_INPUT,
+    }
+)
+
+
+async def _start_outward(ctx: RunContext, connection_id: uuid.UUID, key: str) -> str | None:
+    """Record an action as sent before sending it, in a transaction of its own.
+
+    Returns None when it is new; else the status of the earlier attempt of the
+    same run on the same item: ``done``, or ``started`` (it may have been delivered).
+    """
+    async with SessionLocal() as session:
+        started = await session.scalar(
+            insert(AutomationOutboundWrite)
+            .values(
+                workspace_id=ctx.workspace.id,
+                rule_id=ctx.rule.id,
+                connection_id=connection_id,
+                key=key,
+                status="started",
+            )
+            .on_conflict_do_nothing(index_elements=["key"])
+            .returning(AutomationOutboundWrite.id)
+        )
+        earlier = None
+        if started is None:
+            earlier = await session.scalar(
+                select(AutomationOutboundWrite.status).where(AutomationOutboundWrite.key == key)
+            )
+        await session.commit()
+    return earlier
+
+
+async def _settle_outward(key: str, url: str | None) -> None:
+    """The source answered: done (with its address there), or None: nothing was sent."""
+    async with SessionLocal() as session:
+        if url is None:
+            await session.execute(
+                delete(AutomationOutboundWrite).where(AutomationOutboundWrite.key == key)
+            )
+        else:
+            await session.execute(
+                update(AutomationOutboundWrite)
+                .where(AutomationOutboundWrite.key == key)
+                .values(status="done", url=url or None)
+            )
+        await session.commit()
+
+
+async def renew_lease(ctx: RunContext) -> None:
+    """The run is making progress: its worker keeps it (``engine.RUN_LEASE``)."""
+    if ctx.run_id is None:
+        return
+    async with SessionLocal() as session:
+        await session.execute(
+            update(AutomationRun)
+            .where(AutomationRun.id == ctx.run_id)
+            .values(lease_until=func.now() + ctx.lease)
+        )
+        await session.commit()
 
 
 ITEM_ACTIONS = {
@@ -557,7 +952,7 @@ async def page_scope(
     return PageScope(frozenset({project_id, *open_projects}), level_rank, page_id)
 
 
-def _in_scope(item: MemoryItem, scope: PageScope) -> bool:
+def in_scope(item: MemoryItem, scope: PageScope) -> bool:
     return (
         item.project_id in scope.project_ids
         and item.level_rank <= scope.level_rank
@@ -567,6 +962,51 @@ def _in_scope(item: MemoryItem, scope: PageScope) -> bool:
     )
 
 
+async def _page_rows(session: AsyncSession, items: list[MemoryItem]) -> dict[str, Page]:
+    """The pages mirrored by the page items among ``items``: their own state is the current one."""
+    ids = []
+    for item in items:
+        if item.kind is MemoryKind.PAGE and item.external_id:
+            try:
+                ids.append(uuid.UUID(item.external_id))
+            except ValueError:
+                continue
+    if not ids:
+        return {}
+    found = await session.scalars(
+        select(Page).where(Page.id.in_(ids)).execution_options(populate_existing=True)
+    )
+    return {str(page.id): page for page in found}
+
+
+async def inputs_in_scope(
+    session: AsyncSession, input_ids: Collection[uuid.UUID], scope: PageScope
+) -> bool:
+    """Whether every input, as it is now, is still in the scope of the page's readers."""
+    inputs = set(input_ids)
+    items = list(
+        await session.scalars(
+            select(MemoryItem)
+            .where(MemoryItem.id.in_(inputs))
+            .execution_options(populate_existing=True)
+        )
+    )
+    if len(items) != len(inputs):
+        return False  # Purged.
+    mirrored = await _page_rows(session, items)
+    for item in items:
+        if not in_scope(item, scope):
+            return False
+        source_page = mirrored.get(item.external_id or "") if item.kind is MemoryKind.PAGE else None
+        if source_page is not None and (
+            source_page.trashed_at is not None
+            or source_page.project_id not in scope.project_ids
+            or source_page.level_rank > scope.level_rank
+        ):
+            return False
+    return True
+
+
 async def _usable_page(ctx: RunContext, page_id: uuid.UUID) -> Page | None:
     page = await ctx.session.get(Page, page_id, populate_existing=True)
     if page is None or page.workspace_id != ctx.workspace.id or page.trashed_at is not None:
@@ -574,12 +1014,68 @@ async def _usable_page(ctx: RunContext, page_id: uuid.UUID) -> Page | None:
     return page
 
 
+async def _caller_reads_page(ctx: RunContext, page_id: uuid.UUID) -> bool:
+    return ctx.caller is None or await pages.find_page(ctx.session, ctx.caller, page_id) is not None
+
+
+async def _caller_reads(ctx: RunContext, items: list[MemoryItem]) -> list[MemoryItem]:
+    """The items the caller of a dry run can read too; the others leave no trace, not a count."""
+    if ctx.caller is None or not items:
+        return items
+    readable = {
+        item.id
+        for item in await ctx.session.scalars(
+            readable_items(ctx.caller, workspace_id=ctx.workspace.id).where(
+                MemoryItem.id.in_([item.id for item in items])
+            )
+        )
+    }
+    return [item for item in items if item.id in readable]
+
+
+async def _editable_page(ctx: RunContext, page_id: uuid.UUID, *, lock: bool = False) -> Page | None:
+    """The page when the rule's owner may edit it now (project, level, trash), else None.
+
+    With ``lock``, level changes, moves and trash of the page wait until the
+    run's transaction ends (``pages.lock_for_content``), so that the check
+    still holds when the room writes the page.
+    """
+    try:
+        found = await pages.get_page(
+            ctx.session, ctx.principal, page_id, Role.EDITOR, in_trash=False
+        )
+        if lock:
+            found = await pages.lock_for_content(ctx.session, found)
+    except HTTPException:
+        return None
+    return found.page if found.page.workspace_id == ctx.workspace.id else None
+
+
 async def _record_write(
     ctx: RunContext,
     binding: AutomationPageBlock,
+    page: Page,
     statements: list[tuple[str, list[uuid.UUID]]],
     empty_message: str,
+    inputs: list[uuid.UUID],
 ) -> None:
+    """Write the block, if the owner may still edit the page where the sources were chosen
+    and every input is still readable by everyone who reads the page.
+
+    The inputs and their projects are locked before the page, in the order a change of
+    their level or audience takes them before it blanks the block.
+    """
+    chosen_for = (page.project_id, page.level_rank)
+    scope = await page_scope(
+        ctx.session, page.workspace_id, page.project_id, page.level_rank, page.id
+    )
+    usable = await current_levels(ctx, inputs, scope, lock=True) is not None
+    fresh = await _editable_page(ctx, binding.page_id, lock=True)
+    if fresh is None or (fresh.project_id, fresh.level_rank) != chosen_for:
+        await ctx.session.commit()
+        return ctx.skip("page_unavailable")
+    if not usable:
+        raise SourcesChanged()
     status = "ready" if statements else "empty"
     blocks = (
         living.statement_blocks(statements) if statements else living.message_blocks(empty_message)
@@ -589,23 +1085,57 @@ async def _record_write(
     outcome = await living.write_block(
         binding.page_id, ctx.rule.id, blocks=blocks, sources=sources, status=status, digest=digest
     )
-    if outcome == "unchanged":
-        return ctx.skip("unchanged")
-    if outcome in ("gone", "too_large"):
-        return ctx.skip("page_unavailable")
-    if outcome == "missing":
+    if outcome == "written":
+        binding.source_ids = sources
+        binding.input_ids = list(dict.fromkeys([*inputs, *sources]))
+        binding.content_hash = digest
+        binding.generated_at = datetime.now(UTC)
+        ctx.written += 1
+    # Ends the lock on the page's project.
+    await ctx.session.commit()
+    if outcome in ("unchanged", "recovered"):
+        ctx.skip("unchanged")
+    elif outcome in ("gone", "too_large"):
+        ctx.skip("page_unavailable")
+    elif outcome == "missing":
         raise BlockRemoved()
-    binding.source_ids = sources
-    binding.content_hash = digest
-    binding.generated_at = datetime.now(UTC)
-    ctx.written += 1
+
+
+async def _record_pending(
+    ctx: RunContext, binding: AutomationPageBlock, inputs: list[uuid.UUID]
+) -> None:
+    """Record the inputs of a generation before the model is called: a change of one of
+    them meanwhile finds the block (``provenance``), even before its first write."""
+    pending = list(dict.fromkeys([*binding.input_ids, *inputs]))
+    if pending != list(binding.input_ids):
+        binding.input_ids = pending
+        await ctx.session.commit()
 
 
 class BlockRemoved(Exception):
     """Someone removed the block from its page: the rule has nowhere to write."""
 
 
+def _preview_write(
+    ctx: RunContext,
+    binding: AutomationPageBlock | None,
+    statements: list[tuple[str, list[uuid.UUID]]],
+) -> None:
+    """A dry run of a block: it would be written, unless it already holds just this."""
+    status = "ready" if statements else "empty"
+    if binding is not None and binding.content_hash == living.content_hash(statements, status):
+        ctx.skip("unchanged")
+    else:
+        ctx.written += 1
+
+
 async def living_block(ctx: RunContext) -> None:
+    """Write the block of a page from the passages that answer the rule's instruction.
+
+    The instruction is a question in plain language, so retrieval matches any
+    meaningful word of it and ranks by coverage (``match="any"``), like an answer;
+    every-word matching is for exact look-ups in the search box.
+    """
     action: RuleLivingBlockAction = ctx.action
     binding = await ctx.session.scalar(
         select(AutomationPageBlock).where(
@@ -613,7 +1143,12 @@ async def living_block(ctx: RunContext) -> None:
             AutomationPageBlock.page_id == action.page_id,
         )
     )
-    page = await _usable_page(ctx, action.page_id)
+    if ctx.dry_run:
+        page = await _usable_page(ctx, action.page_id)
+        if page is not None and not await _caller_reads_page(ctx, page.id):
+            page = None
+    else:
+        page = await _editable_page(ctx, action.page_id)
     if page is None or (binding is None and not ctx.dry_run):
         return ctx.skip("page_unavailable")
     scope = await page_scope(
@@ -638,17 +1173,19 @@ async def living_block(ctx: RunContext) -> None:
         k=LIVING_PASSAGES,
         # Only what may reach the model: content above the ceiling takes no place.
         within_ceiling=True,
+        match="any",
     )
-    items = {
-        item.id: item
-        for item in await ctx.session.scalars(
-            select(MemoryItem).where(MemoryItem.id.in_({passage.item_id for passage in passages}))
-        )
-    }
+    ctx.inputs.update(passage.item_id for passage in passages)
+    found = await ctx.session.scalars(
+        select(MemoryItem).where(MemoryItem.id.in_({passage.item_id for passage in passages}))
+    )
+    items = {item.id: item for item in await _caller_reads(ctx, list(found))}
+    if ctx.caller is not None:
+        passages = [passage for passage in passages if passage.item_id in items]
     texts: dict[uuid.UUID, list[str]] = {}
     for passage in passages:
         item = items.get(passage.item_id)
-        if item is None or not _in_scope(item, scope):
+        if item is None or not in_scope(item, scope):
             ctx.skip("outside_page_scope")
             continue
         if not ctx.within_ceiling(item.level_rank):
@@ -661,6 +1198,8 @@ async def living_block(ctx: RunContext) -> None:
     ]
     ctx.read += len(sources)
     statements: list[tuple[str, list[uuid.UUID]]] = []
+    if sources and binding is not None and not ctx.dry_run:
+        await _record_pending(ctx, binding, [source.item_id for source in sources])
     if sources:
         task = (
             "Answer the instruction below for the readers of a page, using only the sources. "
@@ -675,16 +1214,18 @@ async def living_block(ctx: RunContext) -> None:
             task=task,
             sources=sources,
             schema=STATEMENTS_SCHEMA,
+            scope=scope,
         )
         statements = parse_statements(
             ctx, data, [source.item_id for source in sources], action.max_statements
         )
     ctx.preview["statements"] = statements
     if ctx.dry_run:
-        ctx.written += 1
+        _preview_write(ctx, binding, statements)
         return
     assert binding is not None
-    await _record_write(ctx, binding, statements, NOTHING_FOUND)
+    inputs = [source.item_id for source in sources]
+    await _record_write(ctx, binding, page, statements, NOTHING_FOUND, inputs)
 
 
 async def _digest_targets(
@@ -740,6 +1281,9 @@ async def _digest_page(
             level_rank=None,
         )
         page_id = page.id
+    elif await _editable_page(ctx, page_id) is None:
+        ctx.skip("page_unavailable")
+        return None
     binding = AutomationPageBlock(
         rule_id=ctx.rule.id,
         workspace_id=ctx.workspace.id,
@@ -750,7 +1294,12 @@ async def _digest_page(
     await ctx.session.flush()
     # The room that writes the block reads the page from its own session.
     await ctx.session.commit()
+    if await _editable_page(ctx, page_id, lock=True) is None:
+        await ctx.session.commit()
+        ctx.skip("page_unavailable")
+        return None
     await living.insert_block(page_id, ctx.rule.id)
+    await ctx.session.commit()
     return binding
 
 
@@ -764,9 +1313,111 @@ async def _since(ctx: RunContext) -> datetime:
     return last or datetime.now(UTC) - DIGEST_WINDOW
 
 
+async def _digest_channel(ctx: RunContext, since: datetime) -> None:
+    """A digest posted in a channel, from what every reader of the channel can read."""
+    action: RuleDigestAction = ctx.action
+    assert action.conversation_id is not None
+    channel = await _channel(ctx, action.conversation_id)
+    if channel is None:
+        return
+    assert channel.project_id is not None
+    assert channel.level_rank is not None
+    if await channel_has_guests(ctx.session, channel):
+        ctx.skip("confidentiality")
+        return
+    scope = await page_scope(
+        ctx.session, ctx.workspace.id, channel.project_id, channel.level_rank, uuid.uuid4()
+    )
+    projects = (
+        scope.project_ids & {ctx.rule.project_id} if ctx.rule.project_id else scope.project_ids
+    )
+    changed = list(
+        await ctx.session.scalars(
+            readable_items(ctx.principal, workspace_id=ctx.workspace.id)
+            .where(
+                MemoryItem.project_id.in_(projects),
+                MemoryItem.level_rank <= channel.level_rank,
+                MemoryItem.audience_id.is_(None),
+                MemoryItem.updated_at >= since,
+            )
+            .order_by(MemoryItem.updated_at.desc())
+            .limit(action.max_items)
+        )
+    )
+    ctx.inputs.update(item.id for item in changed)
+    changed = await _caller_reads(ctx, changed)
+    ctx.read += len(changed)
+    statements = await _digest_statements(ctx, changed, channel=channel)
+    # What was read a while ago, as it is now: nothing of it is posted, or shown by a dry
+    # run, unless every reader of the channel still reads all of it. Held until the post
+    # is committed.
+    inputs = [item.id for item in changed]
+    if await current_levels(ctx, inputs, channel=channel, lock=not ctx.dry_run) is None:
+        raise SourcesChanged()
+    ctx.preview["statements"] = statements
+    ctx.preview["conversation_id"] = channel.id
+    if not statements:
+        ctx.skip("unchanged")
+        return
+    if not ctx.dry_run:
+        # Titles, snippets and statements are untrusted: written literally, never parsed.
+        # The only references are the citations of the items read above.
+        lines = [
+            f"- {literal(text)} " + " ".join(f"[[memory:{item_id}]]" for item_id in item_ids)
+            for text, item_ids in statements
+        ]
+        with rule_writes():
+            await _post(ctx, channel, f"**{literal(action.title)}**\n\n" + "\n".join(lines))
+    ctx.written += 1
+
+
+async def _digest_statements(
+    ctx: RunContext,
+    changed: list[MemoryItem],
+    *,
+    scope: PageScope | None = None,
+    binding: AutomationPageBlock | None = None,
+    channel: Conversation | None = None,
+) -> list[tuple[str, list[uuid.UUID]]]:
+    """What a digest says of the changed items: a model's statements, or a list without one.
+
+    ``scope`` is the scope of the page the digest is for, and ``binding`` its block there,
+    which records the items before the model is called (:func:`_record_pending`);
+    ``channel`` is the channel of a digest that is posted.
+    """
+    sendable = [item for item in changed if ctx.within_ceiling(item.level_rank)]
+    if changed and ctx.model_ready and sendable:
+        ctx.skip("confidentiality", len(changed) - len(sendable))
+        task = (
+            "Write a digest of what changed, for the readers of a project page: at most "
+            "ten short, plain statements grouping related changes. Each statement cites "
+            "in source_ids the ids of the sources it is about."
+        )
+        if binding is not None:
+            await _record_pending(ctx, binding, [item.id for item in changed])
+        data = await ask(
+            ctx,
+            feature="automation.digest",
+            task=task,
+            sources=[_source(item) for item in sendable],
+            schema=STATEMENTS_SCHEMA,
+            scope=scope,
+            channel=channel,
+        )
+        return parse_statements(ctx, data, [item.id for item in sendable], 10)
+    # Without a model the digest lists what changed.
+    return [
+        (f"{item.title or item.item_type.capitalize()} ({item.item_type})", [item.id])
+        for item in changed
+    ]
+
+
 async def digest(ctx: RunContext) -> None:
     action: RuleDigestAction = ctx.action
     since = await _since(ctx)
+    if action.target == "channel":
+        await _digest_channel(ctx, since)
+        return
     for project_id, existing in await _digest_targets(ctx):
         binding: AutomationPageBlock | None = None
         page: Page | None = None
@@ -774,13 +1425,19 @@ async def digest(ctx: RunContext) -> None:
             # Nothing is created: the page that exists, or one at the project's default level.
             page_id = existing.page_id if existing else action.page_id
             if page_id is not None:
+                if not await _caller_reads_page(ctx, page_id):
+                    continue
                 page = await _usable_page(ctx, page_id)
                 if page is None:
                     ctx.skip("page_unavailable")
                     continue
             else:
                 target = await ctx.session.get(Project, project_id) if project_id else None
-                if target is None:
+                if target is None or (
+                    ctx.caller is not None
+                    and await permissions.get_project_access(ctx.session, ctx.caller, target.id)
+                    is None
+                ):
                     continue
                 level = target.default_level_rank
                 scope = await page_scope(
@@ -790,7 +1447,7 @@ async def digest(ctx: RunContext) -> None:
             binding = await _digest_page(ctx, project_id, existing)
             if binding is None:
                 continue
-            page = await _usable_page(ctx, binding.page_id)
+            page = await _editable_page(ctx, binding.page_id)
             if page is None:
                 ctx.skip("page_unavailable")
                 continue
@@ -816,36 +1473,20 @@ async def digest(ctx: RunContext) -> None:
                 .limit(action.max_items)
             )
         )
+        ctx.inputs.update(item.id for item in changed)
+        changed = await _caller_reads(ctx, changed)
         ctx.read += len(changed)
-        statements: list[tuple[str, list[uuid.UUID]]] = []
-        sendable = [item for item in changed if ctx.within_ceiling(item.level_rank)]
-        if changed and ctx.model_ready and sendable:
-            ctx.skip("confidentiality", len(changed) - len(sendable))
-            if sendable:
-                task = (
-                    "Write a digest of what changed, for the readers of a project page: at most "
-                    "ten short, plain statements grouping related changes. Each statement cites "
-                    "in source_ids the ids of the sources it is about."
-                )
-                data = await ask(
-                    ctx,
-                    feature="automation.digest",
-                    task=task,
-                    sources=[_source(item) for item in sendable],
-                    schema=STATEMENTS_SCHEMA,
-                )
-                statements = parse_statements(ctx, data, [item.id for item in sendable], 10)
-        elif changed:
-            # Without a model the digest lists what changed.
-            statements = [
-                (f"{item.title or item.item_type.capitalize()} ({item.item_type})", [item.id])
-                for item in changed
-            ]
+        statements = await _digest_statements(ctx, changed, scope=scope, binding=binding)
         ctx.preview.setdefault("statements", []).extend(statements)
-        if ctx.dry_run or binding is None:
+        if ctx.dry_run:
+            _preview_write(ctx, existing, statements)
+            continue
+        if binding is None:
             ctx.written += 1
             continue
-        await _record_write(ctx, binding, statements, NOTHING_CHANGED)
+        assert page is not None
+        inputs = [item.id for item in changed]
+        await _record_write(ctx, binding, page, statements, NOTHING_CHANGED, inputs)
 
 
 PAGE_ACTIONS = {"living_block": living_block, "digest": digest}

@@ -1,0 +1,253 @@
+import {
+  ArrowDownWideNarrow,
+  ArrowLeftToLine,
+  ArrowRightToLine,
+  ArrowUpNarrowWide,
+  ChevronLeft,
+  ChevronRight,
+  ChevronRight as Caret,
+  EyeOff,
+  Group,
+  ListFilter,
+  Repeat,
+  Settings2,
+  Trash2,
+} from 'lucide-react'
+import { DropdownMenu as MenuPrimitive } from 'radix-ui'
+import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import {
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  menuItemClasses,
+  menuSurfaceClasses,
+} from '@/components/ui/DropdownMenu'
+import { cn } from '@/lib/cn'
+import { TypeIcon } from '../components/look'
+import { useDatabaseContext } from '../context'
+import { GROUPABLE_TYPES, NOT_SORTABLE } from '../model/types'
+import type { Property, PropertyType } from '../model/types'
+import { moveVisible, toggleVisible } from '../model/viewState'
+import { useViewControls } from '../viewContext'
+import { CONFIGURABLE } from './PropertyDialog'
+
+/** Types a property can change into without new settings. */
+export const CONVERTIBLE: PropertyType[] = [
+  'text',
+  'number',
+  'select',
+  'multi_select',
+  'status',
+  'date',
+  'person',
+  'checkbox',
+  'url',
+  'email',
+  'phone',
+]
+
+interface PropertyMenuProps {
+  prop: Property
+  onEdit: () => void
+  onConvert: (type: PropertyType) => void
+  onInsert: (side: 'left' | 'right') => void
+  align?: 'start' | 'end'
+}
+
+/** The menu of a column: name, settings, type, sort, filter, group, hide, move, delete. */
+export function PropertyMenu({
+  prop,
+  onEdit,
+  onConvert,
+  onInsert,
+  align = 'start',
+}: PropertyMenuProps) {
+  const { t } = useTranslation('databases')
+  const { canEdit, actions } = useDatabaseContext()
+  const controls = useViewControls()
+  const { config, visible } = controls
+  const [name, setName] = useState(prop.name)
+  const isTitle = prop.type === 'title'
+  const order = visible.filter((item) => item.type !== 'title').map((item) => item.id)
+  const index = order.indexOf(prop.id)
+
+  function rename() {
+    const next = name.trim()
+    if (next && next !== prop.name) void actions.updateProperty(prop, { name: next })
+  }
+
+  function sort(direction: 'ascending' | 'descending') {
+    const others = config.sorts.filter((item) => item.property !== prop.id)
+    controls.setSorts([{ property: prop.id, direction }, ...others])
+  }
+
+  function shift(step: -1 | 1) {
+    const target = index + step
+    if (target < 0 || target >= order.length) return
+    const beforeId = step === -1 ? order[target]! : (order[target + 1] ?? null)
+    controls.saveConfig({ visible_properties: moveVisible(order, prop.id, beforeId) })
+  }
+
+  return (
+    <DropdownMenuContent
+      align={align}
+      className="w-60"
+      onCloseAutoFocus={(event) => event.preventDefault()}
+    >
+      {canEdit ? (
+        <div className="p-1 pb-1.5">
+          <input
+            aria-label={t('property.name')}
+            value={name}
+            maxLength={100}
+            onChange={(event) => setName(event.target.value)}
+            onBlur={rename}
+            onKeyDown={(event) => {
+              event.stopPropagation()
+              if (event.key === 'Enter') {
+                event.preventDefault()
+                rename()
+                ;(event.currentTarget.closest('[role=menu]') as HTMLElement | null)?.focus()
+              }
+            }}
+            className="h-(--control-sm) w-full rounded-sm border border-border-control bg-surface px-2 text-sm font-medium caret-accent outline-none focus-visible:border-focus"
+          />
+        </div>
+      ) : (
+        <div className="flex items-center gap-2 px-2 py-1.5 text-xs font-semibold text-fg-subtle">
+          <TypeIcon type={prop.type} />
+          {t(`types.${prop.type}`)}
+        </div>
+      )}
+      {canEdit && CONFIGURABLE.has(prop.type) ? (
+        <DropdownMenuItem icon={<Settings2 aria-hidden />} onSelect={onEdit}>
+          {t('property.edit')}
+        </DropdownMenuItem>
+      ) : null}
+      {canEdit && !isTitle && CONVERTIBLE.includes(prop.type) ? (
+        <MenuPrimitive.Sub>
+          <MenuPrimitive.SubTrigger className={cn(menuItemClasses, 'data-[state=open]:bg-muted')}>
+            <Repeat aria-hidden />
+            <span className="min-w-0 flex-1 truncate">{t('property.changeType')}</span>
+            <span className="text-xs text-fg-subtle">{t(`types.${prop.type}`)}</span>
+            <Caret aria-hidden className="size-3.5" />
+          </MenuPrimitive.SubTrigger>
+          <MenuPrimitive.Portal>
+            <MenuPrimitive.SubContent
+              sideOffset={4}
+              collisionPadding={8}
+              className={cn(menuSurfaceClasses, 'min-w-48')}
+            >
+              {CONVERTIBLE.filter((type) => type !== prop.type).map((type) => (
+                <DropdownMenuItem
+                  key={type}
+                  icon={<TypeIcon type={type} />}
+                  onSelect={() => onConvert(type)}
+                >
+                  {t(`types.${type}`)}
+                </DropdownMenuItem>
+              ))}
+            </MenuPrimitive.SubContent>
+          </MenuPrimitive.Portal>
+        </MenuPrimitive.Sub>
+      ) : null}
+      {canEdit ? <DropdownMenuSeparator /> : null}
+      {!NOT_SORTABLE.has(prop.type) ? (
+        <>
+          <DropdownMenuItem
+            icon={<ArrowUpNarrowWide aria-hidden />}
+            onSelect={() => sort('ascending')}
+          >
+            {t('sort.ascending')}
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            icon={<ArrowDownWideNarrow aria-hidden />}
+            onSelect={() => sort('descending')}
+          >
+            {t('sort.descending')}
+          </DropdownMenuItem>
+        </>
+      ) : null}
+      <DropdownMenuItem
+        icon={<ListFilter aria-hidden />}
+        onSelect={() => controls.addFilter(prop.id)}
+      >
+        {t('filter.byProperty')}
+      </DropdownMenuItem>
+      {GROUPABLE_TYPES.has(prop.type) ? (
+        <DropdownMenuItem
+          icon={<Group aria-hidden />}
+          onSelect={() => controls.setAdhoc({ group_by: prop.id })}
+        >
+          {t('group.byProperty')}
+        </DropdownMenuItem>
+      ) : null}
+      {canEdit && !isTitle ? (
+        <>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem
+            icon={<EyeOff aria-hidden />}
+            onSelect={() =>
+              controls.saveConfig({
+                visible_properties: toggleVisible(
+                  visible.length ? [...visible] : [],
+                  config,
+                  prop.id,
+                  false,
+                ),
+              })
+            }
+          >
+            {t('property.hide')}
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            icon={<ChevronLeft aria-hidden />}
+            disabled={index <= 0}
+            onSelect={() => shift(-1)}
+          >
+            {t('property.moveLeft')}
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            icon={<ChevronRight aria-hidden />}
+            disabled={index === -1 || index >= order.length - 1}
+            onSelect={() => shift(1)}
+          >
+            {t('property.moveRight')}
+          </DropdownMenuItem>
+        </>
+      ) : null}
+      {canEdit ? (
+        <>
+          <DropdownMenuSeparator />
+          {!isTitle ? (
+            <DropdownMenuItem
+              icon={<ArrowLeftToLine aria-hidden />}
+              onSelect={() => onInsert('left')}
+            >
+              {t('property.insertLeft')}
+            </DropdownMenuItem>
+          ) : null}
+          <DropdownMenuItem
+            icon={<ArrowRightToLine aria-hidden />}
+            onSelect={() => onInsert('right')}
+          >
+            {t('property.insertRight')}
+          </DropdownMenuItem>
+        </>
+      ) : null}
+      {canEdit && !isTitle ? (
+        <>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem
+            danger
+            icon={<Trash2 aria-hidden />}
+            onSelect={() => void actions.deleteProperty(prop)}
+          >
+            {t('property.delete')}
+          </DropdownMenuItem>
+        </>
+      ) : null}
+    </DropdownMenuContent>
+  )
+}

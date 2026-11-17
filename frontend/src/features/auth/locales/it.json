@@ -8,5 +8,35 @@
   "emailInvalid": "Non sembra un indirizzo email. Controlla che sia scritto bene.",
   "passwordRequired": "Inserisci la password.",
   "noAccount": "Non hai ancora un account? Gli account si creano su invito: chiedi a un amministratore dello spazio di lavoro di mandarti un link.",
-  "forgot": "Password dimenticata? Chi gestisce Syna può reimpostarla per te."
+  "forgot": "Password dimenticata? Chi gestisce Syna può reimpostarla per te.",
+  "sso": {
+    "divider": "oppure",
+    "continueWith": "Continua con {{name}}",
+    "group": "Accesso unico"
+  },
+  "ssoError": {
+    "title": "L'accesso unico non è andato a buon fine",
+    "providerUnavailable": "Questa opzione di accesso al momento non è disponibile. Usa email e password, oppure chiedi a chi gestisce Syna.",
+    "invalidState": "L'accesso è scaduto, oppure è stato avviato in un'altra scheda o in un altro browser. Riavvialo da qui.",
+    "providerError": "Il provider non ha completato l'accesso. Forse l'hai annullato. Riprova quando vuoi.",
+    "emailMissing": "Il provider non ha condiviso un indirizzo email, ma Syna ne ha bisogno per trovare il tuo account. Chiedi a chi gestisce Syna di controllare le impostazioni del provider.",
+    "emailNotVerified": "Il provider dice che il tuo indirizzo email non è ancora verificato. Verificalo lì, poi accedi di nuovo.",
+    "linkRefused": "Esiste già un account con questa email e usa una password. Accedi con email e password qui sotto.",
+    "providerUnreachable": "Syna non è riuscita a raggiungere il provider. Riprova tra un attimo; se continua, avvisa chi gestisce Syna.",
+    "providerBlocked": "Syna non può contattare questo provider. Chiedi a chi gestisce Syna di controllare l'indirizzo del provider.",
+    "tokenExchangeFailed": "Il provider ha rifiutato di completare l'accesso. Riprova, oppure chiedi a chi gestisce Syna di controllare i dati client di questo provider.",
+    "invalidIdToken": "Non è stato possibile verificare la risposta del provider. Riprova; se continua, avvisa chi gestisce Syna.",
+    "invitationRequired": "Non c'è ancora un account Syna per questa email. Chiedi a un amministratore dello spazio di lavoro di invitarti, poi accedi di nuovo.",
+    "deactivated": "Questo account è stato disattivato. Contatta chi gestisce Syna per riattivarlo.",
+    "conflict": "Il tuo account veniva creato nello stesso momento. Accedi di nuovo e funzionerà.",
+    "unknown": "L'accesso unico non è andato a buon fine. Riprova, oppure usa email e password."
+  },
+  "throttledWait": "Troppi tentativi. Potrai riprovare tra {{time}}.",
+  "twoStep": {
+    "title": "Verifica che sei tu",
+    "lead": "Inserisci il codice della tua app di autenticazione per completare l'accesso come {{email}}.",
+    "submit": "Verifica e accedi",
+    "back": "Usa un altro account",
+    "expired": "L'accesso ha richiesto troppo tempo ed è scaduto, per la tua sicurezza. Inserisci di nuovo email e password."
+  }
 }

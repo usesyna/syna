@@ -1,0 +1,82 @@
+{
+  "menu": {
+    "entry": "Opzioni per {{name}}",
+    "section": "Opzioni per la sezione {{name}}",
+    "moveUp": "Sposta su",
+    "moveDown": "Sposta giù",
+    "moveTop": "Sposta in cima",
+    "hide": "Nascondi",
+    "hideSection": "Nascondi sezione",
+    "hideTools": "Nascondi tutte queste voci",
+    "loadFailed": "Impossibile caricare la disposizione della tua barra laterale.",
+    "retry": "Riprova"
+  },
+  "sections": {
+    "tools": "Strumenti",
+    "favourites": "Preferiti",
+    "projects": "Progetti",
+    "conversations": "Conversazioni",
+    "sources": "Fonti"
+  },
+  "allHidden": "Qui è tutto nascosto",
+  "allProjects": "Tutti i progetti",
+  "favourites": {
+    "title": "Preferiti",
+    "add": "Aggiungi ai preferiti",
+    "remove": "Rimuovi dai preferiti",
+    "addThis": "Aggiungi “{{name}}” ai preferiti",
+    "removeThis": "Rimuovi “{{name}}” dai preferiti",
+    "added": "Aggiunto ai preferiti: “{{name}}”",
+    "removed": "Tolto dai preferiti: “{{name}}”",
+    "addFailed": "Non è stato possibile aggiungere “{{name}}” ai preferiti",
+    "removeFailed": "Non è stato possibile togliere “{{name}}” dai preferiti",
+    "moveFailed": "Non è stato possibile riordinare i preferiti. Sono tornati come prima.",
+    "loadFailed": "Non è stato possibile caricare i preferiti.",
+    "unread": "da leggere",
+    "kinds": {
+      "project": "Progetto",
+      "page": "Pagina",
+      "database": "Database",
+      "whiteboard": "Lavagna",
+      "channel": "Canale",
+      "privateChannel": "Canale privato",
+      "direct": "Messaggio diretto",
+      "group": "Conversazione di gruppo"
+    }
+  },
+  "more": {
+    "title": "Altro",
+    "count_one": "{{count}} nascosto",
+    "count_other": "{{count}} nascosti",
+    "waiting": "Qualcosa di nascosto ti aspetta",
+    "tools": "Voci",
+    "sections": "Sezioni",
+    "projects": "Progetti",
+    "conversations": "Conversazioni",
+    "showAgain": "Mostra di nuovo",
+    "showAgainName": "Mostra di nuovo {{name}}",
+    "reset": "Ripristina la barra laterale",
+    "resetTitle": "Ripristinare la barra laterale?",
+    "resetBody": "Tutto ciò che hai nascosto ricompare e ogni elenco torna nel suo ordine abituale. Cambia solo la tua barra laterale, in questo spazio di lavoro.",
+    "resetConfirm": "Ripristina",
+    "nothingHidden": "Non c'è niente di nascosto. Puoi comunque tornare all'ordine abituale."
+  },
+  "toast": {
+    "hidden": "“{{name}}” nascosto",
+    "hiddenSection": "Sezione {{name}} nascosta",
+    "onlyYours": "Nascosto solo dalla tua barra laterale: gli altri continuano a vederlo. Lo trovi in Altro.",
+    "findInMore": "Lo trovi in Altro, in fondo alla barra laterale.",
+    "undo": "Annulla",
+    "saveFailed": "Non è stato possibile salvare la barra laterale",
+    "saveFailedHelp": "È tornata com'era. Controlla la connessione e riprova.",
+    "resetFailed": "Non è stato possibile ripristinare la barra laterale",
+    "reset": "Barra laterale ripristinata"
+  },
+  "announce": {
+    "moved": "{{name}} spostato",
+    "movedUp": "{{name}} spostato su",
+    "movedDown": "{{name}} spostato giù",
+    "movedTop": "{{name}} spostato in cima",
+    "shown": "{{name}} di nuovo visibile"
+  }
+}

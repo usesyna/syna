@@ -183,7 +183,7 @@ class TokenOut(BaseModel):
     project_ids: list[uuid.UUID] | None = Field(description="Null: every reachable project.")
     max_level_rank: int | None = Field(description="Null: up to the clearance of the owner.")
     include_conversations: bool = Field(
-        description="Whether the token reads the private conversations of its owner."
+        description="Whether the token receives conversation text; off: none at all."
     )
     expires_at: datetime | None
     last_used_at: datetime | None
@@ -204,8 +204,8 @@ class TokenCreate(BaseModel):
     include_conversations: bool = Field(
         default=False,
         description=(
-            "Let the token read content restricted to the participants of a private channel "
-            "or a direct conversation its owner is part of."
+            "Let the token read the conversations its owner reads. Off: the token never "
+            "receives conversation text, including what public channels contribute to memory."
         ),
     )
     expires_at: AwareDatetime | None = None

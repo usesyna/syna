@@ -1,0 +1,82 @@
+{
+  "menu": {
+    "entry": "Options for {{name}}",
+    "section": "Options for the {{name}} section",
+    "moveUp": "Move up",
+    "moveDown": "Move down",
+    "moveTop": "Move to top",
+    "hide": "Hide",
+    "hideSection": "Hide section",
+    "hideTools": "Hide all these entries",
+    "loadFailed": "Could not load your sidebar arrangement.",
+    "retry": "Retry"
+  },
+  "sections": {
+    "tools": "Tools",
+    "favourites": "Favourites",
+    "projects": "Projects",
+    "conversations": "Conversations",
+    "sources": "Sources"
+  },
+  "allHidden": "Everything here is hidden",
+  "allProjects": "All projects",
+  "favourites": {
+    "title": "Favourites",
+    "add": "Add to favourites",
+    "remove": "Remove from favourites",
+    "addThis": "Add “{{name}}” to favourites",
+    "removeThis": "Remove “{{name}}” from favourites",
+    "added": "Added to favourites: “{{name}}”",
+    "removed": "Removed from favourites: “{{name}}”",
+    "addFailed": "“{{name}}” could not be added to your favourites",
+    "removeFailed": "“{{name}}” could not be removed from your favourites",
+    "moveFailed": "Your favourites could not be reordered. They are back as they were.",
+    "loadFailed": "Your favourites could not be loaded.",
+    "unread": "unread",
+    "kinds": {
+      "project": "Project",
+      "page": "Page",
+      "database": "Database",
+      "whiteboard": "Whiteboard",
+      "channel": "Channel",
+      "privateChannel": "Private channel",
+      "direct": "Direct message",
+      "group": "Group conversation"
+    }
+  },
+  "more": {
+    "title": "More",
+    "count_one": "{{count}} hidden",
+    "count_other": "{{count}} hidden",
+    "waiting": "Something hidden is waiting for you",
+    "tools": "Entries",
+    "sections": "Sections",
+    "projects": "Projects",
+    "conversations": "Conversations",
+    "showAgain": "Show again",
+    "showAgainName": "Show {{name}} again",
+    "reset": "Reset sidebar",
+    "resetTitle": "Reset your sidebar?",
+    "resetBody": "Everything you hid comes back and every list returns to its usual order. This changes only your own sidebar, in this workspace.",
+    "resetConfirm": "Reset",
+    "nothingHidden": "Nothing is hidden. You can still put the usual order back."
+  },
+  "toast": {
+    "hidden": "“{{name}}” hidden",
+    "hiddenSection": "{{name}} section hidden",
+    "onlyYours": "Hidden from your sidebar only: everyone else still sees it. Find it under More.",
+    "findInMore": "Find it under More, at the bottom of the sidebar.",
+    "undo": "Undo",
+    "saveFailed": "Your sidebar could not be saved",
+    "saveFailedHelp": "It is back as it was. Check your connection and try again.",
+    "resetFailed": "Your sidebar could not be reset",
+    "reset": "Sidebar reset"
+  },
+  "announce": {
+    "moved": "{{name}} moved",
+    "movedUp": "{{name}} moved up",
+    "movedDown": "{{name}} moved down",
+    "movedTop": "{{name}} moved to the top",
+    "shown": "{{name}} shown again"
+  }
+}

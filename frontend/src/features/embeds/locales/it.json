@@ -1,0 +1,98 @@
+{
+  "slash": {
+    "group": "Lavagne e database",
+    "newWhiteboard": "Lavagna",
+    "newWhiteboardHelp": "Una nuova lavagna qui, dentro questa pagina",
+    "existingWhiteboard": "Lavagna esistente…",
+    "existingWhiteboardHelp": "Mostra una lavagna che puoi aprire",
+    "inlineDatabase": "Database in linea",
+    "inlineDatabaseHelp": "Un nuovo database dentro questa pagina, come tabella",
+    "linkedView": "Vista collegata di un database…",
+    "linkedViewHelp": "Mostra una vista di un database che sta altrove"
+  },
+  "restricted": {
+    "title": "Riservato",
+    "body": "Non hai accesso a quello che è mostrato qui."
+  },
+  "removed": {
+    "body": "È nel cestino oppure è stato eliminato.",
+    "restoreHelp": "È nel cestino. Ripristinalo per mostrarlo di nuovo qui.",
+    "restore": "Ripristina",
+    "removeBlock": "Togli dalla pagina"
+  },
+  "failed": "Non è stato possibile caricarlo.",
+  "retry": "Riprova",
+  "caption": {
+    "label": "Didascalia",
+    "placeholder": "Aggiungi una didascalia"
+  },
+  "whiteboard": {
+    "removed": "Questa lavagna è stata rimossa",
+    "restoreFailed": "Non è stato possibile ripristinare la lavagna",
+    "createFailed": "Non è stato possibile creare la lavagna",
+    "openHere": "Apri {{title}} per disegnare",
+    "openAsPage": "Apri {{title}} come pagina",
+    "openAsPageShort": "Apri come pagina",
+    "close": "Chiudi la lavagna",
+    "loading": "Caricamento della lavagna",
+    "previewAlt": "Anteprima di {{title}}",
+    "empty": "Ancora niente di disegnato",
+    "emptyEditor": "Ancora niente di disegnato. Fai clic per iniziare.",
+    "resize": "Altezza della lavagna"
+  },
+  "database": {
+    "removed": "Questo database è stato rimosso",
+    "restoreFailed": "Non è stato possibile ripristinare il database",
+    "createFailed": "Non è stato possibile creare il database",
+    "loading": "Caricamento del database",
+    "openFull": "Apri {{title}} a pagina intera",
+    "openFullShort": "Apri a pagina intera",
+    "sameView": "È la stessa vista della pagina del database: le modifiche alle sue impostazioni valgono ovunque compaia.",
+    "dismissNote": "Chiudi"
+  },
+  "picker": {
+    "search": "Cerca per titolo",
+    "noMatch": "Nessun titolo corrisponde.",
+    "whiteboardTitle": "Mostra una lavagna",
+    "whiteboardLead": "Scegli una lavagna che puoi aprire. La pagina la mostra così com'è e segue le modifiche.",
+    "noWhiteboards": "Non ci sono ancora lavagne che puoi aprire.",
+    "databaseTitle": "Mostra una vista di un database",
+    "databaseLead": "Scegli un database che puoi leggere. Le righe restano nel database: la pagina le mostra soltanto.",
+    "noDatabases": "Non ci sono ancora database che puoi leggere.",
+    "viewLead": "Scegli la vista da mostrare, oppure creane una nuova.",
+    "newView": "Nuova vista a tabella",
+    "newViewFailed": "Non è stato possibile creare la vista",
+    "back": "Tutti i database"
+  },
+  "list": {
+    "title": "Mostrati in questa pagina"
+  },
+  "cards": {
+    "add": "Pagina…",
+    "pickerTitle": "Metti una pagina sulla lavagna",
+    "pickerLead": "Scegli una pagina, un database o una lavagna che puoi aprire. Ognuno la vede sulla lavagna come può vederla.",
+    "recent": "Pagine recenti",
+    "pages": "Pagine",
+    "databases": "Database",
+    "whiteboards": "Lavagne",
+    "nothing": "Non c'è ancora niente che tu possa aprire.",
+    "kind": {
+      "page": "Pagina",
+      "database": "Database",
+      "whiteboard": "Lavagna"
+    },
+    "untitled": {
+      "page": "Senza titolo",
+      "database": "Database senza titolo",
+      "whiteboard": "Lavagna senza titolo"
+    },
+    "loading": "Caricamento della scheda",
+    "open": "Apri",
+    "restoreFailed": "Il ripristino non è riuscito",
+    "peekLoading": "Caricamento della pagina",
+    "close": "Chiudi",
+    "openAsPage": "Apri come pagina",
+    "goneTitle": "Non si può mostrare",
+    "gone": "È stata rimossa, oppure non hai più accesso."
+  }
+}

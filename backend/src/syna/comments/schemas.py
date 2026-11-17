@@ -1,8 +1,8 @@
 import uuid
 from datetime import datetime
-from typing import Annotated, Literal
+from typing import Annotated, Literal, Self
 
-from pydantic import AfterValidator, BaseModel, Field, StringConstraints
+from pydantic import AfterValidator, BaseModel, Field, StringConstraints, model_validator
 
 from syna.memory.schemas import RelatedItem
 from syna.pages.schemas import PageMention
@@ -113,6 +113,24 @@ class CommentThreadCreate(BaseModel):
         default=None, description="Null for a thread on the whole target."
     )
     body: CommentBody
+
+
+class CommentAnchorWrite(BaseModel):
+    """Where a thread's passage is in the page, for the server to mark it."""
+
+    block_id: str = Field(
+        min_length=1, max_length=64, description="The `id` of the `blockContainer` of the passage."
+    )
+    start: int = Field(
+        ge=0, description="Position of the passage in the text of the block, in UTF-16 units."
+    )
+    end: int = Field(gt=0, description="Where the passage ends: `end` > `start`.")
+
+    @model_validator(mode="after")
+    def _a_passage(self) -> Self:
+        if self.end <= self.start:
+            raise ValueError("The end of a passage comes after its start")
+        return self
 
 
 class CommentWrite(BaseModel):
@@ -231,11 +249,44 @@ class CommentCount(BaseModel):
 
 
 class MyCommentThread(BaseModel):
-    """An open thread the caller started, replied to or was mentioned in."""
+    """A thread the caller started, replied to or was mentioned in, on something they can
+    read now."""
 
     id: uuid.UUID
     target_type: str
     target_id: uuid.UUID
     workspace_id: uuid.UUID
-    mentioned: bool
+    title: str | None = Field(
+        description="The title of the page or item, as the caller may read it."
+    )
+    target_kind: str | None = Field(
+        description="The kind of the page (`doc`, `database`, `row`) or of the memory item "
+        "(`source`, `fact`)."
+    )
+    status: Literal["open", "resolved"]
+    anchored: bool
+    quote: str | None = Field(description="The passage the thread was opened on, if any.")
+    mentioned: bool = Field(description="Whether a comment of the thread mentions the caller.")
+    comment_count: int
+    last_comment: CommentOut | None = Field(description="The latest comment that was not deleted.")
     last_activity_at: datetime
+    last_read_at: datetime | None = Field(
+        description="Up to when the caller has read the thread; null when never."
+    )
+    unread_count: int = Field(
+        description="Comments of other people written after `last_read_at`, not deleted."
+    )
+
+
+class MyCommentThreadPage(BaseModel):
+    items: list[MyCommentThread] = Field(description="Latest activity first.")
+    next_cursor: uuid.UUID | None = Field(
+        description="Pass it as `cursor` for the next page; null on the last one."
+    )
+    unread_count: int = Field(
+        description="How many threads have unread comments, among the 200 threads of the caller "
+        "most recently active that match `status` and that they can read."
+    )
+    references: CommentReferences = Field(
+        description="What the last comments mention, resolved for the caller."
+    )

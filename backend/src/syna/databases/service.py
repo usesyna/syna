@@ -5,12 +5,14 @@ Functions add and flush; the caller commits. Access is decided by
 database page, changing the schema the editor role in its project.
 
 A schema change applies to every row, including rows the caller cannot read.
-Nothing the caller cannot read becomes visible through it: a type change
-counts and previews only the readable rows, and it is refused when rows the
-caller cannot read would lose their value. Options are visible to every reader
-of the database, so a type change only makes them from the rows at the level
-of the database: it is refused when a more confidential row would need one,
-even for a caller who reads that row (who can then name the options).
+Nothing the caller cannot read becomes visible through it. A type change reads
+and rewrites the value of every row, so only a caller who reads every row of
+the database (in the trash too) makes or previews one: that is decided from
+access before any value is read, and anyone else gets the same refusal whatever
+the hidden rows hold. Options are visible to every reader of the database, so a
+type change only makes them from the rows at the level of the database: it is
+refused when a more confidential row would need one, even for a caller who
+reads that row (who can then name the options).
 """
 
 import uuid
@@ -31,9 +33,16 @@ from syna.databases.access import (
     conflict,
     get_database,
     load_database,
+    lock_databases,
     not_found,
 )
-from syna.databases.models import Database, DatabaseRow, DatabaseView, DatabaseViewLayout
+from syna.databases.models import (
+    Database,
+    DatabaseRow,
+    DatabaseTemplate,
+    DatabaseView,
+    DatabaseViewLayout,
+)
 from syna.databases.properties import (
     AUTOMATIC,
     COMPUTED,
@@ -52,10 +61,11 @@ from syna.databases.properties import (
     new_id,
     render,
 )
+from syna.errors import ApiError
 from syna.pages import service as pages
 from syna.pages.models import Page, PageKind
 from syna.permissions import Principal, ProjectAccess
-from syna.workspaces.models import Role, WorkspaceMember
+from syna.workspaces.models import Project, Role, WorkspaceMember
 
 T = PropertyType
 # How long a deleted property can be restored; after that its values are removed.
@@ -173,9 +183,29 @@ async def list_databases(
 # --- Schema helpers ---------------------------------------------------------
 
 
-async def _locked(session: AsyncSession, found: DatabaseAccess) -> tuple[Database, Schema]:
-    database = await load_database(session, found.id, for_update=True)
+async def _locked(
+    session: AsyncSession, found: DatabaseAccess, partners: set[uuid.UUID] | None = None
+) -> tuple[Database, Schema]:
+    """Lock the schema for a change, with those of the related databases it changes too
+    (``partners``: pairing and unpairing two-way relations), in one order."""
+    ids = {found.id, *(partners or ())}
+    database = (await lock_databases(session, ids, exclusive=ids))[found.id]
     return database, Schema(database.properties)
+
+
+def _target(value: Any) -> set[uuid.UUID]:
+    try:
+        return {uuid.UUID(str(value))}
+    except ValueError:
+        return set()
+
+
+def _related_of(found: DatabaseAccess, property_id: str) -> set[uuid.UUID]:
+    """The database a relation points to, read before the locks: it never changes."""
+    prop = Schema(found.database.properties).get(property_id)
+    if prop is None or prop.type is not T.RELATION:
+        return set()
+    return _target(prop.config.get("database_id"))
 
 
 async def _save(session: AsyncSession, database: Database, schema: Schema) -> None:
@@ -196,6 +226,15 @@ async def _save(session: AsyncSession, database: Database, schema: Schema) -> No
                     DatabaseRow.values.has_key(property_id),
                 )
                 .values(values=DatabaseRow.values.op("-")(property_id))
+                .execution_options(synchronize_session=False)
+            )
+            await session.execute(
+                update(DatabaseTemplate)
+                .where(
+                    DatabaseTemplate.database_id == database.id,
+                    DatabaseTemplate.values.has_key(property_id),
+                )
+                .values(values=DatabaseTemplate.values.op("-")(property_id))
                 .execution_options(synchronize_session=False)
             )
     database.properties = schema.dump()
@@ -402,7 +441,9 @@ async def add_property(
     side (default "Related"): it is written into the related database.
     """
     permissions.ensure_role(found.access, Role.EDITOR)
-    database, schema = await _locked(session, found)
+    wanted = config or {}
+    paired = wanted.get("database_id") if type is T.RELATION and wanted.get("two_way") else None
+    database, schema = await _locked(session, found, _target(paired) if paired else None)
     if type is T.TITLE:
         raise invalid("A database has exactly one title property")
     name = clean_name(name)
@@ -434,7 +475,8 @@ async def update_property(
     Removing options clears them from the rows that had them.
     """
     permissions.ensure_role(found.access, Role.EDITOR)
-    database, schema = await _locked(session, found)
+    partners = _related_of(found, property_id) if config is not None else None
+    database, schema = await _locked(session, found, partners)
     prop = schema.require(property_id)
     changed = []
     if name is not None:
@@ -527,7 +569,7 @@ async def delete_property(
     The other side of a two-way relation stays, as a one-way relation.
     """
     permissions.ensure_role(found.access, Role.EDITOR)
-    database, schema = await _locked(session, found)
+    database, schema = await _locked(session, found, _related_of(found, property_id))
     prop = schema.require(property_id)
     if prop.type is T.TITLE:
         raise invalid("The title property cannot be deleted")
@@ -563,10 +605,10 @@ class Conversion:
     applied: bool
     from_type: PropertyType
     to_type: PropertyType
-    # Readable rows whose value carries over, and readable rows whose value is lost.
+    # Rows whose value carries over, and rows whose value is lost.
     converted: int
     lost: int
-    # Rows the caller cannot read would lose a value: the change is refused.
+    # Rows more confidential than the database need options: the change is refused.
     blocked: bool
     property: Property
 
@@ -588,6 +630,29 @@ async def member_lookup(
     return names, lookup
 
 
+async def _ensure_reads_every_row(
+    session: AsyncSession, principal: Principal, found: DatabaseAccess
+) -> None:
+    """Refuse a change that reads every row to a caller who cannot read them all.
+
+    Decided from access alone, before any value is read: the answer is the same
+    whatever the rows the caller cannot read hold.
+    """
+    reader = Reader(principal)
+    hidden = await session.scalar(
+        select(Page.id)
+        .where(Page.id.in_(_row_ids(found.id)), ~reader.can_read(Page.project_id, Page.level_rank))
+        .limit(1)
+    )
+    if hidden is not None:
+        raise ApiError(
+            403,
+            "database.conversion_needs_full_access",
+            "Changing the type of a property rewrites the value of every row, and you cannot "
+            "read every row of this database: ask someone who can read every row to change it",
+        )
+
+
 async def convert_property(
     session: AsyncSession,
     principal: Principal,
@@ -603,25 +668,32 @@ async def convert_property(
     Lossless where the types allow it (see ``properties.convert``); converting
     plain values to options creates the options from the rows every reader of
     the database can read (its project, at its level). ``dry_run`` reports how
-    many readable rows keep or lose their value without changing anything.
-    The change is refused (``blocked``) when rows the caller cannot read would
-    lose their value, or when a more confidential row needs an option made
-    from its text.
+    many rows keep or lose their value without changing anything. Only a
+    caller who reads every row may convert or preview (403
+    ``database.conversion_needs_full_access``); the change is refused
+    (``blocked``) when a more confidential row needs an option made from its text.
     """
     permissions.ensure_role(found.access, Role.EDITOR)
-    database, schema = await _locked(session, found)
+    # Level changes and moves of the rows wait until the end: the check below holds.
+    await session.execute(
+        select(Project.id).where(Project.id == found.page.project_id).with_for_update(read=True)
+    )
+    partners = _related_of(found, property_id)
+    if type is T.RELATION and config:
+        partners |= _target(config.get("database_id"))
+    database, schema = await _locked(session, found, partners)
     old = schema.require(property_id)
     if old.type is T.TITLE or type is T.TITLE:
         raise invalid("The title property keeps its type")
     if type is old.type:
         raise invalid("The property already has this type")
+    await _ensure_reads_every_row(session, principal, found)
     config = dict(config or {})
     config.pop("related_property_name", None)
     carried = converted_options(old, type)
     if carried is not None and "options" not in config:
         config["options"] = carried
 
-    reader = Reader(principal)
     # Everyone who opens the database: option names are shown to all of them.
     audience = Reader(project_id=found.page.project_id, level_rank=found.page.level_rank)
     rows = (
@@ -629,7 +701,6 @@ async def convert_property(
             select(
                 DatabaseRow.id,
                 DatabaseRow.values,
-                reader.can_read(Page.project_id, Page.level_rank).label("readable"),
                 audience.can_read(Page.project_id, Page.level_rank).label("shared"),
             )
             .join(Page, Page.id == DatabaseRow.id)
@@ -661,7 +732,7 @@ async def convert_property(
             for part in (" ".join(p.split()) for p in parts):
                 if not part or "," in part or len(part) > 100:
                     continue
-                if not (row.readable and row.shared):
+                if not row.shared:
                     hidden_texts.add(part.casefold())
                 elif part.casefold() not in seen and len(options) < 200:
                     seen.add(part.casefold())
@@ -675,11 +746,8 @@ async def convert_property(
     updates = []
     for row in rows:
         value, was_lost = convert(old, new, current(row), names_for_render, lookup)
-        if row.readable:
-            lost += was_lost
-            converted += not was_lost
-        elif was_lost:
-            blocked = True
+        lost += was_lost
+        converted += not was_lost
         values = dict(row.values)
         if value is None or value == []:
             values.pop(old.id, None)
@@ -691,12 +759,12 @@ async def convert_property(
     if applied:
         if blocked:
             raise conflict(
-                "Some rows you cannot read would lose their value, or rows more confidential "
-                "than this database hold values that are not options yet: name the options "
-                "yourself, knowing that every reader of the database sees them, or ask someone "
-                "who can read every row to change the type"
+                "Rows more confidential than this database hold values that are not options "
+                "yet: name the options yourself, knowing that every reader of the database "
+                "sees them"
             )
         await _write_values(session, updates)
+        await _convert_templates(session, found.id, old, new, names_for_render, lookup)
         if old.type is T.RELATION and old.config.get("two_way"):
             await _unpair(session, found, schema, old)
         if type is T.RELATION and new.config["two_way"]:
@@ -711,6 +779,32 @@ async def convert_property(
             {"from": old.type, "to": type, "converted": converted, "lost": lost},
         )
     return Conversion(applied, old.type, type, converted, lost, blocked, new)
+
+
+async def _convert_templates(
+    session: AsyncSession,
+    database_id: uuid.UUID,
+    old: Property,
+    new: Property,
+    names: Mapping[str, str],
+    lookup: Mapping[str, str],
+) -> None:
+    """Convert the values templates hold for the property, as those of the rows."""
+    templates = await session.scalars(
+        select(DatabaseTemplate)
+        .where(DatabaseTemplate.database_id == database_id, DatabaseTemplate.values.has_key(old.id))
+        .with_for_update()
+    )
+    for template in templates:
+        stored = template.values.get(old.id)
+        value, _ = convert(old, new, stored if fits(old, stored) else None, names, lookup)
+        values = dict(template.values)
+        if value is None or value == []:
+            values.pop(old.id, None)
+        else:
+            values[old.id] = value
+        template.values = values
+    await session.flush()
 
 
 async def _write_values(session: AsyncSession, updates: list[dict[str, Any]]) -> None:

@@ -11,23 +11,46 @@ of an account with two-step verification on, or opened through single sign-on
 (the identity provider is responsible for the second factor); a token of an
 account with two-step verification on, or of an account without a password,
 which signs in only through single sign-on.
+
+Callers limited to a list of routes
+-----------------------------------
+Two kinds of callers reach only the route handlers registered for them, by the
+domains that serve them. The checks run in this order:
+
+1. A bot (``syna.messaging.bots``) authenticates with tokens of its own
+   account, of kind ``bot``; its principal has ``is_bot`` set. It reaches only
+   the handlers of :func:`allow_bots`: every other route answers 401
+   ``bot.not_allowed`` before its handler runs, routes where authentication is
+   optional included. A bot has no session and no workspace membership: it is
+   never a guest nor a member, and ``syna.permissions`` gives it nothing.
+2. A person who is only a guest (a guest of some workspaces, a member of none:
+   :func:`is_guest_only`) reaches only the handlers of :func:`allow_guests`
+   among the authenticated routes: every other one answers 403
+   ``permission.guest_not_allowed``. Those handlers still decide what a guest
+   reaches (``syna.permissions``, ``Role.GUEST``).
+
+Everyone else is not limited here. A handler on both lists serves bots and
+guests; one on neither serves members only.
 """
 
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Annotated
 
-from fastapi import Depends, Request, status
+from fastapi import APIRouter, Depends, Request, status
+from fastapi.routing import APIRoute, iter_route_contexts
 from fastapi.security import APIKeyCookie, HTTPAuthorizationCredentials, HTTPBearer
-from sqlalchemy import func, or_, select
+from sqlalchemy import Select, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events
-from syna.auth.models import PersonalAccessToken, SessionMethod, User, UserSession
+from syna.auth.models import PersonalAccessToken, SessionMethod, User, UserKind, UserSession
 from syna.db import SessionDep
 from syna.errors import ApiError, declares
 from syna.security import PAT_PREFIX, hash_token
+from syna.workspaces.models import Role, WorkspaceMember
 
 SESSION_COOKIE = "syna_session"
 
@@ -63,6 +86,61 @@ class Principal:
     session_id: uuid.UUID | None = None
     # Whether the credential satisfies a workspace that requires two-step verification.
     two_step_verified: bool = False
+    # A token of a bot account: only the handlers of ``allow_bots`` accept it.
+    is_bot: bool = False
+
+
+# --- Callers limited to a list of routes --------------------------------------------------
+
+Endpoint = Callable[..., object]
+
+# The route handlers (the functions decorated with the route) each limited kind of caller
+# may call.
+_bot_endpoints: set[Endpoint] = set()
+_guest_endpoints: set[Endpoint] = set()
+
+
+def allow_bots(*endpoints: Endpoint) -> None:
+    """Let bot tokens call these route handlers."""
+    _bot_endpoints.update(endpoints)
+
+
+def allow_guests(*endpoints: Endpoint) -> None:
+    """Let accounts that are only guests call these route handlers."""
+    _guest_endpoints.update(endpoints)
+
+
+def endpoints_of(router: APIRouter) -> list[Endpoint]:
+    """Every route handler of a router, for a domain whose routes are all open to a kind."""
+    return [
+        context.original_route.endpoint
+        for context in iter_route_contexts(router.routes)
+        if isinstance(context.original_route, APIRoute)
+    ]
+
+
+def _endpoint(request: Request) -> Endpoint | None:
+    return getattr(request.scope.get("route"), "endpoint", None)
+
+
+def bot_allowed(request: Request) -> bool:
+    """Whether the route the request was matched to accepts bots."""
+    return _endpoint(request) in _bot_endpoints
+
+
+def guest_allowed(request: Request) -> bool:
+    """Whether the route the request was matched to accepts accounts that are only guests."""
+    return _endpoint(request) in _guest_endpoints
+
+
+async def is_guest_only(session: AsyncSession, user_id: uuid.UUID) -> bool:
+    """Whether the account is a guest somewhere and a member nowhere."""
+    roles = set(
+        await session.scalars(
+            select(WorkspaceMember.role).where(WorkspaceMember.user_id == user_id).distinct()
+        )
+    )
+    return roles == {Role.GUEST}
 
 
 async def principal_from_session_token(session: AsyncSession, token: str) -> Principal | None:
@@ -81,6 +159,8 @@ async def principal_from_session_token(session: AsyncSession, token: str) -> Pri
                 UserSession.token_hash == hash_token(token),
                 UserSession.expires_at > func.now(),
                 User.is_active,
+                # A bot never has a session, whatever was done to its account.
+                User.kind == UserKind.PERSON,
             )
         )
     ).one_or_none()
@@ -105,34 +185,56 @@ async def principal_of_user(session: AsyncSession, user_id: uuid.UUID) -> Princi
     return Principal(user_id=user_id, two_step_verified=bool(verified))
 
 
+def _valid_token() -> Select:
+    """The tokens that authenticate now, with what their principal needs of the owner."""
+    return (
+        select(
+            PersonalAccessToken,
+            or_(User.two_step_enabled_at.is_not(None), User.password_hash.is_(None)),
+            User.kind,
+        )
+        .join(User, User.id == PersonalAccessToken.user_id)
+        .where(
+            or_(
+                PersonalAccessToken.expires_at.is_(None),
+                PersonalAccessToken.expires_at > func.now(),
+            ),
+            User.is_active,
+        )
+    )
+
+
+async def principal_of_token(session: AsyncSession, token_id: uuid.UUID) -> Principal | None:
+    """The principal of a token for work done later on its behalf (a scheduled message), or
+    None when it no longer authenticates: revoked, expired or its owner deactivated."""
+    row = (
+        await session.execute(_valid_token().where(PersonalAccessToken.id == token_id))
+    ).one_or_none()
+    return None if row is None else _token_principal(*row)
+
+
 async def principal_from_access_token(session: AsyncSession, token: str) -> Principal | None:
     """Resolve a personal access token and record its use."""
     if not token.startswith(PAT_PREFIX):
         return None
     row = (
         await session.execute(
-            select(
-                PersonalAccessToken,
-                or_(User.two_step_enabled_at.is_not(None), User.password_hash.is_(None)),
-            )
-            .join(User, User.id == PersonalAccessToken.user_id)
-            .where(
-                PersonalAccessToken.token_hash == hash_token(token),
-                or_(
-                    PersonalAccessToken.expires_at.is_(None),
-                    PersonalAccessToken.expires_at > func.now(),
-                ),
-                User.is_active,
-            )
+            _valid_token().where(PersonalAccessToken.token_hash == hash_token(token))
         )
     ).one_or_none()
     if row is None:
         return None
-    pat, two_step_verified = row
+    pat, two_step_verified, kind = row
     now = datetime.now(UTC)
     if pat.last_used_at is None or now - pat.last_used_at > _LAST_USED_RESOLUTION:
         pat.last_used_at = now
         await session.commit()
+    return _token_principal(pat, two_step_verified, kind)
+
+
+def _token_principal(
+    pat: PersonalAccessToken, two_step_verified: bool, kind: UserKind
+) -> Principal:
     return Principal(
         user_id=pat.user_id,
         workspace_id=pat.workspace_id,
@@ -142,7 +244,43 @@ async def principal_from_access_token(session: AsyncSession, token: str) -> Prin
         max_level_rank=pat.max_level_rank,
         include_conversations=pat.include_conversations,
         two_step_verified=two_step_verified,
+        is_bot=kind is UserKind.BOT,
     )
+
+
+async def still_valid(session: AsyncSession, principal: Principal) -> bool:
+    """Whether the credential of a principal still authenticates, read again now.
+
+    For work that outlasts the moment its request was authenticated (a model
+    answering): a revoked token, an ended session or a deactivated account
+    stops it before it hands anything further out.
+    """
+    if principal.token_id is not None:
+        stmt = (
+            select(PersonalAccessToken.id)
+            .join(User, User.id == PersonalAccessToken.user_id)
+            .where(
+                PersonalAccessToken.id == principal.token_id,
+                PersonalAccessToken.user_id == principal.user_id,
+                or_(
+                    PersonalAccessToken.expires_at.is_(None),
+                    PersonalAccessToken.expires_at > func.now(),
+                ),
+            )
+        )
+    elif principal.session_id is not None:
+        stmt = (
+            select(UserSession.id)
+            .join(User, User.id == UserSession.user_id)
+            .where(
+                UserSession.id == principal.session_id,
+                UserSession.user_id == principal.user_id,
+                UserSession.expires_at > func.now(),
+            )
+        )
+    else:
+        stmt = select(User.id).where(User.id == principal.user_id)
+    return await session.scalar(stmt.where(User.is_active)) is not None
 
 
 @declares(401, writes=(403,))
@@ -155,7 +293,8 @@ async def optional_principal(
     """The caller, or None when the request carries no valid session.
 
     A bearer token takes precedence over the cookie and must be valid.
-    Read-only tokens are rejected on every mutating HTTP method.
+    Read-only tokens are rejected on every mutating HTTP method, and bot tokens
+    on every route that does not accept bots (:func:`allow_bots`).
     """
     principal = None
     if bearer is not None:
@@ -171,6 +310,12 @@ async def optional_principal(
         principal = await principal_from_session_token(session, cookie)
     if principal is None:
         return None
+    if principal.is_bot and not bot_allowed(request):
+        raise ApiError(
+            status.HTTP_401_UNAUTHORIZED,
+            "bot.not_allowed",
+            "A bot token only reaches the messaging API of the conversations the bot was added to",
+        )
     if principal.read_only and request.method not in _SAFE_METHODS:
         raise ApiError(
             status.HTTP_403_FORBIDDEN, "auth.token_read_only", "This access token is read-only"
@@ -179,13 +324,30 @@ async def optional_principal(
     return principal
 
 
+# The refusal of an account that is only a guest (403) is not declared on every route: it
+# only happens on the routes that are not open to guests.
 @declares(401)
 async def current_principal(
+    request: Request,
+    session: SessionDep,
     principal: Annotated[Principal | None, Depends(optional_principal)],
 ) -> Principal:
-    """The single authentication dependency of the API."""
+    """The single authentication dependency of the API.
+
+    A bot was already held to its routes by :func:`optional_principal`.
+    """
     if principal is None:
         raise ApiError(status.HTTP_401_UNAUTHORIZED, "auth.required", "Not authenticated")
+    if (
+        not principal.is_bot
+        and not guest_allowed(request)
+        and await is_guest_only(session, principal.user_id)
+    ):
+        raise ApiError(
+            status.HTTP_403_FORBIDDEN,
+            "permission.guest_not_allowed",
+            "Guests take part only in the conversations they were added to",
+        )
     return principal
 
 

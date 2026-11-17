@@ -1,0 +1,120 @@
+{
+  "untitled": "Untitled",
+  "kind": "Whiteboard",
+  "create": {
+    "failed": "The whiteboard couldn't be created"
+  },
+  "project": {
+    "title": "Whiteboards",
+    "new": "New whiteboard",
+    "emptyTitle": "No whiteboards yet",
+    "emptyBody": "Sketch an idea, map a system or run a retro together. Everyone in the project draws on the same board, live.",
+    "previewAlt": "Preview of {{title}}",
+    "blank": "Nothing drawn yet",
+    "loading": "Loading whiteboards",
+    "loadFailed": "The whiteboards couldn't be loaded."
+  },
+  "tree": {
+    "label": "Whiteboards of {{project}}",
+    "actions": "Actions for {{title}}",
+    "rename": "Rename",
+    "moveTo": "Move to…",
+    "trash": "Move to trash",
+    "new": "New whiteboard",
+    "addInside": "New whiteboard inside"
+  },
+  "rename": {
+    "label": "Whiteboard title",
+    "failed": "The new title couldn't be saved"
+  },
+  "move": {
+    "title": "Move “{{title}}”",
+    "lead": "Pick the page it goes into, or the top level of a project. It goes last under that page. Its images come along.",
+    "destination": "Destination",
+    "current": "Here now",
+    "cancel": "Cancel",
+    "submit": "Move here",
+    "moved": "“{{title}}” moved to {{destination}}",
+    "failed": "“{{title}}” couldn't be moved",
+    "raised": "The page it goes into is {{level}}, so this whiteboard becomes {{level}} too. Fewer people may be able to open it."
+  },
+  "board": {
+    "titleLabel": "Title",
+    "edited": "Edited {{time}}",
+    "loading": "Loading the whiteboard",
+    "opening": "Opening the board",
+    "viewOnly": "View only",
+    "viewOnlyHelp": "You can look around and follow what others draw. Drawing needs the editor role in this project.",
+    "actions": "Whiteboard actions",
+    "exportPng": "Download as PNG",
+    "exportSvg": "Download as SVG",
+    "exportFailed": "The image couldn't be made",
+    "exportEmpty": "There is nothing to download yet",
+    "copyLink": "Copy link",
+    "linkCopied": "Link copied",
+    "linkCopyFailed": "The link couldn't be copied",
+    "palette": "Whiteboard",
+    "uploading": "Uploading image, {{percent}}%"
+  },
+  "level": {
+    "title": "Confidentiality level",
+    "lead": "People open this whiteboard only if their clearance reaches its level. The images on it always share its level.",
+    "choose": "Level",
+    "current": "Now",
+    "change": "Change the level",
+    "buttonLabel": "Confidentiality level: {{level}}. Change it",
+    "previewLoading": "Checking who would be affected",
+    "gain_one": "{{count}} person will be able to open this whiteboard",
+    "gain_other": "{{count}} people will be able to open this whiteboard",
+    "gain_zero": "Nobody new will be able to open this whiteboard",
+    "lose_one": "{{count}} person will no longer be able to open this whiteboard",
+    "lose_other": "{{count}} people will no longer be able to open this whiteboard",
+    "lose_zero": "Nobody loses access to this whiteboard",
+    "namesAndMore_one": "{{names}} and {{count}} more",
+    "namesAndMore_other": "{{names}} and {{count}} more",
+    "images_one": "Its image changes to this level too.",
+    "images_other": "Its {{count}} images change to this level too.",
+    "confirm_one": "I understand that {{count}} more person will be able to see this whiteboard",
+    "confirm_other": "I understand that {{count}} more people will be able to see this whiteboard",
+    "confirmNobody": "I understand that this whiteboard becomes less confidential",
+    "cancel": "Cancel",
+    "submit": "Change level",
+    "changed": "This whiteboard is now {{level}}",
+    "followsPage": "Follows its page"
+  },
+  "notice": {
+    "noAccessTitle": "You no longer have access to this whiteboard",
+    "trashedTitle": "This whiteboard is in the trash",
+    "trashed": "It can't be changed there. It will be deleted for good on {{date}} unless someone restores it.",
+    "restore": "Restore"
+  },
+  "gone": {
+    "title": "This whiteboard isn't available",
+    "body": "It was deleted, or you don't have access to it. Ask the person who shared the link if you think you should.",
+    "back": "Back to the project"
+  },
+  "trash": {
+    "moved": "“{{title}}” moved to the trash",
+    "movedHelp": "It stays there for 30 days.",
+    "undo": "Undo",
+    "restored": "“{{title}}” restored",
+    "failed": "The whiteboard couldn't be moved to the trash",
+    "restoreFailed": "The whiteboard couldn't be restored",
+    "open": "Open"
+  },
+  "purge": {
+    "title": "Delete “{{title}}” for good?",
+    "body": "This deletes the whiteboard together with the images uploaded for it.",
+    "final": "It can't be undone: nobody, not even an admin, can bring it back.",
+    "cancel": "Keep it",
+    "submit": "Delete for good",
+    "done": "“{{title}}” deleted for good"
+  },
+  "upload": {
+    "failed": "“{{name}}” couldn't be uploaded"
+  },
+  "palette": {
+    "group": "Whiteboards",
+    "new": "New whiteboard in {{project}}"
+  }
+}

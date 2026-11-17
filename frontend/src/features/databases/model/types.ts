@@ -1,0 +1,218 @@
+import type { Schemas } from '@/api/client'
+
+export type Database = Schemas['DatabaseOut']
+export type Property = Schemas['DatabasePropertyOut']
+export type PropertyType = Schemas['PropertyType']
+export type View = Schemas['DatabaseViewOut']
+export type Layout = Schemas['DatabaseViewLayout']
+export type Row = Schemas['DatabaseRowOut']
+export type RowDetail = Schemas['DatabaseRowDetail']
+export type Template = Schemas['DatabaseTemplateOut']
+export type QueryResult = Schemas['DatabaseQueryResult']
+export type QueryGroup = Schemas['DatabaseGroup']
+export type ImportOutcome = Schemas['DatabaseImportOutcome']
+export type Conversion = Schemas['DatabasePropertyConversion']
+export type DatabaseUser = Schemas['DatabaseUser']
+
+export const OPTION_COLORS = [
+  'default',
+  'gray',
+  'brown',
+  'orange',
+  'yellow',
+  'green',
+  'blue',
+  'purple',
+  'pink',
+  'red',
+] as const
+export type OptionColor = (typeof OPTION_COLORS)[number]
+
+export const STATUS_GROUPS = ['to_do', 'in_progress', 'complete'] as const
+export type StatusGroup = (typeof STATUS_GROUPS)[number]
+
+export interface SelectOption {
+  id: string
+  name: string
+  color: OptionColor
+  group?: StatusGroup
+}
+
+export const NUMBER_FORMATS = [
+  'number',
+  'number_with_commas',
+  'percent',
+  'dollar',
+  'euro',
+  'pound',
+  'yen',
+  'franc',
+] as const
+export type NumberFormat = (typeof NUMBER_FORMATS)[number]
+
+export const ROLLUP_FUNCTIONS = [
+  'count',
+  'count_values',
+  'count_unique',
+  'sum',
+  'average',
+  'min',
+  'max',
+  'earliest',
+  'latest',
+  'percent_checked',
+  'show_original',
+] as const
+export type RollupFunction = (typeof ROLLUP_FUNCTIONS)[number]
+
+/** A date cell: a day (`YYYY-MM-DD`) or an instant in UTC, with an optional end of the same kind. */
+export interface DateValue {
+  start: string
+  end: string | null
+}
+
+export interface FileValue {
+  id: string
+  file_name: string
+  content_type: string
+  size_bytes: number
+}
+
+export interface RelationValue {
+  id: string
+  title: string
+  icon: string | null
+}
+
+export type ComputedValue =
+  | {
+      type: 'empty' | 'boolean' | 'number' | 'text' | 'date' | 'list'
+      value: unknown
+    }
+  | { error: string; code?: 'too_large' | string }
+
+export interface Sort {
+  property: string
+  direction: 'ascending' | 'descending'
+}
+
+export interface FilterLeaf {
+  property: string
+  operator: string
+  value?: unknown
+}
+
+export type FilterGroup = { and: FilterNode[] } | { or: FilterNode[] }
+export type FilterNode = FilterLeaf | FilterGroup
+
+export type GroupKey = string | null
+
+export interface ViewConfig {
+  visible_properties: string[] | null
+  property_widths: Record<string, number>
+  filter: FilterNode | null
+  sorts: Sort[]
+  group_by: string | null
+  group_order: GroupKey[]
+  hidden_groups: GroupKey[]
+  hide_empty_groups: boolean
+  date_property: string | null
+  cover: string | null
+  card_size: 'small' | 'medium' | 'large'
+  wrap_cells: boolean
+  /** `{property id: function}`: the calculations under the columns, in the table and the board. */
+  calculations: Record<string, string>
+}
+
+export const DEFAULT_CONFIG: ViewConfig = {
+  visible_properties: null,
+  property_widths: {},
+  filter: null,
+  sorts: [],
+  group_by: null,
+  group_order: [],
+  hidden_groups: [],
+  hide_empty_groups: false,
+  date_property: null,
+  cover: null,
+  card_size: 'medium',
+  wrap_cells: false,
+  calculations: {},
+}
+
+/** The configuration of a view with every key present. */
+export function viewConfig(view: View | undefined): ViewConfig {
+  return { ...DEFAULT_CONFIG, ...((view?.config ?? {}) as Partial<ViewConfig>) }
+}
+
+/** Types whose value people write; the others are computed or kept by the server. */
+export const EDITABLE_TYPES: ReadonlySet<PropertyType> = new Set<PropertyType>([
+  'title',
+  'text',
+  'number',
+  'select',
+  'multi_select',
+  'status',
+  'date',
+  'checkbox',
+  'url',
+  'email',
+  'phone',
+  'person',
+  'files',
+  'relation',
+])
+
+export const OPTION_TYPES: ReadonlySet<PropertyType> = new Set<PropertyType>([
+  'select',
+  'multi_select',
+  'status',
+])
+
+export const GROUPABLE_TYPES: ReadonlySet<PropertyType> = new Set<PropertyType>([
+  'select',
+  'multi_select',
+  'status',
+  'person',
+])
+
+export const DATE_TYPES: ReadonlySet<PropertyType> = new Set<PropertyType>([
+  'date',
+  'created_time',
+  'last_edited_time',
+])
+
+export const NOT_SORTABLE: ReadonlySet<PropertyType> = new Set<PropertyType>(['relation', 'files'])
+
+/** The order the type picker lists them in. */
+export const PICKABLE_TYPES: PropertyType[] = [
+  'text',
+  'number',
+  'select',
+  'multi_select',
+  'status',
+  'date',
+  'person',
+  'checkbox',
+  'url',
+  'email',
+  'phone',
+  'files',
+  'relation',
+  'rollup',
+  'formula',
+  'created_time',
+  'created_by',
+  'last_edited_time',
+  'last_edited_by',
+  'unique_id',
+]
+
+export function isEditable(prop: Pick<Property, 'type'>): boolean {
+  return EDITABLE_TYPES.has(prop.type)
+}
+
+export function optionsOf(prop: Pick<Property, 'config'> | undefined): SelectOption[] {
+  const options = (prop?.config as { options?: SelectOption[] } | undefined)?.options
+  return Array.isArray(options) ? options : []
+}

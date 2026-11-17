@@ -1,0 +1,278 @@
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { FileUp, TriangleAlert } from 'lucide-react'
+import { useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { api, unwrap } from '@/api/client'
+import { errorMessage } from '@/api/errors'
+import { FormAlert } from '@/components/FormAlert'
+import { Button } from '@/components/ui/Button'
+import { Switch } from '@/components/ui/Checkbox'
+import {
+  Dialog,
+  DialogBody,
+  DialogClose,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+} from '@/components/ui/Dialog'
+import { Select } from '@/components/ui/Input'
+import { Skeleton } from '@/components/ui/Skeleton'
+import { invalidateDatabase, invalidateRows } from '../api'
+import { markIndexing } from '../live'
+import { TypeIcon } from '../components/look'
+import { useDatabaseContext } from '../context'
+import { invalidatePages } from '@/features/pages/api'
+import { useToast } from '@/lib/toast'
+
+const SKIP = '__skip'
+const MAX_BYTES = 5_000_000
+
+/**
+ * Rows from a CSV file: pick the file, see how each column maps to a
+ * property and what cannot be read, adjust, then import.
+ */
+export default function ImportDialog({ onClose }: { onClose: () => void }) {
+  const { t } = useTranslation('databases')
+  const { database } = useDatabaseContext()
+  const queryClient = useQueryClient()
+  const notify = useToast()
+  const input = useRef<HTMLInputElement>(null)
+  const [file, setFile] = useState<{ name: string; text: string } | null>(null)
+  const [mapping, setMapping] = useState<Record<string, string | null>>({})
+  const [createMissing, setCreateMissing] = useState(true)
+  const [importing, setImporting] = useState(false)
+  const [error, setError] = useState<unknown>(null)
+
+  async function run(dryRun: boolean) {
+    if (!file) return null
+    return unwrap(
+      api.POST('/api/v1/databases/{database_id}/import', {
+        params: { path: { database_id: database.id } },
+        body: { csv: file.text, mapping, create_missing: createMissing, dry_run: dryRun },
+      }),
+    )
+  }
+
+  const check = useQuery({
+    queryKey: [
+      'databases',
+      database.id,
+      'import-preview',
+      file?.name,
+      file?.text.length,
+      mapping,
+      createMissing,
+    ],
+    queryFn: () => run(true),
+    enabled: Boolean(file),
+    gcTime: 0,
+    staleTime: Infinity,
+    retry: false,
+    placeholderData: (previous) => previous,
+  })
+  const preview = file ? (check.data ?? null) : null
+  const checking = check.isFetching
+
+  async function choose(list: FileList | null) {
+    const chosen = list?.[0]
+    if (!chosen) return
+    if (chosen.size > MAX_BYTES) {
+      setError(new Error(t('csv.tooLarge')))
+      return
+    }
+    setMapping({})
+    setError(null)
+    setFile({ name: chosen.name, text: await chosen.text() })
+  }
+
+  async function submit() {
+    setImporting(true)
+    setError(null)
+    try {
+      const outcome = await run(false)
+      void invalidateDatabase(queryClient, database.id)
+      void invalidateRows(queryClient, database.id)
+      void invalidatePages(queryClient)
+      const created = outcome?.created ?? 0
+      if (created > 0) markIndexing(database.id)
+      notify({
+        title: t('csv.imported', { count: created }),
+        ...(created > 0 ? { description: t('csv.indexing') } : {}),
+      })
+      onClose()
+    } catch (failure) {
+      setError(failure)
+    } finally {
+      setImporting(false)
+    }
+  }
+
+  const problems = preview?.columns.filter((column) => column.invalid > 0 || column.reason) ?? []
+
+  return (
+    <Dialog open onOpenChange={(open) => (open ? null : onClose())}>
+      <DialogContent className="flex max-h-[calc(100dvh-2rem)] w-160 flex-col">
+        <DialogHeader title={t('csv.title')} />
+        <DialogBody className="min-h-0 space-y-4 overflow-y-auto">
+          <p>{t('csv.lead')}</p>
+          <input
+            ref={input}
+            type="file"
+            accept=".csv,text/csv"
+            className="sr-only"
+            aria-label={t('csv.choose')}
+            onChange={(event) => void choose(event.target.files)}
+          />
+          <Button onClick={() => input.current?.click()}>
+            <FileUp aria-hidden className="size-4" />
+            {file ? t('csv.chooseAnother') : t('csv.choose')}
+          </Button>
+          {file ? <p className="text-sm text-fg-subtle">{file.name}</p> : null}
+          {check.error ? <FormAlert>{errorMessage(check.error)}</FormAlert> : null}
+          {error ? (
+            <FormAlert>
+              {error instanceof Error && !('status' in error) ? error.message : errorMessage(error)}
+            </FormAlert>
+          ) : null}
+          {checking && !preview ? (
+            <div aria-busy className="grid gap-2">
+              <span className="sr-only">{t('csv.checking')}</span>
+              <Skeleton className="w-2/3" />
+              <Skeleton className="w-1/2" />
+            </div>
+          ) : null}
+          {preview ? (
+            <>
+              <p className="font-medium text-fg" aria-live="polite">
+                {t('csv.rows', { count: preview.rows })}
+              </p>
+              <Switch
+                checked={createMissing}
+                onCheckedChange={setCreateMissing}
+                label={t('csv.createMissing')}
+                className="text-sm"
+              />
+              <div className="overflow-x-auto rounded-md border border-border">
+                <table className="w-full text-sm">
+                  <caption className="sr-only">{t('csv.mapping')}</caption>
+                  <thead className="bg-subtle text-xs text-fg-subtle">
+                    <tr>
+                      <th scope="col" className="px-3 py-2 text-left font-semibold">
+                        {t('csv.column')}
+                      </th>
+                      <th scope="col" className="px-3 py-2 text-left font-semibold">
+                        {t('csv.property')}
+                      </th>
+                      <th scope="col" className="px-3 py-2 text-left font-semibold">
+                        {t('csv.notes')}
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {preview.columns.map((column) => (
+                      <tr key={column.name} className="border-t border-border align-top">
+                        <th scope="row" className="px-3 py-2 text-left font-medium text-fg">
+                          {column.name}
+                        </th>
+                        <td className="px-3 py-1.5">
+                          <Select
+                            aria-label={t('csv.mapColumn', { name: column.name })}
+                            value={
+                              mapping[column.name] === null
+                                ? SKIP
+                                : (mapping[column.name] ??
+                                  column.property_id ??
+                                  (column.action === 'create' ? '' : SKIP))
+                            }
+                            onChange={(event) =>
+                              setMapping((current) => ({
+                                ...current,
+                                [column.name]:
+                                  event.target.value === SKIP
+                                    ? null
+                                    : event.target.value || undefined!,
+                              }))
+                            }
+                            className="min-w-44 [&_select]:h-(--control-sm) [&_select]:text-sm"
+                          >
+                            {column.action === 'create' ? (
+                              <option value="">
+                                {t('csv.newProperty', {
+                                  name: column.property_name ?? column.name,
+                                })}
+                              </option>
+                            ) : null}
+                            {database.properties
+                              .filter(
+                                (prop) =>
+                                  ![
+                                    'formula',
+                                    'rollup',
+                                    'created_time',
+                                    'created_by',
+                                    'last_edited_time',
+                                    'last_edited_by',
+                                    'unique_id',
+                                  ].includes(prop.type),
+                              )
+                              .map((prop) => (
+                                <option key={prop.id} value={prop.id}>
+                                  {prop.name}
+                                </option>
+                              ))}
+                            <option value={SKIP}>{t('csv.skip')}</option>
+                          </Select>
+                        </td>
+                        <td className="px-3 py-2 text-xs text-fg-muted">
+                          {column.type && column.action !== 'skip' ? (
+                            <span className="mr-2 inline-flex items-center gap-1">
+                              <TypeIcon type={column.type} />
+                              {t(`types.${column.type}`)}
+                            </span>
+                          ) : null}
+                          {column.invalid ? (
+                            <span className="inline-flex items-center gap-1 text-warning-text">
+                              <TriangleAlert aria-hidden className="size-3" />
+                              {t('csv.invalid', { count: column.invalid })}
+                            </span>
+                          ) : null}
+                          {column.new_options.length ? (
+                            <span className="block">
+                              {t('csv.newOptions', {
+                                names: column.new_options.slice(0, 5).join(', '),
+                                count: column.new_options.length,
+                              })}
+                            </span>
+                          ) : null}
+                          {column.reason ? <span className="block">{column.reason}</span> : null}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              {problems.length ? (
+                <p className="text-sm text-warning-text">
+                  {t('csv.problems', { count: problems.length })}
+                </p>
+              ) : null}
+            </>
+          ) : null}
+        </DialogBody>
+        <DialogFooter>
+          <DialogClose asChild>
+            <Button>{t('cancel')}</Button>
+          </DialogClose>
+          <Button
+            variant="primary"
+            loading={importing}
+            disabled={!preview || !preview.rows || checking}
+            onClick={() => void submit()}
+          >
+            {preview ? t('csv.importRows', { count: preview.rows }) : t('csv.import')}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
+}

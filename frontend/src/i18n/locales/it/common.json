@@ -8,6 +8,11 @@
     "dark": "Scuro",
     "system": "Sistema"
   },
+  "transparency": {
+    "label": "Trasparenza",
+    "system": "Come il sistema",
+    "reduced": "Ridotta"
+  },
   "language": {
     "label": "Lingua",
     "en": "English",
@@ -52,7 +57,8 @@
     "generic": "API di importazione"
   },
   "citation": {
-    "noAccess": "Fuori dal tuo livello di accesso",
+    "noAccess": "Non disponibile per te",
+    "removed": "Nel cestino",
     "openIn": "Apri in {{source}}",
     "autoExtracted": "Estratto in automatico",
     "preview": "Anteprima del ricordo"
@@ -81,6 +87,9 @@
   "shell": {
     "sidebar": "Spazio di lavoro",
     "openSidebar": "Apri la navigazione",
+    "hideSidebar": "Nascondi la barra laterale",
+    "showSidebar": "Mostra la barra laterale",
+    "keepSidebar": "Tieni aperta la barra laterale",
     "nav": "Principale",
     "breadcrumb": "Percorso",
     "search": "Cerca o vai a",
@@ -108,6 +117,7 @@
   "nav": {
     "home": "Home",
     "ask": "Chiedi a Syna",
+    "search": "Cerca",
     "memories": "Ricordi",
     "review": "Da revisionare",
     "reviewWaiting_one": "{{count}} fatto da revisionare",
@@ -119,6 +129,7 @@
     "empty": "Nessun risultato. Prova con un'altra parola.",
     "move": "per spostarti",
     "open": "per aprire",
+    "newTab": "nuova scheda",
     "goTo": "Vai a",
     "pages": "Pagine",
     "sources": "Fonti"
@@ -166,7 +177,8 @@
     "owner": "Proprietario",
     "admin": "Amministratore",
     "editor": "Editor",
-    "viewer": "Lettore"
+    "viewer": "Lettore",
+    "guest": "Ospite"
   },
   "errors": {
     "network": "Al momento Syna non è raggiungibile. Controlla la connessione e riprova.",
@@ -196,6 +208,7 @@
     "levelAboveClearance": "Non puoi scegliere un livello superiore al tuo livello di accesso.",
     "clearanceAboveOwn": "Non puoi dare a qualcuno un livello di accesso superiore al tuo.",
     "ownerOnly": "Solo un proprietario può rendere proprietario qualcuno, oppure modificare o rimuovere un altro proprietario.",
+    "statusTooOften": "Hai cambiato stato molte volte in poco tempo. Riprova tra un minuto.",
     "expiryInPast": "La data di scadenza deve essere nel futuro.",
     "browserOnly": "Questa operazione funziona solo dal browser, non con un token di accesso.",
     "lastOwner": "Uno spazio di lavoro ha bisogno di almeno un proprietario attivo. Prima rendi proprietario qualcun altro.",
@@ -211,10 +224,49 @@
     "inviteProjects": "Uno dei progetti scelti non esiste più. Ricarica la pagina e scegli di nuovo i progetti.",
     "instanceAdminRequired": "Solo un amministratore dell'istanza può farlo.",
     "tooLarge": "Questo file è troppo grande per essere caricato.",
+    "tooLargeLimit": "Questo file è troppo grande per essere caricato: il limite è {{limit}} MB.",
+    "endpointBlocked": "Syna non può collegarsi a questo indirizzo. Usa un indirizzo https pubblico, oppure chiedi a un amministratore dell'istanza di consentirlo.",
+    "actionTargetNotFound": "Questo elemento non è tra quelli che la fonte ha importato per te. Controlla cosa hai scritto, oppure scegli qualcosa che puoi aprire in Syna.",
+    "invalidCode": "Il codice non è corretto. Usa il codice attuale della tua app di autenticazione, oppure un codice di recupero non ancora usato.",
+    "challengeExpired": "L'accesso ha impiegato troppo tempo ed è scaduto. Inserisci di nuovo email e password.",
+    "confirmationRequired": "Questa modifica richiede un codice aggiornato della tua app di autenticazione.",
+    "recentSignInRequired": "Per la tua sicurezza, esci e accedi di nuovo, poi ripeti l'operazione.",
+    "workspaceTwoStep": "Questo spazio di lavoro chiede ai suoi membri di attivare la verifica in due passaggi prima di poterlo aprire.",
+    "twoStepPasswordRequired": "Imposta prima una password: la verifica in due passaggi protegge l'accesso con password.",
+    "twoStepNotEnabled": "La verifica in due passaggi è già disattivata per questo account. Ricarica la pagina.",
+    "requireNeedsOwnTwoStep": "Attiva prima la verifica in due passaggi sul tuo account, altrimenti perderesti l'accesso a questo spazio di lavoro.",
+    "sessionGone": "Questa sessione è già terminata.",
+    "reconfirmationRequired": "Inserisci la tua password per confermare questa modifica.",
+    "resetOwnTwoStep": "Qui non puoi reimpostare la tua verifica in due passaggi. Disattivala da Sicurezza nel tuo account, con la password e un codice.",
+    "resetAdminNeedsTwoStep": "La verifica in due passaggi di un amministratore può essere azzerata solo da un amministratore che ha la verifica in due passaggi attiva. Attivala sul tuo account, oppure chiedi a un altro amministratore.",
+    "conversionNeedsFullAccess": "Cambiare il tipo di una proprietà riscrive ogni riga, quindi serve qualcuno che possa leggere tutte le righe di questo database, cestino compreso. Chiedi a chi può farlo, per esempio un proprietario dello spazio di lavoro.",
+    "databaseConflict": "Syna era impegnata con un'altra modifica nello stesso momento. Riprova.",
+    "crossSite": "Syna ha rifiutato questa modifica perché la pagina non è stata aperta dall'indirizzo di Syna. Apri Syna dal suo indirizzo abituale e riprova; se continua, avvisa chi la gestisce.",
     "withDetail": "Il server ha rifiutato la richiesta: {{detail}}"
   },
   "load": {
     "title": "Non è stato possibile caricarlo",
     "retry": "Riprova"
+  },
+  "code": {
+    "label": "Codice di verifica",
+    "help": "Le sei cifre mostrate dalla tua app di autenticazione. Cambiano ogni 30 secondi.",
+    "recoveryLabel": "Codice di recupero",
+    "recoveryHelp": "Uno dei codici che hai salvato quando hai attivato la verifica in due passaggi. Ognuno vale una volta sola.",
+    "useRecovery": "Usa invece un codice di recupero",
+    "useApp": "Usa invece il codice dell'app",
+    "incomplete": "Inserisci tutte e sei le cifre del codice."
+  },
+  "widening": {
+    "loading": "Controllo chi otterrebbe l'accesso",
+    "everyLevel": "tutti i livelli",
+    "upTo": "fino a {{level}}",
+    "moveGain_one": "{{count}} persona in più potrà aprire {{what}}, fino al proprio livello di accesso:",
+    "moveGain_other": "{{count}} persone in più potranno aprire {{what}}, fino al proprio livello di accesso:",
+    "moveGainLater": "Oggi nessun altro può aprire {{what}}, ma potrà farlo chiunque entri nello spazio di lavoro in seguito.",
+    "thisPage": "questa pagina",
+    "thesePages": "questa pagina e le sue sottopagine",
+    "thisBoard": "questa lavagna",
+    "confirmMove": "Sposta e condividi"
   }
 }

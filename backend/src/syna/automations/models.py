@@ -2,12 +2,13 @@
 
 import enum
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import (
     Boolean,
+    Date,
     DateTime,
     ForeignKey,
     ForeignKeyConstraint,
@@ -71,6 +72,9 @@ class AutomationRule(UpdatedAtMixin, Base):
     consecutive_failures: Mapped[int] = mapped_column(Integer, server_default=text("0"))
     # Scheduled rules: when the next run is due.
     next_run_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Where the batches of an item rule stopped: the last item looked at, by (updated_at, id).
+    batch_cursor_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    batch_cursor_id: Mapped[uuid.UUID | None] = mapped_column()
 
 
 class RunStatus(enum.StrEnum):
@@ -105,6 +109,8 @@ class AutomationRun(Base):
     status: Mapped[RunStatus] = mapped_column(string_enum(RunStatus, "status"))
     target_type: Mapped[str | None] = mapped_column(String(16))
     target_id: Mapped[uuid.UUID | None] = mapped_column()
+    # Until when the worker running it holds it; past it, the run was abandoned.
+    lease_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     read_count: Mapped[int] = mapped_column(Integer, server_default=text("0"))
     written_count: Mapped[int] = mapped_column(Integer, server_default=text("0"))
     # Reason -> how many: confidentiality, no_access, unchanged, duplicate, ...
@@ -116,6 +122,9 @@ class AutomationRun(Base):
     attempts: Mapped[int] = mapped_column(Integer, server_default=text("1"))
     error: Mapped[str | None] = mapped_column(Text)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Every item the run looked at (None for runs before it was recorded): who may know
+    # of a run on more than one item reads all of them.
+    input_ids: Mapped[list[uuid.UUID] | None] = mapped_column(ARRAY(Uuid))
 
 
 class AutomationPageBlock(Base):
@@ -138,5 +147,64 @@ class AutomationPageBlock(Base):
     # The project a digest page covers, for a rule writing one page per project.
     scope_project_id: Mapped[uuid.UUID | None] = mapped_column()
     source_ids: Mapped[list[uuid.UUID]] = mapped_column(ARRAY(Uuid), server_default=text("'{}'"))
+    # Everything the content was generated from (``source_ids`` is what it cites): when one
+    # of them is no longer in the page's scope, the content is blanked (``provenance``).
+    input_ids: Mapped[list[uuid.UUID]] = mapped_column(ARRAY(Uuid), server_default=text("'{}'"))
     content_hash: Mapped[str | None] = mapped_column(String(64))
     generated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # The state of the block (``living.STATES``): the server's, whatever a document says.
+    state: Mapped[str] = mapped_column(String(16), server_default=text("'preparing'"))
+
+
+class AutomationOutboundWrite(Base):
+    """What a rule wrote in a source through a connection, by its address there.
+
+    When the source sends it back (a webhook, the next sync), the imported item
+    is recognised by its address and triggers no rule: a rule never answers itself.
+    """
+
+    __tablename__ = "automation_outbound_writes"
+    __table_args__ = (Index(None, "connection_id", "url"), UniqueConstraint("key"))
+
+    workspace_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("workspaces.id", ondelete="CASCADE"))
+    rule_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("automation_rules.id", ondelete="SET NULL")
+    )
+    connection_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("connections.id", ondelete="CASCADE")
+    )
+    # The run and item it was sent for: a redelivery of the same run finds it.
+    key: Mapped[str | None] = mapped_column(String(300))
+    # ``started`` until the source answered (it may have been delivered), then ``done``.
+    status: Mapped[str] = mapped_column(String(16), server_default=text("'done'"))
+    url: Mapped[str | None] = mapped_column(Text)
+
+
+class AutomationModelUsage(Base):
+    """The model calls of a workspace's automations on one day (UTC), dry runs included.
+
+    Each call is reserved here before it is made, in a transaction of its own,
+    so concurrent runs cannot spend the same allowance twice.
+    """
+
+    __tablename__ = "automation_model_usage"
+    __table_args__ = (UniqueConstraint("workspace_id", "day"),)
+
+    workspace_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("workspaces.id", ondelete="CASCADE"))
+    day: Mapped[date] = mapped_column(Date)
+    calls: Mapped[int] = mapped_column(Integer, server_default=text("0"))
+
+
+class AutomationPreviewCount(Base):
+    """Dry runs counted in a window, per key (a rule, a caller or a workspace).
+
+    Counted apart from real runs, so that previews never delay scheduled work;
+    each dry run is reserved here before it runs, in a transaction of its own.
+    """
+
+    __tablename__ = "automation_preview_counts"
+    __table_args__ = (UniqueConstraint("key", "window_start"),)
+
+    key: Mapped[str] = mapped_column(String(120))
+    window_start: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    calls: Mapped[int] = mapped_column(Integer, server_default=text("0"))

@@ -302,7 +302,7 @@ These few rules are the whole contract between `pull` and Syna.
 2. **Emitting twice must be harmless.** After an interruption you will read again what followed the last checkpoint. Give the same source object the same `external_id` every time, in `pull` and in `handle_webhook` alike, and never build an id from the time or a random value.
 3. **End with a checkpoint.** Otherwise the tail of the sync is read again on every run.
 4. **The cursor is yours.** It is any JSON object: a timestamp, a page token, one entry per repository. `Checkpoint` copies it, so you can keep updating the same dictionary.
-5. **An empty cursor means a full sync.** Emit every item in scope. When a full sync ends without error, Syna removes the items of the connection that were not emitted. This is how deletions reach sources that cannot list what was deleted; when the source can, emit `ItemDelete` and the item goes away at once, together with the items that have it as parent.
+5. **An empty cursor means a full sync.** Emit every item in scope. When a full sync ends without error, Syna removes the items of the connection that were not emitted. This is how deletions reach sources that cannot list what was deleted; when the source can, emit `ItemDelete` and the item goes away at once, together with the items that have it as parent. `ItemDelete(prefix, prefix=True)` removes every item whose `external_id` starts with `prefix`: when your ids name a container (`"<repository id>#<number>"`), it removes everything the container left at once, whatever its parents.
 6. **Sync what you can before failing.** If one of five projects became unreadable, import the other four, checkpoint, then raise the error for the fifth.
 
 ## Items

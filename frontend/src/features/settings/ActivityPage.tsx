@@ -3,7 +3,7 @@ import { useLevels, useProjects } from '@/api/hooks'
 import { levelName } from '@/components/LevelTag'
 import { AuditLog } from '@/features/audit/AuditLog'
 import { WORKSPACE_ACTIONS } from '@/features/audit/describe'
-import type { DescribeContext } from '@/features/audit/describe'
+import type { LogContext } from '@/features/audit/describe'
 import { useMembers } from '@/features/people/api'
 import { useCurrentWorkspace } from '@/features/shell/WorkspaceContext'
 import { SettingsPage } from './SettingsPage'
@@ -16,7 +16,7 @@ export function ActivityPage() {
   const levels = useLevels(workspace.id)
   const projects = useProjects(workspace.id)
 
-  const context: DescribeContext = {
+  const context: LogContext = {
     levelName: (rank) => {
       const level = levels.data?.find((item) => item.rank === rank)
       if (level) return levelName(level, tCommon)

@@ -20,14 +20,26 @@ Writing values
   again against the row as it is then: a level change, move or trash that
   committed while the request waited is seen, and none can start before the
   transaction ends.
+* Live updates: every created, changed, trashed or restored row publishes a
+  durable event on the realtime stream (``database_row.created``, ``.updated``,
+  ``.trashed``, ``.restored``: ``{database_id, row_id, version}``, no title and
+  no value), and a batch of new rows one ``database_rows.created``
+  (``{database_id, count}``, or ``database_rows.changed`` with no count past
+  ``limits.DATABASE_ROWS_EVENT_MAX`` rows: load the view again). They name their
+  rows and are delivered, live, queued or replayed, to who reads every one of
+  them at that moment (the database's readers for a row that is gone), and
+  published as the last step of the change, in its transaction. A person who
+  cannot read a row never learns that it exists or changed.
 * Values are checked against the schema read under a share lock on the
   database (``load_database(for_share=True)``), taken after that lock and
   before the rows: a type change, which locks the database for update, never
-  runs between the check and the write.
+  runs between the check and the write. The databases a two-way relation
+  writes into are locked with it, in one order (``lock_databases``), so a
+  write and a change of the other side's schema never wait on each other.
 """
 
 import uuid
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from datetime import UTC, datetime
 from typing import Any
 
@@ -36,7 +48,7 @@ from sqlalchemy import func, select, text, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from syna import events, permissions
+from syna import events, limits, permissions, realtime
 from syna.databases import formula
 from syna.databases.access import (
     DatabaseAccess,
@@ -45,10 +57,18 @@ from syna.databases.access import (
     conflict,
     get_row,
     load_database,
+    lock_databases,
     not_found,
 )
-from syna.databases.compute import Computer, _uuids, fitting_value, row_from, rows_select
-from syna.databases.models import DatabaseRow, DatabaseTemplate
+from syna.databases.compute import (
+    TOO_LARGE,
+    Computer,
+    _uuids,
+    fitting_value,
+    row_from,
+    rows_select,
+)
+from syna.databases.models import Database, DatabaseRow, DatabaseTemplate
 from syna.databases.properties import (
     AUTOMATIC,
     COMPUTED,
@@ -65,6 +85,7 @@ from syna.databases.properties import (
 from syna.databases.query import row_json
 from syna.errors import ApiError
 from syna.pages import document
+from syna.pages import mirror as page_mirror
 from syna.pages import service as pages
 from syna.pages.models import Page, PageKind
 from syna.pages.service import PageAccess
@@ -74,6 +95,8 @@ from syna.workspaces.models import Role, WorkspaceMember
 
 T = PropertyType
 MAX_BULK = 500
+# Ids sent to the database in one statement when checking references.
+REFERENCE_CHUNK = 5_000
 _UNSET: Any = object()
 
 
@@ -107,37 +130,58 @@ async def check_references(
     cleaned: Mapping[str, Any],
 ) -> None:
     """People must be members of the workspace; files and related rows readable by the caller."""
+    await check_all_references(session, principal, workspace_id, schema, [cleaned])
+
+
+async def check_all_references(
+    session: AsyncSession,
+    principal: Principal,
+    workspace_id: uuid.UUID,
+    schema: Schema,
+    cleaned_rows: Sequence[Mapping[str, Any]],
+) -> None:
+    """:func:`check_references` for the values of many rows, in one query per property."""
     reader = Reader(principal)
-    for property_id, value in cleaned.items():
-        prop = schema.get(property_id)
-        if prop is None or not value or prop.type not in (T.PERSON, T.FILES, T.RELATION):
-            continue
-        ids = [uuid.UUID(item) for item in value]
-        if prop.type is T.PERSON:
-            statement = select(WorkspaceMember.user_id).where(
-                WorkspaceMember.workspace_id == workspace_id,
-                WorkspaceMember.user_id.in_(ids),
-            )
-            what = "a person who is not a member of this workspace"
-        elif prop.type is T.FILES:
-            statement = select(Attachment.id).where(
-                Attachment.id.in_(ids),
-                Attachment.workspace_id == workspace_id,
-                Attachment.trashed_at.is_(None),
-                reader.can_read(Attachment.project_id, Attachment.level_rank),
-            )
-            what = "a file that was not found"
-        else:
-            statement = select(Page.id).where(
-                Page.id.in_(ids),
-                Page.kind == PageKind.ROW,
-                Page.parent_id == uuid.UUID(prop.config["database_id"]),
-                Page.trashed_at.is_(None),
-                reader.can_read(Page.project_id, Page.level_rank),
-            )
-            what = "a related row that was not found"
-        found = set(await session.scalars(statement))
-        if len(found) != len(ids):
+    wanted: dict[str, set[uuid.UUID]] = {}
+    for cleaned in cleaned_rows:
+        for property_id, value in cleaned.items():
+            prop = schema.get(property_id)
+            if prop is None or not value or prop.type not in (T.PERSON, T.FILES, T.RELATION):
+                continue
+            wanted.setdefault(property_id, set()).update(uuid.UUID(item) for item in value)
+    for property_id, ids in wanted.items():
+        prop = schema.require(property_id)
+        found: set[uuid.UUID] = set()
+        ordered = sorted(ids)
+        for start in range(0, len(ordered), REFERENCE_CHUNK):
+            chunk = ordered[start : start + REFERENCE_CHUNK]
+            if prop.type is T.PERSON:
+                statement = select(WorkspaceMember.user_id).where(
+                    WorkspaceMember.workspace_id == workspace_id,
+                    WorkspaceMember.user_id.in_(chunk),
+                )
+            elif prop.type is T.FILES:
+                statement = select(Attachment.id).where(
+                    Attachment.id.in_(chunk),
+                    Attachment.workspace_id == workspace_id,
+                    Attachment.trashed_at.is_(None),
+                    reader.can_read(Attachment.project_id, Attachment.level_rank),
+                )
+            else:
+                statement = select(Page.id).where(
+                    Page.id.in_(chunk),
+                    Page.kind == PageKind.ROW,
+                    Page.parent_id == uuid.UUID(prop.config["database_id"]),
+                    Page.trashed_at.is_(None),
+                    reader.can_read(Page.project_id, Page.level_rank),
+                )
+            found.update(await session.scalars(statement))
+        if ids - found:
+            what = {
+                T.PERSON: "a person who is not a member of this workspace",
+                T.FILES: "a file that was not found",
+                T.RELATION: "a related row that was not found",
+            }[prop.type]
             raise invalid(f"{prop.name}: {what}")
 
 
@@ -182,15 +226,26 @@ def _ids(value: Any) -> list[str]:
 async def visible_values(
     session: AsyncSession, reader: Reader, schema: Schema, values: Mapping[str, Any]
 ) -> dict[str, Any]:
-    """Stored values as a reader may see them: rows and files they cannot read are absent."""
+    """Stored values (of a template) as a reader may see them.
+
+    Only values of the properties of the schema, in the form of their type now
+    (a value kept from before a change of type or a removal is left out), and
+    without the rows and files the reader cannot read or the options that are gone.
+    """
     readable = await readable_references(session, reader, schema, [values])
     shown: dict[str, Any] = {}
     for key, value in values.items():
-        prop = schema.get(key, deleted=True)
-        if prop is not None and prop.type in REFERENCE_TYPES:
+        prop = schema.get(key)
+        if prop is None or not fits(prop, value):
+            continue
+        if prop.type in REFERENCE_TYPES:
             value = [item for item in _ids(value) if item in readable]
-            if not value:
-                continue
+        elif prop.type in (T.SELECT, T.STATUS) and prop.option(value) is None:
+            continue
+        elif prop.type is T.MULTI_SELECT:
+            value = [item for item in value if prop.option(item) is not None]
+        if is_empty(value):
+            continue
         shown[key] = value
     return shown
 
@@ -265,6 +320,40 @@ async def _sync_two_way(
                 ),
                 {**params, "targets": removed},
             )
+
+
+def two_way_targets(schema: Schema) -> set[uuid.UUID]:
+    """The databases the two-way relations of a schema write into."""
+    return {
+        uuid.UUID(str(prop.config["database_id"]))
+        for prop in schema.active
+        if prop.type is T.RELATION
+        and prop.config.get("two_way")
+        and prop.config.get("related_property_id")
+    }
+
+
+async def lock_with_partners(
+    session: AsyncSession, database_id: uuid.UUID, *, exclusive: bool = False
+) -> Database:
+    """Lock a database and the databases its two-way relations write into, by id.
+
+    For writing values (``exclusive`` also locks the database itself for a
+    change, as row creation does to number the row). The relations are read
+    first without a lock; one made two-way meanwhile has its database locked
+    after the others.
+    """
+    unlocked = Schema((await load_database(session, database_id)).properties)
+    locked = await lock_databases(
+        session,
+        {database_id, *two_way_targets(unlocked)},
+        exclusive={database_id} if exclusive else (),
+    )
+    database = locked[database_id]
+    missing = two_way_targets(Schema(database.properties)) - locked.keys()
+    if missing:
+        await lock_databases(session, missing)
+    return database
 
 
 async def _relock(session: AsyncSession, found: PageAccess, what: str) -> PageAccess:
@@ -425,6 +514,123 @@ async def _position(
     raise AssertionError("unreachable")
 
 
+ROW_RECIPIENTS = "database_rows"
+
+
+async def _row_readers(
+    session: AsyncSession, recipients: realtime.Recipients, user_ids: Collection[uuid.UUID]
+) -> Collection[uuid.UUID]:
+    """Who may hear of these rows of a database now (``recipients.ids``): the readers of
+    every one of them as it is at delivery, and of the database for a row that is gone.
+
+    Resolved at every delivery, replay and recheck of a waiting frame, never with the
+    level or project a row had when the event was published.
+    """
+    if recipients.workspace_id is None or recipients.id is None:
+        return ()
+    wanted = set(recipients.ids)
+    rows = (
+        await session.execute(
+            select(Page.id, Page.project_id, Page.level_rank).where(
+                Page.id.in_(wanted),
+                Page.kind == PageKind.ROW,
+                Page.parent_id == recipients.id,
+                Page.workspace_id == recipients.workspace_id,
+            )
+        )
+    ).all()
+    scopes = {(row.project_id, row.level_rank) for row in rows}
+    if len(rows) < len(wanted) or not wanted:
+        database = (
+            await session.execute(
+                select(Page.project_id, Page.level_rank).where(
+                    Page.id == recipients.id,
+                    Page.kind == PageKind.DATABASE,
+                    Page.workspace_id == recipients.workspace_id,
+                )
+            )
+        ).one_or_none()
+        if database is None:
+            return ()
+        scopes.add((database.project_id, database.level_rank))
+    allowed = set(user_ids)
+    for project_id, level_rank in scopes:
+        if not allowed:
+            break
+        allowed = await permissions.readers_of(
+            session, recipients.workspace_id, project_id, level_rank, allowed
+        )
+    return allowed
+
+
+realtime.register_recipients(ROW_RECIPIENTS, _row_readers)
+
+
+def _to_rows(
+    workspace_id: uuid.UUID, database_id: uuid.UUID, row_ids: Iterable[uuid.UUID]
+) -> realtime.Recipients:
+    return realtime.to_recipients(
+        ROW_RECIPIENTS, database_id, workspace_id=workspace_id, ids=row_ids
+    )
+
+
+async def _announce(session: AsyncSession, type: str, row_ids: Sequence[uuid.UUID]) -> None:
+    """Tell the people who can read these rows, live, that they changed (see the module notes).
+
+    One event per row with its database, id and version and nothing of its
+    content, addressed to the readers of the row as it is when the event is
+    delivered (:func:`_row_readers`).
+    """
+    if not row_ids:
+        return
+    records = await session.execute(
+        select(
+            Page.id,
+            Page.parent_id,
+            Page.workspace_id,
+            func.coalesce(DatabaseRow.version, 0).label("version"),
+        )
+        .outerjoin(DatabaseRow, DatabaseRow.id == Page.id)
+        .where(Page.id.in_(row_ids), Page.kind == PageKind.ROW, Page.parent_id.is_not(None))
+    )
+    found = {record.id: record for record in records}
+    for row_id in dict.fromkeys(row_ids):
+        record = found.get(row_id)
+        if record is None:
+            continue
+        await realtime.publish(
+            session,
+            type,
+            {"database_id": record.parent_id, "row_id": record.id, "version": record.version},
+            _to_rows(record.workspace_id, record.parent_id, [record.id]),
+        )
+
+
+async def announce_batch(
+    session: AsyncSession, found: DatabaseAccess, row_ids: Sequence[uuid.UUID]
+) -> None:
+    """One live event for rows created together, for who reads every one of them when it
+    is delivered (its count is then theirs). Past ``DATABASE_ROWS_EVENT_MAX`` rows it only
+    asks the readers of the database to load the view again, with no count."""
+    if not row_ids:
+        return
+    workspace_id = found.page.workspace_id
+    if len(row_ids) > limits.DATABASE_ROWS_EVENT_MAX:
+        await realtime.publish(
+            session,
+            "database_rows.changed",
+            {"database_id": found.id},
+            _to_rows(workspace_id, found.id, []),
+        )
+        return
+    await realtime.publish(
+        session,
+        "database_rows.created",
+        {"database_id": found.id, "count": len(row_ids)},
+        _to_rows(workspace_id, found.id, row_ids),
+    )
+
+
 # --- Rows -------------------------------------------------------------------
 
 
@@ -441,6 +647,7 @@ async def create_row(
     body: str | None = None,
     before_id: uuid.UUID | None = None,
     after_id: uuid.UUID | None = None,
+    full_width: bool = False,
 ) -> uuid.UUID:
     """Create a row; returns its id.
 
@@ -484,9 +691,10 @@ async def create_row(
         icon=icon,
         parent_id=found.id,
         level_rank=level_rank,
+        full_width=full_width,
     )
     # After the page (the lock of the tree), before the row: see the module notes.
-    database = await load_database(session, found.id, for_update=True)
+    database = await lock_with_partners(session, found.id, exclusive=True)
     schema = Schema(database.properties)
     raw, _ = await new_values(schema)
     await check_references(session, principal, found.page.workspace_id, schema, raw)
@@ -509,7 +717,99 @@ async def create_row(
         payload={"database_id": found.id, "title": title, "values": stored, "version": 0},
         audit=False,
     )
+    await _announce(session, "database_row.created", [page.id])
     return page.id
+
+
+async def create_rows(
+    session: AsyncSession,
+    principal: Principal,
+    found: DatabaseAccess,
+    entries: Sequence[tuple[str, Mapping[str, Any]]],
+    *,
+    defer_mirror: bool = False,
+    announce: bool = True,
+) -> list[uuid.UUID]:
+    """Create rows ``(title, values)`` after the others, in a few writes; returns their ids.
+
+    Every row goes through the checks of :func:`create_row` (values against the
+    schema, people, files and related rows), but the locks, the level and the
+    place are settled once, the pages and the rows are inserted together and
+    each row emits the same events. With ``defer_mirror`` the rows are marked
+    for the memory mirror instead of being mirrored one by one, which the
+    sweeper then does (the import of a CSV). A caller that still writes after the
+    rows passes ``announce=False`` and calls :func:`announce_batch` as its last step.
+    """
+    permissions.ensure_role(found.access, Role.EDITOR)
+    if found.page.trashed_at is not None:
+        raise conflict("This database is in the trash")
+    if not entries:
+        return []
+    # The order of create_row: the tree, then the schema (and its partners), then the rows.
+    await pages.lock_tree(session, found.page.project_id)
+    database = await lock_with_partners(session, found.id, exclusive=True)
+    schema = Schema(database.properties)
+    title_prop = Property(TITLE_ID, "Title", T.TITLE)
+    titles: list[str] = []
+    cleaned_rows: list[dict[str, Any]] = []
+    for title, values in entries:
+        cleaned, value_title = clean_input(schema, values)
+        titles.append(clean_value(title_prop, title or value_title or ""))
+        cleaned_rows.append(cleaned)
+    await check_all_references(session, principal, found.page.workspace_id, schema, cleaned_rows)
+    highest = await session.scalar(
+        select(func.max(DatabaseRow.position)).where(DatabaseRow.id.in_(_rows_of(found.id)))
+    )
+    created = await pages.create_pages(
+        session,
+        principal,
+        found.access,
+        entries=[(title, None) for title in titles],
+        kind=PageKind.ROW,
+        parent_id=found.id,
+        level_rank=None,
+        defer_mirror=defer_mirror,
+    )
+    stored_rows: list[dict[str, Any]] = []
+    for index, (page, raw) in enumerate(zip(created, cleaned_rows, strict=True)):
+        _status_defaults(schema, raw)
+        stored = {key: value for key, value in raw.items() if not is_empty(value)}
+        stored_rows.append(stored)
+        session.add(
+            DatabaseRow(
+                id=page.id,
+                values=stored,
+                version=0,
+                position=(highest or 0) + 1 + index,
+                number=database.next_number,
+            )
+        )
+        database.next_number += 1
+    await session.flush()
+    for page, stored in zip(created, stored_rows, strict=True):
+        await _sync_two_way(session, schema, page.id, {}, stored)
+        await events.emit(
+            session,
+            "database_row.create",
+            workspace_id=page.workspace_id,
+            target_type="database_row",
+            target_id=page.id,
+            metadata={"database_id": found.id},
+            payload={
+                "database_id": found.id,
+                "title": page.title,
+                "values": stored,
+                "version": 0,
+                **({"defer_mirror": True} if defer_mirror else {}),
+            },
+            audit=False,
+        )
+    if defer_mirror:
+        await page_mirror.mark_for_sync(session, [page.id for page in created])
+    ids = [page.id for page in created]
+    if announce:
+        await announce_batch(session, found, ids)
+    return ids
 
 
 async def update_row(
@@ -532,7 +832,7 @@ async def update_row(
     if found.page.trashed_at is not None:
         raise conflict("This row is in the trash")
     await _relock(session, found.page_access, "Row")
-    database = await load_database(session, found.database_id, for_share=True)
+    database = await lock_with_partners(session, found.database_id)
     schema = Schema(database.properties)
     row = await _lock_row(session, found.id)
     if base_version is not None and base_version != row.version:
@@ -582,6 +882,7 @@ async def update_row(
         },
         audit=False,
     )
+    await _announce(session, "database_row.updated", [row.id])
     return version or 0
 
 
@@ -650,6 +951,7 @@ async def duplicate_row(
         values=values,
         level_rank=level,
         after_id=found.id,
+        full_width=found.page.full_width,
     )
     # Creating the copy locked the tree: the source as it is now decides.
     now = await get_row(session, principal, found.id, Role.EDITOR)
@@ -677,8 +979,13 @@ async def _readable_rows(
     principal: Principal,
     database: DatabaseAccess,
     row_ids: Sequence[uuid.UUID],
+    *,
+    trashed: bool = False,
 ) -> list[Page]:
-    """The live rows of the database among ``row_ids``; 404 unless the caller can read all."""
+    """The live (or, with ``trashed``, trashed) rows of the database among ``row_ids``.
+
+    404 unless the caller can read all of them.
+    """
     ids = list(dict.fromkeys(row_ids))
     if not ids or len(ids) > MAX_BULK:
         raise invalid(f"Pass from 1 to {MAX_BULK} rows")
@@ -690,7 +997,7 @@ async def _readable_rows(
                 Page.id.in_(ids),
                 Page.parent_id == database.id,
                 Page.kind == PageKind.ROW,
-                Page.trashed_at.is_(None),
+                Page.trashed_at.is_not(None) if trashed else Page.trashed_at.is_(None),
                 reader.can_read(Page.project_id, Page.level_rank),
             )
             .order_by(Page.id)
@@ -712,7 +1019,7 @@ async def bulk_update(
     permissions.ensure_role(database.access, Role.EDITOR)
     # The rows are in the project of the database: its lock covers them all.
     await _relock(session, database.page_access, "Database")
-    schema = Schema((await load_database(session, database.id, for_share=True)).properties)
+    schema = Schema((await lock_with_partners(session, database.id)).properties)
     rows_ = await _readable_rows(session, principal, database, row_ids)
     cleaned, title = clean_input(schema, values)
     if title is not None:
@@ -748,6 +1055,7 @@ async def bulk_update(
         metadata={"count": len(changed), "property_ids": sorted(cleaned)},
         payload={"database_id": database.id, "row_ids": changed, "values": cleaned},
     )
+    await _announce(session, "database_row.updated", changed)
     return changed
 
 
@@ -774,12 +1082,46 @@ async def bulk_trash(
         metadata={"count": len(rows_)},
         payload={"database_id": database.id, "row_ids": [page.id for page in rows_]},
     )
+    await _announce(session, "database_row.trashed", [page.id for page in rows_])
     return trashed
+
+
+async def bulk_restore(
+    session: AsyncSession,
+    principal: Principal,
+    database: DatabaseAccess,
+    row_ids: Sequence[uuid.UUID],
+) -> list[uuid.UUID]:
+    """Take many rows out of the trash; returns the ids of the pages restored.
+
+    Every row must be in the trash of this database and readable by the caller:
+    otherwise nothing is restored and the answer is the same 404 for all of them.
+    """
+    permissions.ensure_role(database.access, Role.EDITOR)
+    rows_ = await _readable_rows(session, principal, database, row_ids, trashed=True)
+    restored: list[uuid.UUID] = []
+    for page in rows_:
+        restored.extend(
+            await pages.restore_page(session, PageAccess(page, database.access, False, principal))
+        )
+    await events.emit(
+        session,
+        "database_row.bulk_restore",
+        workspace_id=database.page.workspace_id,
+        target_type="database",
+        target_id=database.id,
+        metadata={"count": len(rows_)},
+        payload={"database_id": database.id, "row_ids": [page.id for page in rows_]},
+    )
+    await _announce(session, "database_row.restored", [page.id for page in rows_])
+    return restored
 
 
 async def trash_row(session: AsyncSession, found: RowAccess) -> list[uuid.UUID]:
     permissions.ensure_role(found.access, Role.EDITOR)
-    return await pages.trash_page(session, found.page_access)
+    trashed = await pages.trash_page(session, found.page_access)
+    await _announce(session, "database_row.trashed", [found.id])
+    return trashed
 
 
 async def restore_row(session: AsyncSession, found: RowAccess) -> list[uuid.UUID]:
@@ -790,7 +1132,9 @@ async def restore_row(session: AsyncSession, found: RowAccess) -> list[uuid.UUID
     )
     if database_trashed is not None:
         raise conflict("The database of this row is in the trash: restore the database first")
-    return await pages.restore_page(session, found.page_access)
+    restored = await pages.restore_page(session, found.page_access)
+    await _announce(session, "database_row.restored", [found.id])
+    return restored
 
 
 async def purge_row(session: AsyncSession, found: RowAccess) -> list[uuid.UUID]:
@@ -850,11 +1194,17 @@ async def row_text(
 
 
 async def row_values(
-    session: AsyncSession, row_id: uuid.UUID, *, principal: Principal | None = None
+    session: AsyncSession,
+    row_id: uuid.UUID,
+    *,
+    principal: Principal | None = None,
+    too_large: list[str] | None = None,
 ) -> tuple[str, list[tuple[str, str]]]:
     """The title of the row and its non-empty values as ``(property name, text)``.
 
-    Read for a principal or for the row's own audience, as :func:`row_text`.
+    Read for a principal or for the row's own audience, as :func:`row_text`. A
+    computed cell that fails has no text; the names of those too large to
+    compute are added to ``too_large`` for a caller that tells them from empty.
     """
     if principal is not None:
         found = await get_row(session, principal, row_id, in_trash=None)
@@ -883,6 +1233,12 @@ async def row_values(
         # An unchecked box is the empty value of a checkbox.
         if value and not (prop.type is T.CHECKBOX and not fitting_value(row, prop)):
             values.append((prop.name, value))
+        elif too_large is not None and prop.type in COMPUTED:
+            try:
+                await computer.value(row, schema, prop)
+            except formula.FormulaError as error:
+                if error.code == TOO_LARGE:
+                    too_large.append(prop.name)
     return row.title or "Untitled", values
 
 

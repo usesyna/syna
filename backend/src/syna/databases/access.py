@@ -6,6 +6,7 @@ it, so opening them follows the page rules (project, level, trash).
 """
 
 import uuid
+from collections.abc import Iterable
 from dataclasses import dataclass
 
 from fastapi import status
@@ -129,7 +130,8 @@ async def load_database(
     ``for_update`` locks it for a change of the schema; ``for_share`` for
     writing values: they are checked against the schema read under the lock,
     which no schema change can replace before the transaction ends. Locks are
-    taken in one order: the project (page service), the database, its rows.
+    taken in one order: the project (page service), the databases (by id, see
+    :func:`lock_databases` when there are several), their rows.
     """
     if for_update or for_share:
         await session.execute(
@@ -153,6 +155,39 @@ async def load_database(
             schema_version=0,
         )
     return database
+
+
+async def lock_databases(
+    session: AsyncSession,
+    database_ids: Iterable[uuid.UUID],
+    *,
+    exclusive: Iterable[uuid.UUID] = (),
+) -> dict[uuid.UUID, Database]:
+    """Lock the schemas of every database an operation touches, in one order: by id.
+
+    Two-way relations reach across databases: writing a row writes rows of the
+    related database, and pairing, unpairing or converting a relation changes
+    the schema of the other side. Such operations take all their schema locks
+    here, after the project and before any row, so two of them never wait on
+    each other in a cycle. ``exclusive`` ones are locked for a schema change,
+    the others for writing values. An id that is not a database page is skipped.
+    """
+    exclusive = set(exclusive)
+    wanted = set(database_ids) | exclusive
+    present = set(
+        await session.scalars(
+            select(Page.id).where(Page.id.in_(wanted), Page.kind == PageKind.DATABASE)
+        )
+    )
+    return {
+        database_id: await load_database(
+            session,
+            database_id,
+            for_update=database_id in exclusive,
+            for_share=database_id not in exclusive,
+        )
+        for database_id in sorted(wanted & present)
+    }
 
 
 async def get_database(

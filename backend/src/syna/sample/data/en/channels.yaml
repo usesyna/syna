@@ -1,0 +1,245 @@
+# Conversations of the sample company: four channels, a direct conversation, a bot and a
+# scheduled message. Messages are in chronological order (days ago and time); "thread" is the
+# key of the message being answered; {{mention:<persona>}}, {{page:<key>}} and {{memory:<key>}}
+# become mentions and links.
+
+channels:
+  - key: launch
+    project: launch
+    by: writer
+    name: launch
+    topic: Dispatch 3.0, from the go/no-go to general availability
+    description: Where we keep each other up to date on the launch. Decisions go in the decision records, talk goes here.
+    messages:
+      - key: plan
+        by: writer
+        days_ago: 6
+        at: "09:05"
+        text: "Morning all. Update after rc2: three weeks without a duplicate-job report. The plan is up to date here: {{page:launch-plan}}. The go/no-go is still on Thursday."
+        reactions: {"👍": [admin, support, reader]}
+      - by: writer
+        days_ago: 6
+        at: "09:08"
+        pin: true
+        text: "Standing reminder, the three go/no-go criteria: no duplicates on rc2 or later, the board loads in under 3 seconds for Harbourline, support answers ready. If one is missing we talk on Thursday morning, not in the meeting."
+      - by: support
+        days_ago: 6
+        at: "10:20"
+        text: "Support answers are half done: the help center is updated, the SLA timer questions are missing. I will close them by Friday."
+        reactions: {"👍": [writer]}
+      - key: board
+        by: reader
+        days_ago: 5
+        at: "11:40"
+        text: "One thing about the board: Harbourline's planners have around 500 open jobs on Monday mornings. I worry the 3 seconds we measured on our own environment will not convince them."
+      - by: writer
+        thread: board
+        days_ago: 5
+        at: "11:55"
+        text: "Fair. We measure on a copy of their account, it is among the tasks: {{page:work-status}}. {{mention:support}} can you warn them meanwhile that the first load after the update will be slower?"
+      - by: support
+        thread: board
+        days_ago: 5
+        at: "12:10"
+        text: "Yes, I will add it to the email about moving to 3.0."
+      - by: reader
+        thread: board
+        days_ago: 5
+        at: "12:30"
+        text: "Thanks. If needed I will call them before Thursday, I know Rachel."
+      - by: admin
+        thread: board
+        days_ago: 5
+        at: "14:02"
+        text: "Good. If the measure comes out above 3 seconds we list it in the known issues and launch anyway, as decided."
+      - by: admin
+        days_ago: 4
+        at: "09:30"
+        text: "For anyone who has not yet: the recording of the pilot review with Harbourline is worth its 48 minutes, {{memory:transcript-pilot-review}}. The point about the hospitals concerns all of us."
+        reactions: {"👀": [writer]}
+      - by: reader
+        days_ago: 4
+        at: "15:10"
+        text: "Question from sales: can we tell customers that offline photos arrive with the next version?"
+      - by: writer
+        days_ago: 4
+        at: "15:25"
+        text: "No, we do not promise dates. The FAQ already has the answer: {{page:sales-faq}}."
+      - by: writer
+        days_ago: 3
+        at: "10:30"
+        text: "I moved the board fix (PR 430) and the release notes to review. The status is always up to date in {{page:work-status}}."
+        reactions: {"✅": [admin]}
+      - by: admin
+        days_ago: 2
+        at: "08:45"
+        text: "The go/no-go is on Thursday at 10. Daniel, bring the board numbers; Tomás, the state of support; Priya, the list of customers to warn."
+      - by: writer
+        days_ago: 1
+        at: "17:30"
+        text: "rc3 reached the pilot accounts, as the Deploy bot also posted in #engineering. From tomorrow we need your feedback."
+        reactions: {"🎉": [admin, support, reader]}
+      - by: support
+        days_ago: 1
+        at: "18:05"
+        text: "I wrote to Harbourline's planners: the first load will be slower, then back to normal."
+
+  - key: engineering
+    project: engineering
+    by: writer
+    name: engineering
+    topic: Releases, sync and on-call
+    description: Releases and technical problems. The procedures are in the engineering handbook.
+    bot:
+      key: deploy
+      name: Deploy bot
+      description: Announces releases to staging and production.
+    messages:
+      - by: writer
+        days_ago: 5
+        at: "09:30"
+        text: "This afternoon rc3 goes to staging. The procedure is in the {{page:release-process}}; if something does not add up, write here before stopping the release."
+      - by: bot
+        days_ago: 5
+        at: "17:42"
+        text: "**Release 3.0.0-rc3 to staging**\n\nCommit `a41f9c2`, 212 tests passed, 0 failed.\nNext step: pilot accounts, after support has checked it."
+      - by: support
+        days_ago: 5
+        at: "18:10"
+        text: "Tried it on staging with the test phone: the sync banner disappears after sending. Good."
+        reactions: {"🎉": [writer, admin]}
+      - key: queue
+        by: writer
+        days_ago: 4
+        at: "10:00"
+        text: "Does anyone know why the sync queue climbs every morning around 7:30? Yesterday it hit 140."
+      - by: support
+        thread: queue
+        days_ago: 4
+        at: "10:20"
+        text: "It is technicians coming out of basements and reconnecting their phones all at once. The runbook says not to restart the workers in bulk: {{page:runbook-sync}}."
+      - by: writer
+        thread: queue
+        days_ago: 4
+        at: "10:35"
+        text: "So it is normal as long as it stays under 200 and clears within twenty minutes."
+      - by: support
+        thread: queue
+        days_ago: 4
+        at: "10:41"
+        text: "Yes. Above 200 the escalation starts, the procedure is in the support handbook."
+      - by: admin
+        thread: queue
+        days_ago: 4
+        at: "11:05"
+        text: "I will add it to the on-call handover notes: {{page:oncall}}."
+      - by: writer
+        days_ago: 2
+        at: "09:40"
+        text: "I drew the path of a release candidate, from pull request to the stores. The whiteboard is under the release process and the summary page is {{page:release-summary}}."
+        reactions: {"👍": [admin, reader]}
+      - by: bot
+        days_ago: 1
+        at: "10:15"
+        text: "**3.0.0-rc3 promoted to the pilot accounts**\n\nCommit `a41f9c2`. The other customers' accounts follow in a week, after the go/no-go."
+      - by: support
+        days_ago: 1
+        at: "10:30"
+        text: "Got it, I am telling Harbourline's planners they can update from today."
+      - by: writer
+        days_ago: 1
+        at: "16:50"
+        text: "The slow board fix (PR 430) is in rc3: I will measure it tomorrow on the copy of Harbourline's account."
+
+  - key: go-no-go
+    project: launch
+    by: admin
+    name: go-no-go
+    private: true
+    members: [writer, support]
+    topic: Preparing Thursday's meeting
+    description: Only for the people who decide the release.
+    messages:
+      - by: admin
+        days_ago: 3
+        at: "17:10"
+        text: "I am opening this channel to prepare Thursday's go/no-go, only for the people who decide: me, Daniel and Tomás."
+      - by: writer
+        days_ago: 3
+        at: "17:25"
+        text: "This is how I see it: duplicates at zero for three weeks, the board still to measure, support almost ready. If the measure on Harbourline comes out under 3 seconds we go."
+      - by: support
+        days_ago: 3
+        at: "17:40"
+        text: "For support yes, only the SLA timer is missing and there is the workaround. I would rather not start the hospitals in the same week though: {{page:known-issues}}."
+      - by: admin
+        days_ago: 3
+        at: "18:05"
+        text: "Harbourline's hospitals stay two weeks after the offices, as agreed. Tomás, can you confirm with their IT?"
+      - by: support
+        days_ago: 3
+        at: "18:20"
+        text: "I will confirm tomorrow morning and write the outcome here."
+      - by: writer
+        days_ago: 2
+        at: "09:05"
+        text: "If the go is confirmed, general availability is the Tuesday after. I will prepare the announcement and send it to you first, Maya."
+        reactions: {"👍": [admin]}
+
+  - key: compensation
+    project: people
+    by: admin
+    name: compensation
+    level: 30
+    topic: Pay review, Confidential level only
+    description: Whoever cannot reach the Confidential level does not even see that it exists.
+    messages:
+      - by: admin
+        days_ago: 4
+        at: "10:00"
+        text: "Notes for the year-end review. The bands are in {{page:salary-bands}}."
+      - by: admin
+        days_ago: 4
+        at: "10:20"
+        text: "To decide: with the budget approved for two hires only, the average raise cannot exceed 3%. I will check with finance before talking to Daniel."
+      - by: admin
+        days_ago: 2
+        at: "16:00"
+        text: "Spoke with finance: 3% is confirmed. Left to decide is who gets aligned to the band."
+      - by: admin
+        days_ago: 2
+        at: "16:05"
+        text: "Reminder: none of these figures leaves this channel."
+
+direct:
+  - key: admin-writer
+    between: [admin, writer]
+    messages:
+      - by: admin
+        days_ago: 2
+        at: "09:15"
+        text: "Daniel, have you got a minute for the Harbourline numbers? I take them to finance on Thursday."
+      - by: writer
+        days_ago: 2
+        at: "09:22"
+        text: "Yes. 146 seats, renewal at the end of the quarter if offline mode reaches all their technicians. Forwarding you the contract summary: {{page:contract-harbourline}}."
+      - by: admin
+        days_ago: 2
+        at: "09:30"
+        text: "Perfect, thanks. And Brightwell?"
+      - by: writer
+        days_ago: 2
+        at: "09:41"
+        text: "Waiting for Ruth to decide on single sign-on, I will tell you as soon as I know."
+      - by: admin
+        days_ago: 2
+        at: "09:44"
+        text: "Fine, keep me posted."
+
+scheduled:
+  - key: reminder
+    channel: launch
+    by: admin
+    in_days: 1
+    at: "08:30"
+    text: "Reminder for Thursday's go/no-go: bring your numbers and write the outcome here as soon as the meeting is over."

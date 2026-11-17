@@ -13,7 +13,9 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, jobs
+from syna.auth.principal import principal_of_user
 from syna.config import get_settings
+from syna.errors import ApiError
 from syna.events import Event
 from syna.extensions import registry
 from syna.pages import document, service, tasks
@@ -107,6 +109,32 @@ async def test_rename_and_icon(world: World) -> None:
     assert renamed.json()["updated_by_id"] == str(world.admin.id)
     without_icon = await world.editor.client.patch(url, json={"icon": None})
     assert (without_icon.json()["title"], without_icon.json()["icon"]) == ("Final", None)
+
+
+async def test_full_width_is_off_by_default_and_editors_change_it(world: World) -> None:
+    page = await create(world.editor, world.general, "Wide", level_rank=0)
+    url = f"/pages/{page['id']}"
+    assert page["full_width"] is False
+
+    wide = await world.editor.client.patch(url, json={"full_width": True})
+    assert (wide.json()["full_width"], wide.json()["title"]) == (True, "Wide")
+    assert wide.json()["updated_by_id"] == str(world.editor.id)
+    # Readers of the page see the width its editors chose; other changes leave it alone.
+    assert (await world.viewer.client.get(url)).json()["full_width"] is True
+    renamed = await world.editor.client.patch(url, json={"title": "Wider"})
+    assert renamed.json()["full_width"] is True
+    narrow = await world.admin.client.patch(url, json={"full_width": False})
+    assert narrow.json()["full_width"] is False
+    assert (await world.viewer.client.get(url)).json()["full_width"] is False
+
+
+async def test_full_width_is_refused_to_viewers(world: World) -> None:
+    page = await create(world.owner, world.general, "Public", level_rank=0)
+    url = f"/pages/{page['id']}"
+
+    refused = await world.viewer.client.patch(url, json={"full_width": True})
+    assert refused.status_code == 403
+    assert (await world.viewer.client.get(url)).json()["full_width"] is False
 
 
 # --- Who can do what --------------------------------------------------------
@@ -1020,3 +1048,77 @@ def test_values_that_json_cannot_hold_never_block_storing() -> None:
             }
         ],
     }
+
+
+# --- Moves that widen the audience -------------------------------------------
+
+
+async def test_moving_into_a_wider_project_is_previewed_and_confirmed(
+    api: Api, world: World
+) -> None:
+    root = await create(world.owner, world.secret, "Plans", level_rank=10)
+    await create(world.owner, world.secret, "Numbers", parent_id=root["id"], level_rank=20)
+    url = f"/pages/{root['id']}/move"
+    into_general = {"project_id": world.general, "parent_id": None}
+    expected = {
+        "from_project_id": world.secret,
+        "to_project_id": world.general,
+        "items": 2,
+        # The editor (clearance 10) reads Plans; the viewer (0) reads neither page;
+        # the owner and the admin already read both.
+        "gained_total": 1,
+        "gained_access": [{"role": "editor", "clearance_rank": 10, "count": 1}],
+        "widening": True,
+    }
+
+    preview = await world.owner.client.post(url, json={**into_general, "dry_run": True})
+    assert preview.status_code == 200, preview.text
+    assert (preview.json()["applied"], preview.json()["move_change"]) == (False, expected)
+    assert preview.json()["project_id"] == world.secret
+    refused = await world.owner.client.post(url, json=into_general)
+    assert (refused.status_code, refused.json()["code"]) == (
+        409,
+        "page.widening_confirmation_required",
+    )
+    assert refused.json()["params"]["move_change"] == expected
+    assert (await world.editor.client.get(f"/pages/{root['id']}")).status_code == 404
+    token, _ = await api.token(world.owner)
+    through_token = await token.post(url, json={**into_general, "confirm_widening": True})
+    assert (through_token.status_code, through_token.json()["code"]) == (
+        403,
+        "auth.session_required",
+    )
+
+    moved = await world.owner.client.post(url, json={**into_general, "confirm_widening": True})
+    assert moved.status_code == 200, moved.text
+    assert (moved.json()["applied"], moved.json()["project_id"]) == (True, world.general)
+    assert (await world.editor.client.get(f"/pages/{root['id']}")).status_code == 200
+
+    # Back to fewer readers, or within the project: nothing to confirm, even with a token.
+    narrowed = await token.post(url, json={"project_id": world.secret, "parent_id": None})
+    assert narrowed.status_code == 200, narrowed.text
+    assert narrowed.json()["move_change"]["widening"] is False
+    reordered = await token.post(url, json={"parent_id": None})
+    assert (reordered.status_code, reordered.json()["move_change"]) == (200, None)
+
+
+async def test_background_work_cannot_move_content_into_a_wider_project(
+    db: AsyncSession, world: World
+) -> None:
+    """What the agent server and automation rules act with: never a widening move."""
+    root = await create(world.owner, world.secret, "Plans", level_rank=10)
+    principal = await principal_of_user(db, world.owner.id)
+    found = await service.get_page(db, principal, uuid.UUID(root["id"]))
+    with pytest.raises(ApiError) as refused:
+        await service.move_page(
+            db,
+            principal,
+            found,
+            project_id=uuid.UUID(world.general),
+            parent_id=None,
+            before_id=None,
+            confirm_widening=True,
+        )
+    assert refused.value.code == "auth.session_required"
+    await db.rollback()
+    assert (await world.editor.client.get(f"/pages/{root['id']}")).status_code == 404

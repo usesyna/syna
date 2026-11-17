@@ -45,7 +45,7 @@ def embedder(monkeypatch: pytest.MonkeyPatch) -> FakeEmbeddings:
 async def corpus(db: AsyncSession, world: World, embedder: FakeEmbeddings) -> dict[str, uuid.UUID]:
     owner = world.owner
     dm = await audiences.create_audience(
-        db, uuid.UUID(world.acme), [world.editor.id, world.admin.id]
+        db, uuid.UUID(world.acme), [world.editor.id, world.admin.id], direct=True
     )
     await db.commit()
 
@@ -249,6 +249,45 @@ async def test_access_lost_during_the_query_embedding_leaves_no_trace(
     assert response.json() == fresh
 
 
+@pytest.mark.parametrize("match", ["all", "any"])
+async def test_access_lost_at_the_last_lookup_leaves_no_count_label_or_cursor(
+    db: AsyncSession,
+    world: World,
+    corpus: dict[str, uuid.UUID],
+    monkeypatch: pytest.MonkeyPatch,
+    match: search_service.Match,
+) -> None:
+    """Hits, totals, labels and the cursor all come from what the caller reads at the end,
+    for the search box and for a question alike."""
+    revoked = False
+    async with SessionLocal() as session:
+        execute = session.execute
+
+        async def raise_before_project_names(statement, *args, **kwargs):
+            # The project names are the last thing read before the results are put together.
+            nonlocal revoked
+            if not revoked and "projects.name" in str(statement):
+                revoked = True
+                await memory.raise_level(db, world.owner.principal, corpus["internal"], 20)
+                await db.commit()
+            return await execute(statement, *args, **kwargs)
+
+        monkeypatch.setattr(session, "execute", raise_before_project_names)
+        raced = await search_service.search(
+            session, world.editor.principal, "falcon", limit=3, match=match
+        )
+    async with SessionLocal() as session:
+        fresh = await search_service.search(
+            session, world.editor.principal, "falcon", limit=3, match=match
+        )
+
+    assert revoked
+    assert {_code(hit.title) for hit in fresh.hits} == {"public", "dm", "other"}
+    assert {_code(hit.title) for hit in raced.hits} == {"public", "dm", "other"}
+    assert raced.facets == fresh.facets
+    assert raced.next_cursor is fresh.next_cursor is None
+
+
 @pytest.mark.parametrize("change", ["raise", "trash", "membership", "ceiling"])
 async def test_passages_follow_access_lost_during_the_query_embedding(
     db: AsyncSession,
@@ -377,6 +416,39 @@ async def test_passages_for_grounding_follow_the_same_rules(
     assert {_code(passage.title) for passage in only_acme} == {"public", "internal", "dm"}
 
 
+async def asked(db: AsyncSession, principal: Principal) -> set:
+    """Codes found by questions naming each item's own words, as passages and as hits."""
+    found = set()
+    for code in CODES:
+        question = f"Where was a falcon seen near the {code} tower?"
+        passages = await search_service.retrieve(db, principal, question, k=20)
+        results = await search_service.search(db, principal, question, match="any", limit=50)
+        hits = {_code(hit.title) for hit in results.hits}
+        assert {_code(passage.title) for passage in passages} == hits
+        assert sum(facet.count for facet in results.facets.kinds) == len(results.hits)
+        assert sum(facet.count for facet in results.facets.workspaces) == len(results.hits)
+        found |= hits
+    return found
+
+
+async def test_questions_matching_any_word_follow_the_same_rules(
+    world: World, db: AsyncSession, corpus: dict[str, uuid.UUID]
+) -> None:
+    # Every word of "... near the secret tower?" is in the Secret item: still out of reach.
+    assert await asked(db, world.viewer.principal) == {"public"}
+    assert await asked(db, world.editor.principal) == {"public", "internal", "dm", "other"}
+    assert await asked(db, world.admin.principal) == {
+        "public",
+        "internal",
+        "restricted",
+        "secret",
+        "dm",
+    }
+    assert await asked(db, world.outsider.principal) == {"other"}
+    capped = Principal(user_id=world.owner.id, token_id=uuid.uuid4(), max_level_rank=10)
+    assert await asked(db, capped) == {"public", "internal", "secret", "other"}
+
+
 # --- Answers several people read --------------------------------------------
 
 
@@ -439,13 +511,16 @@ async def test_shared_passages_of_a_private_audience(
     assert await shared(db, world, readers, elsewhere.id) == {"public", "internal"}
     # The right conversation, but one reader is not part of it.
     assert await shared(db, world, [*readers, world.owner], dm) == {"public", "internal"}
-    # A token reader without the conversations option, then one with a level cap.
+    # A token reader without the conversations option, then one with it.
     token = Principal(user_id=world.admin.id, token_id=uuid.uuid4())
     assert await shared(db, world, [world.editor, token], dm) == {"public", "internal"}
+    opted = Principal(user_id=world.admin.id, token_id=uuid.uuid4(), include_conversations=True)
+    assert await shared(db, world, [world.editor, opted], dm) == {"public", "internal", "dm"}
+    # A direct conversation has no level: a token capped at one never reaches it.
     capped = Principal(
         user_id=world.admin.id, token_id=uuid.uuid4(), include_conversations=True, max_level_rank=0
     )
-    assert await shared(db, world, [world.editor, capped], dm) == {"public", "dm"}
+    assert await shared(db, world, [world.editor, capped], dm) == {"public"}
 
 
 async def test_shared_passages_stay_within_the_ceiling(
@@ -495,3 +570,57 @@ async def test_suggestions_follow_the_access_scope(
         "Falcon other",
     }
     assert await suggested(world.viewer.client, "falcon") == []
+
+
+async def test_suggestions_name_their_workspace_and_project(
+    api: Api, world: World, corpus: dict[str, uuid.UUID]
+) -> None:
+    async def project_name(workspace_id: str, project_id: str) -> str:
+        projects = (await world.owner.client.get(f"/workspaces/{workspace_id}/projects")).json()
+        return next(project["name"] for project in projects if project["id"] == project_id)
+
+    async def suggestions(client: AsyncClient, **params) -> dict[str, dict]:
+        response = await client.get(
+            "/search/suggest", params={"q": "falcon", "limit": 20, **params}
+        )
+        assert response.status_code == 200, response.text
+        return {item["title"]: item for item in response.json()["items"]}
+
+    owner = await suggestions(world.owner.client)
+    general = await project_name(world.acme, world.general)
+    secret = await project_name(world.acme, world.secret)
+    assert general != secret
+    assert (owner["Falcon public"]["workspace_name"], owner["Falcon public"]["project_name"]) == (
+        "Acme",
+        general,
+    )
+    assert owner["Falcon secret"]["project_name"] == secret
+    assert owner["Falcon other"]["workspace_name"] == "Other"
+    assert owner["Falcon other"]["project_name"] == await project_name(
+        world.other, world.other_general
+    )
+
+    # Only what the caller reads is named: another workspace or a private project do not
+    # appear in what an editor, a viewer or an outsider is shown.
+    for actor, hidden in (
+        (world.editor, [secret]),
+        (world.viewer, [secret, "Other"]),
+        (world.outsider, ["Acme", secret]),
+    ):
+        response = await actor.client.get("/search/suggest", params={"q": "falcon", "limit": 20})
+        text = response.text
+        for name in hidden:
+            assert name not in text, (actor.email, name)
+    # A token capped to a project shows no other project either.
+    plain, _ = await api.token(world.editor)
+    names = {i["project_name"] for i in (await suggestions(plain)).values()}
+    assert secret not in names
+
+    # A rename shows at once.
+    renamed = await world.owner.client.patch(
+        f"/projects/{world.general}", json={"name": "Headquarters"}
+    )
+    assert renamed.status_code == 200, renamed.text
+    assert (await suggestions(world.viewer.client))["Falcon public"]["project_name"] == (
+        "Headquarters"
+    )

@@ -33,14 +33,14 @@ export function AuthLayout({
   }, [documentTitle, t])
 
   return (
-    <div className="flex min-h-dvh flex-col bg-canvas">
+    <div className="canvas-ambient flex min-h-dvh flex-col">
       <header className="flex items-center gap-2 px-5 pt-5 sm:px-8">
         <MarkTile />
         <span className="font-display text-lg font-semibold tracking-heading">{t('app.name')}</span>
       </header>
       <main className="flex flex-1 items-start justify-center px-4 pt-8 pb-12 sm:items-center sm:pt-4">
         <div className={cn('w-full', wide ? 'max-w-120' : 'max-w-100')}>
-          <div className="rounded-lg border border-border-canvas bg-surface px-5 py-6 shadow-control sm:px-8 sm:py-8">
+          <div className="paper rounded-xl px-5 py-6 sm:px-8 sm:py-8">
             <h1 className="font-display text-2xl leading-snug font-semibold tracking-heading text-balance">
               {title}
             </h1>
@@ -62,9 +62,9 @@ export function AuthLayout({
 export function AuthLoading() {
   const { t } = useTranslation()
   return (
-    <div aria-busy className="flex min-h-dvh items-center justify-center bg-canvas px-4">
+    <div aria-busy className="canvas-ambient flex min-h-dvh items-center justify-center px-4">
       <span className="sr-only">{t('ui.loading')}</span>
-      <div className="grid w-full max-w-100 gap-4 rounded-lg border border-border-canvas bg-surface px-8 py-8">
+      <div className="paper grid w-full max-w-100 gap-4 rounded-xl px-8 py-8">
         <Skeleton className="h-5 w-1/2" />
         <Skeleton className="w-3/4" />
         <Skeleton className="mt-4 h-8" />

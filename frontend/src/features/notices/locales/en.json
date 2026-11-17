@@ -1,0 +1,16 @@
+{
+  "hide": "Hide this notice",
+  "model": {
+    "ask": "Ask Syna needs a model provider to write answers, and this instance has none yet. Searching and reading sources keep working.",
+    "living": "Living blocks need a model provider to write, and this instance has none yet. A block waits, and fills in once one is added.",
+    "fix": "Choose a model provider",
+    "fixAdmin": "Add a model provider in the workspace settings.",
+    "fixOther": "Ask an admin of this workspace to add one."
+  },
+  "email": {
+    "invite": "This instance can't send email yet, so invitations aren't emailed. You'll get a link for each person to share yourself.",
+    "notifications": "This instance can't send email yet, so notifications reach people inside the app only.",
+    "fixAdmin": "Whoever runs the instance can switch email on with the SMTP settings of the server.",
+    "fixOther": "Ask whoever runs this instance to switch email on."
+  }
+}

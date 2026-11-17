@@ -92,3 +92,17 @@ class CommentReaction(Base):
     comment_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("comments.id", ondelete="CASCADE"))
     user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
     emoji: Mapped[str] = mapped_column(String(32))
+
+
+class CommentThreadRead(Base):
+    """Up to when a person has read a thread: the comments of others written after it are
+    unread. No row means nothing read yet; writing in a thread reads it."""
+
+    __tablename__ = "comment_thread_reads"
+    __table_args__ = (UniqueConstraint("thread_id", "user_id"),)
+
+    thread_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("comment_threads.id", ondelete="CASCADE")
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    last_read_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))

@@ -9,10 +9,17 @@
                                          run background jobs until stopped
     syna search reindex [--workspace ID] [--embeddings]
                                          rebuild the search index in the worker
+    syna backup create [--output PATH]   write the database, the stored files and a manifest
+    syna backup verify PATH              check an archive without touching any database
+    syna backup restore PATH [--force]   restore an archive into an empty instance (syna.backup)
     syna demo seed [--language en|it] [--password P] [--reset-passwords]
                    [--json PATH] [--force]
                                          demo accounts and the sample company, to try Syna
     syna demo remove [--force]           deactivate the demo accounts, remove their workspace
+    syna sample top-up [--workspace ID]  add what a sample workspace lacks of the sample company,
+                                         changing nothing that is there (safe to run twice)
+    syna mail test <address>             send a test e-mail with the SMTP settings
+    syna push keys                       print a new key pair for push notifications
 
 Commands talk to the database of ``SYNA_DATABASE_URL`` and record what they do
 in the audit log with ``"via": "cli"``.
@@ -28,10 +35,11 @@ import sys
 import textwrap
 import uuid
 from collections.abc import Awaitable, Callable, Sequence
+from pathlib import Path
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from syna import events
+from syna import backup, events
 from syna.auth import service as auth
 from syna.auth import two_step
 from syna.auth.models import User
@@ -42,7 +50,7 @@ from syna.extensions import load_extensions
 from syna.instance import setup, users
 from syna.jobs import worker
 from syna.pages import mirror
-from syna.sample import demo
+from syna.sample import demo, topup
 from syna.search import indexing
 from syna.workspaces.models import Workspace
 
@@ -220,6 +228,67 @@ async def demo_remove(session: AsyncSession, *, force: bool = False) -> str:
     return "\n".join(await demo.remove(session))
 
 
+def _top_up_lines(lines: Sequence[topup.Line]) -> list[str]:
+    marks = {"added": "added  ", "exists": "there  ", "skipped": "skipped"}
+    return [
+        f"  {marks[line.outcome]}  {line.kind}: {line.title}"
+        + (f" ({line.reason})" if line.reason else "")
+        for line in lines
+    ]
+
+
+async def sample_top_up(session: AsyncSession, workspace_id: uuid.UUID | None) -> str:
+    """Add what an existing sample workspace lacks: see ``syna.sample.topup``."""
+    if workspace_id is None:
+        samples = await topup.find_samples(session)
+        if len(samples) != 1:
+            listed = "".join(
+                f"\n  {workspace.id}  {workspace.name} (owner {owner.email})"
+                for workspace, owner in samples
+            )
+            raise CommandError(
+                "There is no sample workspace here."
+                if not samples
+                else f"There are {len(samples)} sample workspaces: pass --workspace ID.{listed}"
+            )
+        workspace_id = samples[0][0].id
+    try:
+        result = await topup.top_up(session, workspace_id)
+    except topup.TopUpError as error:
+        done = _top_up_lines(error.lines)
+        raise CommandError(
+            "\n".join([str(error), *done, "What was added is kept: run it again to continue."])
+        ) from None
+    summary = (
+        f"{result.count('added')} added, {result.count('exists')} already there, "
+        f"{result.count('skipped')} skipped."
+    )
+    return "\n".join(
+        [
+            f"Sample workspace {result.workspace_name} ({result.workspace_id}):",
+            *_top_up_lines(result.lines),
+            summary,
+            "Nothing that was there has been changed or removed. The worker mirrors the new "
+            "text into the search index in the next minutes.",
+        ]
+    )
+
+
+async def mail_test(address: str) -> str:
+    """Send a test e-mail now; raise with the reason when it cannot be sent."""
+    from syna import mail
+
+    if not mail.configured():
+        raise CommandError("E-mail is off: set SYNA_SMTP_HOST and the other SMTP settings")
+    if not mail.deliverable(address):
+        raise CommandError(f"{address} is a reserved address and never receives e-mail")
+    try:
+        await mail.send(mail.test_message(address))
+    except mail.MailError as error:
+        raise CommandError(f"The e-mail could not be sent: {error}") from None
+    return f"A test e-mail was sent to {address}."
+
+
 def _read_password() -> str:
     if not sys.stdin.isatty():
         return sys.stdin.readline().rstrip("\n")
@@ -268,6 +337,31 @@ def _parser() -> argparse.ArgumentParser:
         "--embeddings", action="store_true", help="also compute every embedding again"
     )
 
+    backup_parser = groups.add_parser("backup", help="back up and restore the instance")
+    backup_commands = backup_parser.add_subparsers(dest="command", required=True)
+    create = backup_commands.add_parser(
+        "create", help="write the database, the stored files and a manifest to an archive"
+    )
+    create.add_argument(
+        "--output",
+        type=Path,
+        help="the archive to write, or a folder for it (default: the current folder)",
+    )
+    verify = backup_commands.add_parser(
+        "verify", help="check an archive without touching any database"
+    )
+    verify.add_argument("path", type=Path, help="the archive to check")
+    restore = backup_commands.add_parser(
+        "restore", help="restore an archive into an empty database and blob store"
+    )
+    restore.add_argument("path", type=Path, help="the archive to restore")
+    restore.add_argument(
+        "--force",
+        action="store_true",
+        help="replace a database that holds data and write over the blob store "
+        "(stop the api and the worker first)",
+    )
+
     demo_parser = groups.add_parser("demo", help="demo accounts and sample data, to try Syna")
     demo_commands = demo_parser.add_subparsers(dest="command", required=True)
     seed_parser = demo_commands.add_parser(
@@ -297,6 +391,26 @@ def _parser() -> argparse.ArgumentParser:
         "--force", action="store_true", help="run even on an instance configured for production"
     )
 
+    sample_parser = groups.add_parser("sample", help="the sample workspace")
+    sample_commands = sample_parser.add_subparsers(dest="command", required=True)
+    top_up_parser = sample_commands.add_parser(
+        "top-up",
+        help="add what a sample workspace lacks of the sample company (conversations, "
+        "databases, a nested whiteboard, pages that embed them), changing nothing that exists",
+    )
+    top_up_parser.add_argument(
+        "--workspace", type=uuid.UUID, help="the sample workspace (default: the only one)"
+    )
+
+    mail_parser = groups.add_parser("mail", help="outgoing e-mail")
+    mail_commands = mail_parser.add_subparsers(dest="command", required=True)
+    mail_test_parser = mail_commands.add_parser("test", help="send a test e-mail")
+    mail_test_parser.add_argument("address")
+
+    push_parser = groups.add_parser("push", help="push notifications")
+    push_commands = push_parser.add_subparsers(dest="command", required=True)
+    push_commands.add_parser("keys", help="print a new application server key pair")
+
     worker_parser = groups.add_parser("worker", help="run background jobs until stopped")
     worker_parser.add_argument(
         "--concurrency", type=int, default=4, help="jobs run at the same time (default 4)"
@@ -319,6 +433,8 @@ def _command(args: argparse.Namespace) -> Callable[[AsyncSession], Awaitable[str
         )
     if args.group == "demo":
         return lambda session: demo_remove(session, force=args.force)
+    if args.group == "sample":
+        return lambda session: sample_top_up(session, args.workspace)
     if args.group == "pages":
         return backfill_page_memory
     if args.command == "reindex":
@@ -331,6 +447,16 @@ def _command(args: argparse.Namespace) -> Callable[[AsyncSession], Awaitable[str
     if args.command == "reset-two-step":
         return lambda session: reset_two_step(session, args.email)
     return lambda session: promote(session, args.email)
+
+
+def _backup(args: argparse.Namespace) -> str:
+    if args.command == "create":
+        return backup.create(args.output)
+    if args.command == "verify":
+        return backup.verify(args.path.resolve())
+    return backup.restore(
+        args.path.resolve(), force=args.force, notify=lambda line: print(line, file=sys.stderr)
+    )
 
 
 async def _run(command: Callable[[AsyncSession], Awaitable[str]]) -> str:
@@ -355,10 +481,25 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(f"error: {error}", file=sys.stderr)
             return 1
         return 0
+    if args.group == "push":
+        from syna.notifications import webpush
+
+        public, private = webpush.generate_keys()
+        print("# Push notifications: add these lines to the environment file.")
+        print(f"SYNA_VAPID_PUBLIC_KEY={public}")
+        print(f"SYNA_VAPID_PRIVATE_KEY={private}")
+        print("SYNA_VAPID_SUBJECT=mailto:<an address of the operator>")
+        return 0
     try:
+        if args.group == "backup":
+            print(_backup(args))
+            return 0
         load_extensions()
+        if args.group == "mail":
+            print(asyncio.run(mail_test(args.address)))
+            return 0
         print(asyncio.run(_run(_command(args))))
-    except CommandError as error:
+    except (CommandError, backup.BackupError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 1
     return 0

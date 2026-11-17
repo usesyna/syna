@@ -1,0 +1,54 @@
+{
+  "tag": "Guest",
+  "tagHelp": "A guest from outside the workspace. They only see the conversations they were added to.",
+  "unavailable": {
+    "title": "Not available to guests",
+    "heading": "This part of Syna isn't available to guests",
+    "body": "As a guest you take part in the conversations you were added to, and you have your own profile. Pages, memory, search and the rest of the workspace are for its members.",
+    "back": "Go to my conversations"
+  },
+  "waiting": {
+    "title": "You'll see conversations here",
+    "body": "You are a guest of this workspace. The channels you are added to appear in the sidebar as soon as someone adds you."
+  },
+  "invite": {
+    "title": "Invite a guest",
+    "lead": "For someone from another company. A guest reads and writes only in this channel: no pages, no memory, no search, no other channels.",
+    "emails": "Email addresses",
+    "emailsHelp": "One per line or separated by commas.",
+    "submit": "Create invitations",
+    "reach": "They will read the whole history of #{{name}} and see who takes part in it. Counted with guests, {{count}} people read it today.",
+    "none": "Enter at least one email address.",
+    "created": "Invitation links, shown once",
+    "createdBody": "Send each link to its person. A link works once and cannot be shown again.",
+    "for": "Link for {{email}}",
+    "done": "I have copied them",
+    "notAllowed": "Only admins can invite guests in this workspace, unless its settings let channel managers do it.",
+    "tooMany": "Too many addresses at once.",
+    "cancel": "Cancel",
+    "alreadyMember": "Already a member of this workspace.",
+    "switchedOff": "Guests are switched off in this workspace. An admin can allow them in the workspace settings.",
+    "clearance": "The access level given to the guest is below the level of this channel."
+  },
+  "people": {
+    "guests": "Guests",
+    "makeMember": "Make a member…",
+    "remove": "Remove from this channel",
+    "removeTitle": "Remove {{name}} from this channel?",
+    "removeBody": "They can no longer read or write here. If this was their only channel, their account stays but reaches nothing.",
+    "removed": "{{name}} removed from the channel"
+  },
+  "convert": {
+    "title": "Make {{name}} a member",
+    "lead": "A member reaches the projects, pages and memory their role and clearance allow, not only one channel. Check what that gives them before you confirm.",
+    "role": "Role",
+    "clearance": "Clearance",
+    "preview": "As a {{role}} up to {{level}} they would read {{channels}} public channels, {{pages}} pages and {{projects}} projects.",
+    "loading": "Working out what they would read",
+    "noProjects": "No projects yet.",
+    "confirm": "Make a member",
+    "done": "{{name}} is now a member",
+    "failed": "Couldn't change this person."
+  },
+  "channelsGroup": "Channels"
+}

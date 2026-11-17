@@ -1,0 +1,245 @@
+# Conversazioni dell'azienda di esempio: quattro canali, una conversazione diretta, un bot e un
+# messaggio programmato. I messaggi sono in ordine cronologico (giorni fa e ora); "thread" è la
+# chiave del messaggio a cui si risponde; {{mention:<personaggio>}}, {{page:<chiave>}} e
+# {{memory:<chiave>}} diventano menzioni e collegamenti.
+
+channels:
+  - key: launch
+    project: launch
+    by: writer
+    name: lancio
+    topic: Squadra 3.0, dal go/no-go al rilascio generale
+    description: Dove ci aggiorniamo sul lancio. Le decisioni si scrivono nelle schede, qui si parla.
+    messages:
+      - key: plan
+        by: writer
+        days_ago: 6
+        at: "09:05"
+        text: "Buongiorno a tutti. Aggiornamento dopo la rc2: da tre settimane nessuna segnalazione di interventi doppi. Il piano è aggiornato qui: {{page:launch-plan}}. Il go/no-go resta giovedì."
+        reactions: {"👍": [admin, support, reader]}
+      - by: writer
+        days_ago: 6
+        at: "09:08"
+        pin: true
+        text: "Promemoria fisso, i tre criteri per il go/no-go: nessun doppione sulla rc2 o dopo, bacheca sotto i 3 secondi per Lagunare, risposte dell'assistenza pronte. Se uno manca ne parliamo giovedì mattina, non in riunione."
+      - by: support
+        days_ago: 6
+        at: "10:20"
+        text: "Le risposte dell'assistenza sono a metà: ho aggiornato il centro assistenza, mancano le domande sul timer SLA. Le chiudo entro venerdì."
+        reactions: {"👍": [writer]}
+      - key: board
+        by: reader
+        days_ago: 5
+        at: "11:40"
+        text: "Una cosa sulla bacheca: i pianificatori di Lagunare il lunedì mattina hanno circa 500 interventi aperti. Temo che i 3 secondi misurati sul nostro ambiente non bastino a convincerli."
+      - by: writer
+        thread: board
+        days_ago: 5
+        at: "11:55"
+        text: "Giusto. Facciamo la misura su una copia del loro account, è tra le attività: {{page:work-status}}. {{mention:support}} intanto puoi avvisarli che il primo caricamento dopo l'aggiornamento sarà più lento?"
+      - by: support
+        thread: board
+        days_ago: 5
+        at: "12:10"
+        text: "Sì, lo aggiungo alla mail sul passaggio alla 3.0."
+      - by: reader
+        thread: board
+        days_ago: 5
+        at: "12:30"
+        text: "Grazie. Se serve li chiamo io prima di giovedì, conosco Roberta."
+      - by: admin
+        thread: board
+        days_ago: 5
+        at: "14:02"
+        text: "Ottimo. Se la misura esce sopra i 3 secondi lo mettiamo tra i problemi noti e lanciamo comunque, come deciso."
+      - by: admin
+        days_ago: 4
+        at: "09:30"
+        text: "Per chi non l'avesse ancora fatto: la registrazione della revisione del pilota con Lagunare vale i suoi 48 minuti, {{memory:transcript-pilot-review}}. Il punto sugli ospedali ci riguarda tutti."
+        reactions: {"👀": [writer]}
+      - by: reader
+        days_ago: 4
+        at: "15:10"
+        text: "Domanda dal commerciale: possiamo dire ai clienti che le foto offline arrivano con la prossima versione?"
+      - by: writer
+        days_ago: 4
+        at: "15:25"
+        text: "No, non promettiamo date. Nelle domande frequenti c'è già la risposta: {{page:sales-faq}}."
+      - by: writer
+        days_ago: 3
+        at: "10:30"
+        text: "Ho messo in revisione la correzione della bacheca (PR 430) e le note di rilascio. Lo stato è sempre aggiornato in {{page:work-status}}."
+        reactions: {"✅": [admin]}
+      - by: admin
+        days_ago: 2
+        at: "08:45"
+        text: "Giovedì il go/no-go è alle 10. Marco, porta i numeri della bacheca; Luca, lo stato dell'assistenza; Chiara, la lista dei clienti da avvisare."
+      - by: writer
+        days_ago: 1
+        at: "17:30"
+        text: "La rc3 è arrivata agli account del pilota, come ha scritto anche il Deploy bot su #sviluppo. Da domani servono i vostri riscontri."
+        reactions: {"🎉": [admin, support, reader]}
+      - by: support
+        days_ago: 1
+        at: "18:05"
+        text: "Ho scritto ai pianificatori di Lagunare: il primo caricamento sarà più lento, poi torna normale."
+
+  - key: engineering
+    project: engineering
+    by: writer
+    name: sviluppo
+    topic: Rilasci, sincronizzazione e reperibilità
+    description: Rilasci e problemi tecnici. Le procedure sono nel manuale dello sviluppo.
+    bot:
+      key: deploy
+      name: Deploy bot
+      description: Annuncia i rilasci su staging e in produzione.
+    messages:
+      - by: writer
+        days_ago: 5
+        at: "09:30"
+        text: "Oggi pomeriggio la rc3 va su staging. La procedura è nel {{page:release-process}}; se qualcosa non torna, scrivete qui prima di fermare il rilascio."
+      - by: bot
+        days_ago: 5
+        at: "17:42"
+        text: "**Rilascio 3.0.0-rc3 su staging**\n\nCommit `a41f9c2`, 212 test passati, 0 falliti.\nProssimo passo: account del pilota, dopo la verifica dell'assistenza."
+      - by: support
+        days_ago: 5
+        at: "18:10"
+        text: "Provata su staging con il telefono di prova: la fascia di sincronizzazione sparisce dopo l'invio. Bene."
+        reactions: {"🎉": [writer, admin]}
+      - key: queue
+        by: writer
+        days_ago: 4
+        at: "10:00"
+        text: "Qualcuno sa perché la coda di sincronizzazione sale ogni mattina verso le 7:30? Ieri ha toccato 140."
+      - by: support
+        thread: queue
+        days_ago: 4
+        at: "10:20"
+        text: "Sono i tecnici che escono dagli scantinati e riagganciano il telefono tutti insieme. Il runbook dice di non riavviare i worker in blocco: {{page:runbook-sync}}."
+      - by: writer
+        thread: queue
+        days_ago: 4
+        at: "10:35"
+        text: "Quindi è normale finché resta sotto i 200 e rientra in venti minuti."
+      - by: support
+        thread: queue
+        days_ago: 4
+        at: "10:41"
+        text: "Sì. Sopra i 200 scatta l'escalation, la procedura è nel manuale dell'assistenza."
+      - by: admin
+        thread: queue
+        days_ago: 4
+        at: "11:05"
+        text: "Lo aggiungo ai passaggi di consegne della reperibilità: {{page:oncall}}."
+      - by: writer
+        days_ago: 2
+        at: "09:40"
+        text: "Ho disegnato il percorso di una release candidate, dalla pull request agli store. La lavagna è sotto il processo di rilascio e la pagina riassuntiva è {{page:release-summary}}."
+        reactions: {"👍": [admin, reader]}
+      - by: bot
+        days_ago: 1
+        at: "10:15"
+        text: "**3.0.0-rc3 promossa agli account del pilota**\n\nCommit `a41f9c2`. Gli account degli altri clienti seguono tra una settimana, dopo il go/no-go."
+      - by: support
+        days_ago: 1
+        at: "10:30"
+        text: "Ricevuto, avviso i pianificatori di Lagunare che da oggi possono aggiornare."
+      - by: writer
+        days_ago: 1
+        at: "16:50"
+        text: "La correzione della bacheca lenta (PR 430) è dentro la rc3: la misuro domani sulla copia dell'account di Lagunare."
+
+  - key: go-no-go
+    project: launch
+    by: admin
+    name: go-no-go
+    private: true
+    members: [writer, support]
+    topic: Preparazione della riunione di giovedì
+    description: Solo per chi decide il rilascio.
+    messages:
+      - by: admin
+        days_ago: 3
+        at: "17:10"
+        text: "Apro questo canale per preparare il go/no-go di giovedì, solo per chi decide: io, Marco e Luca."
+      - by: writer
+        days_ago: 3
+        at: "17:25"
+        text: "Per me la situazione è questa: doppioni a zero da tre settimane, bacheca ancora da misurare, assistenza quasi pronta. Se la misura su Lagunare esce sotto i 3 secondi andiamo."
+      - by: support
+        days_ago: 3
+        at: "17:40"
+        text: "Per l'assistenza sì, manca solo il timer SLA e c'è la soluzione provvisoria. Preferirei però non partire con gli ospedali nella stessa settimana: {{page:known-issues}}."
+      - by: admin
+        days_ago: 3
+        at: "18:05"
+        text: "Gli ospedali di Lagunare restano due settimane dopo gli uffici, come concordato. Luca, confermi con il loro IT?"
+      - by: support
+        days_ago: 3
+        at: "18:20"
+        text: "Confermo domani mattina e scrivo qui l'esito."
+      - by: writer
+        days_ago: 2
+        at: "09:05"
+        text: "Se il go è confermato, il rilascio generale è il martedì dopo. Preparo io il comunicato e te lo mando prima, Giulia."
+        reactions: {"👍": [admin]}
+
+  - key: compensation
+    project: people
+    by: admin
+    name: retribuzioni
+    level: 30
+    topic: Revisione retributiva, solo livello Confidenziale
+    description: Chi non ha accesso al livello Confidenziale non vede nemmeno che esiste.
+    messages:
+      - by: admin
+        days_ago: 4
+        at: "10:00"
+        text: "Appunti per la revisione di fine anno. Le fasce sono in {{page:salary-bands}}."
+      - by: admin
+        days_ago: 4
+        at: "10:20"
+        text: "Da decidere: con il budget approvato solo per due assunzioni, l'aumento medio non può superare il 3%. Lo verifico con l'amministrazione prima di parlarne con Marco."
+      - by: admin
+        days_ago: 2
+        at: "16:00"
+        text: "Parlato con l'amministrazione: il 3% è confermato. Resta da decidere per chi allineare la fascia."
+      - by: admin
+        days_ago: 2
+        at: "16:05"
+        text: "Promemoria: nessuna di queste cifre esce da questo canale."
+
+direct:
+  - key: admin-writer
+    between: [admin, writer]
+    messages:
+      - by: admin
+        days_ago: 2
+        at: "09:15"
+        text: "Marco, hai un minuto per i numeri di Lagunare? Giovedì li porto all'amministrazione."
+      - by: writer
+        days_ago: 2
+        at: "09:22"
+        text: "Sì. 146 licenze, rinnovo a fine trimestre se la modalità offline arriva a tutti i tecnici. Ti giro la scheda: {{page:contract-harbourline}}."
+      - by: admin
+        days_ago: 2
+        at: "09:30"
+        text: "Perfetto, grazie. E Brentella?"
+      - by: writer
+        days_ago: 2
+        at: "09:41"
+        text: "Aspetto che Paolo decida sull'accesso unico, te lo dico appena so qualcosa."
+      - by: admin
+        days_ago: 2
+        at: "09:44"
+        text: "Va bene, tienimi aggiornata."
+
+scheduled:
+  - key: reminder
+    channel: launch
+    by: admin
+    in_days: 1
+    at: "08:30"
+    text: "Promemoria per il go/no-go di giovedì: portate i numeri e scrivete qui l'esito appena finita la riunione."

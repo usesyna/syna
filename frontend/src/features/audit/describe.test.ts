@@ -7,6 +7,7 @@ const LEVELS: Record<number, string> = { 0: 'Public', 10: 'Internal', 20: 'Restr
 const context: DescribeContext = {
   levelName: (rank) => LEVELS[rank] ?? String(rank),
   projectName: (id) => (id === 'p1' ? 'Atlas' : undefined),
+  conversationName: (id) => (id === 'c1' ? '#general' : "a channel you can't open"),
 }
 
 function event(action: string, metadata: Record<string, unknown> = {}, extra = {}): AuditEvent {
@@ -132,5 +133,13 @@ describe('describeEvent', () => {
       expect(i18n.exists(`audit:actions.${actionKey(action)}`, { lng: 'it' })).toBe(true)
       expect(t(`actions.${actionKey(action)}` as 'actions.job_retry')).not.toContain('actions.')
     }
+  })
+
+  it('names the conversation from the screen, not from the event', () => {
+    const target = { target_type: 'conversation', target_id: 'c1' }
+    expect(sentence(event('conversation.create', {}, target))).toBe('Ada Lovelace created #general')
+    expect(sentence(event('conversation.archive', {}, { ...target, target_id: 'gone' }))).toBe(
+      "Ada Lovelace archived a channel you can't open",
+    )
   })
 })

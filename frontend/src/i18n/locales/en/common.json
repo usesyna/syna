@@ -8,6 +8,11 @@
     "dark": "Dark",
     "system": "System"
   },
+  "transparency": {
+    "label": "Transparency",
+    "system": "Follow system",
+    "reduced": "Reduced"
+  },
   "language": {
     "label": "Language",
     "en": "English",
@@ -52,7 +57,8 @@
     "generic": "Ingest API"
   },
   "citation": {
-    "noAccess": "Above your clearance",
+    "noAccess": "Not available to you",
+    "removed": "In the trash",
     "openIn": "Open in {{source}}",
     "autoExtracted": "Auto-extracted",
     "preview": "Memory preview"
@@ -81,6 +87,9 @@
   "shell": {
     "sidebar": "Workspace",
     "openSidebar": "Open navigation",
+    "hideSidebar": "Hide sidebar",
+    "showSidebar": "Show sidebar",
+    "keepSidebar": "Keep sidebar open",
     "nav": "Main",
     "breadcrumb": "Breadcrumb",
     "search": "Search or jump to",
@@ -108,6 +117,7 @@
   "nav": {
     "home": "Home",
     "ask": "Ask Syna",
+    "search": "Search",
     "memories": "Memories",
     "review": "Review inbox",
     "reviewWaiting_one": "{{count}} fact waiting for review",
@@ -119,6 +129,7 @@
     "empty": "Nothing matches. Try another word.",
     "move": "to move",
     "open": "to open",
+    "newTab": "new tab",
     "goTo": "Go to",
     "pages": "Pages",
     "sources": "Sources"
@@ -166,7 +177,8 @@
     "owner": "Owner",
     "admin": "Admin",
     "editor": "Editor",
-    "viewer": "Viewer"
+    "viewer": "Viewer",
+    "guest": "Guest"
   },
   "errors": {
     "network": "Syna can't be reached right now. Check your connection, then try again.",
@@ -196,6 +208,7 @@
     "levelAboveClearance": "You can't pick a level above your own clearance.",
     "clearanceAboveOwn": "You can't give someone a clearance above your own.",
     "ownerOnly": "Only an owner can make someone an owner, or change or remove another owner.",
+    "statusTooOften": "You changed your status many times in a short while. Try again in a minute.",
     "expiryInPast": "The expiry date has to be in the future.",
     "browserOnly": "This only works from the browser, not with an access token.",
     "lastOwner": "A workspace needs at least one active owner. Make someone else an owner first.",
@@ -211,10 +224,49 @@
     "inviteProjects": "One of the chosen projects no longer exists. Reload the page and pick the projects again.",
     "instanceAdminRequired": "Only an instance admin can do this.",
     "tooLarge": "This file is too large to upload.",
+    "tooLargeLimit": "This file is too large to upload: the limit is {{limit}} MB.",
+    "endpointBlocked": "Syna can't connect to this address. Use a public https address, or ask an instance admin to allow it.",
+    "actionTargetNotFound": "This item isn't among what this source imported for you. Check what you typed, or pick something you can open in Syna.",
+    "invalidCode": "That code isn't right. Use the current code from your authenticator app, or a recovery code you haven't used yet.",
+    "challengeExpired": "This sign-in took too long and has expired. Enter your email and password again.",
+    "confirmationRequired": "This change needs a fresh code from your authenticator app.",
+    "recentSignInRequired": "For your security, sign out and sign in again, then repeat this.",
+    "workspaceTwoStep": "This workspace asks its members to turn on two-step verification before they can open it.",
+    "twoStepPasswordRequired": "Set a password first: two-step verification protects signing in with a password.",
+    "twoStepNotEnabled": "Two-step verification is already off for this account. Reload the page.",
+    "requireNeedsOwnTwoStep": "Turn on two-step verification for your own account first, otherwise you would lose access to this workspace.",
+    "sessionGone": "This session has already ended.",
+    "reconfirmationRequired": "Enter your own password to confirm this change.",
+    "resetOwnTwoStep": "You can't reset your own two-step verification here. Turn it off from Security in your account, with your password and a code.",
+    "resetAdminNeedsTwoStep": "An administrator's two-step verification can only be reset by an administrator who has two-step verification on. Turn it on for your account first, or ask another administrator.",
+    "conversionNeedsFullAccess": "Changing a property type rewrites every row, so it needs someone who can read every row of this database, trash included. Ask someone who can, such as a workspace owner.",
+    "databaseConflict": "Syna was busy with another change at the same moment. Try again.",
+    "crossSite": "Syna refused this change because the page wasn't opened from Syna's own address. Open Syna from its usual address and try again; if it keeps happening, tell whoever runs it.",
     "withDetail": "The server refused this: {{detail}}"
   },
   "load": {
     "title": "This couldn't be loaded",
     "retry": "Try again"
+  },
+  "code": {
+    "label": "Verification code",
+    "help": "The six digits shown in your authenticator app. They change every 30 seconds.",
+    "recoveryLabel": "Recovery code",
+    "recoveryHelp": "One of the codes you saved when you turned on two-step verification. Each one works only once.",
+    "useRecovery": "Use a recovery code instead",
+    "useApp": "Use the code from your app instead",
+    "incomplete": "Enter all six digits of the code."
+  },
+  "widening": {
+    "loading": "Checking who would gain access",
+    "everyLevel": "every level",
+    "upTo": "up to {{level}}",
+    "moveGain_one": "{{count}} more person will be able to open {{what}}, up to their clearance:",
+    "moveGain_other": "{{count}} more people will be able to open {{what}}, up to their clearance:",
+    "moveGainLater": "Nobody new can open {{what}} today, but everyone who joins the workspace later will.",
+    "thisPage": "this page",
+    "thesePages": "this page and its sub-pages",
+    "thisBoard": "this whiteboard",
+    "confirmMove": "Move and share"
   }
 }

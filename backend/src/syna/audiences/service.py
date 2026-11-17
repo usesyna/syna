@@ -2,6 +2,9 @@
 
 For the domain that owns the restricted content (messaging): these functions
 check nothing about the caller. They add and flush; the caller commits.
+
+Guests of a workspace are never in an audience: an audience decides who reads
+content in the memory, which guests never read. Adding one is skipped.
 """
 
 import uuid
@@ -14,7 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events
 from syna.audiences.models import Audience, AudienceMember
-from syna.workspaces.models import WorkspaceMember
+from syna.workspaces.models import Role, WorkspaceMember
 
 __all__ = [
     "add_audience_members",
@@ -33,6 +36,12 @@ async def _get(session: AsyncSession, audience_id: uuid.UUID) -> Audience:
     return audience
 
 
+def _audited(audience: Audience) -> bool:
+    """Who is in a direct conversation is not for the audit log, which the owners and
+    admins of the workspace read: its events reach the subscribers only."""
+    return not audience.direct
+
+
 async def list_audience_members(session: AsyncSession, audience_id: uuid.UUID) -> set[uuid.UUID]:
     members = await session.scalars(
         select(AudienceMember.user_id).where(AudienceMember.audience_id == audience_id)
@@ -44,19 +53,22 @@ async def _change_members(
     session: AsyncSession, audience: Audience, *, add: set[uuid.UUID], remove: set[uuid.UUID]
 ) -> None:
     if add:
-        in_workspace = set(
-            await session.scalars(
-                select(WorkspaceMember.user_id).where(
-                    WorkspaceMember.workspace_id == audience.workspace_id,
-                    WorkspaceMember.user_id.in_(add),
+        roles = dict(
+            (
+                await session.execute(
+                    select(WorkspaceMember.user_id, WorkspaceMember.role).where(
+                        WorkspaceMember.workspace_id == audience.workspace_id,
+                        WorkspaceMember.user_id.in_(add),
+                    )
                 )
-            )
+            ).all()
         )
-        if in_workspace != add:
+        if set(roles) != add:
             raise HTTPException(
                 status.HTTP_422_UNPROCESSABLE_CONTENT,
                 "Only members of the workspace can be in an audience",
             )
+        add = {user_id for user_id, role in roles.items() if role is not Role.GUEST}
         session.add_all(
             AudienceMember(
                 workspace_id=audience.workspace_id, audience_id=audience.id, user_id=user
@@ -78,14 +90,23 @@ async def _change_members(
             target_type="audience",
             target_id=audience.id,
             metadata={"added": sorted(add), "removed": sorted(remove)},
+            audit=_audited(audience),
         )
 
 
 async def create_audience(
-    session: AsyncSession, workspace_id: uuid.UUID, user_ids: Iterable[uuid.UUID] = ()
+    session: AsyncSession,
+    workspace_id: uuid.UUID,
+    user_ids: Iterable[uuid.UUID] = (),
+    *,
+    direct: bool = False,
 ) -> Audience:
-    """Create an audience of the workspace with these members. Without members, nobody reads."""
-    audience = Audience(workspace_id=workspace_id)
+    """Create an audience of the workspace with these members. Without members, nobody reads.
+
+    ``direct`` marks the audience of a direct conversation: a token limited to
+    some projects or capped at a level never reaches its content.
+    """
+    audience = Audience(workspace_id=workspace_id, direct=direct)
     session.add(audience)
     await session.flush()
     await events.emit(
@@ -94,6 +115,7 @@ async def create_audience(
         workspace_id=workspace_id,
         target_type="audience",
         target_id=audience.id,
+        audit=_audited(audience),
     )
     await _change_members(session, audience, add=set(user_ids), remove=set())
     return audience
@@ -131,7 +153,7 @@ async def delete_audience(session: AsyncSession, audience_id: uuid.UUID) -> None
     become readable by everyone who reaches its project.
     """
     audience = await _get(session, audience_id)
-    workspace_id = audience.workspace_id
+    workspace_id, audited = audience.workspace_id, _audited(audience)
     try:
         async with session.begin_nested():
             await session.delete(audience)
@@ -147,4 +169,5 @@ async def delete_audience(session: AsyncSession, audience_id: uuid.UUID) -> None
         workspace_id=workspace_id,
         target_type="audience",
         target_id=audience_id,
+        audit=audited,
     )

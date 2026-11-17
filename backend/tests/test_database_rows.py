@@ -1,17 +1,20 @@
 """Database rows: values, concurrency, order, lifecycle, bulk changes, relations and rollups."""
 
+import asyncio
 import time
 import tracemalloc
 import uuid
 
 import pytest
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events
+from syna.databases import compute
 from syna.databases import rows as rows_service
 from syna.events import Event
 
-from .conftest import World
+from .conftest import World, wait_until_blocked
 from .database_support import (
     add_property,
     create_database,
@@ -174,6 +177,17 @@ async def test_duplicate_copies_values_and_body_after_the_original(world: World)
     assert content["text"] == "Body text"
 
 
+async def test_duplicate_keeps_the_width_of_the_page(world: World) -> None:
+    database = await create_database(world.editor, world.general)
+    original = await create_row(world.editor, database, "Spec")
+    await world.editor.client.patch(f"/pages/{original['id']}", json={"full_width": True})
+
+    copy = (await world.editor.client.post(f"/database-rows/{original['id']}/duplicate")).json()
+    assert (await world.editor.client.get(f"/pages/{copy['id']}")).json()["full_width"] is True
+    fresh = await create_row(world.editor, database, "Fresh")
+    assert (await world.editor.client.get(f"/pages/{fresh['id']}")).json()["full_width"] is False
+
+
 async def test_templates_give_defaults_for_new_rows(world: World) -> None:
     database = await create_database(world.editor, world.general)
     priority = await add_property(
@@ -291,6 +305,76 @@ async def test_bulk_update_and_bulk_trash(world: World, api) -> None:
     assert {"database_row.bulk_update", "database_row.bulk_trash"} <= set(actions)
 
 
+async def test_bulk_restore(world: World, api) -> None:
+    database = await create_database(world.editor, world.general)
+    rows = [await create_row(world.editor, database, f"R{i}") for i in range(4)]
+    url = f"/databases/{database['id']}/rows"
+    ids = [row["id"] for row in rows]
+    assert (
+        await world.editor.client.post(f"{url}/bulk-trash", json={"row_ids": ids[:3]})
+    ).status_code == 200
+    assert await titles(world.editor, database) == ["R3"]
+
+    # A row that is not in the trash, or out of reach, fails the whole request without a trace.
+    elsewhere = await create_row(world.editor, await create_database(world.editor, world.general))
+    for refused_ids in ([ids[0], ids[3]], [ids[0], elsewhere["id"]]):
+        refused = await world.editor.client.post(
+            f"{url}/bulk-restore", json={"row_ids": refused_ids}
+        )
+        assert refused.status_code == 404
+        assert refused.json()["code"] == "database_row.not_found"
+    assert await titles(world.editor, database) == ["R3"]
+    # Viewers cannot restore, and an empty or oversized list is not a request.
+    viewer = await world.viewer.client.post(f"{url}/bulk-restore", json={"row_ids": ids[:1]})
+    assert viewer.status_code in (403, 404)
+    assert (
+        await world.editor.client.post(f"{url}/bulk-restore", json={"row_ids": []})
+    ).status_code == 422
+
+    restored = await world.editor.client.post(f"{url}/bulk-restore", json={"row_ids": ids[:2]})
+    assert restored.status_code == 200, restored.text
+    assert sorted(restored.json()["row_ids"]) == sorted(ids[:2])
+    assert await titles(world.editor, database) == ["R0", "R1", "R3"]
+    # Restoring again is refused: those rows are no longer in the trash.
+    again = await world.editor.client.post(f"{url}/bulk-restore", json={"row_ids": ids[:2]})
+    assert again.status_code == 404
+
+    actions = [event["action"] for event in await api.audit(world.owner, world.acme)]
+    assert "database_row.bulk_restore" in actions
+
+    # A database in the trash must be restored first.
+    await world.editor.client.post(f"{url}/bulk-trash", json={"row_ids": ids[:1]})
+    await world.editor.client.delete(f"/pages/{database['id']}")
+    blocked = await world.editor.client.post(f"{url}/bulk-restore", json={"row_ids": ids[:1]})
+    assert blocked.status_code == 409
+
+
+async def test_bulk_restore_never_touches_rows_the_caller_cannot_read(world: World) -> None:
+    database = await create_database(world.owner, world.general, level_rank=0)
+    public = await create_row(world.owner, database, "Public")
+    secret = await create_row(world.owner, database, "Secret")
+    raised = await world.owner.client.put(f"/pages/{secret['id']}/level", json={"level_rank": 20})
+    assert raised.status_code == 200
+    url = f"/databases/{database['id']}/rows"
+    await world.owner.client.post(
+        f"{url}/bulk-trash", json={"row_ids": [public["id"], secret["id"]]}
+    )
+
+    # The editor (clearance 10) gets the same answer for a hidden row as for one that is not there.
+    hidden = await world.editor.client.post(
+        f"{url}/bulk-restore", json={"row_ids": [public["id"], secret["id"]]}
+    )
+    missing = await world.editor.client.post(
+        f"{url}/bulk-restore", json={"row_ids": [public["id"], str(uuid.uuid4())]}
+    )
+    assert (hidden.status_code, hidden.json()) == (missing.status_code, missing.json())
+    assert hidden.status_code == 404
+    assert await titles(world.owner, database) == []
+    ok = await world.editor.client.post(f"{url}/bulk-restore", json={"row_ids": [public["id"]]})
+    assert ok.status_code == 200
+    assert await titles(world.owner, database) == ["Public"]
+
+
 async def test_plain_text_of_a_row(world: World, db: AsyncSession) -> None:
     database = await create_database(world.editor, world.general)
     await add_property(world.editor, database, "Estimate", "number")
@@ -370,6 +454,34 @@ async def test_two_way_relations_stay_consistent(world: World) -> None:
     await world.editor.client.post(f"/databases/{tasks['id']}/properties/{relation['id']}/restore")
     restored = (await get_row(world.editor, task))["values"][relation["id"]]
     assert sorted(item["title"] for item in restored) == ["Alpha", "Beta"]
+
+
+async def test_a_request_chosen_to_end_a_deadlock_answers_a_retryable_conflict(
+    world: World, db: AsyncSession
+) -> None:
+    projects, tasks, relation, _ = await two_databases(world)
+    alpha = await create_row(world.editor, projects, "Alpha")
+    task = await create_row(world.editor, tasks, "Task")
+    # Another transaction holds the related row, as a type change of the other side does.
+    await db.execute(
+        text("SELECT 1 FROM database_rows WHERE id = :id FOR UPDATE"), {"id": alpha["id"]}
+    )
+
+    linking = asyncio.create_task(
+        world.editor.client.patch(
+            f"/database-rows/{task['id']}",
+            json={"base_version": 0, "values": {relation["id"]: [alpha["id"]]}},
+        )
+    )
+    await wait_until_blocked(linking)
+    # ... and then waits for the database of the row being written: a deadlock.
+    await db.execute(text("SELECT 1 FROM databases WHERE id = :id FOR UPDATE"), {"id": tasks["id"]})
+    response = await linking
+    await db.rollback()
+
+    assert response.status_code == 409, response.text
+    assert response.json()["code"] == "database.conflict"
+    assert (await get_row(world.editor, task))["version"] == 0
 
 
 async def test_relations_only_point_to_rows_of_the_related_database(world: World) -> None:
@@ -576,6 +688,77 @@ async def test_rollups_that_multiply_end_as_too_large_cells_quickly(
     assert len(cells[levels[0]["id"]]["value"]) == 20
     for prop in (*levels[3:], size):
         assert cells[prop["id"]] == {"error": "Too large to compute", "code": "too_large"}
+
+
+def _text_length(value: object) -> int:
+    if isinstance(value, str):
+        return len(value)
+    if isinstance(value, list):
+        return sum(_text_length(item) for item in value)
+    if isinstance(value, dict):
+        return sum(_text_length(item) for item in value.values())
+    return 0
+
+
+async def test_rollups_of_long_texts_are_charged_by_their_size(
+    world: World, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Four rows of 100 characters related to each other: a few elements, much text.
+    monkeypatch.setattr(compute, "MAX_OUTPUT", 5_000)
+    mesh = await create_database(world.editor, world.general, "Mesh")
+    links = await add_property(world.editor, mesh, "Links", "relation", database_id=mesh["id"])
+    notes = await add_property(world.editor, mesh, "Notes", "text")
+    ids = [
+        (await create_row(world.editor, mesh, f"N{n}", values={notes["id"]: str(n) * 100}))["id"]
+        for n in range(4)
+    ]
+    linked = await world.editor.client.post(
+        f"/databases/{mesh['id']}/rows/bulk-update",
+        json={"row_ids": ids, "values": {links["id"]: ids}},
+    )
+    assert linked.status_code == 200, linked.text
+    levels, target = [], notes["id"]
+    for depth in range(1, 4):
+        level = await add_property(
+            world.editor,
+            mesh,
+            f"Level {depth}",
+            "rollup",
+            relation_property_id=links["id"],
+            target_property_id=target,
+            function="show_original",
+        )
+        levels.append(level)
+        target = level["id"]
+    joined = await add_property(
+        world.editor, mesh, "Joined", "formula", expression='prop("Level 3") + ""'
+    )
+    computed = [*levels, joined]
+
+    result = await run_query(
+        world.editor, mesh, sorts=[{"property": target, "direction": "ascending"}]
+    )
+    produced = sum(
+        _text_length(row["values"][prop["id"]]) for row in result["rows"] for prop in computed
+    )
+    assert produced <= 5_000
+    # The third level would hold 64 texts of 100 characters in every row.
+    for row in result["rows"]:
+        assert row["values"][levels[2]["id"]] == {
+            "error": "Too large to compute",
+            "code": "too_large",
+        }
+    assert len(result["rows"][0]["values"][levels[0]["id"]]["value"]) == 4
+
+    single = await get_row(world.editor, {"id": ids[0]})
+    assert sum(_text_length(single["values"][prop["id"]]) for prop in computed) <= 5_000
+    export = await world.editor.client.get(f"/databases/{mesh['id']}/export")
+    assert export.status_code == 200
+    assert len(export.text) <= 5_000 + 4 * 200
+    _, values = await rows_service.row_values(
+        db, uuid.UUID(ids[0]), principal=world.editor.principal
+    )
+    assert sum(len(value) for _, value in values) <= 5_000 + 200
 
 
 async def test_cycles_through_relations_end_as_errors(world: World) -> None:

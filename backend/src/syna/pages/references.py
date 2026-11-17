@@ -21,7 +21,7 @@ from syna import permissions
 from syna.audiences.models import AudienceMember
 from syna.memory import access
 from syna.memory.access import ReferenceState
-from syna.memory.models import MemoryItem, MemoryKind
+from syna.memory.models import MemoryItem, MemoryKind, mirrored
 from syna.memory.schemas import RelatedItem
 from syna.pages import document
 from syna.pages.models import Page, PageReference, ReferenceTarget
@@ -29,13 +29,24 @@ from syna.pages.schemas import (
     PageCitation,
     PageMention,
     PageReferences,
+    PageWhiteboard,
     ReferenceCandidate,
 )
 from syna.pages.service import PageAccess, find_page, visible_pages
 from syna.permissions import Principal
+from syna.whiteboards.models import Whiteboard
 from syna.workspaces.models import Role
 
-__all__ = ["backlinks_of", "lookup", "references_of", "replace", "resolve", "resolve_mentions"]
+__all__ = [
+    "backlinks_of",
+    "lookup",
+    "readable_whiteboards",
+    "references_of",
+    "replace",
+    "resolve",
+    "resolve_mentions",
+    "resolve_whiteboards",
+]
 
 # A page that cites more is cut: the content is written by clients.
 MAX_REFERENCES = 1000
@@ -52,6 +63,10 @@ async def replace(
     pages.discard(page_id)
     wanted = [(ReferenceTarget.MEMORY_ITEM, item_id) for item_id in sorted(items)] + [
         (ReferenceTarget.PAGE, target_id) for target_id in sorted(pages)
+    ]
+    wanted += [
+        (ReferenceTarget.WHITEBOARD, board_id)
+        for board_id in sorted(document.embedded_whiteboards(snapshot))
     ]
     wanted = wanted[:MAX_REFERENCES]
     kept = set(wanted)
@@ -95,12 +110,6 @@ async def references_of(session: AsyncSession, page: Page) -> list[PageReference
 
 
 # --- Resolution -------------------------------------------------------------
-
-
-def _mirrored_page(item: MemoryItem | None) -> uuid.UUID | None:
-    if item is None or item.kind is not MemoryKind.PAGE or item.external_id is None:
-        return None
-    return uuid.UUID(item.external_id)
 
 
 async def _readers(session: AsyncSession, page: Page, item: MemoryItem) -> int:
@@ -149,7 +158,8 @@ async def _citations(
             PageCitation(
                 item_id=item_id,
                 item=RelatedItem.of(reference),
-                page_id=_mirrored_page(item),
+                page_id=mirrored(item).page_id,
+                whiteboard_id=mirrored(item).whiteboard_id,
                 readers=count,
             )
         )
@@ -198,6 +208,72 @@ async def resolve_mentions(
     return mentions
 
 
+async def readable_whiteboards(
+    session: AsyncSession,
+    principal: Principal,
+    whiteboard_ids: list[uuid.UUID],
+    *,
+    workspace_id: uuid.UUID | None = None,
+) -> dict[uuid.UUID, Whiteboard]:
+    """The whiteboards among ``whiteboard_ids`` the caller can open, trashed or not.
+
+    Nothing is looked up beyond the caller's scope (``syna.permissions``).
+    """
+    if not whiteboard_ids:
+        return {}
+    scope = permissions.access_scope_cte(principal)
+    query = (
+        select(Whiteboard)
+        .join(
+            scope,
+            permissions.content_visible(
+                principal, scope, Whiteboard.project_id, Whiteboard.level_rank
+            ),
+        )
+        .where(Whiteboard.id.in_(whiteboard_ids))
+    )
+    if workspace_id is not None:
+        query = query.where(Whiteboard.workspace_id == workspace_id)
+    return {board.id: board for board in await session.scalars(query)}
+
+
+async def resolve_whiteboards(
+    session: AsyncSession,
+    principal: Principal,
+    whiteboard_ids: list[uuid.UUID],
+    *,
+    workspace_id: uuid.UUID,
+) -> list[PageWhiteboard]:
+    """Embedded whiteboards as the caller may see them, in the order given.
+
+    ``AVAILABLE`` with the title, ``REMOVED`` for one in a trash the caller can
+    read, ``RESTRICTED`` for anything else, exactly like a page mention.
+    """
+    readable = await readable_whiteboards(
+        session, principal, whiteboard_ids, workspace_id=workspace_id
+    )
+    resolved = []
+    for board_id in whiteboard_ids:
+        board = readable.get(board_id)
+        if board is not None and board.trashed_at is None:
+            resolved.append(
+                PageWhiteboard(
+                    whiteboard_id=board_id,
+                    state=ReferenceState.AVAILABLE,
+                    project_id=board.project_id,
+                    title=board.title,
+                    level_rank=board.level_rank,
+                    version=board.version,
+                    has_preview=board.preview_type is not None,
+                )
+            )
+        elif board is not None:
+            resolved.append(PageWhiteboard(whiteboard_id=board_id, state=ReferenceState.REMOVED))
+        else:
+            resolved.append(PageWhiteboard(whiteboard_id=board_id, state=ReferenceState.RESTRICTED))
+    return resolved
+
+
 async def resolve(session: AsyncSession, principal: Principal, found: PageAccess) -> PageReferences:
     """The references of a page the caller can open, as the caller may see them.
 
@@ -210,6 +286,17 @@ async def resolve(session: AsyncSession, principal: Principal, found: PageAccess
     items = [row.target_id for row in stored if row.target_type is ReferenceTarget.MEMORY_ITEM]
     pages = [row.target_id for row in stored if row.target_type is ReferenceTarget.PAGE]
     page = found.page
+    # In document order, from the stored content rather than the rows.
+    snapshot = await session.scalar(select(Page.content_json).where(Page.id == page.id))
+    stored_boards = {
+        row.target_id for row in stored if row.target_type is ReferenceTarget.WHITEBOARD
+    }
+    boards = [
+        board_id
+        for board_id in document.embedded_whiteboards(snapshot)
+        if board_id in stored_boards
+    ]
+    boards += sorted(stored_boards - set(boards))
     audience = None
     if found.access.role.at_least(Role.EDITOR):
         audience = await access.audience_size(
@@ -218,6 +305,9 @@ async def resolve(session: AsyncSession, principal: Principal, found: PageAccess
     return PageReferences(
         citations=await _citations(session, principal, found, items) if items else [],
         mentions=await resolve_mentions(session, principal, pages, workspace_id=page.workspace_id),
+        whiteboards=await resolve_whiteboards(
+            session, principal, boards, workspace_id=page.workspace_id
+        ),
         page_readers=audience,
     )
 
@@ -226,25 +316,41 @@ async def resolve(session: AsyncSession, principal: Principal, found: PageAccess
 
 
 async def backlinks_of(
-    session: AsyncSession, principal: Principal, target: MemoryItem | Page
+    session: AsyncSession, principal: Principal, target: MemoryItem | Page | Whiteboard
 ) -> list[Page]:
-    """The pages that cite a memory item or link to a page, among the ones the caller can open.
+    """The pages that cite a memory item, link to a page or embed a whiteboard, among the
+    ones the caller can open.
 
     Nothing is returned for a target the caller cannot read or that is in the
     trash, and pages the caller cannot open are left out without a trace: there
-    is no count of them. The mirror of a page and the page itself are one
-    target: citing one is linking the other.
+    is no count of them. The mirror of a page (or of a whiteboard) and the page
+    itself are one target: citing one is linking the other.
     """
     item_ids: list[uuid.UUID] = []
     page_ids: list[uuid.UUID] = []
-    if isinstance(target, MemoryItem):
+    board_ids: list[uuid.UUID] = []
+    if isinstance(target, Whiteboard):
+        readable = await readable_whiteboards(session, principal, [target.id])
+        if target.id not in readable or readable[target.id].trashed_at is not None:
+            return []
+        board_ids.append(target.id)
+        item_ids.extend(
+            await session.scalars(
+                select(MemoryItem.id).where(
+                    MemoryItem.kind == MemoryKind.PAGE, MemoryItem.external_id == str(target.id)
+                )
+            )
+        )
+    elif isinstance(target, MemoryItem):
         reference = (await access.resolve_references(session, principal, [target.id]))[target.id]
         if reference.state is not ReferenceState.AVAILABLE:
             return []
         item_ids.append(target.id)
-        mirrored = _mirrored_page(target)
-        if mirrored is not None:
-            page_ids.append(mirrored)
+        source = mirrored(target)
+        if source.page_id is not None:
+            page_ids.append(source.page_id)
+        if source.whiteboard_id is not None:
+            board_ids.append(source.whiteboard_id)
     else:
         opened = await find_page(session, principal, target.id)
         if opened is None or opened.page.trashed_at is not None:
@@ -266,6 +372,10 @@ async def backlinks_of(
             and_(
                 PageReference.target_type == ReferenceTarget.PAGE,
                 PageReference.target_id.in_(page_ids),
+            ),
+            and_(
+                PageReference.target_type == ReferenceTarget.WHITEBOARD,
+                PageReference.target_id.in_(board_ids),
             ),
         )
     )

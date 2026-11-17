@@ -1,0 +1,381 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import type { QueryClient } from '@tanstack/react-query'
+import { api, isApiError, unwrap } from '@/api/client'
+import type { Schemas } from '@/api/client'
+
+export type PageNode = Schemas['PageNode']
+export type WhiteboardNode = Schemas['WhiteboardNode']
+/** What the tree holds under a page: sub-pages and whiteboards (leaves). */
+export type TreeNode = PageNode | WhiteboardNode
+
+export const isPageNode = (node: TreeNode): node is PageNode => node.node === 'page'
+export type PageOut = Schemas['PageOut']
+export type PageKind = Schemas['PageKind']
+export type TrashedPage = Schemas['TrashedPage']
+export type PageLevelChange = Schemas['PageLevelChange']
+export type PageRevision = Schemas['PageRevisionOut']
+export type PageRevisionDetail = Schemas['PageRevisionDetail']
+
+/** Query keys of the pages domain. Everything starts with 'pages' or the project. */
+export const pageKeys = {
+  all: ['pages'] as const,
+  /** Children of a page, or the root pages of a project when `parentId` is null. */
+  children: (projectId: string, parentId: string | null) =>
+    ['pages', 'children', projectId, parentId ?? 'root'] as const,
+  page: (pageId: string) => ['pages', 'page', pageId] as const,
+  revisions: (pageId: string) => ['pages', 'revisions', pageId] as const,
+  revision: (pageId: string, revisionId: string) =>
+    ['pages', 'revisions', pageId, revisionId] as const,
+  trash: (projectId: string) => ['pages', 'trash', projectId] as const,
+}
+
+export async function fetchChildren(
+  projectId: string,
+  parentId: string | null,
+): Promise<TreeNode[]> {
+  if (parentId === null) {
+    return unwrap(
+      api.GET('/api/v1/projects/{project_id}/pages', {
+        params: { path: { project_id: projectId } },
+      }),
+    )
+  }
+  return unwrap(
+    api.GET('/api/v1/pages/{page_id}/children', { params: { path: { page_id: parentId } } }),
+  )
+}
+
+/** Root pages of a project (`parentId` null) or the children of a page, loaded on demand. */
+export function usePageChildren(projectId: string, parentId: string | null, enabled = true) {
+  return useQuery({
+    queryKey: pageKeys.children(projectId, parentId),
+    queryFn: () => fetchChildren(projectId, parentId),
+    enabled,
+    staleTime: 30_000,
+  })
+}
+
+export function usePage(pageId: string | undefined, options: { refetchInterval?: number } = {}) {
+  return useQuery({
+    queryKey: pageKeys.page(pageId ?? ''),
+    queryFn: () =>
+      unwrap(api.GET('/api/v1/pages/{page_id}', { params: { path: { page_id: pageId! } } })),
+    enabled: Boolean(pageId),
+    refetchInterval: options.refetchInterval,
+  })
+}
+
+/** Refreshes everything that shows the tree: siblings, children, breadcrumbs and the trash. */
+export function invalidatePages(queryClient: QueryClient): Promise<void> {
+  return queryClient.invalidateQueries({ queryKey: pageKeys.all })
+}
+
+// --- Optimistic changes to the tree ----------------------------------------
+//
+// The tree answers at once; the server's answer replaces the guess when it
+// arrives, and an error puts the server's state back.
+
+type ChildLists = [readonly unknown[], TreeNode[] | undefined][]
+
+function childLists(queryClient: QueryClient): ChildLists {
+  return queryClient.getQueriesData<TreeNode[]>({ queryKey: ['pages', 'children'] })
+}
+
+function findNode(queryClient: QueryClient, nodeId: string): TreeNode | undefined {
+  for (const [, list] of childLists(queryClient)) {
+    const found = list?.find((node) => node.id === nodeId)
+    if (found) return found
+  }
+  return undefined
+}
+
+function updateLists(
+  queryClient: QueryClient,
+  change: (list: TreeNode[], key: readonly unknown[]) => TreeNode[],
+): void {
+  for (const [key, list] of childLists(queryClient)) {
+    if (list) queryClient.setQueryData(key, change(list, key))
+  }
+}
+
+/** Renames and icon changes show in the tree and the page before the server confirms. */
+function patchNode(queryClient: QueryClient, pageId: string, patch: Partial<PageNode>): void {
+  updateLists(queryClient, (list) =>
+    list.map((node) => (node.id === pageId && isPageNode(node) ? { ...node, ...patch } : node)),
+  )
+  queryClient.setQueryData<PageOut>(pageKeys.page(pageId), (page) =>
+    page ? { ...page, ...patch } : page,
+  )
+}
+
+/** Moves a page or a nested whiteboard between the cached lists, as the server will. */
+export function moveTreeNode(queryClient: QueryClient, nodeId: string, target: MoveTarget): void {
+  const node = findNode(queryClient, nodeId)
+  if (!node) return
+  const projectId = target.projectId ?? node.project_id
+  const moved = { ...node, project_id: projectId, parent_id: target.parentId } as TreeNode
+  updateLists(queryClient, (list, key) => {
+    const without = list.filter((item) => item.id !== nodeId)
+    // Whiteboards at the top level of a project are listed on their own, not with the pages.
+    const isTarget =
+      key[2] === projectId &&
+      key[3] === (target.parentId ?? 'root') &&
+      (isPageNode(node) || target.parentId !== null)
+    if (!isTarget) {
+      // The new parent shows its chevron even if its children are not loaded.
+      return without.map((item) =>
+        item.id === target.parentId && isPageNode(item) ? { ...item, has_children: true } : item,
+      )
+    }
+    const index = target.beforeId ? without.findIndex((item) => item.id === target.beforeId) : -1
+    return index === -1
+      ? [...without, moved]
+      : [...without.slice(0, index), moved, ...without.slice(index)]
+  })
+}
+
+export function useCreatePage(projectId: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (body: Schemas['PageCreate']) =>
+      unwrap(
+        api.POST('/api/v1/projects/{project_id}/pages', {
+          params: { path: { project_id: projectId } },
+          body,
+        }),
+      ),
+    onSuccess: (page) => {
+      queryClient.setQueryData(pageKeys.page(page.id), page)
+      void invalidatePages(queryClient)
+    },
+  })
+}
+
+export function useUpdatePage() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ pageId, ...body }: Schemas['PageUpdate'] & { pageId: string }) =>
+      unwrap(api.PATCH('/api/v1/pages/{page_id}', { params: { path: { page_id: pageId } }, body })),
+    onMutate: async ({ pageId, ...body }) => {
+      await queryClient.cancelQueries({ queryKey: pageKeys.all })
+      patchNode(queryClient, pageId, body as Partial<PageNode>)
+    },
+    onSuccess: (page) => queryClient.setQueryData(pageKeys.page(page.id), page),
+    onSettled: () => invalidatePages(queryClient),
+  })
+}
+
+export interface MoveTarget {
+  /** Another project of the same workspace; omitted to stay. */
+  projectId?: string
+  /** Null moves the page to the top level. */
+  parentId: string | null
+  /** The sibling to place the page before; null places it last. */
+  beforeId: string | null
+}
+
+function moveBody(target: MoveTarget) {
+  return {
+    project_id: target.projectId ?? null,
+    parent_id: target.parentId,
+    before_id: target.beforeId,
+  }
+}
+
+/** What moving the page would change, without moving it: who gains access across projects. */
+export function previewMove(pageId: string, target: MoveTarget) {
+  return unwrap(
+    api.POST('/api/v1/pages/{page_id}/move', {
+      params: { path: { page_id: pageId } },
+      body: { ...moveBody(target), dry_run: true },
+    }),
+  )
+}
+
+/** The dry run of a move to another project, shown before the person confirms it. */
+export function useMovePreview(
+  pageId: string,
+  target: MoveTarget | null,
+  /** The same preview for a whiteboard, nested or not. */
+  previewOf: (
+    id: string,
+    target: MoveTarget,
+  ) => Promise<{
+    move_change?: Schemas['ContentMoveChange'] | null
+  }> = previewMove,
+) {
+  return useQuery({
+    queryKey: ['pages', 'move-preview', pageId, target] as const,
+    queryFn: () => previewOf(pageId, target!),
+    enabled: target !== null,
+    staleTime: 0,
+    gcTime: 0,
+    retry: false,
+  })
+}
+
+/** The change a refused move carries (409 `page.widening_confirmation_required`), if any. */
+export function wideningOf(error: unknown): Schemas['ContentMoveChange'] | null {
+  if (!isApiError(error, 409) || !String(error.code).endsWith('.widening_confirmation_required')) {
+    return null
+  }
+  const change = error.params.move_change
+  return change && typeof change === 'object' ? (change as Schemas['ContentMoveChange']) : null
+}
+
+export function useMovePage() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({
+      pageId,
+      target,
+      confirmWidening = false,
+    }: {
+      pageId: string
+      target: MoveTarget
+      /** Sent only once the person saw who gains access. */
+      confirmWidening?: boolean
+    }) =>
+      unwrap(
+        api.POST('/api/v1/pages/{page_id}/move', {
+          params: { path: { page_id: pageId } },
+          body: { ...moveBody(target), confirm_widening: confirmWidening },
+        }),
+      ),
+    onMutate: async ({ pageId, target }) => {
+      await queryClient.cancelQueries({ queryKey: pageKeys.all })
+      moveTreeNode(queryClient, pageId, target)
+    },
+    onSettled: () => invalidatePages(queryClient),
+  })
+}
+
+export function useChangeLevel(pageId: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (body: Schemas['PageLevelUpdate']) =>
+      unwrap(
+        api.PUT('/api/v1/pages/{page_id}/level', { params: { path: { page_id: pageId } }, body }),
+      ),
+    onSuccess: (outcome) => {
+      if (!outcome.applied) return
+      queryClient.setQueryData(pageKeys.page(pageId), outcome.page)
+      void invalidatePages(queryClient)
+    },
+  })
+}
+
+/** Who would gain or lose access with a level, without changing anything. */
+export function useLevelPreview(pageId: string, levelRank: number | null) {
+  return useQuery({
+    queryKey: ['pages', 'level-preview', pageId, levelRank] as const,
+    queryFn: () =>
+      unwrap(
+        api.PUT('/api/v1/pages/{page_id}/level', {
+          params: { path: { page_id: pageId } },
+          body: { level_rank: levelRank!, dry_run: true, confirm_lowering: false },
+        }),
+      ),
+    enabled: levelRank !== null,
+    staleTime: 0,
+    gcTime: 0,
+  })
+}
+
+export function useTrashPage() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (pageId: string) =>
+      unwrap(api.DELETE('/api/v1/pages/{page_id}', { params: { path: { page_id: pageId } } })),
+    onMutate: async (pageId) => {
+      await queryClient.cancelQueries({ queryKey: ['pages', 'children'] })
+      updateLists(queryClient, (list) => list.filter((node) => node.id !== pageId))
+    },
+    onSettled: () => invalidatePages(queryClient),
+  })
+}
+
+export function useRestorePage() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (pageId: string) =>
+      unwrap(
+        api.POST('/api/v1/pages/{page_id}/restore', { params: { path: { page_id: pageId } } }),
+      ),
+    onSettled: () => invalidatePages(queryClient),
+  })
+}
+
+export function usePurgePage() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (pageId: string) =>
+      unwrap(api.POST('/api/v1/pages/{page_id}/purge', { params: { path: { page_id: pageId } } })),
+    onSettled: () => invalidatePages(queryClient),
+  })
+}
+
+export function useTrash(projectId: string | undefined) {
+  return useQuery({
+    queryKey: pageKeys.trash(projectId ?? ''),
+    queryFn: () =>
+      unwrap(
+        api.GET('/api/v1/projects/{project_id}/trash', {
+          params: { path: { project_id: projectId! } },
+        }),
+      ),
+    enabled: Boolean(projectId),
+  })
+}
+
+export function useRevisions(pageId: string, enabled = true) {
+  return useQuery({
+    queryKey: pageKeys.revisions(pageId),
+    queryFn: () =>
+      unwrap(
+        api.GET('/api/v1/pages/{page_id}/revisions', { params: { path: { page_id: pageId } } }),
+      ),
+    enabled,
+  })
+}
+
+export function useRevision(pageId: string, revisionId: string | null) {
+  return useQuery({
+    queryKey: pageKeys.revision(pageId, revisionId ?? ''),
+    queryFn: () =>
+      unwrap(
+        api.GET('/api/v1/pages/{page_id}/revisions/{revision_id}', {
+          params: { path: { page_id: pageId, revision_id: revisionId! } },
+        }),
+      ),
+    enabled: revisionId !== null,
+    staleTime: Infinity,
+  })
+}
+
+export function useSaveVersion(pageId: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (label: string | null) =>
+      unwrap(
+        api.POST('/api/v1/pages/{page_id}/revisions', {
+          params: { path: { page_id: pageId } },
+          body: { label },
+        }),
+      ),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: pageKeys.revisions(pageId) }),
+  })
+}
+
+export function useRestoreRevision(pageId: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (revisionId: string) =>
+      unwrap(
+        api.POST('/api/v1/pages/{page_id}/revisions/{revision_id}/restore', {
+          params: { path: { page_id: pageId, revision_id: revisionId } },
+        }),
+      ),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: pageKeys.revisions(pageId) }),
+  })
+}

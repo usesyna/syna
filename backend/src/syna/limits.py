@@ -6,7 +6,8 @@ before authentication too, so an endpoint cannot bound an upload on its own.
 at once when ``Content-Length`` announces it, and as soon as the bytes received
 pass the limit when it is sent in chunks. Routes that take files or large
 documents get their own limit (``main.BODY_LIMITS``: uploads, imports,
-whiteboard scenes), every other request ``SYNA_REQUEST_MAX_MB``. The reverse
+whiteboard scenes), quick capture a smaller one (1 MB), every other request
+``SYNA_REQUEST_MAX_MB``. The reverse
 proxy should apply the same ceiling (see the README).
 """
 
@@ -20,8 +21,50 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from syna.config import get_settings
 
 MB = 1024 * 1024
+
+# Scheduled messages waiting to be sent, per person.
+MAX_SCHEDULED_MESSAGES_PER_PERSON = 100
+# The sidebar layout of a person in a workspace: entries in each list, and the
+# whole layout as JSON.
+SIDEBAR_LIST_MAX = 500
+SIDEBAR_LAYOUT_MAX_BYTES = 128 * 1024
+# The favourites of a person in a workspace.
+FAVOURITES_MAX = 100
+# A custom emoji: the bytes of its image, and its width and height in pixels.
+EMOJI_MAX_BYTES = 128 * 1024
+EMOJI_MAX_PIXELS = 128
+# Custom emoji one person may add per minute (the ceiling per workspace is a setting,
+# ``SYNA_CUSTOM_EMOJI_MAX_PER_WORKSPACE``).
+EMOJI_UPLOADS_PER_MINUTE = 30
 # Room for the multipart envelope and the form fields around an uploaded file.
 MULTIPART_ENVELOPE = 64 * 1024
+# Distinct targets of the cards of a whiteboard resolved in one read of its cards
+# (``GET /whiteboards/{id}/cards``); the ones beyond are left out and the answer says so.
+WHITEBOARD_CARDS_RESOLVED = 500
+# The body of a request to the incoming webhook of a channel (``syna.messaging.hooks``).
+INCOMING_WEBHOOK_MAX_BYTES = 256 * 1024
+# Quick capture (``syna.capture``): captures one person adds in an hour, and the pages
+# being read for them at a time.
+CAPTURES_PER_HOUR_PER_PERSON = 200
+CAPTURE_PENDING_FETCHES_PER_PERSON = 20
+# Questions the assistant answers in the conversations of one workspace per day (UTC), on top
+# of the limits per person and per conversation (``syna.messaging.assistant``).
+ASSISTANT_ANSWERS_PER_DAY = 500
+# Dry runs of automation rules (``syna.automations.engine.dry_run``), counted apart from
+# real runs: per workspace a minute, per saved rule and per person trying unsaved rules
+# an hour. Over any of them the dry run is refused with 429 ``automation_rule.rate_limited``.
+AUTOMATION_PREVIEWS_PER_WORKSPACE_PER_MINUTE = 30
+AUTOMATION_PREVIEWS_PER_RULE_PER_HOUR = 60
+AUTOMATION_PREVIEWS_PER_CALLER_PER_HOUR = 60
+# Changes of status, away and pause of notifications one person makes per minute, together
+# (``syna.messaging.presence``): each one is announced to everyone who sees the person.
+STATUS_CHANGES_PER_MINUTE = 20
+# Rows a live event about new rows of a database names (``database_rows.created``); a
+# larger batch is announced as ``database_rows.changed``, to load the view again.
+DATABASE_ROWS_EVENT_MAX = 500
+# Entries of a review inbox counted for its badge (``GET /memory/review/count``); past
+# it the count stops, so counting stays cheap and a badge shows "999+".
+REVIEW_COUNT_MAX = 1000
 
 
 class BodyTooLarge(HTTPException):
@@ -94,3 +137,20 @@ class BodySizeLimitMiddleware:
             headers={"Connection": "close"},
         )
         await response(scope, receive, send)
+
+
+# --- The realtime event stream (``syna.realtime``) --------------------------
+
+# Streams one person may hold open on one API process (tabs, devices), and all the
+# streams of the process. Over the first the stream closes with 4429, over the
+# second with 1013 (try again later).
+STREAM_CONNECTIONS_PER_PERSON = 20
+STREAM_CONNECTIONS_PER_PROCESS = 10_000
+# Frames a client may send over a window of seconds: per stream and per person over
+# all their streams. Over either the stream that sent it closes with 4429.
+STREAM_FRAMES_WINDOW = 10.0
+STREAM_FRAMES_PER_CONNECTION = 100
+STREAM_FRAMES_PER_PERSON = 300
+# Seconds between two presence changes stored for one stream: the changes asked
+# for meanwhile collapse into the last one.
+STREAM_PRESENCE_INTERVAL = 1.0

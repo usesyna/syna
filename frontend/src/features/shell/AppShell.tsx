@@ -1,16 +1,20 @@
 import { Dialog as DialogPrimitive } from 'radix-ui'
-import { useCallback, useMemo, useState } from 'react'
-import type { ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import type { ComponentType, ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { cn } from '@/lib/cn'
-import { useMediaQuery } from '@/lib/useMediaQuery'
+import { PHONE, useMediaQuery } from '@/lib/useMediaQuery'
 import { CommandPalette } from './CommandPalette'
-import type { PaletteCommand } from './CommandPalette'
+import type { PaletteCommand, PaletteSearchProps } from './CommandPalette'
+import { overlaySheetClasses, phoneSheetClasses, veilClasses } from './DockedPanel'
 import { ShellContext } from './ShellContext'
-import type { ShellContextValue } from './ShellContext'
+import type { PanelMode, ShellContextValue } from './ShellContext'
+import { SidebarEdge } from './SidebarEdge'
+import { useSidebarPeek } from './useSidebarPeek'
+import { ModalLayer } from '@/components/ui/layer'
 
-// Below lg the sidebar becomes a drawer; below xl the right panel floats over the page.
-const SIDEBAR_DOCKED = '(min-width: 64rem)'
+// Below the phone width the sidebar is a glass sheet; docked panels sit beside
+// the sheet from 80rem and float over it as a sheet below that.
 const PANEL_DOCKED = '(min-width: 80rem)'
 
 interface AppShellProps {
@@ -20,6 +24,9 @@ interface AppShellProps {
   topBar: ReactNode
   /** The scrollable page content. */
   children: ReactNode
+  /** Whether the sidebar column is collapsed; with the setter, it can be collapsed on wide screens. */
+  sidebarCollapsed?: boolean
+  onSidebarCollapsedChange?: (collapsed: boolean) => void
   /** Right panel content, such as Ask Syna. Omit for views without a panel. */
   panel?: ReactNode
   /** Accessible name of the right panel. */
@@ -28,102 +35,205 @@ interface AppShellProps {
   defaultPanelOpen?: boolean
   /** Commands listed in the palette (⌘K / Ctrl+K). */
   commands?: PaletteCommand[]
+  /** Looks up what is typed in the palette, such as pages and memories. */
+  paletteSearch?: ComponentType<PaletteSearchProps>
 }
 
+/**
+ * The frame of the signed-in app, in three regions over the ambient canvas: the
+ * sidebar as floating glass, the paper sheet with its glass top bar, and an
+ * optional docked panel beside the sheet. Pages fill the docked panel with
+ * <DockedPanel>; floating layers render in portals so the sheet never clips them.
+ */
 export function AppShell({
   sidebar,
   topBar,
   children,
+  sidebarCollapsed = false,
+  onSidebarCollapsedChange,
   panel,
   panelLabel = '',
   defaultPanelOpen = true,
   commands = [],
+  paletteSearch,
 }: AppShellProps) {
   const { t } = useTranslation()
-  const sidebarDocked = useMediaQuery(SIDEBAR_DOCKED)
+  const phone = useMediaQuery(PHONE)
   const panelDocked = useMediaQuery(PANEL_DOCKED)
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [dockedPanelOpen, setDockedPanelOpen] = useState(defaultPanelOpen)
   const [overlayPanelOpen, setOverlayPanelOpen] = useState(false)
   const [paletteOpen, setPaletteOpen] = useState(false)
+  const [sheet, setSheet] = useState<HTMLDivElement | null>(null)
+  const [scrollElement, setScrollElement] = useState<HTMLElement | null>(null)
+  const [dockTarget, setDockTarget] = useState<HTMLDivElement | null>(null)
+  const [docked, setDocked] = useState(0)
 
+  const sidebarDocked = !phone
+  const canCollapseSidebar = sidebarDocked && onSidebarCollapsedChange !== undefined
+  const collapsed = canCollapseSidebar && sidebarCollapsed
+  const { peeking, panelRef, reveal } = useSidebarPeek(collapsed)
+  const panelMode: PanelMode = panelDocked ? 'docked' : phone ? 'sheet' : 'overlay'
   const panelOpen = panelDocked ? dockedPanelOpen : overlayPanelOpen
   const setPanelOpen = panelDocked ? setDockedPanelOpen : setOverlayPanelOpen
   const openCommandPalette = useCallback(() => {
     setDrawerOpen(false)
     setPaletteOpen(true)
   }, [])
+  const claimDock = useCallback(() => {
+    setDocked((count) => count + 1)
+    return () => setDocked((count) => count - 1)
+  }, [])
+
+  // The top bar shows its hairline only while content passes under it. Set as
+  // an attribute, so scrolling never re-renders the page.
+  useEffect(() => {
+    if (!scrollElement || !sheet) return
+    const update = () => {
+      const scrolled = scrollElement.scrollTop > 0
+      if (scrolled !== sheet.hasAttribute('data-scrolled')) {
+        sheet.toggleAttribute('data-scrolled', scrolled)
+      }
+    }
+    update()
+    scrollElement.addEventListener('scroll', update, { passive: true })
+    return () => scrollElement.removeEventListener('scroll', update)
+  }, [scrollElement, sheet])
 
   const context = useMemo<ShellContextValue>(
     () => ({
       sidebarIsDrawer: !sidebarDocked,
       setSidebarOpen: setDrawerOpen,
+      canCollapseSidebar,
+      sidebarCollapsed: collapsed,
+      setSidebarCollapsed: (next) => onSidebarCollapsedChange?.(next),
+      peekSidebar: reveal,
       panelIsOverlay: !panelDocked,
       hasPanel: panel !== undefined,
       panelOpen,
       setPanelOpen,
       panelLabel,
       openCommandPalette,
+      scrollElement,
+      panelMode,
+      dockTarget,
+      claimDock,
     }),
-    [sidebarDocked, panelDocked, panel, panelOpen, setPanelOpen, panelLabel, openCommandPalette],
+    [
+      sidebarDocked,
+      canCollapseSidebar,
+      collapsed,
+      onSidebarCollapsedChange,
+      reveal,
+      panelDocked,
+      panel,
+      panelOpen,
+      setPanelOpen,
+      panelLabel,
+      openCommandPalette,
+      scrollElement,
+      panelMode,
+      dockTarget,
+      claimDock,
+    ],
   )
 
   const showDockedPanel = panel !== undefined && panelDocked && dockedPanelOpen
+  const hasDock = panelDocked && (showDockedPanel || docked > 0)
 
   return (
     <ShellContext.Provider value={context}>
-      <div className="grid h-dvh grid-cols-1 bg-canvas lg:grid-cols-[var(--sidebar-width)_minmax(0,1fr)]">
+      <div
+        className={cn(
+          'canvas-ambient grid h-dvh grid-cols-1 overflow-hidden',
+          sidebarDocked && 'gap-(--shell-gap) p-(--shell-gap)',
+          sidebarDocked && 'transition-[grid-template-columns] duration-(--duration-slow) ease-out',
+          sidebarDocked &&
+            (hasDock
+              ? collapsed
+                ? 'grid-cols-[0px_minmax(0,1fr)_var(--panel-width)]'
+                : 'grid-cols-[var(--sidebar-width)_minmax(0,1fr)_var(--panel-width)]'
+              : collapsed
+                ? 'grid-cols-[0px_minmax(0,1fr)]'
+                : 'grid-cols-[var(--sidebar-width)_minmax(0,1fr)]'),
+        )}
+      >
         {sidebarDocked ? (
-          <aside aria-label={t('shell.sidebar')} className="flex min-h-0 flex-col">
-            {sidebar}
-          </aside>
+          // The column stays in the grid, empty while collapsed; the sidebar itself
+          // slides off to the left, and back in as a floating layer when peeking.
+          <div className="min-h-0 min-w-0">
+            <aside
+              ref={panelRef}
+              aria-label={t('shell.sidebar')}
+              inert={collapsed && !peeking}
+              className={cn(
+                'flex h-full w-(--sidebar-width) flex-col rounded-lg',
+                'transition-[translate] duration-(--duration-slow) ease-out',
+                collapsed
+                  ? 'glass fixed inset-y-(--shell-gap) left-(--shell-gap) z-(--z-float) h-auto'
+                  : 'glass-chrome',
+                collapsed && !peeking && '-translate-x-[calc(100%+var(--shell-gap)*2)]',
+              )}
+            >
+              {sidebar}
+            </aside>
+            {collapsed && !peeking ? <SidebarEdge onReach={reveal} /> : null}
+          </div>
         ) : (
           <DialogPrimitive.Root open={drawerOpen} onOpenChange={setDrawerOpen}>
             <DialogPrimitive.Portal>
-              <DialogPrimitive.Overlay className="fixed inset-0 z-40 bg-overlay" />
+              <DialogPrimitive.Overlay className={veilClasses} />
               <DialogPrimitive.Content
                 aria-describedby={undefined}
-                className="fixed inset-y-0 left-0 z-40 flex w-(--sidebar-width) max-w-[calc(100vw-3rem)] flex-col bg-canvas shadow-dialog outline-none"
+                className={cn(
+                  'glass fixed inset-y-(--shell-gap) left-(--shell-gap) z-(--z-modal) flex w-76 max-w-[calc(100vw-3.5rem)] flex-col rounded-xl outline-none',
+                  'data-[state=open]:anim-sheet-left data-[state=closed]:anim-sheet-left-out',
+                )}
               >
                 <DialogPrimitive.Title className="sr-only">
                   {t('shell.sidebar')}
                 </DialogPrimitive.Title>
-                {sidebar}
+                <ModalLayer>{sidebar}</ModalLayer>
               </DialogPrimitive.Content>
             </DialogPrimitive.Portal>
           </DialogPrimitive.Root>
         )}
 
         <div
+          ref={setSheet}
           className={cn(
-            'grid min-h-0 overflow-hidden bg-surface',
-            'lg:my-2 lg:mr-2 lg:rounded-lg lg:border lg:border-border-canvas',
-            showDockedPanel ? 'grid-cols-[minmax(0,1fr)_var(--panel-width)]' : 'grid-cols-1',
+            'group/sheet paper relative flex min-h-0 min-w-0 flex-col overflow-hidden',
+            sidebarDocked ? 'rounded-lg' : 'shadow-none',
           )}
         >
-          <div className="flex min-h-0 min-w-0 flex-col">
-            {topBar}
-            <main className="min-h-0 flex-1 overflow-y-auto">{children}</main>
-          </div>
-
-          {showDockedPanel ? (
-            <aside
-              aria-label={panelLabel}
-              className="flex min-h-0 flex-col border-l border-border bg-panel"
-            >
-              {panel}
-            </aside>
-          ) : null}
+          {topBar}
+          <main
+            ref={setScrollElement}
+            className="min-h-0 flex-1 scroll-pt-[calc(var(--topbar-height)+var(--space-3))] overflow-y-auto pt-(--topbar-height)"
+          >
+            {children}
+          </main>
         </div>
+
+        {/* Docked panels render here, as siblings of the sheet. */}
+        <div ref={setDockTarget} className="contents" />
+        {showDockedPanel ? (
+          <aside
+            aria-label={panelLabel}
+            className="glass-chrome flex min-h-0 min-w-0 flex-col overflow-hidden rounded-lg"
+          >
+            {panel}
+          </aside>
+        ) : null}
       </div>
 
       {panel !== undefined && !panelDocked ? (
         <DialogPrimitive.Root open={overlayPanelOpen} onOpenChange={setOverlayPanelOpen}>
           <DialogPrimitive.Portal>
-            <DialogPrimitive.Overlay className="fixed inset-0 z-40 bg-overlay" />
+            <DialogPrimitive.Overlay className={veilClasses} />
             <DialogPrimitive.Content
               aria-describedby={undefined}
-              className="fixed inset-y-0 right-0 z-40 flex w-(--panel-width) max-w-full flex-col bg-panel shadow-dialog outline-none"
+              className={phone ? phoneSheetClasses : overlaySheetClasses}
             >
               <DialogPrimitive.Title className="sr-only">{panelLabel}</DialogPrimitive.Title>
               {panel}
@@ -132,7 +242,12 @@ export function AppShell({
         </DialogPrimitive.Root>
       ) : null}
 
-      <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} commands={commands} />
+      <CommandPalette
+        open={paletteOpen}
+        onOpenChange={setPaletteOpen}
+        commands={commands}
+        search={paletteSearch}
+      />
     </ShellContext.Provider>
   )
 }

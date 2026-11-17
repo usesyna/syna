@@ -1,0 +1,59 @@
+{
+  "what": {
+    "workspace": "An export is a zip with your pages as Markdown, your databases as Markdown and CSV, your whiteboards as JSON, the memory items and facts, and every attachment.",
+    "project": "An export of {{project}} is a zip with its pages as Markdown, its databases as Markdown and CSV, its whiteboards as JSON, its memory items and facts, and its attachments.",
+    "access": "It holds what you can read at the moment it is prepared, so anything above your level, or in a private project you are not part of, is never included.",
+    "left": "Comments, your personal Ask Syna conversations, automation rules, public link settings and the configuration and secrets of connections are left out on purpose."
+  },
+  "request": {
+    "workspace": "Export this workspace",
+    "project": "Export this project",
+    "background": "It is prepared in the background; you can leave this page.",
+    "tooMany": "Two of your exports are already being prepared. Wait for one to finish, then ask again."
+  },
+  "running": {
+    "title": "Preparing your export",
+    "queued": "Waiting to start",
+    "working": "Working",
+    "hint": "You can leave this page. The file will be here when it is ready."
+  },
+  "stage": {
+    "pages": "Collecting pages",
+    "memory": "Collecting memory",
+    "attachments": "Collecting files",
+    "packing": "Packing the archive"
+  },
+  "earlier": {
+    "title": "Your exports",
+    "none": "You haven't exported anything yet.",
+    "until": "available until {{date}}",
+    "download": "Download"
+  },
+  "status": {
+    "failed": "Failed",
+    "expired": "Expired"
+  },
+  "failed": {
+    "no_access": "Stopped: you no longer have access.",
+    "too_large": "Too large to export at once.",
+    "failed": "It didn't finish."
+  },
+  "counts": {
+    "pages_one": "{{formatted}} page",
+    "pages_other": "{{formatted}} pages",
+    "databases_one": "{{formatted}} database",
+    "databases_other": "{{formatted}} databases",
+    "whiteboards_one": "{{formatted}} whiteboard",
+    "whiteboards_other": "{{formatted}} whiteboards",
+    "memory_items_one": "{{formatted}} memory item",
+    "memory_items_other": "{{formatted}} memory items",
+    "facts_one": "{{formatted}} fact",
+    "facts_other": "{{formatted}} facts",
+    "attachments_one": "{{formatted}} attachment",
+    "attachments_other": "{{formatted}} attachments"
+  },
+  "section": {
+    "title": "Export",
+    "lead": "Take a copy of what you can read here, in formats other tools understand."
+  }
+}

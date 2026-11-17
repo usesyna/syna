@@ -1,17 +1,31 @@
 """Automation rules: defaults, triggers, actions, the trust model, limits and the API."""
 
+import asyncio
+import importlib.util
+import json
 import uuid
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 import pytest
-from sqlalchemy import select, text, update
+from alembic.migration import MigrationContext
+from alembic.operations import Operations
+from sqlalchemy import Connection, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from syna import events
+from syna import events, llm
+from syna.audiences import service as audiences
+from syna.audit.models import AuditEvent
 from syna.automations import engine, schedule, triggers
-from syna.automations.models import AutomationRule, RunStatus
+from syna.automations.models import (
+    AutomationOutboundWrite,
+    AutomationRule,
+    AutomationRun,
+    RunStatus,
+)
 from syna.automations.schemas import RuleScheduleTrigger
 from syna.connections import engine as connections_engine
+from syna.connections import service as connections_service
 from syna.connections import tasks as connections_tasks
 from syna.db import SessionLocal
 from syna.jobs import app as jobs_app
@@ -33,7 +47,7 @@ from .automation_support import (
     runs_of,
     waiting_jobs,
 )
-from .conftest import Api, World
+from .conftest import BACKEND_DIR, Api, World
 from .connection_fakes import Scenario, install
 from .search_support import imported, note, run_jobs
 from .test_two_step import enrol
@@ -67,6 +81,50 @@ async def facts_of(item_id: uuid.UUID) -> list[MemoryItem]:
 
 
 # --- Defaults ---------------------------------------------------------------
+
+
+def _leave_conversations_out(connection: Connection) -> None:
+    """Run the migration that takes conversations out of the default rules of a workspace."""
+    versions = Path(BACKEND_DIR, "migrations", "versions")
+    path = next(versions.glob("*_default_rules_leave_conversations_out.py"))
+    spec = importlib.util.spec_from_file_location("leave_conversations_out", path)
+    assert spec is not None
+    assert spec.loader is not None
+    migration = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(migration)
+    with Operations.context(MigrationContext.configure(connection)):
+        migration.upgrade()
+
+
+async def test_default_rules_created_before_conversations_leave_them_out_unedited(
+    world: World, db: AsyncSession
+) -> None:
+    """A workspace older than messaging: its defaults follow, an edited one stays edited."""
+    for key, before in {
+        "summarise_long_items": {"kinds": ["source"]},
+        "extract_facts": {"kinds": ["source"], "exclude_source_types": ["manual"]},
+        "classify_by_type": {"kinds": ["source"], "labels": ["decision"]},
+    }.items():
+        await db.execute(
+            update(AutomationRule)
+            .where(AutomationRule.workspace_id == uuid.UUID(world.acme))
+            .where(AutomationRule.default_key == key)
+            .values(conditions=before)
+        )
+    await db.commit()
+
+    for _ in range(2):  # Running it again changes nothing.
+        await (await db.connection()).run_sync(_leave_conversations_out)
+        await db.commit()
+
+    listed = {rule["default_key"]: rule for rule in await rules(world.admin, world.acme)}
+    assert not listed["summarise_long_items"]["edited"]
+    assert not listed["extract_facts"]["edited"]
+    assert listed["extract_facts"]["conditions"]["exclude_source_types"] == ["manual", "messaging"]
+    assert listed["classify_by_type"]["edited"]
+    assert listed["classify_by_type"]["conditions"]["labels"] == ["decision"]
+    assert listed["classify_by_type"]["conditions"]["exclude_source_types"] == ["messaging"]
+    assert listed["weekly_digest"]["conditions"]["exclude_source_types"] == []
 
 
 async def test_default_rules_ship_with_every_workspace_and_can_be_edited_and_restored(
@@ -426,6 +484,96 @@ async def test_connection_actions_interpolate_whitelisted_fields_only(
     )
 
 
+async def test_a_connection_action_never_sends_content_beyond_its_projects_audience(
+    world: World, scenario: Scenario, db: AsyncSession
+) -> None:
+    from .test_connections_api import activate
+    from .test_connections_api import create as create_connection
+
+    await only_defaults(world.acme)
+    # Held in General, which the whole workspace reads.
+    connection = await activate(world.owner, await create_connection(world.owner, world.acme))
+    action = {
+        "type": "connection_action",
+        "connection_id": connection["id"],
+        "action": "create_note",
+        "inputs": {"title": "{{item.title}}"},
+    }
+    rule = {
+        "name": "Copy out",
+        "trigger": {"type": "memory_item", "debounce_seconds": 0},
+        "conditions": {"text_contains": "copy out"},
+        "action": action,
+    }
+    url = f"/workspaces/{world.acme}/automation-rules"
+
+    # Secret is private: its readers are fewer than the connection's.
+    scoped = await world.owner.client.post(url, json={**rule, "project_id": world.secret})
+    assert scoped.status_code == 422
+    assert scoped.json()["code"] == "automation_rule.connection_audience"
+    named = await world.owner.client.post(
+        url, json={**rule, "conditions": {"project_ids": [world.secret]}}
+    )
+    assert named.json()["code"] == "automation_rule.connection_audience"
+
+    # A workspace-wide rule passes, and refuses each item of a narrower project when it runs.
+    everywhere = await create_rule(world.owner, world.acme, **rule)
+    shared = await note(db, world.owner, world.general, "Roadmap", "Please copy out.")
+    hidden = await note(db, world.owner, world.secret, "Acquisition", "Please copy out.")
+    await db.commit()
+    await run_due()
+
+    assert scenario.actions_run == ["Roadmap"]
+    runs = await runs_of(everywhere["id"])
+    assert sorted((run.target_id, run.written_count, run.skipped) for run in runs) == sorted(
+        [(shared.id, 1, {}), (hidden.id, 0, {"confidentiality": 1})]
+    )
+
+
+async def test_what_a_rule_wrote_in_a_source_triggers_no_rule_when_it_comes_back(
+    world: World, model: FakeModel, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from .connection_fakes import COMMENTS_URL, item
+    from .test_connections_api import activate
+    from .test_connections_api import create as create_connection
+
+    scenario = install(monkeypatch, Scenario(pages=[[item(1)]]))
+    await only_defaults(world.acme)
+    connection = await activate(world.admin, await create_connection(world.admin, world.acme))
+    await connections_engine.run_sync(uuid.UUID(connection["id"]), force=True)
+    await create_rule(
+        world.admin,
+        world.acme,
+        name="Answer follow-ups",
+        project_id=world.general,
+        trigger={"type": "memory_item", "debounce_seconds": 0},
+        conditions={"text_contains": "please follow up"},
+        action={
+            "type": "connection_action",
+            "connection_id": connection["id"],
+            "action": "comment",
+            "inputs": {"item": "1", "text": "Please follow up: {{item.title}}"},
+        },
+    )
+    await note(db, world.admin, world.general, "Call Dana", "Please follow up.")
+    await db.commit()
+    await run_due()
+    assert scenario.actions_run == ["comment on 1"]
+
+    # The source sends the comment back, as a new item of the connection.
+    await imported(
+        db,
+        world.general,
+        "Comment",
+        "Please follow up: Call Dana",
+        connection_id=uuid.UUID(connection["id"]),
+        source_type="fake",
+        url=f"{COMMENTS_URL}/1",
+    )
+    await run_due()
+    assert scenario.actions_run == ["comment on 1"]
+
+
 async def test_a_connection_action_skips_what_its_owner_cannot_reach(
     world: World, model: FakeModel, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -485,6 +633,55 @@ async def test_a_connection_action_skips_what_its_owner_cannot_reach(
         None,
     )
     assert (await load_rule(paused["id"])).paused_at is None
+
+
+async def test_a_connection_action_whose_source_does_not_answer_fails_the_run_once(
+    world: World, model: FakeModel, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The action goes through the connections service: its time limit applies, nothing retries."""
+    from .connection_fakes import item
+    from .test_connections_api import activate
+    from .test_connections_api import create as create_connection
+
+    scenario = install(monkeypatch, Scenario(pages=[[item(1)]]))
+    scenario.action_release = asyncio.Event()  # Never set: the source does not answer.
+    monkeypatch.setattr(connections_service, "ACTION_TIMEOUT_SECONDS", 0.2)
+    await only_defaults(world.acme)
+    connection = await activate(world.admin, await create_connection(world.admin, world.acme))
+    await connections_engine.run_sync(uuid.UUID(connection["id"]), force=True)
+    rule = await create_rule(
+        world.admin,
+        world.acme,
+        name="Comment",
+        project_id=world.general,
+        trigger={"type": "memory_item", "debounce_seconds": 0},
+        conditions={"text_contains": "please follow up"},
+        action={
+            "type": "connection_action",
+            "connection_id": connection["id"],
+            "action": "comment",
+            "inputs": {"item": "1", "text": "{{item.title}}"},
+        },
+    )
+    await note(db, world.admin, world.general, "Call Dana", "Please follow up.")
+    await run_due()
+    await run_due()
+
+    assert scenario.action_started.is_set()
+    assert scenario.actions_run == []
+    [run] = await runs_of(rule["id"])
+    assert (run.status, run.attempts) == (RunStatus.FAILED, 1)
+    assert run.error == (
+        "The connection refused the action: The source did not answer in time. "
+        "Check in the source whether the change was made before trying again."
+    )
+    assert await waiting_jobs() == []
+    audited = await db.scalar(
+        select(AuditEvent).where(
+            AuditEvent.action == "connection.run_action", AuditEvent.outcome == "failure"
+        )
+    )
+    assert audited.details["error_code"] == "source_unavailable"
 
 
 # --- Trust: the owner's access ----------------------------------------------------
@@ -672,6 +869,38 @@ async def test_the_daily_budget_of_model_calls_stops_runs(
     assert len(model.bodies) == 1
 
 
+async def test_dry_runs_and_runs_share_the_daily_budget(
+    world: World, model: FakeModel, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(engine, "DAILY_MODEL_CALLS", 2)
+    await only_defaults(world.acme)
+    rule = await create_rule(
+        world.admin,
+        world.acme,
+        name="Summaries",
+        project_id=world.general,
+        trigger={"type": "manual"},
+        action={"type": "summarise", "min_chars": 10},
+    )
+    item = await note(db, world.admin, world.general, "Plan", LONG)
+    await db.commit()
+    url = f"/automation-rules/{rule['id']}/dry-run"
+
+    statuses = []
+    for _ in range(3):
+        tried = await world.admin.client.post(url, json={"item_id": str(item.id)})
+        assert tried.status_code == 200, tried.text
+        statuses.append(tried.json()["status"])
+    assert statuses == ["would_write", "would_write", "skipped"]
+    assert len(model.bodies) == 2
+
+    await world.admin.client.post(f"/automation-rules/{rule['id']}/run")
+    await run_due()
+    [run] = await runs_of(rule["id"])
+    assert run.skipped == {"budget": 1}
+    assert len(model.bodies) == 2
+
+
 async def test_rate_limited_runs_are_put_back_for_later(
     world: World, model: FakeModel, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -757,6 +986,38 @@ async def test_a_dry_run_shows_the_result_and_writes_nothing(
     assert hidden.status_code == 404
     viewer = await world.viewer.client.post(url, json={"item_id": str(item.id)})
     assert viewer.status_code == 403
+
+
+async def test_a_dry_run_shows_nothing_of_an_item_raised_while_the_model_answered(
+    world: World, model: FakeModel, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await only_defaults(world.acme)
+    rule = await create_rule(
+        world.admin,
+        world.acme,
+        name="Facts",
+        project_id=world.general,
+        trigger={"type": "manual"},
+        action={"type": "extract_facts", "min_chars": 10},
+    )
+    item = await note(db, world.admin, world.general, "Plan", LONG)
+    original = llm.complete
+
+    async def complete(*args, **kwargs):
+        completion = await original(*args, **kwargs)
+        async with SessionLocal() as session:
+            await memory.raise_level(session, world.owner.principal, item.id, 20)
+            await session.commit()
+        return completion
+
+    monkeypatch.setattr(llm, "complete", complete)
+    tried = await world.editor.client.post(
+        f"/automation-rules/{rule['id']}/dry-run", json={"item_id": str(item.id)}
+    )
+
+    assert tried.status_code == 409, tried.text
+    assert tried.json()["code"] == "automation_rule.action_failed"
+    assert "launch" not in tried.text
 
 
 # --- Permissions ----------------------------------------------------------------------
@@ -922,3 +1183,250 @@ async def test_the_workspace_time_zone_must_be_known(world: World) -> None:
     assert unknown.status_code == 422
     changed = await world.owner.client.patch(url, json={"time_zone": "Europe/Rome"})
     assert changed.json()["time_zone"] == "Europe/Rome"
+
+
+async def test_a_dry_run_of_a_page_rule_shows_only_what_the_caller_can_read(
+    api: Api, world: World, db: AsyncSession
+) -> None:
+    await only_defaults(world.acme, "weekly_digest")
+    rule = await default_rule(world.owner, world.acme, "weekly_digest")
+    board = await api.create_project(world.owner, world.acme, "Board", default_level_rank=30)
+    layoffs = await note(db, world.owner, board["id"], "Layoffs", "Plan.")
+    hiring = await note(db, world.owner, board["id"], "Hiring", "Two hires.", level_rank=10)
+    url = f"/automation-rules/{rule['id']}/dry-run"
+
+    # The admin (clearance 20) sees what they can read, never what only the owner can.
+    tried = await world.admin.client.post(url, json={})
+    assert tried.status_code == 200, tried.text
+    shown = json.dumps(tried.json())
+    assert "Hiring" in shown
+    assert str(hiring.id) in shown
+    assert "Layoffs" not in shown
+    assert str(layoffs.id) not in shown
+
+    # Once the digest of Board is a page above the admin's clearance, its preview is not theirs.
+    await world.owner.client.post(f"/automation-rules/{rule['id']}/run")
+    await run_due()
+    page = await db.scalar(
+        select(Page).where(Page.project_id == uuid.UUID(board["id"]), Page.title == "Weekly digest")
+    )
+    assert page is not None
+    assert (await world.admin.client.get(f"/pages/{page.id}")).status_code == 404
+    await note(db, world.owner, board["id"], "Offsite", "In May.", level_rank=10)
+    assert "Offsite" in json.dumps((await world.owner.client.post(url, json={})).json())
+    tried = await world.admin.client.post(url, json={})
+    assert tried.status_code == 200, tried.text
+    assert "Offsite" not in json.dumps(tried.json())
+
+
+async def test_run_history_and_overview_show_only_what_the_caller_may_know(
+    world: World, model: FakeModel, db: AsyncSession
+) -> None:
+    await only_defaults(world.acme)
+    rule = await create_rule(
+        world.owner,
+        world.acme,
+        name="Summaries",
+        project_id=world.general,
+        trigger={"type": "memory_item", "debounce_seconds": 0},
+        action={"type": "summarise", "min_chars": 10},
+    )
+    shared = await note(db, world.owner, world.general, "Plan", LONG)
+    hidden = await note(db, world.owner, world.general, "Board", LONG, level_rank=30)
+    await db.commit()
+    await run_due()
+    await world.owner.client.post(f"/automation-rules/{rule['id']}/run")
+    await run_due()
+    url = f"/automation-rules/{rule['id']}/runs"
+
+    everything = (await world.owner.client.get(url)).json()["items"]
+    assert {run["target_id"] for run in everything} == {str(shared.id), str(hidden.id), None}
+    # The editor (clearance 10) sees the run on what they can read, not the others.
+    seen = await world.editor.client.get(url)
+    assert seen.status_code == 200, seen.text
+    assert [run["target_id"] for run in seen.json()["items"]] == [str(shared.id)]
+
+    overview = f"/workspaces/{world.acme}/automation-overview"
+    full = (await world.owner.client.get(overview)).json()
+    [mine] = [entry for entry in full["rules"] if entry["id"] == rule["id"]]
+    assert mine["runs_24h"] == 3
+    assert full["model_calls_24h"] >= 2
+    partial = (await world.editor.client.get(overview)).json()
+    [theirs] = [entry for entry in partial["rules"] if entry["id"] == rule["id"]]
+    # Counted over the runs they may know of: the run on what they read.
+    assert (theirs["runs_24h"], theirs["failures_24h"]) == (1, 0)
+    [their_run] = seen.json()["items"]
+    assert theirs["last_run_at"] == their_run["created_at"]
+    assert (partial["model_calls_24h"], partial["cost_usd_24h"]) == (None, None)
+
+
+async def test_equal_clearance_shows_no_run_on_a_private_audience(
+    world: World, api: Api, model: FakeModel, db: AsyncSession
+) -> None:
+    await only_defaults(world.acme)
+    bob = await api.join(world.owner, world.acme, "bob@example.com", clearance_rank=10)
+    rule = await create_rule(
+        world.editor,
+        world.acme,
+        name="Summaries",
+        project_id=world.general,
+        trigger={"type": "memory_item", "debounce_seconds": 0},
+        action={"type": "summarise", "min_chars": 10},
+    )
+    dm = await audiences.create_audience(db, uuid.UUID(world.acme), [world.editor.id])
+    private = await imported(db, world.general, "Board", LONG, level_rank=0, audience_id=dm.id)
+    await run_due()
+    await world.editor.client.post(f"/automation-rules/{rule['id']}/run")
+    await run_due()
+    url = f"/automation-rules/{rule['id']}/runs"
+    mine = (await world.editor.client.get(url)).json()["items"]
+    assert str(private.id) in {run["target_id"] for run in mine}
+
+    # Bob is cleared as high as the rule's owner, but not in the audience.
+    theirs = await bob.client.get(url)
+    assert theirs.status_code == 200, theirs.text
+    assert theirs.json()["items"] == []
+    overview = (await bob.client.get(f"/workspaces/{world.acme}/automation-overview")).json()
+    [entry] = [entry for entry in overview["rules"] if entry["id"] == rule["id"]]
+    assert (entry["runs_24h"], entry["failures_24h"], entry["last_run_at"]) == (0, 0, None)
+
+
+async def test_scheduled_batches_skip_no_matching_item(
+    world: World, model: FakeModel, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Conditions before the limit, oldest first, and the rest in a batch that follows."""
+    monkeypatch.setattr(engine, "BATCH_LIMIT", 2)
+    await only_defaults(world.acme)
+    rule = await create_rule(
+        world.admin,
+        world.acme,
+        name="Zebra summaries",
+        project_id=world.general,
+        trigger={"type": "manual"},
+        conditions={"text_contains": "zebra"},
+        action={"type": "summarise", "min_chars": 100},
+    )
+    wanted = []
+    for index in range(3):
+        wanted.append(await note(db, world.editor, world.general, f"Z{index}", f"{LONG} zebra"))
+        await db.commit()
+    # Newer, and not matching: they must not take the places of the matching ones.
+    for index in range(3):
+        await note(db, world.editor, world.general, f"Other {index}", LONG)
+        await db.commit()
+
+    await world.admin.client.post(f"/automation-rules/{rule['id']}/run")
+    await run_due()
+
+    runs = await runs_of(rule["id"])
+    assert sum(run.written_count for run in runs) == 3
+    assert len(runs) >= 2
+    for item in wanted:
+        assert (await item_of(item.id)).summary is not None
+    # Nothing is left behind or done twice by the next run.
+    await world.admin.client.post(f"/automation-rules/{rule['id']}/run")
+    await run_due()
+    assert sum(run.written_count for run in await runs_of(rule["id"])) == 3
+
+
+async def _abandoned(rule_id: str, item: MemoryItem) -> uuid.UUID:
+    """A run a dead worker left running on an item, its lease over."""
+    async with SessionLocal() as session:
+        run = AutomationRun(
+            rule_id=uuid.UUID(rule_id),
+            workspace_id=item.workspace_id,
+            trigger="memory_item",
+            dedupe_key=f"item:{item.id}:{item.content_hash}",
+            status=RunStatus.RUNNING,
+            target_type="memory_item",
+            target_id=item.id,
+            lease_until=datetime.now(UTC) - timedelta(seconds=1),
+        )
+        session.add(run)
+        await session.commit()
+        return run.id
+
+
+async def test_runs_left_running_by_a_dead_worker_are_run_again(
+    world: World, model: FakeModel, db: AsyncSession
+) -> None:
+    await only_defaults(world.acme)
+    rule = await create_rule(
+        world.admin,
+        world.acme,
+        name="Summaries",
+        project_id=world.general,
+        trigger={"type": "memory_item", "debounce_seconds": 0},
+        action={"type": "summarise", "min_chars": 10},
+    )
+    redelivered = await note(db, world.admin, world.general, "Plan", LONG)
+    await db.commit()
+    await _abandoned(rule["id"], redelivered)
+    # The job comes again soon after: the run is taken over, not dropped.
+    await run_due()
+    assert (await item_of(redelivered.id)).summary is not None
+
+    # No job at all: the sweeper finds the run and queues it again.
+    await world.admin.client.patch(f"/automation-rules/{rule['id']}", json={"enabled": False})
+    lost = await note(db, world.admin, world.general, "Budget", LONG)
+    await db.commit()
+    await run_due()
+    await world.admin.client.patch(f"/automation-rules/{rule['id']}", json={"enabled": True})
+    await _abandoned(rule["id"], lost)
+    async with SessionLocal() as session:
+        assert await engine.recover_abandoned(session) == 1
+        await session.commit()
+    await run_due()
+    assert (await item_of(lost.id)).summary is not None
+    [run] = [run for run in await runs_of(rule["id"]) if run.target_id == lost.id]
+    assert (run.status, run.attempts) == (RunStatus.SUCCEEDED, 2)
+
+
+async def test_an_action_that_may_have_been_delivered_is_not_sent_again(
+    world: World, scenario: Scenario, db: AsyncSession
+) -> None:
+    from .test_connections_api import activate
+    from .test_connections_api import create as create_connection
+
+    await only_defaults(world.acme)
+    connection = await activate(world.admin, await create_connection(world.admin, world.acme))
+    rule = await create_rule(
+        world.admin,
+        world.acme,
+        name="Copy",
+        project_id=world.general,
+        trigger={"type": "memory_item", "debounce_seconds": 0},
+        conditions={"text_contains": "copy me"},
+        action={
+            "type": "connection_action",
+            "connection_id": connection["id"],
+            "action": "create_note",
+            "inputs": {"title": "{{item.title}}"},
+        },
+    )
+    await world.admin.client.patch(f"/automation-rules/{rule['id']}", json={"enabled": False})
+    item = await note(db, world.admin, world.general, "Plan", "Please copy me.")
+    await db.commit()
+    await run_due()
+    await world.admin.client.patch(f"/automation-rules/{rule['id']}", json={"enabled": True})
+    # The worker sent the action, then died before it knew the answer.
+    run_id = await _abandoned(rule["id"], item)
+    async with SessionLocal() as session:
+        session.add(
+            AutomationOutboundWrite(
+                workspace_id=item.workspace_id,
+                rule_id=uuid.UUID(rule["id"]),
+                connection_id=uuid.UUID(connection["id"]),
+                key=f"{run_id}:{item.id}",
+                status="started",
+            )
+        )
+        await session.commit()
+        assert await engine.recover_abandoned(session) == 1
+        await session.commit()
+    await run_due()
+
+    assert scenario.actions_run == []
+    [run] = await runs_of(rule["id"])
+    assert run.status is RunStatus.FAILED
+    assert "may have been delivered" in (run.error or "")

@@ -45,8 +45,10 @@ website-dev:
 
 # --- Production (docker-compose.prod.yml, configured by .env.production) ---
 
+# The published images (SYNA_IMAGE_PREFIX and SYNA_VERSION in the env file), or with
+# BUILD=1 (`make up BUILD=1`) images built from this checkout.
 SYNA_ENV_FILE ?= .env.production
-PROD := SYNA_ENV_FILE=$(SYNA_ENV_FILE) docker compose -f docker-compose.prod.yml --env-file $(SYNA_ENV_FILE)
+PROD := SYNA_ENV_FILE=$(SYNA_ENV_FILE) docker compose -f docker-compose.prod.yml $(if $(BUILD),-f docker-compose.build.yml) --env-file $(SYNA_ENV_FILE)
 
 .PHONY: up down logs upgrade setup-token env-check
 
@@ -54,7 +56,7 @@ env-check:
 	@test -f $(SYNA_ENV_FILE) || { echo "Missing $(SYNA_ENV_FILE): cp .env.production.example $(SYNA_ENV_FILE) and fill it in"; exit 1; }
 
 up: env-check
-	$(PROD) up -d --build --wait
+	$(PROD) up -d $(if $(BUILD),--build) --wait
 
 down: env-check
 	$(PROD) down
@@ -62,10 +64,10 @@ down: env-check
 logs: env-check
 	$(PROD) logs -f --tail 100
 
-# Pull the latest code, rebuild the images, migrate and restart.
+# Pull the latest code and images (or rebuild them), migrate and restart.
 upgrade: env-check
 	git pull --ff-only
-	$(PROD) build --pull
+	$(if $(BUILD),$(PROD) build --pull,$(PROD) pull)
 	$(PROD) up -d --wait
 
 # The token asked by the first-time setup page.

@@ -80,6 +80,7 @@ class PublicLinkPreview(BaseModel):
     """Exactly what would become public, as of now, if the caller confirmed it."""
 
     title: str
+    project_id: uuid.UUID
     level_rank: int
     include_subpages: bool
     subpages: int = Field(description="Sub-pages that would be readable through the link.")
@@ -90,10 +91,17 @@ class PublicLinkPreview(BaseModel):
     living_blocks: int = Field(
         description="Living blocks in those pages: they are never public and are left out."
     )
+    embedded_whiteboards: int = Field(
+        description="Whiteboards embedded in those pages: they are never public and are left "
+        "out. Whiteboards nested under the pages are never part of a link either."
+    )
+    embedded_databases: int = Field(
+        description="Databases shown inside those pages: they are never public and are left out."
+    )
     workspace_name_shown: bool
     page_ids: list[uuid.UUID] = Field(
         description="The pages confirming publishes, the shared page first: send them back "
-        "with the confirmation so that nothing else is published."
+        "with the confirmation, with `attachment_ids`, `level_rank` and `project_id`."
     )
     attachment_ids: list[uuid.UUID] = Field(
         description="The files confirming makes downloadable; send them back the same way."
@@ -108,19 +116,31 @@ class PublicLinkPreview(BaseModel):
     )
 
 
-class _ConfirmedScope(BaseModel):
+_STALE = (
+    " When anything differs from what confirming would publish now, the answer is 409 "
+    "`public_link.preview_stale` with the fresh preview in `params.preview`: show it and "
+    "confirm that one."
+)
+
+
+class ConfirmedScope(BaseModel):
+    """The preview being confirmed, sent back as it was received."""
+
     page_ids: list[uuid.UUID] | None = Field(
-        default=None,
-        description="The `page_ids` of the preview being confirmed: pages not in it stay "
-        "unpublished. Omitted: every page that qualifies at the time of the call.",
+        default=None, description="The `page_ids` of the preview." + _STALE
     )
     attachment_ids: list[uuid.UUID] | None = Field(
-        default=None,
-        description="The `attachment_ids` of the preview being confirmed; same rule.",
+        default=None, description="The `attachment_ids` of the preview."
+    )
+    level_rank: int | None = Field(default=None, description="The `level_rank` of the preview.")
+    project_id: uuid.UUID | None = Field(
+        default=None, description="The `project_id` of the preview."
     )
 
 
-class PublicLinkCreate(_ConfirmedScope):
+class PublicLinkCreate(ConfirmedScope):
+    """The four fields of the preview are required (422 ``public_link.scope_required``)."""
+
     include_subpages: bool = False
     expires_at: AwareDatetime | None = None
     confirm: bool = Field(
@@ -129,11 +149,13 @@ class PublicLinkCreate(_ConfirmedScope):
     )
 
 
-class PublicLinkUpdate(_ConfirmedScope):
+class PublicLinkUpdate(ConfirmedScope):
     """Fields absent keep their value. A change that shows more needs ``confirm``.
 
-    Resuming and turning sub-pages on confirm again what is published: the pages
-    and files of the preview (``page_ids``, ``attachment_ids``), and nothing else.
+    Resuming (also to take a link over) and turning sub-pages on confirm again
+    what is published: they need the preview's ``page_ids``, ``attachment_ids``,
+    ``level_rank`` and ``project_id`` (422 ``public_link.scope_required``
+    without them), and publish exactly that.
     """
 
     include_subpages: bool | None = None
@@ -177,6 +199,9 @@ class PublicPage(BaseModel):
     id: uuid.UUID
     title: str
     kind: PageKind
+    full_width: bool = Field(
+        description="Whether the page is shown across the whole width of the window."
+    )
     content: dict[str, Any] | None = Field(
         description="ProseMirror JSON, limited to the node types and marks of the editor. "
         "Memory citations read `citationPlaceholder`, pages outside the link "

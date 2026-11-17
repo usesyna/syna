@@ -77,6 +77,16 @@
     "pagePurgeAuto": "Una pagina è stata eliminata definitivamente dopo 30 giorni nel cestino",
     "revisionSave": "{{actor}} ha salvato una versione di una pagina",
     "revisionRestore": "{{actor}} ha ripristinato una versione precedente di una pagina",
+    "conversationCreate": "{{actor}} ha creato {{name}}",
+    "conversationUpdate": "{{actor}} ha modificato {{name}}",
+    "conversationArchive": "{{actor}} ha archiviato {{name}}",
+    "conversationArchiveAuto": "{{name}} è stato archiviato perché non è rimasto nessuno",
+    "conversationUnarchive": "{{actor}} ha riportato {{name}} fuori dall'archivio",
+    "conversationLevel": "{{actor}} ha cambiato il livello del canale {{name}} da {{from}} a {{to}}",
+    "conversationPrivate": "{{actor}} ha reso privato {{name}}",
+    "conversationPublic": "{{actor}} ha reso pubblico {{name}}",
+    "conversationOutOfMemory": "{{actor}} ha escluso {{name}} dalla memoria",
+    "conversationInMemory": "{{actor}} ha lasciato che la memoria impari dal canale {{name}}",
     "unknown": "{{actor}} ha fatto una modifica ({{action}})"
   },
   "actions": {
@@ -115,7 +125,11 @@
     "user_reset_password": "Password reimpostata",
     "instance_setup": "Configurazione dell'istanza",
     "instance_change_settings": "Impostazioni dell'istanza cambiate",
-    "job_retry": "Attività rimessa in coda"
+    "job_retry": "Attività rimessa in coda",
+    "conversation_create": "Canale creato",
+    "conversation_change_level": "Livello del canale cambiato",
+    "conversation_change_visibility": "Canale reso privato o pubblico",
+    "conversation_archive": "Canale archiviato"
   },
   "log": {
     "filters": "Filtri",
@@ -139,5 +153,9 @@
     "page": "Pagina {{page}}",
     "pagination": "Pagine del registro attività",
     "rangeInvalid": "La data di inizio è successiva alla data di fine."
+  },
+  "conversation": {
+    "loading": "un canale",
+    "unavailable": "un canale che non puoi aprire"
   }
 }

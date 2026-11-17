@@ -1,10 +1,15 @@
 import type { TFunction } from 'i18next'
-import { Shield } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import type { Level as ApiLevel } from '@/api/hooks'
-import { Badge, LevelBadge } from '@/components/ui/Badge'
-import type { Level } from '@/components/ui/Badge'
-import { iconXs } from '@/components/ui/icon'
+import {
+  LevelBadge,
+  LevelChevron,
+  LevelShield,
+  levelPlainClasses,
+  levelTagClasses,
+} from '@/components/ui/Badge'
+import type { Level, ShieldFill } from '@/components/ui/Badge'
+import { cn } from '@/lib/cn'
 
 /** The names of the levels every workspace starts with, by rank, as the API names them. */
 export const DEFAULT_NAMES: Record<number, string> = {
@@ -41,24 +46,43 @@ export function levelName(level: Pick<ApiLevel, 'rank' | 'name'>, t: TFunction):
   return key ? t(`levels.${key}`) : level.name
 }
 
+/** The shield step of a rank: the default ranks 0, 10, 20 and 30 fill it a step each. */
+export function shieldFill(rank: number): ShieldFill {
+  return Math.max(0, Math.min(3, Math.floor(rank / 10))) as ShieldFill
+}
+
+interface LevelTagProps {
+  level: ApiLevel
+  /** Drops the fill, for dense lists. */
+  plain?: boolean
+  /** Adds a chevron, for the tag inside a button that changes the level. */
+  chevron?: boolean
+  className?: string
+}
+
 /**
- * A confidentiality level badge for a level of a workspace. A default level
+ * A confidentiality level tag for a level of a workspace. A default level
  * keeps the theme's colors; a renamed, recolored or added one shows its own
  * color on the shield, next to its name.
  */
-export function LevelTag({ level, className }: { level: ApiLevel; className?: string }) {
+export function LevelTag({ level, plain = false, chevron = false, className }: LevelTagProps) {
   const { t } = useTranslation()
   const key = defaultLevelKey(level)
   if (key && level.color.toLowerCase() === DEFAULT_COLORS[level.rank]) {
-    return <LevelBadge level={key} className={className} />
+    return <LevelBadge level={key} plain={plain} chevron={chevron} className={className} />
   }
   return (
-    <Badge
-      icon={<Shield aria-hidden className={iconXs} style={{ color: level.color }} />}
-      className={className}
+    <span
+      className={cn(
+        plain ? levelPlainClasses : cn(levelTagClasses, 'bg-muted'),
+        'text-fg-muted',
+        className,
+      )}
       title={t('levels.label')}
     >
-      {levelName(level, t)}
-    </Badge>
+      <LevelShield fill={shieldFill(level.rank)} style={{ color: level.color }} />
+      <span data-level-label>{levelName(level, t)}</span>
+      {chevron ? <LevelChevron /> : null}
+    </span>
   )
 }

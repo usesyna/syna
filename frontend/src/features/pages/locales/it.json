@@ -1,0 +1,234 @@
+{
+  "untitled": "Senza titolo",
+  "create": {
+    "failed": "Non è stato possibile creare la pagina"
+  },
+  "project": {
+    "pages": "Pagine",
+    "newPage": "Nuova pagina",
+    "trash": "Cestino"
+  },
+  "tree": {
+    "expand": "Espandi {{name}}",
+    "collapse": "Comprimi {{name}}",
+    "newPageIn": "Nuova pagina in {{name}}",
+    "addTo": "Aggiungi a {{name}}",
+    "newSubpage": "Aggiungi dentro {{title}}",
+    "actions": "Azioni per {{title}}",
+    "addSubpage": "Nuova pagina dentro",
+    "rename": "Rinomina",
+    "moveUp": "Sposta su",
+    "moveDown": "Sposta giù",
+    "moveTo": "Sposta in…",
+    "trash": "Sposta nel cestino",
+    "loading": "Caricamento delle pagine",
+    "loadFailed": "Non è stato possibile caricare le pagine.",
+    "retry": "Riprova",
+    "empty": "Ancora nessuna pagina",
+    "showMore_one": "Mostra un'altra pagina",
+    "showMore_other": "Mostra altre {{count}} pagine"
+  },
+  "rename": {
+    "label": "Titolo della pagina",
+    "failed": "Non è stato possibile salvare il nuovo titolo"
+  },
+  "move": {
+    "title": "Sposta “{{title}}”",
+    "lead": "Scegli la pagina in cui inserirla, oppure il primo livello di un progetto. Finisce in fondo, e le pagine al suo interno la seguono.",
+    "destination": "Destinazione",
+    "topLevel": "Primo livello di {{project}}",
+    "current": "Qui ora",
+    "raised": "La pagina di destinazione è {{level}}, quindi anche questa pagina e quelle al suo interno diventano {{level}}. Potrebbero aprirle meno persone.",
+    "cancel": "Annulla",
+    "submit": "Sposta qui",
+    "moved": "“{{title}}” spostata in {{destination}}",
+    "failed": "Non è stato possibile spostare “{{title}}”"
+  },
+  "page": {
+    "titleLabel": "Titolo",
+    "edited": "Modificata {{time}}",
+    "loading": "Caricamento della pagina",
+    "loadingEditor": "Caricamento dell'editor"
+  },
+  "presence": {
+    "mixed": "{{editing}} modificano, {{viewing}} leggono"
+  },
+  "status": {
+    "connecting": "Connessione in corso",
+    "saving": "Salvataggio",
+    "saved": "Salvata",
+    "offline": "Offline, nuovo tentativo in corso",
+    "offlineUnsent": "Offline, le modifiche verranno sincronizzate al tuo ritorno",
+    "stopped": "Salvataggio interrotto",
+    "readOnly": "Sola lettura",
+    "readOnlyHelp": "Puoi leggere questa pagina. Per modificarla serve il ruolo di editor in questo progetto.",
+    "uploading": "Caricamento, {{percent}}%"
+  },
+  "notice": {
+    "signedOutTitle": "La sessione è scaduta",
+    "signedOut": "Accedi di nuovo per continuare a scrivere, poi torna in questa scheda e riconnettiti.",
+    "signedOutUnsent": "Non hai perso niente di quello che hai scritto: resta in questa scheda. Accedi di nuovo in una nuova scheda, poi torna qui e riconnettiti per inviarlo.",
+    "signIn": "Accedi in una nuova scheda",
+    "reconnect": "Riconnetti",
+    "noAccessTitle": "Non hai più accesso a questa pagina",
+    "noAccess": "Qualcuno ha cambiato chi può aprirla, oppure l'ha spostata nel cestino.",
+    "noAccessUnsent": "Qualcuno ha cambiato chi può aprirla, oppure l'ha spostata nel cestino. Le ultime modifiche non sono state salvate: copia quello che ti serve prima di uscire.",
+    "backToProject": "Torna al progetto",
+    "trashedTitle": "Questa pagina è nel cestino",
+    "trashed": "Nel cestino non si può modificare. Verrà eliminata definitivamente il {{date}}, a meno che qualcuno non la ripristini.",
+    "restore": "Ripristina",
+    "tooLargeTitle": "Questa modifica è troppo grande per essere salvata",
+    "tooLarge": "L'ultima modifica, spesso un'immagine o un blocco di contenuto molto grande incollato, supera quello che il server accetta in una volta. Annullala, poi riconnettiti: tutto il resto è ancora qui.",
+    "documentTooLargeTitle": "Questo documento ha raggiunto il limite di dimensione",
+    "documentTooLarge": "Le nuove modifiche non possono più essere salvate. Copia quello che ti serve e sposta parte del contenuto altrove.",
+    "rateLimitedTitle": "Troppe modifiche in un attimo",
+    "rateLimited": "La connessione ha inviato più di quanto il server accetti in un momento. Il tuo lavoro è ancora in questa scheda: riconnettiti per inviarlo."
+  },
+  "gone": {
+    "title": "Questa pagina non è disponibile",
+    "body": "È stata eliminata, oppure non hai accesso. Se pensi di doverla vedere, chiedi a chi ti ha mandato il link.",
+    "back": "Torna al progetto"
+  },
+  "level": {
+    "title": "Livello di riservatezza",
+    "lead": "Una persona apre questa pagina solo se la sua autorizzazione arriva a questo livello. Le pagine al suo interno sono sempre riservate almeno quanto lei.",
+    "choose": "Livello",
+    "current": "Attuale",
+    "floor": "I livelli sotto {{level}} non sono disponibili: la pagina che contiene questa è {{level}}.",
+    "change": "Cambia il livello",
+    "buttonLabel": "Livello di riservatezza: {{level}}. Cambialo",
+    "previewLoading": "Verifica di chi sarebbe coinvolto",
+    "gain_one": "{{count}} persona potrà aprire questa pagina",
+    "gain_other": "{{count}} persone potranno aprire questa pagina",
+    "gain_zero": "Nessun altro potrà aprire questa pagina",
+    "lose_one": "{{count}} persona non potrà più aprire questa pagina",
+    "lose_other": "{{count}} persone non potranno più aprire questa pagina",
+    "lose_zero": "Nessuno perde l'accesso a questa pagina",
+    "namesAndMore_one": "{{names}} e un'altra persona",
+    "namesAndMore_other": "{{names}} e altre {{count}} persone",
+    "raisedDescendants_one": "Anche {{count}} pagina al suo interno passerà a questo livello.",
+    "raisedDescendants_other": "Anche {{count}} pagine al suo interno passeranno a questo livello.",
+    "confirm_one": "Ho capito che {{count}} persona in più potrà leggere questa pagina",
+    "confirm_other": "Ho capito che {{count}} persone in più potranno leggere questa pagina",
+    "confirmNobody": "Ho capito che questa pagina diventa meno riservata",
+    "cancel": "Annulla",
+    "submit": "Cambia livello",
+    "changed": "Questa pagina ora è {{level}}"
+  },
+  "versions": {
+    "title": "Versioni",
+    "close": "Chiudi le versioni",
+    "listLabel": "Versioni, dalla più recente",
+    "loading": "Caricamento delle versioni",
+    "emptyTitle": "Ancora nessuna versione",
+    "emptyBody": "Mentre la pagina viene modificata, Syna ne conserva una versione di tanto in tanto. Salvane una tu per segnare un momento a cui tornare.",
+    "saveTitle": "Salva una versione",
+    "saveHelp": "Conserva la pagina così com'è ora, con un nome se vuoi. Syna conserva anche delle versioni da sola mentre scrivi.",
+    "labelPlaceholder": "Nome, facoltativo",
+    "save": "Salva",
+    "saved": "Versione salvata",
+    "manual": "Versione salvata",
+    "auto": "Conservata in automatico",
+    "restore": "Ripristinata da una versione precedente",
+    "kept": "Conservata il {{when}}",
+    "keptBy": "Conservata il {{when}} da {{name}}",
+    "restoreHelp": "Ripristinare riporta la pagina a questa versione. Il ripristino viene salvato come nuova versione: quello che la pagina contiene ora resta nell'elenco, quindi non si perde nulla.",
+    "restoreThis": "Ripristina questa versione",
+    "restored": "La pagina è tornata alla versione del {{when}}",
+    "closePreview": "Chiudi"
+  },
+  "trash": {
+    "title": "Cestino",
+    "lead": "Le pagine e le lavagne spostate nel cestino restano qui per 30 giorni, poi vengono eliminate definitivamente. Ripristinando una pagina tornano anche le pagine e le lavagne che conteneva.",
+    "listLabel": "Pagine e lavagne nel cestino, dalla più recente",
+    "loading": "Caricamento del cestino",
+    "emptyTitle": "Il cestino è vuoto",
+    "emptyBody": "Le pagine che sposti nel cestino aspettano qui per 30 giorni, così puoi cambiare idea.",
+    "back": "Torna a {{project}}",
+    "forbiddenTitle": "Il cestino è per gli editor",
+    "forbidden": "Puoi leggere le pagine di questo progetto, ma solo gli editor vedono cosa è stato spostato nel cestino.",
+    "trashedAgo": "Spostata nel cestino {{time}}",
+    "purgedOn": "Eliminazione definitiva il {{date}}",
+    "restore": "Ripristina",
+    "restoreLabel": "Ripristina {{title}}",
+    "purge": "Elimina definitivamente",
+    "purgeLabel": "Elimina definitivamente {{title}}",
+    "open": "Apri",
+    "moved": "“{{title}}” spostata nel cestino",
+    "movedHelp": "Resta lì per 30 giorni.",
+    "undo": "Annulla",
+    "restored": "“{{title}}” ripristinata",
+    "failed": "Non è stato possibile spostare la pagina nel cestino",
+    "restoreFailed": "Non è stato possibile ripristinare la pagina",
+    "movedWithBoards_one": "Con lei è andata anche la lavagna che conteneva. Ripristinando la pagina entro 30 giorni tornano entrambe.",
+    "movedWithBoards_other": "Con lei sono andate anche le {{count}} lavagne che conteneva. Ripristinando la pagina entro 30 giorni tornano tutte."
+  },
+  "purge": {
+    "title": "Eliminare definitivamente “{{title}}”?",
+    "body": "Vengono eliminate la pagina e tutte le pagine al suo interno, insieme a tutte le loro versioni.",
+    "final": "Non si può annullare: nessuno, nemmeno un admin, potrà recuperarle.",
+    "cancel": "Tienila",
+    "submit": "Elimina definitivamente",
+    "done": "“{{title}}” eliminata definitivamente"
+  },
+  "editor": {
+    "callout": "Riquadro",
+    "calloutHelp": "Una nota, una decisione o un avviso da non perdere",
+    "calloutTone": "Riquadro: {{tone}}. Cambia il tipo",
+    "tones": {
+      "note": "nota",
+      "decision": "decisione",
+      "warning": "avviso"
+    },
+    "turnInto": "Trasforma in",
+    "duplicate": "Duplica",
+    "columns": {
+      "two": "2 colonne",
+      "twoHelp": "Due blocchi affiancati",
+      "three": "3 colonne",
+      "threeHelp": "Tre blocchi affiancati"
+    }
+  },
+  "upload": {
+    "failed": "Non è stato possibile caricare “{{name}}”"
+  },
+  "icon": {
+    "label": "Icona della pagina",
+    "add": "Aggiungi icona",
+    "change": "Cambia icona",
+    "remove": "Rimuovi icona"
+  },
+  "width": {
+    "full": "Larghezza intera",
+    "failed": "Non è stato possibile cambiare la larghezza. Riprova."
+  },
+  "palette": {
+    "group": "Pagine",
+    "newPage": "Nuova pagina in {{project}}",
+    "fullWidthOn": "Usa tutta la larghezza per questa pagina",
+    "fullWidthOff": "Riporta la pagina alla larghezza di lettura",
+    "recent": "Pagine recenti"
+  },
+  "references": {
+    "group": "Riferimenti",
+    "label": "Inserisci un collegamento o una citazione",
+    "cite": "Cita una memoria",
+    "citeHelp": "Una issue, un fatto o una nota, mostrati a ogni lettore per quello che può vedere",
+    "link": "Collega una pagina",
+    "linkHelp": "Un'altra pagina di questo spazio di lavoro",
+    "pages": "Pagine",
+    "memories": "Memorie",
+    "recent": "Pagine recenti",
+    "type": "Scrivi per trovare una pagina o una memoria",
+    "typeMemory": "Scrivi il titolo di una issue, di un fatto o di una nota",
+    "empty": "Nessun titolo corrisponde. Prova con un'altra parola.",
+    "searching": "Cerco",
+    "insert": "per inserire",
+    "loading": "Cerco il riferimento",
+    "open": "Apri",
+    "fewerReaders_zero": "Nessuna delle {{total}} persone che leggono questa pagina può vederlo: vedono un riferimento riservato.",
+    "fewerReaders_one": "Solo 1 delle {{total}} persone che leggono questa pagina può vederlo; le altre vedono un riferimento riservato.",
+    "fewerReaders_other": "Solo {{readers}} delle {{total}} persone che leggono questa pagina possono vederlo; le altre vedono un riferimento riservato.",
+    "linkedFrom": "Collegata da"
+  }
+}

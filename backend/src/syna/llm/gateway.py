@@ -1,8 +1,11 @@
 """The gateway: every completion and embedding call of Syna goes through here."""
 
+import math
 import uuid
 from collections.abc import AsyncGenerator
 from typing import Any
+
+import anyio
 
 from syna.db import SessionLocal
 from syna.llm import config, middleware, providers
@@ -106,24 +109,61 @@ class CompletionStream:
         await self._events.aclose()
 
 
+# Characters per token when the provider gave no count: fewer than usual, so that an
+# estimate errs on the side of the cost.
+_CHARACTERS_PER_TOKEN = 3
+
+
+def _estimate(model: str, request: CompletionRequest, output: str) -> Usage:
+    """The usage of a stream that ended without the provider's count."""
+    sent = sum(len(message.content) for message in request.messages) + len(request.system or "")
+    return Usage(
+        model,
+        math.ceil(sent / _CHARACTERS_PER_TOKEN),
+        math.ceil(len(output) / _CHARACTERS_PER_TOKEN),
+    )
+
+
+async def _record(call: LlmCall, usage: Usage) -> None:
+    # Shielded: the cancellation of the reader must not cancel the ledger too.
+    with anyio.CancelScope(shield=True):
+        await _finish(call, usage)
+
+
 async def _stream_events(
     call: LlmCall, model_config: ModelConfig, request: CompletionRequest
 ) -> AsyncGenerator[str | Completion]:
+    """The provider's events; the usage is recorded once, however the stream ends.
+
+    A stream that fails midway, or that its reader stops (a client that went
+    away, a cancelled task), is recorded with an estimate of what was sent and
+    received; a refusal before anything came back is not.
+    """
     parts: list[str] = []
-    async for event in providers.stream(model_config, request):
-        if isinstance(event, Completion):
-            completion = Completion(
-                "".join(parts),
-                event.model,
-                event.input_tokens,
-                event.output_tokens,
-                event.stop_reason,
-            )
-            await _finish(call, Usage(event.model, event.input_tokens, event.output_tokens))
-            yield completion
-        else:
-            parts.append(event)
-            yield event
+    recorded, cancelled = False, False
+    try:
+        async for event in providers.stream(model_config, request):
+            if isinstance(event, Completion):
+                completion = Completion(
+                    "".join(parts),
+                    event.model,
+                    event.input_tokens,
+                    event.output_tokens,
+                    event.stop_reason,
+                )
+                recorded = True
+                await _record(call, Usage(event.model, event.input_tokens, event.output_tokens))
+                yield completion
+            else:
+                parts.append(event)
+                yield event
+    except (GeneratorExit, anyio.get_cancelled_exc_class()):
+        cancelled = True
+        raise
+    finally:
+        if not recorded and (parts or cancelled):
+            recorded = True
+            await _record(call, _estimate(model_config.model, request, "".join(parts)))
 
 
 async def stream(

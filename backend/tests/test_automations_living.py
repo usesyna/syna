@@ -1,22 +1,29 @@
 """Living blocks: page regions kept up to date by a rule, in their page's scope, live."""
 
+import asyncio
 import json
 import uuid
 
 import pytest
+from httpx import AsyncClient
 from pycrdt import Doc, XmlElement
 from sqlalchemy import select
+from sqlalchemy import update as sa_update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from syna import llm as llm_module
 from syna.audiences import service as audiences
-from syna.automations import living
+from syna.automations import actions, living
 from syna.automations.models import AutomationPageBlock, AutomationRule, RunStatus
 from syna.db import SessionLocal
 from syna.llm import middleware
 from syna.llm.types import LlmCall
+from syna.memory import service as memory_service
+from syna.memory.models import MemoryItem
 from syna.pages import document
 from syna.pages.models import Page
 from syna.pages.realtime import RoomManager, rooms
+from syna.whiteboards import tasks as board_tasks
 
 from .automation_support import (
     FakeModel,
@@ -28,10 +35,15 @@ from .automation_support import (
     runs_of,
     waiting_jobs,
 )
-from .conftest import Actor, Api, World
-from .search_support import imported, note
+from .conftest import Actor, Api, World, wait_for_waiters
+from .database_support import create_database, create_row
+from .search_support import imported, note, search
+from .test_database_view_block import view_block
 from .test_pages import create, write
 from .test_pages_realtime import Collaborator, Server, eventually, server  # noqa: F401
+from .test_whiteboards import create as create_board
+from .test_whiteboards import label, put_scene
+from .test_whiteboards_embedding import embed, paragraph, store
 
 INSTRUCTION = "vendor risk"
 
@@ -243,6 +255,46 @@ async def test_a_living_block_is_written_live_without_touching_the_rest_of_the_p
     assert stored == ["Intro", "Now at risk.", "Typed live", "After the merge"]
 
 
+async def test_the_state_of_a_living_block_is_the_servers(
+    world: World,
+    model: FakeModel,
+    db: AsyncSession,
+    server: Server,  # noqa: F811
+) -> None:
+    await only_defaults(world.acme)
+    page = await create(world.editor, world.general, "Status")
+    await note(db, world.editor, world.general, "Contract", f"{INSTRUCTION}: contract")
+    rule = await add_block(world.editor, page)
+    await run_due()
+    # The next refresh fails for good: the block keeps its text and says so.
+    model.status = 400
+    await world.editor.client.post(f"/automation-rules/{rule['id']}/run")
+    await run_due()
+    alice = await Collaborator.join(server, world.editor, page)
+    bob = await Collaborator.join(server, world.admin, page)
+
+    def states(doc: Doc) -> list[str]:
+        return [block.attributes["state"] for block in document.living_block_elements(doc)]
+
+    await eventually(lambda: states(bob.doc) == ["failed"])
+
+    def forge(doc: Doc) -> None:
+        with doc.transaction():
+            document.living_block_elements(doc)[0].attributes["state"] = "ready"
+
+    await alice.edit(forge)
+    await rooms.flush(uuid.UUID(page["id"]))
+
+    # Put back for everyone, and never believed.
+    await eventually(lambda: states(alice.doc) == states(bob.doc) == ["failed"])
+    listed = await world.admin.client.get(f"/pages/{page['id']}/living-blocks")
+    assert [block["content_state"] for block in listed.json()] == ["failed"]
+    [block] = living_blocks((await content(world.admin, page))["content"])
+    assert block["state"] == "failed"
+    await alice.leave()
+    await bob.leave()
+
+
 async def test_detaching_turns_the_block_into_ordinary_content(
     world: World,
     model: FakeModel,
@@ -416,3 +468,477 @@ async def test_a_living_block_sends_only_passages_within_the_ceiling(
     [call] = [call for call in calls if call.feature == "automation.living_block"]
     assert call.max_level_rank == max(item.level_rank for item in sendable) == 10
     assert call.ceiling_rank == 10
+
+
+def now_at_risk(body: dict) -> dict:
+    return {"statements": [{"text": "Now at risk.", "source_ids": FakeModel.source_ids(body)}]}
+
+
+async def test_a_rule_writes_only_pages_its_owner_can_still_edit(
+    world: World, model: FakeModel, db: AsyncSession
+) -> None:
+    await only_defaults(world.acme)
+    raised = await create(world.editor, world.general, "Raised")
+    moved = await create(world.editor, world.general, "Moved")
+    await note(db, world.editor, world.general, "Contract", f"{INSTRUCTION}: contract")
+    blocks = [await add_block(world.editor, raised), await add_block(world.editor, moved)]
+    await run_due()
+    for page in (raised, moved):
+        assert "Everything is on track." in (await content(world.owner, page))["text"]
+
+    # Above the owner's clearance, and into a private project they are not a member of.
+    level = await world.owner.client.put(f"/pages/{raised['id']}/level", json={"level_rank": 20})
+    assert level.status_code == 200, level.text
+    move = await world.owner.client.post(
+        f"/pages/{moved['id']}/move", json={"project_id": world.secret, "parent_id": None}
+    )
+    assert move.status_code == 200, move.text
+    model.replies += [now_at_risk] * 2
+    for rule in blocks:
+        assert (await world.owner.client.post(f"/automation-rules/{rule['id']}/run")).is_success
+    await run_due()
+
+    for page, rule in zip((raised, moved), blocks, strict=True):
+        assert "Now at risk." not in (await content(world.owner, page))["text"]
+        last = (await runs_of(rule["id"]))[-1]
+        assert (last.written_count, last.skipped) == (0, {"page_unavailable": 1})
+
+
+async def test_a_digest_keeps_no_page_its_owner_can_no_longer_edit(
+    world: World, model: FakeModel, db: AsyncSession
+) -> None:
+    await only_defaults(world.acme)
+    page = await create(world.admin, world.general, "Weekly")
+    rule = await create_rule(
+        world.admin,
+        world.acme,
+        name="Weekly",
+        project_id=world.general,
+        trigger={"type": "manual"},
+        action={"type": "digest", "page_id": page["id"]},
+    )
+    await note(db, world.admin, world.general, "Roadmap", "Q3 roadmap.")
+    await world.admin.client.post(f"/automation-rules/{rule['id']}/run")
+    await run_due()
+    first = await content(world.owner, page)
+    assert living_blocks(first["content"])[0]["status"] == "ready"
+
+    level = await world.owner.client.put(f"/pages/{page['id']}/level", json={"level_rank": 30})
+    assert level.status_code == 200, level.text
+    await note(db, world.owner, world.general, "Hiring", "Two new hires.")
+    model.replies.append(now_at_risk)
+    again = await world.owner.client.post(f"/automation-rules/{rule['id']}/run")
+    assert again.is_success, again.text
+    await run_due()
+
+    assert "Now at risk." not in (await content(world.owner, page))["text"]
+    last = (await runs_of(rule["id"]))[-1]
+    assert (last.written_count, last.skipped) == (0, {"page_unavailable": 1})
+
+
+async def test_generated_text_does_not_outlive_the_access_of_its_sources(
+    world: World, model: FakeModel, db: AsyncSession
+) -> None:
+    await only_defaults(world.acme)
+    page = await create(world.owner, world.general, "Risks")
+    kept = await note(db, world.owner, world.general, "Contract", f"{INSTRUCTION}: contract")
+    raised = await note(db, world.owner, world.general, "Supplier", f"{INSTRUCTION}: supplier")
+    await add_block(world.owner, page)
+    await run_due()
+    assert "Everything is on track." in (await content(world.owner, page))["text"]
+    kept_version = await world.owner.client.post(
+        f"/pages/{page['id']}/revisions", json={"label": "v1"}
+    )
+    assert kept_version.status_code == 201, kept_version.text
+
+    change = await world.owner.client.put(
+        f"/memory/items/{raised.id}/level", json={"level_rank": 20}
+    )
+    assert change.status_code == 200, change.text
+
+    # At once, before any job runs: the block holds nothing generated and waits for a refresh.
+    stored = await content(world.editor, page)
+    [block] = living_blocks(stored["content"])
+    assert (block["status"], json.loads(block["sources"])) == ("pending", [])
+    assert "on track" not in json.dumps(stored)
+    # A revision never serves a block's generated content, nor brings it back.
+    url = f"/pages/{page['id']}/revisions/{kept_version.json()['id']}"
+    assert "on track" not in json.dumps((await world.owner.client.get(url)).json())
+    restored = await world.owner.client.post(f"{url}/restore")
+    assert restored.status_code == 201, restored.text
+    assert "on track" not in json.dumps(await content(world.owner, page))
+
+    # The refresh writes it again from what the page's readers can still read.
+    await run_due()
+    stored = await content(world.editor, page)
+    assert "Everything is on track." in stored["text"]
+    assert citations(stored["content"]) == {str(kept.id)}
+
+
+async def test_blanked_text_leaves_the_memory_of_its_page_at_once(
+    world: World, model: FakeModel, db: AsyncSession
+) -> None:
+    await only_defaults(world.acme)
+    page = await create(world.owner, world.general, "Risks")
+    raised = await note(db, world.owner, world.general, "Supplier", f"{INSTRUCTION}: supplier")
+    await add_block(world.owner, page)
+    await run_due()
+    mirror = await db.scalar(select(MemoryItem).where(MemoryItem.external_id == page["id"]))
+    assert mirror is not None
+    assert "on track" in mirror.body
+    # A summary written from the mirror, then indexed with it.
+    await memory_service.set_summary(db, mirror.id, "The supplier is on track.")
+    await db.commit()
+    await run_due()
+    assert (await search(world.editor.client, "track"))["hits"]
+
+    change = await world.owner.client.put(
+        f"/memory/items/{raised.id}/level", json={"level_rank": 20}
+    )
+    assert change.status_code == 200, change.text
+
+    # At once, before any job runs: neither the mirror, its summary nor its index serve it.
+    assert (await search(world.editor.client, "track"))["hits"] == []
+    item = await world.editor.client.get(f"/memory/items/{mirror.id}")
+    assert "on track" not in item.text
+    db.expire_all()
+    left = await db.scalars(select(MemoryItem).where(MemoryItem.external_id == page["id"]))
+    assert all("on track" not in f"{row.body} {row.summary}" for row in left), (
+        "the mirror keeps the blanked text"
+    )
+
+    # The mirror comes back with what the page holds now, without the old summary.
+    await run_due()
+    db.expire_all()
+    mirror = await db.scalar(select(MemoryItem).where(MemoryItem.external_id == page["id"]))
+    assert mirror is not None
+    assert mirror.summary is None
+
+
+async def test_a_source_raised_after_retrieval_is_not_sent_at_its_old_level(
+    world: World, model: FakeModel, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await only_defaults(world.acme)
+    ceiling = await world.owner.client.patch(
+        f"/workspaces/{world.acme}/settings", json={"external_processing_max_rank": 10}
+    )
+    assert ceiling.status_code == 200, ceiling.text
+    page = await create(world.owner, world.general, "Board risks", level_rank=20)
+    raised = await note(
+        db, world.owner, world.general, "Merger", f"{INSTRUCTION}: merger talks", level_rank=10
+    )
+    rule = await add_block(world.owner, page)
+    await run_due()
+    model.bodies.clear()
+    original, done = actions.reserve_model_call, []
+
+    # Right before the provider call: what was retrieved and loaded is about to be sent.
+    async def reserve_model_call(*args, **kwargs):
+        if not done:
+            done.append(True)
+            async with SessionLocal() as session:
+                await memory_service.raise_level(session, world.owner.principal, raised.id, 20)
+                await session.commit()
+        return await original(*args, **kwargs)
+
+    monkeypatch.setattr(actions, "reserve_model_call", reserve_model_call)
+    refresh = await world.owner.client.post(f"/automation-rules/{rule['id']}/run")
+    assert refresh.status_code in (200, 202), refresh.text
+    await run_due()
+
+    assert done
+    assert "merger talks" not in json.dumps(model.bodies)
+
+
+@pytest.mark.parametrize("change", ["raise", "private"])
+async def test_a_source_withdrawn_during_the_first_generation_is_not_written(
+    world: World, model: FakeModel, db: AsyncSession, monkeypatch: pytest.MonkeyPatch, change: str
+) -> None:
+    await only_defaults(world.acme)
+    page = await create(world.owner, world.general, "Risks")
+    source = await imported(
+        db, world.general, "Supplier", f"{INSTRUCTION}: supplier", level_rank=10
+    )
+    original, done = llm_module.complete, []
+
+    async def complete(*args, **kwargs):
+        if kwargs.get("feature") == "automation.living_block" and not done:
+            done.append(True)
+            async with SessionLocal() as session:
+                if change == "raise":
+                    await memory_service.raise_level(session, world.owner.principal, source.id, 20)
+                else:
+                    dm = await audiences.create_audience(
+                        session, uuid.UUID(world.acme), [world.owner.id]
+                    )
+                    await memory_service.set_audience(session, [source.id], dm.id)
+                await session.commit()
+        return await original(*args, **kwargs)
+
+    monkeypatch.setattr(llm_module, "complete", complete)
+    await add_block(world.owner, page)
+    await run_due()
+
+    assert done
+    stored = await content(world.owner, page)
+    assert "on track" not in json.dumps(stored)
+    [block] = living_blocks(stored["content"])
+    assert json.loads(block["sources"]) == []
+
+
+@pytest.mark.parametrize("change", ["raise", "trash", "move"])
+async def test_generated_text_does_not_outlive_a_whiteboard_that_followed_its_page(
+    world: World, model: FakeModel, db: AsyncSession, change: str
+) -> None:
+    """A whiteboard kept under a page is raised, trashed and moved with it: a block made
+    from the whiteboard is emptied in the transaction of the change of the page."""
+    await only_defaults(world.acme)
+    owner = world.owner
+    plans = await create(owner, world.general, "Plans")
+    board = await create_board(owner, world.general, "Sketch", parent_page_id=plans["id"])
+    scene = [label("t1", f"{INSTRUCTION}: the supplier leaves")]
+    assert (await put_scene(owner, board, scene)).status_code == 200
+    await board_tasks.mirror.func(whiteboard_id=board["id"])
+    mirror = await db.scalar(select(MemoryItem.id).where(MemoryItem.external_id == board["id"]))
+    page = await create(owner, world.general, "Risks")
+    await add_block(owner, page)
+    await run_due()
+    stored = await content(world.editor, page)
+    assert "Everything is on track." in stored["text"]
+    assert citations(stored["content"]) == {str(mirror)}
+
+    if change == "raise":
+        done = await owner.client.put(f"/pages/{plans['id']}/level", json={"level_rank": 20})
+    elif change == "trash":
+        done = await owner.client.delete(f"/pages/{plans['id']}")
+    else:
+        done = await owner.client.post(
+            f"/pages/{plans['id']}/move", json={"project_id": world.secret, "parent_id": None}
+        )
+    assert done.status_code < 300, done.text
+
+    # At once, before any job runs.
+    stored = await content(world.editor, page)
+    [block] = living_blocks(stored["content"])
+    assert (block["status"], json.loads(block["sources"])) == ("pending", [])
+    assert "on track" not in json.dumps(stored)
+
+
+async def test_widening_a_page_blanks_what_its_new_readers_may_not_read(
+    world: World, model: FakeModel, db: AsyncSession
+) -> None:
+    await only_defaults(world.acme)
+    board = await create(world.owner, world.general, "Board", level_rank=20)
+    await note(db, world.owner, world.general, "Merger", f"{INSTRUCTION}: merger", level_rank=20)
+    hidden = await create(world.owner, world.secret, "Deals")
+    await note(db, world.owner, world.secret, "Deal", f"{INSTRUCTION}: acquisition")
+    await add_block(world.owner, board)
+    await add_block(world.owner, hidden)
+    await run_due()
+    for page in (board, hidden):
+        assert "Everything is on track." in (await content(world.owner, page))["text"]
+
+    lowered = await world.owner.client.put(
+        f"/pages/{board['id']}/level", json={"level_rank": 10, "confirm_lowering": True}
+    )
+    assert lowered.status_code == 200, lowered.text
+    moved = await world.owner.client.post(
+        f"/pages/{hidden['id']}/move",
+        json={"project_id": world.general, "parent_id": None, "confirm_widening": True},
+    )
+    assert moved.status_code == 200, moved.text
+
+    for page in (board, hidden):
+        stored = await content(world.editor, page)
+        assert "on track" not in json.dumps(stored)
+        assert [block["status"] for block in living_blocks(stored["content"])] == ["pending"]
+
+
+@pytest.mark.parametrize("first", ["blanking", "write"])
+async def test_a_blanking_and_a_server_write_of_the_same_page_never_cross(
+    world: World, model: FakeModel, db: AsyncSession, first: str
+) -> None:
+    """Two real sessions wait for the row of the page, in either order: both end, the
+    block is blank and the written text is there."""
+    await only_defaults(world.acme)
+    page = await create(world.owner, world.general, "Status")
+    source = await note(db, world.owner, world.general, "Contract", f"{INSTRUCTION}: contract")
+    await add_block(world.owner, page)
+    await run_due()
+    assert "Everything is on track." in (await content(world.owner, page))["text"]
+    page_id = uuid.UUID(page["id"])
+    added = {"type": "paragraph", "content": [{"type": "text", "text": "Added by the server."}]}
+
+    def append(doc: Doc) -> bool:
+        document.append_content(doc, {"type": "doc", "content": [added]})
+        return True
+
+    async def blank():
+        # Raising the source above the page takes its text out of the block.
+        return await world.owner.client.put(
+            f"/memory/items/{source.id}/level", json={"level_rank": 30}
+        )
+
+    async def write_page():
+        return await rooms.write(page_id, append)
+
+    await db.execute(select(Page.id).where(Page.id == page_id).with_for_update())
+    started = []
+    for number, start in enumerate(
+        (blank, write_page) if first == "blanking" else (write_page, blank)
+    ):
+        started.append(asyncio.create_task(start()))
+        await wait_for_waiters(number + 1)
+    await db.commit()
+    results = await asyncio.wait_for(asyncio.gather(*started), timeout=20)
+
+    raised = results[0 if first == "blanking" else 1]
+    assert raised.status_code == 200, raised.text
+    stored = await content(world.editor, page)
+    assert "on track" not in json.dumps(stored)
+    assert [block["status"] for block in living_blocks(stored["content"])] == ["pending"]
+    assert "Added by the server." in stored["text"]
+    # The open room agrees with what is stored.
+    async with rooms.open(page_id) as room:
+        await eventually(lambda: "on track" not in document.derive(room.doc)[0])
+        assert "Added by the server." in document.derive(room.doc)[0]
+
+
+@pytest.mark.parametrize("first", ["move", "write"])
+async def test_a_rule_write_and_a_move_of_a_page_with_whiteboards_never_cross(
+    world: World, model: FakeModel, db: AsyncSession, first: str
+) -> None:
+    """A move locks the whiteboards under the page besides the page; a rule locks the page
+    alone. Both wait for the row of the page, in either order, and both end."""
+    await only_defaults(world.acme)
+    folder = await create(world.owner, world.general, "Folder")
+    page = await create(world.owner, world.general, "Status")
+    board = await create_board(world.owner, world.general, "Sketch", parent_page_id=page["id"])
+    await note(db, world.owner, world.general, "Contract", f"{INSTRUCTION}: contract")
+    rule = await add_block(world.owner, page)
+    await run_due()
+    assert "Everything is on track." in (await content(world.owner, page))["text"]
+    model.replies.append(
+        lambda body: {
+            "statements": [{"text": "Now at risk.", "source_ids": FakeModel.source_ids(body)}]
+        }
+    )
+    response = await world.owner.client.post(f"/automation-rules/{rule['id']}/run")
+    assert response.status_code < 300, response.text
+
+    async def move():
+        return await world.owner.client.post(
+            f"/pages/{page['id']}/move", json={"parent_id": folder["id"]}
+        )
+
+    await db.execute(select(Page.id).where(Page.id == uuid.UUID(page["id"])).with_for_update())
+    started = []
+    for number, start in enumerate((move, run_due) if first == "move" else (run_due, move)):
+        started.append(asyncio.create_task(start()))
+        await wait_for_waiters(number + 1)
+    await db.commit()
+    results = await asyncio.wait_for(asyncio.gather(*started), timeout=30)
+
+    moved = results[0 if first == "move" else 1]
+    assert moved.status_code == 200, moved.text
+    assert moved.json()["parent_id"] == folder["id"]
+    [run, _] = await runs_of(rule["id"])
+    assert run.status is RunStatus.SUCCEEDED, run.error
+    assert "Now at risk." in (await content(world.owner, page))["text"]
+    children = await world.owner.client.get(f"/pages/{page['id']}/children")
+    assert [node["id"] for node in children.json()] == [board["id"]]
+
+
+async def test_a_model_never_receives_what_a_page_embeds(
+    world: World, model: FakeModel, db: AsyncSession
+) -> None:
+    """A whiteboard or a database shown in a page is a reference: the text of the page
+    that rules send to a model holds nothing of them, not even a title."""
+    await only_defaults(world.acme)
+    owner = world.owner
+    board = await create_board(owner, world.general, "Reorg-board", level_rank=20)
+    scene = [label("t1", f"{INSTRUCTION}: who leaves")]
+    assert (await put_scene(owner, board, scene)).status_code == 200
+    payroll = await create_database(owner, world.general, "Payroll-db", level_rank=20)
+    await create_row(owner, payroll, f"{INSTRUCTION}: salary of Ada")
+    suppliers = await create(owner, world.general, "Suppliers")
+    await store(
+        suppliers["id"],
+        paragraph(f"{INSTRUCTION}: contract renewal due"),
+        embed(board["id"]),
+        view_block(payroll["id"]),
+    )
+    risks = await create(owner, world.general, "Risks")
+    await add_block(owner, risks)
+    weekly = await create(owner, world.general, "Weekly")
+    digest = await create_rule(
+        owner,
+        world.acme,
+        name="Weekly",
+        project_id=world.general,
+        trigger={"type": "schedule", "every": "weekly", "weekday": "friday", "time": "17:00"},
+        action={"type": "digest", "page_id": weekly["id"]},
+    )
+    await owner.client.post(f"/automation-rules/{digest['id']}/run")
+    await run_due()
+
+    [run] = await runs_of(digest["id"])
+    assert run.status is RunStatus.SUCCEEDED, run.error
+    sent = " ".join(model.prompts)
+    assert sent.count("contract renewal due") >= 2  # the living block and the digest
+    for hidden in ("who leaves", "salary of Ada", "Reorg-board", "Payroll-db"):
+        assert hidden not in sent
+    assert board["id"] not in sent
+    assert payroll["id"] not in sent
+
+
+async def test_only_who_reads_every_source_detaches_a_block(
+    world: World, model: FakeModel, db: AsyncSession
+) -> None:
+    await only_defaults(world.acme)
+    page = await create(world.editor, world.general, "Status")
+    source = await note(db, world.editor, world.general, "Contract", f"{INSTRUCTION}: contract")
+    rule = await add_block(world.editor, page)
+    await run_due()
+    # The source became unreadable to the editor in a way that told nobody.
+    await db.execute(sa_update(MemoryItem).where(MemoryItem.id == source.id).values(level_rank=20))
+    await db.commit()
+
+    url = f"/pages/{page['id']}/living-blocks/{rule['id']}/detach"
+    refused = await world.editor.client.post(url)
+    assert refused.status_code == 403
+    assert refused.json()["code"] == "living_block.sources_unreadable"
+    assert (await world.admin.client.post(url)).status_code == 204
+
+
+async def test_a_public_link_serves_nothing_a_rule_generated(
+    world: World, model: FakeModel, db: AsyncSession, anonymous: AsyncClient
+) -> None:
+    from .test_sharing import allow, paragraph, person, placeholders, publish, read, store, t
+
+    await only_defaults(world.acme)
+    await allow(world)
+    page = await create(world.owner, world.general, "Status")
+    await store(page["id"], paragraph(t("Written by hand, ask "), person(world.editor)))
+    source = await note(db, world.owner, world.general, "Contract", f"{INSTRUCTION}: contract")
+    model.replies.append(
+        lambda body: {
+            "statements": [
+                {"text": "Editor owns the vendor risk.", "source_ids": FakeModel.source_ids(body)}
+            ]
+        }
+    )
+    rule = await add_block(world.owner, page)
+    await run_due()
+    assert "Editor owns the vendor risk." in (await content(world.owner, page))["text"]
+
+    token = (await publish(world.owner, page["id"]))["link"]["token"]
+    served = await read(anonymous, token)
+    assert served.status_code == 200, served.text
+    body = json.dumps(served.json())
+    assert "Written by hand" in body
+    for hidden in ("livingBlock", "vendor risk", str(source.id), rule["id"], "sources"):
+        assert hidden not in body
+    # The name written only by the rule does not make a mention readable either.
+    assert "Editor" not in body
+    assert placeholders(served.json()["content"])["personPlaceholder"] == 1

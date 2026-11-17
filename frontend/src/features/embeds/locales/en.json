@@ -1,0 +1,98 @@
+{
+  "slash": {
+    "group": "Whiteboards and databases",
+    "newWhiteboard": "Whiteboard",
+    "newWhiteboardHelp": "A new whiteboard here, nested under this page",
+    "existingWhiteboard": "Existing whiteboard…",
+    "existingWhiteboardHelp": "Show a whiteboard you can open",
+    "inlineDatabase": "Database – inline",
+    "inlineDatabaseHelp": "A new database inside this page, as a table",
+    "linkedView": "Linked view of a database…",
+    "linkedViewHelp": "Show a view of a database kept elsewhere"
+  },
+  "restricted": {
+    "title": "Restricted",
+    "body": "You don't have access to what is shown here."
+  },
+  "removed": {
+    "body": "It is in the trash or was deleted.",
+    "restoreHelp": "It is in the trash. Restore it to show it here again.",
+    "restore": "Restore",
+    "removeBlock": "Remove from page"
+  },
+  "failed": "This couldn't be loaded.",
+  "retry": "Try again",
+  "caption": {
+    "label": "Caption",
+    "placeholder": "Add a caption"
+  },
+  "whiteboard": {
+    "removed": "This whiteboard was removed",
+    "restoreFailed": "The whiteboard couldn't be restored",
+    "createFailed": "The whiteboard couldn't be created",
+    "openHere": "Open {{title}} to draw",
+    "openAsPage": "Open {{title}} as a page",
+    "openAsPageShort": "Open as page",
+    "close": "Close the whiteboard",
+    "loading": "Loading the whiteboard",
+    "previewAlt": "Preview of {{title}}",
+    "empty": "Nothing drawn yet",
+    "emptyEditor": "Nothing drawn yet. Click to start drawing.",
+    "resize": "Height of the whiteboard"
+  },
+  "database": {
+    "removed": "This database was removed",
+    "restoreFailed": "The database couldn't be restored",
+    "createFailed": "The database couldn't be created",
+    "loading": "Loading the database",
+    "openFull": "Open {{title}} as a full page",
+    "openFullShort": "Open as full page",
+    "sameView": "This is the same view as on the database's page: changes to its settings show everywhere it appears.",
+    "dismissNote": "Dismiss"
+  },
+  "picker": {
+    "search": "Search by title",
+    "noMatch": "Nothing matches that title.",
+    "whiteboardTitle": "Show a whiteboard",
+    "whiteboardLead": "Pick a whiteboard you can open. The page shows it as it is, and keeps up with changes.",
+    "noWhiteboards": "There are no whiteboards you can open yet.",
+    "databaseTitle": "Show a view of a database",
+    "databaseLead": "Pick a database you can read. Its rows stay in the database: the page only shows them.",
+    "noDatabases": "There are no databases you can read yet.",
+    "viewLead": "Pick the view to show, or start a new one.",
+    "newView": "New table view",
+    "newViewFailed": "The view couldn't be created",
+    "back": "All databases"
+  },
+  "list": {
+    "title": "Shown in this page"
+  },
+  "cards": {
+    "add": "Page…",
+    "pickerTitle": "Put a page on the board",
+    "pickerLead": "Pick a page, a database or a whiteboard you can open. Everyone sees it on the board as they may see it.",
+    "recent": "Recent pages",
+    "pages": "Pages",
+    "databases": "Databases",
+    "whiteboards": "Whiteboards",
+    "nothing": "There is nothing you can open yet.",
+    "kind": {
+      "page": "Page",
+      "database": "Database",
+      "whiteboard": "Whiteboard"
+    },
+    "untitled": {
+      "page": "Untitled",
+      "database": "Untitled database",
+      "whiteboard": "Untitled whiteboard"
+    },
+    "loading": "Loading the card",
+    "open": "Open",
+    "restoreFailed": "It couldn't be restored",
+    "peekLoading": "Loading the page",
+    "close": "Close",
+    "openAsPage": "Open as page",
+    "goneTitle": "This can't be shown",
+    "gone": "It was removed, or you no longer have access to it."
+  }
+}

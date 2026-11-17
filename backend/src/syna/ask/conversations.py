@@ -40,8 +40,9 @@ from syna.ask.service import MAX_HISTORY_TURNS, AskResult, HistoryTurn, Mode
 from syna.errors import ApiError
 from syna.memory import access
 from syna.memory.access import ReferenceState
-from syna.memory.models import MemoryItem, MemoryKind
+from syna.memory.models import MemoryItem, mirrored
 from syna.permissions import Principal
+from syna.search.text import fold
 
 TITLE_LENGTH = 120
 
@@ -94,9 +95,24 @@ async def get_conversation(
 
 
 async def list_conversations(
-    session: AsyncSession, principal: Principal, *, limit: int, offset: int
+    session: AsyncSession,
+    principal: Principal,
+    *,
+    limit: int,
+    offset: int,
+    workspace_id: uuid.UUID | None = None,
+    q: str | None = None,
 ) -> tuple[list[AskConversation], int]:
+    """The caller's conversations, of one workspace and with a title containing ``q`` if given.
+
+    ``q`` is compared without case or accents.
+    """
     conditions = await _visible(session, principal)
+    if workspace_id is not None:
+        conditions.append(AskConversation.workspace_id == workspace_id)
+    if q and q.strip():
+        title = func.lower(func.unaccent(AskConversation.title))
+        conditions.append(title.contains(fold(" ".join(q.split())), autoescape=True))
     total = await session.scalar(
         select(func.count()).select_from(AskConversation).where(*conditions)
     )
@@ -172,6 +188,8 @@ async def record(
         workspaces_left_out=result.workspaces_left_out,
         retryable=result.retryable,
         model=result.model,
+        query=result.query,
+        stopped=result.stopped,
     )
     session.add(turn)
     await session.flush()
@@ -193,15 +211,6 @@ def _item_ids(turn: AskTurn) -> set[uuid.UUID]:
     return {*turn.item_ids, *(uuid.UUID(source["item_id"]) for source in turn.sources)}
 
 
-def page_id_of(item: MemoryItem) -> uuid.UUID | None:
-    if item.kind is not MemoryKind.PAGE or item.external_id is None:
-        return None
-    try:
-        return uuid.UUID(item.external_id)
-    except ValueError:
-        return None
-
-
 def _sources(
     stored: list[dict[str, Any]], references: dict[uuid.UUID, access.Reference]
 ) -> list[AskSourceOut]:
@@ -218,7 +227,8 @@ def _sources(
                 number=source["number"],
                 chunk_id=uuid.UUID(source["chunk_id"]),
                 excerpt=source["excerpt"],
-                page_id=page_id_of(reference.item),
+                page_id=mirrored(reference.item).page_id,
+                whiteboard_id=mirrored(reference.item).whiteboard_id,
             )
         )
     for state in (ReferenceState.RESTRICTED, ReferenceState.REMOVED):
@@ -257,6 +267,9 @@ async def turns_out(
                 model=turn.model,
                 feedback=turn.feedback,
                 created_at=turn.created_at,
+                query=turn.query,
+                logged_unanswered=turn.logged_unanswered,
+                stopped=turn.stopped,
             )
         )
     return shown

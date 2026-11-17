@@ -7,8 +7,11 @@ export const PopoverTrigger = PopoverPrimitive.Trigger
 export const PopoverAnchor = PopoverPrimitive.Anchor
 export const PopoverClose = PopoverPrimitive.Close
 
-export const popoverSurfaceClasses =
-  'z-50 rounded-md border border-border-strong bg-raised text-sm text-fg shadow-pop'
+/** A floating popover: float glass, radius 12, growing from the corner it hangs from. */
+export const popoverSurfaceClasses = cn(
+  'glass z-(--z-float) rounded-lg text-sm text-fg outline-none',
+  'origin-(--radix-popover-content-transform-origin) data-[state=open]:anim-pop data-[state=closed]:anim-exit',
+)
 
 export function PopoverContent({
   className,

@@ -10,7 +10,9 @@
 Functions add and flush; the caller commits. Configuration changes are audited.
 """
 
+import base64
 import uuid
+from collections.abc import Collection
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
@@ -18,14 +20,15 @@ from typing import Any
 
 from fastapi import status
 from pydantic import ValidationError
-from sqlalchemy import func, select
+from sqlalchemy import select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, jobs, permissions
-from syna.automations import defaults, engine, living
+from syna.automations import actions, defaults, engine, living
 from syna.automations.models import AutomationPageBlock, AutomationRule, AutomationRun, RunStatus
 from syna.automations.schedule import next_run_at
 from syna.automations.schemas import (
+    ITEM_ACTIONS,
     MODEL_ACTIONS,
     AutomationBlockSource,
     AutomationLivingBlockCreate,
@@ -33,6 +36,7 @@ from syna.automations.schemas import (
     AutomationOverview,
     AutomationOverviewRule,
     AutomationRuleCreate,
+    AutomationRuleDraft,
     AutomationRuleOut,
     AutomationRuleUpdate,
     RuleConditions,
@@ -43,6 +47,8 @@ from syna.automations.schemas import (
 from syna.connections import service as connections
 from syna.errors import ApiError
 from syna.memory.access import ReferenceState, resolve_references
+from syna.messaging import access as conversation_access
+from syna.messaging.models import Conversation, ConversationKind
 from syna.pages import service as pages
 from syna.pages.models import PageKind
 from syna.permissions import Principal, Role, WorkspaceAccess
@@ -67,6 +73,11 @@ def _conflict(code: str, detail: str) -> ApiError:
 def _page_of(rule: AutomationRule) -> uuid.UUID | None:
     page_id = rule.action.get("page_id")
     return uuid.UUID(page_id) if page_id else None
+
+
+def _channel_of(rule: AutomationRule) -> uuid.UUID | None:
+    conversation_id = rule.action.get("conversation_id")
+    return uuid.UUID(conversation_id) if conversation_id else None
 
 
 # --- Seeing and changing ------------------------------------------------------
@@ -100,6 +111,11 @@ class _Reach:
 
     async def sees(self, session: AsyncSession, principal: Principal, rule: AutomationRule) -> bool:
         if rule.project_id is not None and rule.project_id not in self.projects:
+            return False
+        channel_id = _channel_of(rule)
+        if channel_id is not None and (
+            await conversation_access.get_access(session, principal, channel_id) is None
+        ):
             return False
         page_id = _page_of(rule)
         return page_id is None or await pages.find_page(session, principal, page_id) is not None
@@ -136,10 +152,51 @@ async def get_rule(
     return RuleAccess(rule, can_edit)
 
 
+async def readable_rule_names(
+    session: AsyncSession, principal: Principal, rule_ids: Collection[uuid.UUID]
+) -> dict[uuid.UUID, str]:
+    """The names of the rules among ``rule_ids`` the caller can read; the others are left out."""
+    if not rule_ids:
+        return {}
+    names: dict[uuid.UUID, str] = {}
+    reaches: dict[uuid.UUID, _Reach | None] = {}
+    for rule in await session.scalars(
+        select(AutomationRule).where(AutomationRule.id.in_(rule_ids))
+    ):
+        if rule.workspace_id not in reaches:
+            reaches[rule.workspace_id] = (
+                await _Reach.of(session, principal, rule.workspace_id)
+                if await permissions.get_workspace_access(session, principal, rule.workspace_id)
+                else None
+            )
+        reach = reaches[rule.workspace_id]
+        if reach is not None and await reach.sees(session, principal, rule):
+            names[rule.id] = rule.name
+    return names
+
+
+def applies_to(rule: AutomationRule, project_id: uuid.UUID) -> bool:
+    """Whether a rule acts in a project: its own, or a workspace-wide one not limited elsewhere."""
+    if rule.project_id is not None:
+        return rule.project_id == project_id
+    limited = (rule.conditions or {}).get("project_ids") or []
+    return not limited or str(project_id) in {str(item) for item in limited}
+
+
 async def list_rules(
-    session: AsyncSession, principal: Principal, workspace_id: uuid.UUID
+    session: AsyncSession,
+    principal: Principal,
+    workspace_id: uuid.UUID,
+    *,
+    project_id: uuid.UUID | None = None,
 ) -> list[RuleAccess]:
+    """The rules the caller can see; with ``project_id``, those that act in that project.
+
+    A project the caller cannot reach is not found, like one that does not exist.
+    """
     reach = await _Reach.of(session, principal, workspace_id)
+    if project_id is not None and project_id not in reach.projects:
+        raise ApiError(status.HTTP_404_NOT_FOUND, "project.not_found", "Project not found")
     rules = await session.scalars(
         select(AutomationRule)
         .where(AutomationRule.workspace_id == workspace_id)
@@ -148,7 +205,8 @@ async def list_rules(
     return [
         RuleAccess(rule, reach.edits(rule))
         for rule in rules
-        if await reach.sees(session, principal, rule)
+        if (project_id is None or applies_to(rule, project_id))
+        and await reach.sees(session, principal, rule)
     ]
 
 
@@ -176,9 +234,9 @@ def rule_out(found: RuleAccess, model_ready: bool) -> AutomationRuleOut:
         project_id=rule.project_id,
         name=rule.name,
         enabled=rule.enabled,
-        trigger=definition.trigger,
-        conditions=definition.conditions,
-        action=definition.action,
+        trigger=definition.trigger.model_dump(),
+        conditions=definition.conditions.model_dump(),
+        action=definition.action.model_dump(),
         owner_id=rule.owner_id,
         default_key=rule.default_key,
         is_default=rule.default_key is not None,
@@ -235,6 +293,8 @@ async def _check_references(
             raise _invalid("digest_page", "The digest page must be a doc page of this workspace")
         if project_id is not None and found.page.project_id != project_id:
             raise _invalid("digest_page", "The digest page must be in the rule's project")
+    if action.type in ("notify", "digest") and action.conversation_id is not None:
+        await _check_channel(session, principal, workspace_id, project_id, definition)
     if action.type == "notify":
         members = set(
             await session.scalars(
@@ -253,6 +313,15 @@ async def _check_references(
         await permissions.require_project_access(
             session, principal, connection.project_id, Role.EDITOR
         )
+        sources = {project_id} if project_id else set()
+        sources.update(definition.conditions.project_ids)
+        for source in sources:
+            if not await actions.within_connection_audience(session, connection.project_id, source):
+                raise _invalid(
+                    "connection_audience",
+                    "The connection is read by people who cannot read this project: choose a "
+                    "connection of the same project",
+                )
         names = {
             spec["name"]
             for spec in await connections.list_actions(session, principal, connection.id)
@@ -261,6 +330,54 @@ async def _check_references(
             raise _invalid(
                 "unknown_action", "This connection has no such action", action=action.action
             )
+
+
+async def _check_channel(
+    session: AsyncSession,
+    principal: Principal,
+    workspace_id: uuid.UUID,
+    project_id: uuid.UUID | None,
+    definition: RuleDefinition,
+) -> None:
+    """A rule posts in a channel of the workspace its author reads, and only when what it
+    may post can be read by every reader of the channel."""
+    action = definition.action
+    found = await conversation_access.get_access(session, principal, action.conversation_id)
+    if found is None:
+        raise ApiError(
+            status.HTTP_404_NOT_FOUND, "conversation.not_found", "Conversation not found"
+        )
+    channel: Conversation = found.conversation
+    if (
+        channel.kind is not ConversationKind.CHANNEL
+        or channel.workspace_id != workspace_id
+        or channel.archived_at is not None
+    ):
+        raise _invalid("channel_target", "Rules post in the open channels of their workspace")
+    assert channel.project_id is not None
+    assert channel.level_rank is not None
+    sources = {project_id} if project_id else set()
+    sources.update(definition.conditions.project_ids)
+    low = definition.conditions.min_level_rank
+    for source in sources:
+        if not await actions.within_connection_audience(session, channel.project_id, source):
+            raise _invalid(
+                "channel_audience",
+                "The channel is read by people who cannot read this project: choose a channel "
+                "of the same project",
+            )
+    if low is not None and low > channel.level_rank:
+        raise _invalid(
+            "channel_audience",
+            "The channel's level is below every item this rule matches: choose a channel at "
+            "a higher level",
+        )
+    if await actions.channel_has_guests(session, channel):
+        # Checked again at every run: a guest may come later.
+        raise _invalid(
+            "channel_audience",
+            "A guest reads this channel and nothing of the memory: choose a channel without guests",
+        )
 
 
 async def _time_zone(session: AsyncSession, workspace_id: uuid.UUID) -> str:
@@ -302,12 +419,13 @@ def _dump(definition: RuleDefinition) -> dict[str, Any]:
 # --- Changes ------------------------------------------------------------------
 
 
-async def create_rule(
+async def _creatable(
     session: AsyncSession,
     principal: Principal,
     workspace_id: uuid.UUID,
-    payload: AutomationRuleCreate,
-) -> AutomationRule:
+    payload: AutomationRuleCreate | AutomationRuleDraft,
+) -> RuleDefinition:
+    """The definition of a rule the caller may create here, else the error creating it gives."""
     if payload.project_id is None:
         await permissions.require_workspace_access(session, principal, workspace_id, Role.ADMIN)
     else:
@@ -320,6 +438,20 @@ async def create_rule(
         payload.trigger.model_dump(), payload.conditions.model_dump(), payload.action.model_dump()
     )
     await _check_references(session, principal, workspace_id, payload.project_id, definition)
+    return definition
+
+
+async def create_rule(
+    session: AsyncSession,
+    principal: Principal,
+    workspace_id: uuid.UUID,
+    payload: AutomationRuleCreate,
+) -> AutomationRule:
+    """A rule runs with its owner's access as a person, beyond the limits of any token:
+    making someone its owner (creating it or trying it before it is saved, changing what
+    it does, restoring a default, taking it over) needs a browser session."""
+    permissions.ensure_browser_session(principal)
+    definition = await _creatable(session, principal, workspace_id, payload)
     values = _dump(definition)
     rule = AutomationRule(
         workspace_id=workspace_id,
@@ -338,6 +470,57 @@ async def create_rule(
     return rule
 
 
+async def draft_rule(
+    session: AsyncSession,
+    principal: Principal,
+    workspace_id: uuid.UUID,
+    payload: AutomationRuleDraft,
+) -> AutomationRule:
+    """A rule not saved yet, owned by the caller as creating it would make them its owner.
+
+    Needs what creating it needs, a browser session included; nothing is added to the
+    session. A living block is tried on its page, which the caller must be able to edit.
+    """
+    permissions.ensure_browser_session(principal)
+    project_id = payload.project_id
+    if payload.action.type == "living_block":
+        page = (
+            await pages.get_page(
+                session, principal, payload.action.page_id, Role.EDITOR, in_trash=False
+            )
+        ).page
+        if (
+            page.workspace_id != workspace_id
+            or page.kind is not PageKind.DOC
+            or project_id not in (None, page.project_id)
+        ):
+            raise _invalid("living_block_page", "Living blocks live in doc pages of the project")
+        definition = _definition(
+            payload.trigger.model_dump(),
+            payload.conditions.model_dump(),
+            payload.action.model_dump(),
+        )
+        for block_project in payload.action.project_ids:
+            access = await permissions.get_project_access(session, principal, block_project)
+            if access is None or access.workspace_id != workspace_id:
+                raise _invalid("unknown_project", "A project to look in is not reachable")
+        project_id = page.project_id
+    else:
+        definition = await _creatable(session, principal, workspace_id, payload)
+    values = _dump(definition)
+    return AutomationRule(
+        id=uuid.uuid4(),
+        workspace_id=workspace_id,
+        project_id=project_id,
+        name="Preview",
+        enabled=True,
+        trigger=values["trigger"],
+        conditions=values["conditions"],
+        action=values["action"],
+        owner_id=principal.user_id,
+    )
+
+
 async def update_rule(
     session: AsyncSession, principal: Principal, rule_id: uuid.UUID, payload: AutomationRuleUpdate
 ) -> AutomationRule:
@@ -350,6 +533,9 @@ async def update_rule(
         changes.get("action", current.action.model_dump()),
     )
     behaviour = _dump(definition) != _dump(current)
+    # A token sends no definition at all, changed or not: renaming and pausing stay open.
+    if behaviour or changes.keys() & {"trigger", "conditions", "action"}:
+        permissions.ensure_browser_session(principal)
     if behaviour:
         if current.action.type == "living_block":
             if (
@@ -408,6 +594,7 @@ async def delete_rule(
 async def restore_default(
     session: AsyncSession, principal: Principal, rule_id: uuid.UUID
 ) -> AutomationRule:
+    permissions.ensure_browser_session(principal)
     rule = (await get_rule(session, principal, rule_id, edit=True)).rule
     if rule.default_key is None or rule.default_key not in defaults.DEFAULT_RULES:
         raise _conflict("not_default", "This rule is not a default rule")
@@ -422,6 +609,7 @@ async def take_ownership(
     session: AsyncSession, principal: Principal, rule_id: uuid.UUID
 ) -> AutomationRule:
     """An admin makes the rule run with their access, for instance when its owner left."""
+    permissions.ensure_browser_session(principal)
     rule = (await get_rule(session, principal, rule_id)).rule
     await permissions.require_workspace_access(session, principal, rule.workspace_id, Role.ADMIN)
     await _require_could_create(session, principal, rule)
@@ -495,65 +683,185 @@ async def run_now(session: AsyncSession, principal: Principal, rule_id: uuid.UUI
     return job is not None
 
 
-async def list_runs(
-    session: AsyncSession, principal: Principal, rule_id: uuid.UUID, *, limit: int
+async def _runs_visible(
+    session: AsyncSession,
+    principal: Principal,
+    runs: list[AutomationRun],
+    item_rules: Collection[uuid.UUID],
 ) -> list[AutomationRun]:
+    """The runs the caller may know of, by what they can read now.
+
+    A run of an item rule (``item_rules``) on one target is about that target only.
+    Any other run read several items: it is known only to who reads every item it
+    recorded (``input_ids``), and its target if it has one; a run that recorded
+    nothing it read (from before they were recorded) to nobody. Clearance alone
+    never stands for reading: private audiences and token options count too.
+    """
+    items: set[uuid.UUID] = set()
+    for run in runs:
+        if run.target_id is not None and run.target_type != "page":
+            items.add(run.target_id)
+        if not (run.rule_id in item_rules and run.target_id is not None):
+            items.update(run.input_ids or ())
+    references = await resolve_references(session, principal, items) if items else {}
+    readable = {
+        item_id
+        for item_id, reference in references.items()
+        if reference.state is ReferenceState.AVAILABLE
+    }
+    pages_read: dict[uuid.UUID, bool] = {}
+    visible = []
+    for run in runs:
+        single = run.rule_id in item_rules and run.target_id is not None
+        if not single and (run.input_ids is None or not set(run.input_ids) <= readable):
+            continue
+        if run.target_type == "page" and run.target_id is not None:
+            if run.target_id not in pages_read:
+                found = await pages.find_page(session, principal, run.target_id)
+                pages_read[run.target_id] = found is not None
+            if not pages_read[run.target_id]:
+                continue
+        elif run.target_id is not None and run.target_id not in readable:
+            continue
+        visible.append(run)
+    return visible
+
+
+def run_cursor(run: AutomationRun) -> str:
+    return base64.urlsafe_b64encode(f"{run.created_at.isoformat()}|{run.id}".encode()).decode()
+
+
+def _decode_cursor(cursor: str) -> tuple[datetime, uuid.UUID]:
+    try:
+        created_at, run_id = base64.urlsafe_b64decode(cursor.encode()).decode().split("|")
+        return datetime.fromisoformat(created_at), uuid.UUID(run_id)
+    except ValueError:
+        raise ApiError(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "automation_rule.invalid_cursor",
+            "Invalid cursor",
+        ) from None
+
+
+# What each outcome of the history filter selects.
+OUTCOMES = {
+    "done": RunStatus.SUCCEEDED,
+    "skipped": RunStatus.SKIPPED,
+    "failed": RunStatus.FAILED,
+}
+# Runs looked at to fill a page for a caller who may know of some only, in chunks.
+HISTORY_CHUNK = 200
+HISTORY_SCAN = 2000
+
+
+async def list_runs(
+    session: AsyncSession,
+    principal: Principal,
+    rule_id: uuid.UUID,
+    *,
+    limit: int,
+    cursor: str | None = None,
+    outcome: str | None = None,
+) -> tuple[list[AutomationRun], bool]:
+    """A page of the runs of a rule the caller may know of, newest first, and whether more follow.
+
+    Only those on what the caller reads now (:func:`_runs_visible`). The next cursor
+    comes from the last run they are shown, never from one they are not: a stretch
+    of more than ``HISTORY_SCAN`` hidden runs ends their history.
+    """
     rule = (await get_rule(session, principal, rule_id, edit=True)).rule
-    return list(
-        await session.scalars(
-            select(AutomationRun)
-            .where(AutomationRun.rule_id == rule.id)
-            .order_by(AutomationRun.created_at.desc())
-            .limit(limit)
+    stmt = select(AutomationRun).where(AutomationRun.rule_id == rule.id)
+    if outcome is not None:
+        stmt = stmt.where(AutomationRun.status == OUTCOMES[outcome])
+    item_rules = {rule.id} if rule.action["type"] in ITEM_ACTIONS else set()
+    position = _decode_cursor(cursor) if cursor is not None else None
+    found: list[AutomationRun] = []
+    scanned = 0
+    while len(found) <= limit and scanned < HISTORY_SCAN:
+        chunk_stmt = stmt
+        if position is not None:
+            chunk_stmt = chunk_stmt.where(
+                tuple_(AutomationRun.created_at, AutomationRun.id) < tuple_(*position)
+            )
+        chunk = list(
+            await session.scalars(
+                chunk_stmt.order_by(AutomationRun.created_at.desc(), AutomationRun.id.desc()).limit(
+                    HISTORY_CHUNK
+                )
+            )
         )
-    )
+        scanned += len(chunk)
+        found += await _runs_visible(session, principal, chunk, item_rules)
+        if len(chunk) < HISTORY_CHUNK:
+            break
+        position = (chunk[-1].created_at, chunk[-1].id)
+    return found[:limit], len(found) > limit
 
 
 async def overview(
-    session: AsyncSession, principal: Principal, workspace_id: uuid.UUID
+    session: AsyncSession,
+    principal: Principal,
+    workspace_id: uuid.UUID,
+    *,
+    project_id: uuid.UUID | None = None,
 ) -> AutomationOverview:
-    visible = await list_rules(session, principal, workspace_id)
+    visible = await list_rules(session, principal, workspace_id, project_id=project_id)
     ready = await model_configured(session, workspace_id)
     since = datetime.now(UTC) - timedelta(days=1)
+    await permissions.require_workspace_access(session, principal, workspace_id)
+    # Activity is counted over the runs the caller may know of, as in the history: a run
+    # they cannot know of is left out of every number, totals included.
     ids = [found.rule.id for found in visible]
-    stats: dict[uuid.UUID, Any] = {}
+    item_rules = {found.rule.id for found in visible if found.rule.action["type"] in ITEM_ACTIONS}
+    recent: list[AutomationRun] = []
     if ids:
-        rows = await session.execute(
-            select(
-                AutomationRun.rule_id,
-                func.count().label("runs"),
-                func.count().filter(AutomationRun.status == RunStatus.FAILED).label("failures"),
-            )
-            .where(AutomationRun.rule_id.in_(ids), AutomationRun.created_at >= since)
-            .group_by(AutomationRun.rule_id)
+        recent = await _runs_visible(
+            session,
+            principal,
+            list(
+                await session.scalars(
+                    select(AutomationRun).where(
+                        AutomationRun.rule_id.in_(ids), AutomationRun.created_at >= since
+                    )
+                )
+            ),
+            item_rules,
         )
-        stats = {row.rule_id: row for row in rows}
+    stats: dict[uuid.UUID, dict[str, int]] = {}
     last: dict[uuid.UUID, AutomationRun] = {}
-    if ids:
-        newest = (
-            select(AutomationRun.rule_id, func.max(AutomationRun.created_at).label("at"))
-            .where(AutomationRun.rule_id.in_(ids))
-            .group_by(AutomationRun.rule_id)
-            .subquery()
+    for run in recent:
+        counted = stats.setdefault(run.rule_id, {"runs": 0, "failures": 0})
+        counted["runs"] += 1
+        counted["failures"] += run.status is RunStatus.FAILED
+        if run.rule_id not in last or run.created_at > last[run.rule_id].created_at:
+            last[run.rule_id] = run
+    for rule_id in set(ids) - last.keys():
+        # The latest run the caller may know of, older than a day.
+        older = select(AutomationRun).where(
+            AutomationRun.rule_id == rule_id, AutomationRun.created_at < since
         )
-        latest = select(AutomationRun).join(
-            newest,
-            (newest.c.rule_id == AutomationRun.rule_id) & (newest.c.at == AutomationRun.created_at),
+        chunk = list(
+            await session.scalars(
+                older.order_by(AutomationRun.created_at.desc(), AutomationRun.id.desc()).limit(
+                    HISTORY_CHUNK
+                )
+            )
         )
-        last = {run.rule_id: run for run in await session.scalars(latest)}
-    totals = (
-        await session.execute(
-            select(
-                func.coalesce(func.sum(AutomationRun.model_calls), 0),
-                func.sum(AutomationRun.cost_usd),
-            ).where(AutomationRun.workspace_id == workspace_id, AutomationRun.created_at >= since)
-        )
-    ).one()
+        shown = await _runs_visible(session, principal, chunk, item_rules)
+        if shown:
+            last[rule_id] = shown[0]
+    calls: int | None = None
+    cost: Decimal | None = None
+    caller = await permissions.require_workspace_access(session, principal, workspace_id)
+    if caller.role.at_least(Role.ADMIN):
+        calls = sum(run.model_calls for run in recent)
+        costs = [run.cost_usd for run in recent if run.cost_usd is not None]
+        cost = sum(costs, Decimal(0)) if costs else None
     return AutomationOverview(
         model_configured=ready,
-        model_calls_24h=int(totals[0]),
+        model_calls_24h=calls,
         model_call_budget=engine.DAILY_MODEL_CALLS,
-        cost_usd_24h=Decimal(totals[1]) if totals[1] is not None else None,
+        cost_usd_24h=cost,
         rules=[
             AutomationOverviewRule(
                 id=found.rule.id,
@@ -565,8 +873,8 @@ async def overview(
                 is_default=found.rule.default_key is not None,
                 last_run_at=last[found.rule.id].created_at if found.rule.id in last else None,
                 last_status=last[found.rule.id].status.value if found.rule.id in last else None,
-                failures_24h=stats[found.rule.id].failures if found.rule.id in stats else 0,
-                runs_24h=stats[found.rule.id].runs if found.rule.id in stats else 0,
+                failures_24h=stats.get(found.rule.id, {}).get("failures", 0),
+                runs_24h=stats.get(found.rule.id, {}).get("runs", 0),
             )
             for found in visible
         ],
@@ -583,10 +891,15 @@ async def create_living_block(
     payload: AutomationLivingBlockCreate,
 ) -> AutomationRule:
     """A rule bound to a block of the page; the caller inserts the block after the commit."""
+    permissions.ensure_browser_session(principal)
     found = await pages.get_page(session, principal, page_id, Role.EDITOR, in_trash=False)
     page = found.page
     if page.kind is not PageKind.DOC:
         raise _invalid("living_block_page", "Living blocks live in doc pages")
+    if payload.after_block_id is not None and not await living.has_place(
+        page.id, payload.after_block_id
+    ):
+        raise _invalid("block_not_found", "The block to place this one after is not in the page")
     action = RuleLivingBlockAction(
         page_id=page.id, instruction=payload.instruction, project_ids=payload.project_ids
     )
@@ -643,6 +956,7 @@ async def list_living_blocks(
         )
     ).all()
     ready = await model_configured(session, found.page.workspace_id)
+    states = await living.block_states(session, found.page.id)
     cited = {source for row in rows for source in row.AutomationPageBlock.source_ids}
     references = await resolve_references(session, principal, cited)
     blocks = []
@@ -665,6 +979,7 @@ async def list_living_blocks(
                 instruction=rule.action.get("instruction"),
                 action=rule.action["type"],
                 state=state_of(rule, ready),
+                content_state=states.get(rule.id, "pending"),
                 generated_at=binding.generated_at,
                 sources=sources,
             )
@@ -689,6 +1004,16 @@ async def detach_living_block(
     if binding is None:
         raise ApiError(
             status.HTTP_404_NOT_FOUND, "living_block.not_found", "This page has no such block"
+        )
+    # From now on the content is the caller's own text: they must read all it came from.
+    inputs = {*binding.input_ids, *binding.source_ids}
+    references = await resolve_references(session, principal, inputs)
+    if any(reference.state is not ReferenceState.AVAILABLE for reference in references.values()):
+        raise ApiError(
+            status.HTTP_403_FORBIDDEN,
+            "living_block.sources_unreadable",
+            "This block was made from content you cannot read: only someone who can read all "
+            "of it can detach it",
         )
     rule = await session.get(AutomationRule, rule_id)
     assert rule is not None

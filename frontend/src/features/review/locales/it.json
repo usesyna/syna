@@ -1,7 +1,84 @@
 {
   "title": "Da revisionare",
-  "lead": "I fatti che Syna estrae dalle fonti aspettano qui che una persona li approvi, nei progetti che chiedono una revisione. Nelle risposte si usano solo i fatti approvati.",
-  "emptyTitle": "Niente da revisionare",
-  "emptyBody": "Sei in pari. Quando un progetto chiede di revisionare i fatti estratti prima di usarli, li troverai qui.",
-  "home": "Torna alla home"
+  "leadShort": "I fatti ricavati dalle fonti aspettano qui il giudizio di una persona, come tutto ciò che qualcuno ha segnalato. Nelle risposte si usano solo i fatti approvati.",
+  "leadProject": "I fatti ricavati dalle fonti di {{name}} aspettano qui il giudizio di una persona, come tutto ciò che qualcuno vi ha segnalato. Nelle risposte si usano solo i fatti approvati.",
+  "left_one": "Ne resta {{count}}",
+  "left_other": "Ne restano {{count}}",
+  "leftMore_one": "Ne restano più di {{count}}",
+  "leftMore_other": "Ne restano più di {{count}}",
+  "loadMore": "Carica i prossimi",
+  "failed": "La decisione non è andata a buon fine",
+  "untitled": "Senza titolo",
+  "upNext": "Poi",
+  "browse": "Sfoglia i ricordi",
+  "kind": {
+    "fact": "Fatto da revisionare",
+    "reported": "Segnalato"
+  },
+  "approve": "Approva",
+  "editApprove": "Modifica e approva",
+  "reject": "Scarta",
+  "resolve": "Sistemato",
+  "dismiss": "Ignora la segnalazione",
+  "openItem": "Aprilo",
+  "openOriginal": "Apri l'originale",
+  "openIn": "Apri in {{source}}",
+  "evidence": "Da dove è stato ricavato",
+  "original": "Sull'elemento",
+  "reportedHelp": "Correggi l'elemento o la sua fonte, poi segna la segnalazione come sistemata. Se è tutto a posto, ignorala.",
+  "noEvidence": "Questo fatto non ha una fonte collegata.",
+  "restricted": "Una fonte non disponibile per te",
+  "removed": "Una fonte che è stata eliminata",
+  "changed": "Cambiata da quando ne è stato ricavato il fatto",
+  "editTitle": "Titolo del fatto",
+  "editBody": "Testo del fatto",
+  "saveApprove": "Salva e approva",
+  "cancelEdit": "Annulla",
+  "done": {
+    "approve": "Approvato",
+    "reject": "Scartato",
+    "resolve": "Segnato come sistemato",
+    "dismiss": "Segnalazione ignorata"
+  },
+  "reason": {
+    "wrong": "Sbagliato",
+    "outdated": "Non più attuale"
+  },
+  "bulk": {
+    "action_one": "Approva {{count}} sicuro",
+    "action_other": "Approva i {{count}} sicuri",
+    "title_one": "Approvare {{count}} fatto?",
+    "title_other": "Approvare {{count}} fatti?",
+    "body": "Sono inclusi solo i fatti di cui puoi leggere tutte le fonti e che da allora non sono cambiate. Gli altri restano qui per uno sguardo più attento.",
+    "confirm_one": "Approva {{count}}",
+    "confirm_other": "Approva {{count}}",
+    "done_one": "{{count}} fatto approvato",
+    "done_other": "{{count}} fatti approvati"
+  },
+  "caughtUp": {
+    "title": "Sei in pari",
+    "afterTitle_one": "Fatto: {{count}} revisionato",
+    "afterTitle_other": "Fatto: {{count}} revisionati",
+    "body": "Qui troverai i nuovi fatti dei progetti che li revisionano prima di usarli e tutto ciò che le persone segnalano.",
+    "bodyProject": "Se {{name}} rivede i fatti prima di usarli, quelli nuovi ti aspetteranno qui, insieme a tutto ciò che qualcuno vi segnala."
+  },
+  "noAccess": {
+    "title": "La revisione spetta a chi modifica",
+    "body": "Fatti e segnalazioni li revisiona chi modifica ciascun progetto. Tu puoi comunque leggere i ricordi e segnalarli.",
+    "bodyProject": "I fatti e le segnalazioni di questo progetto li rivedono i suoi editor. Puoi comunque leggerne e segnalarne i ricordi."
+  },
+  "keys": {
+    "title": "Scorciatoie da tastiera",
+    "facts": "Fatti",
+    "reports": "Segnalazioni",
+    "flow": "Spostarsi",
+    "approve": "Approva",
+    "edit": "Modifica, poi approva",
+    "reject": "Scarta",
+    "resolve": "Segna come sistemato",
+    "dismiss": "Ignora la segnalazione",
+    "move": "Successivo e precedente",
+    "open": "Apri l'originale",
+    "undo": "Annulla l'ultima decisione"
+  }
 }

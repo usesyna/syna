@@ -26,7 +26,8 @@
   "invalid": {
     "title": "This invitation can't be used",
     "body": "It has expired, was already used or was withdrawn. Ask the person who invited you to send a new link.",
-    "home": "Go to Syna"
+    "home": "Go to Syna",
+    "guestBody": "The channel may have become private, or guests may have been switched off, since the link was sent. Ask the person who invited you to check and send a new link."
   },
   "alreadyMember": "You're already a member of this workspace.",
   "open": "Open {{workspace}}"

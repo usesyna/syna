@@ -1,10 +1,12 @@
 """The model gateway: providers mocked at the HTTP level, ceiling, ledger, settings, usage."""
 
+import asyncio
 import ipaddress
 import json
 import uuid
 from decimal import Decimal
 
+import anyio
 import httpx2
 import pytest
 from pydantic import SecretStr
@@ -19,6 +21,7 @@ from syna.llm import providers
 from syna.llm.models import LlmApiKey, LlmUsage
 from syna.llm.types import LlmCall, Usage
 
+from .ask_support import install_models
 from .conftest import Api, World
 
 DIMENSIONS = 4
@@ -718,3 +721,64 @@ async def test_usage_is_reported_per_feature_member_and_day(
         ("Other", 1),
     }
     assert (await world.admin.client.get("/instance/usage")).status_code == 403
+
+
+# --- Streams that do not end ------------------------------------------------------
+
+
+async def test_a_stream_that_fails_midway_records_an_estimate_once(
+    world: World, monkeypatch: pytest.MonkeyPatch, db: AsyncSession
+) -> None:
+    chat = install_models(monkeypatch)
+    chat.reply, chat.fail_after = "word " * 40, 3
+    stream = await llm.stream(
+        [llm.Message("user", "x" * 300)],
+        feature="chat.answer",
+        max_level_rank=0,
+        workspace_id=uuid.UUID(world.acme),
+    )
+
+    with pytest.raises(llm.ProviderError):
+        async for _ in stream:
+            pass
+    await stream.aclose()
+
+    [row] = await ledger(db)
+    assert row.feature == "chat.answer"
+    # No numbers from the provider: at least what was sent and what came back.
+    assert row.input_tokens >= 75
+    assert row.output_tokens >= 4
+
+
+async def test_a_stream_its_reader_cancels_records_its_usage(
+    world: World, monkeypatch: pytest.MonkeyPatch, db: AsyncSession
+) -> None:
+    chat = install_models(monkeypatch)
+    chat.reply = "word " * 40
+    stream = await llm.stream(
+        [llm.Message("user", "x" * 300)],
+        feature="chat.answer",
+        max_level_rank=0,
+        workspace_id=uuid.UUID(world.acme),
+    )
+    started, scopes = asyncio.Event(), []
+
+    async def read() -> None:
+        # As a response whose client went away: everything in the scope is cancelled.
+        with anyio.CancelScope() as scope:
+            scopes.append(scope)
+            try:
+                async for _ in stream:
+                    started.set()
+                    await anyio.sleep_forever()
+            finally:
+                await stream.aclose()
+
+    reading = asyncio.create_task(read())
+    await asyncio.wait_for(started.wait(), 5)
+    scopes[0].cancel()
+    await asyncio.wait_for(reading, 5)
+
+    [row] = await ledger(db)
+    assert row.input_tokens >= 75
+    assert row.output_tokens >= 1

@@ -4,11 +4,15 @@
     "label": "Workspace settings",
     "general": "General",
     "people": "People",
-    "projects": "Projects",
     "access": "Access",
     "levels": "Levels",
     "models": "Models and usage",
-    "activity": "Activity"
+    "agents": "Connect an agent",
+    "data": "Data",
+    "sharing": "Sharing",
+    "activity": "Activity",
+    "emoji": "Emoji",
+    "bots": "Bots"
   },
   "forbidden": {
     "title": "Only owners and admins can change settings",
@@ -23,21 +27,13 @@
     "nameHelpPersonal": "Only you see it. While it matches your own name it's shown as “Personal”.",
     "nameRequired": "Give the workspace a name.",
     "save": "Save",
-    "saved": "Workspace renamed to “{{name}}”"
+    "saved": "Workspace renamed to “{{name}}”",
+    "securityTitle": "Security",
+    "securityLead": "Rules for how people reach this workspace."
   },
   "projects": {
-    "title": "Projects",
-    "lead": "Who can see each project, the level new content starts at, and what happens to the facts Syna extracts. Open a project to change it or to manage its members.",
-    "create": "New project",
-    "name": "Project",
-    "visibility": "Who can see it",
-    "level": "New content starts at",
-    "review": "Extracted facts",
-    "default": "Default",
     "everyone": "Everyone in the workspace",
-    "private": "Only its members",
-    "auto": "Used right away",
-    "queue": "Reviewed first"
+    "private": "Only its members"
   },
   "project": {
     "lead": "Change who can open this project and how its content starts out. Owners and admins of the workspace can always open it.",
@@ -101,7 +97,9 @@
     "everyoneAdded": "Every member of the workspace is already listed here.",
     "addSubmit": "Add to project",
     "added": "{{name}} added to {{project}}",
-    "cancel": "Cancel"
+    "cancel": "Cancel",
+    "forbiddenTitle": "Only the people who manage this project can change it",
+    "forbiddenBody": "A project's settings decide who can open it and where its content starts out. Ask one of its admins, or a workspace admin, if something needs changing."
   },
   "access": {
     "title": "Access",
@@ -286,5 +284,48 @@
     "title": "Activity",
     "lead": "Everything that changed who can see what in this workspace, and who did it. Nothing here can be edited or deleted.",
     "everything": "Everything"
+  },
+  "searchIndex": {
+    "title": "Search index",
+    "lead": "Everything is searchable by its words as soon as it is saved. With an embedding model, search also understands meaning: “who owns billing” finds the page that says “payments team”.",
+    "summaryWordsOnly": "Search matches words only: no embedding model is set up for this workspace. Set one up above and search will also understand meaning.",
+    "summaryPending_one": "Search by meaning is catching up: {{pending}} item is waiting to be prepared with {{model}}. Search keeps working meanwhile.",
+    "summaryPending_other": "Search by meaning is catching up: {{pending}} items are waiting to be prepared with {{model}}. Search keeps working meanwhile.",
+    "summaryFailed_one": "{{failed}} item could not be prepared for search by meaning. It stays findable by its words and is retried every hour.",
+    "summaryFailed_other": "{{failed}} items could not be prepared for search by meaning. They stay findable by their words and are retried every hour.",
+    "summaryReady": "Search understands meaning and is up to date, with {{model}}.",
+    "counts": {
+      "embedded": "Ready by meaning",
+      "pending": "Waiting",
+      "failed": "Could not be prepared",
+      "wordsOnly": "Words only"
+    },
+    "aboveCeiling_one": "{{value}} item is above the external processing limit: it is never sent to the model and is found by its words only.",
+    "aboveCeiling_other": "{{value}} items are above the external processing limit: they are never sent to the model and are found by their words only.",
+    "lastError": "Last problem",
+    "rebuild": "Rebuild the index",
+    "confirmTitle": "Rebuild the search index?",
+    "confirmBody": "Every item of this workspace is indexed again in the background. Search keeps working while it runs; results may be incomplete for a few minutes.",
+    "embeddings": "Also prepare everything again for search by meaning (uses the embedding model, which may cost)",
+    "confirm": "Rebuild",
+    "started": "The search index is being rebuilt"
+  },
+  "twoStep": {
+    "label": "Require two-step verification",
+    "effect": "Members who haven't turned on two-step verification can't open this workspace, and their sessions and access tokens stop reaching it, until they do. They see a short explanation and can set it up in about a minute. People who sign in through single sign-on already satisfy it.",
+    "advice": "Tell your team first, so nobody is surprised. Their roles, clearances and content stay exactly as they are.",
+    "nowRequired": "Two-step verification is now required",
+    "nowOptional": "Two-step verification is no longer required",
+    "firstLabel": "Your turn first.",
+    "first": "You need two-step verification on your own account before you can require it, otherwise you would lose access to this workspace.",
+    "firstLink": "Turn it on in your account",
+    "confirmTitle": "Require two-step verification?",
+    "confirmBody": "From now on, every member without two-step verification loses access to this workspace until they turn it on. That includes their access tokens.",
+    "confirmKeep": "Nothing is deleted and nobody's role changes. You can switch this off at any time.",
+    "confirm": "Require it"
+  },
+  "data": {
+    "title": "Data",
+    "lead": "What the workspace keeps, and how to take it with you."
   }
 }

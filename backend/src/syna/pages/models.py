@@ -92,6 +92,8 @@ class Page(Base):
     title: Mapped[str] = mapped_column(String(255), server_default="")
     # An emoji or the name of an icon; the frontend decides how to draw it.
     icon: Mapped[str | None] = mapped_column(String(64))
+    # Shown across the whole window instead of the reading column; chosen by editors.
+    full_width: Mapped[bool] = mapped_column(server_default=text("false"))
     level_rank: Mapped[int] = mapped_column(Integer)
     # Order among siblings; ties are broken by id.
     position: Mapped[int] = mapped_column(Integer, server_default=text("0"))
@@ -150,6 +152,8 @@ class PageRevision(Base):
 class ReferenceTarget(enum.StrEnum):
     MEMORY_ITEM = "memory_item"
     PAGE = "page"
+    # A whiteboard embedded in the page as a block (see ``syna.pages.document``).
+    WHITEBOARD = "whiteboard"
 
 
 class PageReference(Base):

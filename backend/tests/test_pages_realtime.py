@@ -29,7 +29,7 @@ from pycrdt import (
     read_message,
     write_var_uint,
 )
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 from websockets.asyncio.client import ClientConnection, connect
 from websockets.exceptions import ConnectionClosed, InvalidStatus
@@ -38,6 +38,7 @@ from syna import events
 from syna.auth.principal import SESSION_COOKIE
 from syna.config import get_settings
 from syna.cross_site import origin_allowed
+from syna.db import engine
 from syna.events import Event
 from syna.main import app
 from syna.pages import document, realtime
@@ -683,6 +684,108 @@ async def test_a_revoked_member_is_cut_off_at_once_not_at_the_next_check(
     await admin.leave()
 
 
+async def test_access_revoked_while_a_connection_joins_is_checked_before_anything_flows(
+    world: World, server: Server, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Without the periodic check: only the check after joining can catch it.
+    monkeypatch.setattr(realtime, "ACCESS_RECHECK_SECONDS", 3600)
+    page = await create(world.editor, world.general, "Shared")
+    admin = await Collaborator.join(server, world.admin, page)
+    await admin.type("Written before the removal")
+    identify = rooms.identify
+
+    async def removed_meanwhile(user_id: uuid.UUID) -> dict[str, Any] | None:
+        # The first check passed; the removal commits before the connection is in the room.
+        if user_id == world.editor.id:
+            removed = await world.owner.client.delete(
+                f"/workspaces/{world.acme}/members/{world.editor.id}"
+            )
+            assert removed.status_code == 204
+        return await identify(user_id)
+
+    monkeypatch.setattr(rooms, "identify", removed_meanwhile)
+    editor = await Collaborator.join(server, world.editor, page)
+    await send_line(editor, "Written after the removal")
+
+    assert await editor.closed() == 4403
+    assert "before the removal" not in editor.text
+    assert not editor.synced.is_set()
+    await admin.delivered()
+    assert admin.text == "Written before the removal"
+    assert "after the removal" not in await stored_text(world.owner, page)
+    await admin.leave()
+
+
+@pytest.mark.parametrize("access", ["kept", "removed"])
+async def test_a_server_write_while_a_connection_joins_waits_for_its_access_check(
+    world: World, server: Server, monkeypatch: pytest.MonkeyPatch, access: str
+) -> None:
+    """A rule or an agent writes while a connection is in its room and not checked again yet."""
+    monkeypatch.setattr(realtime, "ACCESS_RECHECK_SECONDS", 3600)
+    page = await create(world.editor, world.general, "Shared")
+    admin = await Collaborator.join(server, world.admin, page)
+    await admin.type("Typed live")
+    text = "Typed live\nWritten by the server"
+    authorize = realtime._authorize
+    joining: str | None = None
+    written = False
+
+    async def write_before_the_check_after_joining(
+        token: str | None, page_id: uuid.UUID
+    ) -> tuple[uuid.UUID, bool]:
+        nonlocal joining, written
+        if token == joining and not written:
+            written = True
+            if access == "removed":
+                removed = await world.owner.client.delete(
+                    f"/workspaces/{world.acme}/members/{world.editor.id}"
+                )
+                assert removed.status_code == 204
+            await write(world.admin, page, text)
+        user_id, can_write = await authorize(token, page_id)
+        if user_id == world.editor.id:
+            joining = token
+        return user_id, can_write
+
+    monkeypatch.setattr(realtime, "_authorize", write_before_the_check_after_joining)
+    editor = await Collaborator.join(server, world.editor, page)
+
+    await eventually(lambda: admin.text == text)
+    if access == "kept":
+        await eventually(lambda: editor.text == text)
+        await editor.leave()
+    else:
+        assert await editor.closed() == 4403
+        assert editor.text == ""
+        assert not editor.synced.is_set()
+    assert written
+    assert await stored_text(world.owner, page) == text
+    await admin.leave()
+
+
+async def test_the_recheck_after_a_change_waits_for_its_outer_commit_not_a_savepoint(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rechecks: list[None] = []
+    monkeypatch.setattr(realtime, "recheck_all_rooms", lambda: rechecks.append(None))
+
+    await events.emit(db, "member.remove", audit=False)
+    # Another subscriber of the same change works in a savepoint, as indexing does.
+    async with db.begin_nested():
+        await db.execute(select(1))
+    assert rechecks == []
+    await db.commit()
+    assert len(rechecks) == 1
+
+    # A change that is rolled back checks nothing, and the next change gets its own check.
+    await events.emit(db, "member.remove", audit=False)
+    await db.rollback()
+    assert len(rechecks) == 1
+    await events.emit(db, "member.remove", audit=False)
+    await db.commit()
+    assert len(rechecks) == 2
+
+
 async def test_a_demotion_to_viewer_makes_the_connection_read_only_at_once(
     world: World, server: Server, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -988,3 +1091,58 @@ async def test_http_writes_reach_connected_clients_and_conflict_with_their_edits
     assert written["text"] == "From an agent\nSecond line"
     await eventually(lambda: alice.text == "From an agent\nSecond line")
     await alice.leave()
+
+
+async def waiting_for_locks(count: int) -> None:
+    """Wait (up to 5 seconds) until ``count`` transactions of the test database wait for a lock."""
+    deadline = asyncio.get_running_loop().time() + 5
+    async with engine.connect() as conn:
+        while asyncio.get_running_loop().time() < deadline:
+            waiting = await conn.scalar(
+                text(
+                    "SELECT count(*) FROM pg_locks l JOIN pg_stat_activity a ON a.pid = l.pid "
+                    "WHERE NOT l.granted AND a.datname = current_database()"
+                )
+            )
+            await conn.rollback()
+            if waiting >= count:
+                return
+            await asyncio.sleep(0.01)
+    raise AssertionError(f"{count} transactions never waited for a lock")
+
+
+async def test_two_processes_replacing_from_the_same_version_conflict(
+    world: World, db: AsyncSession
+) -> None:
+    """Two API processes (two managers) replace a page from the version both read.
+
+    The test holds the row of the page so that both writes start and wait; once it is
+    released, exactly one of them may store its replacement.
+    """
+    page = await create(world.editor, world.general, "Plan")
+    page_id = uuid.UUID(page["id"])
+    version = (await world.editor.client.get(f"/pages/{page['id']}/content")).json()["version"]
+
+    def replace(text: str):
+        def change(doc) -> bool:
+            document.replace_content(doc, document.from_text(text))
+            return True
+
+        return change
+
+    await db.execute(select(Page.id).where(Page.id == page_id).with_for_update())
+    writes = [
+        asyncio.create_task(
+            realtime.RoomManager().write(page_id, replace(text), base_version=version)
+        )
+        for text in ("First", "Second")
+    ]
+    await waiting_for_locks(2)
+    await db.commit()
+    outcomes = await asyncio.gather(*writes, return_exceptions=True)
+
+    stored = [outcome for outcome in outcomes if isinstance(outcome, int)]
+    conflicts = [o for o in outcomes if isinstance(o, realtime.VersionConflict)]
+    assert (stored, len(conflicts)) == ([version + 1], 1), outcomes
+    text = await db.scalar(select(Page.content_text).where(Page.id == page_id))
+    assert text in {"First", "Second"}

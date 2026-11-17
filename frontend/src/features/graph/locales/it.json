@@ -1,0 +1,140 @@
+{
+  "title": "Grafo della conoscenza",
+  "nav": "Grafo della conoscenza",
+  "action": {
+    "showInGraph": "Mostra nel grafo"
+  },
+  "crumbs": {
+    "label": "Dove sei nel grafo",
+    "all": "Tutti i progetti"
+  },
+  "search": {
+    "label": "Cerca qualcosa nel grafo",
+    "placeholder": "Cerca una pagina o un ricordo…",
+    "none": "Nessun risultato. I risultati dipendono da ciò a cui hai accesso.",
+    "searching": "Ricerca…",
+    "kind": "Apri il suo grafo"
+  },
+  "depth": {
+    "label": "Quanto lontano guardare",
+    "one": "Diretti",
+    "two": "Due passaggi"
+  },
+  "canvas": {
+    "role": "grafo",
+    "clusters": "Progetti dello spazio di lavoro",
+    "project": "Elementi di {{name}} e come sono collegati",
+    "focus": "{{name}} e i suoi vicini",
+    "zoomIn": "Ingrandisci",
+    "zoomOut": "Riduci",
+    "fit": "Adatta allo schermo"
+  },
+  "overview": {
+    "items_one": "{{formatted}} elemento",
+    "items_other": "{{formatted}} elementi",
+    "hint": "Ogni bolla è un progetto, grande quanto ciò che contiene. Aprine una per vedere come sono collegate le cose.",
+    "projectHint": "Gli elementi più collegati di questo progetto, con i legami verso ciò che puoi leggere altrove. Scegline uno per vedere cosa lo circonda.",
+    "bridges": "Le linee tra le bolle sono collegamenti tra progetti.",
+    "emptyTitle": "Ancora niente da mappare",
+    "emptyBody": "Il grafo mostra come sono collegati pagine, ricordi, fonti e persone, non appena ce ne sono. Mostra solo ciò a cui hai accesso."
+  },
+  "project": {
+    "showing": "I {{shown}} elementi più collegati su {{total}}",
+    "more": "Mostra altri"
+  },
+  "neighbours": {
+    "showing": "{{shown}} vicini su {{total}}",
+    "more": "Carica altri",
+    "truncated": "Alcuni collegamenti dei vicini non sono mostrati. Esplora un vicino per vederli tutti.",
+    "none": "Per ora non c'è nient'altro collegato."
+  },
+  "kinds": {
+    "doc_one": "{{formatted}} pagina",
+    "doc_other": "{{formatted}} pagine",
+    "database_one": "{{formatted}} database",
+    "database_other": "{{formatted}} database",
+    "row_one": "{{formatted}} riga",
+    "row_other": "{{formatted}} righe",
+    "whiteboard_one": "{{formatted}} lavagna",
+    "whiteboard_other": "{{formatted}} lavagne",
+    "fact_one": "{{formatted}} fatto",
+    "fact_other": "{{formatted}} fatti",
+    "source_one": "{{formatted}} fonte",
+    "source_other": "{{formatted}} fonti",
+    "other_one": "{{formatted}} altro",
+    "other_other": "{{formatted}} altri"
+  },
+  "shapes": {
+    "page": "Pagina",
+    "whiteboard": "Lavagna",
+    "fact": "Fatto",
+    "source": "Fonte",
+    "connection": "Connessione",
+    "person": "Persona",
+    "project": "Progetto"
+  },
+  "edges": {
+    "links": "Rimanda a",
+    "cites": "Cita",
+    "evidence": "Deriva da",
+    "parent": "Sta dentro",
+    "imported_by": "Importato tramite",
+    "authored_by": "Scritto da"
+  },
+  "relations": {
+    "links_out": "Rimanda a",
+    "links_in": "Richiamata da",
+    "cites_out": "Cita",
+    "cites_in": "Citata da",
+    "evidence_out": "Deriva da",
+    "evidence_in": "Sostiene",
+    "parent_out": "Sta dentro",
+    "parent_in": "Contiene",
+    "imported_by_out": "Importato tramite",
+    "imported_by_in": "Elementi importati",
+    "authored_by_out": "Scritto da",
+    "authored_by_in": "Ha scritto"
+  },
+  "legend": {
+    "title": "Legenda",
+    "show": "Mostra o nascondi le linee «{{name}}»",
+    "hidden": "nascoste"
+  },
+  "panel": {
+    "label": "Dettagli dell'elemento selezionato",
+    "close": "Chiudi i dettagli",
+    "open": "Apri",
+    "explore": "Esplora da qui",
+    "centre": "Centro della vista",
+    "noPage": "Non ha una pagina propria da aprire.",
+    "degree_one": "{{count}} collegamento",
+    "degree_other": "{{count}} collegamenti",
+    "degreeShown_one": "{{count}} collegamento in vista",
+    "degreeShown_other": "{{count}} collegamenti in vista",
+    "level": "Livello",
+    "connections": "Collegamenti",
+    "noConnections": "Nulla in vista è collegato a questo.",
+    "inProject": "In {{name}}",
+    "showInside": "Guarda dentro",
+    "openProject": "Apri il progetto",
+    "projectLead": "{{formatted}} elementi tra {{kinds}}"
+  },
+  "hint": "Le frecce passano da un vicino all'altro · Spazio esplora · Invio apre · Esc torna indietro",
+  "announce": {
+    "selected": "{{name}}, {{kind}}"
+  },
+  "list": {
+    "projects": "Progetti",
+    "mostConnected": "I più collegati",
+    "centre": "Centro",
+    "back": "Indietro",
+    "explore": "Esplora"
+  },
+  "error": {
+    "notFoundTitle": "Questo elemento non è nel grafo",
+    "notFoundBody": "Potrebbe essere stato eliminato, oppure non hai accesso. Il grafo mostra solo ciò a cui hai accesso.",
+    "back": "Torna a tutti i progetti",
+    "projectNodeTitle": "Un progetto si apre dalla panoramica",
+    "projectNodeBody": "Scegli la bolla del progetto per vedere cosa contiene."
+  }
+}

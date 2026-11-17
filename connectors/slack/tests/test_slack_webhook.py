@@ -383,10 +383,11 @@ async def test_the_timestamp_is_part_of_what_is_signed():
         await workspace().tester().webhook(refreshed)
 
 
-async def test_a_timestamp_that_is_not_a_number_is_rejected():
+@pytest.mark.parametrize("stamp", ["yesterday", "\u00b2", "\u0663"])
+async def test_a_timestamp_that_is_not_a_number_is_rejected(stamp):
     genuine = signed(event(new_message("1.0")))
     request = WebhookRequest(
-        body=genuine.body, headers={**genuine.headers, "X-Slack-Request-Timestamp": "yesterday"}
+        body=genuine.body, headers={**genuine.headers, "X-Slack-Request-Timestamp": stamp}
     )
     with pytest.raises(WebhookRejectedError) as raised:
         await workspace().tester().webhook(request)

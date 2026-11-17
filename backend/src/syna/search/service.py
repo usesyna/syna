@@ -5,7 +5,9 @@ How a query runs
 1. The target workspaces are the caller's (``permissions.workspace_scope``),
    narrowed by ``workspace_ids``.
 2. Full text: the chunks matching the query (``syna.search.text``), ranked by
-   ``ts_rank``, best 200.
+   ``ts_rank``, best 200. A typed search needs every word. A question
+   (``match="any"``: answers, the agent server) needs any of its meaningful
+   words, ranked by coverage (:func:`_any_word_candidates`).
 3. Vectors: for each embedding model among the target workspaces, the query is
    embedded once through ``syna.llm.embed`` and compared, by cosine distance,
    with the chunks of those workspaces embedded by that same model and
@@ -22,7 +24,9 @@ How a query runs
 Every SQL statement joins ``memory_items`` to the caller's access scope through
 ``syna.memory.access.readable``: project, level, audience, token limits, trash
 and review status apply inside the query, read from the items at that moment.
-Nothing a caller cannot read reaches ranking, counts, facets or snippets.
+Nothing a caller cannot read reaches ranking, counts, facets or snippets. The
+last statement of a search reads every ranked item once more, and the hits,
+the facets, their labels and the cursor are all derived from that one read.
 
 Pages of results are positions in the fused list (at most a few hundred
 items); the cursor is tied to the query and its filters, and the next page is
@@ -33,16 +37,19 @@ import asyncio
 import base64
 import hashlib
 import json
+import math
 import uuid
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
+from itertools import combinations
 from typing import Literal
 
 from fastapi import HTTPException, status
 from sqlalchemy import (
     CTE,
+    Boolean,
     ColumnElement,
     Float,
     Integer,
@@ -50,6 +57,7 @@ from sqlalchemy import (
     String,
     Uuid,
     and_,
+    case,
     cast,
     column,
     func,
@@ -61,22 +69,27 @@ from sqlalchemy import (
     union_all,
     values,
 )
+from sqlalchemy.dialects.postgresql import TSQUERY
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import llm, permissions
 from syna.extensions import registry
 from syna.llm import settings as llm_settings
 from syna.memory import access
-from syna.memory.models import FactOrigin, MemoryItem, MemoryKind
+from syna.memory.models import FactOrigin, MemoryItem, MemoryKind, mirrored
 from syna.permissions import Principal, Role
 from syna.search.models import MemoryChunk, Vector
 from syna.search.text import (
+    QuestionTerms,
     SnippetPart,
+    Term,
     fold,
     prefix_query,
     query_terms,
+    question_terms,
     same_text,
     snippet,
+    term_query,
     text_query,
     title_matches,
 )
@@ -87,12 +100,17 @@ __all__ = [
     "Facet",
     "Facets",
     "InvalidCursor",
+    "Match",
+    "Readable",
     "RetrievedChunk",
+    "Rewritten",
     "SearchFilters",
     "SearchHit",
     "SearchResults",
     "SnippetPart",
     "Suggestion",
+    "readable_now",
+    "readable_now_shared",
     "retrieve",
     "retrieve_shared",
     "search",
@@ -111,7 +129,25 @@ MAX_QUERY_LENGTH = 500
 # Search falls back to full text rather than wait longer for the provider.
 QUERY_EMBEDDING_TIMEOUT = 8.0
 
+# Any-word matching of questions (see ``_any_word_candidates``).
+# Readable chunks sampled to tell rare terms from common ones.
+ANY_SAMPLE = 10_000
+# A term found in more than this share of the sample is common, once the sample is this large.
+COMMON_SHARE = 0.25
+COMMON_MIN_SAMPLE = 8
+MIN_TERM_WEIGHT = 0.1
+# Chunks with the best coverage that are ranked in full.
+ANY_POOL = 1000
+RANK_WEIGHT = 0.2
+NEARNESS_WEIGHT = 0.3
+MAX_PAIRED_TERMS = 6
+# A chunk must cover at least this share of what the best chunk covers.
+COVERAGE_FLOOR = 0.5
+
 Mode = Literal["hybrid", "text"]
+# Which words a chunk must contain: every word (typed searches) or any meaningful one
+# (questions in natural language, ranked by how much of the question they cover).
+Match = Literal["all", "any"]
 # Why a search ran on full text only.
 Notice = Literal["no_model", "provider_error"]
 
@@ -134,6 +170,13 @@ class SearchFilters:
     until: datetime | None = None
     # Facts a person confirmed.
     verified_only: bool = False
+    # Facts nobody confirmed.
+    unverified_only: bool = False
+    item_types: tuple[str, ...] = ()
+    # The items replying to this one.
+    parent_id: uuid.UUID | None = None
+    # Exactly this confidentiality level.
+    level_rank: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -147,8 +190,9 @@ class SearchHit:
     project_name: str
     title: str | None
     url: str | None
-    # Set for the mirror of a page: the page to open.
+    # Set for the mirror of a page or of a whiteboard: what to open.
     page_id: uuid.UUID | None
+    whiteboard_id: uuid.UUID | None
     source_type: str
     item_type: str
     level_rank: int
@@ -202,6 +246,7 @@ class RetrievedChunk:
     text: str
     url: str | None
     page_id: uuid.UUID | None
+    whiteboard_id: uuid.UUID | None
     source_type: str
     item_type: str
     level_rank: int
@@ -275,6 +320,14 @@ def _filtered(stmt: Select, filters: SearchFilters) -> Select:
         stmt = stmt.where(MemoryItem.occurred_at < filters.until)
     if filters.verified_only:
         stmt = stmt.where(MemoryItem.kind == MemoryKind.FACT, MemoryItem.verified.is_(True))
+    if filters.unverified_only:
+        stmt = stmt.where(MemoryItem.kind == MemoryKind.FACT, MemoryItem.verified.is_(False))
+    if filters.item_types:
+        stmt = stmt.where(MemoryItem.item_type.in_(filters.item_types))
+    if filters.parent_id is not None:
+        stmt = stmt.where(MemoryItem.parent_id == filters.parent_id)
+    if filters.level_rank is not None:
+        stmt = stmt.where(MemoryItem.level_rank == filters.level_rank)
     return stmt
 
 
@@ -327,6 +380,20 @@ def _readable_chunks(
 
 
 @dataclass(frozen=True, slots=True)
+class Rewritten:
+    """A query a model wrote from earlier answers (a follow-up made standalone).
+
+    It may carry content of ``workspace_id`` up to ``level_rank``: it is embedded
+    only by that workspace's provider, within its ceiling. Other workspaces are
+    searched by meaning with ``words``, what the person typed.
+    """
+
+    words: str
+    workspace_id: uuid.UUID
+    level_rank: int
+
+
+@dataclass(frozen=True, slots=True)
 class _QueryVector:
     model: str
     dimensions: int
@@ -334,8 +401,36 @@ class _QueryVector:
     vector: list[float]
 
 
+def _embedding_jobs(
+    groups: list[list[uuid.UUID]],
+    query: str,
+    rewritten: Rewritten | None,
+    ceilings: dict[uuid.UUID, int | None],
+) -> list[tuple[str, list[uuid.UUID], int]]:
+    """What each group of workspaces sharing a model embeds: text, workspaces, level."""
+    if rewritten is None:
+        # The query is the caller's own text, not content of a level.
+        return [(query, workspace_ids, 0) for workspace_ids in groups]
+    jobs = []
+    origin, words = rewritten.workspace_id, _clean(rewritten.words)
+    ceiling = ceilings.get(origin)
+    for workspace_ids in groups:
+        if origin in workspace_ids and (ceiling is None or rewritten.level_rank <= ceiling):
+            jobs.append((query, [origin], rewritten.level_rank))
+            workspace_ids = [
+                workspace_id for workspace_id in workspace_ids if workspace_id != origin
+            ]
+        if workspace_ids and words:
+            jobs.append((words, workspace_ids, 0))
+    return jobs
+
+
 async def _query_vectors(
-    session: AsyncSession, user_id: uuid.UUID | None, query: str, workspaces: list[Workspace]
+    session: AsyncSession,
+    user_id: uuid.UUID | None,
+    query: str,
+    workspaces: list[Workspace],
+    rewritten: Rewritten | None = None,
 ) -> tuple[list[_QueryVector], Notice | None]:
     """Embed the query once per embedding model of the target workspaces."""
     groups: dict[tuple[str, str | None], list[uuid.UUID]] = {}
@@ -347,15 +442,20 @@ async def _query_vectors(
         groups.setdefault((model_config.model, model_config.base_url), []).append(workspace.id)
     if not groups:
         return [], "no_model"
+    ceilings = {
+        workspace.id: get_settings(workspace).external_processing_max_rank
+        for workspace in workspaces
+    }
     vectors = []
-    for workspace_ids in groups.values():
+    for embedded, workspace_ids, level_rank in _embedding_jobs(
+        list(groups.values()), query, rewritten, ceilings
+    ):
         try:
-            # The query is the caller's own text, not content of a level.
             embeddings = await asyncio.wait_for(
                 llm.embed(
-                    [query],
+                    [embedded],
                     feature="search.query",
-                    max_level_rank=0,
+                    max_level_rank=level_rank,
                     workspace_id=workspace_ids[0],
                     user_id=user_id,
                 ),
@@ -381,6 +481,113 @@ async def _text_candidates(session: AsyncSession, base: Select, query: str) -> l
         .limit(TEXT_CANDIDATES)
     )
     return [_candidate(row) for row in rows]
+
+
+def _tsquery(value: str) -> ColumnElement:
+    return cast(literal(value), TSQUERY)
+
+
+def _matches(tsquery: str) -> ColumnElement[bool]:
+    return MemoryChunk.search_vector.op("@@", return_type=Boolean)(_tsquery(tsquery))
+
+
+async def _term_queries(session: AsyncSession, terms: list[Term]) -> list[str]:
+    """The ``tsquery`` of each term, in text form; empty for a term made of stop words only."""
+    row = (await session.execute(select(*(cast(term_query(t), String) for t in terms)))).one()
+    return list(row)
+
+
+@dataclass(frozen=True, slots=True)
+class _Weighted:
+    query: str
+    weight: float
+    common: bool
+
+
+async def _weighted(session: AsyncSession, base: Select, queries: list[str]) -> list[_Weighted]:
+    """How rare each term is among a sample of the readable chunks, as an inverse frequency.
+
+    The sample is taken from the same readable chunks as the candidates, so what
+    the caller cannot read never weighs on the ranking.
+    """
+    sample = base.with_only_columns(MemoryChunk.search_vector).limit(ANY_SAMPLE).subquery()
+    vector = sample.c.search_vector
+    counts = (
+        await session.execute(
+            select(
+                func.count(),
+                *(func.count().filter(vector.op("@@")(_tsquery(query))) for query in queries),
+            ).select_from(sample)
+        )
+    ).one()
+    total, frequencies = counts[0], counts[1:]
+    weighted = []
+    for query, frequency in zip(queries, frequencies, strict=True):
+        common = total >= COMMON_MIN_SAMPLE and frequency > COMMON_SHARE * total
+        weight = max(math.log((total + 1) / (frequency + 0.5)), MIN_TERM_WEIGHT)
+        weighted.append(_Weighted(query, weight, common))
+    return weighted
+
+
+def _any_of(queries: Sequence[str]) -> str:
+    return " | ".join(f"( {query} )" for query in queries)
+
+
+def _all_of(queries: Sequence[str]) -> str:
+    return " & ".join(f"( {query} )" for query in queries)
+
+
+async def _any_word_candidates(
+    session: AsyncSession, base: Select, question: QuestionTerms
+) -> list[_Candidate]:
+    """Chunks matching any meaningful term of a question, best coverage first.
+
+    The score adds three parts: the share of the question's term weight the chunk
+    covers (rarer terms weigh more), how close together pairs of terms are
+    (``ts_rank_cd`` over the pairs), and the usual rank of the terms (title first).
+    A chunk matching only common terms is dropped unless it matches them all, and
+    so is one covering much less of the question than the best chunk.
+    """
+    queries = [query for query in await _term_queries(session, question.terms) if query]
+    if not queries:
+        return []
+    weighted = await _weighted(session, base, queries)
+    rare = [term.query for term in weighted if not term.common]
+    floor = _any_of(rare) if rare else _all_of(queries)
+    total_weight = sum(term.weight for term in weighted)
+    coverage = sum(
+        (
+            case((_matches(term.query), literal(term.weight / total_weight)), else_=literal(0.0))
+            for term in weighted
+        ),
+        start=literal(0.0),
+    )
+    stmt = base.add_columns(MemoryChunk.search_vector.label("vector"), coverage.label("coverage"))
+    stmt = stmt.where(_matches(floor))
+    if question.excluded:
+        excluded = await _term_queries(session, [Term(word) for word in question.excluded])
+        if any(excluded):
+            stmt = stmt.where(~_matches(_any_of([query for query in excluded if query])))
+    pool = stmt.order_by(coverage.desc(), MemoryChunk.id).limit(ANY_POOL).subquery()
+
+    vector = pool.c.vector
+    rank = func.ts_rank_cd(vector, _tsquery(_any_of(queries)))
+    score = pool.c.coverage + RANK_WEIGHT * rank / (rank + 1)
+    pairs = [_all_of(pair) for pair in combinations(queries[:MAX_PAIRED_TERMS], 2)]
+    if pairs:
+        nearness = func.ts_rank_cd(vector, _tsquery(_any_of(pairs)))
+        score = score + NEARNESS_WEIGHT * nearness / (nearness + 1)
+    rows = (
+        await session.execute(
+            select(*(pool.c[column.key] for column in _CANDIDATE_COLUMNS), pool.c.coverage)
+            .order_by(score.desc(), pool.c.chunk_id)
+            .limit(TEXT_CANDIDATES)
+        )
+    ).all()
+    if not rows:
+        return []
+    best = max(row.coverage for row in rows)
+    return [_candidate(row) for row in rows if row.coverage >= best * COVERAGE_FLOOR]
 
 
 async def _vector_candidates(
@@ -463,13 +670,19 @@ async def _ranked_chunks(
     project_ids: Sequence[uuid.UUID] | None,
     filters: SearchFilters,
     within_ceiling: bool,
+    match: Match,
+    rewritten: Rewritten | None = None,
 ) -> tuple[list[_Scored], Mode, Notice | None]:
     """Every candidate chunk with its fused score, best first."""
     base = _readable_chunks(
         visibility, _CANDIDATE_COLUMNS, workspaces, project_ids, filters, within_ceiling
     )
-    lists = [await _text_candidates(session, base, query)]
-    query_vectors, notice = await _query_vectors(session, user_id, query, workspaces)
+    question = question_terms(query) if match == "any" else None
+    if question is not None and question.terms:
+        lists = [await _any_word_candidates(session, base, question)]
+    else:
+        lists = [await _text_candidates(session, base, query)]
+    query_vectors, notice = await _query_vectors(session, user_id, query, workspaces, rewritten)
     for query_vector in query_vectors:
         lists.append(await _vector_candidates(session, base, query_vector))
     current = await _still_readable(
@@ -491,7 +704,7 @@ async def _ranked_chunks(
         for rank, candidate in enumerate(ranked, start=1):
             scores[candidate.chunk_id] = scores.get(candidate.chunk_id, 0.0) + 1 / (RRF_K + rank)
             candidates[candidate.chunk_id] = candidate
-    terms = query_terms(query)
+    terms = _highlighted(query, match)
     scored = []
     for chunk_id, score in scores.items():
         candidate = candidates[chunk_id]
@@ -502,6 +715,12 @@ async def _ranked_chunks(
         scored.append(_Scored(candidate, score))
     scored.sort(key=lambda entry: (-entry.score, str(entry.candidate.chunk_id)))
     return scored, "hybrid" if query_vectors else "text", notice
+
+
+def _highlighted(query: str, match: Match) -> list[str]:
+    """The words of the query that a title or a snippet is compared with."""
+    words = question_terms(query).words if match == "any" else []
+    return words or query_terms(query)
 
 
 def _clean(query: str) -> str:
@@ -551,12 +770,15 @@ async def search(
     filters: SearchFilters = SearchFilters(),
     limit: int = 20,
     cursor: str | None = None,
+    match: Match = "all",
 ) -> SearchResults:
     """Items matching ``query`` that the caller can read, best first, one hit per item.
 
     ``workspace_ids`` and ``project_ids`` narrow the search; without them it
     spans every workspace of the caller. A workspace or project the caller
-    cannot reach simply yields nothing. Raises :class:`InvalidCursor`.
+    cannot reach simply yields nothing. ``match="any"`` treats the query as a
+    question (see :func:`retrieve`); the search box keeps every word. Raises
+    :class:`InvalidCursor`.
     """
     query = _clean(query)
     fingerprint = _fingerprint(
@@ -564,6 +786,7 @@ async def search(
         sorted(map(str, workspace_ids)) if workspace_ids is not None else None,
         sorted(map(str, project_ids)) if project_ids is not None else None,
         filters,
+        match,
     )
     offset = _decode_cursor(cursor, fingerprint) if cursor else 0
     workspaces = await _workspaces(session, principal, workspace_ids)
@@ -580,16 +803,13 @@ async def search(
         project_ids,
         filters,
         within_ceiling=False,
+        match=match,
     )
     best: dict[uuid.UUID, _Scored] = {}
     for entry in scored:
         best.setdefault(entry.candidate.item_id, entry)
     ranked = list(best.values())
-    page = ranked[offset : offset + limit]
-    next_cursor = (
-        _encode_cursor(offset + limit, fingerprint) if offset + limit < len(ranked) else None
-    )
-
+    # Read before the final check below, and only shown for what passes it.
     project_names = dict(
         (
             await session.execute(
@@ -600,25 +820,77 @@ async def search(
         ).all()
     )
     workspace_names = {workspace.id: workspace.name for workspace in workspaces}
-    facets = Facets(
-        kinds=_counted(Counter(entry.candidate.kind.value for entry in ranked)),
-        source_types=_counted(Counter(entry.candidate.source_type for entry in ranked)),
-        projects=_counted(Counter(entry.candidate.project_id for entry in ranked), project_names),
-        workspaces=_counted(
-            Counter(entry.candidate.workspace_id for entry in ranked), workspace_names
-        ),
+    shown = await _surviving(
+        session, visibility, workspaces, project_ids, filters, ranked, offset, limit
     )
-    hits = await _hits(session, visibility, page, query, project_names, workspace_names)
+    page = shown[offset : offset + limit]
+    next_cursor = (
+        _encode_cursor(offset + limit, fingerprint) if offset + limit < len(shown) else None
+    )
+    facets = Facets(
+        kinds=_counted(Counter(row.kind.value for row in shown)),
+        source_types=_counted(Counter(row.source_type for row in shown)),
+        projects=_counted(Counter(row.project_id for row in shown), project_names),
+        workspaces=_counted(Counter(row.workspace_id for row in shown), workspace_names),
+    )
+    terms = _highlighted(query, match)
+    hits = [
+        _hit(row, ranked[row.position].score, terms, project_names, workspace_names) for row in page
+    ]
     return SearchResults(hits, mode, notice, next_cursor, facets)
 
 
-def _page_id(item: MemoryItem) -> uuid.UUID | None:
-    if item.kind is not MemoryKind.PAGE or item.external_id is None:
-        return None
-    try:
-        return uuid.UUID(item.external_id)
-    except ValueError:
-        return None
+_HIT_COLUMNS = (
+    MemoryChunk.id.label("chunk_id"),
+    MemoryItem.id.label("item_id"),
+    MemoryItem.kind,
+    MemoryItem.workspace_id,
+    MemoryItem.project_id,
+    MemoryItem.title,
+    MemoryItem.url,
+    MemoryItem.external_id,
+    MemoryItem.source_type,
+    MemoryItem.item_type,
+    MemoryItem.level_rank,
+    MemoryItem.audience_id,
+    MemoryItem.author_name,
+    MemoryItem.occurred_at,
+    MemoryItem.origin,
+    MemoryItem.verified,
+)
+
+
+async def _surviving(
+    session: AsyncSession,
+    visibility: _Visibility,
+    workspaces: list[Workspace],
+    project_ids: Sequence[uuid.UUID] | None,
+    filters: SearchFilters,
+    ranked: list[_Scored],
+    offset: int,
+    limit: int,
+) -> list:
+    """The ranked chunks the caller still reads, in rank order, read in one statement.
+
+    The last read of a search: hits, totals, labels, facets and the cursor all
+    come from these rows, so a change committed during the earlier queries is
+    reflected in every part of the response alike. Only the rows of the
+    requested page carry their text, for the snippet.
+    """
+    if not ranked:
+        return []
+    positions = values(
+        column("chunk_id", Uuid), column("position", Integer), name="ranked_chunks"
+    ).data([(entry.candidate.chunk_id, position) for position, entry in enumerate(ranked)])
+    place = func.row_number().over(order_by=positions.c.position)
+    body = case((place.between(offset + 1, offset + limit), MemoryChunk.body)).label("body")
+    columns = (*_HIT_COLUMNS, positions.c.position, body)
+    stmt = (
+        _readable_chunks(visibility, columns, workspaces, project_ids, filters, False)
+        .join(positions, positions.c.chunk_id == MemoryChunk.id)
+        .order_by(positions.c.position)
+    )
+    return list((await session.execute(stmt)).all())
 
 
 async def _load(
@@ -637,46 +909,36 @@ async def _load(
     return {chunk_id: (item, body) for chunk_id, body, item in rows}
 
 
-async def _hits(
-    session: AsyncSession,
-    visibility: _Visibility,
-    page: list[_Scored],
-    query: str,
+def _hit(
+    row,
+    score: float,
+    terms: list[str],
     project_names: dict[uuid.UUID, str],
     workspace_names: dict[uuid.UUID, str],
-) -> list[SearchHit]:
-    loaded = await _load(session, visibility, [entry.candidate.chunk_id for entry in page])
-    terms = query_terms(query)
-    hits = []
-    for entry in page:
-        if entry.candidate.chunk_id not in loaded:
-            continue
-        item, body = loaded[entry.candidate.chunk_id]
-        hits.append(
-            SearchHit(
-                item_id=item.id,
-                chunk_id=entry.candidate.chunk_id,
-                kind=item.kind,
-                workspace_id=item.workspace_id,
-                workspace_name=workspace_names.get(item.workspace_id, ""),
-                project_id=item.project_id,
-                project_name=project_names.get(item.project_id, ""),
-                title=item.title,
-                url=item.url,
-                page_id=_page_id(item),
-                source_type=item.source_type,
-                item_type=item.item_type,
-                level_rank=item.level_rank,
-                private=item.audience_id is not None,
-                author_name=item.author_name,
-                occurred_at=item.occurred_at,
-                origin=item.origin,
-                verified=item.verified,
-                snippet=snippet(body, terms),
-                score=entry.score,
-            )
-        )
-    return hits
+) -> SearchHit:
+    return SearchHit(
+        item_id=row.item_id,
+        chunk_id=row.chunk_id,
+        kind=row.kind,
+        workspace_id=row.workspace_id,
+        workspace_name=workspace_names.get(row.workspace_id, ""),
+        project_id=row.project_id,
+        project_name=project_names.get(row.project_id, ""),
+        title=row.title,
+        url=row.url,
+        page_id=mirrored(row).page_id,
+        whiteboard_id=mirrored(row).whiteboard_id,
+        source_type=row.source_type,
+        item_type=row.item_type,
+        level_rank=row.level_rank,
+        private=row.audience_id is not None,
+        author_name=row.author_name,
+        occurred_at=row.occurred_at,
+        origin=row.origin,
+        verified=row.verified,
+        snippet=snippet(row.body, terms),
+        score=score,
+    )
 
 
 async def retrieve(
@@ -689,6 +951,8 @@ async def retrieve(
     filters: SearchFilters = SearchFilters(),
     k: int = 8,
     within_ceiling: bool = True,
+    match: Match = "any",
+    rewritten: Rewritten | None = None,
 ) -> list[RetrievedChunk]:
     """The ``k`` passages that best match ``query`` among what the caller can read.
 
@@ -696,6 +960,16 @@ async def retrieve(
     needs. ``within_ceiling`` (the default) keeps only content each workspace
     allows to send to an external model provider; pass False only when the
     passages will not be sent to one.
+
+    ``query`` is a question: by default (``match="any"``) a chunk matches by
+    words when it contains any meaningful word of it (stop words, question words
+    and punctuation are dropped; codes, numbers and quoted phrases are kept),
+    ranked by how much of the question it covers, rare words weighing more,
+    and by how close together they are. Chunks matching only common words are
+    dropped. The vectors, when there are any, are fused with this ranking.
+
+    Pass ``rewritten`` when a model wrote ``query`` from earlier answers (see
+    :class:`Rewritten`).
     """
     query = _clean(query)
     workspaces = await _workspaces(session, principal, workspace_ids)
@@ -711,7 +985,76 @@ async def retrieve(
         filters,
         k=k,
         within_ceiling=within_ceiling,
+        match=match,
+        rewritten=rewritten,
     )
+
+
+@dataclass(frozen=True, slots=True)
+class Readable:
+    """An item as a caller can read it at this moment: where it is and its level."""
+
+    workspace_id: uuid.UUID
+    level_rank: int
+
+
+async def _readable_now(
+    session: AsyncSession,
+    visibility: _Visibility,
+    item_ids: Collection[uuid.UUID],
+    workspace_ids: Sequence[uuid.UUID] | None,
+    project_ids: Sequence[uuid.UUID] | None,
+) -> dict[uuid.UUID, Readable]:
+    if not item_ids:
+        return {}
+    # Columns, not entities: an item loaded earlier in the session would keep its old level.
+    stmt = (
+        select(MemoryItem.id, MemoryItem.workspace_id, MemoryItem.level_rank)
+        .join(visibility.scope, visibility.condition)
+        .where(MemoryItem.id.in_(list(item_ids)))
+    )
+    if workspace_ids is not None:
+        stmt = stmt.where(MemoryItem.workspace_id.in_(list(workspace_ids)))
+    if project_ids is not None:
+        stmt = stmt.where(MemoryItem.project_id.in_(list(project_ids)))
+    rows = await session.execute(stmt)
+    return {row.id: Readable(row.workspace_id, row.level_rank) for row in rows}
+
+
+async def readable_now(
+    session: AsyncSession,
+    principal: Principal,
+    item_ids: Collection[uuid.UUID],
+    *,
+    workspace_ids: Sequence[uuid.UUID] | None = None,
+    project_ids: Sequence[uuid.UUID] | None = None,
+) -> dict[uuid.UUID, Readable]:
+    """The items among ``item_ids`` the caller still reads, as they are now.
+
+    For what was retrieved a while ago and is about to be used (a prompt):
+    project, level, audience, trash and review status are read again, within
+    the same limits as :func:`retrieve`.
+    """
+    return await _readable_now(
+        session, _visibility(principal), item_ids, workspace_ids, project_ids
+    )
+
+
+async def readable_now_shared(
+    session: AsyncSession,
+    principals: Sequence[Principal],
+    item_ids: Collection[uuid.UUID],
+    *,
+    workspace_id: uuid.UUID,
+    audience_id: uuid.UUID | None = None,
+) -> dict[uuid.UUID, Readable]:
+    """:func:`readable_now` for what every one of ``principals`` reads (:func:`retrieve_shared`)."""
+    if not principals:
+        return {}
+    visibility = await _shared_visibility(session, principals, workspace_id, audience_id)
+    if visibility is None:
+        return {}
+    return await _readable_now(session, visibility, item_ids, [workspace_id], None)
 
 
 async def _passages(
@@ -725,9 +1068,20 @@ async def _passages(
     *,
     k: int,
     within_ceiling: bool,
+    match: Match,
+    rewritten: Rewritten | None = None,
 ) -> list[RetrievedChunk]:
     scored, _, _ = await _ranked_chunks(
-        session, visibility, user_id, query, workspaces, project_ids, filters, within_ceiling
+        session,
+        visibility,
+        user_id,
+        query,
+        workspaces,
+        project_ids,
+        filters,
+        within_ceiling,
+        match,
+        rewritten,
     )
     top = scored[:k]
     loaded = await _load(session, visibility, [entry.candidate.chunk_id for entry in top])
@@ -746,7 +1100,8 @@ async def _passages(
                 title=item.title,
                 text=body,
                 url=item.url,
-                page_id=_page_id(item),
+                page_id=mirrored(item).page_id,
+                whiteboard_id=mirrored(item).whiteboard_id,
                 source_type=item.source_type,
                 item_type=item.item_type,
                 level_rank=item.level_rank,
@@ -816,6 +1171,7 @@ async def _shared_visibility(
     for principal in principals:
         # ... and every reader is part of it (and, through a token, may read conversations).
         predicates.append(permissions.audience_visible(principal, item.audience_id))
+        predicates.append(access.within_conversations_option(principal, item))
         target = permissions.ContentTarget(
             principal, scope, item.project_id, item.level_rank, item.audience_id
         )
@@ -835,6 +1191,8 @@ async def retrieve_shared(
     audience_id: uuid.UUID | None = None,
     k: int = 8,
     within_ceiling: bool = True,
+    match: Match = "any",
+    rewritten: Rewritten | None = None,
 ) -> list[RetrievedChunk]:
     """Passages that every one of ``principals`` can read, for an answer they all see.
 
@@ -862,6 +1220,8 @@ async def retrieve_shared(
         SearchFilters(),
         k=k,
         within_ceiling=within_ceiling,
+        match=match,
+        rewritten=rewritten,
     )
 
 
@@ -878,8 +1238,11 @@ class Suggestion:
     kind: MemoryKind
     title: str
     workspace_id: uuid.UUID
+    workspace_name: str
     project_id: uuid.UUID
+    project_name: str
     page_id: uuid.UUID | None
+    whiteboard_id: uuid.UUID | None
     url: str | None
     source_type: str
     item_type: str
@@ -903,7 +1266,8 @@ async def suggest(
 
     For pickers and the command palette: titles starting with the text come
     first, then shorter titles, then recent ones. Items without a title are
-    not suggested. No model call, no snippet, no count.
+    not suggested. No model call, no snippet, no count. Each names its workspace
+    and project: the caller reads the item, so reaches both.
     """
     prefixes = prefix_query(text[:MAX_QUERY_LENGTH])
     workspaces = await _workspaces(session, principal, workspace_ids)
@@ -929,14 +1293,28 @@ async def suggest(
         )
         .limit(min(limit, MAX_SUGGESTIONS))
     )
+    items = list(rows)
+    workspace_names = {workspace.id: workspace.name for workspace in workspaces}
+    project_names = dict(
+        (
+            await session.execute(
+                select(Project.id, Project.name).where(
+                    Project.id.in_({item.project_id for item in items})
+                )
+            )
+        ).all()
+    )
     return [
         Suggestion(
             item_id=item.id,
             kind=item.kind,
             title=item.title,
             workspace_id=item.workspace_id,
+            workspace_name=workspace_names[item.workspace_id],
             project_id=item.project_id,
-            page_id=_page_id(item),
+            project_name=project_names[item.project_id],
+            page_id=mirrored(item).page_id,
+            whiteboard_id=mirrored(item).whiteboard_id,
             url=item.url,
             source_type=item.source_type,
             item_type=item.item_type,
@@ -945,5 +1323,5 @@ async def suggest(
             origin=item.origin,
             verified=item.verified,
         )
-        for item in rows
+        for item in items
     ]

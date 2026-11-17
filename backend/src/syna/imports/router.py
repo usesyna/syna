@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from syna.auth.principal import PrincipalDep
 from syna.db import SessionDep
+from syna.errors import responses
 from syna.imports import service
 from syna.imports.models import Import, ImportState
 from syna.imports.plan import ImportFormat
@@ -80,14 +81,20 @@ class ImportOut(BaseModel):
     )
     created_at: datetime
     target: ImportTarget
-    analysis: ImportAnalysis
+    analysis: ImportAnalysis | None = Field(
+        description="Null when details_hidden: the caller cannot read everything it created."
+    )
     duplicates: list[ImportDuplicate] = Field(
         description="Earlier imports of the same archive into this project: importing again "
         "creates the pages a second time."
     )
     progress: ImportProgress | None
-    report: ImportReport | None
-    root_page_id: uuid.UUID | None
+    report: ImportReport | None = Field(description="Set once done, unless details_hidden.")
+    root_page_id: uuid.UUID | None = Field(description="Set once done, unless details_hidden.")
+    details_hidden: bool = Field(
+        description="True when some page the import created is out of the caller's reach: "
+        "the analysis, the report and the root page are then left out."
+    )
     error: str | None = Field(description="Why the import failed, in plain language.")
     finished_at: datetime | None
     undo_until: datetime | None = Field(description="Set while the import can be undone.")
@@ -102,7 +109,7 @@ class ImportTargetUpdate(BaseModel):
 
 async def _out(session: SessionDep, principal: PrincipalDep, row: Import) -> ImportOut:
     duplicates = await service.duplicates(session, principal, row)
-    report = await service.visible_report(session, principal, row)
+    shown, report = await service.visible_report(session, principal, row)
     return ImportOut(
         id=row.id,
         workspace_id=row.workspace_id,
@@ -117,14 +124,15 @@ async def _out(session: SessionDep, principal: PrincipalDep, row: Import) -> Imp
             level_rank=row.level_rank,
             audience=await service.audience(session, row),
         ),
-        analysis=ImportAnalysis.model_validate(row.analysis),
+        analysis=ImportAnalysis.model_validate(row.analysis) if shown else None,
         duplicates=[
             ImportDuplicate(import_id=other.id, state=other.state, created_at=other.created_at)
             for other in duplicates
         ],
         progress=ImportProgress.model_validate(row.progress) if row.progress else None,
         report=ImportReport.model_validate(report) if report else None,
-        root_page_id=row.root_page_id,
+        root_page_id=row.root_page_id if shown else None,
+        details_hidden=not shown,
         error=row.error,
         finished_at=row.finished_at,
         undo_until=service.undo_until(row),
@@ -134,7 +142,12 @@ async def _out(session: SessionDep, principal: PrincipalDep, row: Import) -> Imp
 def _reject_oversized_body(request: Request) -> None:
     length = request.headers.get("content-length")
     limit = service.archive_limit_bytes()
-    if length and length.isdigit() and int(length) > limit + _MULTIPART_OVERHEAD:
+    if (
+        length
+        and length.isascii()
+        and length.isdigit()
+        and int(length) > limit + _MULTIPART_OVERHEAD
+    ):
         raise storage.too_large_error(limit)
 
 
@@ -149,6 +162,7 @@ ImportDep = Annotated[Import, Depends(_import)]
     "/projects/{project_id}/imports",
     status_code=status.HTTP_201_CREATED,
     dependencies=[Depends(_reject_oversized_body)],
+    responses=responses(404, 409, 413, 422),
 )
 async def create_import(
     file: UploadFile,
@@ -197,13 +211,13 @@ async def list_imports(
     ]
 
 
-@router.get("/imports/{import_id}")
+@router.get("/imports/{import_id}", responses=responses(404))
 async def get_import(row: ImportDep, principal: PrincipalDep, session: SessionDep) -> ImportOut:
     """The analysis, the progress while it runs, and the report once done."""
     return await _out(session, principal, row)
 
 
-@router.patch("/imports/{import_id}")
+@router.patch("/imports/{import_id}", responses=responses(404, 409))
 async def update_import_target(
     payload: ImportTargetUpdate, row: ImportDep, principal: PrincipalDep, session: SessionDep
 ) -> ImportOut:
@@ -214,7 +228,7 @@ async def update_import_target(
     return await _out(session, principal, row)
 
 
-@router.post("/imports/{import_id}/confirm")
+@router.post("/imports/{import_id}/confirm", responses=responses(404, 409))
 async def confirm_import(row: ImportDep, principal: PrincipalDep, session: SessionDep) -> ImportOut:
     """Run the import in the background. A failed import can be confirmed again."""
     await service.confirm(session, principal, row)
@@ -222,7 +236,7 @@ async def confirm_import(row: ImportDep, principal: PrincipalDep, session: Sessi
     return await _out(session, principal, row)
 
 
-@router.post("/imports/{import_id}/cancel")
+@router.post("/imports/{import_id}/cancel", responses=responses(404, 409))
 async def cancel_import(row: ImportDep, principal: PrincipalDep, session: SessionDep) -> ImportOut:
     """Drop an import that was not run, with its uploaded archive."""
     await service.cancel(session, row)
@@ -230,7 +244,7 @@ async def cancel_import(row: ImportDep, principal: PrincipalDep, session: Sessio
     return await _out(session, principal, row)
 
 
-@router.post("/imports/{import_id}/undo")
+@router.post("/imports/{import_id}/undo", responses=responses(404, 409))
 async def undo_import(row: ImportDep, principal: PrincipalDep, session: SessionDep) -> ImportOut:
     """Move everything the import created to the trash (restorable from there for 30 days).
 
