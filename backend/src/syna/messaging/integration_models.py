@@ -18,14 +18,16 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    Uuid,
     text,
 )
-from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from syna.db import Base, UpdatedAtMixin, string_enum
 
 __all__ = [
+    "AssistantRequest",
     "Bot",
     "BotCommand",
     "BotDelivery",
@@ -262,3 +264,41 @@ class IntegrationThread(Base):
     root_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("messages.id", ondelete="CASCADE"), index=True
     )
+
+
+class AssistantRequest(Base):
+    """A question asked to the assistant by mentioning it, and the answer it got.
+
+    The readers of the conversation when it was answered, and its level and
+    visibility then, are kept to tell whether the readership widened since
+    (``syna.messaging.assistant``).
+    """
+
+    __tablename__ = "assistant_requests"
+    __table_args__ = (
+        Index(
+            "ix_assistant_requests_open",
+            "created_at",
+            postgresql_where=text("status IN ('pending', 'answering')"),
+        ),
+    )
+
+    conversation_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("conversations.id", ondelete="CASCADE"), index=True
+    )
+    message_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("messages.id", ondelete="CASCADE"), unique=True
+    )
+    user_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    thread_root_id: Mapped[uuid.UUID] = mapped_column()
+    # pending, answering, done.
+    status: Mapped[str] = mapped_column(String(16))
+    outcome: Mapped[str | None] = mapped_column(String(32))
+    reply_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("messages.id", ondelete="SET NULL"), index=True
+    )
+    reader_ids: Mapped[list[uuid.UUID] | None] = mapped_column(ARRAY(Uuid))
+    project_id: Mapped[uuid.UUID | None] = mapped_column()
+    level_rank: Mapped[int | None] = mapped_column(Integer)
+    is_private: Mapped[bool | None] = mapped_column()
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

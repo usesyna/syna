@@ -138,7 +138,9 @@ class MentionOut(BaseModel):
     """Something the body refers to. Ids only: names and titles are resolved by whoever
     renders the message, with their own access."""
 
-    type: Literal["user", "everyone", "here", "channel", "page", "memory"]
+    type: Literal["user", "everyone", "here", "syna", "channel", "page", "memory"] = Field(
+        description="`syna` mentions the built-in assistant, which answers in the thread."
+    )
     id: uuid.UUID | None = None
 
 
@@ -180,7 +182,8 @@ class MessageOut(BaseModel):
     )
     body: str | None = Field(
         description="Markdown. References are written `[[user:<id>]]`, `[[everyone]]`, "
-        "`[[here]]`, `[[channel:<id>]]`, `[[page:<id>]]` and `[[memory:<id>]]`. Null once "
+        "`[[here]]`, `[[syna]]`, `[[channel:<id>]]`, `[[page:<id>]]` and `[[memory:<id>]]`. "
+        "Null once "
         "the message is deleted."
     )
     mentions: list[MentionOut]

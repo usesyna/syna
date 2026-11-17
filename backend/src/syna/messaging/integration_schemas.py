@@ -6,8 +6,10 @@ from typing import Annotated, Literal
 
 from pydantic import AwareDatetime, BaseModel, Field, StringConstraints
 
+from syna.memory.schemas import RelatedItem
 from syna.messaging.integration_models import BotDeliveryStatus, WebhookAuth
 from syna.messaging.schemas import MessageOut
+from syna.pages.schemas import PageMention
 
 BotName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
 BotDescription = Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)]
@@ -242,3 +244,22 @@ class IncomingWebhookDeliveryOut(BaseModel):
 
 class IncomingWebhookPosted(BaseModel):
     message_id: uuid.UUID
+
+
+# --- References -------------------------------------------------------------
+
+
+class MessageCitation(BaseModel):
+    """A memory item a message cites, as the caller may see it: ``item`` has no title or
+    excerpt unless its state is ``available``."""
+
+    item_id: uuid.UUID = Field(description="The id written in the message.")
+    item: RelatedItem
+    page_id: uuid.UUID | None = Field(
+        description="Set when the item is the mirror of a page: open that page."
+    )
+
+
+class MessageReferences(BaseModel):
+    citations: list[MessageCitation] = Field(description="In the order of the message.")
+    pages: list[PageMention] = Field(description="The pages the message links to.")

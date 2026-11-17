@@ -3,6 +3,7 @@
 from fastapi import APIRouter
 
 from syna.messaging.routes import (
+    assistant,
     bot_events,
     bots,
     commands,
@@ -24,3 +25,4 @@ router.include_router(bots.router)
 router.include_router(bot_events.router)
 router.include_router(commands.router)
 router.include_router(hooks.router)
+router.include_router(assistant.router)

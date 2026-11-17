@@ -27,6 +27,10 @@ connection imports: its lines name the author with ``(bot)`` or
 ``(integration)``, and the item carries the label ``integration`` and the
 metadata ``untrusted_authors: true``.
 
+Answers of the assistant are part of the item of their thread; one is left
+out once the conversation is read by more people than the answer was computed
+for (``syna.messaging.assistant.widened_answers``).
+
 The mirror follows the conversation in two ways:
 
 * What narrows who reads is applied **in the transaction of the change**:
@@ -297,6 +301,11 @@ async def _write(
     *,
     author: bool = False,
 ) -> None:
+    if any(line.author_kind is AuthorKind.ASSISTANT for line in lines):
+        from syna.messaging.assistant import widened_answers
+
+        skipped = await widened_answers(session, conversation, [line.id for line in lines])
+        lines = [line for line in lines if line.id not in skipped]
     if not lines:
         await memory.delete_source_item(
             session, connection_id=conversation.id, external_id=external_id, purge=True
