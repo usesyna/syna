@@ -17,29 +17,106 @@
   "pendingHelp": "Invitations that haven't been accepted yet.",
   "email": "Email",
   "expires": "Expires",
-  "withdraw": "Withdraw",
   "withdrawLabel": "Withdraw the invitation for {{email}}",
   "withdrawn": "Invitation for {{email}} withdrawn",
   "dialog": {
-    "title": "Invite someone to {{workspace}}",
+    "title": "Invite people to {{workspace}}",
     "lead": "They'll get a link to join. If they don't have an account yet, they'll create one with name and password.",
-    "email": "Email",
-    "emailPlaceholder": "name@company.com",
-    "emailRequired": "Enter the email of the person you're inviting.",
-    "emailInvalid": "This doesn't look like an email address. Check it for typos.",
+    "emailPlaceholder": "ada@company.com, bob@company.com",
+    "emailRequired": "Enter at least one email address.",
     "role": "Role",
-    "viewer": "Reads, searches and asks questions.",
-    "editor": "Also writes pages and adds their own sources.",
-    "admin": "Also manages people, projects, sources and settings.",
     "clearance": "Clearance",
     "clearanceHelp": "The highest confidentiality level they can see. Content above it stays hidden from them.",
     "submit": "Create invitation",
     "cancel": "Cancel",
-    "linkTitle": "Invitation ready",
     "linkLead": "Send this link to {{email}}. It works once and is valid until {{date}}.",
     "noEmail": "Syna doesn't send email on this server yet, so share the link yourself, for example in chat.",
     "link": "Invitation link",
     "another": "Invite someone else",
-    "done": "Done"
-  }
+    "done": "Done",
+    "emails": "Emails",
+    "emailsHelp": "One or more addresses, separated by commas, spaces or new lines. Everyone gets the same role and clearance.",
+    "emailInvalidSome_one": "This doesn't look like an email address: {{emails}}. Check it for typos.",
+    "emailInvalidSome_other": "These don't look like email addresses: {{emails}}. Check them for typos.",
+    "tooMany": "You can invite up to {{count}} people at a time.",
+    "projects": "Private projects they join",
+    "projectsHelp": "Projects open to the whole workspace need nothing: they'll see them anyway.",
+    "submitMany_one": "Create {{count}} invitation",
+    "submitMany_other": "Create {{count}} invitations",
+    "linkTitle_one": "Invitation ready",
+    "linkTitle_other": "{{count}} invitations ready",
+    "linksLead": "Send each person their own link. Each works once and is valid until {{date}}.",
+    "noneCreated": "No invitation created",
+    "skipped_one": "Already a member, so not invited: {{emails}}.",
+    "skipped_other": "Already members, so not invited: {{emails}}."
+  },
+  "leadAdmin": "Everyone who can open {{workspace}}. Change what each person can do and see, invite new people, and follow the invitations that haven't been accepted yet.",
+  "deactivated": "Account deactivated",
+  "noPending": "No invitations are waiting.",
+  "joinsAs": "Joins as",
+  "invitedBy": "Invited by",
+  "withProjects_one": "+ {{count}} project",
+  "withProjects_other": "+ {{count}} projects",
+  "withdrawTitle": "Withdraw the invitation for {{email}}?",
+  "withdrawBody": "The link stops working at once. You can invite them again later.",
+  "withdrawConfirm": "Withdraw invitation",
+  "roleHelp": {
+    "owner": "Everything an admin does, sees content at every level, and can make others owners. A workspace always keeps at least one.",
+    "admin": "Manages people, projects, levels, sources and settings, and sees content up to their clearance.",
+    "editor": "Writes pages and adds their own sources, and sees content up to their clearance.",
+    "viewer": "Reads, searches and asks questions, up to their clearance."
+  },
+  "explain": {
+    "summary": "What roles and clearances mean",
+    "clearance": "The highest confidentiality level someone can see. Content above it stays hidden from them everywhere: in pages, search, answers and through access tokens. You can't give anyone a clearance above your own."
+  },
+  "actions": {
+    "column": "Actions",
+    "label": "Actions for {{name}}",
+    "edit": "Change role or clearance",
+    "editSelf": "Change your role or clearance",
+    "suspend": "Suspend",
+    "reactivate": "Reactivate",
+    "remove": "Remove from workspace",
+    "leave": "Leave workspace",
+    "lastOwner": "This is the only active owner: make someone else an owner first.",
+    "lastOwnerSelf": "You're the only active owner: make someone else an owner first."
+  },
+  "edit": {
+    "title": "Role and clearance of {{name}}",
+    "titleSelf": "Your role and clearance",
+    "lead": "The role decides what they can do; the clearance decides how much they can see. Changes apply at once.",
+    "role": "Role",
+    "clearance": "Clearance",
+    "clearanceHelp": "The highest confidentiality level they can see. You can't go above your own.",
+    "aboveYours": "{{level}} (above your clearance)",
+    "ownerSeesAll": "Owners see content at every level, so there's no clearance to choose.",
+    "save": "Save",
+    "saved": "Access of {{name}} updated"
+  },
+  "suspend": {
+    "title": "Suspend {{name}}?",
+    "body": "{{name}} loses access to this workspace at once: they can't open its projects, and their access tokens for this workspace are revoked for good. Their role, clearance and content stay as they are, so you can reactivate them later.",
+    "confirm": "Suspend",
+    "done": "{{name}} suspended"
+  },
+  "reactivate": {
+    "title": "Reactivate {{name}}?",
+    "body": "{{name}} gets access back with the same role and clearance. Access tokens revoked during the suspension stay revoked.",
+    "confirm": "Reactivate",
+    "done": "{{name}} reactivated"
+  },
+  "remove": {
+    "title": "Remove {{name}} from the workspace?",
+    "body": "{{name}} loses access at once, leaves every project of this workspace and their access tokens for it are revoked. What they wrote stays. To come back they'll need a new invitation.",
+    "confirm": "Remove",
+    "done": "{{name}} removed from the workspace"
+  },
+  "leave": {
+    "title": "Leave {{workspace}}?",
+    "body": "You lose access to {{workspace}} at once, including its projects, and your access tokens for it are revoked. What you wrote stays. To come back you'll need a new invitation.",
+    "confirm": "Leave workspace",
+    "done": "You left {{workspace}}"
+  },
+  "withdraw": "Withdraw"
 }

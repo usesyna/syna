@@ -17,29 +17,106 @@
   "pendingHelp": "Inviti non ancora accettati.",
   "email": "Email",
   "expires": "Scade",
-  "withdraw": "Ritira",
   "withdrawLabel": "Ritira l'invito per {{email}}",
   "withdrawn": "Invito per {{email}} ritirato",
   "dialog": {
-    "title": "Invita qualcuno in {{workspace}}",
+    "title": "Invita persone in {{workspace}}",
     "lead": "Riceverà un link per entrare. Se non ha ancora un account, ne creerà uno con nome e password.",
-    "email": "Email",
-    "emailPlaceholder": "nome@azienda.it",
-    "emailRequired": "Inserisci l'email della persona che inviti.",
-    "emailInvalid": "Non sembra un indirizzo email. Controlla che sia scritto bene.",
+    "emailPlaceholder": "ada@azienda.it, bob@azienda.it",
+    "emailRequired": "Inserisci almeno un indirizzo email.",
     "role": "Ruolo",
-    "viewer": "Legge, cerca e fa domande.",
-    "editor": "In più scrive pagine e aggiunge le proprie fonti.",
-    "admin": "In più gestisce persone, progetti, fonti e impostazioni.",
     "clearance": "Livello di accesso",
     "clearanceHelp": "Il livello di riservatezza più alto che potrà vedere. I contenuti sopra questo livello restano nascosti.",
     "submit": "Crea invito",
     "cancel": "Annulla",
-    "linkTitle": "Invito pronto",
     "linkLead": "Manda questo link a {{email}}. Funziona una sola volta ed è valido fino al {{date}}.",
     "noEmail": "Su questo server Syna non invia ancora email, quindi condividi tu il link, per esempio in chat.",
     "link": "Link di invito",
     "another": "Invita un'altra persona",
-    "done": "Fatto"
-  }
+    "done": "Fatto",
+    "emails": "Email",
+    "emailsHelp": "Uno o più indirizzi, separati da virgole, spazi o a capo. Tutti ricevono lo stesso ruolo e livello di accesso.",
+    "emailInvalidSome_one": "Questo non sembra un indirizzo email: {{emails}}. Controlla che sia scritto bene.",
+    "emailInvalidSome_other": "Questi non sembrano indirizzi email: {{emails}}. Controlla che siano scritti bene.",
+    "tooMany": "Puoi invitare al massimo {{count}} persone alla volta.",
+    "projects": "Progetti privati a cui partecipano",
+    "projectsHelp": "Per i progetti aperti a tutto lo spazio di lavoro non serve nulla: li vedranno comunque.",
+    "submitMany_one": "Crea {{count}} invito",
+    "submitMany_other": "Crea {{count}} inviti",
+    "linkTitle_one": "Invito pronto",
+    "linkTitle_other": "{{count}} inviti pronti",
+    "linksLead": "Manda a ciascuno il suo link. Ogni link funziona una volta ed è valido fino al {{date}}.",
+    "noneCreated": "Nessun invito creato",
+    "skipped_one": "Fa già parte dello spazio di lavoro, quindi non è stato invitato: {{emails}}.",
+    "skipped_other": "Fanno già parte dello spazio di lavoro, quindi non sono stati invitati: {{emails}}."
+  },
+  "leadAdmin": "Tutte le persone che possono aprire {{workspace}}. Cambia cosa può fare e vedere ciascuno, invita nuove persone e segui gli inviti non ancora accettati.",
+  "deactivated": "Account disattivato",
+  "noPending": "Nessun invito in attesa.",
+  "joinsAs": "Entra come",
+  "invitedBy": "Invitato da",
+  "withProjects_one": "+ {{count}} progetto",
+  "withProjects_other": "+ {{count}} progetti",
+  "withdrawTitle": "Ritirare l'invito per {{email}}?",
+  "withdrawBody": "Il link smette subito di funzionare. Potrai invitare di nuovo questa persona più avanti.",
+  "withdrawConfirm": "Ritira l'invito",
+  "roleHelp": {
+    "owner": "Tutto ciò che fa un amministratore, vede i contenuti di ogni livello e può rendere proprietari altre persone. Uno spazio di lavoro ne ha sempre almeno uno.",
+    "admin": "Gestisce persone, progetti, livelli, fonti e impostazioni, e vede i contenuti fino al suo livello di accesso.",
+    "editor": "Scrive pagine e aggiunge le proprie fonti, e vede i contenuti fino al suo livello di accesso.",
+    "viewer": "Legge, cerca e fa domande, fino al suo livello di accesso."
+  },
+  "explain": {
+    "summary": "Cosa significano ruoli e livelli di accesso",
+    "clearance": "Il livello di riservatezza più alto che una persona può vedere. Ciò che sta sopra le resta nascosto ovunque: nelle pagine, nella ricerca, nelle risposte e tramite i token di accesso. Non puoi dare a nessuno un livello di accesso superiore al tuo."
+  },
+  "actions": {
+    "column": "Azioni",
+    "label": "Azioni per {{name}}",
+    "edit": "Cambia ruolo o livello di accesso",
+    "editSelf": "Cambia il tuo ruolo o livello di accesso",
+    "suspend": "Sospendi",
+    "reactivate": "Riattiva",
+    "remove": "Rimuovi dallo spazio di lavoro",
+    "leave": "Lascia lo spazio di lavoro",
+    "lastOwner": "È l'unico proprietario attivo: prima rendi proprietario qualcun altro.",
+    "lastOwnerSelf": "Sei l'unico proprietario attivo: prima rendi proprietario qualcun altro."
+  },
+  "edit": {
+    "title": "Ruolo e livello di accesso di {{name}}",
+    "titleSelf": "Il tuo ruolo e livello di accesso",
+    "lead": "Il ruolo decide cosa può fare; il livello di accesso decide quanto può vedere. Le modifiche valgono subito.",
+    "role": "Ruolo",
+    "clearance": "Livello di accesso",
+    "clearanceHelp": "Il livello di riservatezza più alto che può vedere. Non puoi superare il tuo.",
+    "aboveYours": "{{level}} (sopra il tuo livello di accesso)",
+    "ownerSeesAll": "I proprietari vedono i contenuti di ogni livello, quindi non c'è un livello di accesso da scegliere.",
+    "save": "Salva",
+    "saved": "Accesso di {{name}} aggiornato"
+  },
+  "suspend": {
+    "title": "Sospendere {{name}}?",
+    "body": "{{name}} perde subito l'accesso a questo spazio di lavoro: non può aprirne i progetti e i suoi token di accesso per questo spazio vengono revocati definitivamente. Ruolo, livello di accesso e contenuti restano come sono, quindi potrai riattivarlo più avanti.",
+    "confirm": "Sospendi",
+    "done": "{{name}} sospeso"
+  },
+  "reactivate": {
+    "title": "Riattivare {{name}}?",
+    "body": "{{name}} riottiene l'accesso con lo stesso ruolo e livello di accesso. I token revocati durante la sospensione restano revocati.",
+    "confirm": "Riattiva",
+    "done": "{{name}} riattivato"
+  },
+  "remove": {
+    "title": "Rimuovere {{name}} dallo spazio di lavoro?",
+    "body": "{{name}} perde subito l'accesso, esce da tutti i progetti di questo spazio di lavoro e i suoi token di accesso per questo spazio vengono revocati. Ciò che ha scritto resta. Per rientrare gli servirà un nuovo invito.",
+    "confirm": "Rimuovi",
+    "done": "{{name}} rimosso dallo spazio di lavoro"
+  },
+  "leave": {
+    "title": "Lasciare {{workspace}}?",
+    "body": "Perdi subito l'accesso a {{workspace}}, compresi i suoi progetti, e i tuoi token di accesso per questo spazio vengono revocati. Ciò che hai scritto resta. Per rientrare ti servirà un nuovo invito.",
+    "confirm": "Lascia lo spazio di lavoro",
+    "done": "Hai lasciato {{workspace}}"
+  },
+  "withdraw": "Ritira"
 }
