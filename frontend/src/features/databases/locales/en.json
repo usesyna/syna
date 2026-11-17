@@ -511,5 +511,41 @@
     "setup": "A board makes a column for each option of a select or status, or for each person.",
     "setupNone": "Add a select, status or person property: a board makes a column for each of its values.",
     "choose": "Group by…"
+  },
+  "calendar": {
+    "mode": "Calendar range",
+    "month": "Month",
+    "week": "Week",
+    "today": "Today",
+    "previousMonth": "Previous month",
+    "nextMonth": "Next month",
+    "previousWeek": "Previous week",
+    "nextWeek": "Next week",
+    "addOn": "New row on {{date}}",
+    "more_one": "{{count}} more",
+    "more_other": "{{count}} more",
+    "event": "{{title}}, {{date}}",
+    "moved": "“{{title}}” moved to {{date}}",
+    "help": "Enter opens the row. Alt with the arrows moves it by a day, or by a week up and down.",
+    "truncated": "Showing the first {{count}} rows",
+    "setupTitle": "A calendar needs a date",
+    "setup": "Add a date property: each row shows on the day of its date.",
+    "usingProperty": "Showing {{name}}.",
+    "keep": "Keep it for this view"
+  },
+  "timeline": {
+    "zoom": "Zoom",
+    "weeks": "Weeks",
+    "months": "Months",
+    "quarters": "Quarters",
+    "label": "Timeline by {{name}}",
+    "rows": "Rows",
+    "bar": "{{title}}, from {{start}} to {{end}}",
+    "moved": "“{{title}}” now runs from {{start}} to {{end}}",
+    "resized": "“{{title}}” now runs from {{start}} to {{end}}",
+    "empty": "No rows in this stretch of time. Move along, or give rows a date.",
+    "setup": "Add a date property: each row becomes a bar from its start to its end.",
+    "help": "Enter opens the row. Alt with left and right moves it by a day; add Shift to change its end.",
+    "scrollTo": "Show “{{title}}”"
   }
 }

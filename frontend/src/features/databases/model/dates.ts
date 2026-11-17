@@ -133,3 +133,56 @@ export function timelineRange(center: Date, scale: TimelineScale): { start: Date
   const end = startOfMonth(addMonths(start, months))
   return { start, days: daysBetween(start, end) }
 }
+
+export interface SpanItem {
+  id: string
+  start: Date
+  end: Date
+}
+
+export interface PlacedSpan {
+  id: string
+  /** First column, from 0, within the days laid out. */
+  column: number
+  /** Number of columns covered. */
+  span: number
+  lane: number
+  /** The item goes on before or after the days laid out. */
+  continuesBefore: boolean
+  continuesAfter: boolean
+}
+
+/**
+ * Places spans of days on `days` consecutive columns from `first`, each on
+ * the lowest lane free for its whole length: longer items first, so that
+ * they keep to the top as calendars do.
+ */
+export function layoutSpans(items: SpanItem[], first: Date, days: number): PlacedSpan[] {
+  const last = addDays(first, days - 1)
+  const visible = items
+    .filter((item) => item.end >= first && item.start <= last)
+    .map((item) => {
+      const start = item.start < first ? first : item.start
+      const end = item.end > last ? last : item.end
+      return {
+        item,
+        column: daysBetween(first, start),
+        span: daysBetween(start, end) + 1,
+      }
+    })
+    .sort((a, b) => a.column - b.column || b.span - a.span || a.item.id.localeCompare(b.item.id))
+  const lanes: number[][] = []
+  return visible.map(({ item, column, span }) => {
+    let lane = 0
+    while (lanes[lane]?.some((used) => used >= column && used < column + span)) lane += 1
+    lanes[lane] = [...(lanes[lane] ?? []), ...Array.from({ length: span }, (_, i) => column + i)]
+    return {
+      id: item.id,
+      column,
+      span,
+      lane,
+      continuesBefore: item.start < first,
+      continuesAfter: item.end > last,
+    }
+  })
+}

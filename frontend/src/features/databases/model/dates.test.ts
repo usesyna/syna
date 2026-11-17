@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   addMonths,
   daySpan,
+  layoutSpans,
   daysBetween,
   monthGrid,
   parseIso,
@@ -54,5 +55,26 @@ describe('day arithmetic', () => {
     const range = timelineRange(new Date(2026, 10, 17), 'month')
     expect(toIsoDay(range.start)).toBe('2026-09-01')
     expect(range.days).toBe(181)
+  })
+})
+
+describe('laying out spans', () => {
+  it('puts overlapping items on separate lanes and clips them to the week', () => {
+    const first = new Date(2026, 10, 16)
+    const placed = layoutSpans(
+      [
+        { id: 'a', start: new Date(2026, 10, 14), end: new Date(2026, 10, 17) },
+        { id: 'b', start: new Date(2026, 10, 17), end: new Date(2026, 10, 18) },
+        { id: 'c', start: new Date(2026, 10, 19), end: new Date(2026, 10, 25) },
+        { id: 'd', start: new Date(2026, 10, 30), end: new Date(2026, 10, 30) },
+      ],
+      first,
+      7,
+    )
+    expect(placed).toEqual([
+      { id: 'a', column: 0, span: 2, lane: 0, continuesBefore: true, continuesAfter: false },
+      { id: 'b', column: 1, span: 2, lane: 1, continuesBefore: false, continuesAfter: false },
+      { id: 'c', column: 3, span: 4, lane: 0, continuesBefore: false, continuesAfter: true },
+    ])
   })
 })

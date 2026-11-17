@@ -511,5 +511,41 @@
     "setup": "Una bacheca crea una colonna per ogni opzione di una selezione o di uno stato, oppure per ogni persona.",
     "setupNone": "Aggiungi una proprietà di selezione, stato o persona: la bacheca crea una colonna per ciascuno dei suoi valori.",
     "choose": "Raggruppa per…"
+  },
+  "calendar": {
+    "mode": "Intervallo del calendario",
+    "month": "Mese",
+    "week": "Settimana",
+    "today": "Oggi",
+    "previousMonth": "Mese precedente",
+    "nextMonth": "Mese successivo",
+    "previousWeek": "Settimana precedente",
+    "nextWeek": "Settimana successiva",
+    "addOn": "Nuova riga il {{date}}",
+    "more_one": "altra {{count}}",
+    "more_other": "altre {{count}}",
+    "event": "{{title}}, {{date}}",
+    "moved": "“{{title}}” spostata al {{date}}",
+    "help": "Invio apre la riga. Alt con le frecce la sposta di un giorno, o di una settimana in su e in giù.",
+    "truncated": "Sono mostrate le prime {{count}} righe",
+    "setupTitle": "Un calendario ha bisogno di una data",
+    "setup": "Aggiungi una proprietà data: ogni riga compare nel giorno della sua data.",
+    "usingProperty": "Viene mostrata {{name}}.",
+    "keep": "Tienila per questa vista"
+  },
+  "timeline": {
+    "zoom": "Zoom",
+    "weeks": "Settimane",
+    "months": "Mesi",
+    "quarters": "Trimestri",
+    "label": "Cronologia per {{name}}",
+    "rows": "Righe",
+    "bar": "{{title}}, dal {{start}} al {{end}}",
+    "moved": "“{{title}}” ora va dal {{start}} al {{end}}",
+    "resized": "“{{title}}” ora va dal {{start}} al {{end}}",
+    "empty": "Nessuna riga in questo periodo. Spostati avanti o indietro, oppure dai una data alle righe.",
+    "setup": "Aggiungi una proprietà data: ogni riga diventa una barra dall'inizio alla fine.",
+    "help": "Invio apre la riga. Alt con sinistra e destra la sposta di un giorno; con anche Maiusc ne cambi la fine.",
+    "scrollTo": "Mostra “{{title}}”"
   }
 }
