@@ -586,5 +586,18 @@
     "board": "Calcola sulle schede",
     "boardButton": "Calcola sulle schede",
     "remove": "Rimuovi il calcolo"
+  },
+  "trash": {
+    "selectRows": "Seleziona tutte le {{count}} righe",
+    "selectLabel": "Seleziona {{title}}",
+    "selection": "{{count}} righe selezionate",
+    "selected_one": "{{count}} riga selezionata",
+    "selected_other": "{{count}} righe selezionate",
+    "restoreRows": "Ripristina",
+    "clear": "Deseleziona",
+    "restoreNone": "Nessuna riga è stata ripristinata. Una è stata eliminata definitivamente, oppure non puoi più aprirla. Ricarica il cestino e scegli di nuovo.",
+    "databaseTrashed": "Il database di queste righe è nel cestino. Ripristina prima il database, poi le sue righe.",
+    "restoredBefore_one": "{{count}} riga era già stata ripristinata prima.",
+    "restoredBefore_other": "{{count}} righe erano già state ripristinate prima."
   }
 }

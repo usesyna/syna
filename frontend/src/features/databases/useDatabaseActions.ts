@@ -6,6 +6,7 @@ import type { Schemas } from '@/api/client'
 import { errorMessage } from '@/api/errors'
 import { invalidatePages } from '@/features/pages/api'
 import { useToast } from '@/lib/toast'
+import { bulkRestoreMessage, bulkRestoreRows } from './bulkRestore'
 import {
   databaseKeys,
   insertRow,
@@ -388,23 +389,36 @@ export function useDatabaseActions(database: Database) {
     }
 
     async function restoreRows(rows: Row[]) {
-      const results = await Promise.allSettled(
-        rows.map((row) =>
-          unwrap(
-            api.POST('/api/v1/database-rows/{row_id}/restore', {
-              params: { path: { row_id: row.id } },
-            }),
+      // Together when there are several: all of them come back, or none and we say why.
+      let failure: unknown = null
+      if (rows.length > 1) {
+        try {
+          await bulkRestoreRows(
+            id,
+            rows.map((row) => row.id),
+          )
+        } catch (error) {
+          failure = error
+        }
+      } else {
+        const results = await Promise.allSettled(
+          rows.map((row) =>
+            unwrap(
+              api.POST('/api/v1/database-rows/{row_id}/restore', {
+                params: { path: { row_id: row.id } },
+              }),
+            ),
           ),
-        ),
-      )
-      const failures = results.filter((result) => result.status === 'rejected')
+        )
+        failure = results.find((result) => result.status === 'rejected')?.reason ?? null
+      }
       void invalidateRows(queryClient, id)
       void invalidatePages(queryClient)
-      if (failures.length) {
+      if (failure) {
         notify({
           tone: 'error',
           title: t('errors.restoreRows'),
-          description: errorMessage((failures[0] as PromiseRejectedResult).reason),
+          description: rows.length > 1 ? bulkRestoreMessage(failure, t) : errorMessage(failure),
         })
       } else {
         notify({ title: t('rows.restored', { count: rows.length }) })

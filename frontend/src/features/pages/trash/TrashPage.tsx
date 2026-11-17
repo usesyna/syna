@@ -11,6 +11,7 @@ import { LevelTag } from '@/components/LevelTag'
 import { LoadError } from '@/components/LoadError'
 import { Page } from '@/components/Page'
 import { Button } from '@/components/ui/Button'
+import { Checkbox } from '@/components/ui/Checkbox'
 import { DotSeparator } from '@/components/ui/Citation'
 import {
   Dialog,
@@ -30,6 +31,7 @@ import {
   PurgeWhiteboardDialog,
   WhiteboardTrashRow,
 } from '@/features/whiteboards/trash/WhiteboardTrashRow'
+import { restoreFailure, useRestoreTrashedRows } from '@/features/databases/bulkRestore'
 import { useCurrentWorkspace, usePageTitle } from '@/features/shell/WorkspaceContext'
 import { paths } from '@/lib/paths'
 import { useToast } from '@/lib/toast'
@@ -61,12 +63,14 @@ export function TrashPage() {
 
 function ProjectTrash({ workspace, project }: { workspace: Workspace; project: Project }) {
   const { t } = useTranslation('pages')
+  const { t: tDb } = useTranslation('databases')
   const pages = useTrash(project.id)
   const boards = useWhiteboardTrash(project.id)
   const projectHref = paths.project(workspace.slug, project.slug)
   const canPurge = isAdminRole(project.role)
   const [purging, setPurging] = useState<TrashedPage | null>(null)
   const [purgingBoard, setPurgingBoard] = useState<TrashedWhiteboard | null>(null)
+  const [selected, setSelected] = useState<Set<string>>(() => new Set())
   // Pages and whiteboards together, the most recently trashed first.
   const trash = pages.isError ? pages : boards.isError ? boards : pages.isPending ? pages : boards
   const items = [
@@ -77,6 +81,10 @@ function ProjectTrash({ workspace, project }: { workspace: Workspace; project: P
       at: board.trashed_at,
     })),
   ].sort((a, b) => b.at.localeCompare(a.at))
+
+  // Rows of databases can be restored together; they are the ones with a checkbox.
+  const rowIds = (pages.data ?? []).filter((page) => page.kind === 'row').map((page) => page.id)
+  const chosen = rowIds.filter((id) => selected.has(id))
 
   let content
   if (trash.isPending) {
@@ -123,6 +131,22 @@ function ProjectTrash({ workspace, project }: { workspace: Workspace; project: P
               page={item.page}
               canPurge={canPurge}
               onPurge={() => setPurging(item.page)}
+              selection={
+                rowIds.length
+                  ? item.page.kind === 'row'
+                    ? {
+                        checked: selected.has(item.page.id),
+                        onChange: (checked) =>
+                          setSelected((current) => {
+                            const next = new Set(current)
+                            if (checked) next.add(item.page.id)
+                            else next.delete(item.page.id)
+                            return next
+                          }),
+                      }
+                    : 'none'
+                  : undefined
+              }
             />
           ) : (
             <WhiteboardTrashRow
@@ -150,6 +174,15 @@ function ProjectTrash({ workspace, project }: { workspace: Workspace; project: P
       lead={t('trash.lead')}
     >
       {content}
+      {chosen.length ? (
+        <RowsRestoreBar ids={chosen} onDone={() => setSelected(new Set())} />
+      ) : rowIds.length > 1 ? (
+        <p className="mt-3">
+          <Button size="sm" variant="ghost" onClick={() => setSelected(new Set(rowIds))}>
+            {tDb('trash.selectRows', { count: rowIds.length })}
+          </Button>
+        </p>
+      ) : null}
       {purging ? <PurgeDialog page={purging} onClose={() => setPurging(null)} /> : null}
       {purgingBoard ? (
         <PurgeWhiteboardDialog board={purgingBoard} onClose={() => setPurgingBoard(null)} />
@@ -164,14 +197,18 @@ function TrashRow({
   page,
   canPurge,
   onPurge,
+  selection,
 }: {
   workspace: Workspace
   project: Project
   page: TrashedPage
   canPurge: boolean
   onPurge: () => void
+  /** A checkbox for rows of databases, which can be restored together; `none` keeps the others aligned. */
+  selection?: { checked: boolean; onChange: (checked: boolean) => void } | 'none'
 }) {
   const { t, i18n } = useTranslation('pages')
+  const { t: tDb } = useTranslation('databases')
   const notify = useToast()
   const navigate = useNavigate()
   const levels = useLevels(workspace.id)
@@ -180,6 +217,15 @@ function TrashRow({
   const level = levels.data?.find((item) => item.rank === page.level_rank)
   return (
     <li className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-border py-3 last:border-b-0">
+      {selection === 'none' ? (
+        <span aria-hidden className="size-4 shrink-0" />
+      ) : selection ? (
+        <Checkbox
+          aria-label={tDb('trash.selectLabel', { title })}
+          checked={selection.checked}
+          onCheckedChange={(value) => selection.onChange(value === true)}
+        />
+      ) : null}
       <PageIcon kind={page.kind} icon={page.icon} className="text-fg-subtle" />
       <div className="grid min-w-0 flex-1 basis-60 gap-0.5">
         <span className="flex min-w-0 items-center gap-2">
@@ -238,6 +284,48 @@ function TrashRow({
         ) : null}
       </div>
     </li>
+  )
+}
+
+/** Restores the rows chosen in the list together, all or none, and says why when it cannot. */
+function RowsRestoreBar({ ids, onDone }: { ids: string[]; onDone: () => void }) {
+  const { t } = useTranslation('databases')
+  const notify = useToast()
+  const restore = useRestoreTrashedRows()
+  return (
+    <div
+      role="toolbar"
+      aria-label={t('trash.selection', { count: ids.length })}
+      className="fixed bottom-6 left-1/2 z-40 flex -translate-x-1/2 items-center gap-1 glass rounded-lg py-1 pr-1 pl-3 text-sm motion-safe:animate-[db-rise_var(--duration-base)_var(--ease-out)]"
+    >
+      <span className="mr-2 font-semibold tabular-nums">
+        {t('trash.selected', { count: ids.length })}
+      </span>
+      <Button
+        size="sm"
+        loading={restore.isPending}
+        onClick={() =>
+          restore.mutate(ids, {
+            onSuccess: (count) => {
+              notify({ title: t('rows.restored', { count }) })
+              onDone()
+            },
+            onError: (error) => {
+              notify({
+                tone: 'error',
+                title: t('errors.restoreRows'),
+                description: restoreFailure(error, t),
+              })
+            },
+          })
+        }
+      >
+        {t('trash.restoreRows')}
+      </Button>
+      <Button size="sm" variant="ghost" onClick={onDone}>
+        {t('trash.clear')}
+      </Button>
+    </div>
   )
 }
 

@@ -586,5 +586,18 @@
     "board": "Calculate over the cards",
     "boardButton": "Calculate over the cards",
     "remove": "Remove the calculation"
+  },
+  "trash": {
+    "selectRows": "Select all {{count}} rows",
+    "selectLabel": "Select {{title}}",
+    "selection": "{{count}} rows selected",
+    "selected_one": "{{count}} row selected",
+    "selected_other": "{{count}} rows selected",
+    "restoreRows": "Restore",
+    "clear": "Clear",
+    "restoreNone": "No row was restored. One of them was deleted for good, or you can no longer open it. Reload the trash and choose again.",
+    "databaseTrashed": "The database these rows belong to is in the trash. Restore the database first, then its rows.",
+    "restoredBefore_one": "{{count}} row was restored before this.",
+    "restoredBefore_other": "{{count}} rows were restored before this."
   }
 }
