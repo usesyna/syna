@@ -37,6 +37,7 @@ import { useToast } from '@/lib/toast'
 import { PHONE, useMediaQuery } from '@/lib/useMediaQuery'
 import { pageKeys, usePage, useRestorePage, useUpdatePage } from '../api'
 import type { PageOut } from '../api'
+import { EmbeddedList } from '@/features/embeds/EmbeddedList'
 import { BacklinkList, usePageBacklinks } from '../Backlinks'
 import { PageReferencesProvider } from '../editor/references'
 import type { EditorControls, PagePerson } from '../editor/types'
@@ -481,6 +482,7 @@ function PageView({
             </Suspense>
           </div>
         </PageReferencesProvider>
+        <EmbeddedList workspace={workspace} pageId={page.id} />
         <PageBacklinks workspace={workspace} pageId={page.id} />
         <CommentRail />
       </CommentsColumn>

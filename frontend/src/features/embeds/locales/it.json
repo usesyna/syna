@@ -63,5 +63,8 @@
     "newView": "Nuova vista a tabella",
     "newViewFailed": "Non è stato possibile creare la vista",
     "back": "Tutti i database"
+  },
+  "list": {
+    "title": "Mostrati in questa pagina"
   }
 }

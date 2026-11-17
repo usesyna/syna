@@ -63,5 +63,8 @@
     "newView": "New table view",
     "newViewFailed": "The view couldn't be created",
     "back": "All databases"
+  },
+  "list": {
+    "title": "Shown in this page"
   }
 }
