@@ -107,7 +107,8 @@
   },
   "stopped": {
     "title": "Hai fermato questa risposta",
-    "body": "Non è stato salvato nulla. Chiedi di nuovo quando vuoi."
+    "body": "Non è stato salvato nulla. Chiedi di nuovo quando vuoi.",
+    "bodyKept": "Quanto era stato scritto resta nella conversazione. Chiedi di nuovo quando vuoi."
   },
   "broken": {
     "title": "La risposta si è interrotta",

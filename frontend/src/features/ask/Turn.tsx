@@ -175,16 +175,18 @@ function TurnBody({
     )
   }
 
-  if (view.phase === 'stopped' || view.phase === 'broken') {
+  // A stopped answer saved with its conversation reads as stopped too, with what was written.
+  const savedStop = view.phase === 'done' && view.turn?.stopped ? view.turn : null
+  if (view.phase === 'stopped' || view.phase === 'broken' || savedStop) {
+    const stopped = view.phase === 'stopped' || savedStop !== null
+    const text = savedStop ? (savedStop.answer ?? '') : view.text
     return (
       <>
-        {view.text ? (
-          <AnswerText text={view.text} className="text-fg-muted" {...answerProps} />
-        ) : null}
+        {text ? <AnswerText text={text} className="text-fg-muted" {...answerProps} /> : null}
         <Notice
-          icon={view.phase === 'stopped' ? CircleSlash : CloudOff}
-          title={view.phase === 'stopped' ? t('stopped.title') : t('broken.title')}
-          className={view.text ? 'mt-5' : undefined}
+          icon={stopped ? CircleSlash : CloudOff}
+          title={stopped ? t('stopped.title') : t('broken.title')}
+          className={text ? 'mt-5' : undefined}
           actions={
             <Button size="sm" onClick={() => context.onAskAgain(view.question)}>
               <RotateCcw aria-hidden />
@@ -192,8 +194,11 @@ function TurnBody({
             </Button>
           }
         >
-          {view.phase === 'stopped' ? t('stopped.body') : t('broken.body')}
+          {stopped ? (text ? t('stopped.bodyKept') : t('stopped.body')) : t('broken.body')}
         </Notice>
+        {savedStop?.sources.length ? (
+          <Sources sources={savedStop.sources} {...sourcesProps} />
+        ) : null}
       </>
     )
   }

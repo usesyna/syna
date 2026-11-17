@@ -107,7 +107,8 @@
   },
   "stopped": {
     "title": "You stopped this answer",
-    "body": "Nothing was saved. Ask again whenever you like."
+    "body": "Nothing was saved. Ask again whenever you like.",
+    "bodyKept": "What was written stays in the conversation. Ask again whenever you like."
   },
   "broken": {
     "title": "The answer was interrupted",
