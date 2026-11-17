@@ -14,7 +14,7 @@ import {
   Table2,
   UserRound,
 } from 'lucide-react'
-import { useState } from 'react'
+import { Fragment, useState } from 'react'
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
@@ -74,6 +74,8 @@ export interface SidebarProject {
   /** The project home. A project without items is a plain link to it. */
   href?: string
   current?: boolean
+  /** Replaces the row and the items above with a rendering of its own, such as a page tree. */
+  node?: ReactNode
 }
 
 export type SourceSyncState =
@@ -127,7 +129,7 @@ const KIND_ICONS: Record<ProjectItemKind, typeof FileText> = {
   whiteboard: Presentation,
 }
 
-const rowClasses = cn(
+export const rowClasses = cn(
   'relative flex h-(--row-height) items-center gap-2 rounded-sm border border-transparent px-2',
   'text-sm font-medium whitespace-nowrap text-fg-muted',
   'transition-colors duration-(--duration-fast) ease-out hover:bg-canvas-hover hover:text-fg',
@@ -215,7 +217,13 @@ export function Sidebar({
               <Skeleton className="w-1/2" />
             </div>
           ) : (
-            projects.map((project) => <ProjectTree key={project.id} project={project} />)
+            projects.map((project) =>
+              project.node ? (
+                <Fragment key={project.id}>{project.node}</Fragment>
+              ) : (
+                <ProjectTree key={project.id} project={project} />
+              ),
+            )
           )}
         </div>
 

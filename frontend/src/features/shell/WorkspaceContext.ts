@@ -1,11 +1,25 @@
 import { createContext, useContext, useEffect } from 'react'
+import type { ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import type { Workspace } from '@/api/hooks'
+import type { Crumb } from './TopBar'
+
+/** Places in the top bar that the current page fills with its own controls. */
+export interface TopBarSlots {
+  /** Next to the breadcrumb: the confidentiality level of what is open. */
+  level: HTMLElement | null
+  /** On the right, before the actions: who else is here. */
+  presence: HTMLElement | null
+  /** On the right: actions on what is open. */
+  actions: HTMLElement | null
+}
 
 export interface ShellPageValue {
   /** The workspace shown in the shell: the one in the URL, or the one used last. */
   workspace: Workspace
   /** Sets the breadcrumb and the document title. Ancestors first. */
-  setTitle: (crumbs: string[]) => void
+  setTitle: (crumbs: (string | Crumb)[]) => void
+  topBarSlots: TopBarSlots
 }
 
 export const ShellPageContext = createContext<ShellPageValue | null>(null)
@@ -24,13 +38,19 @@ export function useIsPersonal(): boolean {
 
 /**
  * Names the page in the top bar and the browser tab. Pass the page title last,
- * after the crumbs leading to it.
+ * after the crumbs leading to it; a crumb with an href links to its page.
  */
-export function usePageTitle(...crumbs: string[]): void {
+export function usePageTitle(...crumbs: (string | Crumb)[]): void {
   const context = useContext(ShellPageContext)
   const setTitle = context?.setTitle
   const key = JSON.stringify(crumbs)
   useEffect(() => {
-    setTitle?.(JSON.parse(key) as string[])
+    setTitle?.(JSON.parse(key) as (string | Crumb)[])
   }, [setTitle, key])
+}
+
+/** Renders the controls of the current page into a place of the top bar. */
+export function TopBarSlot({ slot, children }: { slot: keyof TopBarSlots; children: ReactNode }) {
+  const target = useContext(ShellPageContext)?.topBarSlots[slot]
+  return target ? createPortal(children, target) : null
 }

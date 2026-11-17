@@ -19,13 +19,15 @@ interface TopBarProps {
   breadcrumb: Crumb[]
   /** Confidentiality level of the current page. Always shown when known. */
   level?: Level
+  /** In place of `level`: a control that shows the level and changes it. */
+  levelControl?: ReactNode
   /** Usually a <Presence />. Hidden on narrow screens. */
   presence?: ReactNode
   /** Page actions on the right, such as Share and a menu. */
   actions?: ReactNode
 }
 
-export function TopBar({ breadcrumb, level, presence, actions }: TopBarProps) {
+export function TopBar({ breadcrumb, level, levelControl, presence, actions }: TopBarProps) {
   const { t } = useTranslation()
   const { sidebarIsDrawer, setSidebarOpen, hasPanel, panelOpen, setPanelOpen, panelLabel } =
     useShell()
@@ -70,6 +72,7 @@ export function TopBar({ breadcrumb, level, presence, actions }: TopBarProps) {
       </nav>
 
       {level ? <LevelBadge level={level} className="shrink-0" /> : null}
+      {levelControl}
 
       <div className="ml-auto flex shrink-0 items-center gap-2 sm:gap-3">
         {presence ? <div className="hidden sm:contents">{presence}</div> : null}

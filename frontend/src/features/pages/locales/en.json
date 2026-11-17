@@ -1,0 +1,191 @@
+{
+  "untitled": "Untitled",
+  "create": {
+    "failed": "The page couldn't be created"
+  },
+  "project": {
+    "pages": "Pages",
+    "newPage": "New page",
+    "trash": "Trash"
+  },
+  "tree": {
+    "expand": "Expand {{name}}",
+    "collapse": "Collapse {{name}}",
+    "newPageIn": "New page in {{name}}",
+    "newSubpage": "New page inside {{title}}",
+    "actions": "Actions for {{title}}",
+    "addSubpage": "New page inside",
+    "rename": "Rename",
+    "moveUp": "Move up",
+    "moveDown": "Move down",
+    "moveTo": "Move to…",
+    "trash": "Move to trash",
+    "loading": "Loading pages",
+    "loadFailed": "The pages couldn't be loaded.",
+    "retry": "Try again",
+    "empty": "No pages yet",
+    "showMore_one": "Show {{count}} more page",
+    "showMore_other": "Show {{count}} more pages"
+  },
+  "rename": {
+    "label": "Page title",
+    "failed": "The new title couldn't be saved"
+  },
+  "move": {
+    "title": "Move “{{title}}”",
+    "lead": "Pick the page it goes into, or the top level of a project. It goes last, and the pages inside it come along.",
+    "destination": "Destination",
+    "topLevel": "Top level of {{project}}",
+    "current": "Here now",
+    "raised": "The page it goes into is {{level}}, so this page and anything inside it become {{level}} too. Fewer people may be able to open them.",
+    "cancel": "Cancel",
+    "submit": "Move here",
+    "moved": "“{{title}}” moved to {{destination}}",
+    "failed": "“{{title}}” couldn't be moved"
+  },
+  "page": {
+    "titleLabel": "Title",
+    "edited": "Edited {{time}}",
+    "loading": "Loading the page",
+    "loadingEditor": "Loading the editor"
+  },
+  "presence": {
+    "mixed": "{{editing}} editing, {{viewing}} viewing"
+  },
+  "status": {
+    "connecting": "Connecting",
+    "saving": "Saving",
+    "saved": "Saved",
+    "offline": "Offline, reconnecting",
+    "offlineUnsent": "Offline, your changes will sync when you are back",
+    "stopped": "Not saving",
+    "readOnly": "Read only",
+    "readOnlyHelp": "You can read this page. To change it you need the editor role in this project.",
+    "uploading": "Uploading, {{percent}}%"
+  },
+  "notice": {
+    "signedOutTitle": "Your session has ended",
+    "signedOut": "Sign in again to keep editing. Then come back to this tab and reconnect.",
+    "signedOutUnsent": "Nothing you typed is lost: it stays in this tab. Sign in again in a new tab, then come back here and reconnect to send it.",
+    "signIn": "Sign in in a new tab",
+    "reconnect": "Reconnect",
+    "noAccessTitle": "You no longer have access to this page",
+    "noAccess": "Someone changed who can open it, or moved it to the trash.",
+    "noAccessUnsent": "Someone changed who can open it, or moved it to the trash. Your latest changes couldn't be saved: copy anything you still need before leaving.",
+    "backToProject": "Back to the project",
+    "trashedTitle": "This page is in the trash",
+    "trashed": "It can't be edited there. It will be deleted for good on {{date}} unless someone restores it.",
+    "restore": "Restore"
+  },
+  "gone": {
+    "title": "This page isn't available",
+    "body": "It was deleted, or you don't have access to it. Ask the person who shared the link if you think you should.",
+    "back": "Back to the project"
+  },
+  "level": {
+    "title": "Confidentiality level",
+    "lead": "People open this page only if their clearance reaches its level. Pages inside it are always at least as confidential.",
+    "choose": "Level",
+    "current": "Now",
+    "floor": "Levels below {{level}} aren't offered: the page this one is in is {{level}}.",
+    "change": "Change the level",
+    "buttonLabel": "Confidentiality level: {{level}}. Change it",
+    "previewLoading": "Checking who would be affected",
+    "gain_one": "{{count}} person will be able to open this page",
+    "gain_other": "{{count}} people will be able to open this page",
+    "gain_zero": "Nobody new will be able to open this page",
+    "lose_one": "{{count}} person will no longer be able to open this page",
+    "lose_other": "{{count}} people will no longer be able to open this page",
+    "lose_zero": "Nobody loses access to this page",
+    "namesAndMore_one": "{{names}} and {{count}} more",
+    "namesAndMore_other": "{{names}} and {{count}} more",
+    "raisedDescendants_one": "{{count}} page inside it will be raised to this level too.",
+    "raisedDescendants_other": "{{count}} pages inside it will be raised to this level too.",
+    "confirm_one": "I understand that {{count}} more person will be able to read this page",
+    "confirm_other": "I understand that {{count}} more people will be able to read this page",
+    "confirmNobody": "I understand that this page becomes less confidential",
+    "cancel": "Cancel",
+    "submit": "Change level",
+    "changed": "This page is now {{level}}"
+  },
+  "versions": {
+    "title": "Versions",
+    "close": "Close versions",
+    "listLabel": "Versions, newest first",
+    "loading": "Loading versions",
+    "emptyTitle": "No versions yet",
+    "emptyBody": "Syna keeps a version on its own every so often while the page is edited. Save one yourself to mark a moment worth coming back to.",
+    "saveTitle": "Save a version",
+    "saveHelp": "Keep the page as it is now, with a name if you like. Syna also keeps versions on its own while you edit.",
+    "labelPlaceholder": "Name, optional",
+    "save": "Save",
+    "saved": "Version saved",
+    "manual": "Saved version",
+    "auto": "Kept automatically",
+    "restore": "Restored from an earlier version",
+    "kept": "Kept on {{when}}",
+    "keptBy": "Kept on {{when}} by {{name}}",
+    "restoreHelp": "Restoring makes the page look like this version again. It is saved as a new version: what the page says now stays in the list, so nothing is lost.",
+    "restoreThis": "Restore this version",
+    "restored": "The page is back to the version of {{when}}",
+    "closePreview": "Close"
+  },
+  "trash": {
+    "title": "Trash",
+    "lead": "Pages moved to the trash stay here for 30 days, then they are deleted for good. Restoring a page brings back the pages that were inside it too.",
+    "listLabel": "Pages in the trash, most recent first",
+    "loading": "Loading the trash",
+    "emptyTitle": "The trash is empty",
+    "emptyBody": "Pages you move to the trash wait here for 30 days, so you can change your mind.",
+    "back": "Back to {{project}}",
+    "forbiddenTitle": "The trash is for editors",
+    "forbidden": "You can read the pages of this project, but only editors can see what was moved to the trash.",
+    "trashedAgo": "Moved to the trash {{time}}",
+    "purgedOn": "Deleted for good on {{date}}",
+    "restore": "Restore",
+    "restoreLabel": "Restore {{title}}",
+    "purge": "Delete for good",
+    "purgeLabel": "Delete {{title}} for good",
+    "open": "Open",
+    "moved": "“{{title}}” moved to the trash",
+    "movedHelp": "It stays there for 30 days.",
+    "undo": "Undo",
+    "restored": "“{{title}}” restored",
+    "failed": "The page couldn't be moved to the trash",
+    "restoreFailed": "The page couldn't be restored"
+  },
+  "purge": {
+    "title": "Delete “{{title}}” for good?",
+    "body": "This deletes the page and every page inside it, together with all their versions.",
+    "final": "It can't be undone: nobody, not even an admin, can bring them back.",
+    "cancel": "Keep it",
+    "submit": "Delete for good",
+    "done": "“{{title}}” deleted for good"
+  },
+  "editor": {
+    "callout": "Callout",
+    "calloutHelp": "A note, a decision or a warning that must not be missed",
+    "calloutTone": "Callout: {{tone}}. Change the type",
+    "tones": {
+      "note": "note",
+      "decision": "decision",
+      "warning": "warning"
+    },
+    "turnInto": "Turn into",
+    "duplicate": "Duplicate"
+  },
+  "upload": {
+    "failed": "“{{name}}” couldn't be uploaded"
+  },
+  "icon": {
+    "label": "Page icon",
+    "add": "Add icon",
+    "change": "Change icon",
+    "remove": "Remove icon"
+  },
+  "palette": {
+    "group": "Pages",
+    "newPage": "New page in {{project}}",
+    "recent": "Recent pages"
+  }
+}

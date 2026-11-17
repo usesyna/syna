@@ -24,4 +24,14 @@ describe('buildChecklist', () => {
     expect(step(1, 1)).toBe(true)
     expect(step(2, 0)).toBe(true)
   })
+
+  it('counts the first page as written once a page exists', () => {
+    const step = (hasPages?: boolean) =>
+      buildChecklist({ kind: 'personal', canInvite: false, hasPages }).find(
+        (item) => item.id === 'page',
+      )?.done
+    expect(step(undefined)).toBe(false)
+    expect(step(false)).toBe(false)
+    expect(step(true)).toBe(true)
+  })
 })

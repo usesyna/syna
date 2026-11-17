@@ -1,0 +1,448 @@
+import { Ellipsis, FolderInput, History, SmilePlus, Trash2 } from 'lucide-react'
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
+import { Trans, useTranslation } from 'react-i18next'
+import { Link, Navigate, useLocation, useParams } from 'react-router'
+import { isApiError } from '@/api/client'
+import { errorMessage } from '@/api/errors'
+import { useMe, useProjects } from '@/api/hooks'
+import type { Project, Workspace } from '@/api/hooks'
+import { LoadError } from '@/components/LoadError'
+import { Presence } from '@/components/ui/Avatar'
+import { Button, IconButton } from '@/components/ui/Button'
+import { DotSeparator } from '@/components/ui/Citation'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/DropdownMenu'
+import { EmptyState } from '@/components/ui/EmptyState'
+import { iconSm } from '@/components/ui/icon'
+import { Skeleton } from '@/components/ui/Skeleton'
+import { useMembers } from '@/features/people/api'
+import { NotFoundPage } from '@/features/shell/NotFoundPage'
+import { TopBarSlot, useCurrentWorkspace, usePageTitle } from '@/features/shell/WorkspaceContext'
+import { paths } from '@/lib/paths'
+import { useToast } from '@/lib/toast'
+import { usePage, useRestorePage, useUpdatePage } from '../api'
+import type { PageOut } from '../api'
+import type { EditorControls, PagePerson } from '../editor/types'
+import { IconPicker } from '../IconPicker'
+import { pagePaths } from '../paths'
+import { rememberPage } from '../recent'
+import { canEdit as roleCanEdit } from '../roles'
+import { shortDate, timeAgo } from '../time'
+import { MoveDialog } from '../tree/MoveDialog'
+import { usePageActions } from '../usePageActions'
+import { LevelControl } from './LevelControl'
+import { NoAccessNotice, SignedOutNotice, TrashedNotice } from './PageNotices'
+import { SyncIndicator } from './SyncIndicator'
+import { hasPendingWork } from './syncStatus'
+import { uploadAttachment } from './upload'
+import type { SyncStatus } from './syncStatus'
+import { TitleField } from './TitleField'
+import { VersionsPanel } from './VersionsPanel'
+
+// The editor and Yjs load with the first page opened, not with the app.
+const CollaborativeEditor = lazy(() => import('../editor/CollaborativeEditor'))
+
+// Picks up renames, level changes and trashing by other people.
+const REFRESH_MS = 20_000
+const TRASH_DAYS = 30
+
+/** /w/:workspace/p/:project/pages/:pageId */
+export function PageRoute() {
+  const { t } = useTranslation('pages')
+  const { project: slug, pageId } = useParams()
+  const workspace = useCurrentWorkspace()
+  const projects = useProjects(workspace.id)
+  const project = projects.data?.find((item) => item.slug === slug)
+  const [signedOut, setSignedOut] = useState(false)
+  const page = usePage(pageId, { refetchInterval: signedOut ? undefined : REFRESH_MS })
+
+  const projectHref = project ? paths.project(workspace.slug, project.slug) : undefined
+  usePageTitle(
+    ...(project && projectHref ? [{ label: project.name, href: projectHref }] : []),
+    ...(page.data?.breadcrumbs.map((crumb) => ({
+      label: [crumb.icon, crumb.title || t('untitled')].filter(Boolean).join(' '),
+      href: project ? pagePaths.page(workspace.slug, project.slug, crumb.id) : undefined,
+    })) ?? []),
+    page.data ? [page.data.icon, page.data.title || t('untitled')].filter(Boolean).join(' ') : '',
+  )
+
+  if (projects.isPending || page.isPending) return <PageSkeleton />
+  if (projects.isError) return <LoadError error={projects.error} onRetry={projects.refetch} />
+  if (page.isError) {
+    if (isApiError(page.error, 404) || isApiError(page.error, 403)) {
+      return <PageGone projectHref={projectHref} />
+    }
+    return <LoadError error={page.error} onRetry={page.refetch} />
+  }
+  // Moved to another project: follow it there.
+  const home = projects.data.find((item) => item.id === page.data.project_id)
+  if (!home) return <NotFoundPage />
+  if (home.slug !== slug) {
+    return <Navigate to={pagePaths.page(workspace.slug, home.slug, page.data.id)} replace />
+  }
+
+  return (
+    <PageView
+      key={page.data.id}
+      workspace={workspace}
+      project={home}
+      page={page.data}
+      onSignedOut={setSignedOut}
+    />
+  )
+}
+
+function PageView({
+  workspace,
+  project,
+  page,
+  onSignedOut,
+}: {
+  workspace: Workspace
+  project: Project
+  page: PageOut
+  onSignedOut: (signedOut: boolean) => void
+}) {
+  const { t, i18n } = useTranslation('pages')
+  const { t: tCommon } = useTranslation()
+  const location = useLocation()
+  const notify = useToast()
+  const me = useMe().data!
+  const members = useMembers(workspace.id, workspace.kind !== 'personal')
+  const actions = usePageActions(workspace, project)
+  const restore = useRestorePage()
+  const update = useUpdatePage()
+  const setIcon = (icon: string | null) =>
+    update.mutate(
+      { pageId: page.id, icon },
+      {
+        onError: (error) =>
+          notify({ tone: 'error', title: t('rename.failed'), description: errorMessage(error) }),
+      },
+    )
+  const controlsRef = useRef<EditorControls | null>(null)
+  // Enter in the title before the editor has loaded still lands in the text.
+  const focusWhenReady = useRef(false)
+  const [status, setStatus] = useState<SyncStatus>({ kind: 'loading' })
+  const [people, setPeople] = useState<PagePerson[]>([])
+  const [titlePending, setTitlePending] = useState(false)
+  const [versionsOpen, setVersionsOpen] = useState(false)
+  const [moving, setMoving] = useState(false)
+  // Uploads in flight, each with how far it got.
+  const [uploads, setUploads] = useState<Map<number, number>>(() => new Map())
+  const levelRef = useRef(page.level_rank)
+  useEffect(() => {
+    levelRef.current = page.level_rank
+  }, [page.level_rank])
+  const uploadFile = useCallback(
+    async (file: File) => {
+      const id = Math.random()
+      const track = (fraction: number | null) =>
+        setUploads((current) => {
+          const next = new Map(current)
+          if (fraction === null) next.delete(id)
+          else next.set(id, fraction)
+          return next
+        })
+      track(0)
+      try {
+        return await uploadAttachment(file, page.project_id, levelRef.current, track)
+      } catch (error) {
+        notify({ tone: 'error', title: t('upload.failed', { name: file.name }) })
+        throw error
+      } finally {
+        track(null)
+      }
+    },
+    [page.project_id, notify, t],
+  )
+  const uploadProgress =
+    uploads.size > 0
+      ? [...uploads.values()].reduce((sum, value) => sum + value, 0) / uploads.size
+      : null
+
+  const isPersonal = workspace.kind === 'personal'
+  const trashed = page.trashed_at !== null
+  const mayEdit = roleCanEdit(page.role)
+  const canEdit = mayEdit && !trashed
+  const closed = status.kind === 'unauthenticated' || status.kind === 'forbidden'
+  const shownStatus: SyncStatus =
+    titlePending && status.kind === 'saved' ? { kind: 'saving' } : status
+  const created = (location.state as { created?: boolean } | null)?.created === true
+
+  useEffect(() => onSignedOut(status.kind === 'unauthenticated'), [status.kind, onSignedOut])
+  useEffect(() => rememberPage(workspace.id, page.id), [workspace.id, page.id])
+
+  // Leaving with changes on their way asks first.
+  const pending = hasPendingWork(shownStatus)
+  useEffect(() => {
+    if (!pending) return
+    const warn = (event: BeforeUnloadEvent) => event.preventDefault()
+    window.addEventListener('beforeunload', warn)
+    return () => window.removeEventListener('beforeunload', warn)
+  }, [pending])
+
+  const onStatus = useCallback((next: SyncStatus) => setStatus(next), [])
+  const onPeople = useCallback((next: PagePerson[]) => setPeople(next), [])
+  const onReady = useCallback(() => {
+    if (!focusWhenReady.current) return
+    focusWhenReady.current = false
+    controlsRef.current?.focusStart()
+  }, [])
+  const focusText = () => {
+    if (controlsRef.current) controlsRef.current.focusStart()
+    else focusWhenReady.current = true
+  }
+
+  const nameOf = (id: string | null) => {
+    if (!id) return null
+    if (id === me.user.id) return me.user.name
+    return members.data?.find((member) => member.user_id === id)?.name ?? null
+  }
+  const editedBy = nameOf(page.updated_by_id)
+  const createdBy = nameOf(page.created_by_id)
+  const editors = people.filter((person) => person.canEdit)
+  const presenceLabel =
+    editors.length === people.length
+      ? tCommon('presence.editing', { count: people.length })
+      : editors.length === 0
+        ? tCommon('presence.viewing', { count: people.length })
+        : t('presence.mixed', { editing: editors.length, viewing: people.length - editors.length })
+  const purgeDate = page.trashed_at
+    ? shortDate(
+        new Date(Date.parse(page.trashed_at) + TRASH_DAYS * 86_400_000).toISOString(),
+        i18n.language,
+      )
+    : ''
+
+  return (
+    <>
+      {isPersonal ? null : (
+        <TopBarSlot slot="level">
+          <LevelControl workspace={workspace} page={page} canChange={canEdit} />
+        </TopBarSlot>
+      )}
+      {people.length > 0 ? (
+        <TopBarSlot slot="presence">
+          <Presence
+            people={people.map((person) => ({ name: person.name }))}
+            label={presenceLabel}
+            labelClassName="hidden min-[1240px]:inline"
+          />
+        </TopBarSlot>
+      ) : null}
+      <TopBarSlot slot="actions">
+        <IconButton
+          label={t('versions.title')}
+          icon={<History aria-hidden />}
+          onClick={() => setVersionsOpen(true)}
+        />
+        {canEdit ? (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <IconButton label={tCommon('page.actions')} icon={<Ellipsis aria-hidden />} />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem icon={<FolderInput aria-hidden />} onSelect={() => setMoving(true)}>
+                {t('tree.moveTo')}
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                icon={<History aria-hidden />}
+                onSelect={() => setVersionsOpen(true)}
+              >
+                {t('versions.title')}
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem
+                icon={<Trash2 aria-hidden />}
+                onSelect={() => actions.trashPage(page)}
+              >
+                {t('tree.trash')}
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        ) : null}
+      </TopBarSlot>
+
+      <article className="mx-auto max-w-[calc(var(--measure)+var(--space-12)*2)] px-5 pt-8 pb-24 text-lg leading-relaxed sm:px-12 sm:pt-12">
+        <div className="group/header relative">
+          {page.icon ? (
+            canEdit && !closed ? (
+              <IconPicker value={page.icon} onChange={setIcon}>
+                <button
+                  type="button"
+                  aria-label={t('icon.change')}
+                  className="mb-2 -ml-1 grid size-14 cursor-pointer place-items-center rounded-md text-4xl leading-none transition-colors duration-(--duration-fast) ease-out hover:bg-muted"
+                >
+                  {page.icon}
+                </button>
+              </IconPicker>
+            ) : (
+              <span aria-hidden className="mb-2 block text-4xl leading-none">
+                {page.icon}
+              </span>
+            )
+          ) : canEdit && !closed ? (
+            <IconPicker value={null} onChange={setIcon}>
+              <Button
+                size="xs"
+                variant="ghost"
+                className="absolute -top-8 -left-2 opacity-0 transition-opacity duration-(--duration-fast) group-hover/header:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100 data-[state=open]:opacity-100"
+              >
+                <SmilePlus aria-hidden className={iconSm} />
+                {t('icon.add')}
+              </Button>
+            </IconPicker>
+          ) : null}
+        </div>
+        <TitleField
+          page={page}
+          editable={canEdit && !closed}
+          autoFocus={created}
+          onEnter={focusText}
+          onPendingChange={setTitlePending}
+        />
+        <p className="mt-3 text-sm leading-normal text-fg-subtle [&_b]:font-medium [&_b]:text-fg-muted">
+          {editedBy ? (
+            <Trans
+              t={tCommon}
+              i18nKey="page.edited"
+              values={{ time: timeAgo(page.updated_at, i18n.language), name: editedBy }}
+              components={{ b: <b /> }}
+            />
+          ) : (
+            t('page.edited', { time: timeAgo(page.updated_at, i18n.language) })
+          )}
+          {createdBy && !isPersonal ? (
+            <>
+              <DotSeparator className="mx-1.5 align-middle" />
+              <Trans
+                t={tCommon}
+                i18nKey="page.created"
+                values={{ name: createdBy, date: shortDate(page.created_at, i18n.language) }}
+                components={{ b: <b /> }}
+              />
+            </>
+          ) : null}
+          <DotSeparator className="mx-1.5 align-middle" />
+          <SyncIndicator status={shownStatus} readOnly={!canEdit} uploadProgress={uploadProgress} />
+        </p>
+
+        {trashed ? (
+          <TrashedNotice
+            canRestore={mayEdit}
+            restoring={restore.isPending}
+            purgeDate={purgeDate}
+            onRestore={() =>
+              restore.mutate(page.id, {
+                onSuccess: () =>
+                  notify({ title: t('trash.restored', { title: page.title || t('untitled') }) }),
+                onError: (error) =>
+                  notify({
+                    tone: 'error',
+                    title: t('trash.restoreFailed'),
+                    description: errorMessage(error),
+                  }),
+              })
+            }
+          />
+        ) : status.kind === 'unauthenticated' ? (
+          <SignedOutNotice
+            unsent={status.unsent}
+            onReconnect={() => controlsRef.current?.reconnect()}
+          />
+        ) : status.kind === 'forbidden' ? (
+          <NoAccessNotice
+            unsent={status.unsent}
+            projectHref={paths.project(workspace.slug, project.slug)}
+          />
+        ) : null}
+
+        <div className="mt-6">
+          <Suspense fallback={<EditorSkeleton />}>
+            <CollaborativeEditor
+              pageId={page.id}
+              user={{ id: me.user.id, name: me.user.name }}
+              canEdit={canEdit}
+              editable={canEdit && !closed}
+              onStatus={onStatus}
+              onPeople={onPeople}
+              controlsRef={controlsRef}
+              onReady={onReady}
+              uploadFile={uploadFile}
+            />
+          </Suspense>
+        </div>
+      </article>
+
+      <VersionsPanel
+        pageId={page.id}
+        canEdit={canEdit}
+        open={versionsOpen}
+        onOpenChange={setVersionsOpen}
+      />
+      {moving ? (
+        <MoveDialog
+          workspace={workspace}
+          project={project}
+          page={page}
+          onClose={() => setMoving(false)}
+        />
+      ) : null}
+    </>
+  )
+}
+
+function EditorSkeleton() {
+  const { t } = useTranslation('pages')
+  return (
+    <div aria-busy className="grid gap-4 pt-1">
+      <span className="sr-only">{t('page.loadingEditor')}</span>
+      <Skeleton className="w-full" />
+      <Skeleton className="w-11/12" />
+      <Skeleton className="w-3/4" />
+    </div>
+  )
+}
+
+function PageSkeleton() {
+  const { t } = useTranslation('pages')
+  return (
+    <div
+      aria-busy
+      className="mx-auto grid max-w-[calc(var(--measure)+var(--space-12)*2)] gap-4 px-5 pt-8 sm:px-12 sm:pt-12"
+    >
+      <span className="sr-only">{t('page.loading')}</span>
+      <Skeleton className="h-9 w-2/3" />
+      <Skeleton className="w-1/3" />
+      <Skeleton className="mt-6 w-full" />
+      <Skeleton className="w-5/6" />
+    </div>
+  )
+}
+
+/** The page is gone, or out of reach: says so without telling whether it exists. */
+function PageGone({ projectHref }: { projectHref?: string }) {
+  const { t } = useTranslation('pages')
+  return (
+    <div className="px-5 py-10 sm:px-12">
+      <EmptyState
+        titleAs="h2"
+        title={t('gone.title')}
+        description={t('gone.body')}
+        actions={
+          projectHref ? (
+            <Button asChild variant="primary">
+              <Link to={projectHref}>{t('gone.back')}</Link>
+            </Button>
+          ) : undefined
+        }
+      />
+    </div>
+  )
+}

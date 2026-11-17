@@ -7,6 +7,7 @@ import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
 import { iconSm } from '@/components/ui/icon'
 import { Skeleton } from '@/components/ui/Skeleton'
+import { useHasPages } from '@/features/pages/ProjectPages'
 import { useInvites, useMembers } from '@/features/people/api'
 import { useCurrentWorkspace, usePageTitle } from '@/features/shell/WorkspaceContext'
 import { useWorkspaceLabel } from '@/features/shell/workspaceLabel'
@@ -25,6 +26,7 @@ export function HomePage() {
   const members = useMembers(workspace.id, canInvite)
   const invites = useInvites(workspace.id, canInvite)
   const project = useDefaultProject(workspace.id)
+  const hasPages = useHasPages(workspace.id)
   usePageTitle(t('title'))
 
   const firstName = me?.user.name.split(/\s+/)[0] ?? ''
@@ -40,6 +42,7 @@ export function HomePage() {
     canInvite,
     memberCount: members.data?.length,
     pendingInvites: invites.data?.length,
+    hasPages,
   })
   const done = steps.filter((step) => step.done).length
   // One primary action: the first step still open.

@@ -14,6 +14,8 @@ interface ChecklistInput {
   memberCount?: number
   /** Invitations waiting to be accepted; undefined while unknown. */
   pendingInvites?: number
+  /** Whether a page exists that this person can open; undefined while unknown. */
+  hasPages?: boolean
 }
 
 /**
@@ -25,12 +27,17 @@ export function buildChecklist({
   canInvite,
   memberCount,
   pendingInvites,
+  hasPages,
 }: ChecklistInput): Step[] {
   const steps: Step[] = []
   if (kind === 'company' && canInvite) {
     steps.push({ id: 'invite', done: (memberCount ?? 0) > 1 || (pendingInvites ?? 0) > 0 })
   }
-  // Sources, pages and chat have no API yet: their steps cannot be completed.
-  steps.push({ id: 'source', done: false }, { id: 'page', done: false }, { id: 'ask', done: false })
+  // Sources and chat have no API yet: their steps cannot be completed.
+  steps.push(
+    { id: 'source', done: false },
+    { id: 'page', done: hasPages ?? false },
+    { id: 'ask', done: false },
+  )
   return steps
 }
