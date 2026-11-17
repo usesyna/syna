@@ -20,6 +20,7 @@ import { isAdminRole, personalWorkspace, useMe, useProjects } from '@/api/hooks'
 import type { Workspace } from '@/api/hooks'
 import { useSignOut } from '@/api/session'
 import { Avatar } from '@/components/ui/Avatar'
+import { useAutomationShell } from '@/features/automations/useAutomationShell'
 import { ProjectPageTree } from '@/features/pages/tree/ProjectPageTree'
 import { usePageCommands } from '@/features/pages/usePageCommands'
 import { CreateProjectDialog } from '@/features/projects/CreateProjectDialog'
@@ -97,6 +98,7 @@ export function ShellLayout() {
   const projects = useProjects(workspace?.id)
   const pageCommands = usePageCommands(workspace, pathname)
   const sourceShell = useSourceShell(workspace, pathname)
+  const automationShell = useAutomationShell(workspace, pathname)
 
   if (!workspace || !pageValue) {
     // Every account has a personal workspace; this only happens if it was removed.
@@ -132,6 +134,7 @@ export function ShellLayout() {
             href: paths.people(ws),
           },
         ]),
+    ...(automationShell.navItem ? [automationShell.navItem] : []),
     ...(isAdminRole(workspace.role)
       ? [
           {
@@ -198,6 +201,7 @@ export function ShellLayout() {
           },
         ]),
     ...sourceShell.commands,
+    ...automationShell.commands,
     ...sidebarProjects.map((project) => ({
       id: `project-${project.id}`,
       label: project.name,
