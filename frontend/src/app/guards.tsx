@@ -1,5 +1,6 @@
 import { Navigate, Outlet, useLocation } from 'react-router'
 import { personalWorkspace, useInstance, useMe } from '@/api/hooks'
+import { RealtimeProvider } from '@/api/RealtimeProvider'
 import { BootSkeleton } from '@/components/BootSkeleton'
 import { LoadError } from '@/components/LoadError'
 import { lastWorkspace, paths } from '@/lib/paths'
@@ -31,5 +32,10 @@ export function RequireSignIn() {
     const next = `${location.pathname}${location.search}${location.hash}`
     return <Navigate to={paths.login(next)} replace />
   }
-  return <Outlet />
+  // The live stream belongs to the signed-in area: public pages never ask for a session.
+  return (
+    <RealtimeProvider>
+      <Outlet />
+    </RealtimeProvider>
+  )
 }
