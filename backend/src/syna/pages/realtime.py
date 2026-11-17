@@ -48,13 +48,18 @@ from pycrdt import (
     handle_sync_message,
     read_message,
 )
+from sqlalchemy import event as sqlalchemy_event
 from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import Session
 from starlette.websockets import WebSocketState
 
+from syna import events
 from syna.auth.principal import SESSION_COOKIE, principal_from_session_token
 from syna.config import get_settings
 from syna.db import SessionLocal
+from syna.events import Event
 from syna.pages import document, service
 from syna.pages.models import Page, PageKind
 from syna.workspaces.models import Role
@@ -124,6 +129,11 @@ class Connection:
         self.close_reason: str | None = None
         # Wakes the watcher: to close the connection, or to check access again now.
         self.wake = asyncio.Event()
+        # Cleared while an access check requested by a change is pending: nothing is
+        # applied from, or sent to, the client until it passes.
+        self.checked = asyncio.Event()
+        self.checked.set()
+        self.generation = 0
         # Token bucket of the messages the client may send.
         self._tokens = float(get_settings().realtime_max_messages_per_second * 2)
         self._refilled_at = time.monotonic()
@@ -324,7 +334,10 @@ class Room:
             )
 
     def recheck(self) -> None:
+        """Check the access of every client again now; they are held until it is confirmed."""
         for connection in self.connections:
+            connection.generation += 1
+            connection.checked.clear()
             connection.wake.set()
 
     def disconnect(self, code: int) -> None:
@@ -405,12 +418,17 @@ class Room:
         await self.save()
 
 
+# Every manager of this process, to reach all open rooms after a change of access.
+_managers: list["RoomManager"] = []
+
+
 class RoomManager:
     """The rooms of this process. Subclasses override :meth:`_load` for other content."""
 
     def __init__(self) -> None:
         self._rooms: dict[uuid.UUID, Room] = {}
         self._lock = asyncio.Lock()
+        _managers.append(self)
 
     async def identify(self, user_id: uuid.UUID) -> dict[str, Any] | None:
         """What the server stamps into the ``user`` of a client's awareness; None: nothing."""
@@ -516,6 +534,51 @@ class RoomManager:
 
 rooms = RoomManager()
 
+# Events after which somebody may have lost access to a room, or the right to write in it.
+# The pages and whiteboards services check the room of the content they change themselves.
+ACCESS_EVENTS = frozenset(
+    {
+        "member.change_clearance",
+        "member.change_role",
+        "member.change_status",
+        "member.remove",
+        "project_member.add",
+        "project_member.remove",
+        "project.change_visibility",
+        "user.deactivate",
+        "user.reset_password",
+        "auth.sign_out",
+    }
+)
+_RECHECK_PENDING = "realtime_recheck_pending"
+
+
+def recheck_all_rooms() -> None:
+    """Check the access of every connected client again, in every room of this process."""
+    for manager in _managers:
+        for room in list(manager._rooms.values()):
+            room.recheck()
+
+
+async def _on_access_change(session: AsyncSession, event: Event) -> None:
+    """Check the clients again as soon as the change that revokes access is committed.
+
+    The handler runs inside the transaction of the change, which the access
+    check made from another session cannot see yet: it waits for the commit.
+    """
+    if session.info.get(_RECHECK_PENDING):
+        return
+    session.info[_RECHECK_PENDING] = True
+
+    def after_commit(_: Session) -> None:
+        session.info.pop(_RECHECK_PENDING, None)
+        recheck_all_rooms()
+
+    sqlalchemy_event.listen(session.sync_session, "after_commit", after_commit, once=True)
+
+
+events.subscribe(_on_access_change, actions=ACCESS_EVENTS)
+
 
 # --- The WebSocket endpoint -------------------------------------------------
 
@@ -556,6 +619,7 @@ async def _receive(connection: Connection, room: Room) -> None:
         if not connection.allow_message():
             connection.close(CLOSE_RATE_LIMITED, "Too many messages")
             return
+        await connection.checked.wait()
         try:
             room.receive(connection, data)
         except UpdateRejected as rejected:
@@ -569,7 +633,9 @@ async def _receive(connection: Connection, room: Room) -> None:
 
 async def _send(connection: Connection) -> None:
     while True:
-        await connection.websocket.send_bytes(await connection.outbox.get())
+        message = await connection.outbox.get()
+        await connection.checked.wait()
+        await connection.websocket.send_bytes(message)
 
 
 async def _watch(
@@ -582,8 +648,12 @@ async def _watch(
         connection.wake.clear()
         if connection.close_code is not None:
             return
+        generation = connection.generation
         try:
             _, connection.can_write = await authorize(token, page_id)
+            # Not confirmed when another check was asked for in the meantime.
+            if generation == connection.generation:
+                connection.checked.set()
         except _Denied as denied:
             connection.close_code = denied.code
         except (SQLAlchemyError, OSError):

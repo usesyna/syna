@@ -559,6 +559,81 @@ async def test_raising_a_page_above_a_clearance_disconnects_at_once(
     await admin.leave()
 
 
+async def test_a_revoked_member_is_cut_off_at_once_not_at_the_next_check(
+    world: World, server: Server, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Without the periodic check: only the change itself can trigger the check.
+    monkeypatch.setattr(realtime, "ACCESS_RECHECK_SECONDS", 3600)
+    page = await create(world.editor, world.general, "Shared")
+    editor = await Collaborator.join(server, world.editor, page)
+    admin = await Collaborator.join(server, world.admin, page)
+    await editor.synced.wait()
+    await admin.synced.wait()
+
+    removed = await world.owner.client.delete(f"/workspaces/{world.acme}/members/{world.editor.id}")
+    assert removed.status_code == 204
+    # Sent right after: neither applied nor relayed. And nothing new reaches the removed member.
+    await send_line(editor, "Written after the removal")
+    await admin.type("Written by someone with access")
+
+    assert await editor.closed() == 4403
+    assert "removal" not in await stored_text(world.owner, page)
+    assert admin.text == "Written by someone with access"
+    assert "someone with access" not in editor.text
+    assert "removal" not in admin.text
+    await admin.leave()
+
+
+async def test_a_demotion_to_viewer_makes_the_connection_read_only_at_once(
+    world: World, server: Server, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(realtime, "ACCESS_RECHECK_SECONDS", 3600)
+    page = await create(world.owner, world.general, "Shared", level_rank=0)
+    editor = await Collaborator.join(server, world.editor, page)
+    admin = await Collaborator.join(server, world.admin, page)
+    await editor.type("As an editor")
+    await eventually(lambda: admin.text == "As an editor")
+
+    await world.owner.client.patch(
+        f"/workspaces/{world.acme}/members/{world.editor.id}", json={"role": "viewer"}
+    )
+    await send_line(editor, "As a viewer")
+    await admin.delivered()
+    await editor.delivered()
+
+    assert admin.text == "As an editor"
+    assert await stored_text(world.owner, page) == "As an editor"
+    await editor.leave()
+    await admin.leave()
+
+
+async def test_a_lower_clearance_and_a_private_project_close_the_connection_at_once(
+    world: World, server: Server, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(realtime, "ACCESS_RECHECK_SECONDS", 3600)
+    page = await create(world.owner, world.general, "Internal", level_rank=10)
+    editor = await Collaborator.join(server, world.editor, page)
+    await editor.synced.wait()
+
+    await world.owner.client.patch(
+        f"/workspaces/{world.acme}/members/{world.editor.id}", json={"clearance_rank": 0}
+    )
+
+    assert await editor.closed() == 4403
+
+    other = await create(world.owner, world.general, "Team page", level_rank=0)
+    member = await Collaborator.join(server, world.admin, other)
+    await member.synced.wait()
+    changed = await world.owner.client.patch(
+        f"/projects/{world.general}", json={"visibility": "private"}
+    )
+    assert changed.status_code == 200, changed.text
+    # An admin keeps access to private projects.
+    await member.type("Still here")
+    assert await stored_text(world.owner, other) == "Still here"
+    await member.leave()
+
+
 async def test_trashing_a_page_disconnects_everyone(
     world: World, server: Server, monkeypatch: pytest.MonkeyPatch
 ) -> None:
