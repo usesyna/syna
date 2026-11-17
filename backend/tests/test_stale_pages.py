@@ -15,6 +15,7 @@ from syna.memory.models import FactOrigin
 from syna.pages.models import Page
 
 from .conftest import World
+from .database_support import create_database, create_row
 from .test_page_memory import create, mirror_of, settle
 
 
@@ -133,3 +134,15 @@ async def test_marking_a_page_still_accurate_restarts_its_clock(
     hidden = await create(world.owner, world.secret, "Secret page", level_rank=0)
     assert (await world.editor.client.get(f"/pages/{hidden['id']}/review")).status_code == 404
     assert (await world.editor.client.post(f"/pages/{hidden['id']}/review")).status_code == 404
+
+
+async def test_databases_and_their_rows_are_not_listed(db: AsyncSession, world: World) -> None:
+    database = await create_database(world.owner, world.general, "Customers", level_rank=0)
+    row = await create_row(world.owner, database, "Acme Corp")
+    doc = await create(world.owner, world.general, "Old notes", level_rank=0)
+    for page in (database, row, doc):
+        await age(db, page, 400)
+
+    result = await stale(world.editor, f"/workspaces/{world.acme}/health/stale-pages")
+
+    assert (result["total"], titles(result)) == (1, ["Old notes"])

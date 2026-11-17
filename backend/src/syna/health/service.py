@@ -20,8 +20,10 @@ from syna.permissions import Principal
 from syna.workspaces.models import Workspace
 from syna.workspaces.settings import get_settings as workspace_settings
 
-# Database rows and whiteboards are not pages people keep up to date by hand.
-_LISTED_KINDS = (PageKind.DOC, PageKind.DATABASE)
+# Only documents. A database page does not change when its rows do, so its age says
+# nothing; rows are records kept up to date through their database; whiteboards are
+# not in the page tree.
+_LISTED_KINDS = (PageKind.DOC,)
 
 
 @dataclass(frozen=True, slots=True)
