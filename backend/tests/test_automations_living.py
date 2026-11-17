@@ -17,6 +17,7 @@ from syna.automations.models import AutomationPageBlock, AutomationRule, RunStat
 from syna.db import SessionLocal
 from syna.llm import middleware
 from syna.llm.types import LlmCall
+from syna.memory import service as memory_service
 from syna.memory.models import MemoryItem
 from syna.pages import document
 from syna.pages.models import Page
@@ -35,7 +36,7 @@ from .automation_support import (
 )
 from .conftest import Actor, Api, World, wait_for_waiters
 from .database_support import create_database, create_row
-from .search_support import imported, note
+from .search_support import imported, note, search
 from .test_database_view_block import view_block
 from .test_pages import create, write
 from .test_pages_realtime import Collaborator, Server, eventually, server  # noqa: F401
@@ -531,6 +532,46 @@ async def test_generated_text_does_not_outlive_the_access_of_its_sources(
     stored = await content(world.editor, page)
     assert "Everything is on track." in stored["text"]
     assert citations(stored["content"]) == {str(kept.id)}
+
+
+async def test_blanked_text_leaves_the_memory_of_its_page_at_once(
+    world: World, model: FakeModel, db: AsyncSession
+) -> None:
+    await only_defaults(world.acme)
+    page = await create(world.owner, world.general, "Risks")
+    raised = await note(db, world.owner, world.general, "Supplier", f"{INSTRUCTION}: supplier")
+    await add_block(world.owner, page)
+    await run_due()
+    mirror = await db.scalar(select(MemoryItem).where(MemoryItem.external_id == page["id"]))
+    assert mirror is not None
+    assert "on track" in mirror.body
+    # A summary written from the mirror, then indexed with it.
+    await memory_service.set_summary(db, mirror.id, "The supplier is on track.")
+    await db.commit()
+    await run_due()
+    assert (await search(world.editor.client, "track"))["hits"]
+
+    change = await world.owner.client.put(
+        f"/memory/items/{raised.id}/level", json={"level_rank": 20}
+    )
+    assert change.status_code == 200, change.text
+
+    # At once, before any job runs: neither the mirror, its summary nor its index serve it.
+    assert (await search(world.editor.client, "track"))["hits"] == []
+    item = await world.editor.client.get(f"/memory/items/{mirror.id}")
+    assert "on track" not in item.text
+    db.expire_all()
+    left = await db.scalars(select(MemoryItem).where(MemoryItem.external_id == page["id"]))
+    assert all("on track" not in f"{row.body} {row.summary}" for row in left), (
+        "the mirror keeps the blanked text"
+    )
+
+    # The mirror comes back with what the page holds now, without the old summary.
+    await run_due()
+    db.expire_all()
+    mirror = await db.scalar(select(MemoryItem).where(MemoryItem.external_id == page["id"]))
+    assert mirror is not None
+    assert mirror.summary is None
 
 
 @pytest.mark.parametrize("change", ["raise", "trash", "move"])

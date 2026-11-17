@@ -12,7 +12,9 @@ The blank is stored like any write of the page (``pages.store_content``), in
 the same transaction, so nobody reads the page between the change and the
 blank; rooms holding the page open merge it once the change is committed
 (``syna_page_stored``). Revisions never serve a block's content
-(``document.blank_living_blocks``).
+(``document.blank_living_blocks``). The page's memory mirror, which held the
+text with its index, summary and derived facts, is purged in that transaction
+too, as messaging does with deleted text; the mirror job writes what remains.
 """
 
 import uuid
@@ -25,6 +27,7 @@ from syna.automations.actions import in_scope, page_scope
 from syna.automations.engine import RUN_TASK, job_key
 from syna.automations.models import AutomationPageBlock, AutomationRule
 from syna.automations.origin import rule_writes
+from syna.memory import service as memory
 from syna.memory.models import MemoryItem, MemoryKind
 from syna.pages import document
 from syna.pages import service as pages
@@ -116,6 +119,9 @@ async def _blank(session: AsyncSession, binding: AutomationPageBlock) -> None:
                 )
             # Delivered at commit, to every process that may hold the page open.
             await session.execute(select(func.pg_notify(STORED_CHANNEL, str(binding.page_id))))
+            # The mirror held the generated text (body, chunks, summary, derived facts): it
+            # leaves the memory now, and the sync queued by the store writes what remains.
+            await memory.remove_page_mirror(session, binding.page_id, purge=True)
     rule = await session.get(AutomationRule, binding.rule_id)
     if rule is not None:
         await jobs.enqueue(
