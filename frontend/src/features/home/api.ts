@@ -1,0 +1,57 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useTranslation } from 'react-i18next'
+import { api, unwrap } from '@/api/client'
+import type { Schemas } from '@/api/client'
+import { queryKeys } from '@/api/hooks'
+
+export type SampleStatus = Schemas['SampleWorkspaceStatus']
+
+export const sampleKeys = { status: ['sample-workspace'] as const }
+
+const POLL = 1500
+
+/** Whether to offer the sample company, or how far the one this person asked for is. */
+export function useSampleStatus() {
+  return useQuery({
+    queryKey: sampleKeys.status,
+    queryFn: () => unwrap(api.GET('/api/v1/sample-workspace')),
+    // The content arrives in a few seconds: follow it until it is ready.
+    refetchInterval: (query) => (query.state.data?.sample?.state === 'creating' ? POLL : false),
+  })
+}
+
+/** Starts the sample company in the language of the interface. */
+export function useCreateSample() {
+  const queryClient = useQueryClient()
+  const { i18n } = useTranslation()
+  return useMutation({
+    mutationFn: () =>
+      unwrap(
+        api.POST('/api/v1/sample-workspace', {
+          body: { language: i18n.language.startsWith('it') ? 'it' : 'en' },
+        }),
+      ),
+    onSuccess: async (status) => {
+      queryClient.setQueryData(sampleKeys.status, status)
+      // The workspace exists at once: the switcher and the routes must know about it.
+      await queryClient.invalidateQueries({ queryKey: queryKeys.me })
+    },
+  })
+}
+
+/** Deletes the sample workspace with everything in it. Owners only. */
+export function useRemoveSample() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (workspaceId: string) =>
+      unwrap(
+        api.DELETE('/api/v1/workspaces/{workspace_id}/sample', {
+          params: { path: { workspace_id: workspaceId } },
+        }),
+      ),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: sampleKeys.status })
+      await queryClient.invalidateQueries({ queryKey: queryKeys.me })
+    },
+  })
+}
