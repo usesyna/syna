@@ -367,7 +367,7 @@ function ComposerEditor({
           onRetry={attachments.retry}
         />
       ) : null}
-      <div className="max-h-[40dvh] overflow-y-auto px-1 pt-1.5">
+      <div className="max-h-[40dvh] overflow-y-auto px-3 pt-3">
         <BlockNoteView
           editor={editor}
           theme={editorTheme}
