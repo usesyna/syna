@@ -226,12 +226,12 @@ test('removing a source asks what happens to what it imported', async () => {
 
 test('the palette connects and opens sources', async () => {
   await page.keyboard.press('ControlOrMeta+k')
-  await page.getByPlaceholder(/Search/).fill('Open Support desk')
+  await page.getByRole('combobox', { name: 'Search or jump to' }).fill('Open Support desk')
   await page.keyboard.press('Enter')
   await expect(page.getByRole('heading', { name: 'Support desk' })).toBeVisible()
 
   await page.keyboard.press('ControlOrMeta+k')
-  await page.getByPlaceholder(/Search/).fill('Connect a source')
+  await page.getByRole('combobox', { name: 'Search or jump to' }).fill('Connect a source')
   await page.keyboard.press('Enter')
   await expect(page.getByRole('heading', { name: 'Connect a source' })).toBeVisible()
 })
