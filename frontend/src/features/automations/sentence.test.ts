@@ -18,6 +18,7 @@ function context(language: 'en' | 'it'): SentenceContext {
     levelName: (rank) => LEVELS[rank] ?? String(rank),
     personName: (id) => ({ u1: 'Ada', u2: 'Bob' })[id],
     pageTitle: (id) => (id === 'pg1' ? 'Roadmap' : undefined),
+    channelName: (id) => (id === 'ch1' ? 'outages' : undefined),
     sourceName: (type) => ({ jira: 'Jira', github: 'GitHub', slack: 'Slack' })[type] ?? type,
   }
 }
@@ -177,6 +178,43 @@ describe('the sentence of a rule', () => {
       { part: 'text', text: ' b ' },
       { part: 'action', text: 'c' },
     ])
+  })
+
+  it('says in which channel a rule posts', () => {
+    const digest = rule(
+      { type: 'manual' },
+      {
+        ...(defaultAction('digest') as Extract<Action, { type: 'digest' }>),
+        target: 'channel',
+        conversation_id: 'ch1',
+      },
+    )
+    expect(say(digest)).toContain('post what changed in #outages.')
+    expect(say(digest, 'it')).toContain('pubblica cosa è cambiato in #outages.')
+    const hidden = rule(digest.trigger, { ...digest.action, conversation_id: 'ch9' } as Action)
+    expect(say(hidden)).toContain("post what changed in a channel you can't open.")
+    expect(say(hidden, 'it')).toContain(
+      'pubblica cosa è cambiato in un canale che non puoi aprire.',
+    )
+
+    const both = rule(
+      memory,
+      { type: 'notify', user_ids: ['u1'], conversation_id: 'ch1' },
+      { kinds: ['source'] },
+    )
+    expect(say(both)).toBe('When an item is added or changes, notify Ada and post it in #outages.')
+    expect(say(both, 'it')).toBe(
+      'Quando un elemento viene aggiunto o cambia, avvisa Ada e pubblicane il link in #outages.',
+    )
+    const channelOnly = rule(
+      memory,
+      { type: 'notify', user_ids: [], conversation_id: 'ch1' },
+      { kinds: ['source'] },
+    )
+    expect(say(channelOnly)).toBe('When an item is added or changes, post it in #outages.')
+    expect(say(channelOnly, 'it')).toBe(
+      'Quando un elemento viene aggiunto o cambia, pubblicane il link in #outages.',
+    )
   })
 
   it('translates the names of untouched default rules only', () => {

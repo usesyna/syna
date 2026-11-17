@@ -33,6 +33,8 @@ export interface SentenceContext {
   levelName: (rank: number) => string
   personName: (id: string) => string | undefined
   pageTitle: (id: string) => string | undefined
+  /** The name of a channel, without its "#". */
+  channelName: (id: string) => string | undefined
   sourceName: (sourceType: string) => string
 }
 
@@ -256,9 +258,15 @@ export function actionText(rule: RuleShape, ctx: SentenceContext): string {
       })
     case 'notify': {
       const names = action.user_ids.map((id) => ctx.personName(id) ?? t('unknown.person'))
-      return t('action.notify', {
-        people: names.length ? list(names, ctx, 'conjunction', 'people') : t('placeholder.people'),
-      })
+      const people = names.length
+        ? list(names, ctx, 'conjunction', 'people')
+        : t('placeholder.people')
+      if (!action.conversation_id) return t('action.notify', { people })
+      const channel = ctx.channelName(action.conversation_id)
+      const where = channel ? t('action.inChannel', { channel }) : t('unknown.channel')
+      return names.length
+        ? t('action.notifyAndPost', { people, where })
+        : t('action.post', { where })
     }
     case 'connection_action':
       if (!action.connection_id || !action.action) return t('placeholder.connection')
@@ -268,6 +276,12 @@ export function actionText(rule: RuleShape, ctx: SentenceContext): string {
       })
     case 'digest': {
       const title = action.title ?? ''
+      if (action.target === 'channel') {
+        const channel = action.conversation_id ? ctx.channelName(action.conversation_id) : undefined
+        return t('action.digest.channel', {
+          where: channel ? t('action.inChannel', { channel }) : t('unknown.channel'),
+        })
+      }
       if (action.per_project) return t('action.digest.perProject', { title })
       const page = action.page_id ? ctx.pageTitle(action.page_id) : undefined
       if (page) return t('action.digest.page', { page })
