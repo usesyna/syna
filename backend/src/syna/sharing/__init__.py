@@ -22,7 +22,16 @@ Events (audited, never with the token or a title): ``public_link.create``,
 ``public_link.revoke``.
 """
 
-CAPABILITIES = ("public_links",)
+from syna.config import get_settings
+
+
+def capabilities() -> tuple[str, ...]:
+    """Reported only while the instance allows public links (``SYNA_PUBLIC_LINKS_ENABLED``)."""
+    return ("public_links",) if get_settings().public_links_enabled else ()
+
 
 # The subscribers that suspend links when their page changes are registered on import.
-from syna.sharing import service as _service  # noqa: E402, F401
+from syna.pages import service as _pages  # noqa: E402
+from syna.sharing import service as _service  # noqa: E402
+
+_pages.public_link_lookup = _service.has_public_link

@@ -104,6 +104,11 @@ class PageLevelChange(BaseModel):
     raised_descendants: int = Field(
         description="Pages below this one raised with it so none is less confidential."
     )
+    has_public_link: bool = Field(
+        default=False,
+        description="The page has a public link of its own or is published through the link "
+        "of a page above it: raising it hides it from the link, lowering it does not widen it.",
+    )
     page: PageOut
 
 

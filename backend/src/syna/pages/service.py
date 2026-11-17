@@ -11,6 +11,7 @@ therefore open all its ancestors.
 """
 
 import uuid
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -41,6 +42,11 @@ from syna.workspaces.service import ensure_level_exists
 TRASH_RETENTION = timedelta(days=get_settings().trash_retention_days)
 # While a page is edited, the state it had is kept as a revision at most this often.
 AUTO_REVISION_INTERVAL = timedelta(minutes=10)
+
+
+# Set by ``syna.sharing``: whether a page is published with a public link, for the
+# level-change preview. Pages do not depend on sharing.
+public_link_lookup: Callable[[AsyncSession, uuid.UUID], Awaitable[bool]] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -615,6 +621,9 @@ async def change_level(
         gained_access=audience if lowering else [],
         lost_access=[] if lowering else audience,
         raised_descendants=below or 0,
+        has_public_link=(
+            await public_link_lookup(session, page.id) if public_link_lookup is not None else False
+        ),
         page=await page_out(session, principal, page.id),
     )
     return outcome, changed

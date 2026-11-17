@@ -744,3 +744,31 @@ async def test_share_state_and_the_level_change_hook(db: AsyncSession, world: Wo
     )
     assert await sharing.has_public_link(db, uuid.UUID(child["id"]))
     assert (await state(world.viewer, root["id"]))["link"]["status"] == "active"
+
+
+async def test_the_level_preview_tells_that_the_page_is_public(world: World) -> None:
+    await allow(world)
+    published = await page(world.editor, world.general, level_rank=0, title="Menu")
+    child = await page(world.editor, world.general, title="Starters", parent_id=published["id"])
+    other = await page(world.editor, world.general, level_rank=0, title="Notes")
+    await publish(world.editor, published["id"], include_subpages=True)
+
+    def preview_level(page_id: str) -> dict:
+        return {"level_rank": 10, "dry_run": True}
+
+    for target, expected in ((published, True), (child, True), (other, False)):
+        response = await world.editor.client.put(
+            f"/pages/{target['id']}/level", json=preview_level(target["id"])
+        )
+        assert response.status_code == 200, response.text
+        assert response.json()["has_public_link"] is expected, target["title"]
+
+
+async def test_the_capability_follows_the_instance_switch(
+    api: Api, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    described = (await api.client().get("/instance")).json()
+    assert "public_links" in described["capabilities"]
+    monkeypatch.setattr(get_settings(), "public_links_enabled", False)
+    described = (await api.client().get("/instance")).json()
+    assert "public_links" not in described["capabilities"]
