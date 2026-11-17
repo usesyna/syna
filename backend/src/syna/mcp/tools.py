@@ -205,7 +205,8 @@ def _item_summary(item: MemoryItem, names: Names) -> Json:
         **names.where(item.workspace_id, item.project_id),
         "level": names.level(item.workspace_id, item.level_rank),
         "source_type": item.source_type,
-        "link": content.page_link(page_id) if page_id else item.url,
+        "link": content.page_link(page_id) if page_id else content.memory_link(item.id),
+        "source_url": item.url,
         "page_id": page_id,
         "origin": item.origin,
         "verified": item.verified,
@@ -484,7 +485,12 @@ async def search(call: Call, args: Search) -> Outcome:
                 "workspace": {"id": hit.workspace_id, "name": hit.workspace_name},
                 "project": {"id": hit.project_id, "name": hit.project_name},
                 "level": level,
-                "link": content.page_link(hit.page_id) if hit.page_id else hit.url,
+                "link": (
+                    content.page_link(hit.page_id)
+                    if hit.page_id
+                    else content.memory_link(hit.item_id)
+                ),
+                "source_url": hit.url,
                 "page_id": hit.page_id,
                 "source_type": hit.source_type,
                 "origin": hit.origin,
@@ -595,7 +601,7 @@ async def get_memory_item(call: Call, args: GetMemoryItem) -> Outcome:
     lines = [
         _item_line(item, names),
         f"Source: {item.source_type}"
-        + (f", link {summary['link']}" if summary["link"] else "")
+        + (f", link {item.url}" if item.url else "")
         + (f", written through {written}" if written else ""),
     ]
     if item.kind is MemoryKind.FACT:

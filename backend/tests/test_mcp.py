@@ -218,6 +218,7 @@ async def test_read_tools(api: Api, world: World, db: AsyncSession) -> None:
         assert hits["Pump maintenance"]["level"] == {"rank": 10, "name": "Internal"}
         assert hits["Pump maintenance"]["project"]["name"] == "General"
         assert hits["Pump maintenance"]["uri"] == f"syna://memory/{pump.id}"
+        assert hits["Pump maintenance"]["link"] == f"http://localhost:5180/memory/{pump.id}"
         assert "**pump**" in hits["Pump maintenance"]["snippet"].lower()
         assert "Pump maintenance" in found.text
         narrowed = await ok(client, "search", query="pump", kinds=["fact"])
@@ -227,6 +228,8 @@ async def test_read_tools(api: Api, world: World, db: AsyncSession) -> None:
         assert item.data["item"]["body"] == "The pump leaks under pressure"
         assert item.data["item"]["provenance"]["source_type"] == "github"
         assert item.data["item"]["level"]["name"] == "Public"
+        assert item.data["item"]["link"] == f"http://localhost:5180/memory/{issue.id}"
+        assert item.data["item"]["source_url"] == issue.url
 
         since = (datetime.now(UTC) - timedelta(minutes=5)).isoformat()
         changes = await ok(client, "recent_changes", since=since, project_id=world.general)

@@ -43,8 +43,13 @@ def page_uri(page_id: uuid.UUID) -> str:
 
 
 def page_link(page_id: uuid.UUID) -> str:
-    """Where a person opens the page in the browser."""
+    """Where a person opens the page in the browser (a short link the web app redirects)."""
     return f"{get_settings().public_base_url.rstrip('/')}/pages/{page_id}"
+
+
+def memory_link(item_id: uuid.UUID) -> str:
+    """Where a person opens the memory item in the browser (a short link the web app redirects)."""
+    return f"{get_settings().public_base_url.rstrip('/')}/memory/{item_id}"
 
 
 def parse_uri(uri: str) -> tuple[str, uuid.UUID] | None:
