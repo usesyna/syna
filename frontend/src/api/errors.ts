@@ -46,6 +46,8 @@ const KNOWN_CODES: Record<string, ErrorKey> = {
   'attachment.too_large': 'tooLarge',
   'request.too_large': 'tooLarge',
   'models.endpoint_blocked': 'endpointBlocked',
+  'auth.cross_site_request': 'crossSite',
+  'connection.action_target_not_found': 'actionTargetNotFound',
 }
 
 type ErrorKey =
@@ -90,6 +92,8 @@ type ErrorKey =
   | 'instanceAdminRequired'
   | 'tooLarge'
   | 'endpointBlocked'
+  | 'crossSite'
+  | 'actionTargetNotFound'
   | 'withDetail'
 
 function keyForStatus(status: number): ErrorKey {

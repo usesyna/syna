@@ -221,6 +221,8 @@
     "tooLarge": "This file is too large to upload.",
     "tooLargeLimit": "This file is too large to upload: the limit is {{limit}} MB.",
     "endpointBlocked": "Syna can't connect to this address. Use a public https address, or ask an instance admin to allow it.",
+    "crossSite": "This request came from another address than the one Syna runs on. Open Syna from its usual address and try again.",
+    "actionTargetNotFound": "This item isn't among what this source imported for you. Check what you typed, or pick something you can open in Syna.",
     "withDetail": "The server refused this: {{detail}}"
   },
   "load": {
