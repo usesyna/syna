@@ -268,7 +268,7 @@ async def sample_top_up(session: AsyncSession, workspace_id: uuid.UUID | None) -
             f"Sample workspace {result.workspace_name} ({result.workspace_id}):",
             *_top_up_lines(result.lines),
             summary,
-            "Nothing that was there has been changed. The worker mirrors the new text into "
+            "Nothing that was there has been changed or removed. The worker mirrors the new text into "
             "the search index in the next minutes.",
         ]
     )

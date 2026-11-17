@@ -244,7 +244,7 @@ async def add_channels(context: SampleContext) -> None:
             context,
             f"direct:{spec['key']}",
             "conversation",
-            " / ".join(spec["between"]),
+            " and ".join(context.data["workspace"]["people"][p]["name"] for p in spec["between"]),
             lambda spec=spec: _direct(context, spec),
         )
     for spec in data["scheduled"]:
@@ -252,6 +252,6 @@ async def add_channels(context: SampleContext) -> None:
             context,
             f"scheduled:{spec['key']}",
             "scheduled message",
-            spec["text"][:40],
+            f"{spec['text'][:40].rstrip()}...",
             lambda spec=spec: _scheduled(context, spec),
         )
