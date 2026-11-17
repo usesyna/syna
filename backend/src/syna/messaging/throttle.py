@@ -2,7 +2,7 @@
 
 Far above what someone typing does, low enough to stop a runaway client or a
 script from flooding the people of a conversation. The counters live in the
-memory of the API process, like those of ``syna.sharing.limits``.
+memory of the API process (``syna.ratelimit``).
 """
 
 import uuid
@@ -10,7 +10,7 @@ import uuid
 from fastapi import status
 
 from syna.errors import ApiError
-from syna.sharing.limits import RateLimiter
+from syna.ratelimit import RateLimiter
 
 posts = RateLimiter(limit=60, window=60.0)
 typing = RateLimiter(limit=60, window=60.0)
