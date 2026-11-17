@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field, StringConstraints, field_validator
 
 from syna import events
 from syna.auth import principal as auth
+from syna.auth import two_step
 from syna.auth.principal import SessionPrincipalDep
 from syna.capture import service
 from syna.capture.models import Capture, CaptureToken, FetchState
@@ -222,7 +223,12 @@ async def list_capture_tokens(
 async def create_capture_token(
     payload: CaptureTokenCreate, principal: SessionPrincipalDep, session: SessionDep
 ) -> CaptureTokenCreated:
-    """A token that can only add to your inbox, for a phone shortcut or a script."""
+    """A token that can only add to your inbox, for a phone shortcut or a script.
+
+    With two-step verification on, a second step must have been confirmed
+    recently (``POST /auth/two-step/confirm``), as for any token.
+    """
+    await two_step.ensure_recently_confirmed(session, principal)
     token, value = await service.create_token(session, principal.user_id, payload.name)
     await session.commit()
     return CaptureTokenCreated(**CaptureTokenOut.of(token).model_dump(), token=value)

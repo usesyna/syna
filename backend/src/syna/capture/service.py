@@ -13,7 +13,7 @@ from urllib.parse import quote, urljoin
 
 import httpx
 from fastapi import status
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, jobs, net, permissions
@@ -428,6 +428,17 @@ async def delete_token(session: AsyncSession, user_id: uuid.UUID, token_id: uuid
         target_id=token_id,
         metadata={"name": token.name},
     )
+
+
+async def _on_deactivate(session: AsyncSession, event: events.Event) -> None:
+    """Deactivating an account revokes its tokens: capture tokens too."""
+    if event.target_id is not None:
+        await session.execute(
+            delete(CaptureToken).where(CaptureToken.user_id == uuid.UUID(event.target_id))
+        )
+
+
+events.subscribe(_on_deactivate, actions=["user.deactivate"])
 
 
 async def user_for_token(session: AsyncSession, value: str) -> uuid.UUID | None:

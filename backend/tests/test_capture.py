@@ -5,19 +5,22 @@ Acme's General project has the default level 10: owner (everything), admin
 """
 
 import uuid
+from datetime import UTC, datetime, timedelta
 
 import httpx
 import pytest
-from sqlalchemy import select, text
+from sqlalchemy import func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from syna.auth.models import UserSession
 from syna.capture import service
 from syna.capture.extract import readable
-from syna.capture.models import Capture, FetchState
+from syna.capture.models import Capture, CaptureToken, FetchState
 from syna.memory.models import MemoryItem
 from syna.pages.models import Page
 
 from .conftest import Api, World
+from .test_two_step import enrol
 
 ARTICLE = """<!doctype html><html><head><title>Ignored title</title>
 <meta property="og:title" content="Release notes 4.2"><script>var tracking = 1;</script>
@@ -129,6 +132,9 @@ async def test_capture_tokens_only_add_to_the_inbox(
     assert (await capture(by_token, 401, text="Again"))["code"] == "auth.invalid_token"
     [event] = await api.audit(world.owner, action="capture_token.create")
     assert event["metadata"] == {"name": "Phone"}
+    [event] = await api.audit(world.owner, action="capture_token.revoke")
+    assert event["metadata"] == {"name": "Phone"}
+    assert event["actor"]["user_id"] == str(world.editor.id)
 
     pat_client, _ = await api.token(world.editor)
     await capture(pat_client, text="From a script")
@@ -303,3 +309,32 @@ async def test_filing_as_a_page(db: AsyncSession, world: World) -> None:
     )
     assert stored_text.startswith("Source: https://example.com/b\nRelease notes")
     assert await inbox(editor) == []
+
+
+async def test_capture_tokens_follow_the_rules_of_every_token(
+    api: Api, db: AsyncSession, world: World
+) -> None:
+    editor = world.editor.client
+    await enrol(world.editor)
+    await db.execute(
+        update(UserSession)
+        .where(UserSession.user_id == world.editor.id)
+        .values(two_step_at=datetime.now(UTC) - timedelta(minutes=11))
+    )
+    await db.commit()
+    late = await editor.post("/capture/tokens", json={"name": "Phone"})
+    assert (late.status_code, late.json()["code"]) == (403, "auth.two_step_confirmation_required")
+
+    await db.execute(update(UserSession).values(two_step_at=datetime.now(UTC)))
+    await db.commit()
+    created = (await editor.post("/capture/tokens", json={"name": "Phone"})).json()
+    by_token = api.client(headers={"Authorization": f"Bearer {created['token']}"})
+    await capture(by_token, text="Before")
+
+    # Deactivating the account revokes its capture tokens, for good.
+    url = f"/instance/users/{world.editor.id}"
+    assert (await world.owner.client.patch(url, json={"is_active": False})).status_code == 200
+    assert (await world.owner.client.patch(url, json={"is_active": True})).status_code == 200
+    assert (await capture(by_token, 401, text="After"))["code"] == "auth.invalid_token"
+    assert await db.scalar(select(func.count()).select_from(CaptureToken)) == 0
+
