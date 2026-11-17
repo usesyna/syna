@@ -1,6 +1,7 @@
 import {
   FolderClosed,
   GitFork,
+  HeartPulse,
   House,
   Inbox,
   KeyRound,
@@ -37,6 +38,8 @@ import { ActivityDock } from '@/features/files/ActivityDock'
 import { useImportCommands } from '@/features/imports/useImportCommands'
 import { useAutomationShell } from '@/features/automations/useAutomationShell'
 import { ProjectPageTree } from '@/features/pages/tree/ProjectPageTree'
+import { healthPaths } from '@/features/health/paths'
+import { canEdit } from '@/features/pages/roles'
 import { usePageCommands } from '@/features/pages/usePageCommands'
 import { CreateProjectDialog } from '@/features/projects/CreateProjectDialog'
 import { useSyncLanguage } from '@/features/account/useSyncLanguage'
@@ -176,6 +179,16 @@ export function ShellLayout() {
     },
     { id: 'review', label: t('nav.review'), icon: <Inbox aria-hidden />, href: paths.review(ws) },
     captureShell.navItem,
+    ...(canEdit(workspace.role)
+      ? [
+          {
+            id: 'health',
+            label: tShell('health'),
+            icon: <HeartPulse aria-hidden />,
+            href: healthPaths.pages(ws),
+          },
+        ]
+      : []),
     ...(isPersonal
       ? []
       : [
