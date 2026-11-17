@@ -1,0 +1,7 @@
+{
+  "title": "Sources",
+  "lead": "Sources bring tickets, pull requests, messages and documents into Syna and keep them in sync, each with the project it belongs to and its confidentiality level.",
+  "emptyTitle": "No sources connected",
+  "emptyBody": "Connecting GitHub, Jira or a webhook will happen here, in a few guided steps. Until then, you can capture knowledge by writing pages.",
+  "page": "Write a page"
+}

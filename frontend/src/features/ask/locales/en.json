@@ -1,0 +1,8 @@
+{
+  "title": "Ask Syna",
+  "lead": "Ask a question in plain language. Syna answers from the pages and sources of this workspace that you can see, and links every statement to where it comes from.",
+  "emptyTitle": "Nothing to ask about yet",
+  "emptyBody": "Answers come from what Syna remembers. Once there are pages or a connected source, ask your first question here.",
+  "source": "Connect a source",
+  "page": "Write a page"
+}
