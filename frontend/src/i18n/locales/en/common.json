@@ -109,6 +109,7 @@
   "nav": {
     "home": "Home",
     "ask": "Ask Syna",
+    "search": "Search",
     "memories": "Memories",
     "review": "Review inbox",
     "reviewWaiting_one": "{{count}} fact waiting for review",

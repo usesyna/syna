@@ -7,6 +7,7 @@ import {
   LogOut,
   MessageCircle,
   PenLine,
+  Search,
   ServerCog,
   Settings,
   UserRound,
@@ -115,6 +116,7 @@ export function ShellLayout() {
       exact: true,
     },
     { id: 'ask', label: t('nav.ask'), icon: <MessageCircle aria-hidden />, href: paths.ask(ws) },
+    { id: 'search', label: t('nav.search'), icon: <Search aria-hidden />, href: paths.search(ws) },
     {
       id: 'memories',
       label: t('nav.memories'),

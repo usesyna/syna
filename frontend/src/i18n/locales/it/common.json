@@ -109,6 +109,7 @@
   "nav": {
     "home": "Home",
     "ask": "Chiedi a Syna",
+    "search": "Cerca",
     "memories": "Ricordi",
     "review": "Da revisionare",
     "reviewWaiting_one": "{{count}} fatto da revisionare",
