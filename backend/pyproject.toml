@@ -8,6 +8,7 @@ dependencies = [
     "argon2-cffi",
     "fastapi",
     "psycopg[binary]",
+    "pycrdt",
     "pydantic[email]",
     "pydantic-settings",
     "sqlalchemy[asyncio]",
