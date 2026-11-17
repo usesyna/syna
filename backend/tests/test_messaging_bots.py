@@ -395,3 +395,26 @@ async def test_frames_waiting_for_a_removed_bot_are_not_sent(
         assert "test.end" in [json.loads(text)["type"] for text in recorder.sent]
     finally:
         await realtime.hub.detach(slow)
+
+
+async def test_a_bot_with_several_integrations_stays_within_the_stream_limits(
+    api: Api, world: World, bot: dict, streams: Streams
+) -> None:
+    """A bot counts as one person for the limits of the stream (``syna.limits``): one
+    stream per integration and their pings stay far below them."""
+    channel = await create_channel(world.editor, world.general, "deploys")
+    assert (await add_bot(world.editor, channel, bot)).status_code == 200
+    opened = []
+    for _ in range(3):
+        _, token = await bot_token(api, world.admin, bot)
+        opened.append(await bot_stream(streams, token))
+    for stream in opened:
+        for _ in range(20):
+            await stream.send(type="ping")
+    for stream in opened:
+        for _ in range(20):
+            assert (await stream.expect("pong"))["type"] == "pong"
+    await post(world.editor, channel, "still listening")
+    for stream in opened:
+        frame = await stream.expect("message.created")
+        assert frame["data"]["message"]["body"] == "still listening"
