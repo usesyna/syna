@@ -32,6 +32,7 @@ import {
 import { SyncIndicator } from '@/features/pages/page/SyncIndicator'
 import { hasPendingWork, isStopped } from '@/features/pages/page/syncStatus'
 import type { SyncStatus } from '@/features/pages/page/syncStatus'
+import { pagePaths } from '@/features/pages/paths'
 import { canEdit as roleCanEdit } from '@/features/pages/roles'
 import { shortDate, timeAgo } from '@/features/pages/time'
 import { useMembers } from '@/features/people/api'
@@ -65,6 +66,7 @@ const TRASH_DAYS = 30
 /** /w/:workspace/p/:project/whiteboards/:whiteboardId */
 export function WhiteboardRoute() {
   const { t } = useTranslation('whiteboards')
+  const { t: tPages } = useTranslation('pages')
   const { project: slug, whiteboardId } = useParams()
   const workspace = useCurrentWorkspace()
   const projects = useProjects(workspace.id)
@@ -75,6 +77,11 @@ export function WhiteboardRoute() {
   const projectHref = project ? paths.project(workspace.slug, project.slug) : undefined
   usePageTitle(
     ...(project && projectHref ? [{ label: project.name, href: projectHref }] : []),
+    // Nested under a page: the page and its ancestors, as for a sub-page.
+    ...(board.data?.breadcrumbs.map((crumb) => ({
+      label: [crumb.icon, crumb.title || tPages('untitled')].filter(Boolean).join(' '),
+      href: project ? pagePaths.page(workspace.slug, project.slug, crumb.id) : undefined,
+    })) ?? []),
     board.data ? board.data.title || t('untitled') : '',
   )
 
