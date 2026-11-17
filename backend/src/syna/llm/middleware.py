@@ -4,9 +4,9 @@ A middleware has two hooks. ``before(call)`` runs in chain order before the
 provider is called and refuses the call by raising an ``LlmError``.
 ``after(call, usage)`` runs in reverse order once the provider answered (for a
 stream, when it ends; once too when it fails midway or its reader stops it,
-with an estimate of the tokens when the provider gave no count). The chain is: the external processing ceiling, the
-middlewares extensions added with ``registry.add_llm_middleware``, the usage
-ledger.
+with an estimate of the tokens when the provider gave no count). The chain is:
+the external processing ceiling, the middlewares extensions added with
+``registry.add_llm_middleware``, the usage ledger.
 """
 
 from typing import Protocol
