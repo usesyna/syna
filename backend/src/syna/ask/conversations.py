@@ -171,6 +171,7 @@ async def record(
         workspaces_left_out=result.workspaces_left_out,
         retryable=result.retryable,
         model=result.model,
+        query=result.query,
     )
     session.add(turn)
     await session.flush()
@@ -256,6 +257,8 @@ async def turns_out(
                 model=turn.model,
                 feedback=turn.feedback,
                 created_at=turn.created_at,
+                query=turn.query,
+                logged_unanswered=turn.logged_unanswered,
             )
         )
     return shown

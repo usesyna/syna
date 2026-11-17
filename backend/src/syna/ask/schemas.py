@@ -153,6 +153,16 @@ class AskTurnOut(BaseModel):
     model: str | None
     feedback: Literal["up", "down"] | None
     created_at: datetime
+    query: str | None = Field(
+        default=None,
+        description="What was searched: the question, or a follow-up made standalone. Null "
+        "for turns saved before it was kept.",
+    )
+    logged_unanswered: bool = Field(
+        default=False,
+        description="The question was counted in the workspace's unanswered questions, "
+        "anonymously.",
+    )
 
 
 class AskStartEvent(BaseModel):

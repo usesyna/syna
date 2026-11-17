@@ -194,7 +194,7 @@ async def _save(
         result=result,
     )
     if result.outcome == "not_covered":
-        await health.log(
+        entry_id = await health.log(
             session,
             principal.user_id,
             workspace_id=ask.workspace_id,
@@ -202,6 +202,8 @@ async def _save(
             kind="not_covered",
             question=result.question,
         )
+        turn.logged_unanswered = entry_id is not None
+        await session.flush()
     # A read, like a search: a signal for other domains, not written to the audit log
     # (its time and author would tell who asked a question of the health feed).
     await events.emit(
