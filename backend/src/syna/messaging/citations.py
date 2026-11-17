@@ -11,12 +11,13 @@ cannot read a source.
 
 import uuid
 
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.memory import access as memory_access
 from syna.memory.schemas import RelatedItem
 from syna.messaging.integration_schemas import MessageCitation, MessageReferences
-from syna.messaging.models import Message
+from syna.messaging.models import Conversation, Message
 from syna.pages import references as page_references
 from syna.permissions import Principal
 
@@ -30,7 +31,13 @@ async def resolve(
 ) -> MessageReferences:
     items = _ids(message, "memory")
     pages = _ids(message, "page")
-    resolved = await memory_access.resolve_references(session, principal, items)
+    # What lives in another workspace than the conversation looks like what is out of reach.
+    workspace_id = await session.scalar(
+        select(Conversation.workspace_id).where(Conversation.id == message.conversation_id)
+    )
+    resolved = await memory_access.resolve_references(
+        session, principal, items, workspace_id=workspace_id
+    )
     citations = [
         MessageCitation(
             item_id=item_id,
@@ -39,5 +46,7 @@ async def resolve(
         )
         for item_id in items
     ]
-    mentions = await page_references._mentions(session, principal, pages) if pages else []
+    mentions = await page_references.resolve_mentions(
+        session, principal, pages, workspace_id=workspace_id
+    )
     return MessageReferences(citations=citations, pages=mentions)
