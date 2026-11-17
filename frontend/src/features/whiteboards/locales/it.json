@@ -40,7 +40,6 @@
   },
   "board": {
     "titleLabel": "Titolo",
-    "edited": "Modificata {{time}}",
     "loading": "Caricamento della lavagna",
     "opening": "Apertura della lavagna",
     "viewOnly": "Sola lettura",
@@ -79,8 +78,7 @@
     "confirmNobody": "Ho capito che questa lavagna diventa meno riservata",
     "cancel": "Annulla",
     "submit": "Cambia livello",
-    "changed": "Ora questa lavagna è {{level}}",
-    "followsPage": "Segue la sua pagina"
+    "changed": "Ora questa lavagna è {{level}}"
   },
   "notice": {
     "noAccessTitle": "Non hai più accesso a questa lavagna",

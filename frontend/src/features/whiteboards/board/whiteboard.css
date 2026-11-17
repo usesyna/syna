@@ -7,6 +7,17 @@
 header:has([data-board-title]) nav [aria-current='page'] {
   display: none;
 }
+/* Short of room, the ancestors give way to the title, never paint under it. */
+header:has([data-board-title]) nav {
+  overflow: hidden;
+}
+header:has([data-board-title]) nav a {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  line-height: 1.625rem;
+}
 
 /*
  * Excalidraw's interface in the product's materials: its islands, menus and

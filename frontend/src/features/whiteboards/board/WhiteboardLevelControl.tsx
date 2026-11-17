@@ -16,12 +16,9 @@ export function WhiteboardLevelControl({
   board: Whiteboard
   canChange: boolean
 }) {
-  const { t } = useTranslation('whiteboards')
   const parent = usePage(board.parent_page_id ?? undefined)
-  // Nested under a page, it is never less confidential: at the page's level it follows the page.
-  const follows = parent.data !== undefined && parent.data.level_rank === board.level_rank
   return (
-    <span className="inline-flex min-w-0 items-center gap-2">
+    <span className="inline-flex min-w-0 shrink-0 items-center gap-2">
       <LevelButton workspace={workspace} levelRank={board.level_rank} canChange={canChange}>
         {(levels, onDone) => (
           <BoardLevelForm
@@ -35,11 +32,6 @@ export function WhiteboardLevelControl({
           />
         )}
       </LevelButton>
-      {follows ? (
-        <span className="hidden truncate text-xs text-fg-subtle sm:inline">
-          {t('level.followsPage')}
-        </span>
-      ) : null}
     </span>
   )
 }
