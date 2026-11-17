@@ -40,6 +40,7 @@
   "audience": {
     "public": "Everyone in {{project}} up to {{level}}",
     "privateProject": "The members of {{project}} up to {{level}}",
+    "channelUnnamed": "Everyone in the workspace who can open this channel",
     "private_one": "Only its {{count}} member",
     "private_other": "Only its {{count}} members",
     "privateUnknown": "Only its members",
