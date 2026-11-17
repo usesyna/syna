@@ -182,7 +182,7 @@ function ConnectionGroups({ connections }: { connections: Connection[] }) {
         className={cn(
           gutter,
           row,
-          'sticky top-(--topbar-height) z-1 h-8 items-center border-b border-border-strong bg-surface text-xs font-semibold text-fg-subtle',
+          'sticky top-0 z-1 h-8 items-center border-b border-border-strong bg-surface text-xs font-semibold text-fg-subtle',
         )}
       >
         <span className="truncate">{label}</span>
@@ -332,26 +332,26 @@ function ConnectionRow({ connection, projects, levels, now, manage }: Connection
         </div>
       </div>
 
-      <span className="hidden @3xl:block">{level ? <LevelTag level={level} plain /> : null}</span>
-      <span className="hidden min-w-0 @3xl:grid">
-        <HealthLabel connection={connection} />
-        <span className="truncate text-xs text-fg-subtle tabular-nums">{next ?? items}</span>
-      </span>
-      <span className="hidden text-right text-sm whitespace-nowrap text-fg-muted tabular-nums @3xl:block">
-        {last ?? (connection.state === 'draft' ? null : t('meta.never'))}
-      </span>
-
-      {/* On a phone: the state, under the name, across the row. */}
-      <div className="col-span-full flex flex-wrap items-center gap-x-3 gap-y-1 pl-10 text-xs text-fg-subtle tabular-nums @3xl:hidden">
-        <HealthLabel connection={connection} />
-        {level ? <LevelTag level={level} plain /> : null}
-        {last ? (
-          <span>
-            {t('meta.lastSuccess')} {last}
+      {/* Level, state and last import: columns on wide rows, one line under the name on a phone. */}
+      <div className="col-span-full flex flex-wrap items-center gap-x-3 gap-y-1 pl-10 text-xs text-fg-subtle tabular-nums @3xl:contents">
+        <span className="@3xl:col-start-2 @3xl:row-start-1">
+          {level ? <LevelTag level={level} plain /> : null}
+        </span>
+        <span className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 @max-3xl:order-first @3xl:col-start-3 @3xl:row-start-1 @3xl:grid @3xl:gap-0">
+          <HealthLabel connection={connection} />
+          <span className="truncate">{next ?? items}</span>
+        </span>
+        {last || connection.state !== 'draft' ? (
+          <span
+            className={cn(
+              'whitespace-nowrap @3xl:col-start-4 @3xl:row-start-1 @3xl:text-right @3xl:text-sm @3xl:text-fg-muted',
+              !last && '@max-3xl:hidden',
+            )}
+          >
+            <span className="@3xl:sr-only">{t('meta.lastSuccess')} </span>
+            {last ?? t('meta.never')}
           </span>
         ) : null}
-        {next}
-        {items ? <span>{items}</span> : null}
       </div>
       <span className="sr-only">{sentence(connection)}</span>
 
