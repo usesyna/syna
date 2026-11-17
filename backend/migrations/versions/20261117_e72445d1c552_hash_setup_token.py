@@ -17,6 +17,15 @@ depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:
+    # An API of the new version that started before this migration already stored a
+    # hash of its own: the plain token is then simply dropped.
+    op.execute(
+        """
+        DELETE FROM instance_settings
+        WHERE key = 'setup_token'
+          AND EXISTS (SELECT 1 FROM instance_settings WHERE key = 'setup_token_hash')
+        """
+    )
     # A generated setup token was stored in plain text: keep only its hash.
     op.execute(
         """

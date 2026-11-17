@@ -1,0 +1,440 @@
+"""Databases: creation, properties, value validation and type changes."""
+
+import pytest
+
+from .conftest import World
+from .database_support import (
+    add_property,
+    create_database,
+    create_row,
+    get_row,
+    option_id,
+    update_row,
+)
+
+# --- Databases --------------------------------------------------------------
+
+
+async def test_a_database_is_a_page_with_a_title_property_and_a_table_view(world: World) -> None:
+    handbook = (
+        await world.editor.client.post(f"/projects/{world.general}/pages", json={"title": "Hub"})
+    ).json()
+    database = await create_database(
+        world.editor,
+        world.general,
+        "Tasks",
+        icon="✅",
+        description="What we do",
+        parent_id=handbook["id"],
+        properties=[{"name": "Estimate", "type": "number", "config": {"format": "number"}}],
+    )
+
+    assert (database["title"], database["icon"], database["description"]) == (
+        "Tasks",
+        "✅",
+        "What we do",
+    )
+    assert database["level_rank"] == 10
+    assert database["parent_id"] == handbook["id"]
+    assert database["breadcrumbs"] == [{"id": handbook["id"], "title": "Hub", "icon": None}]
+    assert [(p["name"], p["type"]) for p in database["properties"]] == [
+        ("Name", "title"),
+        ("Estimate", "number"),
+    ]
+    assert [(v["name"], v["layout"]) for v in database["views"]] == [("Table", "table")]
+    assert database["role"] == "editor"
+    # It sits in the page tree like any page.
+    children = (await world.editor.client.get(f"/pages/{handbook['id']}/children")).json()
+    assert [(child["title"], child["kind"]) for child in children] == [("Tasks", "database")]
+
+    renamed = await world.editor.client.patch(
+        f"/databases/{database['id']}", json={"title": "Work", "description": "All of it"}
+    )
+    assert (renamed.json()["title"], renamed.json()["description"]) == ("Work", "All of it")
+    listed = (await world.viewer.client.get(f"/workspaces/{world.acme}/databases")).json()
+    assert [item["title"] for item in listed] == []  # level 10 is above the viewer's clearance
+    listed = (await world.editor.client.get(f"/workspaces/{world.acme}/databases")).json()
+    assert [item["title"] for item in listed] == ["Work"]
+
+
+async def test_schema_changes_are_recorded_in_the_audit_log(world: World, api) -> None:
+    database = await create_database(world.editor, world.general)
+    prop = await add_property(world.editor, database, "Secret plan", "text")
+    await world.editor.client.delete(f"/databases/{database['id']}/properties/{prop['id']}")
+
+    events = await api.audit(world.owner, world.acme)
+    actions = [event["action"] for event in events]
+    assert {"database.create", "database_property.create", "database_property.delete"} <= set(
+        actions
+    )
+    # Names are content: they never reach the audit metadata.
+    assert "Secret plan" not in str(events)
+
+
+# --- Properties -------------------------------------------------------------
+
+
+async def test_properties_are_added_renamed_reordered_deleted_and_restored(world: World) -> None:
+    database = await create_database(world.editor, world.general)
+    url = f"/databases/{database['id']}"
+    text = await add_property(world.editor, database, "Notes", "text")
+    number = await add_property(world.editor, database, "Cost", "number", format="euro")
+    total = await add_property(
+        world.editor, database, "Total", "formula", expression='prop("Cost") * 2'
+    )
+
+    assert number["config"] == {"format": "euro", "precision": None}
+    duplicate = await world.editor.client.post(
+        f"{url}/properties", json={"name": "notes", "type": "text"}
+    )
+    assert duplicate.status_code == 409
+
+    # Renaming rewrites the formulas that read the property.
+    renamed = await world.editor.client.patch(
+        f"{url}/properties/{number['id']}", json={"name": "Price"}
+    )
+    assert renamed.json()["name"] == "Price"
+    detail = (await world.editor.client.get(url)).json()
+    formula_prop = next(p for p in detail["properties"] if p["id"] == total["id"])
+    assert formula_prop["config"]["expression"] == 'prop("Price") * 2'
+
+    moved = await world.editor.client.post(
+        f"{url}/properties/{total['id']}/move", json={"before_id": text["id"]}
+    )
+    assert moved.status_code == 200
+    detail = (await world.editor.client.get(url)).json()
+    assert [p["name"] for p in detail["properties"]] == ["Name", "Total", "Notes", "Price"]
+
+    row = await create_row(world.editor, database, "A", values={text["id"]: "keep me"})
+    deleted = await world.editor.client.delete(f"{url}/properties/{text['id']}")
+    assert deleted.json()["deleted_at"] is not None
+    detail = (await world.editor.client.get(url)).json()
+    assert [p["name"] for p in detail["deleted_properties"]] == ["Notes"]
+    assert text["id"] not in (await get_row(world.editor, row))["values"]
+
+    restored = await world.editor.client.post(f"{url}/properties/{text['id']}/restore")
+    assert restored.json()["deleted_at"] is None
+    assert (await get_row(world.editor, row))["values"][text["id"]] == "keep me"
+
+    title = await world.editor.client.delete(f"{url}/properties/title")
+    assert title.status_code == 422
+
+
+async def test_property_configurations_are_checked(world: World) -> None:
+    database = await create_database(world.editor, world.general)
+    url = f"/databases/{database['id']}/properties"
+
+    async def refused(type_: str, config: dict) -> str:
+        response = await world.editor.client.post(
+            url, json={"name": "x", "type": type_, "config": config}
+        )
+        assert response.status_code == 422, response.text
+        return response.json()["detail"]
+
+    assert "Number formats" in await refused("number", {"format": "roman"})
+    assert "Colors are" in await refused("select", {"options": [{"name": "A", "color": "teal"}]})
+    assert "twice" in await refused("select", {"options": [{"name": "A"}, {"name": "a"}]})
+    assert "commas" in await refused("multi_select", {"options": [{"name": "a,b"}]})
+    assert "Status groups" in await refused(
+        "status", {"options": [{"name": "A", "group": "someday"}]}
+    )
+    assert "prefix" in await refused("unique_id", {"prefix": "no spaces"})
+    assert "unknown property" in await refused("formula", {"expression": 'prop("Nope")'})
+    assert "Formula" in await refused("formula", {"expression": "1 +"})
+    assert "related database" in await refused("relation", {})
+    assert "relation property" in await refused("rollup", {"function": "count"})
+    assert (
+        "title"
+        in (await world.editor.client.post(url, json={"name": "T2", "type": "title"})).json()[
+            "detail"
+        ]
+    )
+
+    status_prop = await add_property(world.editor, database, "Status", "status")
+    assert [(o["name"], o["group"]) for o in status_prop["config"]["options"]] == [
+        ("Not started", "to_do"),
+        ("In progress", "in_progress"),
+        ("Done", "complete"),
+    ]
+    assert status_prop["config"]["default_option_id"] == status_prop["config"]["options"][0]["id"]
+    row = await create_row(world.editor, database)
+    assert row["values"][status_prop["id"]] == status_prop["config"]["default_option_id"]
+
+
+async def test_removing_an_option_clears_it_from_rows(world: World) -> None:
+    database = await create_database(world.editor, world.general)
+    tags = await add_property(
+        world.editor, database, "Tags", "multi_select", options=[{"name": "a"}, {"name": "b"}]
+    )
+    kind = await add_property(
+        world.editor, database, "Kind", "select", options=[{"name": "x"}, {"name": "y"}]
+    )
+    row = await create_row(world.editor, database, values={tags["id"]: ["a", "b"], kind["id"]: "x"})
+
+    kept_a = [o for o in tags["config"]["options"] if o["name"] == "a"]
+    await world.editor.client.patch(
+        f"/databases/{database['id']}/properties/{tags['id']}",
+        json={"config": {"options": kept_a}},
+    )
+    await world.editor.client.patch(
+        f"/databases/{database['id']}/properties/{kind['id']}",
+        json={"config": {"options": [{"name": "z"}]}},
+    )
+
+    values = (await get_row(world.editor, row))["values"]
+    assert values[tags["id"]] == [option_id(tags, "a")]
+    assert values[kind["id"]] is None
+
+
+# --- Values -----------------------------------------------------------------
+
+VALID = [
+    ("text", {}, "hello", "hello"),
+    ("number", {}, 3.5, 3.5),
+    ("number", {}, -2, -2),
+    ("checkbox", {}, True, True),
+    ("url", {}, "https://example.com/a?b=1", "https://example.com/a?b=1"),
+    ("url", {}, "example.com", "example.com"),
+    ("url", {}, "localhost:8080/x", "localhost:8080/x"),
+    ("email", {}, "ada@example.com", "ada@example.com"),
+    ("phone", {}, "+39 02 1234 5678", "+39 02 1234 5678"),
+    ("date", {}, "2026-11-17", {"start": "2026-11-17", "end": None}),
+    (
+        "date",
+        {},
+        {"start": "2026-11-17T10:30:00+01:00", "end": "2026-11-17T12:00:00Z"},
+        {"start": "2026-11-17T09:30:00Z", "end": "2026-11-17T12:00:00Z"},
+    ),
+    ("date", {}, {"start": "2026-11-17", "end": "2026-11-20"}, None),
+]
+
+
+@pytest.mark.parametrize(("type_", "config", "value", "stored"), VALID)
+async def test_values_are_validated_and_normalized(
+    world: World, type_: str, config: dict, value: object, stored: object
+) -> None:
+    database = await create_database(world.editor, world.general)
+    prop = await add_property(world.editor, database, "P", type_, **config)
+    row = await create_row(world.editor, database, values={prop["id"]: value})
+
+    assert row["values"][prop["id"]] == (stored if stored is not None else value)
+
+
+INVALID = [
+    ("text", "x" * 10_001),
+    ("text", 3),
+    ("number", "3"),
+    ("number", True),
+    ("number", 1e16),
+    ("checkbox", "yes"),
+    ("url", "javascript:alert(1)"),
+    ("url", "has space.com"),
+    ("email", "not-an-email"),
+    ("phone", "call me"),
+    ("date", "17/11/2026"),
+    ("date", {"start": "2026-11-17", "end": "2026-11-16"}),
+    ("date", {"start": "2026-11-17", "end": "2026-11-18T10:00:00Z"}),
+    ("select", "missing"),
+    ("multi_select", "a"),
+    ("person", ["not-a-uuid"]),
+    ("person", ["7f1c2e7a-0000-4000-8000-000000000000"]),
+    ("files", ["7f1c2e7a-0000-4000-8000-000000000000"]),
+    ("created_time", "2026-11-17"),
+    ("formula", 1),
+    ("unique_id", 3),
+]
+
+
+@pytest.mark.parametrize(("type_", "value"), INVALID)
+async def test_invalid_values_are_refused(world: World, type_: str, value: object) -> None:
+    database = await create_database(world.editor, world.general)
+    config = {"options": [{"name": "a"}]} if "select" in type_ else {}
+    if type_ == "formula":
+        config = {"expression": "1"}
+    prop = await add_property(world.editor, database, "P", type_, **config)
+
+    response = await world.editor.client.post(
+        f"/databases/{database['id']}/rows", json={"title": "x", "values": {prop["id"]: value}}
+    )
+    assert response.status_code == 422, response.text
+    assert response.json()["detail"].startswith("P")
+
+
+async def test_options_people_and_titles_are_read_by_id_or_name(world: World) -> None:
+    database = await create_database(world.editor, world.general)
+    tags = await add_property(
+        world.editor, database, "Tags", "multi_select", options=[{"name": "Red"}, {"name": "Blue"}]
+    )
+    owner = await add_property(world.editor, database, "Owner", "person")
+    row = await create_row(
+        world.editor,
+        database,
+        "",
+        values={"Name": "From values", "Tags": ["red", option_id(tags, "Blue"), "Red"]},
+    )
+    assert row["title"] == "From values"
+    assert row["values"][tags["id"]] == [option_id(tags, "Red"), option_id(tags, "Blue")]
+
+    updated = await update_row(world.editor, row, {owner["id"]: [str(world.admin.id)]})
+    assert updated["values"][owner["id"]] == [str(world.admin.id)]
+    assert {"id": str(world.admin.id), "name": "Admin"} in updated["users"]
+    unknown = await world.editor.client.patch(
+        f"/database-rows/{row['id']}",
+        json={"base_version": updated["version"], "values": {"Nope": 1}},
+    )
+    assert unknown.status_code == 422
+
+
+async def test_unique_ids_count_up_with_a_prefix(world: World) -> None:
+    database = await create_database(world.editor, world.general)
+    ticket = await add_property(world.editor, database, "Ticket", "unique_id", prefix="tsk")
+    first = await create_row(world.editor, database, "A")
+    second = await create_row(world.editor, database, "B")
+
+    assert ticket["config"] == {"prefix": "TSK"}
+    assert (first["number"], second["number"]) == (1, 2)
+    assert second["values"][ticket["id"]] == 2
+    text = (await world.editor.client.get(f"/database-rows/{second['id']}/text")).json()["text"]
+    assert text == "B\nTicket: TSK-2"
+
+
+# --- Type changes -----------------------------------------------------------
+
+
+async def convert(world: World, database: dict, prop: dict, type_: str, **body) -> dict:
+    response = await world.editor.client.post(
+        f"/databases/{database['id']}/properties/{prop['id']}/convert",
+        json={"type": type_, **body},
+    )
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+async def test_text_to_number_reports_losses_in_a_dry_run(world: World) -> None:
+    database = await create_database(world.editor, world.general)
+    prop = await add_property(world.editor, database, "Amount", "text")
+    rows = [
+        await create_row(world.editor, database, str(i), values={prop["id"]: value})
+        for i, value in enumerate(["12", "1,500.5", "€ 3", "twelve"])
+    ]
+    await create_row(world.editor, database, "empty")
+
+    preview = await convert(world, database, prop, "number", dry_run=True)
+    assert (preview["applied"], preview["converted"], preview["lost"], preview["blocked"]) == (
+        False,
+        3,
+        1,
+        False,
+    )
+    assert (await get_row(world.editor, rows[0]))["values"][prop["id"]] == "12"
+
+    done = await convert(world, database, prop, "number")
+    assert (done["applied"], done["property"]["type"]) == (True, "number")
+    values = [(await get_row(world.editor, row))["values"][prop["id"]] for row in rows]
+    assert values == [12, 1500.5, 3, None]
+
+
+async def test_text_to_select_creates_options_and_back_to_text(world: World) -> None:
+    database = await create_database(world.editor, world.general)
+    prop = await add_property(world.editor, database, "Team", "text")
+    first = await create_row(world.editor, database, "1", values={prop["id"]: "Core"})
+    second = await create_row(world.editor, database, "2", values={prop["id"]: "Web"})
+    await create_row(world.editor, database, "3", values={prop["id"]: "core"})
+
+    done = await convert(world, database, prop, "select")
+    assert [o["name"] for o in done["property"]["config"]["options"]] == ["Core", "Web"]
+    assert done["lost"] == 0
+    assert (await get_row(world.editor, second))["values"][prop["id"]] == option_id(
+        done["property"], "Web"
+    )
+
+    multi = await convert(world, database, done["property"], "multi_select")
+    assert (await get_row(world.editor, first))["values"][prop["id"]] == [
+        option_id(multi["property"], "Core")
+    ]
+    status_ = await convert(world, database, multi["property"], "status")
+    assert {o["group"] for o in status_["property"]["config"]["options"]} == {"to_do"}
+    back = await convert(world, database, status_["property"], "text")
+    assert back["lost"] == 0
+    assert (await get_row(world.editor, first))["values"][prop["id"]] == "Core"
+
+
+@pytest.mark.parametrize(
+    ("source", "value", "target", "expected", "lost"),
+    [
+        ("number", 0, "checkbox", False, 0),
+        ("number", 4, "checkbox", True, 0),
+        ("checkbox", True, "number", 1, 0),
+        ("checkbox", True, "text", "Yes", 0),
+        ("number", 7, "text", "7", 0),
+        ("date", "2026-11-17", "text", "2026-11-17", 0),
+        ("text", "2026-11-17", "date", {"start": "2026-11-17", "end": None}, 0),
+        ("text", "November 17, 2026", "date", {"start": "2026-11-17", "end": None}, 0),
+        ("text", "yes", "checkbox", True, 0),
+        ("text", "maybe", "checkbox", False, 1),
+        ("text", "https://example.com", "url", "https://example.com", 0),
+        ("text", "nope", "email", None, 1),
+        ("number", 3, "formula", None, 1),
+    ],
+)
+async def test_conversions(
+    world: World, source: str, value: object, target: str, expected: object, lost: int
+) -> None:
+    database = await create_database(world.editor, world.general)
+    prop = await add_property(world.editor, database, "P", source)
+    row = await create_row(world.editor, database, "r", values={prop["id"]: value})
+    body = {"config": {"expression": "1"}} if target == "formula" else {}
+
+    done = await convert(world, database, prop, target, **body)
+
+    assert done["lost"] == lost
+    cell = (await get_row(world.editor, row))["values"][prop["id"]]
+    if target == "formula":
+        assert cell == {"type": "number", "value": 1}
+    else:
+        assert cell == expected
+
+
+async def test_person_to_text_and_back(world: World) -> None:
+    database = await create_database(world.editor, world.general)
+    prop = await add_property(world.editor, database, "Owner", "person")
+    row = await create_row(world.editor, database, "r", values={prop["id"]: [str(world.admin.id)]})
+
+    await convert(world, database, prop, "text")
+    assert (await get_row(world.editor, row))["values"][prop["id"]] == "Admin"
+    back = await convert(world, database, prop, "person")
+    assert back["lost"] == 0
+    assert (await get_row(world.editor, row))["values"][prop["id"]] == [str(world.admin.id)]
+
+
+async def test_a_conversion_that_would_hurt_rows_the_caller_cannot_read_is_refused(
+    world: World,
+) -> None:
+    database = await create_database(world.owner, world.general, level_rank=10)
+    prop = await add_property(world.owner, database, "Code", "text")
+    await create_row(world.owner, database, "open", values={prop["id"]: "42"})
+    await create_row(world.owner, database, "secret", values={prop["id"]: "Project Falcon"})
+    secret_rows = await world.owner.client.post(
+        f"/databases/{database['id']}/query", json={"search": "secret"}
+    )
+    secret = secret_rows.json()["rows"][0]
+    raised = await world.owner.client.put(f"/pages/{secret['id']}/level", json={"level_rank": 30})
+    assert raised.status_code == 200
+
+    # The editor (clearance 10) only sees one row: counts never reveal the hidden one.
+    preview = await convert(world, database, prop, "number", dry_run=True)
+    assert (preview["converted"], preview["lost"], preview["blocked"]) == (1, 0, True)
+    refused = await world.editor.client.post(
+        f"/databases/{database['id']}/properties/{prop['id']}/convert", json={"type": "number"}
+    )
+    assert refused.status_code == 409
+    # Options made from text would expose it to every reader: refused too.
+    to_select = await convert(world, database, prop, "select", dry_run=True)
+    assert to_select["blocked"] is True
+    assert [o["name"] for o in to_select["property"]["config"]["options"]] == ["42"]
+    # The owner reads every row and can do it.
+    done = await world.owner.client.post(
+        f"/databases/{database['id']}/properties/{prop['id']}/convert", json={"type": "select"}
+    )
+    assert done.status_code == 200
+    assert done.json()["blocked"] is False

@@ -13,7 +13,7 @@ from syna_connector_sdk import (
 )
 
 from syna.audit.models import AuditEvent
-from syna.connections import engine, router
+from syna.connections import engine, registry, router, service
 from syna.connections.models import Connection, DeliveryStatus, WebhookDelivery
 from syna.memory.models import MemoryItem
 
@@ -811,3 +811,23 @@ async def test_a_connector_can_answer_the_source_and_reads_the_request_unchanged
     assert sorted(statuses) == [(DeliveryStatus.PENDING, 1), (DeliveryStatus.PROCESSED, 0)]
     # Only the delivery that carries items goes to the worker.
     assert len(await jobs_named(db, "connections.apply_delivery")) == 1
+
+
+def test_a_discovery_field_that_takes_one_resource_keeps_a_string() -> None:
+    git = registry.get_connector("git")
+    github = registry.get_connector("github")
+    assert git is not None
+    assert github is not None
+
+    # The selected marks: one id as a string is that id, not its characters.
+    assert service.chosen_resources(git, {"branch": "main"}) == {"main"}
+    assert service.chosen_resources(git, {"branch": ""}) == set()
+    assert service.chosen_resources(github, {"repositories": ["octo/app"]}) == {"octo/app"}
+
+    # One resource chosen in the wizard is stored as the string the field takes.
+    stored = service._validate_config(
+        git, {"url": "https://example.com/repo.git", "branch": ["dev"]}
+    )
+    assert stored["branch"] == "dev"
+    kept = service._validate_config(github, {"repositories": ["octo/app"]})
+    assert kept["repositories"] == ["octo/app"]

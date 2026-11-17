@@ -1,0 +1,44 @@
+"""Databases: structured collections of rows with typed properties, views and formulas.
+
+A database is a page of kind ``database`` with a schema (``databases``); each
+row is a child page of kind ``row`` with its values (``database_rows``), so it
+has a body, revisions, a level and a place in the trash like any page. Views
+live in ``database_views``, row templates in ``database_templates``. See
+:mod:`syna.databases.models` for the storage of values.
+
+What other domains may use (automations, MCP, sample data):
+
+* :mod:`syna.databases.service`: ``create_database(session, principal, access,
+  title=, icon=, description=, parent_id=, level_rank=, properties=)``,
+  ``add_property(session, principal, found, name=, type=, config=, before_id=)``,
+  ``update_property``, ``move_property``, ``convert_property(..., dry_run=)``,
+  ``delete_property``, ``restore_property``.
+* :mod:`syna.databases.rows`: ``create_row(session, principal, found, title=,
+  icon=, values=, level_rank=, template_id=, body=)``, ``update_row(session,
+  principal, found_row, values=, title=, icon=, base_version=)``,
+  ``bulk_update``, ``bulk_trash``, ``duplicate_row``, ``read_row`` and
+  ``row_text(session, row_id, principal=None)``: the row as plain text (title,
+  then ``Property: value`` lines) for search and the memory mirror.
+* :mod:`syna.databases.query`: ``query(session, principal, found,
+  QuerySpec(view_id=, filter=, sorts=, group_by=, group=, search=, cursor=,
+  limit=))``.
+* :mod:`syna.databases.access`: ``get_database`` and ``get_row`` (404 when out
+  of reach), and :class:`~syna.databases.access.Reader`.
+* :mod:`syna.databases.formula`: the formula language.
+
+Events (``syna.events``): ``database.create``, ``database.update``,
+``database.export``, ``database.import``, ``database_property.create``,
+``.update``, ``.move``, ``.delete``, ``.restore``, ``.convert``,
+``database_view.create`` and ``.delete`` (audited), ``database_view.update``,
+``database_row.create``, ``database_row.update`` and ``database_row.move`` (not
+audited: signals with the changed values in the payload, for a realtime
+channel), ``database_row.bulk_update``, ``database_row.bulk_trash``,
+``database_template.save`` and ``.delete``. Rows also emit the page events
+(``page.create``, ``page.rename``, ``page.trash``...). Names, titles and values
+travel in the payload, never in the audit metadata.
+"""
+
+CAPABILITIES = ("databases",)
+
+# The mirror of rows and databases in the memory is kept in step on import.
+from syna.databases import mirror as _mirror  # noqa: E402, F401

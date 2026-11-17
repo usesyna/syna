@@ -351,15 +351,26 @@ async def create_page(
     parent_id: uuid.UUID | None,
     level_rank: int | None,
 ) -> Page:
-    """Create a page. It takes the level of its parent, or of the project at the root."""
+    """Create a page. It takes the level of its parent, or of the project at the root.
+
+    The rows of a database, and only they, are pages under a database page.
+    """
     await _lock_tree(session, None, access.project_id)
     if parent_id is None:
+        if kind is PageKind.ROW:
+            raise _conflict("A row is created in its database")
         floor = None
         default = await session.scalar(
             select(Project.default_level_rank).where(Project.id == access.project_id)
         )
     else:
         parent = await _get_in_project(session, principal, parent_id, access.project_id, "Parent")
+        if (kind is PageKind.ROW) != (parent.kind is PageKind.DATABASE):
+            raise _conflict(
+                "A row is created in its database"
+                if kind is PageKind.ROW
+                else "Only rows go inside a database"
+            )
         floor = default = parent.level_rank
     if level_rank is None:
         level_rank = default
@@ -462,6 +473,8 @@ async def move_page(
         session, found, Role.EDITOR, in_trash=False, project_ids=(target_project,)
     )
     page = found.page
+    if page.kind is PageKind.ROW:
+        raise _conflict("A row stays in its database: change its position there")
     origin = {"project_id": page.project_id, "parent_id": page.parent_id}
     if target_project != page.project_id:
         target = await permissions.require_project_access(
@@ -473,6 +486,8 @@ async def move_page(
     parent = None
     if parent_id is not None:
         parent = await _get_in_project(session, principal, parent_id, target_project, "Parent")
+        if parent.kind is PageKind.DATABASE:
+            raise _conflict("Only rows go inside a database")
         if await _is_inside(session, page.id, parent.id):
             raise _conflict("A page cannot be moved inside itself")
     if before_id is not None:
@@ -671,6 +686,8 @@ async def restore_page(session: AsyncSession, found: PageAccess) -> list[uuid.UU
             select(Page.trashed_at).where(Page.id == page.parent_id)
         )
         if parent_trashed is not None:
+            if page.kind is PageKind.ROW:
+                raise _conflict("Restore the database of this row first")
             page.parent_id = None
             page.position = await _next_position(session, page.project_id, None)
             await session.flush()
