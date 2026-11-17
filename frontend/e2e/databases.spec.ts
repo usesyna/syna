@@ -294,9 +294,16 @@ test('filter, sort and group, then save the view for everyone', async () => {
   await page.keyboard.press('Escape')
   await page.getByRole('button', { name: 'Grouped by Priority' }).click()
   await page.getByRole('menuitem', { name: "Don't group" }).click()
-  await expect(page.getByRole('button', { name: 'Grouped by Priority' })).toHaveCount(0)
+  const stored = page.waitForResponse(
+    (response) =>
+      response.url().includes('/database-views/') && response.request().method() === 'PATCH',
+  )
   await page.getByRole('button', { name: 'Save for everyone' }).click()
-  await expect(page.getByRole('button', { name: 'Save for everyone' })).toHaveCount(0)
+  expect((await stored).ok()).toBe(true)
+  await expect(grid(page).locator('[role=row][data-row-id]')).toHaveCount(5)
+  // Everyone sees it ungrouped, without the filter.
+  await page.goto(databaseUrl)
+  await expect(page.getByRole('button', { name: 'Group', exact: true })).toBeVisible()
   await expect(grid(page).locator('[role=row][data-row-id]')).toHaveCount(5)
 })
 

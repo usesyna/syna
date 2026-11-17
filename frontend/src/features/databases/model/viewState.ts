@@ -74,6 +74,22 @@ export function normalizeAdhoc(config: ViewConfig, adhoc: Adhoc): Adhoc {
   return next
 }
 
+/**
+ * What "Save for everyone" writes into the view: the unsaved changes of a link
+ * (its query string), or null when it holds none. Read from the link as it is at
+ * that moment, not as the last render saw it, so that a change made just before
+ * the click (ungrouping, say) is saved too.
+ */
+export function unsavedPatch(config: ViewConfig, search: string): Partial<ViewConfig> | null {
+  const adhoc = normalizeAdhoc(config, decodeAdhoc(new URLSearchParams(search).get('a')))
+  if (isAdhocEmpty(adhoc)) return null
+  return {
+    ...(adhoc.filter !== undefined ? { filter: toApiFilter(adhoc.filter) } : {}),
+    ...(adhoc.sorts !== undefined ? { sorts: adhoc.sorts } : {}),
+    ...(adhoc.group_by !== undefined ? { group_by: adhoc.group_by } : {}),
+  }
+}
+
 function sameJson(a: unknown, b: unknown): boolean {
   return JSON.stringify(a ?? null) === JSON.stringify(b ?? null)
 }
