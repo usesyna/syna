@@ -48,7 +48,8 @@ export function rowSlice(store: GridStore, row: number): string {
   const parts: string[] = []
   if (cursor?.row === row) parts.push(`c${cursor.col}`)
   if (range && row >= range.top && row <= range.bottom) parts.push(`r${range.left}-${range.right}`)
-  if (editing?.row === row) parts.push(`e${editing.col}`)
+  if (editing?.row === row)
+    parts.push(`e${editing.col}:${encodeURIComponent(editing.initial ?? '')}`)
   return parts.join('|')
 }
 
@@ -56,18 +57,24 @@ export function parseSlice(slice: string): {
   cursor: number | null
   range: [number, number] | null
   editing: number | null
+  initial: string | undefined
 } {
   let cursor: number | null = null
   let range: [number, number] | null = null
   let editing: number | null = null
+  let initial: string | undefined
   for (const part of slice ? slice.split('|') : []) {
     if (part.startsWith('c')) cursor = Number(part.slice(1))
     else if (part.startsWith('r')) {
       const [left, right] = part.slice(1).split('-').map(Number)
       range = [left!, right!]
-    } else if (part.startsWith('e')) editing = Number(part.slice(1))
+    } else if (part.startsWith('e')) {
+      const separator = part.indexOf(':')
+      editing = Number(part.slice(1, separator))
+      initial = decodeURIComponent(part.slice(separator + 1)) || undefined
+    }
   }
-  return { cursor, range, editing }
+  return { cursor, range, editing, initial }
 }
 
 export function useRowSlice(store: GridStore, row: number): string {

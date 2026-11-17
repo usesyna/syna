@@ -85,6 +85,14 @@ export function InlineEditor({ prop, value, initial, onChange, onClose }: Editor
   const [draft, setDraft] = useState(() =>
     initial !== undefined ? initial : initialText(prop, value, i18n.language),
   )
+  // Keys that arrived before the field had focus.
+  const [seenInitial, setSeenInitial] = useState(initial)
+  if (initial !== seenInitial) {
+    setSeenInitial(initial)
+    if (initial !== undefined && initial.startsWith(seenInitial ?? '')) {
+      setDraft((current) => current + initial.slice((seenInitial ?? '').length))
+    }
+  }
   const [invalid, setInvalid] = useState(false)
   const field = useRef<HTMLTextAreaElement & HTMLInputElement>(null)
   const done = useRef(false)
@@ -238,7 +246,7 @@ function Hint({ children }: { children: ReactNode }) {
  * Select, multi-select and status: pick an option, or type a new one and
  * press Enter to create it on the spot.
  */
-export function OptionEditor({ prop, value, onChange, onClose }: EditorProps) {
+export function OptionEditor({ prop, value, initial, onChange, onClose }: EditorProps) {
   const { t } = useTranslation('databases')
   const { actions, propertyById } = useDatabaseContext()
   const live = propertyById(prop.id) ?? prop
@@ -251,7 +259,12 @@ export function OptionEditor({ prop, value, onChange, onClose }: EditorProps) {
     : typeof value === 'string'
       ? [value]
       : []
-  const [search, setSearch] = useState('')
+  const [search, setSearch] = useState(initial ?? '')
+  const [seenInitial, setSeenInitial] = useState(initial)
+  if (initial !== seenInitial) {
+    setSeenInitial(initial)
+    if (initial) setSearch(initial)
+  }
   const [creating, setCreating] = useState(false)
   const query = search.trim().toLocaleLowerCase()
   const shown = options.filter((option) => option.name.toLocaleLowerCase().includes(query))
@@ -365,11 +378,11 @@ export function OptionEditor({ prop, value, onChange, onClose }: EditorProps) {
 }
 
 /** People of the workspace. */
-export function PersonEditor({ prop, value, onChange, onClose }: EditorProps) {
+export function PersonEditor({ prop, value, initial, onChange, onClose }: EditorProps) {
   const { t } = useTranslation('databases')
   const { members, me } = useDatabaseContext()
   const selected = Array.isArray(value) ? value.map(String) : []
-  const [search, setSearch] = useState('')
+  const [search, setSearch] = useState(initial?.trim() ?? '')
   const people = useMemo(() => {
     const list = members.length
       ? members.map((member) => ({ id: member.user_id, name: member.name }))

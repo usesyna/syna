@@ -569,7 +569,19 @@ export function TableView({ scroller }: { scroller: HTMLElement | null }) {
   function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
     if (event.target !== event.currentTarget) return
     const state = store.get()
-    if (state.editing) return
+    if (state.editing) {
+      // Keys typed before the editor took focus still belong to it.
+      if (
+        event.key.length === 1 &&
+        !event.metaKey &&
+        !event.ctrlKey &&
+        state.editing.initial !== undefined
+      ) {
+        event.preventDefault()
+        store.set({ editing: { ...state.editing, initial: state.editing.initial + event.key } })
+      }
+      return
+    }
     const cursor = state.cursor
     if (!cursor) {
       if (
@@ -1377,7 +1389,7 @@ const TableRow = memo(function TableRow({
               <CellEditor
                 prop={prop}
                 value={value}
-                initial={api.store.get().editing?.initial}
+                initial={slice.initial}
                 rowLevel={row.level_rank}
                 onChange={(display, options) => api.commit(index, col, display, options)}
                 onClose={api.closeEditor}
