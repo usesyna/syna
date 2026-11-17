@@ -100,7 +100,7 @@ async def test_a_database_reads_as_its_description_and_properties(
     assert [(page["title"], page["kind"]) for page in in_database.data["pages"]] == [
         ("Acme Farms", "row")
     ]
-    assert in_database.text.startswith("Rows of the database:")
+    assert in_database.text.startswith(f"{content.UNTRUSTED_PREFACE}\n\nRows of the database:")
 
 
 async def test_agent_writes_keep_the_database_rules(

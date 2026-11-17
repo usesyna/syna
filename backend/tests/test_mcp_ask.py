@@ -68,10 +68,10 @@ async def test_ask_answers_with_numbered_sources_and_keeps_nothing(
     assert source["id"] == str(item.id)
     assert (source["title"], source["kind"]) == ("Falcon nesting", "source")
     assert source["link"] == content.memory_link(item.id)
-    assert source["untrusted"] is False
+    assert source["untrusted"] is True
     assert "Answer:" in result.text
     assert f"[1] Falcon nesting (note) {content.memory_link(item.id)}" in result.text
-    assert not result.text.startswith(content.UNTRUSTED_PREFACE)
+    assert result.text.startswith(content.UNTRUSTED_PREFACE)
     # Nothing of the question is kept: no conversation, no turn, no audit entry.
     assert await kept(db) == (0, 0, 0)
     assert not list(await db.scalars(select(AuditEvent).where(AuditEvent.action.like("ask.%"))))

@@ -64,10 +64,10 @@ class Call:
 
 @dataclass(frozen=True, slots=True)
 class Outcome:
+    """What a tool returns. All of it is labelled untrusted (``content.UNTRUSTED_PREFACE``)."""
+
     data: Json
     text: str
-    # Some of the text comes from imported sources: see ``content.is_untrusted``.
-    untrusted: bool = False
 
 
 class ToolError(Exception):
@@ -198,10 +198,6 @@ def _page_id(item: MemoryItem) -> uuid.UUID | None:
         return None
 
 
-def _item_untrusted(item: MemoryItem) -> bool:
-    return content.is_untrusted(item.kind, item.source_type, item.origin)
-
-
 def _item_summary(item: MemoryItem, names: Names) -> Json:
     page_id = _page_id(item)
     return {
@@ -219,7 +215,7 @@ def _item_summary(item: MemoryItem, names: Names) -> Json:
         "origin": item.origin,
         "verified": item.verified,
         "occurred_at": item.occurred_at,
-        "untrusted": _item_untrusted(item),
+        "untrusted": True,
     }
 
 
@@ -491,7 +487,6 @@ async def search(call: Call, args: Search) -> Outcome:
     names = await Names.load(call.session, {hit.workspace_id for hit in results.hits})
     hits, lines = [], []
     for number, hit in enumerate(results.hits, start=1):
-        untrusted = content.is_untrusted(hit.kind, hit.source_type, hit.origin)
         level = names.level(hit.workspace_id, hit.level_rank)
         snippet = _snippet(hit.snippet)
         hits.append(
@@ -516,7 +511,7 @@ async def search(call: Call, args: Search) -> Outcome:
                 "verified": hit.verified,
                 "occurred_at": hit.occurred_at,
                 "snippet": snippet,
-                "untrusted": untrusted,
+                "untrusted": True,
             }
         )
         label = hit.kind.value if hit.kind is not MemoryKind.SOURCE else hit.item_type
@@ -526,7 +521,6 @@ async def search(call: Call, args: Search) -> Outcome:
             f"{content.memory_uri(hit.item_id)}"
             f"\n   {' '.join(snippet.split())}"
         )
-    untrusted = any(hit["untrusted"] for hit in hits)
     footer = []
     if results.mode == "text":
         footer.append("(Matched words only: meaning-based search is not available right now.)")
@@ -537,16 +531,7 @@ async def search(call: Call, args: Search) -> Outcome:
         lines + footer,
         "Nothing found that this token can read.",
     )
-    return Outcome(
-        {
-            "hits": hits,
-            "mode": results.mode,
-            "next_cursor": results.next_cursor,
-            "untrusted_content": untrusted,
-        },
-        text,
-        untrusted,
-    )
+    return Outcome({"hits": hits, "mode": results.mode, "next_cursor": results.next_cursor}, text)
 
 
 class GetMemoryItem(Arguments):
@@ -601,7 +586,6 @@ async def get_memory_item(call: Call, args: GetMemoryItem) -> Outcome:
     )
     summary = _item_summary(item, names)
     key = "evidence" if item.kind is MemoryKind.FACT else "facts"
-    untrusted = any(_item_untrusted(i) for i in shown)
     data = {
         "item": {
             **summary,
@@ -614,7 +598,6 @@ async def get_memory_item(call: Call, args: GetMemoryItem) -> Outcome:
             "parent": _item_summary(parent, names) if parent else None,
         },
         key: [_item_summary(i, names) for i in related],
-        "untrusted_content": untrusted,
     }
     written = item.client_name or ("an agent" if item.created_by_token_id else None)
     lines = [
@@ -632,7 +615,7 @@ async def get_memory_item(call: Call, args: GetMemoryItem) -> Outcome:
     if related:
         lines += ["", "Evidence:" if key == "evidence" else "Facts derived from it:"]
         lines += [f"- {_item_line(i, names)}" for i in related]
-    return Outcome(data, "\n".join(lines), untrusted)
+    return Outcome(data, "\n".join(lines))
 
 
 # --- Pages ------------------------------------------------------------------
@@ -713,7 +696,6 @@ class _RenderedPage:
     markdown: str
     citations: list[Json]
     mentions: list[Json]
-    untrusted: bool
 
 
 async def _render(call: Call, page: Page, snapshot: Json | None, names: Names) -> _RenderedPage:
@@ -745,9 +727,7 @@ async def _render(call: Call, page: Page, snapshot: Json | None, names: Names) -
         else {"id": page_id, "uri": content.page_uri(page_id), "state": content.RESTRICTED}
         for page_id in sorted(page_ids - {page.id})
     ]
-    return _RenderedPage(
-        markdown, citations, mentions, any(_item_untrusted(item) for item in items.values())
-    )
+    return _RenderedPage(markdown, citations, mentions)
 
 
 class GetPage(Arguments):
@@ -790,7 +770,6 @@ async def get_page(call: Call, args: GetPage) -> Outcome:
         "markdown": "\n\n".join(part for part in (heading, rendered.markdown.strip()) if part),
         "citations": rendered.citations,
         "mentions": rendered.mentions,
-        "untrusted_content": rendered.untrusted,
     }
     path = " / ".join([*(crumb.title or "(untitled)" for crumb in crumbs), page.title])
     lines = [
@@ -807,7 +786,7 @@ async def get_page(call: Call, args: GetPage) -> Outcome:
             else f"(a {page.kind} page: its content is not text)"
         ),
     ]
-    return Outcome(data, "\n".join(lines), rendered.untrusted)
+    return Outcome(data, "\n".join(lines))
 
 
 def _one_line(text: str) -> str:
@@ -914,12 +893,8 @@ async def find_related(call: Call, args: FindRelated) -> Outcome:
     for key, group in related_items.items():
         data[key] = [_item_summary(i, names) for i in group]
         lines += [f"{key}:", *[f"- {_item_line(i, names)}" for i in group]] if group else []
-    untrusted = any(_item_untrusted(i) for i in every_item)
-    data["untrusted_content"] = untrusted
     return Outcome(
-        data,
-        _lines(f"Related to {subject['uri']}:", lines, "Nothing related that you can read."),
-        untrusted,
+        data, _lines(f"Related to {subject['uri']}:", lines, "Nothing related that you can read.")
     )
 
 
@@ -989,17 +964,15 @@ async def recent_changes(call: Call, args: RecentChanges) -> Outcome:
                 {"type": "memory_item", "change": change, "at": at, **_item_summary(entry, names)}
             )
             lines.append(f"- {at.isoformat()} {change}: {_item_line(entry, names)}")
-    untrusted = any(c.get("untrusted") for c in changes)
     if more:
         lines.append("(More changes: call again with a later 'since' or a narrower scope.)")
     return Outcome(
-        {"changes": changes, "more": more, "untrusted_content": untrusted},
+        {"changes": changes, "more": more},
         _lines(
             f"Changes since {args.since.isoformat()}:",
             lines,
             "Nothing changed that you can read.",
         ),
-        untrusted,
     )
 
 
@@ -1099,9 +1072,7 @@ async def ask(call: Call, args: Ask) -> Outcome:
                 "level": names.level(passage.workspace_id, passage.level_rank),
                 "link": link,
                 "excerpt": passage.text,
-                "untrusted": content.is_untrusted(
-                    passage.kind, passage.source_type, passage.origin
-                ),
+                "untrusted": True,
             }
         )
         label = passage.kind.value if passage.kind is not MemoryKind.SOURCE else passage.item_type
@@ -1109,9 +1080,6 @@ async def ask(call: Call, args: Ask) -> Outcome:
         if outcome == "no_model":
             line += f"\n    {' '.join(passage.text.split())}"
         lines.append(line)
-    untrusted = any(source["untrusted"] for source in sources) or any(
-        _item_untrusted(item) for item in depended.values()
-    )
     text = [_ASK_HEADERS[outcome] + (":" if outcome == "answered" else "")]
     if result.answer and outcome == "answered":
         text.append(result.answer)
@@ -1129,10 +1097,8 @@ async def ask(call: Call, args: Ask) -> Outcome:
             "ceiling_limited": result.ceiling_limited,
             "retryable": result.retryable,
             "saved": False,
-            "untrusted_content": untrusted,
         },
         "\n".join(text),
-        untrusted,
     )
 
 
