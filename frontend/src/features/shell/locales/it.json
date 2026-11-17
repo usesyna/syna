@@ -1,0 +1,32 @@
+{
+  "personal": "Personale",
+  "people": "Persone",
+  "home": "Home",
+  "newWorkspace": {
+    "title": "Crea uno spazio di lavoro aziendale",
+    "lead": "Uno spazio condiviso per il tuo team: progetti, fonti e pagine al suo interno sono per le persone che inviti. Il tuo spazio personale resta com'è.",
+    "name": "Nome dello spazio di lavoro",
+    "nameHelp": "Di solito il nome della tua azienda o del tuo team. Puoi cambiarlo in seguito.",
+    "namePlaceholder": "Rossi S.r.l.",
+    "nameRequired": "Dai un nome allo spazio di lavoro.",
+    "create": "Crea spazio di lavoro",
+    "cancel": "Annulla",
+    "created": "Spazio di lavoro “{{name}}” creato"
+  },
+  "notFound": {
+    "title": "Qui non c'è niente",
+    "description": "Questa pagina non esiste, oppure non hai accesso. Controlla il link o riparti dalla tua home.",
+    "workspace": "Questo spazio di lavoro non esiste, oppure non ne fai parte. Chiedi a chi ti ha mandato il link di invitarti.",
+    "home": "Vai alla home"
+  },
+  "palette": {
+    "workspaces": "Spazi di lavoro",
+    "projects": "Progetti",
+    "account": "Account",
+    "switchTo": "Passa a {{name}}",
+    "accountSettings": "Account e preferenze",
+    "tokens": "Token di accesso",
+    "signOut": "Esci"
+  },
+  "signOutFailed": "Non è stato possibile uscire. Riprova."
+}

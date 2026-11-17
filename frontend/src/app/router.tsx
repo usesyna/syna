@@ -1,7 +1,10 @@
 import { createBrowserRouter } from 'react-router'
 import type { RouteObject } from 'react-router'
-import { LoginPage } from '@/features/auth/LoginPage'
-import { HomePage } from '@/features/home/HomePage'
+import { ShellLayout } from '@/features/shell/ShellLayout'
+import { NotFoundPage } from '@/features/shell/NotFoundPage'
+import { BootSkeleton } from '@/components/BootSkeleton'
+import type { FeatureRoutes } from './featureRoutes'
+import { RequireSignIn, RootRedirect } from './guards'
 
 // Development-only pages for comparing the UI with design/reference. The
 // import.meta.env.DEV guard removes them, and their code, from production builds.
@@ -18,11 +21,41 @@ const devRoutes: RouteObject[] = import.meta.env.DEV
     ]
   : []
 
-// Add new routes here: one entry per page, pages live in src/features/<feature>/.
+// Every src/features/<feature>/routes.tsx is picked up here: see FeatureRoutes.
+const features = Object.values(
+  import.meta.glob<FeatureRoutes>('../features/*/routes.tsx', { eager: true, import: 'default' }),
+)
+
+function collect(slot: keyof FeatureRoutes): RouteObject[] {
+  return features.flatMap((feature) => feature[slot] ?? [])
+}
+
 export const routes: RouteObject[] = [
-  { path: '/login', element: <LoginPage /> },
-  { path: '/', element: <HomePage /> },
-  ...devRoutes,
+  {
+    // Shown while the code of the first page loads.
+    HydrateFallback: BootSkeleton,
+    children: [
+      { path: '/', element: <RootRedirect /> },
+      ...collect('public'),
+      {
+        element: <RequireSignIn />,
+        children: [
+          {
+            element: <ShellLayout />,
+            children: [
+              ...collect('shell'),
+              {
+                path: '/w/:workspace',
+                children: [...collect('workspace'), { path: '*', element: <NotFoundPage /> }],
+              },
+            ],
+          },
+        ],
+      },
+      ...devRoutes,
+      { path: '*', element: <NotFoundPage standalone /> },
+    ],
+  },
 ]
 
 export const router = createBrowserRouter(routes)

@@ -106,7 +106,10 @@
     "preferences": "Preferenze",
     "settings": "Impostazioni",
     "showPanel": "Mostra {{name}}",
-    "hidePanel": "Nascondi {{name}}"
+    "hidePanel": "Nascondi {{name}}",
+    "connectSource": "Collega una fonte",
+    "account": "Account",
+    "signOut": "Esci"
   },
   "nav": {
     "home": "Home",

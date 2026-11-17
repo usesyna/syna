@@ -1,0 +1,223 @@
+import {
+  FolderClosed,
+  GitFork,
+  House,
+  Inbox,
+  KeyRound,
+  LogOut,
+  MessageCircle,
+  UserRound,
+  Users,
+} from 'lucide-react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { Outlet, useLocation, useNavigate, useParams } from 'react-router'
+import { errorMessage } from '@/api/errors'
+import { personalWorkspace, useMe, useProjects } from '@/api/hooks'
+import type { Workspace } from '@/api/hooks'
+import { useSignOut } from '@/api/session'
+import { Avatar } from '@/components/ui/Avatar'
+import { lastWorkspace, paths, rememberWorkspace } from '@/lib/paths'
+import { useToast } from '@/lib/toast'
+import { AppShell } from './AppShell'
+import type { PaletteCommand } from './CommandPalette'
+import { CreateWorkspaceDialog } from './CreateWorkspaceDialog'
+import { NotFoundPage } from './NotFoundPage'
+import { Sidebar } from './Sidebar'
+import type { SidebarNavItem, SidebarProject } from './Sidebar'
+import { TopBar } from './TopBar'
+import { useShell } from './ShellContext'
+import { ShellPageContext } from './WorkspaceContext'
+import type { ShellPageValue } from './WorkspaceContext'
+import { useWorkspaceLabel } from './workspaceLabel'
+
+/** The signed-in app: sidebar, top bar and the page of the current route. */
+export function ShellLayout() {
+  const { t } = useTranslation()
+  const { t: tShell } = useTranslation('shell')
+  const { workspace: slug } = useParams()
+  const navigate = useNavigate()
+  const { pathname } = useLocation()
+  const notify = useToast()
+  const me = useMe().data!
+  const label = useWorkspaceLabel()
+  const signOut = useSignOut()
+  const [creatingWorkspace, setCreatingWorkspace] = useState(false)
+  const [crumbs, setCrumbs] = useState<string[]>([])
+
+  const { workspaces } = me
+  const fromUrl = slug ? workspaces.find((item) => item.slug === slug) : undefined
+  const workspace: Workspace | undefined =
+    fromUrl ??
+    workspaces.find((item) => item.slug === lastWorkspace()) ??
+    personalWorkspace(workspaces) ??
+    workspaces[0]
+  const unknownWorkspace = Boolean(slug) && !fromUrl
+
+  useEffect(() => {
+    if (fromUrl) rememberWorkspace(fromUrl.slug)
+  }, [fromUrl])
+
+  const workspaceName = workspace ? label(workspace) : t('app.name')
+  useEffect(() => {
+    document.title = [...crumbs].reverse().concat(t('app.name')).join(' · ')
+  }, [crumbs, t])
+
+  const setTitle = useCallback((next: string[]) => setCrumbs(next), [])
+  const pageValue = useMemo<ShellPageValue | null>(
+    () => (workspace ? { workspace, setTitle } : null),
+    [workspace, setTitle],
+  )
+
+  const projects = useProjects(workspace?.id)
+
+  if (!workspace || !pageValue) {
+    // Every account has a personal workspace; this only happens if it was removed.
+    return <NotFoundPage standalone workspace />
+  }
+
+  const ws = workspace.slug
+  const isPersonal = workspace.kind === 'personal'
+
+  const navItems: (Omit<SidebarNavItem, 'current'> & { exact?: boolean })[] = [
+    {
+      id: 'home',
+      label: t('nav.home'),
+      icon: <House aria-hidden />,
+      href: paths.workspace(ws),
+      exact: true,
+    },
+    { id: 'ask', label: t('nav.ask'), icon: <MessageCircle aria-hidden />, href: paths.ask(ws) },
+    {
+      id: 'memories',
+      label: t('nav.memories'),
+      icon: <GitFork aria-hidden />,
+      href: paths.memories(ws),
+    },
+    { id: 'review', label: t('nav.review'), icon: <Inbox aria-hidden />, href: paths.review(ws) },
+    ...(isPersonal
+      ? []
+      : [
+          {
+            id: 'people',
+            label: tShell('people'),
+            icon: <Users aria-hidden />,
+            href: paths.people(ws),
+          },
+        ]),
+  ]
+  const nav: SidebarNavItem[] = navItems.map(({ exact, ...item }) => ({
+    ...item,
+    current: exact ? pathname === item.href : pathname.startsWith(item.href),
+  }))
+
+  const sidebarProjects: SidebarProject[] = (projects.data ?? []).map((project) => {
+    const href = paths.project(ws, project.slug)
+    return { id: project.id, name: project.name, items: [], href, current: pathname === href }
+  })
+
+  const doSignOut = () =>
+    signOut.mutate(paths.login(), {
+      onError: (error) =>
+        notify({ tone: 'error', title: tShell('signOutFailed'), description: errorMessage(error) }),
+    })
+
+  const commands: PaletteCommand[] = [
+    ...nav.map((item) => ({
+      id: `nav-${item.id}`,
+      label: item.label,
+      group: t('palette.goTo'),
+      icon: item.icon,
+      onSelect: () => void navigate(item.href),
+    })),
+    ...sidebarProjects.map((project) => ({
+      id: `project-${project.id}`,
+      label: project.name,
+      group: tShell('palette.projects'),
+      icon: <FolderClosed aria-hidden />,
+      onSelect: () => void navigate(project.href!),
+    })),
+    ...workspaces
+      .filter((item) => item.id !== workspace.id)
+      .map((item) => ({
+        id: `workspace-${item.id}`,
+        label: tShell('palette.switchTo', { name: label(item) }),
+        group: tShell('palette.workspaces'),
+        icon: <Avatar name={label(item)} size="xs" shape="square" decorative />,
+        onSelect: () => void navigate(paths.workspace(item.slug)),
+      })),
+    {
+      id: 'account',
+      label: tShell('palette.accountSettings'),
+      group: tShell('palette.account'),
+      icon: <UserRound aria-hidden />,
+      onSelect: () => void navigate(paths.account),
+    },
+    {
+      id: 'tokens',
+      label: tShell('palette.tokens'),
+      group: tShell('palette.account'),
+      icon: <KeyRound aria-hidden />,
+      onSelect: () => void navigate(paths.tokens),
+    },
+    {
+      id: 'sign-out',
+      label: tShell('palette.signOut'),
+      group: tShell('palette.account'),
+      icon: <LogOut aria-hidden />,
+      onSelect: doSignOut,
+    },
+  ]
+
+  const sourcesHref = paths.sources(ws)
+
+  return (
+    <ShellPageContext.Provider value={pageValue}>
+      <AppShell
+        commands={commands}
+        sidebar={
+          <Sidebar
+            workspace={{ id: workspace.id, name: workspaceName }}
+            workspaces={workspaces.map((item) => ({ id: item.id, name: label(item) }))}
+            onWorkspaceSelect={(id) => {
+              const target = workspaces.find((item) => item.id === id)
+              if (target) void navigate(paths.workspace(target.slug))
+            }}
+            onCreateWorkspace={() => setCreatingWorkspace(true)}
+            nav={nav}
+            projects={sidebarProjects}
+            projectsLoading={projects.isPending}
+            sources={[]}
+            sourcesHref={sourcesHref}
+            sourcesCurrent={pathname.startsWith(sourcesHref)}
+            user={{
+              name: me.user.name,
+              role: isPersonal ? me.user.email : t(`roles.${workspace.role}`),
+            }}
+            onOpenAccount={() => void navigate(paths.account)}
+            onSignOut={doSignOut}
+          />
+        }
+        topBar={
+          <TopBar
+            breadcrumb={[
+              { label: workspaceName, href: paths.workspace(ws) },
+              ...crumbs.map((crumb) => ({ label: crumb })),
+            ]}
+          />
+        }
+      >
+        <CloseDrawerOnNavigate pathname={pathname} />
+        {unknownWorkspace ? <NotFoundPage workspace /> : <Outlet />}
+      </AppShell>
+      <CreateWorkspaceDialog open={creatingWorkspace} onOpenChange={setCreatingWorkspace} />
+    </ShellPageContext.Provider>
+  )
+}
+
+/** On narrow screens the sidebar is a drawer: following one of its links closes it. */
+function CloseDrawerOnNavigate({ pathname }: { pathname: string }) {
+  const { setSidebarOpen } = useShell()
+  useEffect(() => setSidebarOpen(false), [pathname, setSidebarOpen])
+  return null
+}

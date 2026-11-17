@@ -1,0 +1,32 @@
+{
+  "personal": "Personal",
+  "people": "People",
+  "home": "Home",
+  "newWorkspace": {
+    "title": "Create a company workspace",
+    "lead": "A shared space for your team: the projects, sources and pages in it are for the people you invite. Your personal workspace stays as it is.",
+    "name": "Workspace name",
+    "nameHelp": "Usually the name of your company or team. You can change it later.",
+    "namePlaceholder": "Acme Corp",
+    "nameRequired": "Give the workspace a name.",
+    "create": "Create workspace",
+    "cancel": "Cancel",
+    "created": "Workspace “{{name}}” created"
+  },
+  "notFound": {
+    "title": "Nothing here",
+    "description": "This page doesn't exist, or you don't have access to it. Check the link, or start again from your home.",
+    "workspace": "This workspace doesn't exist, or you're not a member of it. Ask whoever shared the link to invite you.",
+    "home": "Go to home"
+  },
+  "palette": {
+    "workspaces": "Workspaces",
+    "projects": "Projects",
+    "account": "Account",
+    "switchTo": "Switch to {{name}}",
+    "accountSettings": "Account and preferences",
+    "tokens": "Access tokens",
+    "signOut": "Sign out"
+  },
+  "signOutFailed": "You couldn't be signed out. Try again."
+}

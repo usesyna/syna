@@ -106,7 +106,10 @@
     "preferences": "Preferences",
     "settings": "Settings",
     "showPanel": "Show {{name}}",
-    "hidePanel": "Hide {{name}}"
+    "hidePanel": "Hide {{name}}",
+    "connectSource": "Connect a source",
+    "account": "Account",
+    "signOut": "Sign out"
   },
   "nav": {
     "home": "Home",

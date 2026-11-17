@@ -3,13 +3,16 @@ import {
   ChevronRight,
   ChevronsUpDown,
   FileText,
+  LogOut,
   Moon,
+  Plug,
   Plus,
   Presentation,
   Search,
   Settings,
   Sun,
   Table2,
+  UserRound,
 } from 'lucide-react'
 import { useState } from 'react'
 import type { ReactNode } from 'react'
@@ -32,6 +35,7 @@ import {
 import { iconSm } from '@/components/ui/icon'
 import { Kbd, modKeyLabel } from '@/components/ui/Kbd'
 import { MarkTile } from '@/components/ui/Mark'
+import { Skeleton } from '@/components/ui/Skeleton'
 import { SOURCE_STYLES } from '@/components/ui/sources'
 import type { SourceKind } from '@/components/ui/sources'
 import { SUPPORTED_LANGUAGES } from '@/i18n'
@@ -67,6 +71,9 @@ export interface SidebarProject {
   identity?: Identity
   items: SidebarProjectItem[]
   defaultExpanded?: boolean
+  /** The project home. A project without items is a plain link to it. */
+  href?: string
+  current?: boolean
 }
 
 export type SourceSyncState =
@@ -101,10 +108,17 @@ interface SidebarProps {
   nav: SidebarNavItem[]
   projects: SidebarProject[]
   onCreateProject?: () => void
+  /** Shows placeholder rows while the projects load. */
+  projectsLoading?: boolean
   sources: SidebarSource[]
   onAddSource?: () => void
+  /** Where to connect the first source, linked while there is none. */
+  sourcesHref?: string
+  sourcesCurrent?: boolean
   user: SidebarUser
   onOpenSettings?: () => void
+  onOpenAccount?: () => void
+  onSignOut?: () => void
 }
 
 const KIND_ICONS: Record<ProjectItemKind, typeof FileText> = {
@@ -131,10 +145,15 @@ export function Sidebar({
   nav,
   projects,
   onCreateProject,
+  projectsLoading = false,
   sources,
   onAddSource,
+  sourcesHref,
+  sourcesCurrent,
   user,
   onOpenSettings,
+  onOpenAccount,
+  onSignOut,
 }: SidebarProps) {
   const { t } = useTranslation()
   const { openCommandPalette } = useShell()
@@ -189,9 +208,15 @@ export function Sidebar({
           onAction={onCreateProject}
         />
         <div className="grid gap-px">
-          {projects.map((project) => (
-            <ProjectTree key={project.id} project={project} />
-          ))}
+          {projectsLoading ? (
+            <div aria-busy className="grid gap-3 px-2 py-2">
+              <span className="sr-only">{t('ui.loading')}</span>
+              <Skeleton className="w-3/4" />
+              <Skeleton className="w-1/2" />
+            </div>
+          ) : (
+            projects.map((project) => <ProjectTree key={project.id} project={project} />)
+          )}
         </div>
 
         <SectionHead
@@ -203,10 +228,25 @@ export function Sidebar({
           {sources.map((source) => (
             <SourceRow key={source.id} source={source} />
           ))}
+          {sources.length === 0 && sourcesHref ? (
+            <Link
+              to={sourcesHref}
+              aria-current={sourcesCurrent ? 'page' : undefined}
+              className={rowClasses}
+            >
+              <Plug aria-hidden />
+              <span className="min-w-0 flex-1 truncate">{t('shell.connectSource')}</span>
+            </Link>
+          ) : null}
         </div>
       </div>
 
-      <UserFooter user={user} onOpenSettings={onOpenSettings} />
+      <UserFooter
+        user={user}
+        onOpenSettings={onOpenSettings}
+        onOpenAccount={onOpenAccount}
+        onSignOut={onSignOut}
+      />
     </div>
   )
 }
@@ -302,6 +342,24 @@ function ProjectTree({ project }: { project: SidebarProject }) {
   const [expanded, setExpanded] = useState(project.defaultExpanded ?? hasCurrent)
   const Chevron = expanded ? ChevronDown : ChevronRight
   const branchId = `project-${project.id}-items`
+  if (project.href && project.items.length === 0) {
+    return (
+      <Link
+        to={project.href}
+        aria-current={project.current ? 'page' : undefined}
+        className={cn(rowClasses, 'text-fg')}
+      >
+        <Avatar
+          name={project.name}
+          identity={project.identity}
+          size="xs"
+          shape="square"
+          decorative
+        />
+        <span className="min-w-0 flex-1 truncate">{project.name}</span>
+      </Link>
+    )
+  }
   return (
     <>
       <button
@@ -387,7 +445,17 @@ function SourceRow({ source }: { source: SidebarSource }) {
   )
 }
 
-function UserFooter({ user, onOpenSettings }: { user: SidebarUser; onOpenSettings?: () => void }) {
+function UserFooter({
+  user,
+  onOpenSettings,
+  onOpenAccount,
+  onSignOut,
+}: {
+  user: SidebarUser
+  onOpenSettings?: () => void
+  onOpenAccount?: () => void
+  onSignOut?: () => void
+}) {
   const { t, i18n } = useTranslation()
   const { theme, resolvedTheme, setTheme } = useTheme()
   const next = resolvedTheme === 'dark' ? 'light' : 'dark'
@@ -436,13 +504,21 @@ function UserFooter({ user, onOpenSettings }: { user: SidebarUser; onOpenSetting
               </DropdownMenuRadioItem>
             ))}
           </DropdownMenuRadioGroup>
+          {onOpenSettings || onOpenAccount || onSignOut ? <DropdownMenuSeparator /> : null}
+          {onOpenAccount ? (
+            <DropdownMenuItem icon={<UserRound aria-hidden />} onSelect={onOpenAccount}>
+              {t('shell.account')}
+            </DropdownMenuItem>
+          ) : null}
           {onOpenSettings ? (
-            <>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem icon={<Settings aria-hidden />} onSelect={onOpenSettings}>
-                {t('shell.settings')}
-              </DropdownMenuItem>
-            </>
+            <DropdownMenuItem icon={<Settings aria-hidden />} onSelect={onOpenSettings}>
+              {t('shell.settings')}
+            </DropdownMenuItem>
+          ) : null}
+          {onSignOut ? (
+            <DropdownMenuItem icon={<LogOut aria-hidden />} onSelect={onSignOut}>
+              {t('shell.signOut')}
+            </DropdownMenuItem>
           ) : null}
         </DropdownMenuContent>
       </DropdownMenu>
