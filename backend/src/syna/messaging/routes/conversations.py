@@ -19,6 +19,8 @@ from syna.messaging.schemas import (
     DirectOpen,
     MemberAdd,
     PreferencesUpdate,
+    ReadersCheck,
+    ReadersOut,
 )
 from syna.permissions import (
     ProjectAccess,
@@ -204,6 +206,15 @@ async def remove_conversation_member(
 ) -> None:
     await conversations.remove_member(session, access, user_id)
     await session.commit()
+
+
+@router.post("/conversations/{conversation_id}/can-read")
+async def check_conversation_readers(
+    payload: ReadersCheck, access: ConversationDep, session: SessionDep
+) -> ReadersOut:
+    """Whether these people can read the conversation, to warn "they will not see this"
+    before a mention is sent. Answers yes or no for the members of the workspace only."""
+    return await conversations.check_readers(session, access.conversation, payload.user_ids)
 
 
 @router.patch("/conversations/{conversation_id}/preferences", responses=responses(409))

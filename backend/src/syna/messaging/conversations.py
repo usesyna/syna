@@ -46,6 +46,8 @@ from syna.messaging.schemas import (
     ConversationOut,
     ConversationUpdate,
     MembershipOut,
+    ReaderOut,
+    ReadersOut,
 )
 from syna.permissions import Principal, ProjectAccess, Role, WorkspaceAccess
 from syna.workspaces import service as workspaces
@@ -853,6 +855,29 @@ async def set_archived(session: AsyncSession, access: ConversationAccess, archiv
         session, conversation, "conversation.archive" if archived else "conversation.unarchive"
     )
     await _publish_updated(session, conversation)
+
+
+# --- Who can read ------------------------------------------------------------
+
+
+async def check_readers(
+    session: AsyncSession, conversation: Conversation, user_ids: list[uuid.UUID]
+) -> ReadersOut:
+    """Whether each of these people can read the conversation, for the composer that warns
+    "they will not see this". Only the members of the workspace are answered, with a
+    yes or a no: the caller can read the conversation, and sees them all."""
+    asked = list(dict.fromkeys(user_ids))
+    members = await permissions.members_with_access(
+        session, conversation.workspace_id, asked, guests=True
+    )
+    can_read = await readers(session, conversation, members)
+    return ReadersOut(
+        people=[
+            ReaderOut(user_id=user_id, can_read=user_id in can_read)
+            for user_id in asked
+            if user_id in members
+        ]
+    )
 
 
 # --- Members ----------------------------------------------------------------

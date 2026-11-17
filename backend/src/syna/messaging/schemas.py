@@ -123,6 +123,24 @@ class ConversationMemberOut(BaseModel):
     joined_at: datetime
 
 
+class ReadersCheck(BaseModel):
+    user_ids: list[uuid.UUID] = Field(
+        min_length=1, max_length=100, description="The people about to be mentioned."
+    )
+
+
+class ReaderOut(BaseModel):
+    user_id: uuid.UUID
+    can_read: bool
+
+
+class ReadersOut(BaseModel):
+    people: list[ReaderOut] = Field(
+        description="Each member of the workspace asked about, once, in the order asked. "
+        "Anyone else is left out."
+    )
+
+
 class MemberAdd(BaseModel):
     is_manager: bool = False
 
