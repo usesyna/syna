@@ -522,6 +522,11 @@ async def review_ask_unanswered(
 # --- Suggestions ----------------------------------------------------------------------
 
 
+def suggested_question(title: str) -> str:
+    """A question about a page that its own retrieval answers: the words of its title."""
+    return f"What is «{' '.join(title.split())}» about?"
+
+
 @router.get("/projects/{project_id}/ask/suggestions")
 async def get_ask_suggestions(
     project_id: uuid.UUID,
@@ -539,7 +544,10 @@ async def get_ask_suggestions(
     return AskSuggestions(
         items=[
             AskSuggestionOut(
-                title=item.title, item_id=item.id, page_id=conversations.page_id_of(item)
+                title=item.title,
+                question=suggested_question(item.title),
+                item_id=item.id,
+                page_id=conversations.page_id_of(item),
             )
             for item in items
         ]

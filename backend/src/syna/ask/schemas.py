@@ -259,6 +259,9 @@ class AskUnansweredUpdate(BaseModel):
 
 class AskSuggestionOut(BaseModel):
     title: str
+    question: str = Field(
+        description="A question about the page, built from its title, that finds the page."
+    )
     item_id: uuid.UUID
     page_id: uuid.UUID | None
 
