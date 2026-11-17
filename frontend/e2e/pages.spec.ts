@@ -168,10 +168,10 @@ test('create a page, write in it, and find the text after a reload', async () =>
   await expect(title).toHaveValue('Onboarding guide')
   await expect(editor(page)).toContainText('Every newcomer gets a buddy for the first two weeks.')
 
-  // The first steps of the workspace know a page was written.
+  // The home knows a page was written: it no longer offers the three ways to begin.
   await page.goto(`/w/${workspaceSlug}`)
-  const step = page.getByRole('listitem').filter({ hasText: 'Write the first page' })
-  await expect(step.getByText('Done', { exact: true })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Jump in' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Three ways to begin' })).toHaveCount(0)
 })
 
 test('two people edit the same page and converge, each seeing the other', async ({ browser }) => {
