@@ -253,6 +253,8 @@ frontend/                web UI
 design/                  reference mockups and tokens
 docker-compose.yml       development database
 docker-compose.prod.yml  production stack (images in docker/)
+docker-compose.build.yml the same stack with images built from the checkout
+.github/                 CI, image builds, releases and dependency updates
 ```
 
 ## Install
@@ -263,14 +265,15 @@ Requirements: a Linux or macOS server with Docker (Compose v2), `git` and `make`
 git clone <repository-url> syna && cd syna
 cp .env.production.example .env.production
 # edit .env.production: set SYNA_SECRET_KEY (openssl rand -hex 32), POSTGRES_PASSWORD
-# (openssl rand -hex 24) and SYNA_DOMAIN, or leave the domain empty for plain HTTP
+# (openssl rand -hex 24) and SYNA_DOMAIN, or leave the domain empty for plain HTTP;
+# set SYNA_IMAGE_PREFIX to ghcr.io/<owner>/ (the account that publishes Syna)
 make up
 ```
 
-`make up` builds the images, applies the database migrations and starts the database, API, worker and web server. Open `https://<your domain>` (or `http://localhost`), and create the first account with the setup token printed by `make setup-token`. On first sign-in Syna offers a sample workspace, a small fictional company that can be removed in one click. The model provider keys can be added to `.env.production` later; run `make up` again after any change.
+`make up` pulls the published images `ghcr.io/<owner>/syna-backend` and `ghcr.io/<owner>/syna-web` at the tag `SYNA_VERSION` (`latest`, or a release such as `1.4.0` to pin one), applies the database migrations and starts the database, API, worker and web server. To build the images from the checkout instead, use `make up BUILD=1` (and `make upgrade BUILD=1`). Open `https://<your domain>` (or `http://localhost`), and create the first account with the setup token printed by `make setup-token`. On first sign-in Syna offers a sample workspace, a small fictional company that can be removed in one click. The model provider keys can be added to `.env.production` later; run `make up` again after any change.
 
 - `make logs` follows the logs, `make down` stops everything (data is kept).
-- `make upgrade` fetches the latest version, rebuilds, migrates and restarts.
+- `make upgrade` fetches the latest code and images, migrates and restarts.
 - Back up regularly (see below), and keep `SYNA_SECRET_KEY` somewhere safe apart from the backups: without it the stored credentials cannot be read.
 
 The API runs as a single process (see Realtime): do not scale the `api` service.
@@ -291,7 +294,7 @@ $PROD run --rm --no-deps -v "$PWD/backups:/backups:ro" api syna backup verify /b
 A restore goes into an empty database and blob store, with the `.env.production` of the backed-up instance (the same `SYNA_SECRET_KEY`; the restore refuses another key, and an archive from a newer version of Syna). Start only the database, restore, then start everything:
 
 ```bash
-$PROD build
+$PROD pull
 $PROD up -d --wait db
 $PROD run --rm --no-deps -v "$PWD/backups:/backups:ro" api syna backup restore /backups/<archive>.tar
 make up
@@ -333,6 +336,10 @@ Other targets:
 - `make openapi` regenerates `backend/openapi.json`, the schema the frontend generates its API types from. Run it after changing an endpoint or a schema and commit the result.
 
 A schema change is a new revision: `uv run --directory backend alembic revision --autogenerate -m "<change>"`. Let Alembic choose the revision id. When two branches each added a revision, the history has two heads and a test fails: after merging the branches, run `uv run --directory backend alembic merge heads -m "merge <a> and <b>"` and commit the merge revision.
+
+### Continuous integration
+
+GitHub Actions run `.github/workflows/`. On every pull request, `ci` runs only what the changed paths can break: backend lint, the committed OpenAPI schema, the backend tests split across eleven runners (each with its own PostgreSQL), the connector tests, the frontend checks, unit tests and build, and the end-to-end tests split across six runners; a change to the workflows, the lockfile of the workspace or the `Makefile` runs everything, and so does every push to `main`. The single check to require is `ci-ok`. The shards follow `.github/backend-test-durations.json`; refresh it from the `backend-junit-*` reports of a run on `main` with `.github/scripts/backend_shards.py record`. `docker` builds the images for amd64 and arm64 on native runners: a pull request that changes the Dockerfiles or the dependencies builds them without pushing, `main` publishes `edge` and `sha-<commit>`. To release, tag a commit of `main` that passed `ci`, `git tag v1.4.0 && git push origin v1.4.0`: the images get `1.4.0`, `1.4`, `1` and `latest`, then a GitHub release with generated notes is created.
 
 ### Try it with sample data
 

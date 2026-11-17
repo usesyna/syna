@@ -1,0 +1,20 @@
+# Builds the images from this checkout instead of pulling the published ones
+# (`make up BUILD=1` adds this file):
+#
+#   docker compose -f docker-compose.prod.yml -f docker-compose.build.yml \
+#     --env-file .env.production up -d --build
+x-backend: &backend
+  build:
+    context: .
+    dockerfile: docker/backend.Dockerfile
+  image: syna-backend:local
+
+services:
+  migrate: *backend
+  api: *backend
+  worker: *backend
+  web:
+    build:
+      context: .
+      dockerfile: docker/web.Dockerfile
+    image: syna-web:local
