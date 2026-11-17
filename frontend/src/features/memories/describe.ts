@@ -8,6 +8,7 @@ import {
   Hash,
   Lightbulb,
   ListTodo,
+  MessagesSquare,
   Mic,
   PenLine,
   Plug,
@@ -24,7 +25,16 @@ interface SourceInfo {
   /** A product name, shown as is in every language. */
   brand?: string
   /** Otherwise a key under `source.` of the memories namespace. */
-  key?: 'ingest' | 'manual' | 'mcp' | 'page' | 'automation' | 'transcripts' | 'upload' | 'other'
+  key?:
+    | 'ingest'
+    | 'manual'
+    | 'mcp'
+    | 'page'
+    | 'automation'
+    | 'transcripts'
+    | 'upload'
+    | 'conversations'
+    | 'other'
   icon: LucideIcon
   /** The hue of its marks. */
   hue: SourceKind
@@ -38,6 +48,7 @@ const SOURCES: Record<string, SourceInfo> = {
   slack: { brand: 'Slack', icon: Hash, hue: 'slack' },
   webhook: { brand: 'Webhook', icon: Webhook, hue: 'webhook' },
   transcripts: { key: 'transcripts', icon: Mic, hue: 'generic' },
+  messaging: { key: 'conversations', icon: MessagesSquare, hue: 'generic' },
   ingest: { key: 'ingest', icon: Send, hue: 'generic' },
   manual: { key: 'manual', icon: PenLine, hue: 'generic' },
   upload: { key: 'upload', icon: Upload, hue: 'generic' },
@@ -56,6 +67,7 @@ export const SOURCE_FILTERS = [
   'confluence',
   'linear',
   'slack',
+  'messaging',
   'transcripts',
   'webhook',
   'ingest',
@@ -90,6 +102,8 @@ const ITEM_TYPES = new Set([
   'fact',
   'commit',
   'release',
+  'thread',
+  'messages',
 ])
 
 /** A key under `type.` for the item type, or null to show the raw type. */

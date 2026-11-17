@@ -22,6 +22,7 @@ import { api, unwrap } from '@/api/client'
 import { errorMessage } from '@/api/errors'
 import { useMe, useProjects } from '@/api/hooks'
 import { LoadError } from '@/components/LoadError'
+import { OpenConversationButton } from '@/features/conversations/OpenConversation'
 import { Button, IconButton, buttonVariants } from '@/components/ui/Button'
 import { Tooltip } from '@/components/ui/Tooltip'
 import {
@@ -308,6 +309,7 @@ function DetailBody({
                   </Button>
                 </Tooltip>
               ) : null}
+              <OpenConversationButton item={item} />
               {item.url ? (
                 <Tooltip content={t('detail.openSourceHint')} shortcut="O">
                   <Button asChild size="sm" variant="ghost">
