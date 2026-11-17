@@ -200,17 +200,19 @@ async def counts(session: AsyncSession, principal: Principal) -> NotificationCou
 async def _publish_read(
     session: AsyncSession, user_id: uuid.UUID, changed: list[Notification]
 ) -> None:
-    """Tell the other devices of the person: their lists and counts are loaded again."""
-    sources = list(dict.fromkeys((row.source_type, row.source_id) for row in changed))
-    await realtime.publish(
-        session,
-        "notification.read",
-        {
-            "conversation_ids": [i for t, i in sources if t == "conversation"],
-            "sources": [{"type": t, "id": i} for t, i in sources],
-        },
-        realtime.to_users([user_id]),
-    )
+    """Tell the other devices of the person: their lists and counts are loaded again. One
+    event per source, which reaches them only while they can read it."""
+    sources = dict.fromkeys((row.source_type, row.source_id, row.workspace_id) for row in changed)
+    for source_type, source_id, workspace_id in sources:
+        await realtime.publish(
+            session,
+            "notification.read",
+            {
+                "conversation_ids": [source_id] if source_type == "conversation" else [],
+                "sources": [{"type": source_type, "id": source_id}],
+            },
+            registry.to_readers(registry.Ref(source_type, source_id), workspace_id, [user_id]),
+        )
 
 
 async def set_read(

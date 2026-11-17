@@ -240,6 +240,17 @@ def recipients(conversation: Conversation) -> realtime.Recipients:
     )
 
 
+def to_readers(conversation: Conversation, user_ids: Collection[uuid.UUID]) -> realtime.Recipients:
+    """These people, only while they can read the conversation when an event is delivered
+    or replayed: for what is personal to them about it (read state, preferences)."""
+    return realtime.Recipients(
+        "conversation",
+        workspace_id=conversation.workspace_id,
+        id=conversation.id,
+        user_ids=tuple(dict.fromkeys(user_ids)),
+    )
+
+
 async def _resolve_recipients(
     session: AsyncSession, target: realtime.Recipients, user_ids: Collection[uuid.UUID]
 ) -> Collection[uuid.UUID]:
@@ -251,6 +262,9 @@ async def _resolve_recipients(
     )
     if conversation is None:
         return ()
+    if target.user_ids:
+        # Addressed to some people (``to_readers``).
+        user_ids = set(user_ids) & set(target.user_ids)
     from syna.messaging.bots import bot_readers
 
     found = await readers(session, conversation, user_ids)

@@ -50,6 +50,7 @@ __all__ = [
     "publish",
     "register_source",
     "sources",
+    "to_readers",
 ]
 
 
@@ -135,6 +136,30 @@ def register_source(source: Source) -> None:
     if source.name in _sources:
         raise ValueError(f"A notification source named {source.name!r} is already registered")
     _sources[source.name] = source
+
+    async def resolve(
+        session: AsyncSession, recipients: realtime.Recipients, user_ids: Collection[uuid.UUID]
+    ) -> set[uuid.UUID]:
+        named = set(recipients.user_ids) & set(user_ids)
+        if not named or recipients.workspace_id is None or recipients.id is None:
+            return set()
+        return await source.readers(session, recipients.workspace_id, recipients.id, named)
+
+    realtime.register_recipients(f"notification_source:{source.name}", resolve)
+
+
+def to_readers(
+    source: Ref, workspace_id: uuid.UUID, user_ids: Collection[uuid.UUID]
+) -> realtime.Recipients:
+    """These people, only while they can read the source when an event is delivered or
+    replayed, and with the two-step requirement of its workspace: for what is personal to
+    them about it (a notification, its read state)."""
+    return realtime.Recipients(
+        f"notification_source:{source.type}",
+        workspace_id=workspace_id,
+        id=source.id,
+        user_ids=tuple(dict.fromkeys(user_ids)),
+    )
 
 
 def get_source(name: str) -> Source | None:
@@ -236,7 +261,13 @@ async def publish(session: AsyncSession, notifications: list[Notification]) -> N
     write of the change."""
     groups: dict[tuple, list[Notification]] = {}
     for notification in notifications:
-        key = (notification.kind, notification.target_type, notification.target_id)
+        key = (
+            notification.kind,
+            notification.source_type,
+            notification.source_id,
+            notification.target_type,
+            notification.target_id,
+        )
         groups.setdefault(key, []).append(notification)
     for group in groups.values():
         first = group[0]
@@ -244,8 +275,10 @@ async def publish(session: AsyncSession, notifications: list[Notification]) -> N
             session,
             "notification.created",
             event_data(first),
-            realtime.to_users(
-                [notification.user_id for notification in group], workspace_id=first.workspace_id
+            to_readers(
+                Ref(first.source_type, first.source_id),
+                first.workspace_id,
+                [notification.user_id for notification in group],
             ),
         )
 

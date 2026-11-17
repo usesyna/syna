@@ -53,7 +53,7 @@ from syna import events, jobs, realtime
 from syna.db import SessionLocal
 from syna.errors import ApiError, raise_on_unique
 from syna.messaging import bots, messages, throttle
-from syna.messaging.access import ConversationAccess, readers
+from syna.messaging.access import ConversationAccess, readers, to_readers
 from syna.messaging.integration_models import Bot, BotCommand, CommandInvocation, ConversationBot
 from syna.messaging.integration_schemas import (
     CommandIn,
@@ -394,7 +394,7 @@ async def _answer_invoker(
         session,
         "message.ephemeral",
         data,
-        realtime.to_users([invocation.user_id], workspace_id=conversation.workspace_id),
+        to_readers(conversation, [invocation.user_id]),
     )
 
 

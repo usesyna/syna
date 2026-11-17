@@ -15,11 +15,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from syna import realtime
 from syna.errors import ApiError
 from syna.messaging import conversations
-from syna.messaging.access import ConversationAccess, readable_conversations
+from syna.messaging.access import ConversationAccess, readable_conversations, to_readers
 from syna.messaging.conversations import IN_TIMELINE
 from syna.messaging.messages import serialize
 from syna.messaging.models import Conversation, ConversationMember, Message, Notification
 from syna.messaging.schemas import MessageOut, NotificationOut, NotificationPage, ReadStateOut
+from syna.notifications import registry
+from syna.notifications.registry import Ref
 from syna.permissions import Principal
 
 
@@ -115,7 +117,9 @@ async def set_read_position(
         )
     state = await read_state(session, member)
     # The other devices of the person follow.
-    await realtime.publish(session, "read.updated", state, realtime.to_users([access.user_id]))
+    await realtime.publish(
+        session, "read.updated", state, to_readers(conversation, [access.user_id])
+    )
     return state
 
 
@@ -212,7 +216,9 @@ async def set_notification_read(
     if (notification.read_at is not None) != read:
         notification.read_at = datetime.now(UTC) if read else None
         await session.flush()
-        await _publish_read(session, principal, [notification.conversation_id])
+        await _publish_read(
+            session, principal, [(notification.conversation_id, notification.workspace_id)]
+        )
     return notification_out(notification)
 
 
@@ -230,7 +236,7 @@ async def mark_notifications_read(
         update(Notification)
         .where(Notification.user_id == principal.user_id, Notification.read_at.is_(None))
         .values(read_at=func.now())
-        .returning(Notification.conversation_id)
+        .returning(Notification.conversation_id, Notification.workspace_id)
     )
     if workspace_id is not None:
         stmt = stmt.where(Notification.workspace_id == workspace_id)
@@ -243,20 +249,26 @@ async def mark_notifications_read(
             (Message.thread_root_id == thread_root_id) | (Message.id == thread_root_id)
         )
         stmt = stmt.where(Notification.message_id.in_(in_thread))
-    changed = list(await session.scalars(stmt))
+    changed = [tuple(row) for row in await session.execute(stmt)]
     if changed:
         await _publish_read(session, principal, list(dict.fromkeys(changed)))
     return len(changed)
 
 
 async def _publish_read(
-    session: AsyncSession, principal: Principal, conversation_ids: list[uuid.UUID]
+    session: AsyncSession,
+    principal: Principal,
+    conversations: list[tuple[uuid.UUID, uuid.UUID]],
 ) -> None:
     """Tell the other devices of the person that notifications of these conversations
-    changed: their lists and mention counts are loaded again."""
-    await realtime.publish(
-        session,
-        "notification.read",
-        {"conversation_ids": conversation_ids},
-        realtime.to_users([principal.user_id]),
-    )
+    (with their workspaces) changed: their lists and mention counts are loaded again. One
+    event per conversation, which reaches them only while they can read it."""
+    for conversation_id, workspace_id in conversations:
+        await realtime.publish(
+            session,
+            "notification.read",
+            {"conversation_ids": [conversation_id]},
+            registry.to_readers(
+                Ref("conversation", conversation_id), workspace_id, [principal.user_id]
+            ),
+        )

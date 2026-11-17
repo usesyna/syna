@@ -28,6 +28,7 @@ from syna.messaging.access import (
     readable_conversations,
     readers,
     recipients,
+    to_readers,
 )
 from syna.messaging.models import (
     Conversation,
@@ -1125,7 +1126,7 @@ async def set_preferences(
             "muted": member.muted,
             "muted_until": member.muted_until,
         },
-        realtime.to_users([access.user_id]),
+        to_readers(access.conversation, [access.user_id]),
     )
     return member
 

@@ -76,7 +76,7 @@ from syna.auth.models import User
 from syna.auth.principal import principal_of_user
 from syna.db import SessionLocal
 from syna.messaging import messages
-from syna.messaging.access import member_ids, readers, recipients
+from syna.messaging.access import member_ids, readers, recipients, to_readers
 from syna.messaging.integration_models import AssistantRequest
 from syna.messaging.models import AuthorKind, Conversation, ConversationKind, Message
 from syna.messaging.references import mentioned_users, parse_mentions, with_names
@@ -155,7 +155,7 @@ async def _on_message(session: AsyncSession, event: events.Event) -> None:
                 "message_id": str(message.id),
                 "retry_after": wait,
             },
-            realtime.to_users([message.author_id], workspace_id=conversation.workspace_id),
+            to_readers(conversation, [message.author_id]),
         )
         return
     request = AssistantRequest(
