@@ -280,5 +280,87 @@
     "start": "Turn on two-step verification",
     "elsewhere": "Go to my workspace",
     "others": "Your other workspaces keep working in the meantime."
+  },
+  "until": {
+    "time": "until {{time}}",
+    "endOfToday": "until the end of today",
+    "tomorrow": "until tomorrow at {{time}}",
+    "endOfDay": "until the end of {{day}}",
+    "date": "until {{date}}"
+  },
+  "status": {
+    "title": "Set a status",
+    "editTitle": "Update your status",
+    "text": "Status",
+    "emoji": "Choose an emoji",
+    "emojiChosen": "Emoji {{emoji}}, choose another",
+    "placeholder": "What's your status?",
+    "empty": "Empty the status",
+    "suggestionsLabel": "Suggestions",
+    "suggestions": {
+      "meeting": "In a meeting",
+      "focusing": "Focusing",
+      "sick": "Out sick",
+      "holiday": "On holiday",
+      "remote": "Working remotely"
+    },
+    "clearAfterLabel": "Clear after",
+    "clearAfter": {
+      "never": "Don't clear",
+      "30m": "30 minutes",
+      "1h": "1 hour",
+      "2h": "2 hours",
+      "4h": "4 hours",
+      "today": "Today",
+      "week": "This week",
+      "custom": "Choose date and time"
+    },
+    "clearAt": "Clear on",
+    "clearAtPast": "Choose a moment in the future.",
+    "pauseToo": "Pause notifications until then",
+    "save": "Save",
+    "saved": "Status set",
+    "savedAndPaused": "Status set, notifications paused",
+    "clear": "Clear status",
+    "cleared": "Status cleared",
+    "clearFailed": "Couldn't clear your status"
+  },
+  "menu": {
+    "label": "Account menu: {{details}}",
+    "title": "Your account",
+    "active": "Active",
+    "away": "Away",
+    "statusSet": "Status set",
+    "updateStatus": "Update your status",
+    "setAway": "Set yourself as away",
+    "setActive": "Set yourself as active",
+    "nowAway": "You're shown as away",
+    "nowActive": "You're shown as active",
+    "awayFailed": "Couldn't change how you're shown",
+    "pause": "Pause notifications",
+    "paused": "Notifications paused",
+    "pausedUntil": "Paused {{until}}",
+    "resume": "Resume notifications",
+    "pauseInstead": "Or pause",
+    "pauseFor": {
+      "30m": "For 30 minutes",
+      "1h": "For 1 hour",
+      "2h": "For 2 hours",
+      "tomorrow": "Until tomorrow morning",
+      "nextWeek": "Until next week",
+      "custom": "Custom…"
+    },
+    "notificationSettings": "Notification settings",
+    "pausedToast": "Notifications paused {{until}}",
+    "resumedToast": "Notifications resumed",
+    "pauseFailed": "Couldn't change your notifications",
+    "profile": "Profile",
+    "administration": "Administration"
+  },
+  "pause": {
+    "title": "Pause notifications",
+    "lead": "Nothing reaches your devices or your inbox until then. Everything still waits for you in Syna.",
+    "until": "Until",
+    "save": "Pause"
   }
 }

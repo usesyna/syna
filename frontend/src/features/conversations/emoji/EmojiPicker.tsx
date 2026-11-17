@@ -18,6 +18,8 @@ interface EmojiPickerProps {
   onOpenChange?: (open: boolean) => void
   side?: 'top' | 'bottom' | 'left' | 'right'
   align?: 'start' | 'center' | 'end'
+  /** Only standard emoji, without the custom ones of the workspace. */
+  standardOnly?: boolean
 }
 
 /** Chooses an emoji: search in the language of the interface, recent ones first. */
@@ -28,6 +30,7 @@ export function EmojiPicker({
   onOpenChange,
   side = 'top',
   align = 'end',
+  standardOnly = false,
 }: EmojiPickerProps) {
   const [ownOpen, setOwnOpen] = useState(false)
   const isOpen = open ?? ownOpen
@@ -43,6 +46,7 @@ export function EmojiPicker({
       >
         {isOpen ? (
           <EmojiGrid
+            standardOnly={standardOnly}
             onPick={(value) => {
               rememberEmoji(value)
               onPick(value)
@@ -55,9 +59,15 @@ export function EmojiPicker({
   )
 }
 
-function EmojiGrid({ onPick }: { onPick: (value: string) => void }) {
+function EmojiGrid({
+  onPick,
+  standardOnly,
+}: {
+  onPick: (value: string) => void
+  standardOnly: boolean
+}) {
   const { t } = useTranslation('conversations')
-  const sections = useEmojiSections()
+  const sections = useEmojiSections({ standardOnly })
   const [query, setQuery] = useState('')
   const [active, setActive] = useState(0)
   const listRef = useRef<HTMLDivElement>(null)
@@ -69,10 +79,11 @@ function EmojiGrid({ onPick }: { onPick: (value: string) => void }) {
     }
     const byValue = new Map(all.flatMap((section) => section.entries).map((e) => [e.value, e]))
     const recent = [...new Set([...recentEmoji(), ...QUICK_REACTIONS])]
+      .filter((value) => !standardOnly || !value.startsWith(':'))
       .map((value) => byValue.get(value) ?? { value, label: value, shortcodes: [], keywords: [] })
       .slice(0, COLUMNS * 2)
     return [{ id: 'recent', label: t('emoji.recent'), entries: recent }, ...all]
-  }, [sections.data, query, t])
+  }, [sections.data, query, t, standardOnly])
 
   const flat = useMemo(() => shown.flatMap((section) => section.entries), [shown])
   const current = flat[Math.min(active, flat.length - 1)]
