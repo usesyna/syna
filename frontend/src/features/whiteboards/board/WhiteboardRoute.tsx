@@ -153,10 +153,11 @@ function BoardView({
     () => notify({ tone: 'error', title: t('upload.failed', { name: t('kind') }) }),
     [notify, t],
   )
-  const onPreviewSaved = useCallback(
-    () => void queryClient.invalidateQueries({ queryKey: whiteboardKeys.list(project.id) }),
-    [queryClient, project.id],
-  )
+  // The new preview shows in the lists, and the board says who edited it last.
+  const onPreviewSaved = useCallback(() => {
+    void queryClient.invalidateQueries({ queryKey: whiteboardKeys.list(project.id) })
+    void queryClient.invalidateQueries({ queryKey: whiteboardKeys.board(board.id) })
+  }, [queryClient, project.id, board.id])
   const onDownload = useCallback(
     async (kind: 'png' | 'svg') => {
       try {
