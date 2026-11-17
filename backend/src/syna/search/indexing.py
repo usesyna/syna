@@ -29,9 +29,14 @@ workspace is enqueued (at most one waits per workspace). The job embeds the
 chunks that have no vector of the current model, batch after batch, through
 ``syna.llm.embed`` (which records the usage), and sets ``embedded``. Above the
 ceiling an item is ``above_ceiling``: its text is never sent and the vectors it
-may have had are dropped. Retryable provider errors are retried with backoff by
-the job, then by the sweeper; a refusal that retrying cannot fix (a rejected
-key) sets ``failed`` with the reason, retried hourly or when the model changes.
+may have had are dropped. The job sends one provider request at a time and
+checks each just before it leaves: it reads the ceiling and the items again
+and keeps those rows locked until the provider answers, so a raise, a trash or
+a lower ceiling waits for the request in flight (at most
+``REQUEST_TIMEOUT_SECONDS``) and stops whatever was not sent yet. Retryable
+provider errors are retried with backoff by the job, then by the sweeper; a
+refusal that retrying cannot fix (a rejected key) sets ``failed`` with the
+reason, retried hourly or when the model changes.
 
 Same model
 ----------
@@ -42,6 +47,7 @@ with vectors of another model become ``pending`` again. Until they are
 re-embedded, search uses full text plus what already has current vectors.
 """
 
+import asyncio
 import hashlib
 import logging
 import time
@@ -65,6 +71,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from syna import events, jobs, llm
 from syna.db import SessionLocal
 from syna.llm import config as llm_config
+from syna.llm import providers as llm_providers
 from syna.llm import settings as llm_settings
 from syna.memory.models import MemoryItem
 from syna.search.models import EmbeddingState, IndexedItem, MemoryChunk
@@ -86,6 +93,9 @@ ITEMS_PER_BATCH = 32
 CHUNKS_PER_BATCH = 256
 # A job hands over to a fresh one after this long, so one workspace cannot hold a worker.
 JOB_BUDGET_SECONDS = 60
+# The items of a request stay locked while it is in flight: a change of their
+# level waits for it, never longer than this.
+REQUEST_TIMEOUT_SECONDS = 30
 SWEEP_LIMIT = 200
 # Pending this long means its job was lost or gave up.
 PENDING_GRACE = timedelta(minutes=10)
@@ -387,6 +397,73 @@ async def _set_all_pending(
     )
 
 
+async def _embed_request(
+    workspace_id: uuid.UUID, chunks: list, model: str, dimensions: int
+) -> dict[uuid.UUID, tuple[list[float] | None, str, int]]:
+    """Embed chunks in one provider request: vector, model and dimensions of each chunk sent.
+
+    The workspace and the items are read again and locked (``FOR SHARE``) until
+    the provider has answered. A level change, a trash or a new ceiling updates
+    those rows, so it waits for the request in flight, and the request carries
+    only what may be sent at that moment. Chunks of items that may no longer be
+    sent, or that are gone, are missing from the result.
+    """
+    async with SessionLocal() as session:
+        workspace = await session.scalar(
+            select(Workspace).where(Workspace.id == workspace_id).with_for_update(read=True)
+        )
+        if workspace is None:
+            return {}
+        ceiling = ceiling_of(workspace)
+        items = {
+            row.id: row
+            for row in await session.execute(
+                select(MemoryItem.id, MemoryItem.title, MemoryItem.level_rank)
+                .where(
+                    MemoryItem.id.in_(list({chunk.item_id for chunk in chunks})),
+                    MemoryItem.trashed_at.is_(None),
+                )
+                .order_by(MemoryItem.id)
+                .with_for_update(read=True)
+            )
+            if not _above(row.level_rank, ceiling)
+        }
+        # Read after the locks: the chunks as they are now.
+        rows = await session.execute(
+            select(MemoryChunk.id, MemoryChunk.item_id, MemoryChunk.body).where(
+                MemoryChunk.id.in_([chunk.id for chunk in chunks]),
+                MemoryChunk.item_id.in_(list(items)),
+            )
+        )
+        received: dict[uuid.UUID, tuple[list[float] | None, str, int]] = {}
+        texts, targets, levels = [], [], []
+        for row in rows:
+            text = embedding_input(items[row.item_id].title or "", row.body)
+            if text:
+                texts.append(text)
+                targets.append(row.id)
+                levels.append(items[row.item_id].level_rank)
+            else:
+                received[row.id] = (None, model, dimensions)
+        if texts:
+            try:
+                async with asyncio.timeout(REQUEST_TIMEOUT_SECONDS):
+                    result = await llm.embed(
+                        texts,
+                        feature="search.index",
+                        max_level_rank=max(levels),
+                        workspace_id=workspace_id,
+                    )
+            except TimeoutError:
+                raise llm.ProviderError(
+                    "The provider did not answer in time", retryable=True
+                ) from None
+            for chunk_id, vector in zip(targets, result.vectors, strict=True):
+                received[chunk_id] = (vector, result.model, result.dimensions)
+        await session.commit()
+    return received
+
+
 async def _embed_batch(workspace_id: uuid.UUID) -> bool:
     """Embed one batch of pending items of a workspace. False when nothing is left."""
     async with SessionLocal() as session:
@@ -402,7 +479,6 @@ async def _embed_batch(workspace_id: uuid.UUID) -> bool:
                     IndexedItem.content_hash,
                     MemoryItem.id.label("item_id"),
                     MemoryItem.level_rank,
-                    MemoryItem.title,
                 )
                 .join(MemoryItem, MemoryItem.id == IndexedItem.item_id)
                 .where(
@@ -433,7 +509,7 @@ async def _embed_batch(workspace_id: uuid.UUID) -> bool:
         eligible = {row.item_id: row for row in rows if not _above(row.level_rank, ceiling)}
         chunks = (
             await session.execute(
-                select(MemoryChunk.id, MemoryChunk.item_id, MemoryChunk.body)
+                select(MemoryChunk.id, MemoryChunk.item_id)
                 .where(
                     MemoryChunk.item_id.in_(list(eligible)),
                     or_(
@@ -457,22 +533,15 @@ async def _embed_batch(workspace_id: uuid.UUID) -> bool:
             size += len(item_chunks)
         await session.commit()
 
-    texts, targets = [], []
-    for item_id, item_chunks in batch.items():
-        for chunk in item_chunks:
-            text = embedding_input(eligible[item_id].title or "", chunk.body)
-            if text:
-                texts.append(text)
-                targets.append(chunk.id)
     entry_ids = [eligible[item_id].id for item_id in batch]
-    vectors: list[list[float]] = []
-    if texts:
+    pending = [chunk for item_chunks in batch.values() for chunk in item_chunks]
+    received: dict[uuid.UUID, tuple[list[float] | None, str, int]] = {}
+    # One provider request at a time, each checked just before it leaves.
+    per_request = llm_providers.EMBEDDING_BATCH_SIZE
+    for start in range(0, len(pending), per_request):
         try:
-            result = await llm.embed(
-                texts,
-                feature="search.index",
-                max_level_rank=max(eligible[item_id].level_rank for item_id in batch),
-                workspace_id=workspace_id,
+            received |= await _embed_request(
+                workspace_id, pending[start : start + per_request], model, dimensions
             )
         except llm.NotConfigured:
             async with SessionLocal() as session:
@@ -502,7 +571,6 @@ async def _embed_batch(workspace_id: uuid.UUID) -> bool:
             if error.retryable:
                 raise
             return False
-        vectors, model, dimensions = result.vectors, result.model, result.dimensions
 
     async with SessionLocal() as session:
         current = {
@@ -514,27 +582,28 @@ async def _embed_batch(workspace_id: uuid.UUID) -> bool:
         written = set()
         for item_id in batch:
             entry = current.get(eligible[item_id].id)
-            # Changed meanwhile: its new chunks wait for the next batch.
+            # Changed meanwhile, or not sent in full: its new chunks wait for the next batch.
             if (
                 entry is None
                 or entry.embedding_state is not EmbeddingState.PENDING
                 or entry.content_hash != eligible[item_id].content_hash
+                or any(chunk.id not in received for chunk in batch[item_id])
             ):
                 continue
             written.add(item_id)
             entry.embedding_state = EmbeddingState.EMBEDDED
             entry.embedding_error = None
             entry.embedding_attempts = 0
-        vector_of = dict(zip(targets, vectors, strict=True))
         for item_id in written:
             for chunk in batch[item_id]:
+                vector, chunk_model, chunk_dimensions = received[chunk.id]
                 await session.execute(
                     update(MemoryChunk)
                     .where(MemoryChunk.id == chunk.id)
                     .values(
-                        embedding=vector_of.get(chunk.id),
-                        embedding_model=model,
-                        embedding_dimensions=dimensions,
+                        embedding=vector,
+                        embedding_model=chunk_model,
+                        embedding_dimensions=chunk_dimensions,
                     )
                 )
         await session.commit()
