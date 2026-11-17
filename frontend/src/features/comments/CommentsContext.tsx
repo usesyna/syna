@@ -2,6 +2,7 @@ import type { BlockNoteEditor } from '@blocknote/core'
 import { useQueryClient } from '@tanstack/react-query'
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
+import { flushSync } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import { api, unwrap } from '@/api/client'
 import { errorMessage } from '@/api/errors'
@@ -240,8 +241,14 @@ export function CommentsProvider({
     if (draft) removeAnchor(editor, draft.id)
     const id = crypto.randomUUID()
     addAnchor(editor, passage, id)
-    setDraft({ id, quote: passage.quote.slice(0, 1000) })
-    setActiveId(id)
+    // The passage is no longer selected, so a key pressed before the comment box
+    // takes the focus cannot replace it.
+    editor._tiptapEditor.commands.setTextSelection(passage.to)
+    // The box renders now, and takes the focus within the same keystroke.
+    flushSync(() => {
+      setDraft({ id, quote: passage.quote.slice(0, 1000) })
+      setActiveId(id)
+    })
     return true
   }, [editor, canAnchor, draft])
 

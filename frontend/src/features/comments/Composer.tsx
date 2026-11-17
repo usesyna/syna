@@ -1,5 +1,5 @@
 import { ArrowUp, FileText, TriangleAlert } from 'lucide-react'
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { errorMessage } from '@/api/errors'
@@ -99,7 +99,7 @@ export function Composer({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!autoFocus && focusRequest === undefined) return
     const root = inputRef.current
     if (!root) return

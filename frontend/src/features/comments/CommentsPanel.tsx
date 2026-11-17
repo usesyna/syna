@@ -51,11 +51,22 @@ export function CommentsPanel() {
   const phone = useMediaQuery(NARROW_SCREEN)
   if (!comments) return null
   return (
-    <DialogPrimitive.Root open={comments.panelOpen} onOpenChange={comments.setPanelOpen}>
+    // Not modal: the text stays usable beside it, and so do the toasts with their Undo.
+    <DialogPrimitive.Root
+      modal={false}
+      open={comments.panelOpen}
+      onOpenChange={comments.setPanelOpen}
+    >
       <DialogPrimitive.Portal>
-        <DialogPrimitive.Overlay className="fixed inset-0 z-40 bg-overlay xl:bg-transparent" />
         <DialogPrimitive.Content
           aria-describedby={undefined}
+          onInteractOutside={(event) => {
+            const target = event.target as Element | null
+            // An Undo in a toast, or a highlighted passage, keeps the panel open.
+            if (target?.closest?.('[data-swipe-direction], [data-comment-thread]')) {
+              event.preventDefault()
+            }
+          }}
           className={cn(
             'fixed z-40 flex flex-col bg-panel shadow-dialog outline-none',
             phone
