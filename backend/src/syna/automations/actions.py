@@ -831,6 +831,19 @@ class BlockRemoved(Exception):
     """Someone removed the block from its page: the rule has nowhere to write."""
 
 
+def _preview_write(
+    ctx: RunContext,
+    binding: AutomationPageBlock | None,
+    statements: list[tuple[str, list[uuid.UUID]]],
+) -> None:
+    """A dry run of a block: it would be written, unless it already holds just this."""
+    status = "ready" if statements else "empty"
+    if binding is not None and binding.content_hash == living.content_hash(statements, status):
+        ctx.skip("unchanged")
+    else:
+        ctx.written += 1
+
+
 async def living_block(ctx: RunContext) -> None:
     """Write the block of a page from the passages that answer the rule's instruction.
 
@@ -919,7 +932,7 @@ async def living_block(ctx: RunContext) -> None:
         )
     ctx.preview["statements"] = statements
     if ctx.dry_run:
-        ctx.written += 1
+        _preview_write(ctx, binding, statements)
         return
     assert binding is not None
     inputs = [source.item_id for source in sources]
@@ -1096,7 +1109,10 @@ async def digest(ctx: RunContext) -> None:
                 for item in changed
             ]
         ctx.preview.setdefault("statements", []).extend(statements)
-        if ctx.dry_run or binding is None:
+        if ctx.dry_run:
+            _preview_write(ctx, existing, statements)
+            continue
+        if binding is None:
             ctx.written += 1
             continue
         assert page is not None

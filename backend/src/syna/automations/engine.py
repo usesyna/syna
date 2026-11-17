@@ -770,6 +770,7 @@ async def dry_run(
         ],
         labels=preview.get("labels", []),
         recipient_ids=preview.get("recipient_ids", []),
+        unchanged=not ctx.written and ctx.skipped.get("unchanged", 0) > 0,
         connection_inputs=preview.get("connection_inputs"),
         statements=[
             AutomationDryRunStatement(text=text, source_ids=ids)

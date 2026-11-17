@@ -10,7 +10,14 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Annotated, Any, Literal, get_args
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    computed_field,
+    model_validator,
+)
 
 from syna.memory.schemas import MemoryItemOut
 
@@ -419,6 +426,12 @@ class AutomationRunOut(BaseModel):
     created_at: datetime
     finished_at: datetime | None
 
+    @computed_field
+    @property
+    def unchanged(self) -> bool:
+        """The run produced what was there already, so it wrote nothing."""
+        return self.written_count == 0 and self.skipped.get("unchanged", 0) > 0
+
 
 class AutomationRunPage(BaseModel):
     items: list[AutomationRunOut]
@@ -471,6 +484,10 @@ class AutomationDryRun(BaseModel):
     action: str
     status: Literal["would_write", "nothing_to_do", "skipped"]
     skipped: dict[str, int]
+    unchanged: bool = Field(
+        default=False,
+        description="What the rule would write is what is there already: nothing would change.",
+    )
     summary: str | None = None
     facts: list[AutomationDryRunFact] = Field(default_factory=list)
     labels: list[str] = Field(default_factory=list)

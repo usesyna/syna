@@ -787,3 +787,80 @@ async def test_a_living_block_carries_a_state_clients_can_translate(
     await run_due()
     assert await api_states(world.editor, page) == ["empty"]
     assert block_state(await stored(world.editor, page)) == "empty"
+
+
+# --- A refresh that changes nothing --------------------------------------------------
+
+
+async def test_a_refresh_that_produced_the_same_block_says_so(
+    world: World, model: FakeModel, db: AsyncSession
+) -> None:
+    await only_defaults(world.acme)
+    await note(db, world.editor, world.general, "Contract", f"{INSTRUCTION}: contract ends")
+    page = await create(world.editor, world.general, "Risks")
+    rule = (await place(world.editor, page)).json()
+    await run_due()
+    version = (await world.editor.client.get(f"/pages/{page['id']}/content")).json()["version"]
+    revisions = (await world.editor.client.get(f"/pages/{page['id']}/revisions")).json()
+
+    # What the refresh would do, before it is done: the same.
+    dry = f"/automation-rules/{rule['id']}/dry-run"
+    same = (await world.editor.client.post(dry, json={})).json()
+    assert (same["status"], same["unchanged"], same["skipped"]) == (
+        "skipped",
+        True,
+        {"unchanged": 1},
+    )
+    assert same["statements"]
+
+    await world.editor.client.post(f"/automation-rules/{rule['id']}/run")
+    await run_due()
+    first, second = await runs_of(rule["id"])
+    assert (first.written_count, first.skipped) == (1, {})
+    assert (second.written_count, second.skipped) == (0, {"unchanged": 1})
+    listed = (await world.editor.client.get(f"/automation-rules/{rule['id']}/runs")).json()
+    assert [(run["unchanged"], run["written_count"]) for run in listed["items"]] == [
+        (True, 0),
+        (False, 1),
+    ]
+    # The page was not written again: same version, no new revision.
+    after = (await world.editor.client.get(f"/pages/{page['id']}/content")).json()
+    assert after["version"] == version
+    assert (await world.editor.client.get(f"/pages/{page['id']}/revisions")).json() == revisions
+
+    # Once the sources differ the preview says the block would change.
+    await note(db, world.editor, world.general, "Backups", f"{INSTRUCTION}: no backups")
+    model.replies.append(
+        lambda body: {
+            "statements": [{"text": "Two risks.", "source_ids": FakeModel.source_ids(body)}]
+        }
+    )
+    changed = (await world.editor.client.post(dry, json={})).json()
+    assert (changed["status"], changed["unchanged"]) == ("would_write", False)
+
+
+async def test_an_item_rule_that_would_write_what_is_there_says_so(
+    world: World, model: FakeModel, db: AsyncSession
+) -> None:
+    await only_defaults(world.acme)
+    rule = await create_rule(
+        world.editor,
+        world.acme,
+        name="Summaries",
+        project_id=world.general,
+        trigger={"type": "manual"},
+        action={"type": "summarise", "min_chars": 10},
+    )
+    item = await note(db, world.editor, world.general, "Plan", LONG)
+    dry = f"/automation-rules/{rule['id']}/dry-run"
+
+    first = (await world.editor.client.post(dry, json={"item_id": str(item.id)})).json()
+    assert (first["status"], first["unchanged"]) == ("would_write", False)
+    await memory.set_summary(db, item.id, first["summary"])
+    await db.commit()
+    again = (await world.editor.client.post(dry, json={"item_id": str(item.id)})).json()
+    assert (again["status"], again["unchanged"], again["skipped"]) == (
+        "skipped",
+        True,
+        {"unchanged": 1},
+    )
