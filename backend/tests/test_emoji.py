@@ -178,3 +178,33 @@ async def test_a_bot_uses_the_custom_emoji_of_its_workspace_without_listing_them
     # Listing and managing them is for people.
     listed = await client.get(f"/workspaces/{world.acme}/emoji")
     assert listed.json()["code"] == "bot.not_allowed"
+
+
+async def test_a_workspace_has_a_ceiling_of_custom_emoji(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(get_settings(), "custom_emoji_max_per_workspace", 2)
+    assert (await add(world.editor, world.acme, "first-one")).status_code == 201
+    assert (await add(world.viewer, world.acme, "second-one")).status_code == 201
+    third = await add(world.editor, world.acme, "third-one")
+    assert third.status_code == 409
+    assert third.json()["code"] == "emoji.too_many"
+    assert third.json()["params"] == {"max": 2}
+    # Another workspace has its own.
+    assert (await add(world.owner, world.other, "third-one")).status_code == 201
+
+
+async def test_uploads_are_throttled_per_person(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from syna.messaging import emoji
+    from syna.ratelimit import RateLimiter
+
+    monkeypatch.setattr(emoji, "uploads", RateLimiter(limit=2, window=60))
+    assert (await add(world.editor, world.acme, "a1")).status_code == 201
+    assert (await add(world.editor, world.acme, "a2")).status_code == 201
+    third = await add(world.editor, world.acme, "a3")
+    assert third.status_code == 429
+    assert third.json()["code"] == "emoji.rate_limited"
+    assert "retry-after" in third.headers
+    assert (await add(world.viewer, world.acme, "b1")).status_code == 201

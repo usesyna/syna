@@ -27,6 +27,9 @@ MAX_SCHEDULED_MESSAGES_PER_PERSON = 100
 # A custom emoji: the bytes of its image, and its width and height in pixels.
 EMOJI_MAX_BYTES = 128 * 1024
 EMOJI_MAX_PIXELS = 128
+# Custom emoji one person may add per minute (the ceiling per workspace is a setting,
+# ``SYNA_CUSTOM_EMOJI_MAX_PER_WORKSPACE``).
+EMOJI_UPLOADS_PER_MINUTE = 30
 # Room for the multipart envelope and the form fields around an uploaded file.
 MULTIPART_ENVELOPE = 64 * 1024
 # The body of a request to the incoming webhook of a channel (``syna.messaging.hooks``).
