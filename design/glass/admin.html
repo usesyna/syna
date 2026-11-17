@@ -50,8 +50,9 @@
 .lvl__count { margin-left: auto; color: var(--color-fg-muted); font-size: var(--text-xs); }
 .meter { height: 2px; border-radius: 1px; background: var(--color-muted); overflow: hidden; }
 .meter > span { display: block; height: 100%; border-radius: 1px; background: var(--level); opacity: 0.7; }
-.lvl--edit { grid-template-columns: 20px minmax(0, 1fr); padding: var(--space-3) 0; background: var(--color-subtle); margin: 0 calc(var(--space-3) * -1); padding-left: var(--space-3); padding-right: var(--space-3); }
+.lvl--edit { grid-template-columns: 20px minmax(0, 1fr); align-items: start; padding: var(--space-3) 0; background: var(--color-subtle); margin: 0 calc(var(--space-3) * -1); padding-left: var(--space-3); padding-right: var(--space-3); }
 .lvl__form { display: grid; gap: var(--space-2); }
+.lvl--edit .lvl__rank { line-height: 32px; }
 .swatches { display: flex; gap: var(--space-1-5); }
 .swatch { width: 20px; height: 20px; border-radius: 50%; background: var(--c); box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.12); }
 .swatch[aria-checked="true"] { box-shadow: 0 0 0 2px var(--color-subtle), 0 0 0 4px var(--c); }
@@ -66,7 +67,13 @@
 .bulk .sep { width: 1px; height: 18px; background: var(--glass-divider); margin: 0 var(--space-1); }
 
 @media (max-width: 1240px) { .cols { grid-template-columns: minmax(0, 1fr); } .c-proj, .c-seen { display: none; } }
-@media (max-width: 760px) { .view { padding: var(--space-4) var(--space-4) 120px; } .toolbar .input-wrap { display: none; } }
+@media (max-width: 760px) {
+  .view { padding: var(--space-4) var(--space-4) 120px; } .toolbar .input-wrap { display: none; }
+  .tabs { overflow-x: auto; scrollbar-width: none; }
+  .people th:first-child, .people td:first-child, .people th:nth-child(3), .people td:nth-child(3), .bulk { display: none; }
+  .people th:nth-child(2), .people td:nth-child(2) { padding-left: 0; }
+  .people tbody tr.is-selected { background: none; }
+}
 </style>
 </head>
 <body>
@@ -80,6 +87,7 @@
     <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/></symbol>
     <symbol id="i-chev-d" viewBox="0 0 24 24"><path d="m7 10 5 5 5-5"/></symbol>
     <symbol id="i-chev-r" viewBox="0 0 24 24"><path d="m10 7 5 5-5 5"/></symbol>
+    <symbol id="i-updown" viewBox="0 0 24 24"><path d="m8 9.5 4-4 4 4"/><path d="m8 14.5 4 4 4-4"/></symbol>
     <symbol id="i-page" viewBox="0 0 24 24"><path d="M6.5 3.5h7l4.5 4.5v11a1.5 1.5 0 0 1-1.5 1.5h-10A1.5 1.5 0 0 1 5 19V5a1.5 1.5 0 0 1 1.5-1.5Z"/><path d="M13.5 3.5V8H18M8.5 12.5h7M8.5 16h5"/></symbol>
     <symbol id="i-db" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M3.5 9.5h17M3.5 14.5h17M9.5 9.5v10"/></symbol>
     <symbol id="i-wb" viewBox="0 0 24 24"><rect x="3.5" y="4" width="17" height="13" rx="2.5"/><path d="M8 21l2-4M16 21l-2-4"/><path d="M7.5 12.5c1.5-3 3-3 4 0s2.5 3 4.5-2"/></symbol>
@@ -268,7 +276,7 @@
               <tbody>
                 <tr class="">
                   <td><label class="check"><input type="checkbox" aria-label="Select Marta Rossi" disabled><span class="check__box"><svg class="icon"><use href="#i-check"/></svg></span></label></td>
-                  <td><div class="cell-person"><span class="avatar id-2">MR</span><div class="cell-person__text"><span class="cell-person__name">Marta Rossi <span class="subtle" style="font-weight:400">(you)</span></span><span class="cell-person__mail">marta.rossi@larkfield.example</span></div></div></td>
+                  <td><div class="cell-person"><span class="avatar id-2">MR</span><div class="cell-person__text"><span class="cell-person__name">Marta Rossi <span class="subtle" style="font-weight:400">(you)</span></span><span class="cell-person__mail">marta.rossi@larkfield.example</span><span class="cell-person__role">Owner</span></div></div></td>
                   <td><span style="font-weight:500">Owner</span></td>
                   <td><span class="everything"><svg class="icon icon--xs"><use href="#i-lvl-3"/></svg>Everything</span></td>
                   <td class="right num muted c-proj">6</td>
@@ -277,7 +285,7 @@
                 </tr>
                 <tr class="">
                   <td><label class="check"><input type="checkbox" aria-label="Select Luca Bianchi"><span class="check__box"><svg class="icon"><use href="#i-check"/></svg></span></label></td>
-                  <td><div class="cell-person"><span class="avatar id-4">LB</span><div class="cell-person__text"><span class="cell-person__name">Luca Bianchi</span><span class="cell-person__mail">luca.bianchi@larkfield.example</span></div></div></td>
+                  <td><div class="cell-person"><span class="avatar id-4">LB</span><div class="cell-person__text"><span class="cell-person__name">Luca Bianchi</span><span class="cell-person__mail">luca.bianchi@larkfield.example</span><span class="cell-person__role">Admin</span></div></div></td>
                   <td><label class="select select--inline"><span class="sr-only">Role of Luca Bianchi</span><select><option selected>Admin</option><option>Editor</option><option>Viewer</option></select><svg class="icon icon--sm"><use href="#i-chev-d"/></svg></label></td>
                   <td><button class="level level--restricted clear-btn" aria-label="Clearance: Restricted. Change"><svg class="icon"><use href="#i-lvl-2"/></svg>Restricted<svg class="icon chev"><use href="#i-chev-d"/></svg></button></td>
                   <td class="right num muted c-proj">5</td>
@@ -286,7 +294,7 @@
                 </tr>
                 <tr class="is-selected">
                   <td><label class="check"><input type="checkbox" aria-label="Select Sara Conti" checked><span class="check__box"><svg class="icon"><use href="#i-check"/></svg></span></label></td>
-                  <td><div class="cell-person"><span class="avatar id-5">SC</span><div class="cell-person__text"><span class="cell-person__name">Sara Conti</span><span class="cell-person__mail">sara.conti@larkfield.example</span></div></div></td>
+                  <td><div class="cell-person"><span class="avatar id-5">SC</span><div class="cell-person__text"><span class="cell-person__name">Sara Conti</span><span class="cell-person__mail">sara.conti@larkfield.example</span><span class="cell-person__role">Editor</span></div></div></td>
                   <td><label class="select select--inline"><span class="sr-only">Role of Sara Conti</span><select><option>Admin</option><option selected>Editor</option><option>Viewer</option></select><svg class="icon icon--sm"><use href="#i-chev-d"/></svg></label></td>
                   <td><button class="level level--confidential clear-btn" aria-label="Clearance: Confidential. Change"><svg class="icon"><use href="#i-lvl-3"/></svg>Confidential<svg class="icon chev"><use href="#i-chev-d"/></svg></button></td>
                   <td class="right num muted c-proj">4</td>
@@ -295,7 +303,7 @@
                 </tr>
                 <tr class="">
                   <td><label class="check"><input type="checkbox" aria-label="Select Jonas Weber"><span class="check__box"><svg class="icon"><use href="#i-check"/></svg></span></label></td>
-                  <td><div class="cell-person"><span class="avatar id-6">JW</span><div class="cell-person__text"><span class="cell-person__name">Jonas Weber</span><span class="cell-person__mail">jonas.weber@larkfield.example</span></div></div></td>
+                  <td><div class="cell-person"><span class="avatar id-6">JW</span><div class="cell-person__text"><span class="cell-person__name">Jonas Weber</span><span class="cell-person__mail">jonas.weber@larkfield.example</span><span class="cell-person__role">Editor</span></div></div></td>
                   <td><label class="select select--inline"><span class="sr-only">Role of Jonas Weber</span><select><option>Admin</option><option selected>Editor</option><option>Viewer</option></select><svg class="icon icon--sm"><use href="#i-chev-d"/></svg></label></td>
                   <td><button class="level level--internal clear-btn" aria-label="Clearance: Internal. Change"><svg class="icon"><use href="#i-lvl-1"/></svg>Internal<svg class="icon chev"><use href="#i-chev-d"/></svg></button></td>
                   <td class="right num muted c-proj">3</td>
@@ -304,7 +312,7 @@
                 </tr>
                 <tr class="is-selected">
                   <td><label class="check"><input type="checkbox" aria-label="Select Amara Okafor" checked><span class="check__box"><svg class="icon"><use href="#i-check"/></svg></span></label></td>
-                  <td><div class="cell-person"><span class="avatar id-1">AO</span><div class="cell-person__text"><span class="cell-person__name">Amara Okafor</span><span class="cell-person__mail">amara.okafor@larkfield.example</span></div></div></td>
+                  <td><div class="cell-person"><span class="avatar id-1">AO</span><div class="cell-person__text"><span class="cell-person__name">Amara Okafor</span><span class="cell-person__mail">amara.okafor@larkfield.example</span><span class="cell-person__role">Editor</span></div></div></td>
                   <td><label class="select select--inline"><span class="sr-only">Role of Amara Okafor</span><select><option>Admin</option><option selected>Editor</option><option>Viewer</option></select><svg class="icon icon--sm"><use href="#i-chev-d"/></svg></label></td>
                   <td><button class="level level--restricted clear-btn" aria-label="Clearance: Restricted. Change"><svg class="icon"><use href="#i-lvl-2"/></svg>Restricted<svg class="icon chev"><use href="#i-chev-d"/></svg></button></td>
                   <td class="right num muted c-proj">4</td>
@@ -313,7 +321,7 @@
                 </tr>
                 <tr class="">
                   <td><label class="check"><input type="checkbox" aria-label="Select Priya Nair"><span class="check__box"><svg class="icon"><use href="#i-check"/></svg></span></label></td>
-                  <td><div class="cell-person"><span class="avatar id-3">PN</span><div class="cell-person__text"><span class="cell-person__name">Priya Nair</span><span class="cell-person__mail">priya.nair@larkfield.example</span></div></div></td>
+                  <td><div class="cell-person"><span class="avatar id-3">PN</span><div class="cell-person__text"><span class="cell-person__name">Priya Nair</span><span class="cell-person__mail">priya.nair@larkfield.example</span><span class="cell-person__role">Editor</span></div></div></td>
                   <td><label class="select select--inline"><span class="sr-only">Role of Priya Nair</span><select><option>Admin</option><option selected>Editor</option><option>Viewer</option></select><svg class="icon icon--sm"><use href="#i-chev-d"/></svg></label></td>
                   <td><button class="level level--internal clear-btn" aria-label="Clearance: Internal. Change"><svg class="icon"><use href="#i-lvl-1"/></svg>Internal<svg class="icon chev"><use href="#i-chev-d"/></svg></button></td>
                   <td class="right num muted c-proj">2</td>
@@ -322,7 +330,7 @@
                 </tr>
                 <tr class="">
                   <td><label class="check"><input type="checkbox" aria-label="Select Tomás Herrera"><span class="check__box"><svg class="icon"><use href="#i-check"/></svg></span></label></td>
-                  <td><div class="cell-person"><span class="avatar id-5">TH</span><div class="cell-person__text"><span class="cell-person__name">Tomás Herrera</span><span class="cell-person__mail">tomas.herrera@larkfield.example</span></div></div></td>
+                  <td><div class="cell-person"><span class="avatar id-5">TH</span><div class="cell-person__text"><span class="cell-person__name">Tomás Herrera</span><span class="cell-person__mail">tomas.herrera@larkfield.example</span><span class="cell-person__role">Viewer</span></div></div></td>
                   <td><label class="select select--inline"><span class="sr-only">Role of Tomás Herrera</span><select><option>Admin</option><option>Editor</option><option selected>Viewer</option></select><svg class="icon icon--sm"><use href="#i-chev-d"/></svg></label></td>
                   <td><button class="level level--internal clear-btn" aria-label="Clearance: Internal. Change"><svg class="icon"><use href="#i-lvl-1"/></svg>Internal<svg class="icon chev"><use href="#i-chev-d"/></svg></button></td>
                   <td class="right num muted c-proj">2</td>
@@ -331,7 +339,7 @@
                 </tr>
                 <tr class="">
                   <td><label class="check"><input type="checkbox" aria-label="Select Elin Sjöberg"><span class="check__box"><svg class="icon"><use href="#i-check"/></svg></span></label></td>
-                  <td><div class="cell-person"><span class="avatar id-4">ES</span><div class="cell-person__text"><span class="cell-person__name">Elin Sjöberg</span><span class="cell-person__mail">elin.sjoberg@larkfield.example</span></div></div></td>
+                  <td><div class="cell-person"><span class="avatar id-4">ES</span><div class="cell-person__text"><span class="cell-person__name">Elin Sjöberg</span><span class="cell-person__mail">elin.sjoberg@larkfield.example</span><span class="cell-person__role">Editor</span></div></div></td>
                   <td><label class="select select--inline"><span class="sr-only">Role of Elin Sjöberg</span><select><option>Admin</option><option selected>Editor</option><option>Viewer</option></select><svg class="icon icon--sm"><use href="#i-chev-d"/></svg></label></td>
                   <td><button class="level level--internal clear-btn" aria-label="Clearance: Internal. Change"><svg class="icon"><use href="#i-lvl-1"/></svg>Internal<svg class="icon chev"><use href="#i-chev-d"/></svg></button></td>
                   <td class="right num muted c-proj">3</td>
@@ -340,7 +348,7 @@
                 </tr>
                 <tr class="">
                   <td><label class="check"><input type="checkbox" aria-label="Select Dario Kessler"><span class="check__box"><svg class="icon"><use href="#i-check"/></svg></span></label></td>
-                  <td><div class="cell-person"><span class="avatar id-1">DK</span><div class="cell-person__text"><span class="cell-person__name">Dario Kessler</span><span class="cell-person__mail">dario.kessler@larkfield.example</span></div></div></td>
+                  <td><div class="cell-person"><span class="avatar id-1">DK</span><div class="cell-person__text"><span class="cell-person__name">Dario Kessler</span><span class="cell-person__mail">dario.kessler@larkfield.example</span><span class="cell-person__role">Viewer</span></div></div></td>
                   <td><label class="select select--inline"><span class="sr-only">Role of Dario Kessler</span><select><option>Admin</option><option>Editor</option><option selected>Viewer</option></select><svg class="icon icon--sm"><use href="#i-chev-d"/></svg></label></td>
                   <td><button class="level level--public clear-btn" aria-label="Clearance: Public. Change"><svg class="icon"><use href="#i-lvl-0"/></svg>Public<svg class="icon chev"><use href="#i-chev-d"/></svg></button></td>
                   <td class="right num muted c-proj">1</td>
@@ -349,7 +357,7 @@
                 </tr>
                 <tr class="is-off">
                   <td><label class="check"><input type="checkbox" aria-label="Select Hana Mori"><span class="check__box"><svg class="icon"><use href="#i-check"/></svg></span></label></td>
-                  <td><div class="cell-person"><span class="avatar id-6">HM</span><div class="cell-person__text"><span class="cell-person__name">Hana Mori <span class="badge badge--warning" style="margin-left:6px">Deactivated</span></span><span class="cell-person__mail">hana.mori@larkfield.example</span></div></div></td>
+                  <td><div class="cell-person"><span class="avatar id-6">HM</span><div class="cell-person__text"><span class="cell-person__name">Hana Mori <span class="badge badge--warning" style="margin-left:6px">Deactivated</span></span><span class="cell-person__mail">hana.mori@larkfield.example</span><span class="cell-person__role">Editor</span></div></div></td>
                   <td><label class="select select--inline"><span class="sr-only">Role of Hana Mori</span><select disabled><option>Admin</option><option selected>Editor</option><option>Viewer</option></select><svg class="icon icon--sm"><use href="#i-chev-d"/></svg></label></td>
                   <td><button class="level level--internal clear-btn" aria-label="Clearance: Internal. Change" disabled><svg class="icon"><use href="#i-lvl-1"/></svg>Internal<svg class="icon chev"><use href="#i-chev-d"/></svg></button></td>
                   <td class="right num muted c-proj">2</td>
