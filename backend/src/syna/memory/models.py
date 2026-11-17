@@ -82,6 +82,12 @@ class MemoryItem(UpdatedAtMixin, Base):
             ["confidentiality_levels.workspace_id", "confidentiality_levels.rank"],
             name="fk_memory_items_level",
         ),
+        # No ON DELETE action: an audience cannot go away and leave its content public.
+        ForeignKeyConstraint(
+            ["workspace_id", "audience_id"],
+            ["audiences.workspace_id", "audiences.id"],
+            name="fk_memory_items_audience",
+        ),
         # Target of the composite foreign keys that keep parents, evidence and
         # facts inside one project.
         UniqueConstraint("project_id", "id"),
@@ -131,6 +137,11 @@ class MemoryItem(UpdatedAtMixin, Base):
             postgresql_where=text("trashed_at IS NOT NULL"),
         ),
         Index(
+            "ix_memory_items_audience_id",
+            "audience_id",
+            postgresql_where=text("audience_id IS NOT NULL"),
+        ),
+        Index(
             "ix_memory_items_pending_review",
             "project_id",
             postgresql_where=text("review_status = 'pending'"),
@@ -141,6 +152,9 @@ class MemoryItem(UpdatedAtMixin, Base):
     workspace_id: Mapped[uuid.UUID] = mapped_column()
     project_id: Mapped[uuid.UUID] = mapped_column()
     level_rank: Mapped[int] = mapped_column(Integer)
+    # Set for content of a private channel or a direct conversation: only the
+    # members of the audience read it (see syna.permissions.audience_visible).
+    audience_id: Mapped[uuid.UUID | None] = mapped_column()
 
     # Where it comes from: a connector key (github, jira, webhook), or ingest,
     # manual, mcp, automation, page.
