@@ -167,11 +167,12 @@ async def test_every_page_has_a_mirror_with_its_project_level_and_title(
 ) -> None:
     pages = {
         kind: await create(world.editor, world.general, f"A {kind}", kind=kind)
-        for kind in ("doc", "database", "whiteboard", "row")
+        # Rows are created in their database (see test_database_memory).
+        for kind in ("doc", "database", "whiteboard")
     }
     board = await create(world.owner, world.general, "Board", level_rank=30)
 
-    assert await mirrors(db) == 5
+    assert await mirrors(db) == 4
     for kind, page in pages.items():
         item = await mirror_of(db, page["id"])
         assert (item.title, item.kind, item.source_type, item.item_type) == (
