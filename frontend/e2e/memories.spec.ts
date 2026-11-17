@@ -68,7 +68,7 @@ test('the list shows imported items, filters by source and opens one from the ke
   await expect(list.getByRole('link', { name: /ATL-142 Rotate the signing keys/ })).toBeVisible()
   await expect(list.getByRole('link', { name: /Add OIDC provider/ })).toBeVisible()
 
-  await page.getByRole('button', { name: 'Source' }).click()
+  await page.getByRole('button', { name: 'Source', exact: true }).click()
   await page.getByRole('menuitemradio', { name: 'Jira' }).click()
   await expect(page).toHaveURL(/source=jira/)
   await expect(list.getByRole('link', { name: /Add OIDC provider/ })).toHaveCount(0)

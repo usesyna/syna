@@ -1,7 +1,628 @@
 {
   "title": "Sources",
-  "lead": "Sources bring tickets, pull requests, messages and documents into Syna and keep them in sync, each with the project it belongs to and its confidentiality level.",
-  "emptyTitle": "No sources connected",
-  "emptyBody": "Connecting GitHub, Jira or a webhook will happen here, in a few guided steps. Until then, you can capture knowledge by writing pages.",
-  "page": "Write a page"
+  "lead": "The tools your team already uses, connected to Syna and kept in sync. Each source imports into one project at one confidentiality level.",
+  "home": {
+    "connect": "Connect a source"
+  },
+  "empty": {
+    "title": "Bring in what your team already writes",
+    "body": "A source connects a tool like GitHub, Jira or Slack to Syna and keeps what it holds up to date, so answers can cite it. You choose what comes in, where it goes and who can read it.",
+    "askAdmin": "Sources are connected by workspace admins and editors. Ask one of them to connect the tools your team uses."
+  },
+  "overview": {
+    "label": "Overview of the workspace sources",
+    "shared": "Shared sources",
+    "attention": "Need attention",
+    "failedRuns": "Failed imports, last 24h",
+    "personal": "Personal sources",
+    "personalNote": "Personal sources belong to the people who connected them: you see how many there are, not what they import."
+  },
+  "groups": {
+    "shared": "Shared",
+    "sharedHelp": "Set up by admins for the whole workspace.",
+    "personal": "Yours",
+    "personalHelp": "Connected by you, managed by you."
+  },
+  "meta": {
+    "lastSuccess": "Last import",
+    "nextRun": "Next",
+    "never": "Not yet",
+    "items_one": "{{formatted}} item",
+    "items_other": "{{formatted}} items",
+    "itemsLabel": "Items"
+  },
+  "health": {
+    "short": {
+      "draft": "Setup not finished",
+      "running": "Importing",
+      "stopped": "Stopped",
+      "failing": "Last import failed",
+      "paused": "Paused",
+      "removing": "Being removed",
+      "waiting": "Waiting for the first import",
+      "live": "Listening",
+      "ok": "Up to date"
+    },
+    "sentence": {
+      "draft": "Setup isn't finished: check the connection, then start it.",
+      "running": "Importing now.",
+      "stopped": "Stopped until someone fixes the problem below and retries.",
+      "failing": "The last import failed. Syna tries again on its own.",
+      "paused": "Paused: nothing is imported until someone resumes it.",
+      "removing": "Being removed, together with what it imported.",
+      "waiting": "Waiting for the first import.",
+      "live": "Ready: changes arrive as the source sends them.",
+      "ok": "Up to date."
+    }
+  },
+  "problems": {
+    "authentication_failed": "Sign-in refused.",
+    "permission_denied": "Access refused.",
+    "invalid_configuration": "The settings need a fix.",
+    "check_failed": "The check didn't pass.",
+    "rate_limited": "The source asked Syna to slow down.",
+    "source_unavailable": "The source can't be reached.",
+    "unsupported": "Not supported.",
+    "webhook_rejected": "A request was refused.",
+    "source_error": "The source returned an error.",
+    "connector_missing": "This connector is no longer installed.",
+    "secrets_unreadable": "The saved credentials can't be read.",
+    "invalid_input": "Some of the input isn't valid.",
+    "internal_error": "Something went wrong in Syna."
+  },
+  "ops": {
+    "sync": "Sync now",
+    "full": "Import everything again…",
+    "pause": "Pause",
+    "resume": "Resume",
+    "retry": "Retry",
+    "open": "Open",
+    "continueSetup": "Continue setup",
+    "more": "More for {{name}}",
+    "undo": "Undo",
+    "done": {
+      "sync": "{{name}} is syncing",
+      "full": "{{name}} is importing everything again",
+      "pause": "{{name}} is paused",
+      "resume": "{{name}} is running again",
+      "retry": "{{name}} is trying again"
+    },
+    "failed": {
+      "sync": "Couldn't start the sync",
+      "full": "Couldn't start the full import",
+      "pause": "Couldn't pause",
+      "resume": "Couldn't resume",
+      "retry": "Couldn't retry"
+    }
+  },
+  "full": {
+    "title": "Import everything again?",
+    "body": "Syna reads everything from {{source}} again, updates what changed and removes what no longer exists there. Nothing you wrote in Syna is touched.",
+    "when": "Use it when something looks missing or out of date. It takes longer than a normal sync.",
+    "confirm": "Import everything again"
+  },
+  "catalogue": {
+    "title": "Connect a source",
+    "lead": "Pick the tool to connect. A few guided steps follow, and nothing is imported until you say so.",
+    "pick": "Pick a tool to start",
+    "search": "Search sources",
+    "noMatch": "Nothing matches “{{query}}”.",
+    "imports": "Imports {{what}}.",
+    "realtime": "Real-time updates",
+    "pushOnly": "Receives events",
+    "actions": "Can act in the tool",
+    "noAccessTitle": "Only admins and editors connect sources",
+    "noAccessBody": "Your role in this workspace lets you read what sources import. Ask an admin to connect the tool you need."
+  },
+  "connectors": {
+    "github": {
+      "name": "GitHub",
+      "description": "Issues, pull requests and their conversations, kept up to date.",
+      "imports": "issues, pull requests and comments"
+    },
+    "jira": {
+      "name": "Jira",
+      "description": "Issues and their comments from Jira Cloud projects.",
+      "imports": "issues and comments"
+    },
+    "confluence": {
+      "name": "Confluence",
+      "description": "Pages, blog posts and comments from Confluence Cloud spaces.",
+      "imports": "pages, blog posts and comments"
+    },
+    "linear": {
+      "name": "Linear",
+      "description": "Issues and their comments from Linear teams.",
+      "imports": "issues and comments"
+    },
+    "slack": {
+      "name": "Slack",
+      "description": "Conversations from the channels you choose, as readable threads and days.",
+      "imports": "channel threads and daily conversations"
+    },
+    "gmail": {
+      "name": "Gmail",
+      "description": "The conversations you label for Syna, one item per thread.",
+      "imports": "labelled email conversations"
+    },
+    "google_drive": {
+      "name": "Google Drive",
+      "description": "Docs, Sheets, Slides and text files from folders and shared drives.",
+      "imports": "documents, spreadsheets, presentations and text files"
+    },
+    "transcripts": {
+      "name": "Meeting transcripts",
+      "description": "Transcripts, summaries and action items from Fathom, Fireflies or any other tool.",
+      "imports": "meetings with their summary and action items"
+    },
+    "webhook": {
+      "name": "Webhook",
+      "description": "Anything that can send JSON: a pipeline, a form, a script.",
+      "imports": "one item per request"
+    }
+  },
+  "steps": {
+    "basics": "Basics",
+    "connect": "Connect",
+    "choose": "Choose",
+    "review": "Review and start",
+    "done": "Done"
+  },
+  "setup": {
+    "title": "Connect a source",
+    "eyebrow": "New source",
+    "progress": "Setup progress",
+    "stepOf": "Step {{step}} of {{total}}: {{name}}",
+    "stepDone": "(done)",
+    "allDone": "All done",
+    "continue": "Continue",
+    "back": "Back",
+    "cancel": "Cancel",
+    "unknownTitle": "This source isn't installed",
+    "unknownBody": "No connector called “{{key}}” is installed on this Syna. Pick one from the list.",
+    "backToCatalogue": "See the sources"
+  },
+  "basics": {
+    "title": "Name it and decide where it goes",
+    "lead": "Everything this source imports lands in one project, at one confidentiality level. You can change both later.",
+    "name": "Name",
+    "nameHelp": "How it shows up in Syna, for example “Platform repos” or “Support Jira”.",
+    "scope": "Who is it for?",
+    "scopes": {
+      "shared": "The workspace",
+      "sharedHelp": "Admins manage it; what it imports follows the project and the level below.",
+      "personal": "Just me",
+      "personalHelp": "You manage it with your own credentials. It stops if you leave the workspace."
+    },
+    "personalOnly": "As an editor you connect personal sources: you manage them with your own credentials.",
+    "sensitive": "Meetings often hold more than anyone would write down, so a higher level is suggested.",
+    "draftNote": "Saved as a draft: you can leave and come back."
+  },
+  "target": {
+    "project": "Project",
+    "projectHelp": "Imported items belong to this project, among the ones you can edit.",
+    "levelHelp": "People with access to {{project}} and cleared for {{level}} or higher will be able to read what it imports.",
+    "private": "Only I can read what it imports",
+    "privateSwitchHelp": "Turn it off to share the imports with everyone who can read the project at this level.",
+    "privateHelp": "Only you will be able to read what it imports, whatever the level.",
+    "onlyYou": "Only you",
+    "unknownProject": "Unknown project"
+  },
+  "connect": {
+    "title": "Connect it",
+    "lead": "Add the credentials and choose the settings of “{{name}}”. Syna checks them before going on.",
+    "credentials": "Credentials",
+    "settings": "Settings",
+    "saveAndCheck": "Save and check",
+    "checkAgain": "Check again",
+    "checking": "Checking with {{source}}…",
+    "ok": "It works.",
+    "stale": "You changed something since the last check: check again to go on.",
+    "correct": "Correct the fields above, then check again. Nothing you typed is lost."
+  },
+  "secrets": {
+    "set": "Saved",
+    "notSet": "Not set",
+    "replace": "Saved. Type to replace it",
+    "clear": "Remove",
+    "keep": "Keep"
+  },
+  "form": {
+    "more_one": "More settings",
+    "more_other": "More settings",
+    "example": "For example {{value}}",
+    "none": "None",
+    "onePerLine": "One per line.",
+    "errors": {
+      "required": "Fill this in to go on.",
+      "number": "Enter a number.",
+      "min": "Enter {{min}} or more.",
+      "max": "Enter {{max}} or less.",
+      "minLength_one": "Use at least {{count}} character.",
+      "minLength_other": "Use at least {{count}} characters.",
+      "pattern": "“{{value}}” doesn't look right: check the example."
+    }
+  },
+  "options": {
+    "skip": "Leave them out",
+    "import": "Import them",
+    "service_account": "Service account",
+    "oauth": "Google account (OAuth)",
+    "signature": "Signature",
+    "bearer": "Secret in the header",
+    "fathom": "Fathom",
+    "fireflies": "Fireflies",
+    "generic": "Any other tool"
+  },
+  "choose": {
+    "title": "Choose what to import",
+    "lead": "This is what the credentials can reach in {{source}}. Pick only what your team needs.",
+    "looking": "Looking at what's available…",
+    "search": "Filter the list",
+    "all": "Select all",
+    "allShown": "Select the ones shown",
+    "none": "Select none",
+    "found_one": "One found",
+    "found_other": "{{count}} found",
+    "selected_one": "{{formatted}} selected",
+    "selected_other": "{{formatted}} selected",
+    "pickOne": "Choose at least one",
+    "retry": "Look again",
+    "nothing": "The credentials work, but they don't reach anything to import yet. Type what to import below, or give the account access and look again.",
+    "openIn": "Open {{name}}"
+  },
+  "review": {
+    "title": "Review and start",
+    "lead": "Last look before the first import. Nothing has been imported yet.",
+    "what": "What",
+    "where": "Where",
+    "how": "How much",
+    "chosen_one": "{{formatted}} selected",
+    "chosen_other": "{{formatted}} selected",
+    "size_one": "About {{formatted}} item; the first import should take {{minutes}}.",
+    "size_other": "About {{formatted}} items; the first import should take {{minutes}}.",
+    "minutes_one": "about a minute",
+    "minutes_other": "about {{count}} minutes",
+    "unknownSize": "The size can't be known in advance; the first import shows it as it goes.",
+    "estimateFailed": "The size couldn't be estimated right now. The first import shows it as it goes.",
+    "pushOnly": "Nothing is imported until something is sent to its address.",
+    "audience": "Who will be able to read it",
+    "change": "Change {{what}}",
+    "changeShort": "Change",
+    "start": "Start importing",
+    "fix": "Back to the settings"
+  },
+  "audience": {
+    "total_one": "{{formatted}} person will be able to read what this source imports.",
+    "total_other": "{{formatted}} people will be able to read what this source imports.",
+    "nobody": "Nobody can read this project at this level yet.",
+    "private": "Only you will be able to read what this source imports.",
+    "privateNobody": "Nobody will be able to read what it imports: you can't read this project at this level yourself.",
+    "wide": "That's everyone, or nearly: make sure this is meant for the whole workspace.",
+    "byRole": "By role",
+    "byClearance": "By clearance",
+    "unlimited": "Unlimited",
+    "restricted_one": "What the source marks as restricted is kept at {{level}}: {{formatted}} person can read that.",
+    "restricted_other": "What the source marks as restricted is kept at {{level}}: {{formatted}} people can read that."
+  },
+  "interval": {
+    "label": "Check for changes",
+    "help": "How often Syna asks the source what changed.",
+    "minutes_one": "Every minute",
+    "minutes_other": "Every {{count}} minutes",
+    "hours_one": "Every hour",
+    "hours_other": "Every {{count}} hours",
+    "days_one": "Once a day",
+    "days_other": "Every {{count}} days",
+    "every_one": "Every minute",
+    "every_other": "Every {{count}} min"
+  },
+  "done": {
+    "title": "{{source}} is connected",
+    "pull": "The first import has started. You can leave this page: it carries on, and the status below updates on its own.",
+    "push": "Syna is ready to receive what {{source}} sends. Point it at the address below.",
+    "open": "Open the source",
+    "back": "Back to sources"
+  },
+  "webhook": {
+    "title": "Send events to Syna",
+    "titleOptional": "Get changes in real time",
+    "lead": "Point the sending system at this address. Every request is checked against the secret before it's read.",
+    "leadOptional": "Optional: with a webhook, changes arrive in seconds instead of at the next sync.",
+    "url": "Address to send to",
+    "secret": "Signed with: {{secret}}",
+    "secretMissing": "Save a {{secret}} in the settings first: requests without it are refused.",
+    "lastEvent": "Last request received",
+    "waiting": "Waiting for the first request…"
+  },
+  "guide": {
+    "title": "Where do I find this?",
+    "open": "Open {{product}}",
+    "github": {
+      "default": [
+        "On GitHub, create a fine-grained personal access token limited to the repositories Syna should import.",
+        "Give it read access to Metadata, Issues and Pull requests. Add write access to Issues only to create issues and comments from Syna.",
+        "Copy the token into Access token. A classic token with the `repo` scope works too.",
+        "On GitHub Enterprise Server, set the API address under More settings to `https://HOST/api/v3`."
+      ],
+      "webhook": [
+        "In the settings of the repository or the organization on GitHub, open Webhooks and add one.",
+        "Payload URL: the address above. Content type: `application/json`.",
+        "Secret: the same value you saved as Webhook secret.",
+        "Events: Issues, Issue comments and Pull requests."
+      ]
+    },
+    "jira": {
+      "default": [
+        "Sign in to your Atlassian account security page with the account Syna should use. A dedicated account makes it clear what Syna changed.",
+        "Choose Create API token (not the one with scopes), name it, pick an expiry date and copy it.",
+        "Paste the account email and the token here, and your site address in Jira site, such as `https://acme.atlassian.net`.",
+        "The account needs Browse projects on every project to import. Renew the token before it expires."
+      ],
+      "webhook": [
+        "A Jira administrator opens Settings, System, WebHooks and creates a webhook.",
+        "URL: the address above. Secret: the value you saved as Webhook secret.",
+        "Events: issue created, updated and deleted; comment created, updated and deleted.",
+        "Optionally, limit it with a JQL filter such as `project in (DOCS, OPS)`."
+      ]
+    },
+    "confluence": {
+      "default": [
+        "Sign in to your Atlassian account security page with the account Syna should use. A dedicated account makes it clear what Syna changed.",
+        "Choose Create API token (not the one with scopes), name it, pick an expiry date and copy it.",
+        "Paste the account email and the token here, and your site address in Confluence site, such as `https://acme.atlassian.net`.",
+        "The account needs View on every space to import: pages it can't see are not imported."
+      ],
+      "webhook": [
+        "Confluence Cloud has no webhook settings of its own: events come from an app, a relay or an automation rule you control.",
+        "With an automation rule, add the action Send web request: method POST, the address above followed by `?event=page_updated`.",
+        "Add the header `X-Syna-Webhook-Secret` set to the Webhook secret, and `X-Atlassian-Webhook-Identifier` with a value that changes on every run.",
+        "In the body, send the id of the page as `page.id`. Make one rule per event."
+      ]
+    },
+    "linear": {
+      "default": [
+        "In Linear, open Settings, Account, Security & access, and create a personal API key.",
+        "Give it read access to the teams to import. Allow creating issues and comments only to use those actions.",
+        "The account that owns the key must belong to every team to import, private ones included.",
+        "Paste the key in API key: Linear shows it only once."
+      ],
+      "webhook": [
+        "A Linear workspace admin opens Settings, API, Webhooks, New webhook.",
+        "URL: the address above. Data change events: Issues and Comments.",
+        "Teams: all public teams, or one team. A private team needs a webhook of its own.",
+        "Save the signing secret Linear shows as Webhook secret."
+      ]
+    },
+    "slack": {
+      "default": [
+        "Open the Slack apps page, choose Create New App, From scratch, name it (for example Syna) and pick your workspace. Don't distribute it.",
+        "Under OAuth & Permissions, Bot Token Scopes, add `channels:read`, `channels:history` and `users:read`. Add `groups:read` and `groups:history` for private channels, `chat:write` to post from Syna.",
+        "Choose Install to Workspace and copy the Bot User OAuth Token (it starts with `xoxb-`) into Bot token.",
+        "In every channel to import, type `/invite` and add the app: it only reads the channels it belongs to."
+      ],
+      "webhook": [
+        "In your Slack app, open Event Subscriptions and turn them on.",
+        "Request URL: the address above. Slack checks it right away.",
+        "Under Subscribe to bot events, add `message.channels` and `channel_deleted`, plus `message.groups` and `group_deleted` for private channels.",
+        "Copy the Signing Secret from Basic Information into Signing secret."
+      ]
+    },
+    "gmail": {
+      "oauth": [
+        "In the Google Cloud console, pick or create a project, open APIs & Services, Library, and enable the Gmail API.",
+        "Set up the OAuth consent screen (Internal for a Google Workspace domain) with the scopes `https://www.googleapis.com/auth/gmail.readonly` and `https://www.googleapis.com/auth/gmail.compose`.",
+        "Create an OAuth client of type Web application, with `https://developers.google.com/oauthplayground` as redirect address. Copy its ID and secret.",
+        "In the OAuth 2.0 Playground, use your own credentials, authorize both scopes with the mailbox to import, and exchange the code for a refresh token.",
+        "Here, choose Google account (OAuth) and fill the client ID, the client secret and the refresh token.",
+        "Only conversations labelled `syna` are imported by default: create that label in Gmail and apply it."
+      ],
+      "service_account": [
+        "In the Google Cloud console, pick or create a project and enable the Gmail API.",
+        "Open IAM & Admin, Service accounts, create one, then add a JSON key under Keys.",
+        "A Google Workspace super admin adds the client ID of the service account under Admin console, Security, API controls, Manage domain wide delegation, with the two Gmail scopes.",
+        "Here, choose Service account, paste the whole key file and fill Act as user with the mailbox address.",
+        "Only conversations labelled `syna` are imported by default: create that label in Gmail and apply it."
+      ]
+    },
+    "google_drive": {
+      "service_account": [
+        "In the Google Cloud console, pick or create a project and enable the Google Drive API.",
+        "Open IAM & Admin, Service accounts, create one (a name like `syna-reader` is enough), then add a JSON key under Keys.",
+        "Here, choose Service account and paste the whole content of the key file.",
+        "In Google Drive, share each folder to import with the email of the service account as Viewer. For a shared drive, add it as a member."
+      ],
+      "oauth": [
+        "In the Google Cloud console, pick or create a project and enable the Google Drive API.",
+        "Set up the OAuth consent screen (Internal for a Google Workspace domain) with the scope `https://www.googleapis.com/auth/drive.readonly`.",
+        "Create an OAuth client of type Web application, with `https://developers.google.com/oauthplayground` as redirect address. Copy its ID and secret.",
+        "In the OAuth 2.0 Playground, use your own credentials, authorize the scope with your Google account, and exchange the code for a refresh token.",
+        "Here, choose Google account (OAuth) and fill the client ID, the client secret and the refresh token."
+      ]
+    },
+    "transcripts": {
+      "fathom": [
+        "In Fathom, open Settings, API Access and create an API key.",
+        "Paste it in API key. Meetings are read from the date you choose, or from the start of the account.",
+        "Transcripts hold everything that was said: keep the level high and the project small."
+      ],
+      "fireflies": [
+        "In Fireflies, open Integrations, Fireflies API and copy the API key.",
+        "Paste it in API key. Meetings are read from the date you choose, or from the start of the account.",
+        "Transcripts hold everything that was said: keep the level high and the project small."
+      ],
+      "generic": [
+        "Choose a long random Webhook secret, at least 16 characters, and share it with the tool that sends meetings.",
+        "Once the source is ready, Syna gives you the address to send meetings to.",
+        "Transcripts hold everything that was said: keep the level high and the project small."
+      ],
+      "webhook_fathom": [
+        "In Fathom, under API Access, add a webhook to the address above.",
+        "Include the transcript, the summary and the action items in what it sends.",
+        "Copy the secret Fathom shows (it starts with `whsec_`) into Webhook secret."
+      ],
+      "webhook_fireflies": [
+        "On the Fireflies webhooks page, add the address above.",
+        "Subscribe to transcribed and summarized meetings.",
+        "Enter a signing secret there and save the same value as Webhook secret."
+      ],
+      "webhook_generic": [
+        "Send a POST with the meeting as JSON to the address above: `title`, `started_at`, and `segments` or `transcript`.",
+        "With Signature, sign the body with HMAC-SHA256 using the secret and send the result in `X-Syna-Signature`.",
+        "With Secret in the header, send `Authorization: Bearer <secret>` instead."
+      ]
+    },
+    "webhook": {
+      "default": [
+        "Choose a long random secret, at least 16 characters, and keep it for the system that will send events.",
+        "Once the source is ready, Syna gives you the address to send JSON to.",
+        "Each request becomes an item: send a `title` and a `body`, and an `external_id` to update the same item later."
+      ],
+      "webhook": [
+        "Send a POST with a JSON body to the address above.",
+        "With Signature, sign the body with HMAC-SHA256 using the secret and send the result in `X-Syna-Signature`.",
+        "With Secret in the header, send `Authorization: Bearer <secret>` instead.",
+        "Fields: `title`, `body`, and optionally `external_id`, `url`, `occurred_at` and `metadata`."
+      ]
+    }
+  },
+  "detail": {
+    "loading": "Source",
+    "health": "Health",
+    "personal": "Personal",
+    "adminsManage": "Workspace admins manage this source. You see its status because you edit its project.",
+    "ownerManages": "Only its owner manages this source.",
+    "connectorMissing": "The connector of this source is no longer installed, so its settings can't be shown.",
+    "notFoundTitle": "This source isn't here",
+    "notFoundBody": "It was removed, or it belongs to someone else. Results depend on your access.",
+    "openSettings": "Open the settings"
+  },
+  "tabs": {
+    "runs": "Imports",
+    "deliveries": "Webhook",
+    "review": "To review",
+    "actions": "Actions",
+    "settings": "Settings"
+  },
+  "runs": {
+    "title": "Imports",
+    "lead": "Every sync, newest first, with what changed.",
+    "empty": "No import yet. The first one starts as soon as the source is running.",
+    "more": "Show older imports",
+    "full": "everything again",
+    "took_one": "took {{count}} second",
+    "took_other": "took {{count}} seconds",
+    "seen_one": "{{formatted}} item read",
+    "seen_other": "{{formatted}} items read",
+    "starting": "Starting…",
+    "nothing": "Nothing new.",
+    "errors_one": "{{count}} item couldn't be stored",
+    "errors_other": "First {{count}} items that couldn't be stored",
+    "counts": {
+      "created_one": "{{formatted}} new",
+      "created_other": "{{formatted}} new",
+      "updated_one": "{{formatted}} updated",
+      "updated_other": "{{formatted}} updated",
+      "deleted_one": "{{formatted}} removed",
+      "deleted_other": "{{formatted}} removed",
+      "skipped_one": "{{formatted}} skipped",
+      "skipped_other": "{{formatted}} skipped",
+      "failed_one": "{{formatted}} failed",
+      "failed_other": "{{formatted}} failed"
+    },
+    "status": {
+      "running": "Running",
+      "succeeded": "Done",
+      "failed": "Failed",
+      "interrupted": "Interrupted",
+      "cancelled": "Cancelled"
+    },
+    "trigger": {
+      "schedule": "Scheduled",
+      "manual": "Asked by a person",
+      "activate": "First import",
+      "retry": "Retry"
+    }
+  },
+  "deliveries": {
+    "title": "Requests received",
+    "lead": "The last 50 requests, with their outcome. Their content is never kept here.",
+    "empty": "No request received yet.",
+    "events_one": "{{count}} event",
+    "events_other": "{{count}} events",
+    "status": {
+      "pending": "Waiting",
+      "processed": "Imported",
+      "duplicate": "Already received",
+      "rejected": "Refused",
+      "dropped": "Dropped"
+    }
+  },
+  "restricted": {
+    "title": "No longer restricted at the source",
+    "lead": "The source stopped restricting these items. Syna keeps them at {{top}} until you decide: lower them to {{level}} like the rest, or keep them where they are.",
+    "empty": "Nothing to decide.",
+    "untitled": "Untitled item",
+    "lifted": "Restriction lifted",
+    "accept": "Lower to {{level}}",
+    "keep": "Keep at {{level}}",
+    "failed": "Couldn't save the decision",
+    "done": {
+      "accept": "“{{title}}” lowered",
+      "keep": "“{{title}}” stays restricted"
+    }
+  },
+  "actions": {
+    "title": "Actions",
+    "lead": "Do something in {{source}} from Syna. It happens right away, with the account of this source.",
+    "run": "Run",
+    "done": "Done."
+  },
+  "settings": {
+    "general": "Name and destination",
+    "credentialsLead": "Saved credentials are never shown. Type a new value to replace one.",
+    "configLead": "Changing these settings makes the next import read everything again.",
+    "retargetNote": "A new destination applies to what is imported from now on. You'll see who gains access before saving.",
+    "save": "Save changes",
+    "reviewAndSave": "Review and save",
+    "discard": "Discard changes",
+    "upToDate": "No changes",
+    "saved": "Changes saved",
+    "failed": "Couldn't save",
+    "schedule": "Schedule"
+  },
+  "retarget": {
+    "title": "Change who can read new imports?",
+    "lead": "From now on, what this source imports will be readable by:",
+    "gained_one": "One more person than today.",
+    "gained_other": "{{count}} more people than today.",
+    "lost_one": "One person fewer than today.",
+    "lost_other": "{{count}} people fewer than today.",
+    "same": "As many people as today.",
+    "note": "What was imported already keeps its project and level. The change is recorded in the audit log.",
+    "confirm": "Save the new destination"
+  },
+  "delete": {
+    "zone": "Remove this source",
+    "lead": "Stop importing for good. You choose what happens to what was already imported.",
+    "action": "Remove source…",
+    "title": "Remove “{{name}}”?",
+    "body": "The connection and its settings go away, and nothing more is imported.",
+    "items_one": "What about the item it imported?",
+    "items_other": "What about the {{formatted}} items it imported?",
+    "keep": "Keep them",
+    "keepHelp": "They stay searchable and citable, as they are now.",
+    "purge": "Remove them too",
+    "purgeHelp": "They are deleted for good, in the background. This can't be undone.",
+    "running": "An import is running: pause the source first, then remove it.",
+    "confirmKeep": "Remove source",
+    "confirmPurge": "Remove source and items",
+    "done": "“{{name}}” removed"
+  },
+  "palette": {
+    "group": "Sources",
+    "connect": "Connect a source",
+    "open": "Open {{name}}",
+    "sync": "Sync {{name}} now"
+  }
 }

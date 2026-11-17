@@ -23,6 +23,7 @@ import { Avatar } from '@/components/ui/Avatar'
 import { ProjectPageTree } from '@/features/pages/tree/ProjectPageTree'
 import { usePageCommands } from '@/features/pages/usePageCommands'
 import { CreateProjectDialog } from '@/features/projects/CreateProjectDialog'
+import { useSourceShell } from '@/features/sources/useSourceShell'
 import { lastWorkspace, paths, rememberWorkspace } from '@/lib/paths'
 import { useToast } from '@/lib/toast'
 import { AppShell } from './AppShell'
@@ -94,6 +95,7 @@ export function ShellLayout() {
 
   const projects = useProjects(workspace?.id)
   const pageCommands = usePageCommands(workspace, pathname)
+  const sourceShell = useSourceShell(workspace, pathname)
 
   if (!workspace || !pageValue) {
     // Every account has a personal workspace; this only happens if it was removed.
@@ -193,6 +195,7 @@ export function ShellLayout() {
             onSelect: () => void navigate(`${paths.memories(ws)}?new=note`),
           },
         ]),
+    ...sourceShell.commands,
     ...sidebarProjects.map((project) => ({
       id: `project-${project.id}`,
       label: project.name,
@@ -253,7 +256,8 @@ export function ShellLayout() {
               isAdminRole(workspace.role) ? () => setCreatingProject(true) : undefined
             }
             projectsLoading={projects.isPending}
-            sources={[]}
+            sources={sourceShell.sources}
+            onAddSource={sourceShell.onAdd}
             sourcesHref={sourcesHref}
             sourcesCurrent={pathname.startsWith(sourcesHref)}
             user={{
