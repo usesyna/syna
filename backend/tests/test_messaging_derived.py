@@ -346,3 +346,23 @@ async def test_an_answer_shared_with_a_token_without_the_option_uses_no_conversa
     assert await shared() == {PUBLIC}
     assert await shared(token_id=uuid.uuid4(), include_conversations=True) == {PUBLIC}
     assert await shared(token_id=uuid.uuid4()) == set()
+
+
+async def test_the_read_before_a_model_call_withholds_conversations_from_such_a_token(
+    world: World, spaces: dict[str, dict]
+) -> None:
+    [public_item] = [uuid.UUID(item_id) for item_id in await item_ids(spaces["public"])]
+
+    async def still_read(**token: object) -> bool:
+        reader = Principal(user_id=world.editor.id, **token)
+        async with SessionLocal() as session:
+            alone = await search_service.readable_now(session, reader, [public_item])
+            shared = await search_service.readable_now_shared(
+                session, [reader], [public_item], workspace_id=uuid.UUID(world.acme)
+            )
+        assert set(alone) == set(shared)
+        return public_item in alone
+
+    assert await still_read()
+    assert await still_read(token_id=uuid.uuid4(), include_conversations=True)
+    assert not await still_read(token_id=uuid.uuid4())
