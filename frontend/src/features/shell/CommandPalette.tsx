@@ -19,7 +19,10 @@ export interface PaletteCommand {
   hint?: ReactNode
   /** Where the command leads, so that ⌘↵ / Ctrl+Enter can open it in a new tab. */
   href?: string
-  onSelect: () => void
+  /** Offered whatever is typed, named after the typed text, such as "Ask Syna about “…”". */
+  withSearch?: (search: string) => string
+  /** Receives what was typed in the palette. */
+  onSelect: (search: string) => void
 }
 
 /** What a search source found for the text typed in the palette. */
@@ -54,7 +57,10 @@ const NO_RESULTS: PaletteSearchResults = { commands: [], loading: false }
 function matching(commands: PaletteCommand[], query: string): PaletteCommand[] {
   const text = query.trim()
   if (!text) return commands
-  return commands.filter((command) => defaultFilter(command.label, text, command.keywords) > 0)
+  return commands.filter(
+    (command) =>
+      command.withSearch !== undefined || defaultFilter(command.label, text, command.keywords) > 0,
+  )
 }
 
 function grouped(commands: PaletteCommand[]): [string, PaletteCommand[]][] {
@@ -113,7 +119,7 @@ export function CommandPalette({
 
   const run = (command: PaletteCommand) => {
     changeOpen(false)
-    command.onSelect()
+    command.onSelect(query.trim())
   }
 
   function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
@@ -125,6 +131,9 @@ export function CommandPalette({
     changeOpen(false)
   }
 
+  const labelOf = (command: PaletteCommand) =>
+    command.withSearch && typed ? command.withSearch(query.trim()) : command.label
+
   const renderItem = (command: PaletteCommand) => (
     <Command.Item
       key={command.id}
@@ -133,7 +142,7 @@ export function CommandPalette({
       className="flex h-(--row-height) cursor-pointer items-center gap-2 rounded-xs px-2 font-medium select-none data-[selected=true]:bg-muted [&>svg]:shrink-0 [&>svg]:text-fg-subtle"
     >
       {command.icon}
-      <span className="min-w-0 flex-1 truncate">{command.label}</span>
+      <span className="min-w-0 flex-1 truncate">{labelOf(command)}</span>
       {command.hint ? (
         <span className="max-w-[40%] truncate text-xs font-normal text-fg-subtle">
           {command.hint}

@@ -30,7 +30,10 @@
     "switchTo": "Switch to {{name}}",
     "accountSettings": "Account and preferences",
     "tokens": "Access tokens",
-    "signOut": "Sign out"
+    "signOut": "Sign out",
+    "ask": "Ask Syna…",
+    "askAbout": "Ask Syna: “{{question}}”",
+    "askGroup": "Ask"
   },
   "signOutFailed": "You couldn't be signed out. Try again."
 }

@@ -1,8 +1,200 @@
 {
   "title": "Ask Syna",
-  "lead": "Ask a question in plain language. Syna answers from the pages and sources of this workspace that you can see, and links every statement to where it comes from.",
-  "emptyTitle": "Nothing to ask about yet",
-  "emptyBody": "Answers come from what Syna remembers. Once there are pages or a connected source, ask your first question here.",
-  "source": "Connect a source",
-  "page": "Write a page"
+  "welcome": {
+    "what": "Ask a question in your own words and Syna answers from the pages and sources of your workspace, with a numbered source after every statement so you can check it. Ask a follow-up and the conversation carries on.",
+    "honest": "Answers come only from what you're allowed to read. When that doesn't cover your question, Syna tells you instead of guessing.",
+    "suggestions": "Recently updated, worth asking about",
+    "about": "What is “{{title}}” about?",
+    "shortcut": "Press {{keys}} anywhere in Syna to come back here."
+  },
+  "composer": {
+    "label": "Your question",
+    "placeholder": "Ask a question…",
+    "followUp": "Ask a follow-up…",
+    "send": "Ask",
+    "stop": "Stop the answer",
+    "sourcesOnly": "Sources only",
+    "sourcesOnlyHelp": "Show the passages that best match, without a written answer",
+    "sourcesOnlyOn": "Sources only: you'll get the passages that best match, without a written answer.",
+    "honest": "Answers use only what you can access.",
+    "keySend": "to ask",
+    "keyNewline": "new line",
+    "keyEdit": "edit last question"
+  },
+  "scope": {
+    "label": "Search in",
+    "change": "Search in: {{name}}. Change",
+    "workspace": "All of {{name}}",
+    "projects": "One project",
+    "all": "All my workspaces",
+    "locked": "A conversation keeps searching where it started. Start a new question to search elsewhere."
+  },
+  "turn": {
+    "searching": "Looking through what you can access…",
+    "reading_one": "Reading {{count}} source…",
+    "reading_other": "Reading {{count}} sources…",
+    "searchedFor": "Searched for",
+    "sourcesOnlyAsked": "Sources only, no written answer",
+    "model": "Written by {{model}}"
+  },
+  "sources": {
+    "title": "Sources",
+    "reading": "Sources being read",
+    "passages": "Best matching passages",
+    "count_one": "{{count}} source",
+    "count_other": "{{count}} sources",
+    "untitled": "Untitled",
+    "fact": "Fact",
+    "page": "Page",
+    "openOriginal": "Open in {{source}}",
+    "more": "Show more",
+    "less": "Show less",
+    "restricted": "A source you no longer have access to",
+    "removed": "A source that has been removed",
+    "panel": "Source"
+  },
+  "cite": {
+    "label": "Source {{number}}: {{title}}",
+    "labelUntitled": "Source {{number}}"
+  },
+  "actions": {
+    "copy": "Copy the answer with its sources",
+    "helpful": "Helpful",
+    "notHelpful": "Not helpful",
+    "askAgain": "Ask again",
+    "tryAgain": "Try again"
+  },
+  "copy": {
+    "done": "Answer copied with its sources",
+    "failed": "The answer couldn't be copied. Select the text and copy it instead."
+  },
+  "feedback": {
+    "reasonLabel": "What was wrong with this answer?",
+    "reasonPlaceholder": "Optional: outdated, incomplete, wrong source…",
+    "skip": "Skip",
+    "send": "Send",
+    "thanksUp": "Thanks, glad it helped.",
+    "thanksDown": "Thanks for telling us.",
+    "thanksDownLogged": "Thanks. The people who keep this knowledge up to date will see the question, without your name."
+  },
+  "notCovered": {
+    "title": "Your workspace's knowledge doesn't cover this",
+    "body": "Syna looked through everything you can access and found nothing that answers it. Try the words your team would use, or search more widely.",
+    "rephrase": "Rephrase the question",
+    "widen": "Search all my workspaces",
+    "logged": "This question was added, without your name, to the questions that editors review to fill gaps.",
+    "seeList": "See unanswered questions"
+  },
+  "noModel": {
+    "title": "No model is set up to write answers yet",
+    "body": "Here are the passages that best match your question, so you can read the answer yourself.",
+    "admin": "You can set up a model in the workspace settings.",
+    "member": "An admin of this workspace can set one up.",
+    "settings": "Set up a model"
+  },
+  "sourcesOnly": {
+    "lead": "Here are the passages that best match your question. Syna didn't write an answer, as you asked."
+  },
+  "providerError": {
+    "title": "The model didn't finish this answer",
+    "retryable": "The model provider didn't respond properly. This is usually temporary: try again in a moment.",
+    "final": "The model provider refused the request, so trying again probably won't help. A workspace admin can check the model settings."
+  },
+  "withheld": {
+    "title": "This answer is no longer shown",
+    "body": "It relied on sources you can't open any more. Your question is still here: ask it again to get an answer from what you can read now."
+  },
+  "stopped": {
+    "title": "You stopped this answer",
+    "body": "Nothing was saved. Ask again whenever you like."
+  },
+  "broken": {
+    "title": "The answer was interrupted",
+    "body": "The connection dropped before Syna finished, so nothing was saved. Ask again to get the full answer."
+  },
+  "notes": {
+    "ceiling": "Some matching content wasn't used: its confidentiality level keeps it from being sent to the model provider.",
+    "leftOut": "Content from your other workspaces was left out, because they use a different model provider."
+  },
+  "rate": {
+    "body": "You've asked a lot of questions in a short time. You can ask again in {{time}}; your question is kept.",
+    "seconds_one": "{{count}} second",
+    "seconds_other": "{{count}} seconds",
+    "minutes_one": "{{count}} minute",
+    "minutes_other": "{{count}} minutes"
+  },
+  "list": {
+    "title": "Conversations",
+    "new": "New question",
+    "search": "Search by title",
+    "empty": "Your questions are saved here, just for you.",
+    "noMatch": "No conversation has that in its title.",
+    "actions": "Actions for {{title}}",
+    "rename": "Rename",
+    "renameLabel": "Conversation title",
+    "delete": "Delete",
+    "deleted": "“{{title}}” deleted",
+    "undo": "Undo",
+    "deleteFailed": "The conversation couldn't be deleted",
+    "health": "Unanswered questions",
+    "private": "Private to you"
+  },
+  "privacy": {
+    "title": "Your conversations are private",
+    "private": "Only you can see your questions and Syna's answers. Not workspace admins, not the people who run Syna. Each answer is checked again against what you can read every time you open it.",
+    "logLabel": "Help fill gaps in the knowledge",
+    "logHelp": "When Syna can't answer a question, or you mark an answer as not helpful, the question text is added to a list that editors review. Your name, and who asked, is never recorded.",
+    "never": "Questions asked of all your workspaces at once are never added to that list.",
+    "failed": "Your choice couldn't be saved"
+  },
+  "notFound": {
+    "title": "This conversation isn't available",
+    "body": "It doesn't exist, it was deleted, or it belongs to someone else. Conversations are private to the person who started them."
+  },
+  "live": {
+    "asking": "Looking for an answer.",
+    "answered": "Answer ready."
+  },
+  "health": {
+    "title": "Unanswered questions",
+    "lead": "Questions Ask Syna couldn't answer from what people can read, and answers people found unhelpful, most asked first. Write or update a page and the next person gets an answer.",
+    "anonymous": "Syna never records who asked a question, and times are rounded to the hour.",
+    "status": "Show",
+    "open": "Open",
+    "addressed": "Addressed",
+    "dismissed": "Dismissed",
+    "project": "Project",
+    "allProjects": "All projects",
+    "myProjects": "All projects I edit",
+    "total_one": "{{count}} question",
+    "total_other": "{{count}} questions",
+    "notCovered": "Not covered",
+    "answeredBadly": "Answered badly",
+    "times_one": "Asked once",
+    "times_other": "Asked {{count}} times",
+    "last": "last {{time}}",
+    "wholeWorkspace": "Whole workspace",
+    "aProject": "A project",
+    "answeredBy": "Answered by",
+    "write": "Write a page about this",
+    "writeFailed": "The page couldn't be created",
+    "markAddressed": "Mark as addressed",
+    "whichPage": "Which page answers it now? (optional)",
+    "pagePlaceholder": "Type a page title",
+    "noPage": "No page with that title.",
+    "withoutPage": "Mark as addressed without a page",
+    "dismiss": "Dismiss",
+    "reopen": "Reopen",
+    "reopened": "Question reopened",
+    "wasAddressed": "Marked as addressed",
+    "wasDismissed": "Question dismissed",
+    "failed": "The question couldn't be updated",
+    "emptyTitle": "Nothing waiting",
+    "emptyBody": "When Ask Syna can't answer a question, or someone marks an answer as unhelpful, it shows up here so you can fill the gap.",
+    "emptyOther": "Nothing here",
+    "emptyOtherBody": "Questions you mark as addressed or dismiss are kept here, in case they need another look.",
+    "forbiddenTitle": "For admins and editors",
+    "forbiddenBody": "Unanswered questions are shown to workspace admins and to the editors of each project. Ask a workspace admin if you need to see them.",
+    "backToAsk": "Back to Ask Syna"
+  }
 }

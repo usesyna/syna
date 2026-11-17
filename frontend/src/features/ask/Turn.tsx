@@ -1,0 +1,549 @@
+import {
+  Copy,
+  Info,
+  ListChecks,
+  RotateCcw,
+  SearchX,
+  ShieldOff,
+  ThumbsDown,
+  ThumbsUp,
+  Unplug,
+  CircleSlash,
+  CloudOff,
+} from 'lucide-react'
+import { useState } from 'react'
+import type { ReactNode } from 'react'
+import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
+import { Button, IconButton } from '@/components/ui/Button'
+import { Textarea } from '@/components/ui/Input'
+import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/Popover'
+import { Skeleton } from '@/components/ui/Skeleton'
+import { iconSm, iconXs } from '@/components/ui/icon'
+import { useCurrentWorkspace } from '@/features/shell/WorkspaceContext'
+import { cn } from '@/lib/cn'
+import { paths } from '@/lib/paths'
+import { useToast } from '@/lib/toast'
+import { AnswerText } from './AnswerText'
+import { citedNumbers, plainAnswer } from './answer'
+import type { AskSource, AskTurn, Vote } from './api'
+import { useFeedback } from './api'
+import { askPaths } from './paths'
+import { useSourceTargets } from './sourceLinks'
+import { Sources } from './Sources'
+import type { LivePhase } from './useLiveAnswer'
+
+/** A turn as the thread shows it: saved, or still being answered. */
+export interface TurnView {
+  key: string
+  question: string
+  /** What was searched, when known and different from the question. */
+  query: string | null
+  phase: LivePhase | 'done'
+  text: string
+  sources: AskSource[] | null
+  mode: 'answer' | 'sources_only'
+  turn: AskTurn | null
+}
+
+export interface TurnContext {
+  conversationId: string | null
+  /** Whether asking of every workspace could widen this question. */
+  canWiden: boolean
+  isAdmin: boolean
+  /** Whether this person sees the unanswered questions of this scope. */
+  seesHealth: boolean
+  /** Whether a question that ends unanswered here is logged. */
+  logs: boolean
+  onAskAgain: (question: string) => void
+  onRephrase: (question: string) => void
+  onWiden: (question: string) => void
+  onOpenSource: (source: AskSource) => void
+}
+
+export function Turn({ view, context }: { view: TurnView; context: TurnContext }) {
+  const { t } = useTranslation('ask')
+  const [active, setActive] = useState<number | null>(null)
+  const headingId = `${view.key}-question`
+  const outcome = view.turn?.outcome
+  const searchedFor =
+    view.query && view.query.trim().toLowerCase() !== view.question.trim().toLowerCase()
+      ? view.query
+      : null
+
+  return (
+    <article
+      aria-labelledby={headingId}
+      data-turn={view.key}
+      aria-busy={view.phase === 'searching' || view.phase === 'writing' || undefined}
+      className="scroll-mt-6"
+    >
+      <h2
+        id={headingId}
+        className="font-display text-2xl leading-snug font-semibold tracking-heading text-balance whitespace-pre-line text-fg"
+      >
+        {view.question}
+      </h2>
+      {searchedFor ? (
+        <p className="mt-1.5 text-sm text-fg-subtle">
+          {t('turn.searchedFor')} <q className="text-fg-muted">{searchedFor}</q>
+        </p>
+      ) : null}
+      {view.mode === 'sources_only' && outcome !== 'not_covered' ? (
+        <p className="mt-1.5 inline-flex items-center gap-1.5 text-sm text-fg-subtle">
+          <ListChecks aria-hidden className={iconSm} />
+          {t('turn.sourcesOnlyAsked')}
+        </p>
+      ) : null}
+
+      <div className="mt-4">
+        <TurnBody view={view} context={context} active={active} onActive={setActive} />
+      </div>
+    </article>
+  )
+}
+
+function TurnBody({
+  view,
+  context,
+  active,
+  onActive,
+}: {
+  view: TurnView
+  context: TurnContext
+  active: number | null
+  onActive: (number: number | null) => void
+}) {
+  const { t } = useTranslation('ask')
+  const sourceMap = new Map(
+    (view.sources ?? []).flatMap((source) =>
+      source.state === 'available' && source.number !== null ? [[source.number, source]] : [],
+    ),
+  )
+  const answerProps = {
+    turnKey: view.key,
+    sources: sourceMap,
+    active,
+    onActive,
+    onOpen: context.onOpenSource,
+  }
+  const sourcesProps = {
+    turnKey: view.key,
+    active,
+    onActive,
+    onOpen: context.onOpenSource,
+  }
+
+  if (view.phase === 'searching') {
+    return (
+      <>
+        <Writing label={t('turn.searching')} />
+        <SourcesSkeleton />
+      </>
+    )
+  }
+
+  if (view.phase === 'writing') {
+    const cited = citedNumbers(view.text)
+    return (
+      <>
+        {view.text ? (
+          <AnswerText text={view.text} writing {...answerProps} />
+        ) : (
+          <Writing
+            label={
+              view.sources?.length
+                ? t('turn.reading', { count: view.sources.length })
+                : t('turn.searching')
+            }
+          />
+        )}
+        {view.sources?.length ? (
+          <Sources
+            sources={view.sources}
+            cited={cited}
+            title={t('sources.reading')}
+            passages={view.mode === 'sources_only'}
+            {...sourcesProps}
+          />
+        ) : null}
+      </>
+    )
+  }
+
+  if (view.phase === 'stopped' || view.phase === 'broken') {
+    return (
+      <>
+        {view.text ? (
+          <AnswerText text={view.text} className="text-fg-muted" {...answerProps} />
+        ) : null}
+        <Notice
+          icon={view.phase === 'stopped' ? CircleSlash : CloudOff}
+          title={view.phase === 'stopped' ? t('stopped.title') : t('broken.title')}
+          className={view.text ? 'mt-5' : undefined}
+          actions={
+            <Button size="sm" onClick={() => context.onAskAgain(view.question)}>
+              <RotateCcw aria-hidden />
+              {t('actions.askAgain')}
+            </Button>
+          }
+        >
+          {view.phase === 'stopped' ? t('stopped.body') : t('broken.body')}
+        </Notice>
+      </>
+    )
+  }
+
+  const turn = view.turn!
+  const notes = <QuietNotes turn={turn} />
+
+  if (turn.outcome === 'answered' && turn.withheld) {
+    return (
+      <>
+        <Notice
+          icon={ShieldOff}
+          title={t('withheld.title')}
+          actions={
+            <Button size="sm" onClick={() => context.onAskAgain(turn.question)}>
+              <RotateCcw aria-hidden />
+              {t('actions.askAgain')}
+            </Button>
+          }
+        >
+          {t('withheld.body')}
+        </Notice>
+        {turn.sources.length ? <Sources sources={turn.sources} {...sourcesProps} /> : null}
+      </>
+    )
+  }
+
+  if (turn.outcome === 'answered') {
+    return (
+      <>
+        <AnswerText text={turn.answer ?? ''} {...answerProps} />
+        {notes}
+        <AnswerActions turn={turn} context={context} />
+        <Sources sources={turn.sources} {...sourcesProps} />
+      </>
+    )
+  }
+
+  if (turn.outcome === 'not_covered') {
+    return (
+      <>
+        <NotCovered turn={turn} context={context} />
+        {notes}
+      </>
+    )
+  }
+
+  if (turn.outcome === 'no_model')
+    return <NoModel turn={turn} context={context} {...sourcesProps} />
+
+  if (turn.outcome === 'sources_only') {
+    return (
+      <>
+        <p className="text-fg-muted">{t('sourcesOnly.lead')}</p>
+        {notes}
+        <Sources sources={turn.sources} passages title={t('sources.passages')} {...sourcesProps} />
+      </>
+    )
+  }
+
+  // provider_error
+  return (
+    <Notice
+      icon={Unplug}
+      title={t('providerError.title')}
+      actions={
+        <>
+          <Button size="sm" variant="primary" onClick={() => context.onAskAgain(turn.question)}>
+            <RotateCcw aria-hidden />
+            {t('actions.tryAgain')}
+          </Button>
+          {context.isAdmin && !turn.retryable ? <ModelSettingsLink /> : null}
+        </>
+      }
+    >
+      {turn.retryable ? t('providerError.retryable') : t('providerError.final')}
+    </Notice>
+  )
+}
+
+/**
+ * The pause before the first words, on the line where they will appear: the
+ * text replaces it without moving anything below.
+ */
+function Writing({ label }: { label: string }) {
+  return (
+    <p className="text-lg leading-relaxed text-fg-subtle">
+      {label}
+      <span
+        aria-hidden
+        className="ml-1 inline-block h-[1em] w-0.5 translate-y-[0.15em] rounded-full bg-secondary motion-safe:animate-pulse"
+      />
+    </p>
+  )
+}
+
+function SourcesSkeleton() {
+  return (
+    <div aria-hidden className="mt-6 grid gap-3 border-t border-border pt-4">
+      <Skeleton className="w-16" />
+      <Skeleton className="w-2/3" />
+      <Skeleton className="w-1/2" />
+    </div>
+  )
+}
+
+interface NoticeProps {
+  icon: typeof Info
+  title: ReactNode
+  children: ReactNode
+  actions?: ReactNode
+  className?: string
+}
+
+/** An outcome that is not an answer: what happened, and what to do next. */
+function Notice({ icon: Icon, title, children, actions, className }: NoticeProps) {
+  return (
+    <div className={cn('grid grid-cols-[1.25rem_minmax(0,1fr)] gap-x-3', className)}>
+      <Icon aria-hidden className="mt-0.5 size-5 stroke-[1.5] text-fg-subtle" />
+      <div>
+        <p className="font-display text-lg leading-snug font-semibold tracking-heading text-fg">
+          {title}
+        </p>
+        <div className="mt-1 max-w-(--measure) text-fg-muted">{children}</div>
+        {actions ? <div className="mt-3 flex flex-wrap gap-2">{actions}</div> : null}
+      </div>
+    </div>
+  )
+}
+
+/** Quiet explanations: what could not be used, without saying what it was. */
+function QuietNotes({ turn }: { turn: AskTurn }) {
+  const { t } = useTranslation('ask')
+  if (!turn.ceiling_limited && !turn.workspaces_left_out) return null
+  return (
+    <div className="mt-4 grid gap-1 text-sm text-fg-subtle">
+      {turn.ceiling_limited ? (
+        <p className="flex gap-1.5">
+          <Info aria-hidden className={cn(iconSm, 'mt-0.75 shrink-0')} />
+          {t('notes.ceiling')}
+        </p>
+      ) : null}
+      {turn.workspaces_left_out ? (
+        <p className="flex gap-1.5">
+          <Info aria-hidden className={cn(iconSm, 'mt-0.75 shrink-0')} />
+          {t('notes.leftOut')}
+        </p>
+      ) : null}
+    </div>
+  )
+}
+
+function NotCovered({ turn, context }: { turn: AskTurn; context: TurnContext }) {
+  const { t } = useTranslation('ask')
+  const workspace = useCurrentWorkspace()
+  return (
+    <Notice
+      icon={SearchX}
+      title={t('notCovered.title')}
+      actions={
+        <>
+          <Button size="sm" onClick={() => context.onRephrase(turn.question)}>
+            {t('notCovered.rephrase')}
+          </Button>
+          {context.canWiden ? (
+            <Button size="sm" onClick={() => context.onWiden(turn.question)}>
+              {t('notCovered.widen')}
+            </Button>
+          ) : null}
+        </>
+      }
+    >
+      <p>{t('notCovered.body')}</p>
+      {context.logs && context.seesHealth ? (
+        <p className="mt-2 text-sm">
+          {t('notCovered.logged')}{' '}
+          <Link
+            to={askPaths.unanswered(workspace.slug)}
+            className="font-semibold text-secondary-text underline-offset-2 hover:underline"
+          >
+            {t('notCovered.seeList')}
+          </Link>
+        </p>
+      ) : null}
+    </Notice>
+  )
+}
+
+function ModelSettingsLink() {
+  const { t } = useTranslation('ask')
+  const workspace = useCurrentWorkspace()
+  return (
+    <Button asChild size="sm">
+      <Link to={paths.settings(workspace.slug, 'models')}>{t('noModel.settings')}</Link>
+    </Button>
+  )
+}
+
+function NoModel({
+  turn,
+  context,
+  ...sourcesProps
+}: {
+  turn: AskTurn
+  context: TurnContext
+  turnKey: string
+  active: number | null
+  onActive: (number: number | null) => void
+  onOpen: (source: AskSource) => void
+}) {
+  const { t } = useTranslation('ask')
+  return (
+    <>
+      <Notice
+        icon={Info}
+        title={t('noModel.title')}
+        actions={context.isAdmin ? <ModelSettingsLink /> : undefined}
+      >
+        {t('noModel.body')} {context.isAdmin ? t('noModel.admin') : t('noModel.member')}
+      </Notice>
+      <QuietNotes turn={turn} />
+      <Sources sources={turn.sources} passages title={t('sources.passages')} {...sourcesProps} />
+    </>
+  )
+}
+
+function AnswerActions({ turn, context }: { turn: AskTurn; context: TurnContext }) {
+  const { t } = useTranslation('ask')
+  const notify = useToast()
+  const { shareLink } = useSourceTargets()
+  const feedback = useFeedback(turn.conversation_id)
+  const [asking, setAsking] = useState(false)
+  const [reason, setReason] = useState('')
+  const [thanks, setThanks] = useState<Vote | null>(null)
+  const vote = asking ? 'down' : turn.feedback
+
+  const send = (next: Vote | null, why?: string) => {
+    feedback.mutate({ turnId: turn.id, vote: next, reason: why })
+    setThanks(next)
+  }
+
+  const copy = async () => {
+    const text = plainAnswer(turn.answer ?? '', turn.sources, shareLink, {
+      sources: t('sources.title'),
+      untitled: t('sources.untitled'),
+    })
+    try {
+      await navigator.clipboard.writeText(text)
+      notify({ title: t('copy.done') })
+    } catch {
+      notify({ tone: 'error', title: t('copy.failed') })
+    }
+  }
+
+  return (
+    <div className="mt-4 flex flex-wrap items-center gap-x-1 gap-y-2 text-fg-subtle">
+      <IconButton
+        size="xs"
+        label={t('actions.copy')}
+        icon={<Copy aria-hidden className={iconSm} />}
+        onClick={() => void copy()}
+      />
+      <IconButton
+        size="xs"
+        label={t('actions.helpful')}
+        aria-pressed={vote === 'up'}
+        icon={<ThumbsUp aria-hidden className={iconSm} />}
+        className={vote === 'up' ? 'bg-secondary-soft text-secondary-text' : undefined}
+        onClick={() => send(vote === 'up' ? null : 'up')}
+      />
+      <Popover
+        open={asking}
+        onOpenChange={(open) => {
+          // Closing without a reason still counts the vote.
+          if (!open && asking) send('down')
+          setAsking(open)
+        }}
+      >
+        <PopoverAnchor asChild>
+          <IconButton
+            size="xs"
+            label={t('actions.notHelpful')}
+            aria-pressed={vote === 'down'}
+            icon={<ThumbsDown aria-hidden className={iconSm} />}
+            className={vote === 'down' ? 'bg-muted text-fg' : undefined}
+            onClick={() => {
+              if (vote === 'down') send(null)
+              else {
+                setReason('')
+                setAsking(true)
+              }
+            }}
+          />
+        </PopoverAnchor>
+        <PopoverContent align="start" className="w-80 p-3">
+          <form
+            onSubmit={(event) => {
+              event.preventDefault()
+              send('down', reason.trim())
+              setAsking(false)
+            }}
+          >
+            <label htmlFor={`${turn.id}-reason`} className="text-sm font-semibold text-fg">
+              {t('feedback.reasonLabel')}
+            </label>
+            <Textarea
+              id={`${turn.id}-reason`}
+              autoFocus
+              rows={3}
+              maxLength={500}
+              value={reason}
+              onChange={(event) => setReason(event.target.value)}
+              placeholder={t('feedback.reasonPlaceholder')}
+              className="mt-1.5"
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+                  event.preventDefault()
+                  event.currentTarget.form?.requestSubmit()
+                }
+              }}
+            />
+            <div className="mt-2 flex justify-end gap-2">
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => {
+                  send('down')
+                  setAsking(false)
+                }}
+              >
+                {t('feedback.skip')}
+              </Button>
+              <Button size="sm" variant="primary" type="submit">
+                {t('feedback.send')}
+              </Button>
+            </div>
+          </form>
+        </PopoverContent>
+      </Popover>
+      <span role="status" className="ml-1.5 text-xs">
+        {thanks === 'up'
+          ? t('feedback.thanksUp')
+          : thanks === 'down'
+            ? context.logs
+              ? t('feedback.thanksDownLogged')
+              : t('feedback.thanksDown')
+            : null}
+      </span>
+      {turn.model ? (
+        <span className="ml-auto inline-flex items-center gap-1 text-xs">
+          <Info aria-hidden className={iconXs} />
+          {t('turn.model', { model: turn.model })}
+        </span>
+      ) : null}
+    </div>
+  )
+}

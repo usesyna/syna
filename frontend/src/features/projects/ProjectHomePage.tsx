@@ -1,4 +1,13 @@
-import { FileText, FileUp, Globe, Lock, Settings, ShieldCheck, Sparkles } from 'lucide-react'
+import {
+  FileText,
+  FileUp,
+  Globe,
+  Lock,
+  MessageCircle,
+  Settings,
+  ShieldCheck,
+  Sparkles,
+} from 'lucide-react'
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useParams } from 'react-router'
@@ -41,6 +50,12 @@ export function ProjectHomePage() {
       lead={project.is_default ? t('home.default') : undefined}
       actions={
         <>
+          <Button asChild variant="ghost">
+            <Link to={`${paths.ask(workspace.slug)}?project=${encodeURIComponent(project.slug)}`}>
+              <MessageCircle aria-hidden />
+              {t('home.askAbout')}
+            </Link>
+          </Button>
           {canEditIn(project) ? (
             <Button asChild>
               <Link to={importPaths.start(workspace.slug, project.slug)}>

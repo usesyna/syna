@@ -53,6 +53,8 @@ export interface SidebarNavItem {
   count?: number
   /** Spoken in place of the bare number, for example "12 facts waiting". */
   countLabel?: string
+  /** Trailing detail when there is no count, such as a keyboard shortcut. */
+  hint?: ReactNode
 }
 
 export type ProjectItemKind = 'page' | 'database' | 'whiteboard'
@@ -199,7 +201,9 @@ export function Sidebar({
                   tone="accent"
                   aria-label={item.countLabel ?? String(item.count)}
                 />
-              ) : null}
+              ) : (
+                item.hint
+              )}
             </Link>
           ))}
         </nav>

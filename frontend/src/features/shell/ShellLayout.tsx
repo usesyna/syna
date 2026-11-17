@@ -23,6 +23,8 @@ import { isAdminRole, personalWorkspace, useMe, useProjects } from '@/api/hooks'
 import type { Workspace } from '@/api/hooks'
 import { useSignOut } from '@/api/session'
 import { Avatar } from '@/components/ui/Avatar'
+import { Kbd, modKeyLabel } from '@/components/ui/Kbd'
+import { useAskShortcut } from '@/features/ask/shortcut'
 import { ActivityDock } from '@/features/files/ActivityDock'
 import { useImportCommands } from '@/features/imports/useImportCommands'
 import { ProjectPageTree } from '@/features/pages/tree/ProjectPageTree'
@@ -112,6 +114,7 @@ export function ShellLayout() {
   const whiteboardCommands = useWhiteboardCommands(workspace, pathname)
   const whiteboards = useWhiteboardCreator(workspace)
   const importCommands = useImportCommands(workspace, pathname)
+  useAskShortcut(workspace?.slug)
 
   if (!workspace || !pageValue) {
     // Every account has a personal workspace; this only happens if it was removed.
@@ -129,7 +132,13 @@ export function ShellLayout() {
       href: paths.workspace(ws),
       exact: true,
     },
-    { id: 'ask', label: t('nav.ask'), icon: <MessageCircle aria-hidden />, href: paths.ask(ws) },
+    {
+      id: 'ask',
+      label: t('nav.ask'),
+      icon: <MessageCircle aria-hidden />,
+      href: paths.ask(ws),
+      hint: <Kbd aria-hidden>{modKeyLabel()}J</Kbd>,
+    },
     { id: 'search', label: t('nav.search'), icon: <Search aria-hidden />, href: paths.search(ws) },
     {
       id: 'memories',
@@ -209,6 +218,16 @@ export function ShellLayout() {
     })
 
   const commands: PaletteCommand[] = [
+    {
+      id: 'ask-syna',
+      label: tShell('palette.ask'),
+      withSearch: (search) => tShell('palette.askAbout', { question: search }),
+      group: tShell('palette.askGroup'),
+      icon: <MessageCircle aria-hidden />,
+      hint: <Kbd>{modKeyLabel()}J</Kbd>,
+      onSelect: (search) =>
+        void navigate(search ? `${paths.ask(ws)}?q=${encodeURIComponent(search)}` : paths.ask(ws)),
+    },
     ...pageCommands,
     ...whiteboardCommands,
     ...importCommands,

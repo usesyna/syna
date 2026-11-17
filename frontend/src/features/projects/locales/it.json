@@ -37,6 +37,7 @@
     "source": "Collega una fonte",
     "ask": "Chiedi a Syna",
     "notFound": "Questo progetto non esiste, oppure non hai accesso.",
-    "settings": "Impostazioni del progetto"
+    "settings": "Impostazioni del progetto",
+    "askAbout": "Chiedi su questo progetto"
   }
 }

@@ -4,6 +4,142 @@
  */
 
 export interface paths {
+  '/api/v1/ask': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Ask Question
+     * @description Ask a question; the answer comes with the sources it cites, and is saved.
+     *
+     *     The answer uses only what the caller can read, says plainly when that
+     *     knowledge does not cover the question, and never contains links: render it
+     *     as text and its citations [n] as links to `sources`.
+     */
+    post: operations['ask_question']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/ask/conversations': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * List Ask Conversations
+     * @description The caller's own conversations, most recent first. Nobody else can see them.
+     */
+    get: operations['list_ask_conversations']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/ask/conversations/{conversation_id}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Get Ask Conversation
+     * @description A conversation, checked again against the caller's current access.
+     *
+     *     Sources they can no longer read become placeholders; an answer that relied
+     *     on them is withheld (`withheld`), the question stays.
+     */
+    get: operations['get_ask_conversation']
+    put?: never
+    post?: never
+    /**
+     * Delete Ask Conversation
+     * @description Delete a conversation at once and completely (there is no trash).
+     */
+    delete: operations['delete_ask_conversation']
+    options?: never
+    head?: never
+    /** Rename Ask Conversation */
+    patch: operations['rename_ask_conversation']
+    trace?: never
+  }
+  '/api/v1/ask/conversations/{conversation_id}/turns/{turn_id}/feedback': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    /**
+     * Set Ask Feedback
+     * @description Thumbs up or down on an answer. A down-vote on an answer of a workspace or a
+     *     project also feeds its knowledge health as "answered badly", anonymously.
+     */
+    put: operations['set_ask_feedback']
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/ask/preferences': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /** Get Ask Preferences */
+    get: operations['get_ask_preferences']
+    /** Update Ask Preferences */
+    put: operations['update_ask_preferences']
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/ask/stream': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Ask Question Stream
+     * @description Ask a question and receive the answer as it is written (server-sent events).
+     *
+     *     Events: `start` (the sources given to the model), `token` (pieces of the
+     *     answer), then `result`, the saved turn, which is authoritative: replace
+     *     the streamed text with its `answer`. `result` is also sent when the
+     *     provider fails mid-way.
+     */
+    post: operations['ask_question_stream']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/attachments/{attachment_id}': {
     parameters: {
       query?: never
@@ -1613,6 +1749,26 @@ export interface paths {
     patch: operations['update_project']
     trace?: never
   }
+  '/api/v1/projects/{project_id}/ask/suggestions': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Get Ask Suggestions
+     * @description Recently updated pages of the project the caller can read, as topics to ask about.
+     */
+    get: operations['get_ask_suggestions']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/projects/{project_id}/attachments': {
     parameters: {
       query?: never
@@ -2139,6 +2295,50 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/workspaces/{workspace_id}/ask/unanswered': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * List Ask Unanswered
+     * @description Questions Ask Syna could not answer, and answers voted down, most asked first.
+     *
+     *     For workspace owners and admins (everything) and project editors (their
+     *     projects). Who asked is never recorded.
+     */
+    get: operations['list_ask_unanswered']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/workspaces/{workspace_id}/ask/unanswered/{entry_id}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    /**
+     * Review Ask Unanswered
+     * @description Dismiss a question, mark it as addressed (optionally with the page that now
+     *     answers it) or open it again.
+     */
+    patch: operations['review_ask_unanswered']
+    trace?: never
+  }
   '/api/v1/workspaces/{workspace_id}/audit': {
     parameters: {
       query?: never
@@ -2615,6 +2815,353 @@ export interface components {
       input?: {
         [key: string]: unknown
       }
+    }
+    /** AskConversationDetail */
+    AskConversationDetail: {
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      /** Project Id */
+      project_id: string | null
+      /** Title */
+      title: string
+      /** Turns */
+      turns: components['schemas']['AskTurnOut'][]
+      /**
+       * Updated At
+       * Format: date-time
+       */
+      updated_at: string
+      /**
+       * Workspace Id
+       * @description Null: every workspace of the asker.
+       */
+      workspace_id: string | null
+    }
+    /** AskConversationOut */
+    AskConversationOut: {
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      /** Project Id */
+      project_id: string | null
+      /** Title */
+      title: string
+      /**
+       * Updated At
+       * Format: date-time
+       */
+      updated_at: string
+      /**
+       * Workspace Id
+       * @description Null: every workspace of the asker.
+       */
+      workspace_id: string | null
+    }
+    /** AskConversationPage */
+    AskConversationPage: {
+      /** Items */
+      items: components['schemas']['AskConversationOut'][]
+      /** Total */
+      total: number
+    }
+    /** AskConversationUpdate */
+    AskConversationUpdate: {
+      /** Title */
+      title: string
+    }
+    /** AskFeedbackIn */
+    AskFeedbackIn: {
+      /** Reason */
+      reason?: string | null
+      /**
+       * Vote
+       * @description Null clears the vote.
+       */
+      vote: ('up' | 'down') | null
+    }
+    /** AskFilters */
+    AskFilters: {
+      /**
+       * Kind
+       * @description Only these kinds.
+       */
+      kind?: components['schemas']['MemoryKind'][]
+      /**
+       * Since
+       * @description Happened at or after.
+       */
+      since?: string | null
+      /**
+       * Source Type
+       * @description Only these sources.
+       */
+      source_type?: string[]
+      /**
+       * Until
+       * @description Happened before.
+       */
+      until?: string | null
+      /**
+       * Verified
+       * @description Only facts confirmed by a person.
+       */
+      verified?: boolean
+    }
+    /** AskPreferences */
+    AskPreferences: {
+      /**
+       * Log Questions
+       * @description Questions Ask Syna could not answer, and answers voted down, feed the knowledge health of the workspace, anonymously. Off: never.
+       */
+      log_questions: boolean
+    }
+    /** AskRequest */
+    AskRequest: {
+      /**
+       * Conversation Id
+       * @description Continue a conversation: its scope applies (a different one is refused).
+       */
+      conversation_id?: string | null
+      filters?: components['schemas']['AskFilters']
+      /**
+       * Mode
+       * @description `sources_only`: the best passages, without a model.
+       * @enum {string}
+       */
+      mode?: 'answer' | 'sources_only'
+      /**
+       * Project Id
+       * @description Ask one project.
+       */
+      project_id?: string | null
+      /** Question */
+      question: string
+      /**
+       * Workspace Id
+       * @description Ask one workspace. Without it and `project_id`: every workspace.
+       */
+      workspace_id?: string | null
+    }
+    /**
+     * AskSourceOut
+     * @description A source of an answer. Only `available` sources carry anything but their state:
+     *     the others are placeholders, with no title, number or count of what is hidden.
+     */
+    AskSourceOut: {
+      /** Chunk Id */
+      chunk_id: string | null
+      /**
+       * Excerpt
+       * @description The passage the answer used.
+       */
+      excerpt: string | null
+      /** Item Id */
+      item_id: string | null
+      kind: components['schemas']['MemoryKind'] | null
+      /** Level Rank */
+      level_rank: number | null
+      /**
+       * Number
+       * @description What the answer cites, as [number].
+       */
+      number: number | null
+      /** Occurred At */
+      occurred_at: string | null
+      origin: components['schemas']['FactOrigin'] | null
+      /**
+       * Page Id
+       * @description Set for a page: open it.
+       */
+      page_id: string | null
+      /** Project Id */
+      project_id: string | null
+      /** Source Type */
+      source_type: string | null
+      /**
+       * State
+       * @enum {string}
+       */
+      state: 'available' | 'restricted' | 'removed'
+      /** Title */
+      title: string | null
+      /**
+       * Url
+       * @description Link to the item in its source.
+       */
+      url: string | null
+      /** Verified */
+      verified: boolean | null
+      /** Workspace Id */
+      workspace_id: string | null
+    }
+    /** AskSuggestionOut */
+    AskSuggestionOut: {
+      /**
+       * Item Id
+       * Format: uuid
+       */
+      item_id: string
+      /** Page Id */
+      page_id: string | null
+      /** Title */
+      title: string
+    }
+    /**
+     * AskSuggestions
+     * @description Recently updated pages of the project, as topics to ask about. No model involved.
+     */
+    AskSuggestions: {
+      /** Items */
+      items: components['schemas']['AskSuggestionOut'][]
+    }
+    /** AskTurnOut */
+    AskTurnOut: {
+      /**
+       * Answer
+       * @description Plain text with citations like [1] that refer to `sources[].number`. Render it as text: it never contains links. Null when withheld or not applicable.
+       */
+      answer: string | null
+      /**
+       * Ceiling Limited
+       * @description Some readable sources could not be used because of their confidentiality level (the external processing ceiling).
+       */
+      ceiling_limited: boolean
+      /**
+       * Conversation Id
+       * Format: uuid
+       */
+      conversation_id: string
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string
+      /** Feedback */
+      feedback: ('up' | 'down') | null
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      /**
+       * Mode
+       * @enum {string}
+       */
+      mode: 'answer' | 'sources_only'
+      /** Model */
+      model: string | null
+      /**
+       * Outcome
+       * @description `answered`, `not_covered` (the knowledge the asker can read does not answer it), `sources_only`, `no_model` (no chat model: the best passages instead), `provider_error` (see `retryable`).
+       * @enum {string}
+       */
+      outcome: 'answered' | 'not_covered' | 'sources_only' | 'no_model' | 'provider_error'
+      /** Question */
+      question: string
+      /**
+       * Retryable
+       * @description `provider_error`: trying again may help.
+       */
+      retryable: boolean
+      /** Sources */
+      sources: components['schemas']['AskSourceOut'][]
+      /**
+       * Withheld
+       * @description The answer relied on sources the asker can no longer access: only the question is shown.
+       */
+      withheld: boolean
+      /**
+       * Workspaces Left Out
+       * @description Sources of other workspaces were left out: their workspace uses another model provider.
+       */
+      workspaces_left_out: boolean
+    }
+    /**
+     * AskUnansweredOut
+     * @description A question of the knowledge health feed. Who asked it is never recorded.
+     */
+    AskUnansweredOut: {
+      /**
+       * Count
+       * @description How many times it was asked (or voted down).
+       */
+      count: number
+      /**
+       * First Asked At
+       * Format: date-time
+       * @description To the hour.
+       */
+      first_asked_at: string
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      /**
+       * Kind
+       * @enum {string}
+       */
+      kind: 'not_covered' | 'answered_badly'
+      /**
+       * Last Asked At
+       * Format: date-time
+       * @description To the hour.
+       */
+      last_asked_at: string
+      /** Last Reason */
+      last_reason: string | null
+      /**
+       * Page Id
+       * @description The page that now answers it, when the caller can open it.
+       */
+      page_id: string | null
+      /**
+       * Project Id
+       * @description Null: asked of the whole workspace.
+       */
+      project_id: string | null
+      /** Question */
+      question: string
+      /**
+       * Status
+       * @enum {string}
+       */
+      status: 'open' | 'dismissed' | 'addressed'
+    }
+    /** AskUnansweredPage */
+    AskUnansweredPage: {
+      /** Items */
+      items: components['schemas']['AskUnansweredOut'][]
+      /** Total */
+      total: number
+    }
+    /** AskUnansweredUpdate */
+    AskUnansweredUpdate: {
+      /**
+       * Page Id
+       * @description With `addressed`: the page that answers it.
+       */
+      page_id?: string | null
+      /**
+       * Status
+       * @enum {string}
+       */
+      status: 'open' | 'dismissed' | 'addressed'
     }
     /** AttachmentOut */
     AttachmentOut: {
@@ -6234,6 +6781,495 @@ export interface components {
 }
 export type $defs = Record<string, never>
 export interface operations {
+  ask_question: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['AskRequest']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['AskTurnOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Too many attempts: retry after `params.retry_after` seconds. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  list_ask_conversations: {
+    parameters: {
+      query?: {
+        limit?: number
+        offset?: number
+      }
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['AskConversationPage']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  get_ask_conversation: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        conversation_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['AskConversationDetail']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  delete_ask_conversation: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        conversation_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  rename_ask_conversation: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        conversation_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['AskConversationUpdate']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['AskConversationOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  set_ask_feedback: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        conversation_id: string
+        turn_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['AskFeedbackIn']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['AskTurnOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  get_ask_preferences: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['AskPreferences']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  update_ask_preferences: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['AskPreferences']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['AskPreferences']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  ask_question_stream: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['AskRequest']
+      }
+    }
+    responses: {
+      /** @description Server-sent events: `start`, `token`..., `result` (see AskStartEvent, AskTokenEvent, AskTurnOut). */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'text/event-stream': string
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Too many attempts: retry after `params.retry_after` seconds. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
   get_attachment: {
     parameters: {
       query?: never
@@ -10643,6 +11679,64 @@ export interface operations {
       }
     }
   }
+  get_ask_suggestions: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        project_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['AskSuggestions']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
   list_attachments: {
     parameters: {
       query?: never
@@ -12584,6 +13678,133 @@ export interface operations {
         }
         content: {
           'application/json': components['schemas']['AccessOverview']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  list_ask_unanswered: {
+    parameters: {
+      query?: {
+        project_id?: string | null
+        status?: ('open' | 'dismissed' | 'addressed') | null
+        kind?: ('not_covered' | 'answered_badly') | null
+        limit?: number
+        offset?: number
+      }
+      header?: never
+      path: {
+        workspace_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['AskUnansweredPage']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  review_ask_unanswered: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        workspace_id: string
+        entry_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['AskUnansweredUpdate']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['AskUnansweredOut']
         }
       }
       /** @description Not signed in, or the credential is invalid or expired. */
