@@ -21,6 +21,7 @@ from syna.memory.models import MemoryItem
 from syna.pages import document
 from syna.pages.models import Page
 from syna.pages.realtime import RoomManager, rooms
+from syna.whiteboards import tasks as board_tasks
 
 from .automation_support import (
     FakeModel,
@@ -530,6 +531,44 @@ async def test_generated_text_does_not_outlive_the_access_of_its_sources(
     stored = await content(world.editor, page)
     assert "Everything is on track." in stored["text"]
     assert citations(stored["content"]) == {str(kept.id)}
+
+
+@pytest.mark.parametrize("change", ["raise", "trash", "move"])
+async def test_generated_text_does_not_outlive_a_whiteboard_that_followed_its_page(
+    world: World, model: FakeModel, db: AsyncSession, change: str
+) -> None:
+    """A whiteboard kept under a page is raised, trashed and moved with it: a block made
+    from the whiteboard is emptied in the transaction of the change of the page."""
+    await only_defaults(world.acme)
+    owner = world.owner
+    plans = await create(owner, world.general, "Plans")
+    board = await create_board(owner, world.general, "Sketch", parent_page_id=plans["id"])
+    scene = [label("t1", f"{INSTRUCTION}: the supplier leaves")]
+    assert (await put_scene(owner, board, scene)).status_code == 200
+    await board_tasks.mirror.func(whiteboard_id=board["id"])
+    mirror = await db.scalar(select(MemoryItem.id).where(MemoryItem.external_id == board["id"]))
+    page = await create(owner, world.general, "Risks")
+    await add_block(owner, page)
+    await run_due()
+    stored = await content(world.editor, page)
+    assert "Everything is on track." in stored["text"]
+    assert citations(stored["content"]) == {str(mirror)}
+
+    if change == "raise":
+        done = await owner.client.put(f"/pages/{plans['id']}/level", json={"level_rank": 20})
+    elif change == "trash":
+        done = await owner.client.delete(f"/pages/{plans['id']}")
+    else:
+        done = await owner.client.post(
+            f"/pages/{plans['id']}/move", json={"project_id": world.secret, "parent_id": None}
+        )
+    assert done.status_code < 300, done.text
+
+    # At once, before any job runs.
+    stored = await content(world.editor, page)
+    [block] = living_blocks(stored["content"])
+    assert (block["status"], json.loads(block["sources"])) == ("pending", [])
+    assert "on track" not in json.dumps(stored)
 
 
 async def test_widening_a_page_blanks_what_its_new_readers_may_not_read(
