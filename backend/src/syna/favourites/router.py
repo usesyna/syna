@@ -25,7 +25,7 @@ from syna.pages.models import Page
 from syna.pages.service import breadcrumbs, path_to
 from syna.permissions import WorkspaceAccess, require_workspace_role
 from syna.whiteboards.models import Whiteboard
-from syna.workspaces.models import Project, Role
+from syna.workspaces.models import Project, Role, WorkspaceMember
 
 router = APIRouter(prefix="/workspaces/{workspace_id}/favourites", tags=["favourites"])
 
@@ -104,6 +104,19 @@ def _target_of(row: Favourite) -> uuid.UUID:
 
 def _mine(access: WorkspaceAccess) -> list[ColumnElement[bool]]:
     return [Favourite.workspace_id == access.workspace_id, Favourite.user_id == access.user_id]
+
+
+async def _lock(session: AsyncSession, access: WorkspaceAccess) -> None:
+    """Take the caller's membership row until the commit: one change of their favourites
+    at a time, so two additions at once cannot both pass the limit."""
+    await session.execute(
+        select(WorkspaceMember.id)
+        .where(
+            WorkspaceMember.workspace_id == access.workspace_id,
+            WorkspaceMember.user_id == access.user_id,
+        )
+        .with_for_update(key_share=True)
+    )
 
 
 async def _rows(session: AsyncSession, access: WorkspaceAccess) -> list[Favourite]:
@@ -286,6 +299,7 @@ async def add_favourite(
     room. A browser session only (403 `auth.session_required`).
     """
     permissions.ensure_browser_session(principal)
+    await _lock(session, access)
     resolved = await _resolve(
         session, principal, access.workspace_id, [(payload.kind, payload.target_id)]
     )
@@ -354,6 +368,7 @@ async def reorder_favourites(
     (403 `auth.session_required`).
     """
     permissions.ensure_browser_session(principal)
+    await _lock(session, access)
     rows = await _rows(session, access)
     by_key = {(_kind_of(row), _target_of(row)): row for row in rows}
     named: list[Favourite] = []

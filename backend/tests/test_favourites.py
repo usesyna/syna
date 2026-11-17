@@ -5,13 +5,17 @@ open right now; what they lost access to is left out without a trace and comes b
 with the access. Adding what the person cannot open answers like adding nothing.
 """
 
+import asyncio
+import contextlib
 import uuid
 
 import pytest
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from syna.favourites import router
 from syna.favourites.models import Favourite
+from syna.limits import FAVOURITES_MAX
 
 from .bot_support import bot_token, install_bot
 from .conftest import Actor, Api, World
@@ -434,3 +438,39 @@ async def test_a_channel_says_its_project_only_to_who_can_open_the_project(
     # The owner, who opens the project, still sees where the channel lives.
     owned = await add(world.owner, world.acme, "conversation", channel["id"])
     assert owned["project"]["name"] == "Skunkworks"
+
+
+async def test_two_additions_at_once_never_pass_the_limit(
+    world: World, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pages = [await page(world.editor, world.general, f"P{n}") for n in range(FAVOURITES_MAX + 1)]
+    for item in pages[: FAVOURITES_MAX - 1]:
+        await add(world.editor, world.acme, "page", item["id"])
+    # Each addition waits after counting until the other has counted too, or a moment
+    # has passed: without a lock both count 99.
+    counted = 0
+    both = asyncio.Event()
+    count = router._count_and_last
+
+    async def counting(*args):
+        nonlocal counted
+        found = await count(*args)
+        counted += 1
+        if counted >= 2:
+            both.set()
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(both.wait(), 1.0)
+        return found
+
+    monkeypatch.setattr(router, "_count_and_last", counting)
+    answers = await asyncio.gather(
+        *(
+            world.editor.client.post(
+                url(world.acme), json={"kind": "page", "target_id": item["id"]}
+            )
+            for item in pages[-2:]
+        )
+    )
+    assert sorted(answer.status_code for answer in answers) == [201, 409]
+    mine = select(func.count()).where(Favourite.user_id == world.editor.id)
+    assert await db.scalar(mine) == FAVOURITES_MAX
