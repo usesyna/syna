@@ -123,7 +123,10 @@ export function Composer({
           <Tooltip content={t('composer.sourcesOnlyHelp')}>
             <Chip
               pressed={sourcesOnly}
-              onClick={() => onSourcesOnly(!sourcesOnly)}
+              onClick={() => {
+                onSourcesOnly(!sourcesOnly)
+                inputRef.current?.focus()
+              }}
               aria-describedby="ask-composer-help"
             >
               <ListChecks aria-hidden className={iconXs} />
