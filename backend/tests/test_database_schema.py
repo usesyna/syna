@@ -435,7 +435,10 @@ async def test_a_conversion_that_would_hurt_rows_the_caller_cannot_read_is_refus
     # The owner reads every row and can do it by naming the options.
     done = await world.owner.client.post(
         f"/databases/{database['id']}/properties/{prop['id']}/convert",
-        json={"type": "select", "config": {"options": [{"name": "42"}, {"name": "Project Falcon"}]}},
+        json={
+            "type": "select",
+            "config": {"options": [{"name": "42"}, {"name": "Project Falcon"}]},
+        },
     )
     assert done.status_code == 200
     assert done.json()["blocked"] is False
