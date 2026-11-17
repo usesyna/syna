@@ -11,8 +11,9 @@ from sqlalchemy import select
 from sqlalchemy import update as sa_update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from syna import llm as llm_module
 from syna.audiences import service as audiences
-from syna.automations import living
+from syna.automations import actions, living
 from syna.automations.models import AutomationPageBlock, AutomationRule, RunStatus
 from syna.db import SessionLocal
 from syna.llm import middleware
@@ -572,6 +573,77 @@ async def test_blanked_text_leaves_the_memory_of_its_page_at_once(
     mirror = await db.scalar(select(MemoryItem).where(MemoryItem.external_id == page["id"]))
     assert mirror is not None
     assert mirror.summary is None
+
+
+async def test_a_source_raised_after_retrieval_is_not_sent_at_its_old_level(
+    world: World, model: FakeModel, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await only_defaults(world.acme)
+    ceiling = await world.owner.client.patch(
+        f"/workspaces/{world.acme}/settings", json={"external_processing_max_rank": 10}
+    )
+    assert ceiling.status_code == 200, ceiling.text
+    page = await create(world.owner, world.general, "Board risks", level_rank=20)
+    raised = await note(
+        db, world.owner, world.general, "Merger", f"{INSTRUCTION}: merger talks", level_rank=10
+    )
+    rule = await add_block(world.owner, page)
+    await run_due()
+    model.bodies.clear()
+    original, done = actions.reserve_model_call, []
+
+    # Right before the provider call: what was retrieved and loaded is about to be sent.
+    async def reserve_model_call(*args, **kwargs):
+        if not done:
+            done.append(True)
+            async with SessionLocal() as session:
+                await memory_service.raise_level(session, world.owner.principal, raised.id, 20)
+                await session.commit()
+        return await original(*args, **kwargs)
+
+    monkeypatch.setattr(actions, "reserve_model_call", reserve_model_call)
+    refresh = await world.owner.client.post(f"/automation-rules/{rule['id']}/run")
+    assert refresh.status_code in (200, 202), refresh.text
+    await run_due()
+
+    assert done
+    assert "merger talks" not in json.dumps(model.bodies)
+
+
+@pytest.mark.parametrize("change", ["raise", "private"])
+async def test_a_source_withdrawn_during_the_first_generation_is_not_written(
+    world: World, model: FakeModel, db: AsyncSession, monkeypatch: pytest.MonkeyPatch, change: str
+) -> None:
+    await only_defaults(world.acme)
+    page = await create(world.owner, world.general, "Risks")
+    source = await imported(
+        db, world.general, "Supplier", f"{INSTRUCTION}: supplier", level_rank=10
+    )
+    original, done = llm_module.complete, []
+
+    async def complete(*args, **kwargs):
+        if kwargs.get("feature") == "automation.living_block" and not done:
+            done.append(True)
+            async with SessionLocal() as session:
+                if change == "raise":
+                    await memory_service.raise_level(session, world.owner.principal, source.id, 20)
+                else:
+                    dm = await audiences.create_audience(
+                        session, uuid.UUID(world.acme), [world.owner.id]
+                    )
+                    await memory_service.set_audience(session, [source.id], dm.id)
+                await session.commit()
+        return await original(*args, **kwargs)
+
+    monkeypatch.setattr(llm_module, "complete", complete)
+    await add_block(world.owner, page)
+    await run_due()
+
+    assert done
+    stored = await content(world.owner, page)
+    assert "on track" not in json.dumps(stored)
+    [block] = living_blocks(stored["content"])
+    assert json.loads(block["sources"]) == []
 
 
 @pytest.mark.parametrize("change", ["raise", "trash", "move"])

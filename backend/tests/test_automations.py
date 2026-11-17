@@ -13,7 +13,7 @@ from alembic.operations import Operations
 from sqlalchemy import Connection, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from syna import events
+from syna import events, llm
 from syna.audit.models import AuditEvent
 from syna.automations import engine, schedule, triggers
 from syna.automations.models import (
@@ -985,6 +985,38 @@ async def test_a_dry_run_shows_the_result_and_writes_nothing(
     assert hidden.status_code == 404
     viewer = await world.viewer.client.post(url, json={"item_id": str(item.id)})
     assert viewer.status_code == 403
+
+
+async def test_a_dry_run_shows_nothing_of_an_item_raised_while_the_model_answered(
+    world: World, model: FakeModel, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await only_defaults(world.acme)
+    rule = await create_rule(
+        world.admin,
+        world.acme,
+        name="Facts",
+        project_id=world.general,
+        trigger={"type": "manual"},
+        action={"type": "extract_facts", "min_chars": 10},
+    )
+    item = await note(db, world.admin, world.general, "Plan", LONG)
+    original = llm.complete
+
+    async def complete(*args, **kwargs):
+        completion = await original(*args, **kwargs)
+        async with SessionLocal() as session:
+            await memory.raise_level(session, world.owner.principal, item.id, 20)
+            await session.commit()
+        return completion
+
+    monkeypatch.setattr(llm, "complete", complete)
+    tried = await world.editor.client.post(
+        f"/automation-rules/{rule['id']}/dry-run", json={"item_id": str(item.id)}
+    )
+
+    assert tried.status_code == 409, tried.text
+    assert tried.json()["code"] == "automation_rule.action_failed"
+    assert "launch" not in tried.text
 
 
 # --- Permissions ----------------------------------------------------------------------

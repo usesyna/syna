@@ -23,12 +23,11 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, jobs
-from syna.automations.actions import in_scope, page_scope
+from syna.automations.actions import inputs_in_scope, page_scope
 from syna.automations.engine import RUN_TASK, job_key
 from syna.automations.models import AutomationPageBlock, AutomationRule
 from syna.automations.origin import rule_writes
 from syna.memory import service as memory
-from syna.memory.models import MemoryItem, MemoryKind
 from syna.pages import document
 from syna.pages import service as pages
 from syna.pages.models import Page
@@ -53,47 +52,9 @@ SCOPE_EVENTS = (
 )
 
 
-async def _page_rows(session: AsyncSession, items: list[MemoryItem]) -> dict[str, Page]:
-    """The pages mirrored by the page items among ``items``: their own state is the current one."""
-    ids = []
-    for item in items:
-        if item.kind is MemoryKind.PAGE and item.external_id:
-            try:
-                ids.append(uuid.UUID(item.external_id))
-            except ValueError:
-                continue
-    if not ids:
-        return {}
-    found = await session.scalars(
-        select(Page).where(Page.id.in_(ids)).execution_options(populate_existing=True)
-    )
-    return {str(page.id): page for page in found}
-
-
 async def _still_in_scope(session: AsyncSession, binding: AutomationPageBlock, page: Page) -> bool:
     scope = await page_scope(session, page.workspace_id, page.project_id, page.level_rank, page.id)
-    inputs = set(binding.input_ids)
-    items = list(
-        await session.scalars(
-            select(MemoryItem)
-            .where(MemoryItem.id.in_(inputs))
-            .execution_options(populate_existing=True)
-        )
-    )
-    if len(items) != len(inputs):
-        return False  # Purged.
-    mirrored = await _page_rows(session, items)
-    for item in items:
-        if not in_scope(item, scope):
-            return False
-        source_page = mirrored.get(item.external_id or "") if item.kind is MemoryKind.PAGE else None
-        if source_page is not None and (
-            source_page.trashed_at is not None
-            or source_page.project_id not in scope.project_ids
-            or source_page.level_rank > scope.level_rank
-        ):
-            return False
-    return True
+    return await inputs_in_scope(session, binding.input_ids, scope)
 
 
 async def _blank(session: AsyncSession, binding: AutomationPageBlock) -> None:
