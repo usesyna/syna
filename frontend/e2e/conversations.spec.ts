@@ -8,10 +8,10 @@ const ada = { name: 'Ada Lovelace', email: 'ada@example.com', password: 'analyti
 // Margaret writes with the highest clearance; Alan reads, up to Internal.
 const grace = {
   name: 'Margaret Hamilton',
-  email: 'margaret@example.com',
+  email: 'hamilton@example.com',
   password: 'apollo-guidance',
 }
-const linus = { name: 'Alan Kay', email: 'alan@example.com', password: 'dynabook-1972' }
+const linus = { name: 'Alan Kay', email: 'kay@example.com', password: 'dynabook-1972' }
 
 const INTERNAL = 10
 const CONFIDENTIAL = 30
@@ -394,10 +394,11 @@ test('on a phone: the list, the conversation and its thread, one after the other
   await messages(grace1)
     .getByRole('button', { name: /1 reply/ })
     .click()
-  const thread = grace1.getByRole('complementary', { name: 'Thread' })
+  // On a phone the thread rises as a sheet over the conversation.
+  const thread = grace1.getByRole('dialog', { name: 'Thread' })
   await expect(thread).toContainText('I will prepare the notes')
-  await expect(messages(grace1)).toBeHidden()
-  await thread.getByRole('button', { name: 'Back to the conversation' }).click()
+  await thread.getByRole('button', { name: 'Close thread' }).click()
+  await expect(thread).toBeHidden()
   await expect(messages(grace1).getByText('Two files')).toBeVisible()
   await grace1.setViewportSize({ width: 1280, height: 800 })
 })
