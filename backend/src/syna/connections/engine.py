@@ -212,14 +212,18 @@ async def top_level_rank(session: AsyncSession, workspace_id: uuid.UUID) -> int:
 
 
 class NotStored(EngineError):
-    """An item could not be stored: what was not committed is rolled back and tried again."""
+    """An item could not be stored: what was not committed is rolled back and tried again.
+
+    The message names no item: it is shown to whoever sees the connection, who may not be
+    allowed to read it. The server log has its external id.
+    """
 
     def __init__(self, external_id: str | None) -> None:
-        name = f"The source object {external_id}" if external_id else "An item of the source"
+        logger.error("Item %s of the source could not be stored", external_id)
         super().__init__(
             Problem.of(
                 ProblemCode.INTERNAL_ERROR,
-                f"{name} could not be stored.",
+                "An item of the source could not be stored.",
                 "Nothing to do: it is tried again automatically. If it keeps failing, an "
                 "operator finds the details in the server log.",
             )
@@ -701,7 +705,7 @@ async def _finish(run: _Run, counts: Counts, outcome: Problem | _Stop | None) ->
                     seen_before=connection.full_sync_started_at,
                 )
                 connection.full_sync_started_at = None
-            values.update(status=RunStatus.SUCCEEDED, message=_summary(values))
+            values.update(status=RunStatus.SUCCEEDED, message=summary(values))
             connection.last_success_at = now
             connection.consecutive_failures = 0
             connection.error_code = connection.error_message = connection.error_fix = None
@@ -781,7 +785,7 @@ def _record_failure(connection: Connection, problem: Problem, now: datetime) -> 
         )
 
 
-def _summary(values: Mapping[str, Any]) -> str:
+def summary(values: Mapping[str, Any]) -> str:
     """What a run or a delivery did, in a sentence."""
     parts = [
         f"{values[key]} {word}"
@@ -975,7 +979,7 @@ async def apply_delivery(delivery_id: uuid.UUID) -> None:
         delivery.processed_at = _now()
         delivery.status = DeliveryStatus.PROCESSED
         delivery.events = None
-        delivery.message = _summary(_run_counts(counts))
+        delivery.message = summary(_run_counts(counts))
         await session.commit()
 
 

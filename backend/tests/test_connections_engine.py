@@ -311,12 +311,12 @@ async def test_an_item_that_cannot_be_stored_holds_its_batch_back_until_it_is(
     for attempt in range(1, engine.MAX_FAILURES + 1):
         run = await sync(connection_id)
         assert (run.status, run.error_code) == (RunStatus.FAILED, "internal_error")
-        assert run.message == "The source object 2 could not be stored."
+        assert run.message == "An item of the source could not be stored."
         connection = await load(db, connection_id)
         assert (connection.cursor, connection.consecutive_failures) == ({}, attempt)
         assert await items_of(db, connection_id) == {}
     assert connection.state == "error"
-    assert "The source object 2 could not be stored." in connection.error_message
+    assert "An item of the source could not be stored." in connection.error_message
 
     failing.clear()
     await world.admin.client.post(f"/connections/{connection_id}/retry")

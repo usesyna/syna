@@ -81,6 +81,7 @@ __all__ = [
     "list_unrestricted",
     "pause_connection",
     "preview_audience",
+    "reads_everything",
     "request_sync",
     "resume_connection",
     "retry_connection",
@@ -1083,6 +1084,21 @@ def health_sentence(connection: Connection) -> str:
     if connection.last_success_at is None:
         return "Waiting for the first import."
     return "Up to date."
+
+
+async def reads_everything(
+    session: AsyncSession, principal: Principal, connection: Connection
+) -> bool:
+    """Whether the caller reads whatever the connection may import, the items its source
+    restricts included (kept at the top level of the workspace).
+
+    Only they see totals and source ids in its history: those count and name items
+    others may not know exist. The audience is checked when the connection is loaded.
+    """
+    access = await permissions.get_project_access(session, principal, connection.project_id)
+    if access is None:
+        return False
+    return access.clearance_rank >= await engine.top_level_rank(session, connection.workspace_id)
 
 
 async def item_counts(

@@ -246,6 +246,44 @@ async def test_item_counts_include_only_what_the_caller_can_read(
     assert [c["health"]["item_count"] for c in listed.json()] == [1]
 
 
+async def test_history_shows_totals_only_to_who_reads_everything_the_connection_may_hold(
+    world: World, monkeypatch, db: AsyncSession, anonymous
+) -> None:
+    pages = [[item(1), item(2, restricted=True), item(3, type="x" * 65, restricted=True)]]
+    install(monkeypatch, Scenario(pages=pages))
+    connection = await activate(world.admin, await create(world.admin, world.acme))
+    await engine.run_sync(uuid.UUID(connection["id"]), force=True)
+    hook = connection["webhook_url"].rsplit("/", 1)[1]
+    body = webhook_body(item("w1", restricted=True))
+    assert (await anonymous.post(f"/hooks/{hook}", content=body, headers=signed(body))).is_success
+    await engine.apply_delivery(await db.scalar(select(WebhookDelivery.id)))
+    url = f"/connections/{connection['id']}"
+    totals = ("seen", "created", "updated", "deleted", "skipped", "failed")
+
+    # The owner reads the top level, where restricted items are kept: everything shows.
+    [run] = (await world.owner.client.get(f"{url}/runs")).json()["items"]
+    assert [run[key] for key in totals] == [3, 2, 0, 0, 0, 1]
+    assert run["errors"] == [
+        {"external_id": "3", "message": "This item could not be stored: invalid type."}
+    ]
+    assert run["message"] == "Items: 2 new. 1 could not be stored."
+    [delivery] = (await world.owner.client.get(f"{url}/deliveries")).json()
+    assert (delivery["event_count"], delivery["message"]) == (1, "Items: 1 new.")
+
+    # The admin (clearance 20) manages the connection but cannot read those items.
+    [run] = (await world.admin.client.get(f"{url}/runs")).json()["items"]
+    assert [run[key] for key in totals] == [None] * 6
+    assert (run["status"], run["errors"], run["message"]) == ("succeeded", [], "Finished.")
+    assert run["started_at"]
+    assert run["finished_at"]
+    [delivery] = (await world.admin.client.get(f"{url}/deliveries")).json()
+    assert (delivery["status"], delivery["event_count"], delivery["message"]) == (
+        "processed",
+        None,
+        "Processed.",
+    )
+
+
 async def test_tokens_see_personal_connections_only_within_their_limits(
     api: Api, world: World, scenario: Scenario
 ) -> None:
@@ -936,8 +974,9 @@ async def test_a_webhook_is_acknowledged_then_applied_like_a_sync(
     stored = await items_of(db, connection["id"])
     assert (stored["w1"].title, stored["w1"].level_rank) == ("Pushed", 20)
     assert stored["w2"].level_rank == 30
+    # Read by the owner: the admin cannot read w2, so the count is not theirs to see.
     deliveries = (
-        await world.admin.client.get(f"/connections/{connection['id']}/deliveries")
+        await world.owner.client.get(f"/connections/{connection['id']}/deliveries")
     ).json()
     assert [(d["status"], d["event_count"], d["delivery_id"]) for d in deliveries] == [
         ("processed", 2, "d-1")
@@ -1124,7 +1163,7 @@ async def test_a_delivery_that_could_not_be_stored_keeps_its_content_for_a_retry
     delivery = await db.get(WebhookDelivery, delivery_id, populate_existing=True)
     assert (delivery.status, len(delivery.events)) == (DeliveryStatus.PENDING, 2)
     assert delivery.message == (
-        "The source object w2 could not be stored. The delivery is tried again later."
+        "An item of the source could not be stored. The delivery is tried again later."
     )
     assert await items_of(db, connection["id"]) == {}
     await db.commit()
