@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { guestMay, isGuest, isWorkspaceHome } from './access'
+import { guestMay, isGuest, isWorkspaceHome, mayInviteGuests } from './access'
 
 describe('guestMay', () => {
   const slug = 'acme'
@@ -40,5 +40,18 @@ describe('workspace roles', () => {
     expect(isGuest(undefined)).toBe(false)
     expect(isWorkspaceHome('/w/acme', 'acme')).toBe(true)
     expect(isWorkspaceHome('/w/acme/c', 'acme')).toBe(false)
+  })
+})
+
+describe('mayInviteGuests', () => {
+  it('follows the workspace setting', () => {
+    const admin = { role: 'admin' as const }
+    const editor = { role: 'editor' as const }
+    expect(mayInviteGuests({ ...admin, guests: 'off' }, true)).toBe(false)
+    expect(mayInviteGuests({ ...admin, guests: 'admins' }, true)).toBe(true)
+    expect(mayInviteGuests({ ...editor, guests: 'admins' }, true)).toBe(false)
+    expect(mayInviteGuests({ ...editor, guests: 'managers' }, true)).toBe(true)
+    expect(mayInviteGuests({ ...editor, guests: 'managers' }, false)).toBe(false)
+    expect(mayInviteGuests({ role: 'guest', guests: null }, true)).toBe(false)
   })
 })

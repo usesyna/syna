@@ -24,6 +24,7 @@ import {
 } from '@/components/ui/Table'
 import { useCurrentWorkspace, usePageTitle } from '@/features/shell/WorkspaceContext'
 import { useWorkspaceLabel } from '@/features/shell/workspaceLabel'
+import { GuestsSetting } from '@/features/guests/GuestsSetting'
 import { SettingsPage } from '@/features/settings/SettingsPage'
 import { formatDate, formatRelative } from '@/lib/format'
 import { useToast } from '@/lib/toast'
@@ -73,6 +74,7 @@ function CompanyPeople() {
     <>
       <MembersSection />
       {isAdmin ? <InvitesSection /> : null}
+      {isAdmin ? <GuestsSetting /> : null}
       {isAdmin ? (
         <InviteDialog
           workspace={workspace}
