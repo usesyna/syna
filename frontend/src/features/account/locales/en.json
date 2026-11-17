@@ -2,22 +2,157 @@
   "title": "Account",
   "tabs": {
     "label": "Account sections",
-    "profile": "Profile and preferences",
+    "profile": "Profile",
+    "security": "Security",
     "tokens": "Access tokens"
   },
   "profile": {
     "title": "Profile",
+    "lead": "How you appear to the people you work with.",
     "name": "Name",
-    "email": "Email",
+    "nameHelp": "Shown to the others in your workspaces.",
+    "nameRequired": "Enter your name.",
+    "save": "Save",
+    "saved": "Name saved",
+    "emailHelp": "To change your email, ask whoever runs Syna.",
     "admin": "You look after this Syna instance: its people, settings and backups.",
-    "change": "To change your name or email, ask whoever runs Syna.",
     "adminBadge": "Instance admin"
   },
-  "preferences": {
-    "title": "Preferences",
-    "lead": "Saved in this browser.",
-    "theme": "Theme",
-    "language": "Language"
+  "language": {
+    "title": "Language",
+    "lead": "The language Syna speaks to you. It follows you to every browser you sign in from.",
+    "notSaved": "Couldn't save your language"
+  },
+  "appearance": {
+    "title": "Appearance",
+    "lead": "Light, dark, or the same as your device.",
+    "help": "Saved in this browser."
+  },
+  "confirm": {
+    "title": "Confirm it's you",
+    "body": "For your security, this change needs a fresh code from your authenticator app. Your request continues as soon as the code is accepted.",
+    "submit": "Confirm and continue",
+    "cancel": "Cancel"
+  },
+  "twoStep": {
+    "title": "Two-step verification",
+    "lead": "A second step when you sign in, so that a stolen password isn't enough.",
+    "on": "Two-step verification is on",
+    "onBody": "Signing in asks for a code from your authenticator app.",
+    "since": "Turned on {{date}}. Signing in asks for a code from your authenticator app.",
+    "noCodes": "No recovery codes left",
+    "codesLeft_one": "{{count}} recovery code left",
+    "codesLeft_other": "{{count}} recovery codes left",
+    "lowLabel": "Running low.",
+    "lowHelp": "If you lose your phone, recovery codes are the way back in. Get a new set while you still can.",
+    "noCodesHelp": "If you lose your phone you could be locked out of your account. Get a new set of recovery codes now.",
+    "regenerate": "Get new recovery codes",
+    "turnOff": "Turn off",
+    "offBody": "With two-step verification on, signing in asks for a six-digit code from an authenticator app on your phone as well as your password. Turning it on takes about a minute.",
+    "heldLabel": "Closed to you for now.",
+    "held_one": "{{names}} asks its members to use two-step verification. Turn it on to open it.",
+    "held_other": "{{names}} ask their members to use two-step verification. Turn it on to open them.",
+    "needsPassword": "This account has no password, because you sign in with single sign-on. Set a password in the Password section below first: two-step verification protects signing in with a password.",
+    "turnOn": "Turn on",
+    "cancel": "Cancel"
+  },
+  "enrol": {
+    "progress": "Step {{step}} of {{total}}",
+    "cancel": "Cancel",
+    "back": "Back",
+    "continue": "Continue",
+    "password": {
+      "title": "Turn on two-step verification",
+      "lead": "It takes about a minute, and you'll need your phone with an authenticator app. First, confirm it's you.",
+      "label": "Your password",
+      "help": "We ask again because this changes how you sign in.",
+      "required": "Enter your password."
+    },
+    "scan": {
+      "title": "Scan the code with your app",
+      "lead": "Open your authenticator app, add a new account and scan this code.",
+      "qrLabel": "QR code that adds Syna to your authenticator app",
+      "manualTitle": "Can't scan it?",
+      "manual": "Type this setup key into the app instead.",
+      "secretLabel": "Setup key",
+      "copy": "Copy",
+      "copied": "Copied",
+      "copyFailed": "Couldn't copy. Select the key and copy it by hand.",
+      "samePhone": "Setting it up on this phone?",
+      "openApp": "Open it in your authenticator app",
+      "apps": "Any authenticator app works, such as Google Authenticator, Microsoft Authenticator, 1Password or Aegis."
+    },
+    "code": {
+      "title": "Enter the first code",
+      "lead": "Your app now shows a six-digit code for Syna. Enter it to prove that it works.",
+      "help": "The code changes every 30 seconds. If it isn't accepted, wait for the next one.",
+      "submit": "Turn on"
+    },
+    "codes": {
+      "title": "Save your recovery codes",
+      "lead": "Do this now, before you close this window. If you lose your phone, these codes are the only way back into your account, and they're shown just this once.",
+      "continue": "Continue to where I was",
+      "done": "Done"
+    }
+  },
+  "recovery": {
+    "fileTitle": "Syna recovery codes",
+    "fileAccount": "Account: {{email}}",
+    "fileCreated": "Created: {{date}}",
+    "fileNote": "Each code works only once, in place of the code from your authenticator app. Keep this file somewhere safe, away from your phone, and delete it when you no longer need it.",
+    "listLabel": "Recovery codes",
+    "copy": "Copy codes",
+    "copied": "Copied",
+    "copyFailed": "Couldn't copy. Select the codes and copy them by hand.",
+    "download": "Download as text file",
+    "help": "Keep them in a password manager, or print them and store them somewhere safe. Each one works once.",
+    "saved": "I've saved my recovery codes somewhere safe"
+  },
+  "regenerate": {
+    "title": "Get new recovery codes",
+    "lead": "Your current codes stop working and ten new ones take their place. We ask for your password and a code to make sure it's you.",
+    "submit": "Get new codes",
+    "doneTitle": "Your new recovery codes",
+    "doneLead": "The old codes no longer work. Save these now: they're shown just this once."
+  },
+  "disable": {
+    "title": "Turn off two-step verification?",
+    "lead": "Signing in will ask only for your password again. Workspaces that require two-step verification will stay closed to you until you turn it back on. Enter your password and a code to confirm.",
+    "submit": "Turn off",
+    "done": "Two-step verification is off"
+  },
+  "password": {
+    "title": "Password",
+    "lead": "Choose one you don't use anywhere else.",
+    "current": "Current password",
+    "currentRequired": "Enter your current password.",
+    "new": "New password",
+    "newRequired": "Enter a new password.",
+    "tooShort": "Use at least {{min}} characters.",
+    "help": "At least {{min}} characters.",
+    "repeat": "Repeat the new password",
+    "mismatch": "The two passwords don't match.",
+    "effect": "Changing your password signs you out everywhere else.",
+    "submit": "Change password",
+    "setSubmit": "Set password",
+    "changed": "Password changed",
+    "set": "Password set",
+    "noneYet": "You sign in with single sign-on, so this account has no password yet. Set one if you also want to sign in with email and password, or to use two-step verification."
+  },
+  "sessions": {
+    "title": "Where you're signed in",
+    "lead": "The browsers signed in to your account right now, by when they started.",
+    "ended": "Session ended",
+    "othersEnded": "Signed out everywhere else",
+    "endOthers": "Sign out everywhere else",
+    "endOthersHelp": "Ends every session except this one. Use it if you left a browser signed in somewhere.",
+    "onlyThis": "This is the only browser signed in.",
+    "signedIn": "Signed in {{when}}",
+    "current": "This browser",
+    "detail": "Started {{started}}. Ends {{expires}}.",
+    "signOut": "Sign out",
+    "signOutThis": "Sign out of this browser",
+    "signOutLabel": "Sign out the session started {{when}}"
   },
   "tokens": {
     "title": "Access tokens",
@@ -47,7 +182,8 @@
     "revokeBody": "Anything using this token stops working right away. This can't be undone.",
     "revokeConfirm": "Revoke token",
     "cancel": "Cancel",
-    "revoked": "Token “{{name}}” revoked"
+    "revoked": "Token “{{name}}” revoked",
+    "withConversations": "with conversations"
   },
   "create": {
     "title": "Create an access token",
@@ -68,6 +204,9 @@
     "level": "Highest level it can see",
     "levelHelp": "Content above this confidentiality level stays hidden from the token.",
     "levelAll": "Up to my own clearance",
+    "conversations": "Private conversations",
+    "conversationsLabel": "Include my private conversations",
+    "conversationsHelp": "Lets the token read what is shared only with the people of private channels and direct conversations you're part of. Leave it off unless the program needs it.",
     "expiry": "Expires",
     "expiryHelp": "A token that expires can't be forgotten in a script forever.",
     "days_one": "In {{count}} day",

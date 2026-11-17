@@ -27,6 +27,9 @@ interface CodeEntryProps {
   help?: ReactNode
   /** Buttons stretch over the full width of the form. */
   block?: boolean
+  /** Fields that come before the code, inside the same form, such as a password. */
+  before?: ReactNode
+  destructive?: boolean
 }
 
 /**
@@ -45,6 +48,8 @@ export function CodeEntry({
   secondary,
   help,
   block = false,
+  before,
+  destructive = false,
 }: CodeEntryProps) {
   const { t } = useTranslation()
   const [recovery, setRecovery] = useState(false)
@@ -92,6 +97,7 @@ export function CodeEntry({
 
   return (
     <form onSubmit={submit} noValidate className="grid gap-4">
+      {before}
       {recovery ? (
         <FormField
           label={t('code.recoveryLabel')}
@@ -133,7 +139,13 @@ export function CodeEntry({
         </FormField>
       )}
       <div className={block ? 'grid gap-2' : 'flex flex-wrap items-center gap-2'}>
-        <Button type="submit" variant="primary" size="lg" loading={pending} disabled={disabled}>
+        <Button
+          type="submit"
+          variant={destructive ? 'destructive' : 'primary'}
+          size="lg"
+          loading={pending}
+          disabled={disabled}
+        >
           {submitLabel}
         </Button>
         {secondary}

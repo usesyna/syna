@@ -20,6 +20,10 @@ export const paths = {
   projectSettings: (workspace: string, project: string) =>
     `/w/${workspace}/settings/projects/${project}`,
   account: '/account',
+  security: '/account/security',
+  /** Two-step enrolment, returning to `next` once the recovery codes are saved. */
+  enrolTwoStep: (next?: string) =>
+    `/account/security?setup=1${next ? `&next=${encodeURIComponent(next)}` : ''}`,
   tokens: '/account/tokens',
   admin: (section?: AdminSection) => (section ? `/admin/${section}` : '/admin'),
 }
