@@ -1,6 +1,6 @@
 ---
 title: Quick start
-description: Run Syna on your machine with Docker, load the sample company and see how access shapes search and answers. About ten minutes, most of it spent building the images.
+description: Run Syna on your machine with Docker, load the sample company and see how access shapes search, answers and conversations. About ten minutes, most of it spent building the images.
 ---
 
 This guide starts the production stack on one machine, without a domain, and fills it with the sample company: Larchwood, a fictional maker of Dispatch, a scheduling app for maintenance teams. Every account of the sample has a different role and clearance, so you can sign in as several people and compare what each one sees.
@@ -33,10 +33,12 @@ Leave `SYNA_DOMAIN` empty: Syna is then served over plain HTTP at `http://localh
 ## 2. Start the stack
 
 ```bash
-make up
+make up BUILD=1
 ```
 
-The first run builds the images, then applies the database migrations and starts four services: the database, the API, the worker and the web server. The command returns when they are healthy.
+`BUILD=1` builds the images from the code you just cloned. The command then applies the database migrations and starts four services: the database, the API, the worker and the web server, and returns when they are healthy. The first build takes several minutes.
+
+Without `BUILD=1`, `make up` pulls published images instead, from the registry named by `SYNA_IMAGE_PREFIX` in `.env.production`. Use that once you have access to published images; see [Installation](operate/install.md#images).
 
 ## 3. Load the sample company
 
@@ -45,7 +47,7 @@ docker compose -f docker-compose.prod.yml --env-file .env.production \
   exec api syna demo seed --force
 ```
 
-The command creates the sample workspace and one account per kind of person, all at `demo.example`, and prints a table with their passwords. Copy it: the passwords are shown only once. It also prints a read-only agent token, limited to the sample workspace and to the Internal level.
+The command creates the sample workspace and one account per kind of person, all at `demo.example`, and prints a table with their passwords. The workspace has projects, levels, pages that cite their sources, two connected sources, facts, databases with board, calendar and table views, whiteboards, comment threads, rules with a living block, saved answers of Ask Syna and team conversations: four channels, a direct conversation, a bot and a scheduled message. Copy it: the passwords are shown only once. It also prints a read-only agent token, limited to the sample workspace and to the Internal level.
 
 `--force` is needed because the stack always runs with its own secret key, which `syna demo seed` treats as a production instance: demo accounts have passwords printed in a terminal, so the command makes you say you want them. Add `--language it` for the Italian version of the company, Larice Software. Running the command again changes nothing; `--reset-passwords` sets new passwords and replaces the agent token.
 
@@ -53,7 +55,7 @@ On a fresh instance the command also creates `operator@demo.example`, an instanc
 
 ## 4. Sign in as different people
 
-Open `http://localhost` and sign in with one of the accounts:
+Open `http://localhost` and sign in with one of the accounts. You land in your personal workspace: open the workspace switcher at the top left of the sidebar and choose **Larchwood**.
 
 | Account | Who | What to try |
 | --- | --- | --- |
@@ -67,20 +69,21 @@ Open `http://localhost` and sign in with one of the accounts:
 Things worth comparing between Daniel and Priya:
 
 - Search for `harbourline renewal`. Daniel sees the Restricted renewal email and the contract summary; Priya does not, and nothing tells her that more exists.
-- Open the page "Dispatch 3.0 launch plan". Both see the citation of the call note about the rollout order. The link to the pricing page, which is Restricted, shows no title for Priya.
+- Open the page "Dispatch 3.0 launch plan" (sidebar, **Projects**, **Dispatch 3.0 launch**). Both see the citation of the call note about the rollout order. The link to the pricing page, which is Restricted, reads "Not available to you" for Priya, with no title.
 - The project "People and operations" is private: neither of them sees it. Maya does.
+- Under **Conversations**, the channel #compensation is Confidential: only Maya sees that it exists.
 
-The web interface is still being built, and some of the features of the sample have an API before they have a screen. The [HTTP API](develop/api.md) and the interactive documentation at `http://localhost/api/v1/docs` reach all of them.
+Search opens from the field at the top of the sidebar (⌘K or Ctrl+K). The [HTTP API](develop/api.md) and the interactive documentation at `http://localhost/api/v1/docs` reach everything the screens do.
 
 ## 5. Connect an agent
 
-The token printed in step 3 works with any client of the Model Context Protocol. Point the client at `http://localhost/mcp` with the header `Authorization: Bearer <token>`, then ask it to search the sample, for example for the go/no-go date of Dispatch 3.0. The token reads up to the Internal level, so the agent misses the same items as Priya. See [Agent server](develop/agent-server.md).
+The token printed in step 3 works with any client of the Model Context Protocol. Point the client at `http://localhost/mcp` with the header `Authorization: Bearer <token>`, then ask it to search the sample, for example for the go/no-go date of Dispatch 3.0. The token is read-only and reads up to the Internal level, so the agent misses the same items as Priya. It was created without the conversations option, so it reads no conversation either. See [Agent server](develop/agent-server.md).
 
 ## Add a model provider
 
 Without a model key, Syna still stores, links and searches everything by its words. A search says that it matched words only, Ask Syna returns the best passages instead of a written answer, and rules that need a model wait.
 
-To turn on answers, rules and meaning-based search, add a key to `.env.production` and start the stack again:
+To turn on answers, rules and meaning-based search, add a key to `.env.production` and start the stack again (`make up BUILD=1`):
 
 ```env
 ANTHROPIC_API_KEY=...
@@ -88,10 +91,6 @@ OPENAI_API_KEY=...
 ```
 
 With an Anthropic key, answers and rules use Anthropic. Meaning-based search needs an OpenAI-compatible embeddings endpoint: `OPENAI_API_KEY`, or the `SYNA_EMBEDDING_BASE_URL`, `SYNA_EMBEDDING_API_KEY` and `SYNA_EMBEDDING_MODEL` settings. The worker computes the embeddings of existing content in the background. See [Model providers](operate/model-providers.md) and [What leaves the instance](concepts/what-leaves.md).
-
-```bash
-make up
-```
 
 ## Remove the sample, or everything
 
