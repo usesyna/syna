@@ -16,12 +16,23 @@ describe('unwrap', () => {
     await expect(unwrap(result(200, { ok: true }))).resolves.toEqual({ ok: true })
   })
 
-  it('throws an ApiError with the detail and Retry-After', async () => {
+  it('throws an ApiError with the code, the detail and the wait', async () => {
     const error = await unwrap(
-      result(429, { detail: 'Too many failed sign-in attempts' }, { 'Retry-After': '120' }),
+      result(
+        429,
+        { detail: 'Too many attempts', code: 'auth.throttled', params: { retry_after: 120 } },
+        { 'Retry-After': '90' },
+      ),
     ).catch((caught: unknown) => caught)
     expect(error).toBeInstanceOf(ApiError)
-    expect(error).toMatchObject({ status: 429, retryAfter: 120 })
+    expect(error).toMatchObject({ status: 429, code: 'auth.throttled', retryAfter: 120 })
+  })
+
+  it('falls back on the Retry-After header', async () => {
+    const error = await unwrap(result(429, { detail: 'Slow down' }, { 'Retry-After': '90' })).catch(
+      (caught: unknown) => caught,
+    )
+    expect(error).toMatchObject({ code: null, retryAfter: 90 })
   })
 
   it('reports an unreachable server as status 0', async () => {
@@ -35,19 +46,28 @@ describe('unwrap', () => {
 describe('errorMessage', () => {
   const t = i18n.getFixedT('en')
 
-  it('recognises known details', () => {
-    expect(errorKey(new ApiError(401, 'Invalid email or password'))).toBe('invalidCredentials')
-    expect(errorKey(new ApiError(403, 'Invalid setup token'))).toBe('invalidSetupToken')
+  it('recognises known codes, whatever the wording', () => {
+    expect(errorKey(new ApiError(401, { code: 'auth.invalid_credentials', detail: 'Nope' }))).toBe(
+      'invalidCredentials',
+    )
+    expect(errorKey(new ApiError(409, { code: 'member.last_owner' }))).toBe('lastOwner')
+  })
+
+  it('shows the detail of an unknown code', () => {
+    const error = new ApiError(409, { code: 'thing.new_rule', detail: 'A new rule applies' })
+    expect(errorMessage(error, t)).toBe('The server refused this: A new rule applies')
   })
 
   it('falls back on the status code', () => {
-    expect(errorKey(new ApiError(404, 'Something new'))).toBe('notFound')
-    expect(errorKey(new ApiError(503))).toBe('server')
+    expect(errorKey(new ApiError(404))).toBe('notFound')
+    expect(errorKey(new ApiError(503, { code: 'http.service_unavailable', detail: 'Down' }))).toBe(
+      'server',
+    )
     expect(errorKey(new Error('boom'))).toBe('unknown')
   })
 
   it('tells how long to wait when throttled', () => {
-    const error = new ApiError(429, 'Too many failed sign-in attempts', 600)
+    const error = new ApiError(429, { code: 'auth.throttled', retryAfter: 600 })
     expect(errorMessage(error, t)).toBe(
       'Too many attempts in a short time. Try again in 10 minutes.',
     )

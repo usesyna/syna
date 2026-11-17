@@ -12,26 +12,59 @@ export const api = createClient<paths>({
 /** A failed API call. `status` is 0 when the server could not be reached. */
 export class ApiError extends Error {
   readonly status: number
-  /** The `detail` of the response when it is a sentence, for matching known cases. */
+  /** The stable code of the error, such as `member.last_owner`, to match known cases on. */
+  readonly code: string | null
+  /** The English sentence of the response, shown when the code is not known here. */
   readonly detail: string | null
-  /** Seconds to wait before retrying, from the Retry-After header. */
+  /** The values the error is about, such as `retry_after`. */
+  readonly params: Record<string, unknown>
+  /** Seconds to wait before retrying, from `params.retry_after` or the Retry-After header. */
   readonly retryAfter: number | null
 
-  constructor(status: number, detail: string | null = null, retryAfter: number | null = null) {
+  constructor(
+    status: number,
+    {
+      code = null,
+      detail = null,
+      params = {},
+      retryAfter = null,
+    }: {
+      code?: string | null
+      detail?: string | null
+      params?: Record<string, unknown>
+      retryAfter?: number | null
+    } = {},
+  ) {
     super(detail ?? `Request failed with status ${status}`)
     this.name = 'ApiError'
     this.status = status
+    this.code = code
     this.detail = detail
+    this.params = params
     this.retryAfter = retryAfter
   }
 }
 
-function detailOf(body: unknown): string | null {
-  if (body && typeof body === 'object' && 'detail' in body) {
-    const { detail } = body as { detail: unknown }
-    if (typeof detail === 'string') return detail
+/** The body of every error response: `{ detail, code, params }`. */
+function errorBody(body: unknown): {
+  code: string | null
+  detail: string | null
+  params: Record<string, unknown>
+} {
+  const value = body && typeof body === 'object' ? (body as Record<string, unknown>) : {}
+  return {
+    code: typeof value.code === 'string' ? value.code : null,
+    detail: typeof value.detail === 'string' ? value.detail : null,
+    params:
+      value.params && typeof value.params === 'object'
+        ? (value.params as Record<string, unknown>)
+        : {},
   }
-  return null
+}
+
+function positive(value: unknown): number | null {
+  const number = Number(value)
+  return Number.isFinite(number) && number > 0 ? number : null
 }
 
 interface FetchResult<T> {
@@ -50,12 +83,11 @@ export async function unwrap<T>(request: Promise<FetchResult<T>>): Promise<T> {
   }
   const { response } = result
   if (response.ok) return result.data as T
-  const retryAfter = Number(response.headers.get('Retry-After'))
-  throw new ApiError(
-    response.status,
-    detailOf(result.error),
-    Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter : null,
-  )
+  const body = errorBody(result.error)
+  throw new ApiError(response.status, {
+    ...body,
+    retryAfter: positive(body.params.retry_after) ?? positive(response.headers.get('Retry-After')),
+  })
 }
 
 export function isApiError(error: unknown, status?: number): error is ApiError {
