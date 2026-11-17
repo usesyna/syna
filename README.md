@@ -161,7 +161,7 @@ Team conversations live next to the knowledge they are about.
 
 Each workspace selects a provider: `anthropic` or `openai_compatible` (base URL, model, key). There are two model slots: `chat` (answers) and `fast` (automations such as summaries and extraction). Instance defaults come from environment variables. Provider secrets are stored encrypted. The endpoint of a workspace must be an https URL on a public address unless the operator allows its host (`SYNA_LLM_ALLOWED_HOSTS`, for a model server on the same machine or the LAN); provider calls never follow redirects. Every outgoing request to a destination chosen by a user goes through `syna.net`.
 
-Every completion and embedding call goes through one gateway, `syna.llm`, which applies the external processing ceiling and writes a usage ledger (workspace, user, feature, model, tokens, estimated cost). No other module imports a provider SDK.
+Every completion and embedding call goes through one gateway, `syna.llm`, which applies the external processing ceiling and writes a usage ledger (workspace, user, feature, model, tokens, estimated cost). A stream that fails midway or is stopped by its reader is recorded too, with an estimate of the tokens when the provider gave no count. No other module imports a provider SDK.
 
 ### Connectors
 
