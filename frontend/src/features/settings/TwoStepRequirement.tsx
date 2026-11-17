@@ -12,6 +12,7 @@ import { ListLoading } from '@/components/ListLoading'
 import { LoadError } from '@/components/LoadError'
 import { Callout } from '@/components/ui/Callout'
 import { Switch } from '@/components/ui/Checkbox'
+import { isCancelled, TwoStepConfirmProvider, useConfirmed } from '@/features/account/confirmation'
 import { useCurrentWorkspace } from '@/features/shell/WorkspaceContext'
 import { paths } from '@/lib/paths'
 import { useToast } from '@/lib/toast'
@@ -21,22 +22,34 @@ import { settingsKeys, useWorkspaceSettings } from './api'
  * Asks every member of the workspace for two-step verification. The API does not say who has
  * turned it on yet, so the page explains the effect instead of listing people.
  */
+/** Turning it off may ask for a fresh code first: the shared dialog serves the switch. */
 export function TwoStepRequirement() {
+  return (
+    <TwoStepConfirmProvider>
+      <Requirement />
+    </TwoStepConfirmProvider>
+  )
+}
+
+function Requirement() {
   const { t } = useTranslation('settings')
   const workspace = useCurrentWorkspace()
   const queryClient = useQueryClient()
   const notify = useToast()
   const user = useMe().data?.user
+  const confirmed = useConfirmed()
   const settings = useWorkspaceSettings(workspace.id)
   const [confirming, setConfirming] = useState(false)
 
   const update = useMutation({
     mutationFn: (required: boolean) =>
-      unwrap(
-        api.PATCH('/api/v1/workspaces/{workspace_id}/settings', {
-          params: { path: { workspace_id: workspace.id } },
-          body: { require_two_step: required },
-        }),
+      confirmed(() =>
+        unwrap(
+          api.PATCH('/api/v1/workspaces/{workspace_id}/settings', {
+            params: { path: { workspace_id: workspace.id } },
+            body: { require_two_step: required },
+          }),
+        ),
       ),
     onSuccess: (saved) => {
       queryClient.setQueryData(settingsKeys.settings(workspace.id), saved)
@@ -80,7 +93,9 @@ export function TwoStepRequirement() {
           </Link>
         </Callout>
       ) : null}
-      {update.isError && !confirming ? <FormAlert>{errorMessage(update.error)}</FormAlert> : null}
+      {update.isError && !confirming && !isCancelled(update.error) ? (
+        <FormAlert>{errorMessage(update.error)}</FormAlert>
+      ) : null}
       <ConfirmDialog
         open={confirming}
         onOpenChange={(open) => {
