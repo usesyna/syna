@@ -11,7 +11,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
-from syna.messaging.models import ConversationKind, NotifyLevel
+from syna.messaging.models import ConversationKind, NotificationKind, NotifyLevel
 
 ChannelName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
 Topic = Annotated[str, StringConstraints(strip_whitespace=True, max_length=250)]
@@ -222,3 +222,44 @@ class RevisionOut(BaseModel):
 class SavedMessageOut(BaseModel):
     message: MessageOut
     saved_at: datetime
+
+
+# --- Read state and notifications -------------------------------------------
+
+
+class ReadPosition(BaseModel):
+    message_id: uuid.UUID | None = Field(
+        default=None,
+        description="Mark as read up to this message; the newest one when omitted.",
+    )
+
+
+class UnreadFrom(BaseModel):
+    message_id: uuid.UUID = Field(description="This message and the later ones become unread.")
+
+
+class ReadStateOut(BaseModel):
+    conversation_id: uuid.UUID
+    last_read_seq: int
+    unread_count: int
+    mention_count: int
+
+
+class NotificationOut(BaseModel):
+    id: uuid.UUID
+    workspace_id: uuid.UUID
+    kind: NotificationKind
+    conversation_id: uuid.UUID
+    message_id: uuid.UUID
+    actor_id: uuid.UUID | None
+    created_at: datetime
+    read_at: datetime | None
+    message: MessageOut | None = Field(
+        default=None, description="The message it is about. Left out of realtime events."
+    )
+
+
+class NotificationPage(BaseModel):
+    items: list[NotificationOut] = Field(description="Newest first.")
+    has_more: bool
+    unread_count: int = Field(description="Unread notifications the caller can still open.")

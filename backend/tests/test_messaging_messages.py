@@ -643,6 +643,7 @@ async def test_concurrent_posts_replies_joins_and_deletions_all_go_through(
             requests = [
                 actor.client.put(f"/messages/{root['id']}/reactions/👍"),
                 actor.client.patch(f"/messages/{message['id']}", json={"body": f"edited {n}"}),
+                actor.client.post(f"/conversations/{channel['id']}/read", json={}),
                 actor.client.put(f"/messages/{root['id']}/pin"),
                 actor.client.delete(f"/messages/{reply['id']}"),
             ]

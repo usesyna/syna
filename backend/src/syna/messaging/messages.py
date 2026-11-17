@@ -27,7 +27,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, permissions, realtime
-from syna.messaging import conversations
+from syna.messaging import conversations, notifications
 from syna.messaging.access import (
     ConversationAccess,
     audience,
@@ -475,11 +475,13 @@ async def create_message(
             followers.add(root.author_id)
         await _follow(session, root.id, followers)
     await session.flush()
+    notified = await notifications.notify_message(session, conversation, message, root)
 
     await _emit(session, conversation, message, "message.create")
     await _publish_message(session, conversation, "message.created", message)
     if root is not None:
         await _publish_thread(session, conversation, root)
+    await notifications.publish_notifications(session, notified)
     return message
 
 
@@ -539,12 +541,18 @@ async def edit_message(
             written_at=message.edited_at or message.created_at,
         )
     )
+    already_mentioned = mentioned_users(message.mentions)
     message.body = body
     message.mentions = await _mentions(session, conversation, body)
     message.edited_at = datetime.now(UTC)
     await session.flush()
+    notified = await notifications.notify_mentions(
+        session, conversation, message, mentioned_users(message.mentions) - already_mentioned
+    )
+
     await _emit(session, conversation, message, "message.update")
     await _publish_message(session, conversation, "message.updated", message)
+    await notifications.publish_notifications(session, notified)
 
 
 async def list_revisions(session: AsyncSession, message: Message) -> list[RevisionOut]:
