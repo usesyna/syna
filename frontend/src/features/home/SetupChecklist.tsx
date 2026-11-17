@@ -1,5 +1,4 @@
 import { Check } from 'lucide-react'
-import { useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import { hasCapability, useInstance, useMe } from '@/api/hooks'
@@ -25,13 +24,10 @@ import { useChecklistDismissed } from './dismissal'
 export function SetupChecklist({
   workspace,
   quiet = false,
-  onShownChange,
 }: {
   workspace: Workspace
   /** Under the ways to begin: no filled button, and no source step (they offer it). */
   quiet?: boolean
-  /** Whether the checklist takes the home, loading included. */
-  onShownChange?: (shown: boolean) => void
 }) {
   const { t } = useTranslation('home')
   const me = useMe().data
@@ -72,7 +68,6 @@ export function SetupChecklist({
   const settled = isSettled(steps)
   const done = steps.filter((step) => step.done).length
   const shown = !hidden && Boolean(me) && (!settled || done < steps.length)
-  useEffect(() => onShownChange?.(shown), [shown, onShownChange])
 
   if (!shown) return null
   if (!settled) {
