@@ -357,3 +357,23 @@ def test_markdown_export_writes_a_link_line_without_a_title_and_import_never_fai
     # An address an agent may write is not kept by the default import.
     imported = json.dumps(markdown_to_page_content(f"[x](syna://whiteboard/{board_id})"))
     assert "syna://" not in imported
+
+
+async def test_the_width_of_a_page_survives_whiteboards_embeds_moves_and_levels(
+    world: World,
+) -> None:
+    owner = world.owner
+    folder = await page(owner, world.general, "Folder")
+    wide = await page(owner, world.general, "Wide")
+    url = f"/pages/{wide['id']}"
+    assert (await owner.client.patch(url, json={"full_width": True})).status_code == 200
+    nested = await board(owner, world.general, "Sketch", parent_page_id=wide["id"])
+    await store(wide["id"], paragraph("Intro"), embed(nested["id"]))
+
+    moved = await owner.client.post(f"{url}/move", json={"parent_id": folder["id"]})
+    assert (moved.status_code, moved.json()["full_width"]) == (200, True), moved.text
+    raised = await owner.client.put(f"{url}/level", json={"level_rank": 20})
+    assert raised.status_code == 200, raised.text
+    assert (await owner.client.get(url)).json()["full_width"] is True
+    # The whiteboard under it has no width of its own.
+    assert "full_width" not in (await owner.client.get(f"/whiteboards/{nested['id']}")).json()
