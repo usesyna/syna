@@ -349,4 +349,4 @@ async def test_a_question_within_the_ceiling_carries_the_level_of_its_conversati
     assert request.outcome == "answered"
     assert fake.prompts()
     assert ("chat", 20) in levels
-    assert levels and all(rank == 20 for _, rank in levels)
+    assert all(rank == 20 for _, rank in levels)

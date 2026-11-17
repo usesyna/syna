@@ -48,9 +48,9 @@ that level.
 The responder
 -------------
 ``async (session, principals, question, *, workspace_id, audience_id, level_rank)
--> result`` (``level_rank`` is the level of the question), where ``result`` has ``outcome`` (``answered``, ``not_covered``,
-``sources_only``, ``no_model``, ``provider_error``), ``text`` and
-``sources``: numbered entries with ``number``, ``item_id`` (a memory item),
+-> result`` (``level_rank`` is the level of the question), where ``result``
+has ``outcome`` (``answered``, ``not_covered``, ``sources_only``,
+``no_model``, ``provider_error``), ``text`` and ``sources``: numbered entries with ``number``, ``item_id`` (a memory item),
 ``title``, ``kind`` and ``excerpt`` (attributes or keys), and optionally
 ``level_rank``, the highest level of what the answer was written from. Only
 ``number`` and ``item_id`` of the sources are used: titles and excerpts are
