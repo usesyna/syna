@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+from urllib.parse import quote
 
 from httpx import AsyncClient, Response
 from websockets.asyncio.client import connect
@@ -37,9 +38,9 @@ async def bot_post(client: AsyncClient, conversation: dict, body: str = "beep", 
     return response.json()
 
 
-async def bot_stream(streams: Streams, token: str, *, cursor: int | None = None) -> Stream:
-    """The realtime stream of a bot, opened with its token."""
-    target = streams.url + (f"?cursor={cursor}" if cursor is not None else "")
+async def bot_stream(streams: Streams, token: str, *, cursor: str | None = None) -> Stream:
+    """The realtime stream of a bot, opened with its token, from a cursor it received."""
+    target = streams.url + (f"?cursor={quote(cursor)}" if cursor is not None else "")
     socket = await connect(target, additional_headers={"Authorization": f"Bearer {token}"})
     stream = Stream(socket, json.loads(await asyncio.wait_for(socket.recv(), FRAME_TIMEOUT)))
     streams.open.append(stream)
