@@ -257,17 +257,30 @@ class LinearConnector(Connector[LinearConfig, LinearSecrets]):
             window = {"updatedAt": {"gte": since}}
         elif ctx.config.start_date:
             window = {"updatedAt": {"gte": f"{ctx.config.start_date.isoformat()}T00:00:00.000Z"}}
+        # A page cursor kept from an earlier run may no longer be valid: Linear then refuses
+        # it, and the run starts again from the top of the same window, once.
+        stored = after is not None
         while True:
-            data = await self._graphql(
-                ctx,
-                query,
-                {
-                    "filter": {**scope, **window},
-                    "after": after,
-                    # Archived items only matter to a sync that starts from known ones.
-                    "archived": since is not None,
-                },
-            )
+            try:
+                data = await self._graphql(
+                    ctx,
+                    query,
+                    {
+                        "filter": {**scope, **window},
+                        "after": after,
+                        # Archived items only matter to a sync that starts from known ones.
+                        "archived": since is not None,
+                    },
+                )
+            except _InvalidArgument:
+                if not stored:
+                    raise
+                ctx.logger.info("The saved page cursor was refused, starting the listing again")
+                after, newest, stored = None, None, False
+                position.pop("after", None)
+                position.pop("newest", None)
+                continue
+            stored = False
             nodes = data[root]["nodes"]
             for node in nodes:
                 for event in await handle(ctx, node):
@@ -577,6 +590,10 @@ class LinearConnector(Connector[LinearConfig, LinearSecrets]):
         return body["data"]
 
 
+class _InvalidArgument(ConnectorError):
+    """Linear refused an argument of the query, such as a page cursor it no longer knows."""
+
+
 def _parse(value: str) -> datetime:
     return datetime.fromisoformat(value).astimezone(UTC)
 
@@ -642,6 +659,11 @@ def _error_for(error: dict[str, Any], response: httpx.Response) -> ConnectorErro
             fix="Use the key of an account that is a member of the team, then retry.",
         )
     message = (error.get("extensions") or {}).get("userPresentableMessage") or error.get("message")
+    if "invalid input" in codes or "invalid_input" in codes or "bad_user_input" in codes:
+        return _InvalidArgument(
+            f"Linear refused the request: {message or 'invalid argument'}",
+            fix="If this keeps happening, check the settings of the connection.",
+        )
     return ConnectorError(
         f"Linear refused the request: {message or 'no reason given'}",
         fix="If this keeps happening, check the settings of the connection.",

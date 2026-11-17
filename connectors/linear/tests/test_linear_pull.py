@@ -1,3 +1,4 @@
+import json
 from datetime import UTC, datetime
 
 import httpx
@@ -16,6 +17,7 @@ from linear_fakes import (
 )
 from syna_connector_sdk import (
     AuthenticationError,
+    ConnectorError,
     PermissionLostError,
     RateLimitedError,
     TransientError,
@@ -388,3 +390,93 @@ async def test_no_secret_appears_anywhere():
     run.assert_no_secret_leaked(result)
     assert SECRETS["api_key"] not in "".join(str(r.url) for r in source.requests)
     assert user()["id"] == "user-ada"
+
+
+def refusing_cursors(source, *cursors: str, code: str = "BAD_USER_INPUT") -> MockSource:
+    """The mocked Linear, refusing the page cursors given as an invalid argument."""
+    healthy = source.transport.handler
+    refused = {
+        "errors": [
+            {
+                "message": "Argument Validation Error",
+                "extensions": {"code": code, "type": "invalid input"},
+            }
+        ]
+    }
+
+    def answer(request):
+        if json.loads(request.content)["variables"].get("after") in cursors:
+            return httpx.Response(200, json=refused)
+        return healthy(request)
+
+    wrapped = MockSource()
+    wrapped.add("POST", URL, handler=answer)
+    return wrapped
+
+
+async def test_a_page_cursor_that_linear_no_longer_knows_restarts_the_listing_once():
+    issues = [issue(n, minute(n)) for n in range(1, 5)]
+    source = refusing_cursors(linear(issues, page_size=3), "gone")
+    stale = {
+        "teams": {
+            "ENG": {
+                "mode": "open",
+                "issues": {"since": minute(2), "after": "gone", "newest": minute(4)},
+            }
+        }
+    }
+    result = await connect(source, comments=False).pull(stale)
+
+    # The window of the interrupted run is kept; the listing restarts from its top.
+    assert [v["after"] for v in operations(source, "Issues")] == ["gone", None]
+    assert {v["filter"]["updatedAt"]["gte"] for v in operations(source, "Issues")} == {minute(2)}
+    assert [item.metadata["identifier"] for item in result.upserts] == [
+        "ENG-4",
+        "ENG-3",
+        "ENG-2",
+    ]
+    assert result.cursor["teams"]["ENG"]["issues"] == {"since": "2026-02-28T23:59:00.000Z"}
+
+
+async def test_a_refused_cursor_of_the_run_itself_is_an_error():
+    issues = [issue(n, minute(n)) for n in range(1, 8)]
+    source = refusing_cursors(linear(issues, page_size=3), "o3")
+    with pytest.raises(ConnectorError, match="Linear refused the request"):
+        await connect(source, comments=False).pull()
+
+
+async def test_a_stored_cursor_is_forgiven_only_once_per_listing():
+    issues = [issue(n, minute(n)) for n in range(1, 8)]
+    source = refusing_cursors(linear(issues, page_size=3), "gone", "o3")
+    stale = {"teams": {"ENG": {"mode": "open", "issues": {"after": "gone", "newest": minute(7)}}}}
+    with pytest.raises(ConnectorError, match="Linear refused the request"):
+        await connect(source, comments=False).pull(stale)
+    assert [v["after"] for v in operations(source, "Issues")] == ["gone", None, "o3"]
+
+
+async def test_other_refusals_of_a_stored_cursor_are_not_swallowed():
+    issues = [issue(1)]
+    healthy = linear(issues).transport.handler
+    source = MockSource()
+    source.add(
+        "POST",
+        URL,
+        handler=lambda r: (
+            httpx.Response(
+                200,
+                json={
+                    "errors": [
+                        {
+                            "message": "Query too complex",
+                            "extensions": {"code": "GRAPHQL_VALIDATION_FAILED"},
+                        }
+                    ]
+                },
+            )
+            if json.loads(r.content)["variables"].get("after") == "gone"
+            else healthy(r)
+        ),
+    )
+    stale = {"teams": {"ENG": {"mode": "open", "issues": {"after": "gone", "newest": minute(7)}}}}
+    with pytest.raises(ConnectorError, match="too complex"):
+        await connect(source, comments=False).pull(stale)
