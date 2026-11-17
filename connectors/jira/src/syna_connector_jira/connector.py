@@ -221,19 +221,24 @@ class JiraConnector(Connector[JiraConfig, JiraSecrets]):
     async def _issue_events(
         self, ctx: JiraContext, site: "_Site", issue: dict[str, Any]
     ) -> AsyncIterator[Event]:
-        if is_restricted(issue):
+        hidden = is_restricted(issue)
+        if hidden and not ctx.config.import_restricted:
             # Its comments go with it.
             yield ItemDelete(issue_external_id(issue["id"]))
             return
-        yield ItemUpsert(issue_item(ctx.config.site_url, issue, site.sprint_field))
+        yield ItemUpsert(issue_item(ctx.config.site_url, issue, site.sprint_field, hidden))
         if not ctx.config.comments:
             return
         for comment in await self._comments(ctx, issue):
-            if is_restricted(comment):
+            # A comment of a restricted issue is restricted too.
+            restricted = hidden or is_restricted(comment)
+            if restricted and not ctx.config.import_restricted:
                 yield ItemDelete(comment_external_id(issue["id"], comment["id"]))
             else:
                 yield ItemUpsert(
-                    comment_item(ctx.config.site_url, issue["id"], issue["key"], comment)
+                    comment_item(
+                        ctx.config.site_url, issue["id"], issue["key"], comment, restricted
+                    )
                 )
 
     async def _comments(self, ctx: JiraContext, issue: dict[str, Any]) -> list[dict[str, Any]]:
@@ -312,9 +317,12 @@ class JiraConnector(Connector[JiraConfig, JiraSecrets]):
             sprint = await self._sprint_field(ctx)
             fields = [*ISSUE_FIELDS, sprint] if sprint else list(ISSUE_FIELDS)
             issue = await self._issue(ctx, delivery.issue_id, fields)
-            if issue is None or is_restricted(issue):
+            if issue is None:
                 return [ItemDelete(issue_id)]
-            return [ItemUpsert(issue_item(ctx.config.site_url, issue, sprint))]
+            hidden = is_restricted(issue)
+            if hidden and not ctx.config.import_restricted:
+                return [ItemDelete(issue_id)]
+            return [ItemUpsert(issue_item(ctx.config.site_url, issue, sprint, hidden))]
 
         if not ctx.config.comments:
             return []
@@ -323,7 +331,10 @@ class JiraConnector(Connector[JiraConfig, JiraSecrets]):
             return [ItemDelete(comment_id)]
         # A comment is hidden as well when its issue has a security level.
         issue = await self._issue(ctx, delivery.issue_id, ["security"])
-        if issue is None or is_restricted(issue):
+        if issue is None:
+            return [ItemDelete(comment_id)]
+        hidden = is_restricted(issue)
+        if hidden and not ctx.config.import_restricted:
             return [ItemDelete(comment_id)]
         response = await self._request(
             ctx,
@@ -331,11 +342,17 @@ class JiraConnector(Connector[JiraConfig, JiraSecrets]):
             f"/issue/{delivery.issue_id}/comment/{delivery.comment_id}",
             allow=(404,),
         )
-        if response.status_code == 404 or is_restricted(comment := response.json()):
+        if response.status_code == 404:
+            return [ItemDelete(comment_id)]
+        comment = response.json()
+        restricted = hidden or is_restricted(comment)
+        if restricted and not ctx.config.import_restricted:
             return [ItemDelete(comment_id)]
         return [
             ItemUpsert(
-                comment_item(ctx.config.site_url, delivery.issue_id, delivery.issue_key, comment)
+                comment_item(
+                    ctx.config.site_url, delivery.issue_id, delivery.issue_key, comment, restricted
+                )
             )
         ]
 

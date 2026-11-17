@@ -50,14 +50,17 @@ def sprint_field(fields: list[dict[str, Any]]) -> str | None:
 def is_restricted(record: dict[str, Any]) -> bool:
     """Whether Jira limits who can see an issue (security level) or a comment (visibility).
 
-    Such content is never imported: the audience of a connection is wider than these limits.
+    The audience of a connection is wider than these limits: such content is skipped, or
+    imported with ``restricted=True`` when the admin chose so.
     """
     if "fields" in record:
         return bool(record["fields"].get("security"))
     return bool(record.get("visibility"))
 
 
-def issue_item(site: str, data: dict[str, Any], sprint: str | None = None) -> Item:
+def issue_item(
+    site: str, data: dict[str, Any], sprint: str | None = None, restricted: bool = False
+) -> Item:
     fields = data["fields"]
     key = data["key"]
     status = fields.get("status") or {}
@@ -92,11 +95,14 @@ def issue_item(site: str, data: dict[str, Any], sprint: str | None = None) -> It
         created_at=fields["created"],
         updated_at=fields["updated"],
         labels=fields.get("labels") or [],
+        restricted=restricted,
         metadata=metadata,
     )
 
 
-def comment_item(site: str, issue_id: str, issue_key: str, data: dict[str, Any]) -> Item:
+def comment_item(
+    site: str, issue_id: str, issue_key: str, data: dict[str, Any], restricted: bool = False
+) -> Item:
     return Item(
         external_id=comment_external_id(issue_id, data["id"]),
         type=ItemType.COMMENT,
@@ -106,6 +112,7 @@ def comment_item(site: str, issue_id: str, issue_key: str, data: dict[str, Any])
         created_at=data["created"],
         updated_at=data["updated"],
         parent_external_id=issue_external_id(issue_id),
+        restricted=restricted,
         metadata={"project": issue_key.rsplit("-", 1)[0], "key": issue_key},
     )
 

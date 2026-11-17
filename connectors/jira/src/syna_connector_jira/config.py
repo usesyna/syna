@@ -2,7 +2,7 @@
 
 import re
 from datetime import date
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import AfterValidator, BaseModel, Field, SecretStr, field_validator
 
@@ -40,6 +40,20 @@ class JiraConfig(BaseModel):
     comments: bool = Field(
         default=True, title="Comments", description="Import the comments of the imported issues."
     )
+    restricted_content: Literal["skip", "import"] = Field(
+        default="skip",
+        title="Restricted content",
+        description=(
+            "What to do with issues that have a security level and with comments limited to a "
+            "role or a group. 'skip' leaves them out. 'import' brings them in and Syna stores "
+            "them at its highest confidentiality level, so only people allowed to see that "
+            "level can read them."
+        ),
+    )
+
+    @property
+    def import_restricted(self) -> bool:
+        return self.restricted_content == "import"
 
     @field_validator("site_url")
     @classmethod
