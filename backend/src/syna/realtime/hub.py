@@ -20,12 +20,17 @@ from typing import Any
 import psycopg
 from fastapi import HTTPException, WebSocket, WebSocketDisconnect
 from pydantic_core import to_jsonable_python
-from sqlalchemy import func, make_url, select
+from sqlalchemy import func, make_url, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, permissions
-from syna.auth.models import User, UserSession
-from syna.auth.principal import SESSION_COOKIE, Principal, principal_from_session_token
+from syna.auth.models import PersonalAccessToken, User, UserSession
+from syna.auth.principal import (
+    SESSION_COOKIE,
+    Principal,
+    principal_from_access_token,
+    principal_from_session_token,
+)
 from syna.config import get_settings
 from syna.cross_site import origin_allowed
 from syna.db import SessionLocal
@@ -258,22 +263,39 @@ class Hub:
                     connection.send(text)
 
     async def _check_sessions(self, user_id: uuid.UUID | None = None) -> None:
-        """Close the connections whose browser session has ended or whose account is off."""
+        """Close the connections whose browser session (or bot token) has ended or whose
+        account is off."""
         connections = self.connections(user_id)
         if not connections:
             return
+        hashes = {c.session_hash for c in connections}
         async with SessionLocal() as session:
             valid = set(
                 await session.scalars(
                     select(UserSession.token_hash)
                     .join(User, User.id == UserSession.user_id)
                     .where(
-                        UserSession.token_hash.in_({c.session_hash for c in connections}),
+                        UserSession.token_hash.in_(hashes),
                         UserSession.expires_at > func.now(),
                         User.is_active,
                     )
                 )
             )
+            if any(c.principal.is_bot for c in connections):
+                valid |= set(
+                    await session.scalars(
+                        select(PersonalAccessToken.token_hash)
+                        .join(User, User.id == PersonalAccessToken.user_id)
+                        .where(
+                            PersonalAccessToken.token_hash.in_(hashes),
+                            or_(
+                                PersonalAccessToken.expires_at.is_(None),
+                                PersonalAccessToken.expires_at > func.now(),
+                            ),
+                            User.is_active,
+                        )
+                    )
+                )
         for connection in connections:
             if connection.session_hash not in valid:
                 connection.close(CLOSE_UNAUTHENTICATED, "The session has ended")
@@ -336,6 +358,15 @@ async def serve(websocket: WebSocket, hub: Hub) -> None:
     if token:
         async with SessionLocal() as session:
             principal = await principal_from_session_token(session, token)
+    else:
+        # Bots, which are not browsers, send their token: a bot token only.
+        scheme, _, token = websocket.headers.get("authorization", "").partition(" ")
+        if scheme.lower() == "bearer" and token:
+            async with SessionLocal() as session:
+                principal = await principal_from_access_token(session, token.strip())
+            if principal is not None and not principal.is_bot:
+                principal = None
+            token = token.strip()
     await websocket.accept()
     if principal is None or token is None:
         await websocket.close(CLOSE_UNAUTHENTICATED, "Not authenticated")

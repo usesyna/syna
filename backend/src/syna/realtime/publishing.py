@@ -4,10 +4,15 @@ A durable event is a row of ``realtime_events`` written in the transaction of
 the change, plus a ``NOTIFY`` that wakes every API process once the transaction
 commits. An ephemeral event (typing, presence) travels in the ``NOTIFY`` payload
 alone: it is not stored and cannot be replayed.
+
+A domain that forwards durable events elsewhere (the signed requests sent to
+bots) registers a hook with :func:`on_publish`: it is called with every durable
+event, in the transaction of the change, once the event has its sequence.
 """
 
 import json
 import uuid
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -26,6 +31,20 @@ CHANNEL = "syna_realtime"
 _PUBLISH_LOCK = 0x73796E615F7274
 # PostgreSQL refuses a notification payload of 8000 bytes or more.
 _MAX_NOTIFY_BYTES = 7900
+
+# (session, type, payload as JSON values, recipients, seq, subject).
+PublishHook = Callable[[AsyncSession, str, Any, Recipients, int, str | None], Awaitable[None]]
+_publish_hooks: list[PublishHook] = []
+
+
+def on_publish(hook: PublishHook) -> PublishHook:
+    """Call ``hook`` with every durable event, in the transaction that publishes it.
+
+    It runs while the publishing lock is held: it may insert rows and enqueue
+    jobs, never wait for a row lock.
+    """
+    _publish_hooks.append(hook)
+    return hook
 
 
 def frame(
@@ -79,18 +98,21 @@ async def publish(
     deadlock with a transaction that holds the row and is about to publish.
     """
     await session.execute(select(func.pg_advisory_xact_lock(_PUBLISH_LOCK)))
+    payload = to_jsonable_python(data)
     seq = await session.scalar(
         insert(RealtimeEvent)
         .values(
             workspace_id=recipients.workspace_id,
             type=type,
             recipients=recipients.to_json(),
-            payload=to_jsonable_python(data),
+            payload=payload,
             subject=subject,
         )
         .returning(RealtimeEvent.seq)
     )
     await notify(session, {"k": "event", "seq": seq})
+    for hook in _publish_hooks:
+        await hook(session, type, payload, recipients, seq, subject)
     return seq
 
 

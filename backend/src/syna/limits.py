@@ -28,6 +28,8 @@ EMOJI_MAX_BYTES = 128 * 1024
 EMOJI_MAX_PIXELS = 128
 # Room for the multipart envelope and the form fields around an uploaded file.
 MULTIPART_ENVELOPE = 64 * 1024
+# The body of a request to the incoming webhook of a channel (``syna.messaging.hooks``).
+INCOMING_WEBHOOK_MAX_BYTES = 256 * 1024
 
 
 class BodyTooLarge(HTTPException):

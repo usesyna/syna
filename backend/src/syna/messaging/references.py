@@ -3,6 +3,7 @@
 A body refers to things with ``[[user:<id>]]``, ``[[everyone]]`` (every member
 of the conversation), ``[[here]]`` (the members present now),
 ``[[channel:<id>]]``, ``[[page:<id>]]`` and ``[[memory:<id>]]``.
+``[[syna]]`` mentions the built-in assistant (``syna.messaging.assistant``).
 """
 
 import re
@@ -13,7 +14,7 @@ from typing import Any
 _MAX_MENTIONS = 100
 
 _UUID = r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
-_REFERENCE = re.compile(rf"\[\[(?:(user|channel|page|memory):({_UUID})|(everyone|here))\]\]")
+_REFERENCE = re.compile(rf"\[\[(?:(user|channel|page|memory):({_UUID})|(everyone|here|syna))\]\]")
 
 
 def parse_mentions(body: str) -> list[dict[str, Any]]:

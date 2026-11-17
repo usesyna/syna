@@ -37,6 +37,7 @@ from syna.messaging.access import (
 )
 from syna.messaging.conversations import IN_TIMELINE, ROW_LOCK
 from syna.messaging.models import (
+    AuthorKind,
     Conversation,
     Message,
     MessageAttachment,
@@ -48,6 +49,8 @@ from syna.messaging.models import (
 )
 from syna.messaging.references import mentioned_users, parse_mentions
 from syna.messaging.schemas import (
+    IntegrationOut,
+    LinkPreviewOut,
     MentionOut,
     MessageAttachmentOut,
     MessageOut,
@@ -99,8 +102,12 @@ def _require_writable(conversation: Conversation) -> None:
 async def _mentions(
     session: AsyncSession, conversation: Conversation, body: str
 ) -> list[dict[str, Any]]:
-    """Parse the references, keeping the people only when they are in the workspace."""
+    """Parse the references, keeping the people only when they are in the workspace. Links
+    to Syna's own pages, memories and conversations are references too."""
+    from syna.messaging.previews import internal_references
+
     mentions = parse_mentions(body)
+    mentions += [found for found in internal_references(body) if found not in mentions]
     people = await permissions.members_with_access(
         session, conversation.workspace_id, mentioned_users(mentions), guests=True
     )
@@ -137,6 +144,12 @@ def message_out(
         conversation_id=message.conversation_id,
         seq=message.seq,
         author_id=message.author_id,
+        author_kind=message.author_kind,
+        integration=(
+            IntegrationOut(name=message.integration["name"], icon=message.integration["icon"])
+            if message.integration
+            else None
+        ),
         body=None if deleted else message.body,
         mentions=[MentionOut.model_validate(mention) for mention in message.mentions],
         thread_root_id=message.thread_root_id,
@@ -154,6 +167,16 @@ def message_out(
             for emoji, user_ids in (reactions or {}).items()
         ],
         attachments=[MessageAttachmentOut.model_validate(item) for item in attachments],
+        link_previews=[
+            LinkPreviewOut(
+                url=entry["url"],
+                title=entry.get("title"),
+                description=entry.get("description"),
+                site_name=entry.get("site_name"),
+            )
+            for entry in ([] if deleted else message.link_previews)
+            if not entry.get("removed")
+        ],
         created_at=message.created_at,
         edited_at=message.edited_at,
         deleted_at=message.deleted_at,
@@ -379,6 +402,13 @@ async def _publish_message(
     await _publish(session, conversation, type, data, subject=_subject(message))
 
 
+async def publish_updated(
+    session: AsyncSession, conversation: Conversation, message: Message
+) -> None:
+    """Tell the readers that something derived from a message changed (its previews)."""
+    await _publish_message(session, conversation, "message.updated", message)
+
+
 async def _publish_thread(session: AsyncSession, conversation: Conversation, root: Message) -> None:
     await _publish(
         session,
@@ -463,16 +493,20 @@ async def _attach(
 async def create_message(
     session: AsyncSession,
     conversation: Conversation,
-    author_id: uuid.UUID,
+    author_id: uuid.UUID | None,
     *,
     body: str,
     thread_root_id: uuid.UUID | None = None,
     broadcast: bool = False,
     attachment_ids: Sequence[uuid.UUID] = (),
+    author_kind: AuthorKind = AuthorKind.PERSON,
+    integration: dict[str, Any] | None = None,
 ) -> Message:
     """Add a message to a conversation on behalf of ``author_id``.
 
     The caller has checked that the author can read the conversation.
+    ``author_kind`` says who wrote it; integrations and the assistant have no
+    ``author_id``.
     """
     _require_writable(conversation)
     body = body.strip()
@@ -488,6 +522,8 @@ async def create_message(
         conversation_id=conversation.id,
         seq=conversation.last_seq,
         author_id=author_id,
+        author_kind=author_kind,
+        integration=integration,
         body=body,
         mentions=await _mentions(session, conversation, body),
         thread_root_id=root.id if root is not None else None,
@@ -502,9 +538,11 @@ async def create_message(
     if root is not None:
         root.reply_count += 1
         root.last_reply_at = message.created_at
-        if author_id not in root.reply_user_ids:
+        if author_id is not None and author_id not in root.reply_user_ids:
             root.reply_user_ids = [*root.reply_user_ids, author_id]
-        followers = {author_id, *mentioned_users(message.mentions)}
+        followers = {*mentioned_users(message.mentions)}
+        if author_id is not None and author_kind is AuthorKind.PERSON:
+            followers.add(author_id)
         if root.author_id is not None:
             followers.add(root.author_id)
         await _follow(session, root.id, followers)
@@ -528,9 +566,20 @@ async def post_message(
     broadcast: bool = False,
     attachment_ids: Sequence[uuid.UUID] = (),
 ) -> Message:
-    """Post as the caller. Posting in a public channel joins it."""
+    """Post as the caller. Posting in a public channel joins it; a bot never joins."""
     _require_writable(access.conversation)
     throttle.admit(throttle.posts, access.user_id)
+    if access.is_bot:
+        return await create_message(
+            session,
+            access.conversation,
+            access.user_id,
+            body=body,
+            thread_root_id=thread_root_id,
+            broadcast=broadcast,
+            attachment_ids=attachment_ids,
+            author_kind=AuthorKind.BOT,
+        )
     joining = access.member is None
     # Announced after the message is written: nothing is published before the last write.
     access = await conversations.ensure_member(session, access, announce=False)

@@ -76,3 +76,10 @@ async def send_scheduled(*, scheduled_id: str) -> None:
 async def sweep_scheduled(session: AsyncSession) -> int:
     """Enqueue again the scheduled messages that are due and still waiting."""
     return await scheduled.sweep(session)
+
+
+# Bots and integrations declare their tasks in their own modules.
+from syna.messaging import assistant as _assistant  # noqa: E402, F401
+from syna.messaging import commands as _commands  # noqa: E402, F401
+from syna.messaging import outgoing as _outgoing  # noqa: E402, F401
+from syna.messaging import previews as _previews  # noqa: E402, F401
