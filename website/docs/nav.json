@@ -30,6 +30,8 @@
   {
     "title": "Use Syna",
     "pages": [
+      "use/conversations",
+      "use/notifications",
       "use/pages",
       "use/databases",
       "use/whiteboards",
@@ -47,6 +49,8 @@
       "admin/people",
       "admin/projects-and-levels",
       "admin/two-step",
+      "admin/guests",
+      "admin/bots-and-webhooks",
       "admin/connections",
       "admin/public-links",
       "admin/models-and-usage",

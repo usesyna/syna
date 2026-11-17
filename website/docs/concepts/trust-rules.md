@@ -7,7 +7,7 @@ Syna puts a company's knowledge in one searchable place and lets a model write a
 
 ## Titles are content
 
-Anything you cannot access appears as a restricted placeholder, with no title, snippet or count. This holds in citations, page trees, backlinks, breadcrumbs, mention search and result totals.
+Anything you cannot access appears as a restricted placeholder, with no title, snippet or count. This holds in citations, page trees, backlinks, breadcrumbs, mention search, notifications and result totals.
 
 Existence is content too. A reference to something that does not exist, or that belongs to another workspace, looks exactly like a reference to something you cannot access. The agent server answers a request for something out of reach exactly as it answers a request for something that does not exist.
 
@@ -38,6 +38,10 @@ A connection imports into one project at one level. Its creator can only choose 
 ## Answers are grounded
 
 Ask Syna answers only from memory the person asking can read, cites every source by number, and says so when nothing relevant is found. There is no fallback to general knowledge. An answer without a valid citation counts as not covered. A rule that writes a page section follows the same rule.
+
+## Private audiences stay private
+
+Private channels, direct conversations and group conversations are readable only by the people in them, on top of project and level, and so is anything derived from them, everywhere: search, Ask Syna, rules and the agent server. Workspace owners and admins get no access to a conversation they are not part of. When the assistant answers inside a conversation, it uses only memory that every reader of that conversation can read, and nothing when a guest is present. An access token reads conversations only when it was created with the conversations option.
 
 ## Where to read more
 

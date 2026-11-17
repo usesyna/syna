@@ -17,6 +17,8 @@ Every member of a company workspace has one role.
 | `editor` | Create and edit content, and add personal connections. |
 | `viewer` | Read, search, ask, comment, and use the agent server in read mode. |
 
+A **guest** is someone from outside the company invited into named channels. A guest reads and writes only in the conversations they were added to, opens direct conversations only with people they already share a conversation with, and reaches no project, page, memory, search or member list. See [Guests](../admin/guests.md).
+
 A project member can carry a role of their own for that project (`admin`, `editor` or `viewer`), which replaces their workspace role inside the project. In the sample company, Tomás Ferreira is a viewer of the workspace and an editor in the Customer support project.
 
 ## Projects
@@ -52,6 +54,10 @@ Two limits keep the model safe to delegate:
 
 The rule is computed on every request, in one place in the code. Pages, search, Ask Syna, backlinks, citations, rules and the agent server all use the same functions, so a change of role, clearance or membership takes effect at once everywhere.
 
+## Private audiences
+
+Some content is limited to a named set of people on top of project and level: private channels, direct conversations and group conversations. Only the people in them read them, and the same holds for everything derived from them, in search, Ask Syna and the agent server. Workspace owners and admins get no access to a conversation they are not part of. Direct conversations belong to no project and have no level. See [Conversations](../use/conversations.md).
+
 ## Personal access tokens
 
 Scripts and agents act through personal access tokens. A token always acts as its owner, with the owner's role and clearance, and can only narrow them:
@@ -61,7 +67,7 @@ Scripts and agents act through personal access tokens. A token always acts as it
 - to a maximum level;
 - to read-only.
 
-A token never reads more than its owner could. Suspending or removing a member revokes their tokens for that workspace. See [Agent server](../develop/agent-server.md).
+A token never reads more than its owner could. It receives conversation text only when it was created with the conversations option: then it reads the conversations its owner reads; without it, it never receives conversation text, not even what public channels contribute to the memory. A token limited to some projects or capped at a level never reaches direct conversations, with or without that option. Suspending or removing a member revokes their tokens for that workspace. See [Agent server](../develop/agent-server.md).
 
 ## What people without access see
 
