@@ -30,6 +30,8 @@ type Json = dict[str, Any]
 
 # Where a link to another page points; the frontend routes it to the page.
 PAGE_LINK_PREFIX = "/pages/"
+# The block of an embedded whiteboard (``syna.pages.document``), written as a link line.
+WHITEBOARD_BLOCK = "whiteboard"
 MAX_HEADING_LEVEL = 3
 
 _BLOCK_ATTRIBUTES = {"backgroundColor": "default", "textColor": "default", "textAlignment": "left"}
@@ -557,6 +559,13 @@ def _block_markdown(block: Json, number: int) -> tuple[str, int]:
         return f"[{_escape(name)}]({_destination(attrs.get('url'))})", 0
     if kind == "divider":
         return "---", 0
+    if kind == WHITEBOARD_BLOCK:
+        # Only the address: whether the reader may see the title is not known here.
+        try:
+            board = uuid.UUID(str(attrs.get("whiteboardId")))
+        except ValueError:
+            return "", 0
+        return f"[Whiteboard](/whiteboards/{board})", 0
     return _escape_line_starts(_escape(_plain(block))), 0
 
 
@@ -585,7 +594,7 @@ def _group_markdown(group: Json) -> str:
                 )
                 separator = "\n" if all_items else "\n\n"
                 text = text + separator + _indent(inner, indent or 4)
-        if not text.strip() and kind == "paragraph":
+        if not text.strip() and kind in ("paragraph", WHITEBOARD_BLOCK):
             previous = kind
             continue
         # Items of one list stay together; a list of another kind starts after a blank line.

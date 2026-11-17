@@ -711,6 +711,7 @@ class _RenderedPage:
     markdown: str
     citations: list[Json]
     mentions: list[Json]
+    whiteboards: list[Json]
     untrusted: bool
 
 
@@ -726,10 +727,21 @@ async def _render(call: Call, page: Page, snapshot: Json | None, names: Names) -
     names.workspaces |= more.workspaces
     names.projects |= more.projects
     names.levels |= more.levels
+    board_ids = document.embedded_whiteboards(snapshot)
+    boards = {
+        board.id: board
+        for board in (
+            await page_references.readable_whiteboards(
+                call.session, call.principal, board_ids, workspace_id=page.workspace_id
+            )
+        ).values()
+        if board.trashed_at is None
+    }
     markdown = content.to_markdown(
         snapshot,
         {item_id: items[item_id].title or "" for item_id in items},
         {page_id: mentioned[page_id].title for page_id in mentioned},
+        {board_id: boards[board_id].title for board_id in boards},
     )
     citations = [
         _item_summary(items[item_id], names)
@@ -743,8 +755,24 @@ async def _render(call: Call, page: Page, snapshot: Json | None, names: Names) -
         else {"id": page_id, "uri": content.page_uri(page_id), "state": content.RESTRICTED}
         for page_id in sorted(page_ids - {page.id})
     ]
+    whiteboards = [
+        {
+            "id": board_id,
+            "uri": content.whiteboard_uri(board_id),
+            "title": boards[board_id].title,
+            "project_id": boards[board_id].project_id,
+            "level_rank": boards[board_id].level_rank,
+        }
+        if board_id in boards
+        else {"id": board_id, "uri": content.whiteboard_uri(board_id), "state": content.RESTRICTED}
+        for board_id in board_ids
+    ]
     return _RenderedPage(
-        markdown, citations, mentions, any(_item_untrusted(item) for item in items.values())
+        markdown,
+        citations,
+        mentions,
+        whiteboards,
+        any(_item_untrusted(item) for item in items.values()),
     )
 
 
@@ -758,7 +786,8 @@ class GetPage(Arguments):
     target="page",
     description=(
         "Read a page as Markdown. Citations of memory items read [title](syna://memory/<id>) "
-        "and links to pages [title](syna://page/<id>); one you cannot read shows 'restricted'. "
+        "and links to pages [title](syna://page/<id>); a whiteboard shown in the page is a "
+        "paragraph [title](syna://whiteboard/<id>); one you cannot read shows 'restricted'. "
         "Keep those links when you write the page back with update_page. 'version' is what "
         "update_page takes as base_version. A database row starts with its values; a "
         "database shows its description and properties."
@@ -788,6 +817,7 @@ async def get_page(call: Call, args: GetPage) -> Outcome:
         "markdown": "\n\n".join(part for part in (heading, rendered.markdown.strip()) if part),
         "citations": rendered.citations,
         "mentions": rendered.mentions,
+        "whiteboards": rendered.whiteboards,
         "untrusted_content": rendered.untrusted,
     }
     path = " / ".join([*(crumb.title or "(untitled)" for crumb in crumbs), page.title])

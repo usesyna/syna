@@ -276,3 +276,84 @@ async def test_public_links_serve_nothing_of_whiteboards(
     assert len(blocks) == 1
     for path in (f"/pages/{nested['id']}", f"/whiteboards/{shown['id']}/preview"):
         assert (await anonymous.get(f"/public/shares/{token}{path}")).status_code == 404
+
+
+async def test_agents_read_an_embedded_whiteboard_as_a_reference_and_keep_it(
+    world: World, api: Api
+) -> None:
+    from .mcp_support import connect, ok
+
+    host = await page(world.owner, world.general, "Host", level_rank=0)
+    readable = await board(world.owner, world.general, "Readable", level_rank=10)
+    hidden = await board(world.owner, world.general, "Hidden plan", level_rank=20)
+    await store(host["id"], paragraph("Intro"), embed(readable["id"]), embed(hidden["id"]))
+    _, created = await api.token(world.editor)
+
+    async with connect(created["token"]) as client:
+        read = await ok(client, "get_page", id=host["id"])
+        markdown = read.data["markdown"]
+        assert f"[Readable](syna://whiteboard/{readable['id']})" in markdown
+        assert f"[restricted](syna://whiteboard/{hidden['id']})" in markdown
+        assert "Hidden plan" not in read.dump()
+        assert read.data["whiteboards"] == [
+            {
+                "id": readable["id"],
+                "uri": f"syna://whiteboard/{readable['id']}",
+                "title": "Readable",
+                "project_id": world.general,
+                "level_rank": 10,
+            },
+            {
+                "id": hidden["id"],
+                "uri": f"syna://whiteboard/{hidden['id']}",
+                "state": "restricted",
+            },
+        ]
+        # Writing the page back keeps both blocks, also the one the agent cannot read.
+        written = await ok(
+            client,
+            "update_page",
+            id=host["id"],
+            markdown=markdown + f"\n\nSee [the plan](syna://whiteboard/{readable['id']}) above.\n",
+            base_version=read.data["page"]["version"],
+        )
+        assert written.data["page"]["version"] == read.data["page"]["version"] + 1
+
+    content = (await world.owner.client.get(f"/pages/{host['id']}/content")).json()["content"]
+    assert document.embedded_whiteboards(content) == [
+        uuid.UUID(readable["id"]),
+        uuid.UUID(hidden["id"]),
+    ]
+    # A link to a whiteboard among other words keeps the words only.
+    assert "syna://whiteboard" not in json.dumps(content)
+    assert (
+        "See the plan above."
+        in (await world.owner.client.get(f"/pages/{host['id']}/content")).json()["text"]
+    )
+
+
+def test_markdown_export_writes_a_link_line_without_a_title_and_import_never_fails() -> None:
+    from syna.pages.markdown import markdown_to_page_content, page_content_to_markdown
+
+    board_id = uuid.uuid4()
+    content = {
+        "type": "doc",
+        "content": [
+            {
+                "type": "blockGroup",
+                "content": [
+                    paragraph("Intro"),
+                    embed(str(board_id)),
+                    embed("not an id"),
+                ],
+            }
+        ],
+    }
+    markdown = page_content_to_markdown(content)
+    assert markdown == f"Intro\n\n[Whiteboard](/whiteboards/{board_id})\n"
+    # Read back, it is an ordinary link.
+    back = json.dumps(markdown_to_page_content(markdown))
+    assert f"/whiteboards/{board_id}" in back
+    # An address an agent may write is not kept by the default import.
+    imported = json.dumps(markdown_to_page_content(f"[x](syna://whiteboard/{board_id})"))
+    assert "syna://" not in imported
