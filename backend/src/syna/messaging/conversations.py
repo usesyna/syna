@@ -559,9 +559,16 @@ async def create_channel(
 async def shared_with(
     session: AsyncSession, workspace_id: uuid.UUID, user_id: uuid.UUID
 ) -> set[uuid.UUID]:
-    """The people who are in a conversation of the workspace with this person."""
-    mine = select(ConversationMember.conversation_id).where(
-        ConversationMember.workspace_id == workspace_id, ConversationMember.user_id == user_id
+    """The people who are in a conversation of the workspace that this person can read now.
+
+    All a guest sees of the people of the workspace: who they reach in contacts, in
+    direct conversations and mentions, and whose presence and status they receive. A
+    membership left behind by a conversation they no longer read (its level raised
+    above them, for instance) counts for nothing.
+    """
+    person = Principal(user_id=user_id, two_step_verified=True)
+    mine = readable_conversations(person, workspace_id=workspace_id).with_only_columns(
+        Conversation.id
     )
     return set(
         await session.scalars(
