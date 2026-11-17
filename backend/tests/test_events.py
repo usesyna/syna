@@ -238,6 +238,7 @@ async def test_workspace_changes_are_recorded_in_the_workspace_log(api: Api, wor
         "member.change_status",
         "member.change_status",
         "project.change_visibility",
+        "project.rename",
         "project.change_default_level",
         "project_member.add",
         "project_member.change_role",
@@ -265,6 +266,46 @@ async def test_workspace_changes_are_recorded_in_the_workspace_log(api: Api, wor
     assert by_action["token.create"]["target_id"] == token["id"]
     assert all(event["workspace_id"] == world.acme for event in new)
     assert all(event["actor"] is not None and event["ip"] for event in new)
+
+
+async def test_workspace_and_project_settings_changes_are_recorded(api: Api, world: World) -> None:
+    owner, acme, general = world.owner.client, f"/workspaces/{world.acme}", world.general
+    before = len(await api.audit(world.owner, world.acme))
+
+    renamed = await owner.patch(acme, json={"name": "Acme Inc", "slug": "acme-inc"})
+    assert renamed.status_code == 200
+    await owner.patch(acme, json={"name": "Acme Inc", "slug": "acme-inc"})
+    changed = {"name": "Main", "fact_review_mode": "queue"}
+    assert (await owner.patch(f"/projects/{general}", json=changed)).status_code == 200
+    await owner.patch(f"/projects/{general}", json=changed)
+
+    log = await api.audit(world.owner, world.acme)
+    new = log[: len(log) - before]
+    # Patches that change nothing record nothing.
+    assert actions(new)[::-1] == [
+        "workspace.update",
+        "project.rename",
+        "project.change_fact_review_mode",
+    ]
+    by_action = {event["action"]: event for event in new}
+    assert by_action["workspace.update"]["metadata"] == {
+        "changes": {
+            "name": {"from": "Acme", "to": "Acme Inc"},
+            "slug": {"from": "acme", "to": "acme-inc"},
+        }
+    }
+    assert by_action["workspace.update"]["target_id"] == world.acme
+    assert by_action["project.rename"]["metadata"] == {
+        "name": "General",
+        "from": "General",
+        "to": "Main",
+    }
+    assert by_action["project.change_fact_review_mode"]["metadata"] == {
+        "name": "Main",
+        "from": "auto",
+        "to": "queue",
+    }
+    assert all(event["target_id"] == general for event in new[:2])
 
 
 async def test_world_setup_left_its_trail(api: Api, world: World) -> None:

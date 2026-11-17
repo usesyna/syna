@@ -184,13 +184,25 @@ async def get_workspace(session: AsyncSession, workspace_id: uuid.UUID) -> Works
 async def update_workspace(
     session: AsyncSession, workspace: Workspace, *, name: str | None, slug: str | None
 ) -> None:
-    if name is not None:
+    changes = {}
+    if name is not None and name != workspace.name:
+        changes["name"] = {"from": workspace.name, "to": name}
         workspace.name = name
     if slug is not None and slug != workspace.slug:
         if await _slug_taken(session, Workspace.slug, slug):
             raise _conflict("This slug is already in use")
+        changes["slug"] = {"from": workspace.slug, "to": slug}
         workspace.slug = slug
     await session.flush()
+    if changes:
+        await events.emit(
+            session,
+            "workspace.update",
+            workspace_id=workspace.id,
+            target_type="workspace",
+            target_id=workspace.id,
+            metadata={"changes": changes},
+        )
 
 
 # --- Levels -----------------------------------------------------------------
@@ -582,7 +594,8 @@ async def update_project(
             metadata={"name": project.name, "from": old, "to": new},
         )
 
-    if name is not None:
+    if name is not None and name != project.name:
+        await record("project.rename", project.name, name)
         project.name = name
     if visibility is not None and visibility is not project.visibility:
         await record("project.change_visibility", project.visibility, visibility)
@@ -592,7 +605,8 @@ async def update_project(
         permissions.ensure_can_assign_level(actor, default_level_rank)
         await record("project.change_default_level", project.default_level_rank, default_level_rank)
         project.default_level_rank = default_level_rank
-    if fact_review_mode is not None:
+    if fact_review_mode is not None and fact_review_mode is not project.fact_review_mode:
+        await record("project.change_fact_review_mode", project.fact_review_mode, fact_review_mode)
         project.fact_review_mode = fact_review_mode
     await session.flush()
     return project
