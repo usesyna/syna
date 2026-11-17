@@ -13,6 +13,7 @@ dependencies = [
     # Its schema is applied by an Alembic revision: a new minor needs a new revision.
     "procrastinate>=3.11,<3.12",
     "psycopg[binary]",
+    "pycrdt",
     "pydantic[email]",
     "pydantic-settings",
     "python-multipart",

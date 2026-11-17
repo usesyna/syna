@@ -1,0 +1,496 @@
+"""Realtime collaboration: one room per page that is being edited.
+
+The WebSocket endpoint speaks the Yjs sync and awareness protocol of the
+``y-websocket`` provider. The server holds the authoritative document of every
+open page in memory (a :class:`Room`), relays updates between the connected
+clients and stores the document in PostgreSQL:
+
+* a short while after the last change (`SAVE_DEBOUNCE_SECONDS`), at least every
+  `SAVE_MAX_WAIT_SECONDS` while changes keep coming, and when the last client
+  leaves. What is stored is the whole document as one merged update, so there
+  is no log of updates to compact;
+* the plain text and the JSON snapshot are derived here from the document,
+  never taken from a client.
+
+Access goes through ``syna.permissions`` when a client connects and again every
+`ACCESS_RECHECK_SECONDS` (at once after a change made through this API): a
+member who lost access is disconnected, one who became a viewer stops being
+able to write. Document updates from viewers are dropped; their awareness
+(cursor, name) is relayed like everyone else's.
+
+Rooms live in the memory of one process. Running several API processes needs
+every connection of a page to reach the same process (routing by page id) or a
+channel that relays updates between processes; see the README.
+"""
+
+import asyncio
+import contextlib
+import logging
+import time
+import uuid
+from collections.abc import AsyncIterator
+from urllib.parse import urlsplit
+
+from fastapi import WebSocket, status
+from pycrdt import (
+    Awareness,
+    Doc,
+    TransactionEvent,
+    YMessageType,
+    YSyncMessageType,
+    create_awareness_message,
+    create_sync_message,
+    create_update_message,
+    handle_sync_message,
+    read_message,
+)
+from sqlalchemy import select
+from sqlalchemy.exc import SQLAlchemyError
+from starlette.websockets import WebSocketState
+
+from syna.auth.principal import SESSION_COOKIE, principal_from_session_token
+from syna.config import get_settings
+from syna.db import SessionLocal
+from syna.pages import document, service
+from syna.pages.models import Page, PageKind
+from syna.workspaces.models import Role
+
+log = logging.getLogger(__name__)
+
+SAVE_DEBOUNCE_SECONDS = 2.0
+SAVE_MAX_WAIT_SECONDS = 10.0
+ACCESS_RECHECK_SECONDS = 5.0
+# Messages waiting for a client that reads too slowly, before it is disconnected.
+OUTBOX_LIMIT = 1024
+
+# Close codes a client can tell apart from a network failure, to stop reconnecting.
+CLOSE_UNAUTHENTICATED = 4401
+CLOSE_FORBIDDEN = 4403
+
+_QUERY_AWARENESS = 3
+_EMPTY_UPDATE = b"\x00\x00"
+
+
+class PageGone(LookupError):
+    """The page does not exist (any more)."""
+
+
+class VersionConflict(Exception):
+    """The content changed since the version the caller read."""
+
+    def __init__(self, version: int) -> None:
+        super().__init__(f"The content is at version {version}")
+        self.version = version
+
+
+class _Denied(Exception):
+    def __init__(self, code: int) -> None:
+        self.code = code
+
+
+class Connection:
+    """A client of a room."""
+
+    def __init__(self, websocket: WebSocket, user_id: uuid.UUID, can_write: bool) -> None:
+        self.websocket = websocket
+        self.user_id = user_id
+        self.can_write = can_write
+        self.outbox: asyncio.Queue[bytes] = asyncio.Queue(OUTBOX_LIMIT)
+        # Awareness client ids announced through this connection, removed when it closes.
+        self.awareness_clients: set[int] = set()
+        self.close_code: int | None = None
+        # Wakes the watcher: to close the connection, or to check access again now.
+        self.wake = asyncio.Event()
+
+    def send(self, message: bytes | None) -> None:
+        if message is None:
+            return
+        try:
+            self.outbox.put_nowait(message)
+        except asyncio.QueueFull:
+            # The client reconnects and synchronizes again from its own state.
+            self.close(status.WS_1013_TRY_AGAIN_LATER)
+
+    def close(self, code: int) -> None:
+        if self.close_code is None:
+            self.close_code = code
+        self.wake.set()
+
+
+class Room:
+    """The live document of a page and the clients connected to it."""
+
+    def __init__(self, page_id: uuid.UUID, kind: PageKind, state: bytes | None, version: int):
+        self.page_id = page_id
+        self.kind = kind
+        self.doc: Doc = document.load(state)
+        self.version = version
+        self.connections: set[Connection] = set()
+        # Connections plus callers working on the document through the manager.
+        self.users = 0
+        self.dirty = False
+        self.last_editor_id: uuid.UUID | None = None
+        self.lock = asyncio.Lock()
+        self._origin: Connection | None = None
+        self._changed_at = 0.0
+        self._dirty_since = 0.0
+        self._autosave: asyncio.Task[None] | None = None
+        self.awareness = Awareness(self.doc)
+        # The server is not a participant.
+        self.awareness.set_local_state(None)
+        self.awareness.observe(self._on_awareness)
+        self._subscription = self.doc.observe(self._on_update)
+
+    # --- Clients ------------------------------------------------------------
+
+    def join(self, connection: Connection) -> None:
+        self.connections.add(connection)
+        connection.send(create_sync_message(self.doc))
+        self._send_awareness(connection)
+
+    def leave(self, connection: Connection) -> None:
+        self.connections.discard(connection)
+        self.awareness.remove_awareness_states(list(connection.awareness_clients), None)
+
+    def receive(self, connection: Connection, message: bytes) -> None:
+        """Handle one protocol message. Raises on a malformed one."""
+        kind = message[0]
+        if kind == YMessageType.SYNC:
+            if message[1] == YSyncMessageType.SYNC_STEP1:
+                connection.send(handle_sync_message(message[1:], self.doc))
+            elif connection.can_write:
+                self._apply(connection, read_message(message[2:]))
+            # Updates from a viewer are dropped: the document they see stays the shared one.
+        elif kind == YMessageType.AWARENESS:
+            self.awareness.apply_awareness_update(read_message(message[1:]), connection)
+        elif kind == _QUERY_AWARENESS:
+            self._send_awareness(connection)
+
+    def _apply(self, connection: Connection, update: bytes) -> None:
+        if update == _EMPTY_UPDATE:
+            return
+        self._origin = connection
+        try:
+            self.doc.apply_update(update)
+        finally:
+            self._origin = None
+
+    def _on_update(self, event: TransactionEvent) -> None:
+        update = event.update
+        if update == _EMPTY_UPDATE:
+            return
+        message = create_update_message(update)
+        for connection in self.connections:
+            if connection is not self._origin:
+                connection.send(message)
+        if self._origin is not None:
+            self.last_editor_id = self._origin.user_id
+        self._changed()
+
+    def _on_awareness(self, topic: str, event: tuple[dict[str, list[int]], object]) -> None:
+        if topic != "update":
+            return
+        changes, origin = event
+        present = changes["added"] + changes["updated"]
+        if isinstance(origin, Connection):
+            origin.awareness_clients.update(present)
+            origin.awareness_clients.difference_update(changes["removed"])
+        message = create_awareness_message(
+            self.awareness.encode_awareness_update(present + changes["removed"])
+        )
+        # To the sender too: the y-websocket provider reconnects when it hears nothing
+        # for 30 seconds, and the echo of its own heartbeat is what a lone client hears.
+        for connection in self.connections:
+            connection.send(message)
+
+    def _send_awareness(self, connection: Connection) -> None:
+        clients = list(self.awareness.states)
+        if clients:
+            connection.send(
+                create_awareness_message(self.awareness.encode_awareness_update(clients))
+            )
+
+    def recheck(self) -> None:
+        for connection in self.connections:
+            connection.wake.set()
+
+    def disconnect(self, code: int) -> None:
+        for connection in self.connections:
+            connection.close(code)
+
+    # --- Persistence --------------------------------------------------------
+
+    def _changed(self) -> None:
+        self.dirty = True
+        self._changed_at = time.monotonic()
+        if self._autosave is None:
+            self._dirty_since = self._changed_at
+            self._autosave = asyncio.create_task(self._save_later())
+
+    async def _save_later(self) -> None:
+        while True:
+            wait = min(
+                self._changed_at + SAVE_DEBOUNCE_SECONDS,
+                self._dirty_since + SAVE_MAX_WAIT_SECONDS,
+            )
+            if wait <= time.monotonic():
+                break
+            await asyncio.sleep(wait - time.monotonic())
+        self._autosave = None
+        await self.save()
+        await rooms.evict_if_idle(self)
+
+    async def save(self) -> None:
+        """Store the pending changes. A failure is logged and tried again later."""
+        try:
+            async with self.lock:
+                await self.store()
+        except PageGone:
+            pass
+        except (SQLAlchemyError, OSError):
+            log.exception("Could not store page %s; trying again", self.page_id)
+            self._changed()
+
+    async def store(self, *, restored_from_id: uuid.UUID | None = None) -> int:
+        """Store the document if it changed; returns its version. Call with the lock held."""
+        if not self.dirty and restored_from_id is None:
+            return self.version
+        self.dirty = False
+        state = self.doc.get_update()
+        # Other kinds of page lay out their document on their own: nothing to derive yet.
+        text, snapshot = document.derive(self.doc) if self.kind is PageKind.DOC else ("", None)
+        try:
+            async with SessionLocal() as session:
+                version = await service.store_content(
+                    session,
+                    self.page_id,
+                    state=state,
+                    text=text,
+                    snapshot=snapshot,
+                    editor_id=self.last_editor_id,
+                    restored_from_id=restored_from_id,
+                )
+                await session.commit()
+        except BaseException:
+            self.dirty = True
+            raise
+        if version is None:
+            self.disconnect(CLOSE_FORBIDDEN)
+            raise PageGone(self.page_id)
+        self.version = version
+        return version
+
+    async def settle(self) -> None:
+        """Store what is pending now instead of waiting for the debounce."""
+        if self._autosave is not None:
+            self._autosave.cancel()
+            self._autosave = None
+        await self.save()
+
+
+class RoomManager:
+    """The rooms of this process."""
+
+    def __init__(self) -> None:
+        self._rooms: dict[uuid.UUID, Room] = {}
+        self._lock = asyncio.Lock()
+
+    @contextlib.asynccontextmanager
+    async def open(self, page_id: uuid.UUID) -> AsyncIterator[Room]:
+        """The room of a page, loaded from the database when nobody has it open.
+
+        The room stays in memory at least until the block ends; when its last
+        user leaves, the document is stored and the room is dropped.
+        """
+        async with self._lock:
+            room = self._rooms.get(page_id)
+            if room is None:
+                room = self._rooms[page_id] = await self._load(page_id)
+            room.users += 1
+        try:
+            yield room
+        finally:
+            room.users -= 1
+            if room.users == 0:
+                await room.settle()
+                await self.evict_if_idle(room)
+
+    async def _load(self, page_id: uuid.UUID) -> Room:
+        async with SessionLocal() as session:
+            row = (
+                await session.execute(
+                    select(Page.kind, Page.state, Page.version).where(Page.id == page_id)
+                )
+            ).one_or_none()
+        if row is None:
+            raise PageGone(page_id)
+        return Room(page_id, row.kind, row.state, row.version)
+
+    async def evict_if_idle(self, room: Room) -> None:
+        async with self._lock:
+            if room.users == 0 and not room.dirty and self._rooms.get(room.page_id) is room:
+                del self._rooms[room.page_id]
+
+    @property
+    def open_pages(self) -> set[uuid.UUID]:
+        return set(self._rooms)
+
+    async def flush(self, page_id: uuid.UUID) -> None:
+        """Store the pending edits of a page, so that the database holds what editors see."""
+        room = self._rooms.get(page_id)
+        while room is not None and room.dirty:
+            async with room.lock:
+                await room.store()
+
+    def recheck(self, page_ids: list[uuid.UUID]) -> None:
+        """Check the access of the clients of these pages again now, after a change."""
+        for page_id in page_ids:
+            room = self._rooms.get(page_id)
+            if room is not None:
+                room.recheck()
+
+    async def update_text(
+        self, page_id: uuid.UUID, text: str, *, base_version: int, editor_id: uuid.UUID
+    ) -> int:
+        """Replace the content of a doc page with plain text; returns the new version.
+
+        Raises `VersionConflict` when the content is no longer at ``base_version``,
+        which includes edits made by connected editors in the meantime.
+        """
+        async with self.open(page_id) as room, room.lock:
+            # Until nothing is pending: an edit can arrive while the previous ones are stored.
+            while room.dirty:
+                await room.store()
+            if room.version != base_version:
+                raise VersionConflict(room.version)
+            document.replace_content(room.doc, document.from_text(text))
+            room.last_editor_id = editor_id
+            room.dirty = True
+            return await room.store()
+
+    async def restore(
+        self, page_id: uuid.UUID, state: bytes, *, revision_id: uuid.UUID, editor_id: uuid.UUID
+    ) -> int:
+        """Make a doc page equal to the state of a revision; returns the new version.
+
+        The change reaches connected editors as an ordinary edit. What the page
+        held is kept as a revision first, and the result is kept as a new one.
+        """
+        content = document.to_json(document.load(state))
+        async with self.open(page_id) as room, room.lock:
+            while room.dirty:
+                await room.store()
+            document.replace_content(room.doc, content)
+            room.last_editor_id = editor_id
+            return await room.store(restored_from_id=revision_id)
+
+    async def shutdown(self) -> None:
+        """Disconnect every client and store every document."""
+        for room in list(self._rooms.values()):
+            room.disconnect(status.WS_1012_SERVICE_RESTART)
+            await room.settle()
+            await self.evict_if_idle(room)
+
+
+rooms = RoomManager()
+
+
+# --- The WebSocket endpoint -------------------------------------------------
+
+
+def _origin_allowed(websocket: WebSocket) -> bool:
+    """Browsers send the session cookie to any site that opens a WebSocket: check who asks."""
+    origin = websocket.headers.get("origin")
+    if origin is None:
+        return True
+    settings = get_settings()
+    allowed = {settings.public_base_url.rstrip("/"), *settings.cors_origins}
+    return origin in allowed or urlsplit(origin).netloc == websocket.headers.get("host")
+
+
+async def _authorize(token: str | None, page_id: uuid.UUID) -> tuple[uuid.UUID, bool]:
+    """The user behind the session cookie and whether they may edit the page."""
+    async with SessionLocal() as session:
+        principal = await principal_from_session_token(session, token) if token else None
+        if principal is None:
+            raise _Denied(CLOSE_UNAUTHENTICATED)
+        found = await service.find_page(session, principal, page_id)
+        if found is None or found.page.trashed_at is not None:
+            raise _Denied(CLOSE_FORBIDDEN)
+        return principal.user_id, found.access.role.at_least(Role.EDITOR)
+
+
+async def _receive(connection: Connection, room: Room) -> None:
+    while True:
+        message = await connection.websocket.receive()
+        if message["type"] == "websocket.disconnect":
+            return
+        data = message.get("bytes")
+        if not data:
+            continue
+        try:
+            room.receive(connection, data)
+        except Exception:
+            log.warning("Malformed message on page %s", room.page_id, exc_info=True)
+            connection.close(status.WS_1007_INVALID_FRAME_PAYLOAD_DATA)
+            return
+
+
+async def _send(connection: Connection) -> None:
+    while True:
+        await connection.websocket.send_bytes(await connection.outbox.get())
+
+
+async def _watch(connection: Connection, token: str | None, page_id: uuid.UUID) -> None:
+    """Return when the connection must be closed: asked to, or the access is gone."""
+    while connection.close_code is None:
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(connection.wake.wait(), ACCESS_RECHECK_SECONDS)
+        connection.wake.clear()
+        if connection.close_code is not None:
+            return
+        try:
+            _, connection.can_write = await _authorize(token, page_id)
+        except _Denied as denied:
+            connection.close_code = denied.code
+        except (SQLAlchemyError, OSError):
+            # Access cannot be confirmed: the client reconnects and is checked again.
+            log.exception("Could not check access to page %s", page_id)
+            connection.close_code = status.WS_1011_INTERNAL_ERROR
+
+
+async def serve(websocket: WebSocket, page_id: uuid.UUID) -> None:
+    """Run the collaboration session of one client on one page."""
+    if not _origin_allowed(websocket):
+        await websocket.close(status.WS_1008_POLICY_VIOLATION)
+        return
+    # Accepted before the checks: a close code only reaches the client after the handshake.
+    await websocket.accept()
+    token = websocket.cookies.get(SESSION_COOKIE)
+    try:
+        user_id, can_write = await _authorize(token, page_id)
+    except _Denied as denied:
+        await websocket.close(denied.code)
+        return
+    connection = Connection(websocket, user_id, can_write)
+    try:
+        async with rooms.open(page_id) as room:
+            room.join(connection)
+            tasks = [
+                asyncio.create_task(_receive(connection, room)),
+                asyncio.create_task(_send(connection)),
+                asyncio.create_task(_watch(connection, token, page_id)),
+            ]
+            try:
+                await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+            finally:
+                for task in tasks:
+                    task.cancel()
+                await asyncio.gather(*tasks, return_exceptions=True)
+                room.leave(connection)
+    except PageGone:
+        connection.close_code = CLOSE_FORBIDDEN
+    connected = WebSocketState.CONNECTED
+    if websocket.application_state is connected and websocket.client_state is connected:
+        with contextlib.suppress(RuntimeError, OSError):
+            await websocket.close(connection.close_code or status.WS_1000_NORMAL_CLOSURE)

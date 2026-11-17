@@ -32,6 +32,11 @@ keep ``workspace_id`` set for anything that belongs to a workspace, because
 events without one are instance-level and only visible to instance admins.
 ``metadata`` holds small JSON values that explain the change (``{"from":
 "viewer", "to": "editor"}``), never content or secrets.
+
+Content travels in ``payload``: it reaches the subscribers and is never stored
+(a title or a text must not end up in the audit log, whose readers may not be
+cleared for it). ``audit=False`` skips the audit sinks altogether, for frequent
+events that are only signals between domains, such as ``page.change_content``.
 """
 
 import uuid
@@ -63,6 +68,8 @@ class Event:
     outcome: Outcome = "success"
     metadata: dict[str, Any] = field(default_factory=dict)
     ip: str | None = None
+    # For subscribers only, never stored: it may hold content.
+    payload: dict[str, Any] = field(default_factory=dict)
 
 
 class AuditSink(Protocol):
@@ -94,6 +101,8 @@ async def emit(
     outcome: Outcome = "success",
     metadata: dict[str, Any] | None = None,
     actor_user_id: uuid.UUID | None = None,
+    payload: dict[str, Any] | None = None,
+    audit: bool = True,
 ) -> Event:
     context = request_context()
     event = Event(
@@ -107,9 +116,11 @@ async def emit(
         outcome=outcome,
         metadata=to_jsonable_python(metadata or {}),
         ip=context.ip,
+        payload=payload or {},
     )
-    for sink in (_core_sink, *registry.audit_sinks):
-        await sink.record(session, event)
+    if audit:
+        for sink in (_core_sink, *registry.audit_sinks):
+            await sink.record(session, event)
     for handler, actions in tuple(_subscribers):
         if actions is None or action in actions:
             await handler(session, event)

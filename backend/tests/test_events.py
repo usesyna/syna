@@ -92,6 +92,35 @@ async def test_subscribers_and_extension_sinks_receive_events(
     ]
 
 
+async def test_payload_reaches_subscribers_and_is_never_stored(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    received: list[Event] = []
+    recorded: list[str] = []
+
+    async def handler(session: AsyncSession, event: Event) -> None:
+        received.append(event)
+
+    class Sink:
+        async def record(self, session: AsyncSession, event: Event) -> None:
+            recorded.append(event.action)
+
+    monkeypatch.setattr(registry, "audit_sinks", [Sink()])
+    events.subscribe(handler)
+    try:
+        await events.emit(db, "thing.rename", payload={"title": "Secret plan"})
+        await events.emit(db, "thing.change_content", payload={"text": "body"}, audit=False)
+    finally:
+        events.unsubscribe(handler)
+    await db.commit()
+
+    assert [event.payload for event in received] == [{"title": "Secret plan"}, {"text": "body"}]
+    # The audit sinks are skipped on request, and what they store never holds the payload.
+    assert recorded == ["thing.rename"]
+    stored = (await db.scalars(select(AuditEvent))).all()
+    assert [(event.action, event.details) for event in stored] == [("thing.rename", {})]
+
+
 async def test_audit_events_cannot_be_changed_or_deleted(db: AsyncSession) -> None:
     await events.emit(db, "thing.create")
     await db.commit()
