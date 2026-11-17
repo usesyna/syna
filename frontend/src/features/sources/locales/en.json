@@ -624,5 +624,11 @@
     "connect": "Connect a source",
     "open": "Open {{name}}",
     "sync": "Sync {{name}} now"
+  },
+  "list": {
+    "count_one": "{{count}} source",
+    "count_other": "{{count}} sources",
+    "level": "Level",
+    "status": "Status"
   }
 }
