@@ -1,0 +1,139 @@
+"""Saved conversations, the questions Ask Syna could not answer and the askers' preferences."""
+
+import uuid
+from datetime import datetime
+from typing import Any
+
+from sqlalchemy import (
+    Boolean,
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    ForeignKeyConstraint,
+    Index,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+    Uuid,
+    text,
+)
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
+from sqlalchemy.orm import Mapped, mapped_column
+
+from syna.db import Base, UpdatedAtMixin
+
+
+class AskConversation(UpdatedAtMixin, Base):
+    """A conversation of one person with Ask Syna, private to them.
+
+    The scope is fixed when the conversation starts: one project, one
+    workspace, or every workspace of the asker (both null).
+    """
+
+    __tablename__ = "ask_conversations"
+    __table_args__ = (Index(None, "user_id", "updated_at"),)
+
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    title: Mapped[str] = mapped_column(String(200))
+    workspace_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("workspaces.id", ondelete="CASCADE")
+    )
+    project_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("projects.id", ondelete="CASCADE")
+    )
+
+
+class AskTurn(Base):
+    """A question and how it was answered.
+
+    ``sources`` keeps, for each source shown with the answer, its number, item,
+    chunk and the excerpt used; everything else about the item is read again,
+    through the access scope, whenever the turn is shown. ``item_ids`` are all
+    the items the answer depended on: the answer text is shown only while the
+    asker can still read every one of them.
+    """
+
+    __tablename__ = "ask_turns"
+    __table_args__ = (
+        CheckConstraint(
+            "outcome IN ('answered', 'not_covered', 'sources_only', 'no_model', 'provider_error')",
+            name="outcome",
+        ),
+        CheckConstraint("mode IN ('answer', 'sources_only')", name="mode"),
+        CheckConstraint("feedback IN ('up', 'down')", name="feedback"),
+        Index(None, "conversation_id", "created_at"),
+    )
+
+    conversation_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("ask_conversations.id", ondelete="CASCADE")
+    )
+    question: Mapped[str] = mapped_column(Text)
+    mode: Mapped[str] = mapped_column(String(16))
+    outcome: Mapped[str] = mapped_column(String(16))
+    answer: Mapped[str | None] = mapped_column(Text)
+    sources: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, server_default=text("'[]'"))
+    item_ids: Mapped[list[uuid.UUID]] = mapped_column(
+        ARRAY(Uuid), server_default=text("'{}'::uuid[]")
+    )
+    # The workspace whose model wrote the answer, and the highest level it was given.
+    workspace_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("workspaces.id", ondelete="SET NULL")
+    )
+    level_rank: Mapped[int | None] = mapped_column(Integer)
+    ceiling_limited: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    workspaces_left_out: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    retryable: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    model: Mapped[str | None] = mapped_column(String(128))
+    feedback: Mapped[str | None] = mapped_column(String(8))
+    feedback_reason: Mapped[str | None] = mapped_column(Text)
+
+
+class AskUnanswered(Base):
+    """A question of the knowledge health feed, deduplicated by its normalised text.
+
+    Nothing here identifies who asked: no user column, and times are kept to
+    the hour (``created_at`` included) so that they cannot be matched with a
+    person's activity.
+    """
+
+    __tablename__ = "ask_unanswered"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["workspace_id", "project_id"],
+            ["projects.workspace_id", "projects.id"],
+            name="fk_ask_unanswered_project",
+            ondelete="CASCADE",
+        ),
+        UniqueConstraint(
+            "workspace_id", "project_id", "kind", "normalized", postgresql_nulls_not_distinct=True
+        ),
+        CheckConstraint("kind IN ('not_covered', 'answered_badly')", name="kind"),
+        CheckConstraint("status IN ('open', 'dismissed', 'addressed')", name="status"),
+        Index(None, "workspace_id", "status", "last_asked_at"),
+    )
+
+    workspace_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("workspaces.id", ondelete="CASCADE"))
+    # Set when the question was asked in one project.
+    project_id: Mapped[uuid.UUID | None] = mapped_column()
+    kind: Mapped[str] = mapped_column(String(16))
+    question: Mapped[str] = mapped_column(Text)
+    normalized: Mapped[str] = mapped_column(String(500))
+    count: Mapped[int] = mapped_column(Integer, server_default=text("1"))
+    first_asked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    last_asked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    # The latest reason given with a down-vote.
+    last_reason: Mapped[str | None] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(String(16), server_default=text("'open'"))
+    # The page that now answers it.
+    page_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("pages.id", ondelete="SET NULL"))
+
+
+class AskPreference(UpdatedAtMixin, Base):
+    __tablename__ = "ask_preferences"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), unique=True
+    )
+    # Whether the questions this person's answers could not cover feed knowledge health.
+    log_questions: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
