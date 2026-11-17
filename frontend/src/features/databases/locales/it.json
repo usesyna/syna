@@ -480,7 +480,8 @@
     "importRows_one": "Importa {{count}} riga",
     "importRows_other": "Importa {{count}} righe",
     "imported_one": "{{count}} riga importata",
-    "imported_other": "{{count}} righe importate"
+    "imported_other": "{{count}} righe importate",
+    "indexing": "Le righe importate vengono indicizzate per la ricerca. Possono volerci alcuni minuti prima che compaiano nella ricerca e nelle risposte."
   },
   "errors": {
     "save": "Non è stato possibile salvare la modifica",

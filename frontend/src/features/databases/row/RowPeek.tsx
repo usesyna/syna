@@ -108,6 +108,7 @@ export function RowPeek({ rowId, onClose }: { rowId: string; onClose: () => void
       }}
     >
       <div
+        data-row-peek=""
         className="flex min-h-0 flex-1 flex-col"
         onKeyDown={(event) => {
           // Escape brings the view back, unless it only closed a menu or a picker opened here.

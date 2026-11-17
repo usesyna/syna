@@ -480,7 +480,8 @@
     "importRows_one": "Import {{count}} row",
     "importRows_other": "Import {{count}} rows",
     "imported_one": "{{count}} row imported",
-    "imported_other": "{{count}} rows imported"
+    "imported_other": "{{count}} rows imported",
+    "indexing": "Imported rows are being indexed for search. They can take a few minutes to appear in search and in answers."
   },
   "errors": {
     "save": "The change couldn't be saved",

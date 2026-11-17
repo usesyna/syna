@@ -345,6 +345,15 @@ function rememberVersion(rowId: string, version: number) {
   versions.set(rowId, Math.max(versions.get(rowId) ?? 0, version))
 }
 
+/** The latest version of a row this browser knows, from its writes and its caches; 0 if none. */
+export function knownRowVersion(
+  queryClient: QueryClient,
+  databaseId: string,
+  rowId: string,
+): number {
+  return cachedVersion(queryClient, databaseId, rowId)
+}
+
 function cachedVersion(queryClient: QueryClient, databaseId: string, rowId: string): number {
   let version = versions.get(rowId) ?? 0
   for (const [, data] of rowLists(queryClient, databaseId)) {

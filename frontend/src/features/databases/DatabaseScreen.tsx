@@ -58,6 +58,7 @@ import {
 } from './model/viewState'
 import type { Adhoc } from './model/viewState'
 import { RowPeek } from './row/RowPeek'
+import { useIndexing, useLiveRows } from './live'
 import { useDatabaseActions } from './useDatabaseActions'
 import { ViewControlsContext } from './viewContext'
 import type { ViewControls } from './viewContext'
@@ -105,6 +106,8 @@ function DatabaseView({
   const me = useMe().data!.user
   const members = useMembers(workspace.id, workspace.kind !== 'personal')
   const actions = useDatabaseActions(database)
+  // Rows other people create, change, trash or restore show up without a reload.
+  useLiveRows(database.id)
   const pageActions = usePageActions(workspace, project)
   // The width of the page is the editors' choice, as for any page; a phone has nothing to choose.
   const phoneScreen = useMediaQuery(PHONE)
@@ -405,6 +408,7 @@ function DatabaseView({
                 <ViewTabs view={view} onSelect={selectView} />
                 <Toolbar />
                 <AdhocBar />
+                <IndexingNote databaseId={database.id} />
               </div>
             </div>
             <div className={cn('mx-auto pb-24 sm:px-12', column)}>
@@ -545,6 +549,17 @@ function Header({ database, canEdit }: { database: Database; canEdit: boolean })
       ) : null}
     </header>
   )
+}
+
+/** After an import: the rows are in the table at once but reach search a few minutes later. */
+function IndexingNote({ databaseId }: { databaseId: string }) {
+  const { t } = useTranslation('databases')
+  const indexing = useIndexing(databaseId)
+  return indexing ? (
+    <p role="status" className="pt-1 text-xs text-fg-subtle">
+      {t('csv.indexing')}
+    </p>
+  ) : null
 }
 
 function DatabaseSkeleton() {
