@@ -73,6 +73,11 @@ ALLOWED = {
     ("GET", "/workspaces/{workspace_id}/sidebar"),
     ("PUT", "/workspaces/{workspace_id}/sidebar"),
     ("DELETE", "/workspaces/{workspace_id}/sidebar"),
+    # Favourites are the guest's own, resolved with what the guest may open.
+    ("GET", "/workspaces/{workspace_id}/favourites"),
+    ("POST", "/workspaces/{workspace_id}/favourites"),
+    ("DELETE", "/workspaces/{workspace_id}/favourites/{kind}/{target_id}"),
+    ("PUT", "/workspaces/{workspace_id}/favourites/order"),
 }
 
 
