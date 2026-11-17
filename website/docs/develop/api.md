@@ -22,7 +22,7 @@ Two ways, never both needed:
 
 When a request carries a token, the token wins over the cookie.
 
-Some operations need a signed-in browser session and refuse tokens on purpose, because a stolen token should not be able to widen access: creating tokens, inviting admins or granting clearance above Public, raising a clearance, opening a private project to the workspace, widening public links, raising the external processing ceiling, and everything the instance admin does.
+Some operations need a signed-in browser session and refuse tokens on purpose, because a stolen token should not be able to widen access: creating tokens, inviting admins or granting clearance above Public, raising a clearance, opening a private project to the workspace, widening public links, raising the external processing ceiling, inviting anyone (people or guests) and new invitation links, creating and rotating bot tokens, workspace exports, arranging favourites, status and pausing notifications, and everything the instance admin does. A token gets `403` with `auth.session_required`.
 
 ## Errors
 
@@ -60,12 +60,13 @@ curl -X POST https://syna.example.com/api/v1/ingest/batch \
 | `title` | yes | Up to 500 characters. |
 | `body` | yes | Text or Markdown, up to 1,000,000 characters. |
 | `external_id` | no | Your identifier, up to 512 characters. Sending it again updates the same item. |
-| `url` | no | Where a person opens the original. |
-| `item_type` | no | A lowercase name such as `document` (the default), `ticket` or `email`. |
+| `url` | no | Where a person opens the original, up to 2,048 characters. |
+| `item_type` | no | A lowercase name such as `document` (the default), `ticket` or `email`: letters, digits and underscores, starting with a letter, up to 64 characters. |
+| `client_name` | no | The name of the system sending it, up to 120 characters, kept with the item. |
 | `metadata` | no | A JSON object kept with the item. |
 | `level_rank` | no | The level, within your clearance. Without it the item takes the project's default level. It applies when the item is created: ingesting again never changes a level. |
 
-`POST /api/v1/ingest` takes one item and answers `201`. `POST /api/v1/ingest/batch` takes 1 to 100 items and stores all of them or none; each result says whether the item was `created`, `updated` or `unchanged`, with the stored item. Unknown fields are rejected.
+`POST /api/v1/ingest` takes one item and answers `201` when it creates it, or `200` when the `external_id` was ingested before (the answer's `outcome` says `updated` or `unchanged`). `POST /api/v1/ingest/batch` takes 1 to 100 items and stores all of them or none; each result says whether the item was `created`, `updated` or `unchanged`, with the stored item. Unknown fields are rejected.
 
 Ingested text is treated as untrusted data in every prompt, like everything a connector imports.
 
@@ -73,7 +74,7 @@ For a system that can only send a webhook, a [webhook connection](../connectors/
 
 ## Webhooks of connections
 
-Every connection receives events at `POST /api/v1/hooks/{hook_id}`, an unguessable address shown in its settings. The connector authenticates each request (usually with a signature) before anything is read. Answers: `202` accepted, `200` for a delivery already received, `401` not authenticated, `413` too large (the limit is 16 MiB), `422` a payload the connector rejects. See [Connectors](../connectors/index.md).
+A connection whose connector takes webhooks receives events at `POST /api/v1/hooks/{hook_id}`, an unguessable address shown in its settings, while it is active or stopped in `error`. The connector authenticates each request (usually with a signature) before anything is read. Answers: `202` accepted, `200` for a delivery already received, `400` a body that is not JSON or lacks a header the source always sends, `401` not authenticated, `404` no connection takes deliveries at that address (a draft, a paused connection, a connector without webhooks), `413` too large (the limit is 16 MiB), `422` a payload the connector rejects, `500` a delivery that could not be processed. See [Connectors](../connectors/index.md).
 
 ## Realtime documents
 
