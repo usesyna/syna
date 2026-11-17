@@ -336,3 +336,27 @@ async def test_bot_text_is_flagged_as_untrusted_in_the_memory(
     assert "**Deploy bot (bot)**" in item.body
     assert item.labels == ["integration"]
     assert item.meta["untrusted_authors"] is True
+
+
+async def test_a_bot_token_is_never_limited_to_projects_or_a_level(
+    api: Api, world: World, bot: dict, db: AsyncSession
+) -> None:
+    """Tokens limited so never read direct conversations: a bot's tokens cannot be limited,
+    so a bot added to a direct conversation reads it with every one of its tokens."""
+    from syna.auth.models import PersonalAccessToken
+
+    created = await world.admin.client.post(
+        f"/bots/{bot['id']}/tokens",
+        json={"name": "ci", "project_ids": [world.general], "max_level_rank": 0},
+    )
+    assert created.status_code == 201, created.text
+    token = await db.scalar(
+        select(PersonalAccessToken).where(PersonalAccessToken.id == uuid.UUID(created.json()["id"]))
+    )
+    await db.commit()
+    assert (token.project_ids, token.max_level_rank) == (None, None)
+    assert token.include_conversations is True
+    client = api.client(headers={"Authorization": f"Bearer {created.json()['token']}"})
+    direct = await open_direct(world.editor, world.acme, world.viewer)
+    assert (await add_bot(world.editor, direct, bot)).status_code == 200
+    assert (await client.get(f"/conversations/{direct['id']}/messages")).status_code == 200
