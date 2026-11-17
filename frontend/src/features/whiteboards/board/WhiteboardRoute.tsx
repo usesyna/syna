@@ -47,7 +47,7 @@ import { whiteboardPaths } from '../paths'
 import { useWhiteboardActions } from '../useWhiteboardActions'
 import type { BoardPerson } from './binding'
 import { BoardTitle } from './BoardTitle'
-import { download } from './images'
+import { download } from './download'
 import type { BoardControls } from './types'
 import { WhiteboardLevelControl } from './WhiteboardLevelControl'
 
