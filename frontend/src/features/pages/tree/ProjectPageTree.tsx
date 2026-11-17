@@ -73,7 +73,9 @@ let dragging: Dragged | null = null
 /** Starts dragging a row of the tree, or a whiteboard at the top level of a project. */
 export function startDragging(row: Dragged, event: DragEvent) {
   dragging = row
-  event.dataTransfer.effectAllowed = 'move'
+  // Moved within a tree, put on a whiteboard as a card (a copy): the browser drops
+  // nowhere the effect asked for is not allowed.
+  event.dataTransfer.effectAllowed = 'copyMove'
   event.dataTransfer.setData('text/plain', row.title)
 }
 

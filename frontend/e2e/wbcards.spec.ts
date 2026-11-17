@@ -197,3 +197,16 @@ test('a trashed page shows as removed, and comes back with Restore', async () =>
   expect(backlinks).toEqual([expect.objectContaining({ id: boardId, kind: 'whiteboard' })])
   expect(problems).toEqual([])
 })
+
+test('a page dragged from the sidebar tree onto the board becomes a card', async () => {
+  await openBoard(page)
+  const before = (await storedCards()).length
+  const row = page
+    .getByRole('complementary', { name: 'Workspace' })
+    .getByRole('link', { name: 'Launch plan', exact: true })
+  await row.dragTo(page.locator('.excalidraw .interactive'), {
+    targetPosition: { x: 200, y: 200 },
+  })
+  await expect.poll(async () => (await storedCards()).length).toBe(before + 1)
+  await expect(card(page, 'Launch plan')).toHaveCount(2)
+})
