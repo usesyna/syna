@@ -79,9 +79,12 @@ export function CommandPalette({ open, onOpenChange, commands }: CommandPaletteP
               <Kbd>esc</Kbd>
             </div>
             <Command.List className="max-h-[min(360px,60vh)] overflow-y-auto p-1 text-sm">
-              <Command.Empty className="px-3 py-6 text-center text-fg-subtle">
-                {t('palette.empty')}
-              </Command.Empty>
+              {/* A command that takes the typed text always matches: no "nothing matches". */}
+              {search.trim() && commands.some((command) => command.withSearch) ? null : (
+                <Command.Empty className="px-3 py-6 text-center text-fg-subtle">
+                  {t('palette.empty')}
+                </Command.Empty>
+              )}
               {[...groups].map(([group, items]) => (
                 <Command.Group
                   key={group}
