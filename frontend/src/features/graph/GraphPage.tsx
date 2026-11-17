@@ -284,7 +284,7 @@ export function GraphPage() {
   const degreeIsPartial = Boolean(selected && selected.degree === null && selected.id !== centerId)
 
   const header = (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-border px-4 py-2.5 sm:px-5">
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-border px-4 py-2.5 sm:px-8">
       <nav
         aria-label={t('crumbs.label')}
         className="flex min-w-0 flex-1 basis-80 items-center gap-1.5 text-sm whitespace-nowrap"

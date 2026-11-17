@@ -44,7 +44,7 @@ export function ProjectLayout() {
             )}
             {project.visibility === 'private' ? t('home.private') : t('home.everyone')}
           </span>
-          <DotSeparator />
+          <DotSeparator className="max-sm:hidden" />
         </>
       )}
       <span className="inline-flex items-center gap-1">
@@ -57,7 +57,7 @@ export function ProjectLayout() {
       </span>
       {level ? (
         <>
-          <DotSeparator />
+          <DotSeparator className="max-sm:hidden" />
           <span className="sr-only">{t('home.levelLabel')}</span>
           <LevelTag level={level} />
         </>

@@ -21,7 +21,7 @@ export function ProjectHomePage() {
 
   return (
     <div className="px-4 pt-6 pb-16 sm:px-8">
-      <div className="max-w-200">
+      <div className="max-w-200 [&>section:first-of-type]:mt-0">
         <h2 className="sr-only">{t('tabs.overview')}</h2>
         {canEditIn(project) ? (
           <TopBarSlot slot="actions">
