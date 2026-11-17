@@ -169,7 +169,7 @@
 .connectors dd { margin-top: var(--space-1); font-size: var(--text-sm); line-height: 1.5; color: var(--color-fg-muted); }
 
 /* Agent server */
-.agent { display: grid; gap: var(--space-3); }
+.agent { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); }
 .agent .code { background: var(--color-surface); box-shadow: var(--shadow-sheet); border-radius: var(--radius-lg); }
 .agent .code pre { padding: var(--space-4) var(--space-5); font-size: 0.8125rem; }
 .tools { display: grid; grid-template-columns: 1.3fr 1fr; gap: var(--space-5); padding: var(--space-4) var(--space-5); border-radius: var(--radius-lg); }
