@@ -25,9 +25,10 @@ def test_every_domain_is_discovered() -> None:
         "pages",
         "status",
         "storage",
+        "whiteboards",
         "workspaces",
     ]
-    assert len(domains.routers()) == 9
+    assert len(domains.routers()) == 10
     assert {
         "audit_events",
         "users",
@@ -36,6 +37,7 @@ def test_every_domain_is_discovered() -> None:
         "projects",
         "pages",
         "page_revisions",
+        "whiteboards",
         "memory_items",
     } <= set(Base.metadata.tables)
 

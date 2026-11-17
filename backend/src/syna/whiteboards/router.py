@@ -1,0 +1,369 @@
+"""Whiteboards: levels, trash, the scene, images, previews and the realtime endpoint."""
+
+import uuid
+from collections.abc import Awaitable, Callable
+from datetime import UTC, datetime
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, HTTPException, Request, UploadFile, WebSocket, status
+from fastapi.responses import Response
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from syna.auth.principal import Principal, PrincipalDep
+from syna.config import get_settings
+from syna.db import SessionDep
+from syna.pages import realtime as pages_realtime
+from syna.permissions import ProjectAccess, require_project_role
+from syna.storage import service as storage
+from syna.storage.router import INLINE_TYPES, _reject_oversized_body
+from syna.whiteboards import realtime, service
+from syna.whiteboards.models import Whiteboard
+from syna.whiteboards.realtime import rooms
+from syna.whiteboards.schemas import (
+    WhiteboardCreate,
+    WhiteboardFile,
+    WhiteboardImage,
+    WhiteboardLevelChange,
+    WhiteboardLevelUpdate,
+    WhiteboardMove,
+    WhiteboardOut,
+    WhiteboardScene,
+    WhiteboardSceneUpdate,
+    WhiteboardTrashed,
+    WhiteboardUpdate,
+)
+from syna.whiteboards.service import WhiteboardAccess
+from syna.workspaces.models import Role
+
+router = APIRouter(tags=["whiteboards"])
+
+IMAGE_TYPES = INLINE_TYPES | {"image/svg+xml"}
+
+
+def _whiteboard(
+    minimum: Role = Role.VIEWER, *, in_trash: bool | None = None
+) -> Callable[..., Awaitable[WhiteboardAccess]]:
+    """Dependency for routes with a ``whiteboard_id`` path parameter."""
+
+    async def dependency(
+        whiteboard_id: uuid.UUID, principal: PrincipalDep, session: SessionDep
+    ) -> WhiteboardAccess:
+        return await service.get_whiteboard(
+            session, principal, whiteboard_id, minimum, in_trash=in_trash
+        )
+
+    return dependency
+
+
+AsProjectMember = Annotated[ProjectAccess, Depends(require_project_role(Role.VIEWER))]
+AsProjectEditor = Annotated[ProjectAccess, Depends(require_project_role(Role.EDITOR))]
+Readable = Annotated[WhiteboardAccess, Depends(_whiteboard())]
+Editable = Annotated[WhiteboardAccess, Depends(_whiteboard(Role.EDITOR, in_trash=False))]
+Trashed = Annotated[WhiteboardAccess, Depends(_whiteboard(Role.EDITOR, in_trash=True))]
+Purgeable = Annotated[WhiteboardAccess, Depends(_whiteboard(Role.ADMIN, in_trash=True))]
+
+
+async def _out(
+    session: AsyncSession, principal: Principal, whiteboard_id: uuid.UUID
+) -> WhiteboardOut:
+    """The whiteboard as the API returns it, read again so that it reflects the last change."""
+    return service.whiteboard_out(await service.get_whiteboard(session, principal, whiteboard_id))
+
+
+# --- Whiteboards ------------------------------------------------------------
+
+
+@router.get("/projects/{project_id}/whiteboards")
+async def list_whiteboards(
+    access: AsProjectMember, principal: PrincipalDep, session: SessionDep
+) -> list[WhiteboardOut]:
+    """The whiteboards of the project the caller can open, most recently changed first."""
+    return await service.list_whiteboards(session, principal, access.project_id)
+
+
+@router.post("/projects/{project_id}/whiteboards", status_code=status.HTTP_201_CREATED)
+async def create_whiteboard(
+    payload: WhiteboardCreate, access: AsProjectEditor, principal: PrincipalDep, session: SessionDep
+) -> WhiteboardOut:
+    """Create a whiteboard. Its level defaults to the default level of the project."""
+    board = await service.create_whiteboard(
+        session, access, title=payload.title, level_rank=payload.level_rank
+    )
+    await session.commit()
+    return await _out(session, principal, board.id)
+
+
+@router.get("/whiteboards/{whiteboard_id}")
+async def get_whiteboard(
+    found: Readable, principal: PrincipalDep, session: SessionDep
+) -> WhiteboardOut:
+    return await _out(session, principal, found.whiteboard.id)
+
+
+@router.patch("/whiteboards/{whiteboard_id}")
+async def update_whiteboard(
+    payload: WhiteboardUpdate, found: Editable, principal: PrincipalDep, session: SessionDep
+) -> WhiteboardOut:
+    """Rename the whiteboard."""
+    await service.rename_whiteboard(session, found, payload.title)
+    await session.commit()
+    return await _out(session, principal, found.whiteboard.id)
+
+
+@router.put("/whiteboards/{whiteboard_id}/level")
+async def change_whiteboard_level(
+    payload: WhiteboardLevelUpdate, found: Editable, principal: PrincipalDep, session: SessionDep
+) -> WhiteboardLevelChange:
+    """Change the confidentiality level, or preview the change with ``dry_run``.
+
+    Lowering lets more people open the whiteboard: it needs ``confirm_lowering`` and
+    is recorded in the audit log with the number of people who gained access.
+    """
+    await rooms.flush(found.whiteboard.id)
+    outcome, changed = await service.change_level(
+        session,
+        principal,
+        found,
+        payload.level_rank,
+        confirm_lowering=payload.confirm_lowering,
+        dry_run=payload.dry_run,
+    )
+    await session.commit()
+    if changed:
+        rooms.recheck([found.whiteboard.id])
+    return outcome
+
+
+@router.post("/whiteboards/{whiteboard_id}/move")
+async def move_whiteboard(
+    payload: WhiteboardMove, found: Editable, principal: PrincipalDep, session: SessionDep
+) -> WhiteboardOut:
+    """Move the whiteboard to another project of the same workspace, with its images.
+
+    The caller needs the editor role in both projects.
+    """
+    moved = await service.move_whiteboard(session, principal, found, payload.project_id)
+    await session.commit()
+    if moved:
+        rooms.recheck([found.whiteboard.id])
+    return await _out(session, principal, found.whiteboard.id)
+
+
+# --- Trash ------------------------------------------------------------------
+
+
+@router.delete("/whiteboards/{whiteboard_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def trash_whiteboard(found: Editable, session: SessionDep) -> None:
+    """Move the whiteboard to the trash, where it stays for 30 days."""
+    await service.trash_whiteboard(session, found)
+    await session.commit()
+    rooms.recheck([found.whiteboard.id])
+
+
+@router.post("/whiteboards/{whiteboard_id}/restore")
+async def restore_whiteboard(
+    found: Trashed, principal: PrincipalDep, session: SessionDep
+) -> WhiteboardOut:
+    """Take the whiteboard out of the trash."""
+    await service.restore_whiteboard(session, found)
+    await session.commit()
+    return await _out(session, principal, found.whiteboard.id)
+
+
+@router.post("/whiteboards/{whiteboard_id}/purge", status_code=status.HTTP_204_NO_CONTENT)
+async def purge_whiteboard(found: Purgeable, session: SessionDep) -> None:
+    """Delete a trashed whiteboard for good."""
+    await service.purge_whiteboard(session, found)
+    await session.commit()
+
+
+@router.get("/projects/{project_id}/whiteboard-trash")
+async def list_trashed_whiteboards(
+    access: AsProjectEditor, principal: PrincipalDep, session: SessionDep
+) -> list[WhiteboardTrashed]:
+    """Trashed whiteboards of the project, newest first."""
+    return await service.list_trash(session, principal, access.project_id)
+
+
+# --- Scene ------------------------------------------------------------------
+
+
+async def _scene(session: SessionDep, whiteboard_id: uuid.UUID) -> WhiteboardScene:
+    row = (
+        await session.execute(
+            select(Whiteboard.version, Whiteboard.content_json).where(
+                Whiteboard.id == whiteboard_id
+            )
+        )
+    ).one()
+    scene = row.content_json or {"elements": [], "files": {}}
+    return WhiteboardScene(version=row.version, elements=scene["elements"], files=scene["files"])
+
+
+@router.get("/whiteboards/{whiteboard_id}/scene")
+async def get_whiteboard_scene(found: Readable, session: SessionDep) -> WhiteboardScene:
+    """The scene as stored, including what connected editors drew until now.
+
+    For export and for clients that do not join the realtime session. The shape of
+    the elements is the one of Excalidraw; images are references (see ``files``).
+    """
+    await rooms.flush(found.whiteboard.id)
+    return await _scene(session, found.whiteboard.id)
+
+
+@router.put("/whiteboards/{whiteboard_id}/scene")
+async def replace_whiteboard_scene(
+    payload: WhiteboardSceneUpdate, found: Editable, session: SessionDep
+) -> WhiteboardScene:
+    """Replace the whole scene: for import, templates and scripts.
+
+    ``base_version`` is the version the caller read: when the content changed
+    since, nothing is written and the answer is 409. Connected editors see the new
+    scene at once. Every element needs a unique ``id`` and a ``type``.
+    """
+    ids = [element.get("id") for element in payload.elements]
+    if not all(isinstance(element_id, str) and element_id for element_id in ids):
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Every element needs an id")
+    if len(set(ids)) != len(ids):
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Element ids must be unique")
+    if not all(isinstance(element.get("type"), str) for element in payload.elements):
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Every element needs a type")
+    try:
+        await rooms.replace_scene(
+            found.whiteboard.id,
+            payload.elements,
+            {
+                file_id: file.model_dump(mode="json", by_alias=True)
+                for file_id, file in payload.files.items()
+            },
+            base_version=payload.base_version,
+            editor_id=found.access.user_id,
+        )
+    except pages_realtime.VersionConflict as conflict:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            f"The whiteboard changed since version {payload.base_version}: it is now at "
+            f"version {conflict.version}. Read it again before writing.",
+        ) from conflict
+    except realtime.SceneTooLarge as too_large:
+        raise HTTPException(
+            status.HTTP_413_CONTENT_TOO_LARGE,
+            f"The scene is larger than the limit of {get_settings().realtime_max_document_bytes} "
+            "bytes: upload images instead of embedding them",
+        ) from too_large
+    except pages_realtime.PageGone as gone:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Whiteboard not found") from gone
+    return await _scene(session, found.whiteboard.id)
+
+
+# --- Images -----------------------------------------------------------------
+
+
+@router.post(
+    "/whiteboards/{whiteboard_id}/images",
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(_reject_oversized_body)],
+)
+async def upload_whiteboard_image(
+    file: UploadFile, found: Editable, session: SessionDep
+) -> WhiteboardImage:
+    """Upload an image for the scene, at the level of the whiteboard.
+
+    Answers with the reference to put in the ``files`` of the document under the
+    ``fileId`` of the image element. The image is read from ``url``.
+    """
+    content_type = storage.safe_content_type(file.content_type)
+    if content_type not in IMAGE_TYPES:
+        raise HTTPException(
+            status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, "Only PNG, JPEG, GIF, WebP and SVG images"
+        )
+    attachment = await storage.create_attachment(
+        session,
+        found.access,
+        file,
+        file_name=file.filename,
+        content_type=content_type,
+        level_rank=found.whiteboard.level_rank,
+    )
+    await service.add_image(session, found.whiteboard.id, attachment.id)
+    await session.commit()
+    return WhiteboardImage(
+        attachment_id=attachment.id,
+        size_bytes=attachment.size_bytes,
+        url=f"/api/v1/attachments/{attachment.id}/content",
+        file=WhiteboardFile(
+            attachment_id=attachment.id,
+            mime_type=content_type,
+            created=int(datetime.now(UTC).timestamp() * 1000),
+        ),
+    )
+
+
+# --- Preview ----------------------------------------------------------------
+
+
+_PNG = b"\x89PNG\r\n\x1a\n"
+
+
+def _is_preview(data: bytes, content_type: str) -> bool:
+    """Whether the bytes are what the content type says, by their first bytes."""
+    if content_type == "image/png":
+        return data.startswith(_PNG)
+    head = data[:4096].lstrip(b"\xef\xbb\xbf \t\r\n").lower()
+    return b"<svg" in head and head.startswith((b"<svg", b"<?xml", b"<!--", b"<!doctype svg"))
+
+
+@router.put("/whiteboards/{whiteboard_id}/preview", status_code=status.HTTP_204_NO_CONTENT)
+async def put_whiteboard_preview(request: Request, found: Editable, session: SessionDep) -> None:
+    """Store the preview drawn by the client: the body is a PNG or an SVG, at most 512 KiB."""
+    content_type = request.headers.get("content-type", "").split(";")[0].strip().lower()
+    if content_type not in service.PREVIEW_TYPES:
+        raise HTTPException(
+            status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, "The preview is a PNG or an SVG image"
+        )
+    data = bytearray()
+    async for chunk in request.stream():
+        data += chunk
+        if len(data) > service.PREVIEW_MAX_BYTES:
+            raise HTTPException(
+                status.HTTP_413_CONTENT_TOO_LARGE,
+                f"The preview is larger than the limit of {service.PREVIEW_MAX_BYTES} bytes",
+            )
+    if not _is_preview(bytes(data), content_type):
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT, "The body is not a valid image of that type"
+        )
+    await service.set_preview(session, found, data=bytes(data), content_type=content_type)
+    await session.commit()
+
+
+@router.get(
+    "/whiteboards/{whiteboard_id}/preview",
+    response_class=Response,
+    responses={200: {"content": {"image/png": {}, "image/svg+xml": {}}}},
+)
+async def get_whiteboard_preview(found: Readable, session: SessionDep) -> Response:
+    """The preview image of the whiteboard, for whoever can open it."""
+    preview = await service.get_preview(session, found.whiteboard.id)
+    if preview is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "This whiteboard has no preview")
+    data, content_type = preview
+    return Response(
+        data,
+        media_type=content_type,
+        headers={
+            "X-Content-Type-Options": "nosniff",
+            "Content-Security-Policy": "default-src 'none'; sandbox",
+            "Cache-Control": "private, no-cache",
+        },
+    )
+
+
+# --- Realtime ---------------------------------------------------------------
+
+
+@router.websocket("/realtime/whiteboards/{whiteboard_id}")
+async def collaborate_on_whiteboard(websocket: WebSocket, whiteboard_id: uuid.UUID) -> None:
+    """Yjs sync and awareness for one whiteboard, as spoken by the ``y-websocket`` provider."""
+    await realtime.serve(websocket, whiteboard_id)
