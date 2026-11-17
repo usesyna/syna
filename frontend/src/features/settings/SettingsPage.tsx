@@ -21,13 +21,7 @@ export function SettingsPage({ title, lead, actions, crumbs = [], children }: Se
   return (
     <>
       <SettingsNav workspace={workspace} />
-      <Page
-        eyebrow={<span>{t('title')}</span>}
-        title={title}
-        lead={lead}
-        actions={actions}
-        className="pt-6 sm:pt-8"
-      >
+      <Page title={title} lead={lead} actions={actions} className="pt-6 sm:pt-8">
         {children}
       </Page>
     </>
