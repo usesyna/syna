@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import undefer
 
 from syna.auth.models import PersonalAccessToken, User
+from syna.automations.models import AutomationRun
 from syna.comments import targets as comment_targets
 from syna.comments.models import Comment, CommentThread
 from syna.connections.models import (
@@ -42,6 +43,7 @@ from syna.workspaces.models import (
 )
 
 from .conftest import PASSWORD, clean_state
+from .search_support import run_jobs
 
 DATA = content.load("en")
 PAGE_TITLES = {page["key"]: page["title"] for page in DATA["pages"]["pages"]}
@@ -492,6 +494,35 @@ async def test_pages_carry_comment_threads(
     assert (await clients["writer"].get(f"/comment-threads/{hidden.id}")).status_code == 200
     shown = (await clients["reader"].get(f"/comment-threads/{anchored.id}")).json()
     assert shown["thread"]["detached"] is False
+
+
+async def test_rules_and_the_living_block_wait_quietly_for_a_model(
+    seeded: demo.DemoResult, db: AsyncSession, clients: dict[str, AsyncClient]
+) -> None:
+    workspace_id = seeded.workspace_id
+    await run_jobs()  # Whatever the seeding queued, as the worker would run it without a model.
+    listed = await clients["admin"].get(f"/workspaces/{workspace_id}/automation-rules")
+    rules = {rule["name"]: rule for rule in listed.json()}
+    assert rules["Sort support tickets"]["action"]["type"] == "classify"
+    assert rules["Sort support tickets"]["state"] == "waiting_for_model"
+    assert rules["Weekly launch digest"]["enabled"] is False
+    block_rule = next(rule for rule in rules.values() if rule["action"]["type"] == "living_block")
+    assert block_rule["state"] == "waiting_for_model"
+    assert await db.scalar(select(func.count()).select_from(AutomationRun)) == 0
+    plan = await _page(db, workspace_id, "launch-plan")
+    blocks = (await clients["reader"].get(f"/pages/{plan.id}/living-blocks")).json()
+    assert [(b["rule_id"], b["state"], b["generated_at"]) for b in blocks] == [
+        (block_rule["id"], "waiting_for_model", None)
+    ]
+    snapshot = await db.scalar(select(Page.content_json).where(Page.id == plan.id))
+    pending, statuses = [snapshot], []
+    while pending:
+        node = pending.pop()
+        if isinstance(node, dict):
+            if node.get("type") == "livingBlock":
+                statuses.append(node["attrs"]["status"])
+            pending.extend(node.get("content") or [])
+    assert statuses == ["pending"]
 
 
 async def test_the_owner_has_saved_answers_that_cite_the_company(

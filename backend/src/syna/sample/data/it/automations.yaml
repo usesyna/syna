@@ -1,0 +1,23 @@
+# Regole di automazione oltre a quelle predefinite, e un blocco vivo. Senza un modello
+# restano in attesa ("in attesa di un modello") e il blocco resta da preparare.
+
+rules:
+  - by: support
+    project: support
+    name: Smista i ticket di assistenza
+    trigger: {type: memory_item, events: [created], debounce_seconds: 60}
+    conditions: {kinds: [source], source_types: [webhook]}
+    action: {type: classify, labels: [bug, domanda, richiesta di funzionalità, fatturazione]}
+  - by: writer
+    project: launch
+    name: Riepilogo settimanale del lancio
+    enabled: false
+    trigger: {type: schedule, every: weekly, weekday: monday, time: "08:30"}
+    action: {type: digest, title: Riepilogo del lancio}
+
+living_blocks:
+  - by: writer
+    page: launch-plan
+    name: Rischi aperti per il go/no-go
+    instruction: Quali sono i rischi ancora aperti per la riunione di go/no-go?
+    trigger: {type: schedule, every: daily, time: "07:00"}
