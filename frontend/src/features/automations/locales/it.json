@@ -158,7 +158,7 @@
   "unknown": {
     "project": "un progetto che non puoi aprire",
     "connection": "una connessione che non puoi aprire",
-    "person": "un ex membro",
+    "person": "una persona non più membro",
     "channel": "in un canale che non puoi aprire"
   },
   "defaults": {
@@ -289,7 +289,7 @@
     "openPage": "Apri la pagina",
     "runsAsYou": "legge solo ciò che puoi leggere tu, verificato a ogni esecuzione.",
     "timeZone": "Fuso orario",
-    "timeZoneHelp": "{{zone}}, il fuso orario del workspace: gli orari sono letti in questo fuso.",
+    "timeZoneHelp": "{{zone}}, il fuso orario dello spazio di lavoro: gli orari si intendono in questo fuso.",
     "channel": "Pubblica in"
   },
   "history": {
@@ -403,7 +403,7 @@
       "channelGuest": "In questo canale c'è un ospite, e gli ospiti non leggono nulla della memoria. Scegli un canale senza ospiti.",
       "channelProject": "Questo canale lo leggono anche persone che non possono leggere il progetto della regola. Scegli un canale dello stesso progetto.",
       "channelLevel": "Il livello del canale è più basso di tutti gli elementi che la regola legge. Scegli un canale di livello più alto, oppure abbassa il livello minimo della regola.",
-      "channelTarget": "Le regole pubblicano solo nei canali aperti di questo workspace: non nei messaggi diretti né nei canali archiviati.",
+      "channelTarget": "Le regole pubblicano solo nei canali aperti di questo spazio di lavoro: non nei messaggi diretti né nei canali archiviati.",
       "channelMissing": "Questo canale non c'è più o non è alla tua portata. Scegline un altro."
     },
     "trigger": {
