@@ -1,7 +1,7 @@
 import { useTranslation } from 'react-i18next'
 import { NavLink } from 'react-router'
 import type { Workspace } from '@/api/hooks'
-import { cn } from '@/lib/cn'
+import { navTabClasses } from '@/components/ui/Tabs'
 import { paths } from '@/lib/paths'
 import type { SettingsSection } from '@/lib/paths'
 
@@ -37,12 +37,6 @@ export function sectionOf(pathname: string): Section | undefined {
   return COMPANY.includes(section as Section) ? (section as Section) : undefined
 }
 
-const tabClasses = cn(
-  'relative inline-flex h-9 shrink-0 items-center text-sm font-medium whitespace-nowrap text-fg-subtle hover:text-fg',
-  'aria-[current=page]:font-semibold aria-[current=page]:text-fg',
-  'aria-[current=page]:after:absolute aria-[current=page]:after:inset-x-0 aria-[current=page]:after:-bottom-px aria-[current=page]:after:h-0.5 aria-[current=page]:after:bg-fg',
-)
-
 /** The sections of the workspace settings, as tabs above each settings page. */
 export function SettingsNav({ workspace }: { workspace: Workspace }) {
   const { t } = useTranslation('settings')
@@ -57,7 +51,7 @@ export function SettingsNav({ workspace }: { workspace: Workspace }) {
             key={section}
             to={sectionPath(workspace.slug, section)}
             end={section === 'general'}
-            className={tabClasses}
+            className={navTabClasses}
           >
             {t(`nav.${section}`)}
           </NavLink>
