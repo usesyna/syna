@@ -203,6 +203,15 @@ async def readers_now(session: AsyncSession, conversation: Conversation) -> set[
     return await readers(session, conversation, candidates)
 
 
+async def reader_principals(session: AsyncSession, conversation: Conversation) -> list[Principal]:
+    """Every person who can read the conversation at this moment, as principals: what all of
+    them read is what may be said there (``search.retrieve_shared`` and
+    ``search.readable_now_shared``, for an answer of the assistant and for what a rule posts).
+    """
+    reader_ids = await readers_now(session, conversation)
+    return [await principal_of_user(session, user_id) for user_id in sorted(reader_ids)]
+
+
 async def _question(session: AsyncSession, body: str) -> str:
     """The text of the question: the mention removed, people named."""
     people = mentioned_users(parse_mentions(body))
@@ -374,8 +383,8 @@ async def answer(request_id: uuid.UUID) -> None:
             await session.commit()
             return
         conversation_id, thread_root_id = conversation.id, request.thread_root_id
-        reader_ids = await readers_now(session, conversation)
-        principals = [await principal_of_user(session, user_id) for user_id in sorted(reader_ids)]
+        principals = await reader_principals(session, conversation)
+        reader_ids = {principal.user_id for principal in principals}
         question = await _question(session, message.body)
         outcome, body, answer_rank = await _ask(
             session, principals, question, conversation, request_id

@@ -4,16 +4,20 @@ never mirrored back into the memory where it would trigger rules again."""
 
 import uuid
 
+import pytest
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from syna.automations import actions
 from syna.automations.models import RunStatus
+from syna.db import SessionLocal
+from syna.memory import service as memory
 from syna.memory.models import MemoryItem
 from syna.messaging.integration_models import AssistantRequest
 from syna.messaging.models import Message
 
-from .automation_support import create_rule, run_due, runs_of
-from .conftest import Api, World
+from .automation_support import create_rule, install_model, run_due, runs_of
+from .conftest import Actor, Api, World
 from .messaging import create_channel, open_direct, post
 from .search_support import note
 from .test_guests import invite_guest
@@ -226,3 +230,114 @@ async def test_what_a_rule_posts_never_asks_the_assistant(world: World, db: Asyn
     [message] = await rule_messages(db, channel)
     assert message.integration["source"] == f"automation:{rule['id']}"
     assert await db.scalar(select(func.count()).select_from(AssistantRequest)) == 0
+
+
+# --- Sources that change while a rule runs ------------------------------------------------
+
+CHANGED = "What this rule read changed while it ran, so nothing was written."
+
+
+def raise_after(
+    monkeypatch: pytest.MonkeyPatch,
+    step: str,
+    by: Actor,
+    item_ids: list[uuid.UUID],
+    level_rank: int,
+) -> None:
+    """Raise the items once ``step`` of the action is done: between their retrieval and the
+    post."""
+    original = getattr(actions, step)
+
+    async def then_raise(*args, **kwargs):
+        result = await original(*args, **kwargs)
+        async with SessionLocal() as session:
+            for item_id in item_ids:
+                await memory.raise_level(session, by.principal, item_id, level_rank)
+            await session.commit()
+        return result
+
+    monkeypatch.setattr(actions, step, then_raise)
+
+
+@pytest.mark.parametrize("with_model", [True, False])
+async def test_a_digest_is_not_posted_when_a_source_was_raised_while_it_was_written(
+    world: World, db: AsyncSession, monkeypatch: pytest.MonkeyPatch, with_model: bool
+) -> None:
+    if with_model:
+        install_model(monkeypatch)
+    channel = await create_channel(world.admin, world.general, "weekly", level_rank=10)
+    rule = await create_rule(
+        world.admin,
+        world.acme,
+        name="Weekly",
+        trigger={"type": "manual"},
+        action={"type": "digest", "target": "channel", "conversation_id": channel["id"]},
+    )
+    item = await note(db, world.editor, world.general, "Roadmap", "Launch on 3 May.", level_rank=0)
+    await run_due()
+    # Above the channel's level once the digest is written, still readable by the rule's owner.
+    raise_after(monkeypatch, "_digest_statements", world.owner, [item.id], 20)
+    assert (await world.admin.client.post(f"/automation-rules/{rule['id']}/run")).is_success
+    await run_due()
+
+    assert await rule_messages(db, channel) == []
+    last = (await runs_of(rule["id"]))[-1]
+    assert (last.status, last.written_count) == (RunStatus.FAILED, 0)
+    # The reason says nothing of which source changed, or how.
+    assert last.error == CHANGED
+
+
+async def test_a_notification_is_not_posted_when_its_item_was_raised_meanwhile(
+    world: World, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    channel = await create_channel(world.admin, world.general, "outages", level_rank=10)
+    rule = await create_rule(
+        world.admin,
+        world.acme,
+        name="Outages",
+        trigger={"type": "memory_item", "debounce_seconds": 0},
+        conditions={"text_contains": "OUTAGE"},
+        action={"type": "notify", "conversation_id": channel["id"]},
+    )
+    # The run has loaded the item and found the channel: raised before the post.
+    raised: list[uuid.UUID] = []
+    raise_after(monkeypatch, "_channel", world.owner, raised, 20)
+    item = await note(db, world.editor, world.general, "Status", "Outage in Milan.", level_rank=10)
+    raised.append(item.id)
+    await run_due()
+
+    assert await rule_messages(db, channel) == []
+    last = (await runs_of(rule["id"]))[-1]
+    assert (last.written_count, last.skipped) == (0, {"confidentiality": 1})
+
+
+@pytest.mark.parametrize("with_model", [True, False])
+async def test_a_dry_run_shows_nothing_built_from_what_the_caller_no_longer_reads(
+    world: World, db: AsyncSession, monkeypatch: pytest.MonkeyPatch, with_model: bool
+) -> None:
+    if with_model:
+        install_model(monkeypatch)
+    channel = await create_channel(world.admin, world.general, "weekly", level_rank=10)
+    rule = await create_rule(
+        world.admin,
+        world.acme,
+        name="Weekly",
+        project_id=world.general,
+        trigger={"type": "manual"},
+        action={"type": "digest", "target": "channel", "conversation_id": channel["id"]},
+    )
+    item = await note(db, world.editor, world.general, "Roadmap", "Launch on 3 May.", level_rank=0)
+    await run_due()
+    url = f"/automation-rules/{rule['id']}/dry-run"
+    shown = await world.editor.client.post(url, json={})
+    assert shown.status_code == 200, shown.text
+    assert shown.json()["statements"]
+
+    # The owner of the rule (clearance 20) still reads it, the caller (10) no longer does.
+    raise_after(monkeypatch, "_digest_statements", world.owner, [item.id], 20)
+    tried = await world.editor.client.post(url, json={})
+
+    assert tried.status_code == 409, tried.text
+    assert tried.json()["code"] == "automation_rule.action_failed"
+    assert tried.json()["detail"] == CHANGED
+    assert "Roadmap" not in tried.text
