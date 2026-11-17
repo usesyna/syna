@@ -192,6 +192,18 @@ test('an inline database adds a row from the page and switches to a board view',
   ).toBeVisible()
   await block.getByRole('tab', { name: 'Table' }).click()
   await expect(block.getByText('First row')).toBeVisible()
+
+  // The table's calculations row, inside the block: an editor picks a function there.
+  const calculations = block.getByRole('row', { name: 'Calculations' })
+  await calculations
+    .getByRole('button', { name: /^Calculate / })
+    .first()
+    .click()
+  await page.getByRole('menuitemradio', { name: 'Count', exact: true }).click()
+  await expect(calculations).toContainText('Count')
+  await expect(calculations).toContainText('1')
+  await page.reload()
+  await expect(block.getByRole('row', { name: 'Calculations' })).toContainText('Count')
 })
 
 test('a reader without access to the whiteboard sees Restricted, and nothing of it', async ({
