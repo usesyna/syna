@@ -486,7 +486,7 @@ class Search(Arguments):
         default=None, description="Only what happened before this time (ISO 8601)."
     )
     limit: int = Field(default=10, ge=1, le=50)
-    cursor: str | None = Field(default=None, description="next_cursor of a previous search.")
+    cursor: str | None = Field(default=None, description="next_cursor of the previous call.")
 
 
 @tool(

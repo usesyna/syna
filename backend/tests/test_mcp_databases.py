@@ -250,6 +250,7 @@ async def test_list_databases_lists_what_the_token_opens(
     async with connect(await token(api, world.editor)) as client:
         everywhere = await ok(client, "list_databases")
         in_general = await ok(client, "list_databases", project_id=world.general)
+        first = await ok(client, "list_databases", limit=1)
         missing = await call(client, "list_databases", project_id=str(uuid.uuid4()))
         hidden = await call(client, "list_databases", project_id=world.secret)
     async with connect(await token(api, world.editor, max_level_rank=0)) as client:
@@ -265,6 +266,7 @@ async def test_list_databases_lists_what_the_token_opens(
     assert tasks_entry["untrusted"] is True
     assert everywhere.data["untrusted_content"] is True
     assert everywhere.text.startswith(content.UNTRUSTED_PREFACE)
+    assert (everywhere.data["has_more"], first.data["has_more"]) == (False, True)
     assert "Board minutes" not in everywhere.dump()
     same_refusal(hidden, missing)
     assert [entry["id"] for entry in capped.data["databases"]] == [tasks["database"]["id"]]

@@ -428,7 +428,7 @@ async def list_databases(call: Call, args: ListDatabases) -> Outcome:
     if more:
         lines.append("(More databases: narrow to a project or a workspace.)")
     return Outcome(
-        {"databases": out, "more": more},
+        {"databases": out, "has_more": more},
         _lines("Databases you can open:", lines, "No database you can open here."),
     )
 

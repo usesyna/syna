@@ -1202,7 +1202,7 @@ async def list_mentions(call: Call, args: ListMentions) -> Outcome:
 
 class ListMyThreads(Arguments):
     workspace_id: Id
-    cursor: Id | None = Field(default=None, description="next_cursor of the previous page.")
+    cursor: Id | None = Field(default=None, description="next_cursor of the previous call.")
     limit: int = Field(default=20, ge=1, le=50)
 
 
@@ -1276,7 +1276,7 @@ async def list_pinned_messages(call: Call, args: ConversationRef) -> Outcome:
 class ListSavedMessages(Arguments):
     workspace_id: Id
     limit: int = Field(default=20, ge=1, le=50)
-    offset: int = Field(default=0, ge=0, le=10_000)
+    offset: int = Field(default=0, ge=0, le=10_000, description="Skip this many, to go back.")
 
 
 @tool(
