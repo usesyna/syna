@@ -3,6 +3,7 @@
 import json
 import os
 import uuid
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -14,14 +15,18 @@ from syna import cli
 from syna.auth.models import User
 from syna.config import Settings
 from syna.connections.models import Connection
+from syna.mcp.server import rate_limit
 from syna.memory.models import MemoryItem
 from syna.pages.models import Page
 from syna.sample import demo, service
 from syna.sample.models import SampleWorkspace
 from syna.storage.models import Attachment
-from syna.workspaces.models import Workspace
+from syna.workspaces import service as workspaces
+from syna.workspaces.models import Workspace, WorkspaceKind
+from syna.workspaces.settings import get_settings
 
 from .conftest import PASSWORD, Api
+from .mcp_support import connect, ok
 from .search_support import install_embeddings, run_jobs
 
 
@@ -185,3 +190,33 @@ async def test_demo_remove_takes_away_only_what_the_demo_created(
         "/auth/login", json={"email": "writer@demo.example", "password": PASSWORD}
     )
     assert login.status_code == 403
+
+
+async def test_the_demo_seeds_beside_a_workspace_that_requires_two_step(db: AsyncSession) -> None:
+    first = await demo.seed(db, password=PASSWORD)
+    admin = await db.scalar(select(User).where(User.email == demo.email_of("admin")))
+    # The demo owner turns two-step on and runs a board workspace that requires it.
+    admin.two_step_enabled_at = datetime.now(UTC)
+    board = await workspaces.create_workspace(
+        db, name="Board", kind=WorkspaceKind.COMPANY, owner_id=admin.id
+    )
+    board.settings = {**board.settings, "require_two_step": True}
+    await db.commit()
+
+    again = await demo.seed(db)
+
+    assert again.workspace_id == first.workspace_id
+    sample = await db.get_one(Workspace, first.workspace_id, populate_existing=True)
+    assert get_settings(sample).require_two_step is False
+    # The agent token reaches the agent server: read-only, its workspace, up to Internal.
+    rate_limit.clear()
+    async with connect(first.token) as client:
+        names = {tool.name for tool in (await client.list_tools()).tools}
+        assert "search" in names
+        assert "create_note" not in names
+        listed = await ok(client, "list_workspaces")
+        [workspace] = listed.data["workspaces"]
+        assert (workspace["id"], workspace["clearance_rank"]) == (str(sample.id), 10)
+        hits = (await ok(client, "search", query="Harbourline")).data["hits"]
+        assert hits
+        assert all(hit["level"]["rank"] <= 10 for hit in hits)
