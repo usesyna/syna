@@ -603,7 +603,7 @@ test('import rows from a CSV file and export them again', async () => {
 })
 
 test('several thousand rows scroll without the page growing', async () => {
-  test.setTimeout(300_000)
+  test.setTimeout(560_000)
   const big = await json<{ id: string }>(
     adaContext.request,
     'post',
@@ -653,4 +653,18 @@ test('several thousand rows scroll without the page growing', async () => {
     timeout: 60_000,
   })
   expect(await rendered.count()).toBeLessThan(80)
+
+  // Thousands of rows leave the worker indexing them: let it finish, so that what runs after
+  // this file (reading uploaded files) does not queue behind them.
+  await expect
+    .poll(
+      async () => {
+        const status = (await (await adaContext.request.get('/api/v1/instance/status')).json()) as {
+          queue: { waiting: number; running: number }[]
+        }
+        return status.queue.reduce((sum, item) => sum + item.waiting + item.running, 0)
+      },
+      { timeout: 240_000, intervals: [2_000] },
+    )
+    .toBe(0)
 })
