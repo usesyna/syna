@@ -44,7 +44,7 @@ export function SlashMenu({
       id="bn-suggestion-menu"
       role="listbox"
       aria-label={t('editor.blocks')}
-      className="flex max-h-[inherit] w-88 max-w-[calc(100vw-1rem)] flex-col overflow-hidden rounded-md border border-border-strong bg-raised text-sm text-fg shadow-pop"
+      className="flex max-h-[inherit] w-88 max-w-[calc(100vw-1rem)] flex-col overflow-hidden glass rounded-lg text-sm text-fg"
     >
       <div ref={listRef} className="relative max-h-80 min-h-0 overflow-y-auto p-1">
         {items.map((item, index) => (
@@ -64,8 +64,8 @@ export function SlashMenu({
               onMouseDown={(event) => event.preventDefault()}
               onClick={() => onItemClick?.(item)}
               className={cn(
-                'flex h-8 cursor-pointer items-center gap-2.5 rounded-sm px-2 transition-colors duration-(--duration-fast)',
-                index === selectedIndex ? 'bg-muted' : 'hover:bg-subtle',
+                'flex h-8 cursor-pointer items-center gap-2.5 rounded-md px-2 transition-colors duration-(--duration-fast)',
+                index === selectedIndex ? 'bg-glass-accent' : 'hover:bg-glass-hover',
               )}
             >
               <span
