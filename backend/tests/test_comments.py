@@ -24,6 +24,7 @@ from syna.memory.models import MemoryItem, MemoryKind
 from syna.pages import document, service, tasks
 
 from .conftest import Actor, World
+from .test_whiteboards import create as create_board
 
 NOTIFYING = (
     "comment_thread.create",
@@ -809,3 +810,19 @@ async def test_deletion_rules(db: AsyncSession, world: World, api) -> None:
         (True, False),
     ]
     assert all("body" not in event["metadata"] for event in audit)
+
+
+async def test_a_whiteboard_is_not_a_target_of_comments(world: World) -> None:
+    board = await create_board(world.owner, world.general, "Sketch", level_rank=0)
+    missing = await open_thread(world.owner, str(uuid.uuid4()), expect=404)
+    refused = await open_thread(world.owner, board["id"], expect=404)
+    assert refused == missing
+    unknown = await world.owner.client.post(
+        "/comment-threads",
+        json={"target_type": "whiteboard", "target_id": board["id"], "body": text("Hello")},
+    )
+    assert unknown.status_code in (404, 422), unknown.text
+    listed = await world.owner.client.get(
+        "/comment-threads", params={"target_type": "page", "target_id": board["id"]}
+    )
+    assert listed.status_code == 404, listed.text
