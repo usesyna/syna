@@ -43,6 +43,10 @@ Pausing a connection (`POST /connections/{id}/pause`) stops imports and keeps wh
 
 The Webhook connector never syncs: content arrives only when the sender pushes it. The Meeting transcripts connector syncs only for Fathom and Fireflies.
 
+## Write back to the source
+
+Connectors that can act in their source (create an issue, add a comment, post a message, save a draft) list their actions with `GET /connections/{id}/actions`, each with the shape of its input and output, and run one with `POST /connections/{id}/actions/{action}` and an `input`. Actions are available while the connection is active or in `error`, to the editors of its target project (for a personal connection, to its owner). Every attempt that reaches the source is recorded in the audit log as `connection.run_action`, failures included. Rules can call them too: see [Rules](../use/rules.md). Each connector page lists its actions.
+
 ## Health and errors
 
 A connection is in one of these states:
@@ -55,7 +59,7 @@ A connection is in one of these states:
 | `error` | Stopped because something needs attention. |
 | `disabled` | Being removed. |
 
-The connection also carries one plain sentence that describes it: "Up to date", "Importing now", "Waiting for the first import", "The last import failed: ... It is retried automatically", or "Stopped: ..." followed by what to do.
+The connection also carries one plain sentence that describes it: "Up to date", "Importing now", "Waiting for the first import", "Ready: changes arrive as the source sends them." (a connection that never syncs, such as Webhook), "Paused: nothing is imported.", "The last import failed: ... It is retried automatically", or "Stopped: ..." followed by what to do.
 
 When a sync fails for a passing reason, such as the source being unreachable, Syna retries by itself. The wait grows with each failure, from 1 minute up to 6 hours. A source that asks Syna to slow down (rate limiting) is obeyed and never stops the connection; the sync keeps its progress and resumes later.
 
@@ -76,11 +80,12 @@ When the source stops restricting an item, Syna does not lower it by itself. The
 
 Every connection has a webhook address, `POST /api/v1/hooks/{hook_id}` on your Syna address, shown with the connection. For connectors that support it, you add that address to the source (the connector page says where) together with a secret saved in the connection. Syna then imports changes within seconds instead of waiting for the next sync. Connections that do not receive webhooks still sync on their schedule.
 
-The connector verifies every request with its own signature or secret and refuses the ones that fail. Each request names a delivery so that a retry is ignored. The body can be up to 16 MiB. The answers are:
+The connector verifies every request with its own signature or secret and refuses the ones that fail. Most sources name each delivery, so that a retry is answered as a duplicate and ignored; where the delivery name is optional (Webhook, Meeting transcripts), the content of the request keeps a retry from creating a second item. The body can be up to 16 MiB. The answers are:
 
 | Status | Meaning |
 | --- | --- |
 | 202 | Accepted. The work happens in the background. |
+| 400 | The body is not JSON, or a header the source always sends is missing. |
 | 200 | Duplicate. This delivery was already received. |
 | 401 | The request is not authenticated. |
 | 404 | No active connection with that address, or its connector takes no webhooks. |
@@ -92,7 +97,7 @@ The address only answers for connections in the `active` or `error` state. The l
 
 ## Sources on a private network
 
-By default a connection reaches only public addresses over https. To import from a server on your own network, such as a Git server or GitHub Enterprise Server, the person who runs Syna lists it in `SYNA_CONNECTOR_ALLOWED_HOSTS`, a comma separated list of server names and address ranges, for example `git.internal,10.20.0.0/16`. Plain http is accepted only for those hosts. See [configuration](../reference/configuration.md).
+By default a connection reaches only public addresses over https. To import from a server on your own network, such as a Git server or GitHub Enterprise Server, the person who runs Syna lists it in `SYNA_CONNECTOR_ALLOWED_HOSTS`, a comma separated list of server names and address ranges, for example `git.internal,10.20.0.0/16`. Plain http is accepted only for those hosts, and not by every connector: the Git connector always requires https. See [configuration](../reference/configuration.md).
 
 ## Removing a connection
 
