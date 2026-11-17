@@ -56,6 +56,7 @@ ALLOWED_PREFIXES = (
     "/conversations/",
     "/messages/",
     "/messaging/",
+    "/scheduled-messages/",
 )
 ALLOWED = {
     ("GET", "/health"),
@@ -66,6 +67,7 @@ ALLOWED = {
     ("POST", "/workspaces/{workspace_id}/direct-conversations"),
     ("GET", "/workspaces/{workspace_id}/saved-messages"),
     ("GET", "/workspaces/{workspace_id}/contacts"),
+    ("GET", "/workspaces/{workspace_id}/scheduled-messages"),
     ("GET", "/workspaces/{workspace_id}/emoji"),
     ("GET", "/workspaces/{workspace_id}/emoji/{emoji_id}/image"),
 }

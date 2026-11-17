@@ -319,6 +319,53 @@ class ThreadFollower(Base):
     following: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
 
 
+class ScheduledState(enum.StrEnum):
+    PENDING = "pending"
+    SENT = "sent"
+    # Not sent at its time: ``failure`` says why. Scheduling it again makes it pending.
+    FAILED = "failed"
+
+
+class ScheduledMessage(UpdatedAtMixin, Base):
+    """A message its author wants posted later (``syna.messaging.scheduled``).
+
+    Visible to its author only, and not a message until it is sent: nothing is
+    mirrored, searched or notified before.
+    """
+
+    __tablename__ = "scheduled_messages"
+    __table_args__ = (
+        Index(None, "author_id", "send_at"),
+        Index(
+            "ix_scheduled_messages_pending",
+            "send_at",
+            postgresql_where=text("state = 'pending'"),
+        ),
+    )
+
+    workspace_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("workspaces.id", ondelete="CASCADE"))
+    conversation_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("conversations.id", ondelete="CASCADE"), index=True
+    )
+    author_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    thread_root_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("messages.id", ondelete="CASCADE")
+    )
+    body: Mapped[str] = mapped_column(Text)
+    broadcast: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    # Files the author uploaded to the conversation for it (``MessageAttachment``).
+    attachment_ids: Mapped[list[uuid.UUID]] = mapped_column(
+        ARRAY(Uuid), server_default=text("'{}'::uuid[]")
+    )
+    send_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    state: Mapped[ScheduledState] = mapped_column(string_enum(ScheduledState, "state"))
+    failure: Mapped[str | None] = mapped_column(String(64))
+    message_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("messages.id", ondelete="SET NULL")
+    )
+    sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
 class UserStatus(UpdatedAtMixin, Base):
     """The custom status a person shows next to their name."""
 

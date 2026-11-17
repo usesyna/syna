@@ -791,7 +791,14 @@ async def require_instance_admin(principal: SessionPrincipalDep, session: Sessio
 # Routes an account that is only a guest may call, by the start of their path
 # template under the API prefix. Everything they reach there goes through the
 # checks above, which open conversations to guests only where they were added.
-GUEST_ROUTE_PREFIXES = ("/auth/", "/notifications", "/conversations/", "/messages/", "/messaging/")
+GUEST_ROUTE_PREFIXES = (
+    "/auth/",
+    "/notifications",
+    "/conversations/",
+    "/messages/",
+    "/messaging/",
+    "/scheduled-messages/",
+)
 
 # Single routes open to them: (method, path template under the API prefix).
 _guest_routes: set[tuple[str, str]] = {
@@ -802,6 +809,7 @@ _guest_routes: set[tuple[str, str]] = {
     ("POST", "/workspaces/{workspace_id}/direct-conversations"),
     ("GET", "/workspaces/{workspace_id}/saved-messages"),
     ("GET", "/workspaces/{workspace_id}/contacts"),
+    ("GET", "/workspaces/{workspace_id}/scheduled-messages"),
 }
 
 _API_PREFIX = re.compile(r"^/api/v\d+")
