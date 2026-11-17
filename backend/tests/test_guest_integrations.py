@@ -182,7 +182,7 @@ async def test_no_memory_text_reaches_a_channel_with_a_guest(
     item_id = item.id
     await db.commit()
     responder = EveryReader(item_id)
-    assistant.register_responder(responder)
+    previous = assistant.register_responder(responder)
     assistant.person_limiter.clear()
     assistant.conversation_limiter.clear()
     try:
@@ -195,7 +195,7 @@ async def test_no_memory_text_reaches_a_channel_with_a_guest(
         after = await post(world.editor, channel, ASK)
         await answer_all(db)
     finally:
-        assistant.register_responder(None)
+        assistant.register_responder(previous)
     replies = {}
     for question in (before, after):
         thread = await world.editor.client.get(f"/messages/{question['id']}/thread")

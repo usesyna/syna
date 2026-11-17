@@ -31,6 +31,9 @@ EMOJI_MAX_PIXELS = 128
 MULTIPART_ENVELOPE = 64 * 1024
 # The body of a request to the incoming webhook of a channel (``syna.messaging.hooks``).
 INCOMING_WEBHOOK_MAX_BYTES = 256 * 1024
+# Questions the assistant answers in the conversations of one workspace per day (UTC), on top
+# of the limits per person and per conversation (``syna.messaging.assistant``).
+ASSISTANT_ANSWERS_PER_DAY = 500
 
 
 class BodyTooLarge(HTTPException):
