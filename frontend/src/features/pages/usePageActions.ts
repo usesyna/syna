@@ -59,19 +59,20 @@ export function usePageActions(workspace: Workspace, project: Project) {
           description: t('trash.movedHelp'),
           action: {
             label: t('trash.undo'),
+            // The page that asked may be gone by now: wait on the promise, not on callbacks.
             onClick: () =>
-              restore.mutate(page.id, {
-                onSuccess: () => {
+              void restore.mutateAsync(page.id).then(
+                () => {
                   notify({ title: t('trash.restored', { title }) })
                   if (leaving) void open(page.id)
                 },
-                onError: (error) =>
+                (error: unknown) =>
                   notify({
                     tone: 'error',
                     title: t('trash.restoreFailed'),
                     description: errorMessage(error),
                   }),
-              }),
+              ),
           },
         })
       },
