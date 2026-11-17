@@ -20,8 +20,15 @@ function under(pathname: string, base: string): boolean {
   return pathname === base || pathname.startsWith(`${base}/`)
 }
 
-/** "All projects" is current on its own page and on every one of its tabs. */
+/**
+ * "All projects" is current on its own page and on every one of its tabs, but not in the rule
+ * editor: a page of its own, which may be about one project or none.
+ */
 export function isAllProjectsCurrent(pathname: string, workspace: string): boolean {
+  const automations = `/w/${workspace}/automations`
+  if (pathname === `${automations}/new` || /\/automations\/[^/]+\/edit$/.test(pathname)) {
+    return false
+  }
   return ALL_PROJECTS_TABS.some((tab) => under(pathname, `/w/${workspace}/${tab}`))
 }
 
