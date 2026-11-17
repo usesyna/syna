@@ -24,6 +24,7 @@ from syna.databases.properties import Property, Schema
 from syna.databases.query import QuerySpec, query
 from syna.databases.schemas import (
     DatabaseBulkOutcome,
+    DatabaseBulkRestore,
     DatabaseBulkTrash,
     DatabaseBulkUpdate,
     DatabaseCreate,
@@ -629,6 +630,19 @@ async def bulk_trash_database_rows(
     await session.commit()
     rooms.recheck(trashed)
     return DatabaseBulkOutcome(row_ids=trashed)
+
+
+@router.post("/databases/{database_id}/rows/bulk-restore")
+async def bulk_restore_database_rows(
+    payload: DatabaseBulkRestore,
+    found: EditableDatabase,
+    principal: PrincipalDep,
+    session: SessionDep,
+) -> DatabaseBulkOutcome:
+    """Take up to 500 rows out of the trash. Answers 404 unless the caller can read all."""
+    restored = await rows.bulk_restore(session, principal, found, payload.row_ids)
+    await session.commit()
+    return DatabaseBulkOutcome(row_ids=restored)
 
 
 # --- Templates --------------------------------------------------------------

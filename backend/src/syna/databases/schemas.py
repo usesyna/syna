@@ -242,8 +242,12 @@ class DatabaseBulkTrash(BaseModel):
     row_ids: list[uuid.UUID] = Field(min_length=1, max_length=500)
 
 
+class DatabaseBulkRestore(BaseModel):
+    row_ids: list[uuid.UUID] = Field(min_length=1, max_length=500)
+
+
 class DatabaseBulkOutcome(BaseModel):
-    row_ids: list[uuid.UUID] = Field(description="Rows changed, or pages trashed.")
+    row_ids: list[uuid.UUID] = Field(description="Rows changed, or pages trashed or restored.")
 
 
 class DatabaseSort(BaseModel):

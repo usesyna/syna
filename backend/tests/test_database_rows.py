@@ -294,6 +294,76 @@ async def test_bulk_update_and_bulk_trash(world: World, api) -> None:
     assert {"database_row.bulk_update", "database_row.bulk_trash"} <= set(actions)
 
 
+async def test_bulk_restore(world: World, api) -> None:
+    database = await create_database(world.editor, world.general)
+    rows = [await create_row(world.editor, database, f"R{i}") for i in range(4)]
+    url = f"/databases/{database['id']}/rows"
+    ids = [row["id"] for row in rows]
+    assert (
+        await world.editor.client.post(f"{url}/bulk-trash", json={"row_ids": ids[:3]})
+    ).status_code == 200
+    assert await titles(world.editor, database) == ["R3"]
+
+    # A row that is not in the trash, or out of reach, fails the whole request without a trace.
+    elsewhere = await create_row(world.editor, await create_database(world.editor, world.general))
+    for refused_ids in ([ids[0], ids[3]], [ids[0], elsewhere["id"]]):
+        refused = await world.editor.client.post(
+            f"{url}/bulk-restore", json={"row_ids": refused_ids}
+        )
+        assert refused.status_code == 404
+        assert refused.json()["code"] == "database_row.not_found"
+    assert await titles(world.editor, database) == ["R3"]
+    # Viewers cannot restore, and an empty or oversized list is not a request.
+    viewer = await world.viewer.client.post(f"{url}/bulk-restore", json={"row_ids": ids[:1]})
+    assert viewer.status_code in (403, 404)
+    assert (
+        await world.editor.client.post(f"{url}/bulk-restore", json={"row_ids": []})
+    ).status_code == 422
+
+    restored = await world.editor.client.post(f"{url}/bulk-restore", json={"row_ids": ids[:2]})
+    assert restored.status_code == 200, restored.text
+    assert sorted(restored.json()["row_ids"]) == sorted(ids[:2])
+    assert await titles(world.editor, database) == ["R0", "R1", "R3"]
+    # Restoring again is refused: those rows are no longer in the trash.
+    again = await world.editor.client.post(f"{url}/bulk-restore", json={"row_ids": ids[:2]})
+    assert again.status_code == 404
+
+    actions = [event["action"] for event in await api.audit(world.owner, world.acme)]
+    assert "database_row.bulk_restore" in actions
+
+    # A database in the trash must be restored first.
+    await world.editor.client.post(f"{url}/bulk-trash", json={"row_ids": ids[:1]})
+    await world.editor.client.delete(f"/pages/{database['id']}")
+    blocked = await world.editor.client.post(f"{url}/bulk-restore", json={"row_ids": ids[:1]})
+    assert blocked.status_code == 409
+
+
+async def test_bulk_restore_never_touches_rows_the_caller_cannot_read(world: World) -> None:
+    database = await create_database(world.owner, world.general, level_rank=0)
+    public = await create_row(world.owner, database, "Public")
+    secret = await create_row(world.owner, database, "Secret")
+    raised = await world.owner.client.put(f"/pages/{secret['id']}/level", json={"level_rank": 20})
+    assert raised.status_code == 200
+    url = f"/databases/{database['id']}/rows"
+    await world.owner.client.post(
+        f"{url}/bulk-trash", json={"row_ids": [public["id"], secret["id"]]}
+    )
+
+    # The editor (clearance 10) gets the same answer for a hidden row as for one that is not there.
+    hidden = await world.editor.client.post(
+        f"{url}/bulk-restore", json={"row_ids": [public["id"], secret["id"]]}
+    )
+    missing = await world.editor.client.post(
+        f"{url}/bulk-restore", json={"row_ids": [public["id"], str(uuid.uuid4())]}
+    )
+    assert (hidden.status_code, hidden.json()) == (missing.status_code, missing.json())
+    assert hidden.status_code == 404
+    assert await titles(world.owner, database) == []
+    ok = await world.editor.client.post(f"{url}/bulk-restore", json={"row_ids": [public["id"]]})
+    assert ok.status_code == 200
+    assert await titles(world.owner, database) == ["Public"]
+
+
 async def test_plain_text_of_a_row(world: World, db: AsyncSession) -> None:
     database = await create_database(world.editor, world.general)
     await add_property(world.editor, database, "Estimate", "number")

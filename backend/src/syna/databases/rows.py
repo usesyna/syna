@@ -725,8 +725,13 @@ async def _readable_rows(
     principal: Principal,
     database: DatabaseAccess,
     row_ids: Sequence[uuid.UUID],
+    *,
+    trashed: bool = False,
 ) -> list[Page]:
-    """The live rows of the database among ``row_ids``; 404 unless the caller can read all."""
+    """The live (or, with ``trashed``, trashed) rows of the database among ``row_ids``.
+
+    404 unless the caller can read all of them.
+    """
     ids = list(dict.fromkeys(row_ids))
     if not ids or len(ids) > MAX_BULK:
         raise invalid(f"Pass from 1 to {MAX_BULK} rows")
@@ -738,7 +743,7 @@ async def _readable_rows(
                 Page.id.in_(ids),
                 Page.parent_id == database.id,
                 Page.kind == PageKind.ROW,
-                Page.trashed_at.is_(None),
+                Page.trashed_at.is_not(None) if trashed else Page.trashed_at.is_(None),
                 reader.can_read(Page.project_id, Page.level_rank),
             )
             .order_by(Page.id)
@@ -823,6 +828,36 @@ async def bulk_trash(
         payload={"database_id": database.id, "row_ids": [page.id for page in rows_]},
     )
     return trashed
+
+
+async def bulk_restore(
+    session: AsyncSession,
+    principal: Principal,
+    database: DatabaseAccess,
+    row_ids: Sequence[uuid.UUID],
+) -> list[uuid.UUID]:
+    """Take many rows out of the trash; returns the ids of the pages restored.
+
+    Every row must be in the trash of this database and readable by the caller:
+    otherwise nothing is restored and the answer is the same 404 for all of them.
+    """
+    permissions.ensure_role(database.access, Role.EDITOR)
+    rows_ = await _readable_rows(session, principal, database, row_ids, trashed=True)
+    restored: list[uuid.UUID] = []
+    for page in rows_:
+        restored.extend(
+            await pages.restore_page(session, PageAccess(page, database.access, False, principal))
+        )
+    await events.emit(
+        session,
+        "database_row.bulk_restore",
+        workspace_id=database.page.workspace_id,
+        target_type="database",
+        target_id=database.id,
+        metadata={"count": len(rows_)},
+        payload={"database_id": database.id, "row_ids": [page.id for page in rows_]},
+    )
+    return restored
 
 
 async def trash_row(session: AsyncSession, found: RowAccess) -> list[uuid.UUID]:
