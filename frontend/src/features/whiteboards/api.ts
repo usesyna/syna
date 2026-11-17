@@ -125,14 +125,41 @@ export function useRenameWhiteboard() {
   })
 }
 
-export function useMoveWhiteboard() {
-  const queryClient = useQueryClient()
-  return useMutation({
-    mutationFn: ({ whiteboardId, projectId }: { whiteboardId: string; projectId: string }) =>
+/** The dry run of a move: who would gain access to the whiteboard in the other project. */
+export function useWhiteboardMovePreview(whiteboardId: string, projectId: string | null) {
+  return useQuery({
+    queryKey: ['whiteboards', 'move-preview', whiteboardId, projectId] as const,
+    queryFn: () =>
       unwrap(
         api.POST('/api/v1/whiteboards/{whiteboard_id}/move', {
           params: { path: { whiteboard_id: whiteboardId } },
-          body: { project_id: projectId },
+          body: { project_id: projectId!, dry_run: true },
+        }),
+      ),
+    enabled: projectId !== null,
+    staleTime: 0,
+    gcTime: 0,
+    retry: false,
+  })
+}
+
+export function useMoveWhiteboard() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({
+      whiteboardId,
+      projectId,
+      confirmWidening = false,
+    }: {
+      whiteboardId: string
+      projectId: string
+      /** Sent only once the person saw who gains access. */
+      confirmWidening?: boolean
+    }) =>
+      unwrap(
+        api.POST('/api/v1/whiteboards/{whiteboard_id}/move', {
+          params: { path: { whiteboard_id: whiteboardId } },
+          body: { project_id: projectId, confirm_widening: confirmWidening },
         }),
       ),
     onSuccess: (board) => queryClient.setQueryData(whiteboardKeys.board(board.id), board),
