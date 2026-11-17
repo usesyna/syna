@@ -1,0 +1,1308 @@
+"""The tools of the MCP server.
+
+Every tool calls the services of the other domains with the principal of the
+access token: what a token may read or change is decided there and in
+``syna.permissions``, never here. A tool returns an :class:`Outcome`, the
+structured content plus a compact text rendering; a refusal is a
+:class:`ToolError` with a stable code.
+
+Tools are registered with :func:`tool`. A write tool (``writes=True``) is listed
+and callable only with a token that is not read-only; the services check the
+role in the target project on top of that.
+"""
+
+import uuid
+from collections.abc import Awaitable, Callable, Iterable
+from dataclasses import dataclass, field
+from datetime import datetime
+from typing import Annotated, Any, Literal
+
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from syna import events, permissions
+from syna.connections import registry as connectors
+from syna.connections import service as connections
+from syna.connections.models import Connection
+from syna.mcp import content
+from syna.memory import access as memory_access
+from syna.memory import service as memory
+from syna.memory.access import ReferenceState
+from syna.memory.models import FactOrigin, MemoryItem, MemoryKind
+from syna.pages import document
+from syna.pages import references as page_references
+from syna.pages import service as pages
+from syna.pages.models import Page, PageKind
+from syna.pages.realtime import PageGone, VersionConflict, rooms
+from syna.permissions import Principal, Role
+from syna.search import service as search_service
+from syna.search.text import SnippetPart
+from syna.workspaces import service as workspaces
+from syna.workspaces.models import ConfidentialityLevel, Project, Workspace
+
+# What an MCP note or fact records as its source: an agent wrote it.
+MCP_SOURCE_TYPE = "mcp"
+
+type Json = dict[str, Any]
+
+
+@dataclass(frozen=True, slots=True)
+class Call:
+    """A tool call: the database session, the token's principal and the client that called."""
+
+    session: AsyncSession
+    principal: Principal
+    client_name: str | None
+    tool: str
+
+
+@dataclass(frozen=True, slots=True)
+class Outcome:
+    data: Json
+    text: str
+    # Some of the text comes from imported sources: see ``content.is_untrusted``.
+    untrusted: bool = False
+
+
+class ToolError(Exception):
+    """A refusal the agent can act on: a stable ``code`` and a plain sentence."""
+
+    def __init__(self, code: str, message: str, **params: Any) -> None:
+        super().__init__(message)
+        self.code = code
+        self.message = message
+        self.params = params
+
+
+class Arguments(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+Handler = Callable[[Call, Any], Awaitable[Outcome]]
+
+
+@dataclass(frozen=True, slots=True)
+class ToolSpec:
+    name: str
+    description: str
+    arguments: type[Arguments]
+    handler: Handler
+    writes: bool
+    # What a "not found" refers to when the service does not say: memory_item, page, ...
+    target: str
+
+    def input_schema(self) -> Json:
+        return self.arguments.model_json_schema()
+
+
+TOOLS: dict[str, ToolSpec] = {}
+
+
+def tool(
+    name: str,
+    arguments: type[Arguments],
+    *,
+    description: str,
+    target: str,
+    writes: bool = False,
+) -> Callable[[Handler], Handler]:
+    """Register a tool. Its input schema is the JSON schema of ``arguments``."""
+
+    def register(handler: Handler) -> Handler:
+        TOOLS[name] = ToolSpec(name, description, arguments, handler, writes, target)
+        return handler
+
+    return register
+
+
+def available(principal: Principal) -> list[ToolSpec]:
+    """The tools a token may call: write tools only with a token that is not read-only."""
+    return [spec for spec in TOOLS.values() if not spec.writes or not principal.read_only]
+
+
+# --- Building blocks --------------------------------------------------------
+
+
+@dataclass
+class Names:
+    """Names of the workspaces, projects and levels that results refer to."""
+
+    workspaces: dict[uuid.UUID, str] = field(default_factory=dict)
+    projects: dict[uuid.UUID, str] = field(default_factory=dict)
+    levels: dict[tuple[uuid.UUID, int], str] = field(default_factory=dict)
+
+    @classmethod
+    async def load(
+        cls,
+        session: AsyncSession,
+        workspace_ids: Iterable[uuid.UUID],
+        project_ids: Iterable[uuid.UUID] = (),
+    ) -> "Names":
+        """Only call it with ids of things the caller can reach."""
+        workspace_ids, project_ids = set(workspace_ids), set(project_ids)
+        names = cls()
+        if workspace_ids:
+            names.workspaces = dict(
+                (
+                    await session.execute(
+                        select(Workspace.id, Workspace.name).where(Workspace.id.in_(workspace_ids))
+                    )
+                ).all()
+            )
+            rows = await session.execute(
+                select(
+                    ConfidentialityLevel.workspace_id,
+                    ConfidentialityLevel.rank,
+                    ConfidentialityLevel.name,
+                ).where(ConfidentialityLevel.workspace_id.in_(workspace_ids))
+            )
+            names.levels = {(row.workspace_id, row.rank): row.name for row in rows}
+        if project_ids:
+            names.projects = dict(
+                (
+                    await session.execute(
+                        select(Project.id, Project.name).where(Project.id.in_(project_ids))
+                    )
+                ).all()
+            )
+        return names
+
+    def level(self, workspace_id: uuid.UUID, rank: int) -> Json:
+        return {"rank": rank, "name": self.levels.get((workspace_id, rank))}
+
+    def level_name(self, workspace_id: uuid.UUID, rank: int) -> str:
+        return self.levels.get((workspace_id, rank)) or f"level {rank}"
+
+    def where(self, workspace_id: uuid.UUID, project_id: uuid.UUID) -> Json:
+        return {
+            "workspace": {"id": workspace_id, "name": self.workspaces.get(workspace_id)},
+            "project": {"id": project_id, "name": self.projects.get(project_id)},
+        }
+
+    def place(self, workspace_id: uuid.UUID, project_id: uuid.UUID) -> str:
+        return f"{self.workspaces.get(workspace_id, '?')} / {self.projects.get(project_id, '?')}"
+
+
+def _page_id(item: MemoryItem) -> uuid.UUID | None:
+    if item.kind is not MemoryKind.PAGE or item.external_id is None:
+        return None
+    try:
+        return uuid.UUID(item.external_id)
+    except ValueError:
+        return None
+
+
+def _item_untrusted(item: MemoryItem) -> bool:
+    return content.is_untrusted(item.kind, item.source_type, item.origin)
+
+
+def _item_summary(item: MemoryItem, names: Names) -> Json:
+    page_id = _page_id(item)
+    return {
+        "id": item.id,
+        "uri": content.memory_uri(item.id),
+        "kind": item.kind,
+        "item_type": item.item_type,
+        "title": item.title,
+        **names.where(item.workspace_id, item.project_id),
+        "level": names.level(item.workspace_id, item.level_rank),
+        "source_type": item.source_type,
+        "link": content.page_link(page_id) if page_id else item.url,
+        "page_id": page_id,
+        "origin": item.origin,
+        "verified": item.verified,
+        "occurred_at": item.occurred_at,
+        "untrusted": _item_untrusted(item),
+    }
+
+
+def _item_line(item: MemoryItem, names: Names) -> str:
+    title = item.title or "(untitled)"
+    label = item.kind.value if item.kind is not MemoryKind.SOURCE else item.item_type
+    level = names.level_name(item.workspace_id, item.level_rank)
+    place = names.place(item.workspace_id, item.project_id)
+    return f"{title} [{label}, {place}, {level}] {content.memory_uri(item.id)}"
+
+
+def _page_summary(page: Page, names: Names) -> Json:
+    return {
+        "id": page.id,
+        "uri": content.page_uri(page.id),
+        "kind": page.kind,
+        "title": page.title,
+        **names.where(page.workspace_id, page.project_id),
+        "parent_id": page.parent_id,
+        "level": names.level(page.workspace_id, page.level_rank),
+        "link": content.page_link(page.id),
+        "updated_at": page.updated_at,
+    }
+
+
+def _page_line(page: Page, names: Names) -> str:
+    level = names.level_name(page.workspace_id, page.level_rank)
+    return (
+        f"{page.title or '(untitled)'} [page, {names.place(page.workspace_id, page.project_id)}, "
+        f"{level}] {content.page_uri(page.id)}"
+    )
+
+
+def _snippet(parts: list[SnippetPart]) -> str:
+    return "".join(f"**{part.text}**" if part.match else part.text for part in parts)
+
+
+async def _readable_items(
+    session: AsyncSession, principal: Principal, item_ids: Iterable[uuid.UUID]
+) -> dict[uuid.UUID, MemoryItem]:
+    """The items among ``item_ids`` the caller can read. The others are left out without a trace."""
+    resolved = await memory_access.resolve_references(session, principal, item_ids)
+    return {
+        item_id: reference.item
+        for item_id, reference in resolved.items()
+        if reference.state is ReferenceState.AVAILABLE and reference.item is not None
+    }
+
+
+async def _readable_pages(
+    session: AsyncSession, principal: Principal, page_ids: Iterable[uuid.UUID]
+) -> dict[uuid.UUID, Page]:
+    page_ids = set(page_ids)
+    if not page_ids:
+        return {}
+    rows = await session.execute(
+        pages.visible_pages(principal).where(Page.id.in_(page_ids), Page.trashed_at.is_(None))
+    )
+    return {row.Page.id: row.Page for row in rows}
+
+
+async def _audit_write(
+    call: Call,
+    *,
+    workspace_id: uuid.UUID,
+    target_type: str,
+    target_id: uuid.UUID,
+    **metadata: Any,
+) -> None:
+    """Record a write made through MCP: who (the token's user), with which token and tool."""
+    await events.emit(
+        call.session,
+        "mcp.write",
+        workspace_id=workspace_id,
+        target_type=target_type,
+        target_id=target_id,
+        metadata={
+            "tool": call.tool,
+            "token_id": call.principal.token_id,
+            "client_name": call.client_name,
+            **metadata,
+        },
+    )
+
+
+def _lines(header: str, lines: list[str], empty: str) -> str:
+    return "\n".join([header, *lines]) if lines else empty
+
+
+Id = Annotated[uuid.UUID, Field(description="An id returned by another tool.")]
+Text = Annotated[str, StringConstraints(min_length=1, max_length=200_000)]
+Title = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=255)]
+LevelRank = Annotated[
+    int,
+    Field(
+        ge=0,
+        description=(
+            "Rank of a confidentiality level of the workspace (see list_workspaces). Never above "
+            "your clearance. Omit it to use the default."
+        ),
+    ),
+]
+
+
+# --- Workspaces and projects ------------------------------------------------
+
+
+class ListWorkspaces(Arguments):
+    pass
+
+
+@tool(
+    "list_workspaces",
+    ListWorkspaces,
+    target="workspace",
+    description=(
+        "List the workspaces this access token reaches, with your role, your clearance and the "
+        "confidentiality levels you can read and assign there. Start here to learn the ids "
+        "other tools take."
+    ),
+)
+async def list_workspaces(call: Call, args: ListWorkspaces) -> Outcome:
+    found = await workspaces.list_workspaces(call.session, call.principal)
+    names = await Names.load(call.session, [workspace.id for workspace in found])
+    out, lines = [], []
+    for workspace in found:
+        levels = [
+            {"rank": rank, "name": name}
+            for (workspace_id, rank), name in sorted(names.levels.items())
+            if workspace_id == workspace.id and rank <= workspace.clearance_rank
+        ]
+        out.append(
+            {
+                "id": workspace.id,
+                "name": workspace.name,
+                "kind": workspace.kind,
+                "role": workspace.role,
+                "clearance_rank": workspace.clearance_rank,
+                "levels": levels,
+            }
+        )
+        level_names = ", ".join(f"{level['name']} ({level['rank']})" for level in levels)
+        lines.append(
+            f"- {workspace.name} ({workspace.kind}) id={workspace.id} role={workspace.role}; "
+            f"levels: {level_names}"
+        )
+    mode = "read-only" if call.principal.read_only else "read-write"
+    return Outcome(
+        {"workspaces": out, "read_only": call.principal.read_only},
+        _lines(f"Workspaces this {mode} token reaches:", lines, "This token reaches no workspace."),
+    )
+
+
+class ListProjects(Arguments):
+    workspace_id: Id | None = Field(
+        default=None, description="Only the projects of this workspace. Omit for all of them."
+    )
+
+
+@tool(
+    "list_projects",
+    ListProjects,
+    target="workspace",
+    description=(
+        "List the projects this token reaches, with your role in each, its default "
+        "confidentiality level and whether you can write there (role editor or above and a "
+        "read-write token)."
+    ),
+)
+async def list_projects(call: Call, args: ListProjects) -> Outcome:
+    if args.workspace_id is not None:
+        await permissions.require_workspace_access(call.session, call.principal, args.workspace_id)
+        workspace_ids = [args.workspace_id]
+    else:
+        workspace_ids = [
+            access.workspace_id
+            for access in await permissions.list_workspace_access(call.session, call.principal)
+        ]
+    found = []
+    for workspace_id in workspace_ids:
+        found += await workspaces.list_projects(call.session, call.principal, workspace_id)
+    names = await Names.load(call.session, workspace_ids, [project.id for project in found])
+    out, lines = [], []
+    for project in found:
+        can_write = project.role.at_least(Role.EDITOR)
+        out.append(
+            {
+                "id": project.id,
+                "name": project.name,
+                "workspace": {
+                    "id": project.workspace_id,
+                    "name": names.workspaces.get(project.workspace_id),
+                },
+                "role": project.role,
+                "can_write": can_write,
+                "is_default": project.is_default,
+                "default_level": names.level(project.workspace_id, project.default_level_rank),
+                "fact_review_mode": project.fact_review_mode,
+            }
+        )
+        lines.append(
+            f"- {names.workspaces.get(project.workspace_id)} / {project.name} id={project.id} "
+            f"role={project.role}{' (can write)' if can_write else ''}; default level "
+            f"{names.level_name(project.workspace_id, project.default_level_rank)}"
+        )
+    return Outcome({"projects": out}, _lines("Projects:", lines, "No project is reachable."))
+
+
+# --- Search and reading the memory ------------------------------------------
+
+
+class Search(Arguments):
+    query: str = Field(min_length=1, max_length=500, description="Words or a question.")
+    workspace_id: Id | None = Field(default=None, description="Search only this workspace.")
+    project_id: Id | None = Field(default=None, description="Search only this project.")
+    kinds: list[Literal["source", "fact", "page"]] | None = Field(
+        default=None,
+        description=(
+            "Only these kinds: source (imported items and notes), fact (short statements), page."
+        ),
+    )
+    since: AwareDatetime | None = Field(
+        default=None, description="Only what happened at or after this time (ISO 8601)."
+    )
+    until: AwareDatetime | None = Field(
+        default=None, description="Only what happened before this time (ISO 8601)."
+    )
+    limit: int = Field(default=10, ge=1, le=50)
+    cursor: str | None = Field(default=None, description="next_cursor of a previous search.")
+
+
+@tool(
+    "search",
+    Search,
+    target="memory_item",
+    description=(
+        "Search the company's knowledge (imported items, notes, facts and pages) that this "
+        "token can read, best match first. Each hit has its id, title, kind, where it lives, "
+        "its confidentiality level, a link and a snippet with the matching words in **bold**. "
+        "Read a hit in full with get_memory_item, or get_page when it has a page_id."
+    ),
+)
+async def search(call: Call, args: Search) -> Outcome:
+    results = await search_service.search(
+        call.session,
+        call.principal,
+        args.query,
+        workspace_ids=[args.workspace_id] if args.workspace_id else None,
+        project_ids=[args.project_id] if args.project_id else None,
+        filters=search_service.SearchFilters(
+            kinds=tuple(MemoryKind(kind) for kind in args.kinds or ()),
+            since=args.since,
+            until=args.until,
+        ),
+        limit=args.limit,
+        cursor=args.cursor,
+    )
+    names = await Names.load(call.session, {hit.workspace_id for hit in results.hits})
+    hits, lines = [], []
+    for number, hit in enumerate(results.hits, start=1):
+        untrusted = content.is_untrusted(hit.kind, hit.source_type, hit.origin)
+        level = names.level(hit.workspace_id, hit.level_rank)
+        snippet = _snippet(hit.snippet)
+        hits.append(
+            {
+                "id": hit.item_id,
+                "uri": content.memory_uri(hit.item_id),
+                "title": hit.title,
+                "kind": hit.kind,
+                "item_type": hit.item_type,
+                "workspace": {"id": hit.workspace_id, "name": hit.workspace_name},
+                "project": {"id": hit.project_id, "name": hit.project_name},
+                "level": level,
+                "link": content.page_link(hit.page_id) if hit.page_id else hit.url,
+                "page_id": hit.page_id,
+                "source_type": hit.source_type,
+                "origin": hit.origin,
+                "verified": hit.verified,
+                "occurred_at": hit.occurred_at,
+                "snippet": snippet,
+                "untrusted": untrusted,
+            }
+        )
+        label = hit.kind.value if hit.kind is not MemoryKind.SOURCE else hit.item_type
+        lines.append(
+            f"{number}. {hit.title or '(untitled)'} [{label}, {hit.workspace_name} / "
+            f"{hit.project_name}, {level['name'] or hit.level_rank}] "
+            f"{content.memory_uri(hit.item_id)}"
+            f"\n   {' '.join(snippet.split())}"
+        )
+    untrusted = any(hit["untrusted"] for hit in hits)
+    footer = []
+    if results.mode == "text":
+        footer.append("(Matched words only: meaning-based search is not available right now.)")
+    if results.next_cursor:
+        footer.append(f"More results: call search again with cursor={results.next_cursor}")
+    text = _lines(
+        f"Results for {args.query!r} (they depend on this token's access):",
+        lines + footer,
+        "Nothing found that this token can read.",
+    )
+    return Outcome(
+        {
+            "hits": hits,
+            "mode": results.mode,
+            "next_cursor": results.next_cursor,
+            "untrusted_content": untrusted,
+        },
+        text,
+        untrusted,
+    )
+
+
+class GetMemoryItem(Arguments):
+    id: Id
+
+
+def _provenance(item: MemoryItem) -> Json:
+    return {
+        "source_type": item.source_type,
+        "written_by_user_id": item.created_by_user_id,
+        "token_id": item.created_by_token_id,
+        "client_name": item.client_name,
+        "author": item.author_name,
+        "connection_id": item.connection_id,
+    }
+
+
+@tool(
+    "get_memory_item",
+    GetMemoryItem,
+    target="memory_item",
+    description=(
+        "Read one memory item in full: its text, where it comes from (provenance and source "
+        "link), its confidentiality level and, among what you can read, the facts derived "
+        "from it or, for a fact, the evidence it rests on."
+    ),
+)
+async def get_memory_item(call: Call, args: GetMemoryItem) -> Outcome:
+    item = await memory_access.get_readable(call.session, call.principal, args.id)
+    related: list[MemoryItem] = []
+    if item.kind is MemoryKind.FACT:
+        evidence = await memory_access.evidence_of(call.session, call.principal, [item.id])
+        related = [
+            entry.reference.item
+            for entry in evidence[item.id]
+            if entry.reference.state is ReferenceState.AVAILABLE and entry.reference.item
+        ]
+    else:
+        related = [
+            reference.item
+            for reference in await memory_access.facts_of(call.session, call.principal, item.id)
+            if reference.state is ReferenceState.AVAILABLE and reference.item
+        ]
+    parent = None
+    if item.parent_id is not None:
+        parent = (await _readable_items(call.session, call.principal, [item.parent_id])).get(
+            item.parent_id
+        )
+    shown = [item, *related, *([parent] if parent else [])]
+    names = await Names.load(
+        call.session, {i.workspace_id for i in shown}, {i.project_id for i in shown}
+    )
+    summary = _item_summary(item, names)
+    key = "evidence" if item.kind is MemoryKind.FACT else "facts"
+    untrusted = any(_item_untrusted(i) for i in shown)
+    data = {
+        "item": {
+            **summary,
+            "summary": item.summary,
+            "body": item.body,
+            "body_format": item.body_format,
+            "labels": item.labels,
+            "review_status": item.review_status,
+            "provenance": _provenance(item),
+            "parent": _item_summary(parent, names) if parent else None,
+        },
+        key: [_item_summary(i, names) for i in related],
+        "untrusted_content": untrusted,
+    }
+    written = item.client_name or ("an agent" if item.created_by_token_id else None)
+    lines = [
+        _item_line(item, names),
+        f"Source: {item.source_type}"
+        + (f", link {summary['link']}" if summary["link"] else "")
+        + (f", written through {written}" if written else ""),
+    ]
+    if item.kind is MemoryKind.FACT:
+        state = "verified by a person" if item.verified else f"{item.origin}, not verified"
+        lines.append(f"Fact: {state}")
+    if parent:
+        lines.append(f"Part of: {_item_line(parent, names)}")
+    lines += ["", item.body or "(no text)"]
+    if related:
+        lines += ["", "Evidence:" if key == "evidence" else "Facts derived from it:"]
+        lines += [f"- {_item_line(i, names)}" for i in related]
+    return Outcome(data, "\n".join(lines), untrusted)
+
+
+# --- Pages ------------------------------------------------------------------
+
+
+class ListPages(Arguments):
+    project_id: Id | None = Field(default=None, description="List the root pages of a project.")
+    parent_id: Id | None = Field(default=None, description="List the sub-pages of this page.")
+
+
+@tool(
+    "list_pages",
+    ListPages,
+    target="page",
+    description=(
+        "List pages you can open: the root pages of a project (project_id) or the sub-pages of "
+        "a page (parent_id). has_children tells whether a page has sub-pages to list."
+    ),
+)
+async def list_pages(call: Call, args: ListPages) -> Outcome:
+    if args.parent_id is not None:
+        parent = await pages.get_page(call.session, call.principal, args.parent_id)
+        project_id, parent_id = parent.page.project_id, parent.page.id
+    elif args.project_id is not None:
+        access = await permissions.require_project_access(
+            call.session, call.principal, args.project_id
+        )
+        project_id, parent_id = access.project_id, None
+    else:
+        raise ToolError("request.invalid", "Give project_id or parent_id")
+    nodes = await pages.list_children(
+        call.session, call.principal, project_id=project_id, parent_id=parent_id
+    )
+    workspace_id = await call.session.scalar(
+        select(Project.workspace_id).where(Project.id == project_id)
+    )
+    names = await Names.load(call.session, [workspace_id], [project_id])
+    out = [
+        {
+            "id": node.id,
+            "uri": content.page_uri(node.id),
+            "kind": node.kind,
+            "title": node.title,
+            "level": names.level(workspace_id, node.level_rank),
+            "has_children": node.has_children,
+            "updated_at": node.updated_at,
+        }
+        for node in nodes
+    ]
+    lines = [
+        f"- {node.title or '(untitled)'} [{node.kind}, "
+        f"{names.level_name(workspace_id, node.level_rank)}] {content.page_uri(node.id)}"
+        + (" (has sub-pages)" if node.has_children else "")
+        for node in nodes
+    ]
+    return Outcome(
+        {"pages": out, "project_id": project_id, "parent_id": parent_id},
+        _lines("Pages:", lines, "No page here that you can open."),
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class _RenderedPage:
+    markdown: str
+    citations: list[Json]
+    mentions: list[Json]
+    untrusted: bool
+
+
+async def _render(call: Call, page: Page, snapshot: Json | None, names: Names) -> _RenderedPage:
+    item_ids, page_ids = content.references(snapshot)
+    items = await _readable_items(call.session, call.principal, item_ids)
+    mentioned = await _readable_pages(call.session, call.principal, page_ids)
+    more = await Names.load(
+        call.session,
+        {i.workspace_id for i in items.values()} | {p.workspace_id for p in mentioned.values()},
+        {i.project_id for i in items.values()} | {p.project_id for p in mentioned.values()},
+    )
+    names.workspaces |= more.workspaces
+    names.projects |= more.projects
+    names.levels |= more.levels
+    markdown = content.to_markdown(
+        snapshot,
+        {item_id: items[item_id].title or "" for item_id in items},
+        {page_id: mentioned[page_id].title for page_id in mentioned},
+    )
+    citations = [
+        _item_summary(items[item_id], names)
+        if item_id in items
+        else {"id": item_id, "uri": content.memory_uri(item_id), "state": content.RESTRICTED}
+        for item_id in sorted(item_ids)
+    ]
+    mentions = [
+        _page_summary(mentioned[page_id], names)
+        if page_id in mentioned
+        else {"id": page_id, "uri": content.page_uri(page_id), "state": content.RESTRICTED}
+        for page_id in sorted(page_ids - {page.id})
+    ]
+    return _RenderedPage(
+        markdown, citations, mentions, any(_item_untrusted(item) for item in items.values())
+    )
+
+
+class GetPage(Arguments):
+    id: Id
+
+
+@tool(
+    "get_page",
+    GetPage,
+    target="page",
+    description=(
+        "Read a page as Markdown. Citations of memory items read [title](syna://memory/<id>) "
+        "and links to pages [title](syna://page/<id>); one you cannot read shows 'restricted'. "
+        "Keep those links when you write the page back with update_page. 'version' is what "
+        "update_page takes as base_version."
+    ),
+)
+async def get_page(call: Call, args: GetPage) -> Outcome:
+    found = await pages.get_page(call.session, call.principal, args.id, in_trash=False)
+    await rooms.flush(found.page.id)
+    page = found.page
+    version, snapshot = (
+        await call.session.execute(
+            select(Page.version, Page.content_json).where(Page.id == page.id)
+        )
+    ).one()
+    crumbs = await pages.breadcrumbs(call.session, call.principal, page)
+    names = await Names.load(call.session, [page.workspace_id], [page.project_id])
+    rendered = await _render(call, page, snapshot if page.kind is PageKind.DOC else None, names)
+    data = {
+        "page": {
+            **_page_summary(page, names),
+            "version": version,
+            "path": [{"id": crumb.id, "title": crumb.title} for crumb in crumbs],
+            "can_edit": found.access.role.at_least(Role.EDITOR) and page.kind is PageKind.DOC,
+        },
+        "markdown": rendered.markdown,
+        "citations": rendered.citations,
+        "mentions": rendered.mentions,
+        "untrusted_content": rendered.untrusted,
+    }
+    path = " / ".join([*(crumb.title or "(untitled)" for crumb in crumbs), page.title])
+    lines = [
+        f"# {page.title or '(untitled)'}",
+        f"[{page.kind}, {names.place(page.workspace_id, page.project_id)}, "
+        f"{names.level_name(page.workspace_id, page.level_rank)}, version {version}] "
+        f"{content.page_uri(page.id)}",
+        f"Path: {path}",
+        "",
+        rendered.markdown.strip()
+        or (
+            "(empty page)"
+            if page.kind is PageKind.DOC
+            else f"(a {page.kind} page: its content is not text)"
+        ),
+    ]
+    return Outcome(data, "\n".join(lines), rendered.untrusted)
+
+
+class FindRelated(Arguments):
+    id: Annotated[uuid.UUID, Field(description="The id of a memory item or of a page.")]
+
+
+@tool(
+    "find_related",
+    FindRelated,
+    target="item",
+    description=(
+        "What is linked to a memory item or a page, among what you can read: the pages that "
+        "cite or link to it, what a page cites and links to, the facts derived from an item "
+        "or the evidence of a fact, and the item an imported item is part of."
+    ),
+)
+async def find_related(call: Call, args: FindRelated) -> Outcome:
+    found = await pages.find_page(call.session, call.principal, args.id)
+    related_items: dict[str, list[MemoryItem]] = {}
+    related_pages: dict[str, list[Page]] = {}
+    if found is not None and found.page.trashed_at is None:
+        subject_ws, subject_project = found.page.workspace_id, found.page.project_id
+        related_pages["backlinks"] = await page_references.backlinks_of(
+            call.session, call.principal, found.page
+        )
+        await rooms.flush(found.page.id)
+        snapshot = await call.session.scalar(
+            select(Page.content_json).where(Page.id == found.page.id)
+        )
+        item_ids, page_ids = content.references(snapshot)
+        related_items["cites"] = list(
+            (await _readable_items(call.session, call.principal, item_ids)).values()
+        )
+        related_pages["links_to"] = list(
+            (await _readable_pages(call.session, call.principal, page_ids - {args.id})).values()
+        )
+        subject = {"type": "page", "id": args.id, "uri": content.page_uri(args.id)}
+    else:
+        item = await memory_access.get_readable(call.session, call.principal, args.id)
+        subject_ws, subject_project = item.workspace_id, item.project_id
+        related_pages["backlinks"] = await page_references.backlinks_of(
+            call.session, call.principal, item
+        )
+        if item.kind is MemoryKind.FACT:
+            evidence = await memory_access.evidence_of(call.session, call.principal, [item.id])
+            related_items["evidence"] = [
+                entry.reference.item
+                for entry in evidence[item.id]
+                if entry.reference.state is ReferenceState.AVAILABLE and entry.reference.item
+            ]
+        else:
+            related_items["facts"] = [
+                reference.item
+                for reference in await memory_access.facts_of(call.session, call.principal, item.id)
+                if reference.state is ReferenceState.AVAILABLE and reference.item
+            ]
+        if item.parent_id is not None:
+            related_items["part_of"] = list(
+                (await _readable_items(call.session, call.principal, [item.parent_id])).values()
+            )
+        subject = {"type": "memory_item", "id": args.id, "uri": content.memory_uri(args.id)}
+    every_item = [i for group in related_items.values() for i in group]
+    every_page = [p for group in related_pages.values() for p in group]
+    names = await Names.load(
+        call.session,
+        {subject_ws} | {i.workspace_id for i in every_item} | {p.workspace_id for p in every_page},
+        {subject_project} | {i.project_id for i in every_item} | {p.project_id for p in every_page},
+    )
+    data: Json = {"subject": subject}
+    lines = []
+    for key, group in related_pages.items():
+        data[key] = [_page_summary(p, names) for p in group]
+        lines += [f"{key}:", *[f"- {_page_line(p, names)}" for p in group]] if group else []
+    for key, group in related_items.items():
+        data[key] = [_item_summary(i, names) for i in group]
+        lines += [f"{key}:", *[f"- {_item_line(i, names)}" for i in group]] if group else []
+    untrusted = any(_item_untrusted(i) for i in every_item)
+    data["untrusted_content"] = untrusted
+    return Outcome(
+        data,
+        _lines(f"Related to {subject['uri']}:", lines, "Nothing related that you can read."),
+        untrusted,
+    )
+
+
+class RecentChanges(Arguments):
+    since: AwareDatetime = Field(description="Changes at or after this time (ISO 8601).")
+    workspace_id: Id | None = Field(default=None, description="Only this workspace.")
+    project_id: Id | None = Field(default=None, description="Only this project.")
+    limit: int = Field(default=50, ge=1, le=200)
+
+
+@tool(
+    "recent_changes",
+    RecentChanges,
+    target="project",
+    description=(
+        "What was created or updated since a time, newest first: memory items and pages you "
+        "can read, in a project, a workspace or everywhere. Call it with the time of your "
+        "previous call to keep up to date."
+    ),
+)
+async def recent_changes(call: Call, args: RecentChanges) -> Outcome:
+    if args.project_id is not None:
+        await permissions.require_project_access(call.session, call.principal, args.project_id)
+    if args.workspace_id is not None:
+        await permissions.require_workspace_access(call.session, call.principal, args.workspace_id)
+    items = list(
+        await call.session.scalars(
+            memory_access.readable_items(
+                call.principal, workspace_id=args.workspace_id, project_id=args.project_id
+            )
+            .where(MemoryItem.updated_at >= args.since, MemoryItem.kind != MemoryKind.PAGE)
+            .order_by(MemoryItem.updated_at.desc(), MemoryItem.id)
+            .limit(args.limit + 1)
+        )
+    )
+    stmt = pages.visible_pages(call.principal, project_id=args.project_id).where(
+        Page.updated_at >= args.since, Page.trashed_at.is_(None)
+    )
+    if args.workspace_id is not None:
+        stmt = stmt.where(Page.workspace_id == args.workspace_id)
+    changed_pages = [
+        row.Page
+        for row in await call.session.execute(
+            stmt.order_by(Page.updated_at.desc(), Page.id).limit(args.limit + 1)
+        )
+    ]
+    entries: list[tuple[datetime, MemoryItem | Page]] = sorted(
+        [(i.updated_at, i) for i in items] + [(p.updated_at, p) for p in changed_pages],
+        key=lambda entry: entry[0],
+        reverse=True,
+    )
+    more = len(entries) > args.limit
+    entries = entries[: args.limit]
+    names = await Names.load(
+        call.session, {e.workspace_id for _, e in entries}, {e.project_id for _, e in entries}
+    )
+    changes, lines = [], []
+    for at, entry in entries:
+        change = "created" if entry.created_at >= args.since else "updated"
+        if isinstance(entry, Page):
+            changes.append(
+                {"type": "page", "change": change, "at": at, **_page_summary(entry, names)}
+            )
+            lines.append(f"- {at.isoformat()} {change}: {_page_line(entry, names)}")
+        else:
+            changes.append(
+                {"type": "memory_item", "change": change, "at": at, **_item_summary(entry, names)}
+            )
+            lines.append(f"- {at.isoformat()} {change}: {_item_line(entry, names)}")
+    untrusted = any(c.get("untrusted") for c in changes)
+    if more:
+        lines.append("(More changes: call again with a later 'since' or a narrower scope.)")
+    return Outcome(
+        {"changes": changes, "more": more, "untrusted_content": untrusted},
+        _lines(
+            f"Changes since {args.since.isoformat()}:",
+            lines,
+            "Nothing changed that you can read.",
+        ),
+        untrusted,
+    )
+
+
+# --- Registration point: ask -------------------------------------------------
+# `ask` (a short answer with cited sources, from `syna.ask.service.answer`) goes here
+# once that service exists: an `Arguments` model with the question and the optional
+# workspace or project, and a handler registered with @tool(..., target="memory_item")
+# that calls the service with `call.session` and `call.principal` and returns an
+# Outcome marked untrusted when a cited source is. The server lists and calls every
+# registered tool: nothing else needs to change.
+
+
+# --- Writing ----------------------------------------------------------------
+
+
+class CreateNote(Arguments):
+    project_id: Id
+    title: Title | None = None
+    text: Text = Field(description="The note, in Markdown.")
+    level_rank: LevelRank | None = None
+
+
+@tool(
+    "create_note",
+    CreateNote,
+    target="project",
+    writes=True,
+    description=(
+        "Save a note (what you learned, a summary, a decision) into the memory of a project "
+        "where you can write. It becomes searchable at once, takes the project's default "
+        "confidentiality level unless you give one within your clearance, and is marked as "
+        "written by an agent."
+    ),
+)
+async def create_note(call: Call, args: CreateNote) -> Outcome:
+    note = await memory.create_note(
+        call.session,
+        call.principal,
+        project_id=args.project_id,
+        title=args.title,
+        body=args.text,
+        level_rank=args.level_rank,
+        client_name=call.client_name,
+        source_type=MCP_SOURCE_TYPE,
+    )
+    await _audit_write(
+        call, workspace_id=note.workspace_id, target_type="memory_item", target_id=note.id
+    )
+    names = await Names.load(call.session, [note.workspace_id], [note.project_id])
+    return Outcome(
+        {"item": _item_summary(note, names)}, f"Saved the note: {_item_line(note, names)}"
+    )
+
+
+class AddFact(Arguments):
+    text: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=5000)
+    ] = Field(description="One short, self-contained statement.")
+    title: Title | None = None
+    evidence_ids: list[uuid.UUID] = Field(
+        default_factory=list,
+        max_length=50,
+        description=(
+            "Ids of the memory items (sources or pages, not facts) the statement rests on. The "
+            "fact lives in their project, at the highest level among them."
+        ),
+    )
+    project_id: Id | None = Field(
+        default=None, description="Required without evidence: the project of the fact."
+    )
+    level_rank: LevelRank | None = None
+
+
+@tool(
+    "add_fact",
+    AddFact,
+    target="memory_item",
+    writes=True,
+    description=(
+        "Record a fact: a short statement, ideally with the memory items it rests on as "
+        "evidence. It is marked as written by an agent until a person verifies it, and in "
+        "projects that review facts it waits for approval before others can see it."
+    ),
+)
+async def add_fact(call: Call, args: AddFact) -> Outcome:
+    fact = await memory.create_fact(
+        call.session,
+        call.principal,
+        body=args.text,
+        title=args.title,
+        evidence_ids=args.evidence_ids,
+        project_id=args.project_id,
+        level_rank=args.level_rank,
+        origin=FactOrigin.AUTO,
+        source_type=MCP_SOURCE_TYPE,
+        client_name=call.client_name,
+    )
+    await _audit_write(
+        call, workspace_id=fact.workspace_id, target_type="memory_item", target_id=fact.id
+    )
+    names = await Names.load(call.session, [fact.workspace_id], [fact.project_id])
+    pending = fact.review_status != "approved"
+    return Outcome(
+        {"item": {**_item_summary(fact, names), "review_status": fact.review_status}},
+        f"Recorded the fact: {_item_line(fact, names)}"
+        + (" It waits for a person to approve it." if pending else ""),
+    )
+
+
+class CreatePage(Arguments):
+    project_id: Id
+    title: Title
+    markdown: str = Field(
+        default="",
+        max_length=1_000_000,
+        description=(
+            "The content. Cite memory items with [title](syna://memory/<id>) and link pages "
+            "with [title](syna://page/<id>)."
+        ),
+    )
+    parent_id: Id | None = Field(default=None, description="Create it as a sub-page of this page.")
+    level_rank: LevelRank | None = Field(
+        default=None,
+        ge=0,
+        description=(
+            "Rank of its confidentiality level: never below the parent page's, never above your "
+            "clearance. Omit it to use the parent's, or the project default at the root."
+        ),
+    )
+
+
+def _new_state(page_content: Json) -> tuple[bytes, str, Json | None]:
+    doc = document.load(None)
+    document.replace_content(doc, page_content)
+    text, snapshot = document.derive(doc)
+    return doc.get_update(), text, snapshot
+
+
+def _agent_label(call: Call) -> str:
+    return f"Written by an agent through MCP ({call.client_name or 'unknown client'})"[:120]
+
+
+@tool(
+    "create_page",
+    CreatePage,
+    target="project",
+    writes=True,
+    description=(
+        "Create a page from Markdown in a project where you can write, at the root or under a "
+        "parent page. Its history records that an agent wrote it."
+    ),
+)
+async def create_page(call: Call, args: CreatePage) -> Outcome:
+    access = await permissions.require_project_access(
+        call.session, call.principal, args.project_id, Role.EDITOR
+    )
+    page = await pages.create_page(
+        call.session,
+        call.principal,
+        access,
+        title=args.title,
+        kind=PageKind.DOC,
+        icon=None,
+        parent_id=args.parent_id,
+        level_rank=args.level_rank,
+    )
+    # A page nobody could open yet: its content is stored with it, in one transaction.
+    state, text, snapshot = _new_state(content.from_markdown(args.markdown))
+    version = await pages.store_content(
+        call.session, page.id, state=state, text=text, snapshot=snapshot, editor_id=access.user_id
+    )
+    found = await pages.get_page(call.session, call.principal, page.id, Role.EDITOR)
+    await pages.save_version(call.session, found, _agent_label(call))
+    await _audit_write(call, workspace_id=page.workspace_id, target_type="page", target_id=page.id)
+    names = await Names.load(call.session, [page.workspace_id], [page.project_id])
+    return Outcome(
+        {"page": {**_page_summary(page, names), "version": version}},
+        f"Created the page: {_page_line(page, names)} (version {version})",
+    )
+
+
+class UpdatePage(Arguments):
+    id: Id
+    markdown: str = Field(
+        max_length=1_000_000,
+        description=(
+            "Markdown, as get_page returns it. Keep the syna:// links to keep citations and "
+            "links to pages."
+        ),
+    )
+    mode: Literal["replace", "append"] = Field(
+        default="replace",
+        description=(
+            "replace: the page becomes this Markdown. append: it is added after the current "
+            "content, which stays as it is."
+        ),
+    )
+    base_version: int | None = Field(
+        default=None,
+        ge=0,
+        description=(
+            "The version get_page returned. Required to replace: if the page changed since, "
+            "nothing is written. Optional to append."
+        ),
+    )
+    title: Title | None = Field(default=None, description="A new title.")
+
+
+@tool(
+    "update_page",
+    UpdatePage,
+    target="page",
+    writes=True,
+    description=(
+        "Change a page you can edit, from Markdown. 'replace' needs the base_version you read "
+        "with get_page and fails with page.version_conflict when someone changed the page "
+        "since: read it again and retry. 'append' adds to the end. People editing the page "
+        "at the same time receive the change; its history records that an agent wrote it."
+    ),
+)
+async def update_page(call: Call, args: UpdatePage) -> Outcome:
+    if args.mode == "replace" and args.base_version is None:
+        raise ToolError("request.invalid", "base_version is required to replace a page")
+    found = await pages.get_page(call.session, call.principal, args.id, Role.EDITOR, in_trash=False)
+    if found.page.kind is not PageKind.DOC:
+        raise ToolError(
+            "page.not_text", f"This is a {found.page.kind} page: only doc pages hold text"
+        )
+    found = await pages.lock_for_content(call.session, found)
+    try:
+        version = await rooms.update_content(
+            found.page.id,
+            content.from_markdown(args.markdown),
+            base_version=args.base_version,
+            editor_id=found.access.user_id,
+            append=args.mode == "append",
+        )
+    except VersionConflict as conflict:
+        raise ToolError(
+            "page.version_conflict",
+            f"The page changed since version {args.base_version}: it is now at version "
+            f"{conflict.version}. Read it again with get_page before writing.",
+            current_version=conflict.version,
+        ) from None
+    except PageGone:
+        raise ToolError("page.not_found", "Page not found") from None
+    if args.title is not None:
+        await pages.update_page(call.session, found, {"title": args.title})
+    await pages.save_version(call.session, found, _agent_label(call))
+    await _audit_write(
+        call,
+        workspace_id=found.page.workspace_id,
+        target_type="page",
+        target_id=found.page.id,
+        mode=args.mode,
+    )
+    page = found.page
+    names = await Names.load(call.session, [page.workspace_id], [page.project_id])
+    verb = "Appended to" if args.mode == "append" else "Replaced the content of"
+    return Outcome(
+        {"page": {**_page_summary(page, names), "version": version}, "mode": args.mode},
+        f"{verb} the page: {_page_line(page, names)} (now version {version})",
+    )
+
+
+# --- Write-back actions -----------------------------------------------------
+
+
+class ListConnectionActions(Arguments):
+    connection_id: Id | None = Field(
+        default=None, description="Only this connection. Omit for every connection you can use."
+    )
+
+
+def _actions(connection: Connection) -> list[Json]:
+    connector = connectors.get_connector(connection.connector_key)
+    if connector is None:
+        return []
+    return [
+        {
+            "name": spec.name,
+            "description": spec.description,
+            "input_schema": spec.input_model.model_json_schema(),
+        }
+        for spec in connector.actions()
+    ]
+
+
+@tool(
+    "list_connection_actions",
+    ListConnectionActions,
+    target="connection",
+    writes=True,
+    description=(
+        "List the connected sources (issue trackers, chat, ...) you can act through and the "
+        "actions each offers, such as opening an issue, with the JSON schema of their input. "
+        "Run one with run_connection_action."
+    ),
+)
+async def list_connection_actions(call: Call, args: ListConnectionActions) -> Outcome:
+    if args.connection_id is not None:
+        found = [await connections.get_connection(call.session, call.principal, args.connection_id)]
+    else:
+        found = await connections.list_connections(call.session, call.principal)
+    names = await Names.load(
+        call.session, {c.workspace_id for c in found}, {c.project_id for c in found}
+    )
+    out, lines = [], []
+    for connection in found:
+        actions = _actions(connection)
+        if not actions and args.connection_id is None:
+            continue
+        out.append(
+            {
+                "id": connection.id,
+                "name": connection.name,
+                "connector": connection.connector_key,
+                "state": connection.state,
+                **names.where(connection.workspace_id, connection.project_id),
+                "actions": actions,
+            }
+        )
+        lines.append(
+            f"- {connection.name} ({connection.connector_key}, {connection.state}) "
+            f"id={connection.id}: "
+            + (", ".join(action["name"] for action in actions) or "no actions")
+        )
+    return Outcome(
+        {"connections": out},
+        _lines("Connections with actions:", lines, "No connection with actions is available."),
+    )
+
+
+class RunConnectionAction(Arguments):
+    connection_id: Id
+    action: str = Field(min_length=1, max_length=120, description="The name of the action.")
+    input: Json = Field(
+        default_factory=dict, description="The input, fitting the action's input_schema."
+    )
+
+
+@tool(
+    "run_connection_action",
+    RunConnectionAction,
+    target="connection",
+    writes=True,
+    description=(
+        "Run an action of a connected source, for example open an issue in the tracker. You "
+        "need the editor role in the connection's project. The source's answer is returned "
+        "as data."
+    ),
+)
+async def run_connection_action(call: Call, args: RunConnectionAction) -> Outcome:
+    connection = await connections.get_connection(call.session, call.principal, args.connection_id)
+    output = await connections.run_action(
+        call.session, call.principal, args.connection_id, args.action, args.input
+    )
+    await _audit_write(
+        call,
+        workspace_id=connection.workspace_id,
+        target_type="connection",
+        target_id=connection.id,
+        action=args.action,
+    )
+    rendered = "\n".join(f"{key}: {value}" for key, value in output.items())
+    return Outcome(
+        {
+            "connection_id": connection.id,
+            "action": args.action,
+            "output": output,
+            "untrusted_content": True,
+        },
+        f"Ran {args.action} on {connection.name}.\n{rendered}",
+        untrusted=True,
+    )
