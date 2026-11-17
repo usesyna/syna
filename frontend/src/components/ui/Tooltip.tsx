@@ -38,8 +38,9 @@ export function Tooltip({
           sideOffset={6}
           collisionPadding={8}
           className={cn(
-            'z-50 inline-flex max-w-60 items-center gap-2 rounded-xs bg-inverse px-2 py-1.25',
+            'z-(--z-toast) inline-flex max-w-60 items-center gap-2 rounded-sm bg-inverse px-2 py-1.25 shadow-tooltip',
             'text-xs leading-snug font-medium text-fg-inverse',
+            'origin-(--radix-tooltip-content-transform-origin) data-[state=closed]:anim-exit data-[state=delayed-open]:anim-pop data-[state=instant-open]:anim-pop',
             className,
           )}
         >
