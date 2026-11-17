@@ -264,6 +264,46 @@ export async function dryRun(ruleId: string, itemId: string | null): Promise<Dry
   )
 }
 
+/** Tries a rule that is not saved yet: what it would write, with nothing created and no owner taken. */
+export async function dryRunUnsaved(
+  workspaceId: string,
+  body: Schemas['AutomationRuleDraft'],
+  itemId: string | null,
+): Promise<DryRun> {
+  return unwrap(
+    api.POST('/api/v1/workspaces/{workspace_id}/automation-rules/dry-run', {
+      params: { path: { workspace_id: workspaceId } },
+      body: { ...body, item_id: itemId } as unknown as Schemas['AutomationRuleDryRunRequest'],
+    }),
+  )
+}
+
+/**
+ * The latest items a rule being written would match, newest first, among those
+ * the person and the rule's owner can read. The server gives the items, not a count.
+ */
+export function useMatches(
+  workspaceId: string,
+  body: Schemas['AutomationRuleDraft'],
+  limit: number,
+  enabled = true,
+) {
+  return useQuery({
+    queryKey: ['automations', 'matches', workspaceId, body, limit] as const,
+    queryFn: () =>
+      unwrap(
+        api.POST('/api/v1/workspaces/{workspace_id}/automation-rules/matches', {
+          params: { path: { workspace_id: workspaceId }, query: { limit } },
+          body,
+        }),
+      ),
+    enabled,
+    retry: false,
+    staleTime: 30_000,
+    placeholderData: (previous) => previous,
+  })
+}
+
 // --- Living blocks --------------------------------------------------------------
 
 export function useLivingBlocks(pageId: string, refreshKey?: string) {

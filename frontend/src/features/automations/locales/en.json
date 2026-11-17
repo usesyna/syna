@@ -585,8 +585,7 @@
     "clear": "Clear"
   },
   "test": {
-    "copyName": "Test of {{name}}",
-    "title": "Test this rule",
+    "title": "Try it",
     "leadItem": "See what it would write on a real item. Nothing is saved.",
     "leadPage": "See what it would write now. Nothing is saved.",
     "chosen": "Item to test on",
@@ -615,7 +614,8 @@
       "notify": "It would send a notification",
       "connection_action": "It would send this to the connected tool",
       "living_block": "It would write"
-    }
+    },
+    "unchanged": "It would write what is already there, so nothing would change."
   },
   "palette": {
     "group": "Automations",

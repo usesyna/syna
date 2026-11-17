@@ -585,8 +585,7 @@
     "clear": "Togli"
   },
   "test": {
-    "copyName": "Prova di {{name}}",
-    "title": "Prova questa regola",
+    "title": "Provala",
     "leadItem": "Guarda cosa scriverebbe su un elemento vero. Non viene salvato nulla.",
     "leadPage": "Guarda cosa scriverebbe adesso. Non viene salvato nulla.",
     "chosen": "Elemento su cui provarla",
@@ -615,7 +614,8 @@
       "notify": "Invierebbe un avviso",
       "connection_action": "Invierebbe questo allo strumento collegato",
       "living_block": "Scriverebbe"
-    }
+    },
+    "unchanged": "Scriverebbe ciò che c'è già, quindi non cambierebbe nulla."
   },
   "palette": {
     "group": "Automazioni",

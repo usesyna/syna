@@ -339,7 +339,6 @@ function Editor({
           workspace={workspace}
           draft={draft}
           rule={rule}
-          name={name}
           onProblem={(problem) => {
             setServerProblem(problem)
             if (problem) setShowProblems(true)
