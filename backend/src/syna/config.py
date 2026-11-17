@@ -48,6 +48,10 @@ class Settings(BaseSettings):
     realtime_max_update_bytes: int = Field(default=4 * 1024 * 1024, gt=0)
     realtime_max_document_bytes: int = Field(default=16 * 1024 * 1024, gt=0)
     realtime_max_messages_per_second: int = Field(default=200, gt=0)
+    # Presence (cursors, selections): the largest state of one client, and how many
+    # awareness clients one connection may announce while it is open.
+    realtime_max_awareness_bytes: int = Field(default=64 * 1024, gt=0)
+    realtime_max_awareness_clients: int = Field(default=4, gt=0)
     # Largest request body accepted outside the upload routes.
     request_max_mb: int = Field(default=8, gt=0)
     # Hosts and CIDR ranges a workspace may point a model endpoint at although they

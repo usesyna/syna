@@ -142,6 +142,6 @@ async def trash_attachment(
     attachment_id: uuid.UUID, principal: PrincipalDep, session: SessionDep
 ) -> None:
     """Move to the trash; purged after 30 days."""
-    attachment, role = await service.get_visible(session, principal, attachment_id)
+    attachment, role = await service.get_visible(session, principal, attachment_id, lock=True)
     await service.trash(session, attachment, role)
     await session.commit()

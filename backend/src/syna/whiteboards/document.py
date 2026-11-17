@@ -45,7 +45,12 @@ Every time the document is stored, the server computes:
   mirror, hence search.
 
 An entry that does not have this shape (a client wrote something else) is
-skipped, never an error: the state is still stored and synchronized.
+skipped, never an error: the state is still stored and synchronized. A value
+nested deeper than `MAX_DEPTH` is left out of the scene.
+
+A scene replaced over HTTP is checked first (:func:`element_problem`): the
+fields the server reads have their type, and every value is one a document
+and PostgreSQL can hold.
 """
 
 import math
@@ -62,10 +67,17 @@ FILES = "files"
 
 # The text mirrored into the memory stops here.
 MAX_TEXT_CHARS = 200_000
+# How deeply values may nest inside an element.
+MAX_DEPTH = 32
 
 type Json = dict[str, Any]
 
 _FRAME_TYPES = frozenset({"frame", "magicframe"})
+# Fields of an element the server reads: strings (or null), and numbers.
+_STRING_FIELDS = ("id", "type", "fileId", "text", "name", "index")
+_NUMBER_FIELDS = ("x", "y", "width", "height", "angle")
+# The integers a document can hold.
+_INTEGERS = range(-(2**63), 2**63)
 _FRACTIONAL_DIGITS = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
 
 
@@ -74,11 +86,14 @@ def _plain(value: Any) -> Any:
     return value.to_py() if hasattr(value, "to_py") else value
 
 
-def _clean(value: Any) -> Any:
+def _clean(value: Any, depth: int = 0) -> Any:
     """Make a value from the document storable as PostgreSQL text and JSON.
 
-    A document is written by clients: it may hold NUL characters, NaN or bytes.
+    A document is written by clients: it may hold NUL characters, NaN, bytes or
+    values nested without end.
     """
+    if depth > MAX_DEPTH:
+        return None
     if isinstance(value, str):
         return value.replace("\x00", "")
     if value is None or isinstance(value, bool | int):
@@ -88,41 +103,101 @@ def _clean(value: Any) -> Any:
             return None
         return int(value) if value.is_integer() else value
     if isinstance(value, dict):
-        return {str(_clean(key)): _clean(item) for key, item in value.items()}
+        return {str(_clean(key)): _clean(item, depth + 1) for key, item in value.items()}
     if isinstance(value, list):
-        return [_clean(item) for item in value]
+        return [_clean(item, depth + 1) for item in value]
+    return None
+
+
+def _storable(value: Any, depth: int = 0) -> bool:
+    """Whether a value from a client can go into the document and be stored as it is."""
+    if depth > MAX_DEPTH:
+        return False
+    if value is None or isinstance(value, bool):
+        return True
+    if isinstance(value, int):
+        return value in _INTEGERS
+    if isinstance(value, float):
+        return math.isfinite(value)
+    if isinstance(value, str):
+        try:
+            value.encode()
+        except UnicodeEncodeError:
+            return False
+        return True
+    if isinstance(value, list):
+        return all(_storable(item, depth + 1) for item in value)
+    if isinstance(value, dict):
+        return all(_storable(key) and _storable(item, depth + 1) for key, item in value.items())
+    return False
+
+
+def storable(value: Any) -> bool:
+    """Whether a value (a reference to an image, say) can go into the document as it is."""
+    return _storable(value)
+
+
+def element_problem(element: Json) -> tuple[str, str] | None:
+    """The field that makes an element of a scene unusable and why; None when it is fine."""
+    for field in _STRING_FIELDS:
+        if element.get(field) is not None and not isinstance(element[field], str):
+            return field, "must be a string"
+    for field in _NUMBER_FIELDS:
+        if field in element and not (
+            isinstance(element[field], int | float)
+            and not isinstance(element[field], bool)
+            and _storable(element[field])
+        ):
+            return field, "must be a finite number"
+    for field, value in element.items():
+        if not _storable(field) or not _storable(value, 1):
+            return field, f"holds values nested deeper than {MAX_DEPTH} or that JSON cannot hold"
     return None
 
 
 # --- Reading ----------------------------------------------------------------
 
 
+def _entries(doc: Doc, name: str) -> list[tuple[str, Any]]:
+    """The entries of a root map as plain Python; none when a client made it something else."""
+    try:
+        items = list(doc.get(name, type=Map).items())
+    except Exception:
+        return []
+    entries = []
+    for key, value in items:
+        try:
+            entries.append((str(key), _plain(value)))
+        except Exception:
+            # Skipped like any entry of the wrong shape: the others still count.
+            continue
+    return entries
+
+
 def _elements(doc: Doc) -> list[Json]:
     """The elements of the document in z-order, deleted ones included."""
     entries: list[tuple[str, str, Json]] = []
-    for key, entry in doc.get(ELEMENTS, type=Map).items():
-        entry = _plain(entry)
+    for key, entry in _entries(doc, ELEMENTS):
         element = entry.get("el") if isinstance(entry, dict) else None
         if isinstance(element, dict):
             position = entry.get("pos")
-            entries.append((position if isinstance(position, str) else "", str(key), element))
+            entries.append((position if isinstance(position, str) else "", key, _clean(element)))
     entries.sort(key=lambda entry: entry[:2])
-    return [_clean(element) for _, _, element in entries]
+    return [element for _, _, element in entries]
 
 
 def _files(doc: Doc) -> dict[str, Json]:
     files = {}
-    for key, value in doc.get(FILES, type=Map).items():
-        value = _plain(value)
+    for key, value in _entries(doc, FILES):
         if isinstance(value, dict) and isinstance(value.get("attachmentId"), str):
-            files[str(key)] = _clean(value)
+            files[key] = _clean(value)
     return files
 
 
 def scene(doc: Doc) -> Json:
     """The scene: live elements back to front, and the files they use."""
     elements = [element for element in _elements(doc) if not element.get("isDeleted")]
-    used = {element.get("fileId") for element in elements}
+    used = {file_id for element in elements if isinstance(file_id := element.get("fileId"), str)}
     files = {key: value for key, value in _files(doc).items() if key in used}
     return {"elements": elements, "files": files}
 
@@ -132,6 +207,8 @@ def text_of(elements: list[Json]) -> str:
     found: list[tuple[float, float, str]] = []
     for element in elements:
         kind = element.get("type")
+        if not isinstance(kind, str):
+            continue
         text = element.get("text") if kind == "text" else element.get("name")
         if (kind == "text" or kind in _FRAME_TYPES) and isinstance(text, str) and text.strip():
             found.append((_number(element.get("y")), _number(element.get("x")), text.strip()))
