@@ -122,9 +122,23 @@ function RunRow({ run, now }: { run: Run; now: number }) {
   const { t, i18n } = useTranslation('sources')
   const number = (value: number) => formatNumber(value, i18n.language)
   const took = duration(run)
+  // Whoever cannot read everything the source imports gets no totals, only the server's sentence.
+  const withheld = run.seen === null
   const counts = (['created', 'updated', 'deleted', 'skipped', 'failed'] as const).filter(
-    (key) => run[key] > 0,
+    (key) => (run[key] ?? 0) > 0,
   )
+  const summary = withheld
+    ? (run.message ?? (run.status === 'running' ? t('runs.starting') : null))
+    : (run.seen ?? 0) > 0 || counts.length
+      ? [
+          t('runs.seen', { count: run.seen ?? 0, formatted: number(run.seen ?? 0) }),
+          ...counts.map((key) =>
+            t(`runs.counts.${key}`, { count: run[key] ?? 0, formatted: number(run[key] ?? 0) }),
+          ),
+        ].join(' · ')
+      : run.status === 'running'
+        ? t('runs.starting')
+        : t('runs.nothing')
   return (
     <li className="grid gap-1.5 border-b border-border py-3 text-sm">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -143,19 +157,17 @@ function RunRow({ run, now }: { run: Run; now: number }) {
             : ''}
         </span>
       </div>
-      <p className="text-fg-muted tabular-nums">
-        {run.seen > 0 || counts.length
-          ? [
-              t('runs.seen', { count: run.seen, formatted: number(run.seen) }),
-              ...counts.map((key) =>
-                t(`runs.counts.${key}`, { count: run[key], formatted: number(run[key]) }),
-              ),
-            ].join(' · ')
-          : run.status === 'running'
-            ? t('runs.starting')
-            : t('runs.nothing')}
-      </p>
-      {run.message && run.status !== 'succeeded' ? (
+      {summary ? (
+        <p
+          className={cn(
+            'tabular-nums',
+            withheld && run.status === 'failed' ? 'text-danger-text' : 'text-fg-muted',
+          )}
+        >
+          {summary}
+        </p>
+      ) : null}
+      {!withheld && run.message && run.status !== 'succeeded' ? (
         <p className={run.status === 'failed' ? 'text-danger-text' : 'text-fg-muted'}>
           {run.message}
         </p>
@@ -247,7 +259,10 @@ export function DeliveriesSection({
                   {t(`deliveries.status.${delivery.status}`)}
                 </span>
                 <span className="min-w-0 truncate text-fg-muted">
-                  {delivery.message ?? t('deliveries.events', { count: delivery.event_count })}
+                  {delivery.message ??
+                    (delivery.event_count === null
+                      ? ''
+                      : t('deliveries.events', { count: delivery.event_count }))}
                 </span>
               </li>
             ))}
