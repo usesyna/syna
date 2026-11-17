@@ -164,3 +164,10 @@ export function retentionDays(item: { trashed_at: string | null; purge_at: strin
   const ms = new Date(item.purge_at).getTime() - new Date(item.trashed_at).getTime()
   return Math.round(ms / 86_400_000)
 }
+
+/** The parts of a line of details, each said once: a page from Pages reads "Page · Project". */
+export function metaParts(parts: (string | null | undefined)[]): string[] {
+  return parts
+    .filter((part): part is string => Boolean(part))
+    .filter((part, index, all) => all.indexOf(part) === index)
+}

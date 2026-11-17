@@ -52,7 +52,7 @@ import {
   usePeopleNames,
 } from './api'
 import type { MemoryDetail as Detail, RelatedItem } from './api'
-import { itemLabel, plainText, provenanceKind, sourceInfo, sourceVars } from './describe'
+import { itemLabel, metaParts, plainText, provenanceKind, sourceInfo, sourceVars } from './describe'
 import { useShortcuts } from './keys'
 import { LevelDialog } from './LevelDialog'
 import { Markdown } from './Markdown'
@@ -233,8 +233,7 @@ function DetailBody({
           >
             <ItemIcon item={item} className={iconSm} />
             <span className="truncate">
-              {typeName(item)} · {sourceLabel}
-              {project ? ` · ${project.name}` : ''}
+              {metaParts([typeName(item), sourceLabel, project?.name]).join(' · ')}
             </span>
           </span>
           {variant === 'panel' ? (
