@@ -190,12 +190,30 @@ test('on a phone the menu opens as a sheet, and signs out', async ({ browser }) 
   })
   const small = await phone.newPage()
   await small.goto(`/w/${slug}`)
+  const drawer = small.getByRole('dialog', { name: 'Workspace' })
   await small.getByRole('button', { name: 'Open navigation' }).click()
   await accountMenu(small).click()
   const sheet = small.getByRole('dialog', { name: 'Your account' })
   await expect(sheet).toBeVisible()
+  // The sheet takes the screen: the drawer is gone behind it, and closing it returns to the page.
+  await expect(drawer).toBeHidden()
   await expect(sheet.getByRole('button', { name: 'Update your status' })).toBeVisible()
   await shot(small, 'menu-phone')
+  await small.keyboard.press('Escape')
+  await expect(sheet).toBeHidden()
+  await expect(drawer).toBeHidden()
+
+  // Its dialogs open from the sheet too.
+  await small.getByRole('button', { name: 'Open navigation' }).click()
+  await accountMenu(small).click()
+  await sheet.getByRole('button', { name: 'Update your status' }).click()
+  const status = small.getByRole('dialog', { name: 'Set a status' })
+  await expect(status).toBeVisible()
+  await small.keyboard.press('Escape')
+  await expect(status).toBeHidden()
+
+  await small.getByRole('button', { name: 'Open navigation' }).click()
+  await accountMenu(small).click()
   const overflow = await small.evaluate(
     () => document.documentElement.scrollWidth - window.innerWidth,
   )

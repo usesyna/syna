@@ -32,6 +32,7 @@ import { useAutomationShell } from '@/features/automations/useAutomationShell'
 import { ProjectPageTree } from '@/features/pages/tree/ProjectPageTree'
 import { usePageCommands } from '@/features/pages/usePageCommands'
 import { CreateProjectDialog } from '@/features/projects/CreateProjectDialog'
+import { UserMenuSheet } from '@/features/account/status/UserMenu'
 import { useSyncLanguage } from '@/features/account/useSyncLanguage'
 import { WorkspaceUnavailable } from '@/features/account/WorkspaceUnavailable'
 import { PaletteSearch } from '@/features/search/PaletteSearch'
@@ -342,6 +343,18 @@ export function ShellLayout() {
   ]
 
   const sourcesHref = paths.sources(ws)
+  // The account row in the sidebar, and its sheet on a phone.
+  const account = {
+    user: {
+      name: me.user.name,
+      role: isPersonal ? me.user.email : t(`roles.${workspace.role}`),
+    },
+    onOpenAccount: () => void navigate(paths.account),
+    onOpenSettings: isAdminRole(workspace.role)
+      ? () => void navigate(paths.settings(ws))
+      : undefined,
+    onSignOut: doSignOut,
+  }
 
   return (
     <ShellPageContext.Provider value={pageValue}>
@@ -392,15 +405,7 @@ export function ShellLayout() {
                 sourcesHref={sourcesHref}
                 sourcesCurrent={pathname.startsWith(sourcesHref)}
                 conversationsOnly={guest}
-                user={{
-                  name: me.user.name,
-                  role: isPersonal ? me.user.email : t(`roles.${workspace.role}`),
-                }}
-                onOpenAccount={() => void navigate(paths.account)}
-                onOpenSettings={
-                  isAdminRole(workspace.role) ? () => void navigate(paths.settings(ws)) : undefined
-                }
-                onSignOut={doSignOut}
+                {...account}
                 more={<MoreGroup workspaceSlug={ws} />}
               />
             }
@@ -416,6 +421,7 @@ export function ShellLayout() {
             }
           >
             <CloseDrawerOnNavigate pathname={pathname} />
+            <UserMenuSheet {...account} />
             {/* Inside the shell, so it can keep the end of the page clear; it renders in a portal. */}
             <ActivityDock />
             {unknownWorkspace ? (

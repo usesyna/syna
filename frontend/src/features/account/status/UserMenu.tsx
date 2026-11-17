@@ -10,7 +10,7 @@ import {
   UserRound,
   X,
 } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useEffect, useState, useSyncExternalStore } from 'react'
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Dialog as DialogPrimitive } from 'radix-ui'
@@ -39,6 +39,7 @@ import {
 import { ModalLayer } from '@/components/ui/layer'
 import { SegmentedControl } from '@/components/ui/SegmentedControl'
 import { PresenceDot } from '@/features/conversations/presence/PresenceDot'
+import { useShell } from '@/features/shell/ShellContext'
 import { SUPPORTED_LANGUAGES } from '@/i18n'
 import type { Language } from '@/i18n'
 import { cn } from '@/lib/cn'
@@ -134,19 +135,47 @@ function useAccountMenu(props: UserMenuProps) {
 
 type AccountMenu = ReturnType<typeof useAccountMenu>
 
+/*
+ * On a phone the sheet lives in the shell, beside the drawer that holds the account row: the
+ * drawer closes as the sheet opens, as for the other phone menus, and closing the sheet
+ * returns to the page.
+ */
+let phoneSheetOpen = false
+const phoneSheetListeners = new Set<() => void>()
+
+function setPhoneSheetOpen(open: boolean) {
+  phoneSheetOpen = open
+  for (const listener of phoneSheetListeners) listener()
+}
+
+function subscribePhoneSheet(listener: () => void) {
+  phoneSheetListeners.add(listener)
+  return () => {
+    phoneSheetListeners.delete(listener)
+  }
+}
+
+const usePhoneSheetOpen = () => useSyncExternalStore(subscribePhoneSheet, () => phoneSheetOpen)
+
 /** The account row at the bottom of the sidebar and the menu it opens, as in a chat app. */
 export function UserMenu(props: UserMenuProps) {
   const menu = useAccountMenu(props)
   const phone = useMediaQuery(PHONE)
+  const { setSidebarOpen } = useShell()
+  const sheetOpen = usePhoneSheetOpen()
   const [open, setOpen] = useState(false)
 
   return (
     <div className="flex shrink-0 items-center border-t border-glass-divider p-2 text-sm">
       {phone ? (
-        <>
-          <AccountRow menu={menu} expanded={open} onClick={() => setOpen(true)} />
-          <AccountSheet menu={menu} open={open} onOpenChange={setOpen} />
-        </>
+        <AccountRow
+          menu={menu}
+          expanded={sheetOpen}
+          onClick={() => {
+            setSidebarOpen(false)
+            setPhoneSheetOpen(true)
+          }}
+        />
       ) : (
         <DropdownMenu open={open} onOpenChange={setOpen}>
           <DropdownMenuTrigger asChild>
@@ -158,6 +187,21 @@ export function UserMenu(props: UserMenuProps) {
       {menu.dialog === 'status' ? <StatusDialog onClose={() => menu.setDialog(null)} /> : null}
       {menu.dialog === 'pause' ? <PauseDialog onClose={() => menu.setDialog(null)} /> : null}
     </div>
+  )
+}
+
+/** The phone's account sheet and the dialogs it opens, mounted by the shell outside the drawer. */
+export function UserMenuSheet(props: UserMenuProps) {
+  const menu = useAccountMenu(props)
+  const phone = useMediaQuery(PHONE)
+  const open = usePhoneSheetOpen()
+  if (!phone) return null
+  return (
+    <>
+      <AccountSheet menu={menu} open={open} onOpenChange={setPhoneSheetOpen} />
+      {menu.dialog === 'status' ? <StatusDialog onClose={() => menu.setDialog(null)} /> : null}
+      {menu.dialog === 'pause' ? <PauseDialog onClose={() => menu.setDialog(null)} /> : null}
+    </>
   )
 }
 
