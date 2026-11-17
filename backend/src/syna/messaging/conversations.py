@@ -19,12 +19,12 @@ from syna import events, permissions, realtime
 from syna.messaging.access import (
     ConversationAccess,
     access_from_row,
-    audience,
     member_ids,
     reaches_direct,
     reaches_private,
     readable_conversations,
     readers,
+    recipients,
 )
 from syna.messaging.models import (
     Conversation,
@@ -94,7 +94,7 @@ def _project_access(access: ConversationAccess) -> ProjectAccess:
 
 
 @dataclass(frozen=True, slots=True)
-class ConversationAudience:
+class ConversationPlacement:
     """Who the content of a conversation is for, as a domain mirroring it needs to know.
 
     Content of a channel belongs to ``project_id`` at ``level_rank``. When
@@ -123,13 +123,13 @@ class ConversationAudience:
         }
 
 
-async def conversation_audience(
+async def conversation_placement(
     session: AsyncSession, conversation: Conversation
-) -> ConversationAudience:
+) -> ConversationPlacement:
     participants = None
     if conversation.is_private:
         participants = sorted(await member_ids(session, conversation.id), key=str)
-    return ConversationAudience(
+    return ConversationPlacement(
         conversation_id=conversation.id,
         workspace_id=conversation.workspace_id,
         kind=conversation.kind,
@@ -210,7 +210,7 @@ async def _publish_updated(session: AsyncSession, conversation: Conversation) ->
         session,
         "conversation.updated",
         {"conversation": conversation_out(conversation)},
-        audience(conversation),
+        recipients(conversation),
     )
 
 
@@ -422,7 +422,7 @@ async def create_channel(
         session,
         "conversation.created",
         {"conversation": conversation_out(conversation)},
-        audience(conversation),
+        recipients(conversation),
     )
     return ConversationAccess(
         conversation, access.user_id, member, access.role, access.clearance_rank
@@ -494,7 +494,7 @@ async def open_direct(
             session,
             "conversation.created",
             {"conversation": conversation_out(conversation)},
-            audience(conversation),
+            recipients(conversation),
         )
     return ConversationAccess(conversation, principal.user_id, member, None, None), created
 
@@ -571,7 +571,7 @@ async def update(
     conversation = access.conversation
     changed: list[str] = []
     renamed: dict[str, Any] = {}
-    audience_changed = False
+    readers_changed = False
 
     if payload.name is not None and payload.name != conversation.name:
         await _ensure_name_free(
@@ -613,7 +613,7 @@ async def update(
             "conversation.change_level",
             **{"from": previous, "to": level, "widening": widening},
         )
-        audience_changed = True
+        readers_changed = True
 
     private = payload.is_private
     if private is not None and private != conversation.is_private:
@@ -635,12 +635,12 @@ async def update(
                 "widening": not private,
             },
         )
-        audience_changed = True
+        readers_changed = True
 
     await session.flush()
-    if changed or audience_changed:
+    if changed or readers_changed:
         await _publish_updated(session, conversation)
-    if audience_changed:
+    if readers_changed:
         # People who gained or lost the channel load their lists again.
         await realtime.publish(
             session,
@@ -705,7 +705,7 @@ async def publish_member_added(
             # The person who was added may see the conversation for the first time.
             "conversation": conversation_out(conversation),
         },
-        audience(conversation),
+        recipients(conversation),
     )
 
 
@@ -806,7 +806,7 @@ async def set_member(
             session,
             "membership.updated",
             {"conversation_id": conversation.id, "user_id": user_id, "is_manager": is_manager},
-            audience(conversation),
+            recipients(conversation),
         )
     return member
 
@@ -863,9 +863,9 @@ async def remove_member(
         via="leave" if leaving else "remove",
     )
     removed = {"conversation_id": conversation.id, "user_id": user_id}
-    await realtime.publish(session, "membership.removed", removed, audience(conversation))
+    await realtime.publish(session, "membership.removed", removed, recipients(conversation))
     if conversation.is_private:
-        # No longer part of the audience: tell the person directly.
+        # No longer among the readers: tell the person directly.
         await realtime.publish(session, "membership.removed", removed, realtime.to_users([user_id]))
 
 

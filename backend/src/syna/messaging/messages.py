@@ -30,9 +30,9 @@ from syna import events, permissions, realtime
 from syna.messaging import conversations, notifications
 from syna.messaging.access import (
     ConversationAccess,
-    audience,
     get_access,
     readable_conversations,
+    recipients,
 )
 from syna.messaging.conversations import IN_TIMELINE
 from syna.messaging.models import (
@@ -318,7 +318,7 @@ async def _emit(
 ) -> None:
     """The domain event of a message: what a domain mirroring messages needs to place
     it (project and level, or the people of a private conversation). Not audited."""
-    target = await conversations.conversation_audience(session, conversation)
+    target = await conversations.conversation_placement(session, conversation)
     await events.emit(
         session,
         action,
@@ -338,7 +338,7 @@ async def _emit(
 async def _publish(
     session: AsyncSession, conversation: Conversation, type: str, data: dict[str, Any]
 ) -> None:
-    await realtime.publish(session, type, data, audience(conversation))
+    await realtime.publish(session, type, data, recipients(conversation))
 
 
 async def _publish_message(

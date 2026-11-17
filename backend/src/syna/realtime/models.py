@@ -36,8 +36,8 @@ class RealtimeEvent(Base):
         ForeignKey("workspaces.id", ondelete="CASCADE")
     )
     type: Mapped[str] = mapped_column(String(64))
-    # Who may receive it, resolved again at every delivery (``Audience.to_json``).
-    audience: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    # Who may receive it, resolved again at every delivery (``Recipients.to_json``).
+    recipients: Mapped[dict[str, Any]] = mapped_column(JSONB)
     payload: Mapped[dict[str, Any]] = mapped_column(JSONB)
 
 

@@ -16,9 +16,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import permissions
 from syna.auth.principal import Principal
-from syna.realtime.audience import to_workspace
 from syna.realtime.models import RealtimeConnection
 from syna.realtime.publishing import publish_ephemeral
+from syna.realtime.recipients import to_workspace
 
 Presence = Literal["online", "away", "offline"]
 

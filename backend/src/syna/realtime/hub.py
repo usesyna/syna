@@ -4,7 +4,7 @@ Every process listens on one PostgreSQL notification channel. A notification
 either says that durable events were committed (the hub reads the new rows of
 ``realtime_events`` in sequence order), carries an ephemeral event, or asks to
 check the sessions of a user again. For each event the hub asks which of the
-people connected to it belong to the audience right now, and queues the frame
+people connected to it may receive it right now, and queues the frame
 on their connections.
 
 The hub starts listening with its first connection and stops with its last one.
@@ -29,9 +29,9 @@ from syna.auth.principal import SESSION_COOKIE, Principal, principal_from_sessio
 from syna.config import get_settings
 from syna.db import SessionLocal
 from syna.realtime import presence
-from syna.realtime.audience import Audience, resolve, to_users, to_workspace
 from syna.realtime.models import RealtimeEvent
 from syna.realtime.publishing import CHANNEL, frame, notify, publish_ephemeral
+from syna.realtime.recipients import Recipients, resolve, to_users, to_workspace
 from syna.security import hash_token
 
 logger = logging.getLogger("syna.realtime")
@@ -194,10 +194,10 @@ class Hub:
             if message["seq"] > self.last_seq:
                 await self._dispatch_stored()
         elif kind == "ephemeral":
-            audience = Audience.from_json(message["audience"])
-            text = frame(message["type"], message["data"], workspace_id=audience.workspace_id)
+            recipients = Recipients.from_json(message["recipients"])
+            text = frame(message["type"], message["data"], workspace_id=recipients.workspace_id)
             async with SessionLocal() as session:
-                await self._deliver(session, audience, text, None)
+                await self._deliver(session, recipients, text, None)
         elif kind == "sessions":
             await self._check_sessions(uuid.UUID(message["user_id"]))
 
@@ -215,8 +215,8 @@ class Hub:
                 ).all()
                 for event in rows:
                     try:
-                        audience = Audience.from_json(event.audience)
-                        await self._deliver(session, audience, event_frame(event), event.seq)
+                        recipients = Recipients.from_json(event.recipients)
+                        await self._deliver(session, recipients, event_frame(event), event.seq)
                     except Exception:
                         logger.exception("Could not deliver the realtime event %d", event.seq)
                     self.last_seq = event.seq
@@ -224,9 +224,9 @@ class Hub:
                     return
 
     async def _deliver(
-        self, session: AsyncSession, audience: Audience, text: str, seq: int | None
+        self, session: AsyncSession, recipients: Recipients, text: str, seq: int | None
     ) -> None:
-        for user_id in await resolve(session, audience, list(self._connections)):
+        for user_id in await resolve(session, recipients, list(self._connections)):
             for connection in self.connections(user_id):
                 connection.send(text, seq)
 
@@ -367,14 +367,14 @@ async def _greet(websocket: WebSocket, connection: Connection, cursor: int | Non
         }
         await websocket.send_text(frame("hello", hello, seq=cursor if resumed else newest))
         if resumed:
-            member_of: dict[Audience, bool] = {}
+            member_of: dict[Recipients, bool] = {}
             for event in replay:
-                audience = Audience.from_json(event.audience)
-                if audience not in member_of:
-                    member_of[audience] = bool(
-                        await resolve(session, audience, [connection.user_id])
+                recipients = Recipients.from_json(event.recipients)
+                if recipients not in member_of:
+                    member_of[recipients] = bool(
+                        await resolve(session, recipients, [connection.user_id])
                     )
-                if member_of[audience]:
+                if member_of[recipients]:
                     await websocket.send_text(event_frame(event))
     connection.last_seq = newest
 
@@ -453,13 +453,13 @@ async def _on_event(session: AsyncSession, event: events.Event) -> None:
     if event.workspace_id is None:
         return
     if event.target_type == "user" and event.target_id:
-        audience = to_users([uuid.UUID(event.target_id)])
+        recipients = to_users([uuid.UUID(event.target_id)])
     elif "user_id" in event.metadata:
-        audience = to_users([uuid.UUID(event.metadata["user_id"])])
+        recipients = to_users([uuid.UUID(event.metadata["user_id"])])
     else:
-        audience = to_workspace(event.workspace_id)
+        recipients = to_workspace(event.workspace_id)
     await publish_ephemeral(
-        session, "access.changed", {"workspace_id": event.workspace_id}, audience
+        session, "access.changed", {"workspace_id": event.workspace_id}, recipients
     )
 
 

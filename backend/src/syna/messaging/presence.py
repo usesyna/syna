@@ -15,7 +15,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import permissions, realtime
-from syna.messaging.access import ConversationAccess, audience, require_access
+from syna.messaging.access import ConversationAccess, recipients, require_access
 from syna.messaging.models import UserStatus
 from syna.messaging.schemas import PresenceOut, StatusOut, StatusUpdate, TypingIn
 from syna.permissions import Principal
@@ -113,7 +113,7 @@ async def typing(
             "user_id": access.user_id,
             "thread_root_id": thread_root_id,
         },
-        audience(conversation),
+        recipients(conversation),
     )
 
 

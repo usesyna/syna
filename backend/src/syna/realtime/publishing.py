@@ -15,8 +15,8 @@ from pydantic_core import to_jsonable_python
 from sqlalchemy import func, insert, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from syna.realtime.audience import Audience
 from syna.realtime.models import RealtimeEvent
+from syna.realtime.recipients import Recipients
 
 # How long a durable event stays available to a client that reconnects.
 EVENT_RETENTION = timedelta(hours=1)
@@ -57,7 +57,7 @@ async def notify(session: AsyncSession, message: dict[str, Any]) -> None:
     await session.execute(select(func.pg_notify(CHANNEL, payload)))
 
 
-async def publish(session: AsyncSession, type: str, data: Any, audience: Audience) -> int:
+async def publish(session: AsyncSession, type: str, data: Any, recipients: Recipients) -> int:
     """Publish a durable event in the transaction of the change; returns its sequence.
 
     Call it after the last write of the change, right before the commit: it
@@ -72,9 +72,9 @@ async def publish(session: AsyncSession, type: str, data: Any, audience: Audienc
     seq = await session.scalar(
         insert(RealtimeEvent)
         .values(
-            workspace_id=audience.workspace_id,
+            workspace_id=recipients.workspace_id,
             type=type,
-            audience=audience.to_json(),
+            recipients=recipients.to_json(),
             payload=to_jsonable_python(data),
         )
         .returning(RealtimeEvent.seq)
@@ -84,12 +84,12 @@ async def publish(session: AsyncSession, type: str, data: Any, audience: Audienc
 
 
 async def publish_ephemeral(
-    session: AsyncSession, type: str, data: Any, audience: Audience
+    session: AsyncSession, type: str, data: Any, recipients: Recipients
 ) -> None:
     """Publish an event that is delivered to whoever is connected and then forgotten.
 
     It is sent when the transaction commits and has no sequence. Keep it small.
     """
     await notify(
-        session, {"k": "ephemeral", "type": type, "audience": audience.to_json(), "data": data}
+        session, {"k": "ephemeral", "type": type, "recipients": recipients.to_json(), "data": data}
     )

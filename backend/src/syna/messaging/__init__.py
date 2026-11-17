@@ -33,7 +33,7 @@ For other domains
   ``messages.require_message(session, principal, message_id)``: read something
   as a principal, with 404 when it is out of reach.
 * ``messages.serialize(session, messages)``: messages as the API returns them.
-* ``conversations.conversation_audience(session, conversation)``: who the
+* ``conversations.conversation_placement(session, conversation)``: who the
   content of a conversation is for: project and level, plus the people when it
   is private.
 

@@ -1,21 +1,25 @@
 """Realtime: one WebSocket event stream per signed-in person, for every domain.
 
-A domain publishes an event to an *audience*; each API process delivers it to
-the people connected to it who belong to that audience at that moment. Access
-is never frozen into an event: it is resolved again at every delivery and at
-every replay, so losing access stops the events at once.
+A domain publishes an event to its *recipients*: a description of who may
+receive it, not a list of people. Each API process delivers the event to the
+people connected to it who match that description at that moment. Access is
+never frozen into an event: it is resolved again at every delivery and at every
+replay, so losing access stops the events at once.
+
+Recipients are about delivering events. They are not the private audiences of
+``syna.audiences``, which restrict stored content.
 
 Public API
 ----------
-Audiences:
+Recipients:
 
 * :func:`to_users`: explicit people, optionally only while they have access to
   a workspace.
 * :func:`to_workspace`: every member of a workspace with access.
 * :func:`to_project`: everyone who sees content of a project at a level
   (``syna.permissions``).
-* :func:`to_audience` and :func:`register_audience`: a kind owned by a domain,
-  for audiences that are neither of the above (the readers of a conversation).
+* :func:`to_recipients` and :func:`register_recipients`: a kind owned by a domain,
+  for recipients that are none of the above (the readers of a conversation).
   The resolver receives the connected users and returns the ones who may see
   the target.
 
@@ -76,39 +80,39 @@ password changed, account deactivated): sign in again. ``4408`` the client
 read too slowly: reconnect with the cursor. ``1013`` try again later.
 
 Revocation: a suspended or removed member stops receiving the events of the
-workspace because audiences are resolved at delivery; the stream of an ended
+workspace because recipients are resolved at delivery; the stream of an ended
 session is closed as soon as the change is committed, and sessions are checked
 again at every heartbeat.
 """
 
-from syna.realtime.audience import (
-    Audience,
-    register_audience,
-    resolve,
-    to_audience,
-    to_project,
-    to_users,
-    to_workspace,
-)
 from syna.realtime.hub import Hub, client_message, hub
 from syna.realtime.presence import HEARTBEAT_INTERVAL, Presence, presence_of
 from syna.realtime.publishing import EVENT_RETENTION, publish, publish_ephemeral
+from syna.realtime.recipients import (
+    Recipients,
+    register_recipients,
+    resolve,
+    to_project,
+    to_recipients,
+    to_users,
+    to_workspace,
+)
 
 __all__ = [
     "EVENT_RETENTION",
     "HEARTBEAT_INTERVAL",
-    "Audience",
     "Hub",
     "Presence",
+    "Recipients",
     "client_message",
     "hub",
     "presence_of",
     "publish",
     "publish_ephemeral",
-    "register_audience",
+    "register_recipients",
     "resolve",
-    "to_audience",
     "to_project",
+    "to_recipients",
     "to_users",
     "to_workspace",
 ]

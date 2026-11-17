@@ -186,18 +186,18 @@ async def conversation_access(
 ConversationDep = Annotated[ConversationAccess, Depends(conversation_access)]
 
 
-# --- Realtime audience ------------------------------------------------------
+# --- Realtime recipients ----------------------------------------------------
 
 
-def audience(conversation: Conversation) -> realtime.Audience:
+def recipients(conversation: Conversation) -> realtime.Recipients:
     """The people who can read the conversation when an event is delivered."""
-    return realtime.to_audience(
+    return realtime.to_recipients(
         "conversation", conversation.id, workspace_id=conversation.workspace_id
     )
 
 
-async def _resolve_audience(
-    session: AsyncSession, target: realtime.Audience, user_ids: Collection[uuid.UUID]
+async def _resolve_recipients(
+    session: AsyncSession, target: realtime.Recipients, user_ids: Collection[uuid.UUID]
 ) -> Collection[uuid.UUID]:
     # Read again at every delivery: the session of a hub lives across many events.
     conversation = await session.scalar(
@@ -208,4 +208,4 @@ async def _resolve_audience(
     return await readers(session, conversation, user_ids) if conversation is not None else ()
 
 
-realtime.register_audience("conversation", _resolve_audience)
+realtime.register_recipients("conversation", _resolve_recipients)

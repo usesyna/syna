@@ -1,4 +1,4 @@
-"""The realtime stream: audiences, ordering, resume, revocation, presence and fan-out."""
+"""The realtime stream: recipients, ordering, resume, revocation, presence and fan-out."""
 
 import asyncio
 import json
@@ -17,10 +17,10 @@ from syna.auth.models import UserSession
 from syna.auth.principal import SESSION_COOKIE, Principal
 from syna.db import SessionLocal
 from syna.realtime import presence, tasks
-from syna.realtime.audience import Audience
 from syna.realtime.hub import CLOSE_SLOW_CONSUMER, CLOSE_UNAUTHENTICATED, QUEUE_SIZE, Connection
 from syna.realtime.hub import serve as serve_stream
 from syna.realtime.models import RealtimeConnection, RealtimeEvent
+from syna.realtime.recipients import Recipients
 
 from .conftest import Actor, Streams, World, serve_app
 
@@ -34,13 +34,13 @@ async def echo(session: AsyncSession, principal: Principal, message: dict) -> No
     )
 
 
-async def publish(db: AsyncSession, type: str, audience: Audience, **data: object) -> int:
-    seq = await realtime.publish(db, type, data, audience)
+async def publish(db: AsyncSession, type: str, recipients: Recipients, **data: object) -> int:
+    seq = await realtime.publish(db, type, data, recipients)
     await db.commit()
     return seq
 
 
-def everyone(world: World) -> Audience:
+def everyone(world: World) -> Recipients:
     people = (world.owner, world.admin, world.editor, world.viewer, world.outsider)
     return realtime.to_users([actor.id for actor in people])
 
@@ -107,10 +107,10 @@ async def test_clients_can_ping_and_send_registered_messages(
     ]
 
 
-# --- Audiences and ordering -------------------------------------------------
+# --- Recipients and ordering ------------------------------------------------
 
 
-async def test_events_reach_only_their_audience(
+async def test_events_reach_only_their_recipients(
     streams: Streams, world: World, db: AsyncSession
 ) -> None:
     people = {
@@ -132,7 +132,7 @@ async def test_events_reach_only_their_audience(
         "test.acme_people",
         realtime.to_users([world.viewer.id, world.outsider.id], workspace_id=acme),
     )
-    await publish(db, "test.unknown_kind", realtime.to_audience("nothing", acme))
+    await publish(db, "test.unknown_kind", realtime.to_recipients("nothing", acme))
     await publish(db, "test.end", everyone(world))
 
     received = {name: await types_until_end(stream) for name, stream in people.items()}
