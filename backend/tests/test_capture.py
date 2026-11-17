@@ -5,6 +5,7 @@ Acme's General project has the default level 10: owner (everything), admin
 """
 
 import asyncio
+import ipaddress
 import threading
 import time
 import uuid
@@ -16,6 +17,7 @@ import pytest
 from sqlalchemy import func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from syna import net
 from syna.auth.models import UserSession
 from syna.capture import service
 from syna.capture import tasks as capture_tasks
@@ -244,7 +246,7 @@ async def test_a_link_alone_is_read_in_the_background(db: AsyncSession, world: W
             httpx.Response(302, headers={"location": "https://169.254.169.254/latest"}),
             "private network",
         ),
-        (httpx.Response(302, headers={"location": "http://example.org/"}), "https"),
+        (httpx.Response(302, headers={"location": "http://10.0.0.1/admin"}), "private network"),
         (
             httpx.Response(200, headers={"content-type": "application/pdf"}, content=b"%PDF"),
             "not a web page",
@@ -277,6 +279,53 @@ async def test_pages_that_cannot_be_read_say_why(
 
     retried = await world.editor.client.post(f"/capture/{created['id']}/fetch")
     assert retried.json()["fetch"] == {"state": "pending", "error": None}
+
+
+async def test_plain_http_links_are_read_under_the_same_rules(
+    db: AsyncSession, world: World
+) -> None:
+    created = await capture(world.editor.client, url="http://example.org/notes")
+    seen = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(str(request.url))
+        if request.url.path == "/notes":
+            return httpx.Response(301, headers={"location": "http://example.org/v2"})
+        return httpx.Response(200, headers={"content-type": "text/html"}, text=page_html())
+
+    stored = await fetch_with(db, created["id"], handler)
+
+    assert stored.fetch_state is FetchState.DONE
+    assert seen == ["http://example.org/notes", "http://example.org/v2"]
+    assert stored.page_title == "Release notes 4.2"
+
+
+async def test_plain_http_never_reaches_a_private_address(
+    db: AsyncSession, world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    received = []
+
+    async def answer(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        received.append(await reader.readuntil(b"\r\n\r\n"))
+        writer.close()
+
+    server = await asyncio.start_server(answer, "127.0.0.1", 0)
+    port = server.sockets[0].getsockname()[1]
+
+    async def loopback(host: str, port: int) -> list:
+        return [ipaddress.ip_address("127.0.0.1")]
+
+    monkeypatch.setattr(net, "_resolve", loopback)
+    async with server:
+        # The real guarded transport: the name resolves to the loopback.
+        page = await capture(world.editor.client, url=f"http://intranet.example.com:{port}/")
+        await service.run_fetch(db, uuid.UUID(page["id"]))
+        await db.commit()
+    stored = await db.get_one(Capture, uuid.UUID(page["id"]), populate_existing=True)
+
+    assert stored.fetch_state is FetchState.FAILED
+    assert "private network" in stored.fetch_error
+    assert received == []
 
 
 async def test_too_many_redirects_and_unreachable_sites(db: AsyncSession, world: World) -> None:

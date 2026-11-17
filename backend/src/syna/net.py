@@ -8,6 +8,8 @@ such a request needs is here:
   LAN). Plain http is accepted only for a host listed by name or an address
   inside a listed range.
 * :func:`check_url`: the scheme and the host of a URL, without resolving it.
+  Plain http to a public address only for a caller that asks for it
+  (``public_http``: quick capture, which reads web pages).
 * :func:`check_destination`: :func:`check_url` plus every address the host
   resolves to. For configuration time, so that a bad URL is refused when it is
   saved.
@@ -89,13 +91,17 @@ def _allowed(address: Address, allow: Allowlist) -> bool:
     return allow.allows_address(address) or is_public(address)
 
 
-def check_url(url: str, *, allow: Allowlist) -> str:
-    """Check the scheme and the host of ``url`` without resolving it; returns the host."""
+def check_url(url: str, *, allow: Allowlist, public_http: bool = False) -> str:
+    """Check the scheme and the host of ``url`` without resolving it; returns the host.
+
+    ``public_http`` accepts plain http for any host, under the same address rules
+    (quick capture reads public pages that have no https). Nothing else passes it.
+    """
     parts = urlsplit(url)
     host = parts.hostname
     if parts.scheme not in ("https", "http") or not host:
         raise BlockedDestination("The address must be an https URL")
-    if parts.scheme == "http" and not allow.allows_host(host):
+    if parts.scheme == "http" and not public_http and not allow.allows_host(host):
         raise BlockedDestination("The address must use https")
     address = _literal(host)
     if address is not None and not _allowed(address, allow):

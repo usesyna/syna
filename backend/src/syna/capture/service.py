@@ -258,7 +258,8 @@ async def _download(url: str, transport: httpx.AsyncBaseTransport | None) -> tup
         current = url
         for _ in range(MAX_REDIRECTS + 1):
             try:
-                net.check_url(current, allow=_PUBLIC_ONLY)
+                # Plain http too: the address rules are the same, checked again on connect.
+                net.check_url(current, allow=_PUBLIC_ONLY, public_http=True)
                 async with client.stream("GET", current) as response:
                     if response.is_redirect:
                         location = response.headers.get("location")

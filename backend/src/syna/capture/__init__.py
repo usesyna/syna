@@ -35,8 +35,8 @@ other clients are not browsers.
 Reading the page
 ----------------
 When a link comes without selected text, the ``capture.fetch_page`` job reads
-it through ``syna.net`` (public addresses only, redirects followed by hand and
-checked again, HTML or plain text, at most 2 MB, 20 seconds for the whole
+it through ``syna.net`` (https or plain http, public addresses only, redirects
+followed by hand and checked again, HTML or plain text, at most 2 MB, 20 seconds for the whole
 fetch) and keeps the title and the readable text (``syna.capture.extract``,
 in a thread, with bounded work). Captured text is untrusted content like any
 import.
