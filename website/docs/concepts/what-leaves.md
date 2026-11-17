@@ -20,6 +20,10 @@ Both are part of every [backup](../operate/install.md#back-up-and-restore), toge
 | The sources of connections | Every sync, every webhook that needs the full object, every write-back action | The credentials of the connection and the requests its connector makes |
 | Your identity provider | Single sign-on | The standard authorization code flow with PKCE |
 | Anyone with a public link | When a workspace allows public links and someone publishes a page | The published pages, read-only |
+| Your mail server | Invitations and notification e-mails, when the operator configured SMTP | The e-mail; whether it carries message text follows the person's and the workspace's choice |
+| The push services of browsers | Push notifications to devices that turned them on | An encrypted notification; whether it carries message text follows the same choice |
+| Public web pages | A link posted in a conversation (for its preview) or captured without its text | A request for the page; only its title, description and site name are kept for a preview |
+| The events address of a bot | Events of the conversations the bot is in, when an admin set an address | Signed events of those conversations |
 
 A request to a destination someone chose, such as a model endpoint or a source, must use https and a public address. An operator can allow named hosts or address ranges on a private network: `SYNA_LLM_ALLOWED_HOSTS` for model servers, `SYNA_CONNECTOR_ALLOWED_HOSTS` for sources such as an internal Jira, `SYNA_OIDC_ALLOWED_HOSTS` for an identity provider. Calls to model providers never follow redirects.
 
