@@ -74,6 +74,11 @@ class Page(Base):
         CheckConstraint("parent_id <> id", name="not_own_parent"),
         Index(None, "project_id", "parent_id", "position"),
         Index(None, "trashed_at", postgresql_where=text("trashed_at IS NOT NULL")),
+        Index(
+            None,
+            "memory_sync_requested_at",
+            postgresql_where=text("memory_sync_requested_at IS NOT NULL"),
+        ),
     )
 
     workspace_id: Mapped[uuid.UUID] = mapped_column()
@@ -109,6 +114,9 @@ class Page(Base):
     )
     # Pages trashed together share the same value: the subtree is restored as one.
     trashed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Set in the transaction of a content change; the job that refreshes the memory
+    # mirror and the references of the page clears it (see ``syna.pages.mirror``).
+    memory_sync_requested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class PageRevision(Base):
@@ -130,3 +138,31 @@ class PageRevision(Base):
     restored_from_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("page_revisions.id", ondelete="SET NULL")
     )
+
+
+class ReferenceTarget(enum.StrEnum):
+    MEMORY_ITEM = "memory_item"
+    PAGE = "page"
+
+
+class PageReference(Base):
+    """What a page cites or links to, derived from its content.
+
+    One row per distinct target. There is deliberately no foreign key to the
+    target: when a cited item is purged or a linked page is deleted, the page
+    still holds the citation and shows that the target is gone. The rows of a
+    page go with the page.
+    """
+
+    __tablename__ = "page_references"
+    __table_args__ = (
+        UniqueConstraint("page_id", "target_type", "target_id"),
+        # Backlinks: who points at this target.
+        Index(None, "target_type", "target_id"),
+    )
+
+    page_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("pages.id", ondelete="CASCADE"))
+    target_type: Mapped[ReferenceTarget] = mapped_column(
+        string_enum(ReferenceTarget, "target_type")
+    )
+    target_id: Mapped[uuid.UUID] = mapped_column()

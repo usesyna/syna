@@ -4,7 +4,10 @@ from typing import Annotated, Any
 
 from pydantic import BaseModel, Field, StringConstraints
 
-from syna.pages.models import PageKind, PageRevisionKind
+from syna.memory.access import ReferenceState
+from syna.memory.models import MemoryKind
+from syna.memory.schemas import RelatedItem
+from syna.pages.models import PageKind, PageRevisionKind, ReferenceTarget
 from syna.workspaces.models import Role
 
 Title = Annotated[str, StringConstraints(strip_whitespace=True, max_length=255)]
@@ -148,3 +151,74 @@ class PageRevisionDetail(PageRevisionOut):
 
 class PageRevisionCreate(BaseModel):
     label: Label | None = None
+
+
+# --- References -------------------------------------------------------------
+
+
+class PageCitation(BaseModel):
+    """A memory item cited by a page, as the caller may see it.
+
+    ``item`` has no title, excerpt or any other field unless its state is
+    ``available``: ``restricted`` stands for an item the caller cannot read
+    (render "restricted reference"), ``removed`` for one that no longer exists
+    or is in the trash.
+    """
+
+    item_id: uuid.UUID = Field(description="The id written in the document.")
+    item: RelatedItem
+    page_id: uuid.UUID | None = Field(
+        description="Set when the cited item is the mirror of a page: open that page."
+    )
+    readers: int | None = Field(
+        description="Editors only, available items only: how many of the people who can read "
+        "this page can also read the item. Fewer than `page_readers` means that some readers "
+        "of the page will see a restricted reference."
+    )
+
+
+class PageMention(BaseModel):
+    """A page linked from a page. Only an ``available`` mention has fields."""
+
+    page_id: uuid.UUID = Field(description="The id written in the document.")
+    state: ReferenceState
+    project_id: uuid.UUID | None = None
+    kind: PageKind | None = None
+    title: str | None = None
+    icon: str | None = None
+    level_rank: int | None = None
+
+
+class PageReferences(BaseModel):
+    citations: list[PageCitation]
+    mentions: list[PageMention]
+    page_readers: int | None = Field(
+        description="Editors only: how many people can read this page."
+    )
+
+
+class PageBacklink(BaseModel):
+    """A page that points at something, among the ones the caller can open."""
+
+    id: uuid.UUID
+    project_id: uuid.UUID
+    kind: PageKind
+    title: str = Field(description="May be empty: the page is untitled.")
+    icon: str | None
+    level_rank: int
+    updated_at: datetime
+
+
+class ReferenceCandidate(BaseModel):
+    """A memory item or a page the caller may cite or mention, found by its title."""
+
+    target: ReferenceTarget = Field(
+        description="`memory_item` is inserted as a citation, `page` as a page mention."
+    )
+    id: uuid.UUID
+    project_id: uuid.UUID
+    title: str
+    level_rank: int
+    item_kind: MemoryKind | None = Field(default=None, description="Memory items only.")
+    page_kind: PageKind | None = Field(default=None, description="Pages only.")
+    icon: str | None = None

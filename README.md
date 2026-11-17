@@ -97,7 +97,8 @@ These rules hold for every feature, including background jobs, chat and MCP.
   - `fact`: a short atomic statement, either extracted by an LLM or written by hand, linked to the source items it comes from.
   - `page`: the index mirror of a wiki page, so that manual pages are part of the memory.
 - `memory_chunks`: text chunks of an item with their embedding.
-- Pages cite memory items through an inline memory mention. Backlinks are kept in `page_memory_refs`.
+- Every page has a mirror in the memory (`kind` `page`) with the project, level, title and plain text of the page: it is searchable and citable like any item, hidden while the page is in the trash and removed when the page is purged. What can widen who reads it (level, project, trash) follows the page in the same transaction; the text follows a few seconds after an edit.
+- Pages cite memory items and link to other pages through inline nodes that carry only an id (`memoryCitation` with `itemId`, `pageMention` with `pageId`; see `syna.pages.document`). Their targets are kept in `page_references`, which feeds `GET /pages/{id}/references` (what the reader may see of each target; editors also learn how many readers of the page can follow a citation) and the backlinks of items and pages. Titles stay hidden from readers without access, backlinks never count what is hidden.
 
 Facts carry `origin` (`auto` or `manual`), `review_status` (`approved`, `pending`, `rejected`) and `verified` (confirmed by a human). Each project chooses its `fact_review_mode`: `auto` (extracted facts are saved as approved and flagged as auto-extracted) or `queue` (they wait in the review inbox until a human approves them). Only approved facts are visible to search, chat and MCP.
 

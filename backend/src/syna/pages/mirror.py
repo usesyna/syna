@@ -1,0 +1,185 @@
+"""Pages in the memory: every page has a mirror item that always reflects it.
+
+The mirror (a memory item of kind ``page``, see ``syna.memory.service.mirror_page``)
+has the project, level, title and plain text of its page, so pages are searchable
+and citable like any other memory. The page decides everything; the mirror
+follows, in two ways:
+
+* What can widen who reads the mirror, or hide it, is applied **in the
+  transaction of the page change**, by subscribers of the ``page.*`` events:
+  creating, renaming, moving (also with the subtree to another project),
+  changing the level (also the descendants raised with it), trashing, restoring
+  and purging. There is never a moment in which the mirror is more readable
+  than its page.
+* The content arrives continuously while a page is edited. ``page.change_content``
+  only marks the page (``memory_sync_requested_at``, in the same transaction as
+  the stored content) and enqueues a job a few seconds later with an idempotency
+  key: a burst of edits becomes one job that mirrors the final text and refreshes
+  the references of the page. The mark is the source of truth: a sweeper
+  enqueues the pages that stayed marked, so a lost job loses nothing.
+
+A trashed page has no readable mirror and a purged page leaves nothing.
+"""
+
+import uuid
+from datetime import timedelta
+from typing import Any
+
+from sqlalchemy import String, and_, cast, exists, func, or_, select, update
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from syna import events, jobs
+from syna.memory import service as memory
+from syna.memory.models import MemoryItem, MemoryKind
+from syna.pages import references
+from syna.pages.models import Page
+from syna.pages.service import _subtree
+
+__all__ = ["MIRROR_DELAY", "backfill", "sync_page"]
+
+# How long after a change the job runs: edits that arrive meanwhile share it.
+MIRROR_DELAY = timedelta(seconds=5)
+SYNC_TASK = "pages.sync_memory"
+
+_STRUCTURE_ACTIONS = (
+    "page.create",
+    "page.rename",
+    "page.move",
+    "page.change_level",
+    "page.trash",
+    "page.restore",
+    "page.purge",
+)
+
+_COLUMNS = (
+    Page.id,
+    Page.project_id,
+    Page.level_rank,
+    Page.title,
+    Page.created_by_id,
+    Page.updated_at,
+    Page.trashed_at,
+    Page.content_text,
+    Page.content_json,
+)
+
+
+def sync_key(page_id: uuid.UUID) -> str:
+    return f"page-memory:{page_id}"
+
+
+async def _mirror(session: AsyncSession, page: Any) -> None:
+    """Make the mirror equal to the page, as the database has it now."""
+    if page.trashed_at is not None:
+        await memory.remove_page_mirror(session, page.id)
+        return
+    await memory.mirror_page(
+        session,
+        page_id=page.id,
+        project_id=page.project_id,
+        level_rank=page.level_rank,
+        title=page.title or None,
+        body=page.content_text,
+        author_user_id=page.created_by_id,
+        updated_at=page.updated_at,
+    )
+
+
+async def _mirror_pages(session: AsyncSession, page_ids: list[uuid.UUID]) -> None:
+    await session.flush()
+    rows = await session.execute(select(*_COLUMNS).where(Page.id.in_(page_ids)).with_for_update())
+    for page in rows.all():
+        await _mirror(session, page)
+
+
+async def sync_page(session: AsyncSession, page_id: uuid.UUID) -> bool:
+    """Refresh the mirror and the references of a page from its stored content.
+
+    The job of ``page.change_content``; the caller commits. The page row is
+    locked, so an edit stored meanwhile waits and marks the page again.
+    Returns False when the page no longer exists.
+    """
+    page = (
+        await session.execute(select(*_COLUMNS).where(Page.id == page_id).with_for_update())
+    ).one_or_none()
+    if page is None:
+        return False
+    await _mirror(session, page)
+    await references.replace(session, page.id, page.content_json)
+    await session.execute(
+        update(Page)
+        .where(Page.id == page.id)
+        .values(memory_sync_requested_at=None)
+        .execution_options(synchronize_session=False)
+    )
+    return True
+
+
+async def backfill(session: AsyncSession, *, limit: int = 100) -> int:
+    """Sync up to ``limit`` pages that are marked or have no mirror; returns how many.
+
+    For pages that existed before the mirror and for a repair: call it until it
+    returns 0, committing in between.
+    """
+    has_mirror = exists().where(
+        MemoryItem.kind == MemoryKind.PAGE, MemoryItem.external_id == cast(Page.id, String)
+    )
+    ids = await session.scalars(
+        select(Page.id)
+        .where(
+            or_(
+                Page.memory_sync_requested_at.is_not(None),
+                and_(Page.trashed_at.is_(None), ~has_mirror),
+            )
+        )
+        .order_by(Page.id)
+        .limit(limit)
+    )
+    count = 0
+    for page_id in list(ids):
+        count += await sync_page(session, page_id)
+    return count
+
+
+# --- Event subscribers ------------------------------------------------------
+
+
+async def _on_structure_change(session: AsyncSession, event: events.Event) -> None:
+    if event.target_type != "page":
+        return
+    page_ids = event.payload.get("page_ids")
+    if page_ids is None:
+        page_ids = [uuid.UUID(str(event.target_id))]
+        moved = event.metadata
+        if event.action == "page.move" and moved["from"]["project_id"] != moved["to"]["project_id"]:
+            # The subtree went along: its mirrors change project with it.
+            tree = _subtree(page_ids[0])
+            page_ids = list(await session.scalars(select(tree.c.id)))
+    if event.action == "page.purge":
+        for page_id in page_ids:
+            await memory.remove_page_mirror(session, page_id, purge=True)
+        return
+    await _mirror_pages(session, [uuid.UUID(str(page_id)) for page_id in page_ids])
+
+
+async def _on_content_change(session: AsyncSession, event: events.Event) -> None:
+    if event.target_type != "page":
+        return
+    page_id = uuid.UUID(str(event.target_id))
+    await session.execute(
+        update(Page)
+        .where(Page.id == page_id)
+        .values(memory_sync_requested_at=func.now())
+        .execution_options(synchronize_session=False)
+    )
+    await jobs.enqueue(
+        session,
+        SYNC_TASK,
+        idempotency_key=sync_key(page_id),
+        delay=MIRROR_DELAY,
+        page_id=page_id,
+    )
+
+
+events.subscribe(_on_structure_change, actions=_STRUCTURE_ACTIONS)
+events.subscribe(_on_content_change, actions=["page.change_content"])

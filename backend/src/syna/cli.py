@@ -3,6 +3,7 @@
     syna admin setup-token [--rotate]    print the first-time setup token
     syna admin reset-password <email>    set a new password and end the user's sessions
     syna admin promote <email>           make a user an instance admin
+    syna pages backfill-memory           mirror the pages that are not in the memory yet
     syna worker [--concurrency N] [--queue NAME ...]
                                          run background jobs until stopped
 
@@ -28,6 +29,7 @@ from syna.db import SessionLocal, engine
 from syna.extensions import load_extensions
 from syna.instance import setup, users
 from syna.jobs import worker
+from syna.pages import mirror
 
 MIN_PASSWORD_LENGTH = 8
 
@@ -76,6 +78,14 @@ async def promote(session: AsyncSession, email: str) -> str:
     return f"{user.email} is now an instance admin."
 
 
+async def backfill_page_memory(session: AsyncSession) -> str:
+    total = 0
+    while synced := await mirror.backfill(session):
+        await session.commit()
+        total += synced
+    return f"{total} page(s) synced with the memory."
+
+
 def _read_password() -> str:
     if not sys.stdin.isatty():
         return sys.stdin.readline().rstrip("\n")
@@ -102,6 +112,12 @@ def _parser() -> argparse.ArgumentParser:
     promote_parser = commands.add_parser("promote", help="make a user an instance admin")
     promote_parser.add_argument("email")
 
+    pages = groups.add_parser("pages", help="maintenance of pages")
+    page_commands = pages.add_subparsers(dest="command", required=True)
+    page_commands.add_parser(
+        "backfill-memory", help="mirror the pages that are not in the memory yet"
+    )
+
     worker_parser = groups.add_parser("worker", help="run background jobs until stopped")
     worker_parser.add_argument(
         "--concurrency", type=int, default=4, help="jobs run at the same time (default 4)"
@@ -113,6 +129,8 @@ def _parser() -> argparse.ArgumentParser:
 
 
 def _command(args: argparse.Namespace) -> Callable[[AsyncSession], Awaitable[str]]:
+    if args.group == "pages":
+        return backfill_page_memory
     if args.command == "setup-token":
         return lambda session: setup_token(session, rotate=args.rotate)
     if args.command == "reset-password":

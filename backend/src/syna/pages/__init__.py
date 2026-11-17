@@ -9,8 +9,15 @@ What other domains may use:
 * ``syna.pages.realtime.rooms``: ``flush(page_id)`` stores the pending edits of
   a page that is being edited, ``update_text`` replaces the content of a doc
   page with a version check.
-* ``syna.pages.document``: the layout of the Yjs document and the conversions
-  to plain text and ProseMirror JSON.
+* ``syna.pages.document``: the layout of the Yjs document, the conversions
+  to plain text and ProseMirror JSON, and the inline nodes that cite memory
+  items and mention pages.
+* ``syna.pages.references``: ``references_of(page)`` (what a page cites and
+  links to), ``backlinks_of(item or page, principal)`` (the pages pointing at
+  it that the caller can open) and ``resolve`` (the references of a page as a
+  reader may see them).
+* ``syna.pages.mirror``: every page has a mirror item in the memory, kept in
+  step by the events below; ``backfill`` mirrors pages that have none.
 
 Events (``syna.events``): ``page.create``, ``page.rename``, ``page.move``,
 ``page.change_level``, ``page.trash``, ``page.restore``, ``page.purge``,
@@ -19,3 +26,6 @@ the event payload, never in the audit metadata.
 """
 
 CAPABILITIES = ("pages",)
+
+# The subscribers that keep the memory mirror in step are registered on import.
+from syna.pages import mirror as _mirror  # noqa: E402, F401
