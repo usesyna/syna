@@ -104,6 +104,9 @@ class Scenario:
     holding: asyncio.Event = field(default_factory=asyncio.Event)
     cursors: list[dict] = field(default_factory=list)
     actions_run: list[str] = field(default_factory=list)
+    # Set when the comment action starts; it then waits for ``action_release`` when given.
+    action_started: asyncio.Event = field(default_factory=asyncio.Event)
+    action_release: asyncio.Event | None = None
 
 
 class FakeConnector(Connector[FakeConfig, FakeSecrets]):
@@ -185,6 +188,9 @@ class FakeConnector(Connector[FakeConfig, FakeSecrets]):
         target=lambda input: Target(external_id=input.item),
     )
     async def comment(self, ctx: Context, input: CommentInput) -> NoteOutput:
+        self.scenario.action_started.set()
+        if self.scenario.action_release is not None:
+            await self.scenario.action_release.wait()
         self.scenario.actions_run.append(f"comment on {input.item}")
         return NoteOutput(id=f"comment-{len(self.scenario.actions_run)}")
 

@@ -783,6 +783,98 @@ async def test_github_happy_path(db: AsyncSession, world: World) -> None:
     )
 
 
+# --- Actions ----------------------------------------------------------------
+
+
+async def _comment(world: World, connection_id: uuid.UUID) -> dict:
+    """The editor comments on item 1, in a transaction of its own, as a request would."""
+    async with engine.SessionLocal() as session:
+        output = await service.run_action(
+            session,
+            world.editor.principal,
+            connection_id,
+            "comment",
+            {"item": "1", "text": "Done"},
+        )
+        await session.commit()
+        return output
+
+
+async def _raise(world: World, item_id: uuid.UUID, *, commit: asyncio.Event | None = None):
+    async with engine.SessionLocal() as session:
+        await memory_service.raise_level(session, world.admin.principal, item_id, 20)
+        if commit is not None:
+            await commit.wait()
+        await session.commit()
+
+
+async def test_a_level_raise_waits_for_an_action_on_the_item_in_flight(
+    db: AsyncSession, world: World, monkeypatch
+) -> None:
+    scenario = install(monkeypatch, Scenario(pages=[[item(1)]], action_release=asyncio.Event()))
+    connection_id = await connect(db, world, level_rank=10)
+    await sync(connection_id)
+    item_id = (await items_of(db, connection_id))["1"].id
+    await db.commit()
+
+    action = asyncio.create_task(_comment(world, connection_id))
+    await asyncio.wait_for(scenario.action_started.wait(), 5)
+    raising = asyncio.create_task(_raise(world, item_id))
+    try:
+        await asyncio.sleep(0.5)
+        # The action reached the source while the editor could read the item: the raise waits.
+        assert not raising.done()
+    finally:
+        scenario.action_release.set()
+        done = await asyncio.wait_for(asyncio.gather(action, raising, return_exceptions=True), 5)
+
+    assert done[0]["id"] == "comment-1"
+    assert done[1] is None
+    assert (await items_of(db, connection_id))["1"].level_rank == 20
+
+
+async def test_an_action_waits_for_a_level_raise_under_way_then_is_refused(
+    db: AsyncSession, world: World, monkeypatch
+) -> None:
+    scenario = install(monkeypatch, Scenario(pages=[[item(1)]]))
+    connection_id = await connect(db, world, level_rank=10)
+    await sync(connection_id)
+    item_id = (await items_of(db, connection_id))["1"].id
+    await db.commit()
+
+    commit = asyncio.Event()
+    raising = asyncio.create_task(_raise(world, item_id, commit=commit))
+    await asyncio.sleep(0.3)
+    action = asyncio.create_task(_comment(world, connection_id))
+    try:
+        await asyncio.sleep(0.5)
+        assert not action.done()
+    finally:
+        commit.set()
+        done = await asyncio.wait_for(asyncio.gather(raising, action, return_exceptions=True), 5)
+
+    assert done[0] is None
+    assert isinstance(done[1], ApiError)
+    assert done[1].code == "connection.action_target_not_found"
+    assert scenario.actions_run == []
+
+
+async def test_an_action_the_source_does_not_finish_in_time_is_a_failure(
+    db: AsyncSession, world: World, monkeypatch
+) -> None:
+    scenario = install(monkeypatch, Scenario(pages=[[item(1)]], action_release=asyncio.Event()))
+    connection_id = await connect(db, world, level_rank=10)
+    await sync(connection_id)
+    monkeypatch.setattr(service, "ACTION_TIMEOUT_SECONDS", 0.3)
+
+    with pytest.raises(ConnectionFailure) as failure:
+        await _comment(world, connection_id)
+
+    assert failure.value.problem.code == "source_unavailable"
+    assert "did not answer in time" in failure.value.problem.message
+    assert scenario.actions_run == []
+
+
 async def _jira(db: AsyncSession, world: World) -> tuple[uuid.UUID, MockSource]:
     """A Jira connection of Acme that imported DOCS-1, which Jira restricts."""
     site = "https://acme.atlassian.net"
