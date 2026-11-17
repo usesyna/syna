@@ -65,8 +65,18 @@ export function activeFilters(state: SearchState): FilterName[] {
   return FILTERS.filter((name) => Boolean(state[name]))
 }
 
+/** The same search without any filter; every filter is named, so that merging it clears them. */
 export function withoutFilters(state: SearchState): SearchState {
-  return { q: state.q, all: state.all, verified: false }
+  return {
+    q: state.q,
+    all: state.all,
+    kind: undefined,
+    source: undefined,
+    project: undefined,
+    workspace: undefined,
+    date: undefined,
+    verified: false,
+  }
 }
 
 /** The request for the state; dates are rounded to the hour so the cache keeps working. */
