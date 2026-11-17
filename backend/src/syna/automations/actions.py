@@ -1338,6 +1338,7 @@ async def _digest_channel(ctx: RunContext, since: datetime) -> None:
             .limit(action.max_items)
         )
     )
+    ctx.inputs.update(item.id for item in changed)
     changed = await _caller_reads(ctx, changed)
     ctx.read += len(changed)
     statements = await _digest_statements(ctx, changed, channel=channel)

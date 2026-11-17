@@ -413,3 +413,28 @@ async def test_runs_that_post_in_a_channel_are_only_for_who_reads_the_channel(
         assert rule["id"] not in {entry["id"] for entry in listed["rules"]}
     opted, _ = await api.token(world.admin, include_conversations=True)
     assert len((await opted.get(url)).json()["items"]) == 1
+
+
+async def test_a_run_that_posted_a_digest_is_hidden_from_who_no_longer_reads_a_source(
+    world: World, db: AsyncSession
+) -> None:
+    channel = await create_channel(world.admin, world.general, "weekly", level_rank=10)
+    rule = await create_rule(
+        world.admin,
+        world.acme,
+        name="Weekly",
+        project_id=world.general,
+        trigger={"type": "manual"},
+        action={"type": "digest", "target": "channel", "conversation_id": channel["id"]},
+    )
+    item = await note(db, world.editor, world.general, "Roadmap", "Q3.", level_rank=0)
+    assert (await world.admin.client.post(f"/automation-rules/{rule['id']}/run")).is_success
+    await run_due()
+    url = f"/automation-rules/{rule['id']}/runs"
+    assert len((await world.editor.client.get(url)).json()["items"]) == 1
+
+    # The editor (clearance 10) still reads the channel, no longer what the run read.
+    await memory.raise_level(db, world.owner.principal, item.id, 20)
+    await db.commit()
+    assert (await world.editor.client.get(url)).json()["items"] == []
+    assert len((await world.admin.client.get(url)).json()["items"]) == 1
