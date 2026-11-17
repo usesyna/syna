@@ -636,7 +636,7 @@
     "sources": "Fonti",
     "source": "Fonte {{number}}",
     "sourceNamed": "Fonte {{number}}: {{title}}",
-    "askPrivately": "Chiedi a Syna per conto tuo per cercare in tutto ciò che puoi leggere.",
+    "askPrivately": "Chiedi a Syna in privato: cerca in tutto ciò che puoi leggere.",
     "openModels": "Apri Modelli",
     "reply": {
       "not_covered": "Niente di ciò che tutti qui possono leggere risponde a questa domanda, quindi preferisco non tirare a indovinare.",

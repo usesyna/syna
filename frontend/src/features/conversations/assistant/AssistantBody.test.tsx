@@ -78,7 +78,7 @@ describe('AssistantBody', () => {
       ),
     )
     expect(screen.getByText(/Niente di ciò che tutti qui possono leggere/)).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: /Chiedi a Syna per conto tuo/ })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: /Chiedi a Syna in privato/ })).toHaveAttribute(
       'href',
       '/w/acme/ask',
     )
