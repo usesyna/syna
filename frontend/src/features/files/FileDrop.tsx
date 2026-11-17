@@ -107,13 +107,12 @@ interface DropOverlayProps {
 
 /** Covers the area a file is about to be dropped on, so the drop has an obvious target. */
 export function DropOverlay({ visible, title, hint, className }: DropOverlayProps) {
+  if (!visible) return null
   return (
     <div
-      aria-hidden={!visible}
       className={cn(
         'pointer-events-none absolute inset-0 z-30 grid place-items-center p-4',
-        'transition-opacity duration-(--duration-fast) ease-out motion-reduce:transition-none',
-        visible ? 'opacity-100' : 'opacity-0',
+        'transition-opacity duration-(--duration-fast) ease-out starting:opacity-0 motion-reduce:transition-none',
         className,
       )}
     >
