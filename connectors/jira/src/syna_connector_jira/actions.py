@@ -4,6 +4,7 @@ import re
 from typing import Annotated, Any
 
 from pydantic import AfterValidator, BaseModel, Field
+from syna_connector_sdk import ItemType, Target
 
 from .config import ProjectKey
 
@@ -85,3 +86,8 @@ def text_to_adf(text: str) -> dict[str, Any]:
         if content:
             paragraphs.append({"type": "paragraph", "content": content})
     return {"type": "doc", "version": 1, "content": paragraphs}
+
+
+def issue_target(input: AddCommentInput | TransitionIssueInput) -> Target:
+    """The issue an action changes, as the connection imported it."""
+    return Target(metadata={"key": input.issue}, type=ItemType.ISSUE)

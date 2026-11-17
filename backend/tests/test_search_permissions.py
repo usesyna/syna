@@ -6,7 +6,10 @@ model treats both as birds), so each check covers the full text and the vector
 paths of the query.
 """
 
+import asyncio
 import uuid
+from collections.abc import Awaitable, Callable, Coroutine
+from typing import Any
 
 import pytest
 from httpx import AsyncClient
@@ -14,13 +17,21 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.audiences import service as audiences
+from syna.db import SessionLocal
 from syna.memory import service as memory
 from syna.memory.models import FactOrigin, MemoryItem
 from syna.permissions import Principal
 from syna.search import service as search_service
 
 from .conftest import Actor, Api, World
-from .search_support import FakeEmbeddings, imported, install_embeddings, note, run_jobs
+from .search_support import (
+    FakeEmbeddings,
+    imported,
+    install_embeddings,
+    note,
+    run_jobs,
+    search,
+)
 
 CODES = ("public", "internal", "restricted", "confidential", "secret", "dm", "other")
 
@@ -179,6 +190,137 @@ async def test_a_raised_level_and_the_trash_apply_to_the_next_query(
     assert await both(world.editor.client) == {"dm", "other"}
     assert await both(world.viewer.client) == set()
     assert "public" not in await both(world.owner.client)
+
+
+async def while_embedding_the_query[T](
+    embedder: FakeEmbeddings, query: Coroutine[Any, Any, T], change: Callable[[], Awaitable[None]]
+) -> T:
+    """Run ``query`` and commit ``change`` while the provider holds the query's embedding."""
+    embedder.hold()
+    running = asyncio.create_task(query)
+    await embedder.held.wait()
+    await change()
+    embedder.release()
+    return await running
+
+
+@pytest.mark.parametrize("change", ["raise", "trash", "membership", "token_cap"])
+async def test_access_lost_during_the_query_embedding_leaves_no_trace(
+    api: Api,
+    db: AsyncSession,
+    world: World,
+    corpus: dict[str, uuid.UUID],
+    embedder: FakeEmbeddings,
+    change: str,
+) -> None:
+    """Hits, facets, labels and the cursor are those of a search started afterwards."""
+    client, limit = world.editor.client, 3
+    if change == "membership":
+        response = await world.owner.client.post(
+            f"/projects/{world.secret}/members", json={"user_id": str(world.editor.id)}
+        )
+        assert response.status_code == 201, response.text
+        limit = 4
+    elif change == "token_cap":
+        client, _ = await api.token(world.owner, max_level_rank=10)
+
+    async def apply() -> None:
+        if change == "membership":
+            response = await world.owner.client.delete(
+                f"/projects/{world.secret}/members/{world.editor.id}"
+            )
+            assert response.status_code == 204, response.text
+            return
+        if change == "trash":
+            await memory.trash_item(db, world.owner.principal, corpus["internal"])
+        else:
+            await memory.raise_level(db, world.owner.principal, corpus["internal"], 20)
+        await db.commit()
+
+    params = {"q": "falcon", "limit": limit}
+    response = await while_embedding_the_query(
+        embedder, client.get("/search", params=params), apply
+    )
+    assert response.status_code == 200, response.text
+
+    fresh = await search(client, **params)
+    assert len(fresh["hits"]) == limit
+    assert fresh["next_cursor"] is None
+    assert response.json() == fresh
+
+
+@pytest.mark.parametrize("change", ["raise", "trash", "membership", "ceiling"])
+async def test_passages_follow_access_lost_during_the_query_embedding(
+    db: AsyncSession,
+    world: World,
+    corpus: dict[str, uuid.UUID],
+    embedder: FakeEmbeddings,
+    change: str,
+) -> None:
+    async def apply() -> None:
+        if change == "membership":
+            response = await world.owner.client.delete(
+                f"/workspaces/{world.acme}/members/{world.editor.id}"
+            )
+            assert response.status_code == 204, response.text
+            return
+        if change == "ceiling":
+            response = await world.owner.client.patch(
+                f"/workspaces/{world.acme}/settings", json={"external_processing_max_rank": 0}
+            )
+            assert response.status_code == 200, response.text
+            return
+        if change == "trash":
+            await memory.trash_item(db, world.owner.principal, corpus["internal"])
+        else:
+            await memory.raise_level(db, world.owner.principal, corpus["internal"], 20)
+        await db.commit()
+
+    async def passages() -> list:
+        async with SessionLocal() as session:
+            return await search_service.retrieve(session, world.editor.principal, "falcon", k=20)
+
+    raced = await while_embedding_the_query(embedder, passages(), apply)
+
+    assert "internal" not in {_code(passage.title) for passage in raced}
+    assert raced == await passages()
+
+
+async def test_shared_passages_follow_access_lost_during_the_query_embedding(
+    db: AsyncSession, world: World, corpus: dict[str, uuid.UUID], embedder: FakeEmbeddings
+) -> None:
+    readers = [world.editor.principal, world.admin.principal]
+
+    async def apply() -> None:
+        await memory.raise_level(db, world.owner.principal, corpus["internal"], 20)
+        await db.commit()
+
+    async def passages() -> list:
+        async with SessionLocal() as session:
+            return await search_service.retrieve_shared(
+                session, readers, "falcon", workspace_id=uuid.UUID(world.acme), k=20
+            )
+
+    raced = await while_embedding_the_query(embedder, passages(), apply)
+
+    assert {_code(passage.title) for passage in raced} == {"public"}
+    assert raced == await passages()
+
+
+async def test_a_cursor_issued_before_a_revocation_reveals_nothing_after_it(
+    world: World, corpus: dict[str, uuid.UUID]
+) -> None:
+    first = await search(world.editor.client, "falcon", limit=1)
+    assert first["next_cursor"] is not None
+    removed = await world.owner.client.delete(f"/workspaces/{world.acme}/members/{world.editor.id}")
+    assert removed.status_code == 204
+
+    replayed = await search(world.editor.client, "falcon", limit=1, cursor=first["next_cursor"])
+
+    # The next page of what the editor reads now: only the item of the other workspace.
+    now = await search(world.editor.client, "falcon", limit=1)
+    assert [_code(hit["title"]) for hit in now["hits"]] == ["other"]
+    assert replayed == {**now, "hits": [], "next_cursor": None}
 
 
 async def test_facts_waiting_for_review_are_not_found(

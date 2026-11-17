@@ -18,6 +18,12 @@ Public API
   the ``storage.purge_trash`` job, and those of deleted owners at once by the
   ``storage.purge`` job: both delete the blob first, then the row, so a blob the
   store fails to delete keeps its row for the next run.
+* ``service.create_owned_attachment``: a file that belongs to an object of
+  another domain (a message of a conversation) rather than to a project. It
+  has no project and no level, so it is out of reach of the access scope and
+  of the attachment endpoints: the owning domain authorizes every read,
+  serves the file with :func:`syna.storage.download.content_response` and
+  deletes it with ``purge_attachments``.
 
 Uploads are limited to ``SYNA_UPLOAD_MAX_MB``. File names are sanitized for
 display and never used as paths: storage keys are generated.

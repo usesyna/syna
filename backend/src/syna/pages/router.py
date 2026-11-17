@@ -11,7 +11,7 @@ from syna.auth.principal import PrincipalDep
 from syna.db import SessionDep
 from syna.memory.access import get_readable
 from syna.pages import document, realtime, references, service
-from syna.pages.models import Page, PageKind, PageRevision, PageRevisionKind
+from syna.pages.models import DOCUMENT_KINDS, Page, PageRevision, PageRevisionKind
 from syna.pages.realtime import rooms
 from syna.pages.schemas import (
     PageBacklink,
@@ -60,9 +60,10 @@ Purgeable = Annotated[PageAccess, Depends(_page(Role.ADMIN, in_trash=True))]
 
 
 def _require_doc(found: PageAccess) -> None:
-    if found.page.kind is not PageKind.DOC:
+    if found.page.kind not in DOCUMENT_KINDS:
         raise HTTPException(
-            status.HTTP_409_CONFLICT, "Only the content of a doc page can be replaced over HTTP"
+            status.HTTP_409_CONFLICT,
+            "Only the content of a doc page or a row can be replaced over HTTP",
         )
 
 
@@ -255,8 +256,11 @@ async def update_page_content(
 
 @router.get("/pages/{page_id}/revisions")
 async def list_page_revisions(found: Readable, session: SessionDep) -> list[PageRevisionOut]:
-    """Past states of the page, newest first."""
-    # A revision kept while the page was above the caller's clearance is left out.
+    """Past states of the page, newest first.
+
+    A revision kept while the page was more confidential than the caller's
+    clearance is left out without a trace.
+    """
     return await service.list_revisions(session, found.principal, found.page.id)
 
 
@@ -281,7 +285,7 @@ async def get_page_revision(
         session, found.principal, found.page.id, revision_id
     )
     text, content = "", None
-    if found.page.kind is PageKind.DOC:
+    if found.page.kind in DOCUMENT_KINDS:
         text, content = document.derive(document.load(revision.state))
     return PageRevisionDetail(
         **service.revision_out(revision, created_by_name, restored_from_shown).model_dump(),
@@ -298,11 +302,11 @@ async def restore_page_revision(
 ) -> PageRevisionOut:
     """Make the page equal to a revision. Returns the new revision that records it.
 
-    Nothing is lost: what the page held is kept as a revision first.
+    Nothing is lost: what the page held is kept as a revision first. A
+    revision kept while the page was more confidential brings the page back
+    to that level first (an ordinary, audited raise): restoring never shows
+    old content to more people than could read it.
     """
-    # A revision kept while the page was more confidential brings the page back to
-    # that level first (an ordinary, audited raise): restoring never shows old
-    # content to more people than could read it.
     _require_doc(found)
     revision, _, _ = await service.get_revision(
         session, found.principal, found.page.id, revision_id

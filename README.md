@@ -82,12 +82,13 @@ These rules hold for every feature, including background jobs, chat and MCP.
 ### Authentication
 
 - Local accounts (email and password, argon2) and OIDC single sign-on.
-- Two-step verification for local accounts: time-based codes from an authenticator app plus recovery codes. A workspace can require it from its members.
-- The first account created on a fresh instance becomes the instance admin; setup is protected by a one-time setup token. After that, accounts are created by invitation (a link `<SYNA_PUBLIC_BASE_URL>/invite/<token>` that can be copied, emailed only when SMTP is configured) or by OIDC just-in-time provisioning for allowed domains, which maps to a default workspace, role and clearance.
+- Two-step verification for local accounts: time-based codes from an authenticator app plus recovery codes. A workspace can require it from its members: until they turn it on, their sessions and tokens do not reach that workspace (a session opened through single sign-on satisfies it). With it on, creating an access token or changing the password needs a second step confirmed in the last ten minutes.
+- The first account created on a fresh instance becomes the instance admin; setup is protected by a one-time setup token. After that, accounts are created by invitation (a link `<SYNA_PUBLIC_BASE_URL>/invite/<token>` that can be copied, emailed only when SMTP is configured) or by OIDC just-in-time provisioning for allowed domains. A provisioned account gets its personal workspace and no password; its other workspaces come from invitations, and a pending invitation for its email is accepted when it is created.
+- OIDC identity providers (issuer, client id and encrypted secret, scopes, allowed email domains, enabled) are managed by the instance admin. Sign-in uses the authorization code flow with PKCE; the redirect URI to register is `<SYNA_PUBLIC_BASE_URL>/api/v1/auth/oidc/callback`, and the email must be verified by the provider. An identity is linked to an account by issuer and subject. An existing account with the same email is linked only by a provider whose allowed domains include that email: any other provider could claim the address and take the account over. An account without a password can set one from a recent session.
 - The instance admin is an operator: users, identity providers, instance defaults, jobs and backups. The role gives no access to workspace content; content is reached only through workspace membership.
 - Browser sessions use an httpOnly cookie backed by a server-side session row.
 - Personal access tokens (PAT) authenticate API and MCP clients. A token is scoped to one workspace or to all workspaces of its owner, and is either read-only or read-write. Tokens inherit the role and clearance of their owner, and may also be limited to some projects and to a maximum level.
-- A command line (`syna admin ...`) covers recovery: resetting a password and promoting an instance admin.
+- A command line (`syna admin ...`) covers recovery: resetting a password, turning off the two-step verification of a locked-out person and promoting an instance admin.
 
 ### Content
 
@@ -161,7 +162,7 @@ A connector is a Python package that registers itself in the `syna.connectors` e
 
 A connection is a configured instance of a connector. It is either shared (created by an admin for a workspace or project) or personal (owned by one user). Each connection defines the target project, the default confidentiality level of what it imports, the sync interval and its encrypted secrets. A generic webhook connector and an authenticated ingest API accept arbitrary content.
 
-First-party connectors are members of the uv workspace and dependencies of the backend, so they are installed with it; a new one is added to `connectors/` and to the dependencies and `[tool.uv.sources]` of `backend/pyproject.toml`. Each connection receives webhooks at `POST /api/v1/hooks/{hook_id}`, an unguessable address shown in its settings.
+First-party connectors are members of the uv workspace and dependencies of the backend, so they are installed with it; a new one is added to `connectors/` and to the dependencies and `[tool.uv.sources]` of `backend/pyproject.toml`. Each connection receives webhooks at `POST /api/v1/hooks/{hook_id}`, an unguessable address shown in its settings. Connectors reach their sources through `syna.net`: https on public addresses only, every redirect checked, unless the operator allows a host on a private network such as an internal Jira (`SYNA_CONNECTOR_ALLOWED_HOSTS`).
 
 ### Automations
 
@@ -180,7 +181,7 @@ Pages and whiteboards are collaborative. Documents are synchronized with Yjs (py
 - **Access.** The connection goes through `syna.permissions` like any request. Viewers receive the document and share their cursor, but the server drops their document updates. Access is checked again every few seconds, and at once after a change made through the API: a suspended or removed member, a trashed page or a page raised above the clearance closes the connection. Close code `4401` means not signed in and `4403` no access; the provider does not reconnect after either.
 - **Persistence.** The server holds the authoritative document while a page is open and stores it two seconds after the last change, at least every ten seconds while changes keep coming, and when the last client leaves. Text and snapshot are derived on the server, never taken from a client. While a page is edited the state being replaced is kept as a revision at most every ten minutes; restoring a revision is an ordinary edit that connected editors receive.
 - **Whiteboards.** `WS /api/v1/realtime/whiteboards/{whiteboard_id}` works the same way (`new WebsocketProvider("wss://<host>/api/v1/realtime/whiteboards", id, ydoc)`). The scene lives in two root maps of the document: `elements` (element id to a `Y.Map` with `el`, the Excalidraw element, and `pos`, a fractional index for the z-order) and `files` (Excalidraw file id to a reference `{attachmentId, mimeType, created}` to an uploaded image, never the image). Details in `syna.whiteboards.document`.
-- **Limits.** A client sending an update over `SYNA_REALTIME_MAX_UPDATE_BYTES`, one that makes the document exceed `SYNA_REALTIME_MAX_DOCUMENT_BYTES`, or more than `SYNA_REALTIME_MAX_MESSAGES_PER_SECOND` messages per second is disconnected with a reason (`4413` too large, `4429` too many messages): nothing is stored from it. As with `4401` and `4403`, the client should not reconnect.
+- **Limits.** A client sending a message over `SYNA_REALTIME_MAX_UPDATE_BYTES` (document or presence), an update that makes the document exceed `SYNA_REALTIME_MAX_DOCUMENT_BYTES`, a presence state over `SYNA_REALTIME_MAX_AWARENESS_BYTES` (64 KiB), more than `SYNA_REALTIME_MAX_AWARENESS_CLIENTS` (4) presence client ids over the life of one connection, or more than `SYNA_REALTIME_MAX_MESSAGES_PER_SECOND` messages per second is disconnected with a reason (`4413` too large, `4429` too many): nothing is stored or relayed from it, and its presence is removed when it leaves. As with `4401` and `4403`, the client should not reconnect.
 - **Revocation.** Besides the periodic check, a committed change that can revoke access (member removed, suspended or changed, project membership or visibility changed, account deactivated, sign-out) checks every open connection again at once: nothing is applied from or sent to a connection until it passes, and one that lost access is closed with `4403`.
 - **One process.** Open documents live in the memory of the API process, so the API runs as a single process for now. Running several needs every connection of a page, and the HTTP writes to it, to reach the same process (routing by page id at the proxy), or a channel that relays updates and awareness between processes (PostgreSQL `LISTEN/NOTIFY` or Redis) with one of them storing each page.
 
@@ -188,7 +189,7 @@ Pages and whiteboards are collaborative. Documents are synchronized with Yjs (py
 
 Workspace owners and admins get:
 
-- **People:** invites one by one or in bulk with role, clearance and projects; pending invites with revoke and expiry; deactivation and removal.
+- **People:** invites one by one or in bulk with role, clearance and projects; pending invites with revoke, expiry and a new link (the previous one stops working); deactivation and removal.
 - **Access overview:** members by projects with effective role and clearance, "what can this person see" and "who can see this project, up to which level".
 - **Sources:** a guided connection setup that scopes what is imported and estimates the volume before the first sync; health per connection (last success, next run, counts, last error in plain language with a fix); run history, pause and retry; a webhook helper with URL, secret and last event received.
 - **Models and usage:** provider settings with a test button, the external processing ceiling, and usage per feature and member.
@@ -265,9 +266,11 @@ make worker            # run the background jobs worker (another terminal)
 
 Interactive API documentation is served at `http://localhost:8010/api/v1/docs`. On a fresh database, `POST /api/v1/auth/setup` creates the instance admin; it requires the setup token, which is `SYNA_SETUP_TOKEN` when set and otherwise a random token written to the API log at startup. `GET /api/v1/instance` tells whether setup is still required and what the instance offers.
 
-The `syna` command line covers recovery, from the `backend` environment (`uv run --directory backend syna ...`): `syna admin setup-token [--rotate]`, `syna admin reset-password <email>` and `syna admin promote <email>`. `syna worker [--concurrency N]` runs the background jobs; several workers can run at once.
+The `syna` command line covers recovery, from the `backend` environment (`uv run --directory backend syna ...`): `syna admin setup-token` (prints a new token: only the hash of the generated one is stored, so the previous one stops working), `syna admin reset-password <email>`, `syna admin reset-two-step <email>` and `syna admin promote <email>`. `syna worker [--concurrency N]` runs the background jobs; several workers can run at once.
 
 Background work goes through `syna.jobs` (Procrastinate on PostgreSQL): a domain declares its tasks in `tasks.py` and enqueues them in the transaction of the change. Work that must eventually happen keeps a state column on its rows and a sweeper that enqueues stale rows again; the module docstring describes the pattern. Model calls go through `syna.llm`, files through `syna.storage`, secrets through `syna.crypto`.
+
+What connected clients must see live goes through `syna.realtime`: a domain publishes an event to its recipients (people, a workspace, a project at a level, or a kind the domain registers) in the transaction of the change, and every API process delivers it over the WebSocket stream at `/api/v1/realtime` to the connected people who may receive it at that moment. The protocol (envelope, cursor, resume, close codes) is in the module docstring; the events of messaging are listed in `syna.messaging`.
 
 Other targets:
 

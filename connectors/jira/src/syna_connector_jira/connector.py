@@ -39,6 +39,7 @@ from .actions import (
     CreateIssueInput,
     TransitionedIssue,
     TransitionIssueInput,
+    issue_target,
     text_to_adf,
 )
 from .config import JiraConfig, JiraSecrets
@@ -383,7 +384,7 @@ class JiraConnector(Connector[JiraConfig, JiraSecrets]):
         created = response.json()
         return CreatedIssue(id=created["id"], key=created["key"], url=_browse(ctx, created["key"]))
 
-    @action(description="Add a comment to an issue of the connection.")
+    @action(description="Add a comment to an issue of the connection.", target=issue_target)
     async def add_comment(self, ctx: JiraContext, input: AddCommentInput) -> AddedComment:
         _in_connection(ctx, _project_of(input.issue))
         response = await self._request(
@@ -405,7 +406,10 @@ class JiraConnector(Connector[JiraConfig, JiraSecrets]):
             id=comment_id, url=f"{_browse(ctx, input.issue)}?focusedCommentId={comment_id}"
         )
 
-    @action(description="Move an issue of the connection to another status of its workflow.")
+    @action(
+        description="Move an issue of the connection to another status of its workflow.",
+        target=issue_target,
+    )
     async def transition_issue(
         self, ctx: JiraContext, input: TransitionIssueInput
     ) -> TransitionedIssue:

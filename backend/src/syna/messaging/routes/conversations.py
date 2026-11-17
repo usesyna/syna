@@ -1,0 +1,204 @@
+"""Channels, direct conversations, their settings and members."""
+
+import uuid
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, Query, Response, status
+
+from syna.auth.principal import PrincipalDep
+from syna.db import SessionDep
+from syna.errors import responses
+from syna.messaging import conversations
+from syna.messaging.access import ConversationDep
+from syna.messaging.schemas import (
+    ChannelCreate,
+    ConversationAudiencePreview,
+    ConversationMemberOut,
+    ConversationOut,
+    ConversationUpdate,
+    DirectOpen,
+    MemberAdd,
+    PreferencesUpdate,
+)
+from syna.permissions import (
+    ProjectAccess,
+    Role,
+    WorkspaceAccess,
+    require_project_role,
+    require_workspace_role,
+)
+
+router = APIRouter()
+
+AsWorkspaceMember = Annotated[WorkspaceAccess, Depends(require_workspace_role(Role.VIEWER))]
+AsProjectEditor = Annotated[ProjectAccess, Depends(require_project_role(Role.EDITOR))]
+
+
+@router.post(
+    "/projects/{project_id}/channels",
+    status_code=status.HTTP_201_CREATED,
+    responses=responses(403, 409, 422),
+)
+async def create_channel(
+    payload: ChannelCreate, access: AsProjectEditor, principal: PrincipalDep, session: SessionDep
+) -> ConversationOut:
+    """Create a channel in a project, at a level within the caller's clearance."""
+    created = await conversations.create_channel(session, principal, access, payload)
+    await session.commit()
+    return await conversations.describe(session, created)
+
+
+@router.get("/workspaces/{workspace_id}/conversations")
+async def list_conversations(
+    access: AsWorkspaceMember,
+    principal: PrincipalDep,
+    session: SessionDep,
+    include_archived: bool = False,
+) -> list[ConversationOut]:
+    """The channels the caller joined and their direct conversations, with unread counts."""
+    return await conversations.list_mine(
+        session, principal, access.workspace_id, include_archived=include_archived
+    )
+
+
+@router.get("/workspaces/{workspace_id}/channels")
+async def browse_channels(
+    access: AsWorkspaceMember,
+    principal: PrincipalDep,
+    session: SessionDep,
+    q: Annotated[str | None, Query(max_length=80, description="Part of the name.")] = None,
+    project_id: uuid.UUID | None = None,
+    limit: Annotated[int, Query(ge=1, le=200)] = 100,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> list[ConversationOut]:
+    """The channels the caller can read, joined or not: public channels of their projects
+    up to their clearance, and the private channels they are a member of."""
+    return await conversations.browse_channels(
+        session,
+        principal,
+        access.workspace_id,
+        query=q,
+        project_id=project_id,
+        limit=limit,
+        offset=offset,
+    )
+
+
+@router.post("/workspaces/{workspace_id}/direct-conversations", responses=responses(403, 404, 422))
+async def open_direct_conversation(
+    payload: DirectOpen,
+    access: AsWorkspaceMember,
+    principal: PrincipalDep,
+    session: SessionDep,
+    response: Response,
+) -> ConversationOut:
+    """Open the direct or group conversation with these people: 201 when it is new."""
+    opened, created = await conversations.open_direct(session, principal, access, payload.user_ids)
+    await session.commit()
+    response.status_code = status.HTTP_201_CREATED if created else status.HTTP_200_OK
+    return await conversations.describe(session, opened)
+
+
+@router.get("/conversations/{conversation_id}")
+async def get_conversation(access: ConversationDep, session: SessionDep) -> ConversationOut:
+    return await conversations.describe(session, access)
+
+
+@router.patch("/conversations/{conversation_id}", responses=responses(403, 409, 422))
+async def update_conversation(
+    payload: ConversationUpdate,
+    access: ConversationDep,
+    principal: PrincipalDep,
+    session: SessionDep,
+) -> ConversationOut:
+    """Change the settings of a channel (managers). Lowering the level or making it public
+    needs `confirm_widening`."""
+    await conversations.update(session, principal, access, payload)
+    await session.commit()
+    return await conversations.describe(session, access)
+
+
+@router.get("/conversations/{conversation_id}/audience-preview", responses=responses(403, 409))
+async def preview_conversation_audience(
+    access: ConversationDep,
+    session: SessionDep,
+    level_rank: Annotated[int | None, Query(ge=0)] = None,
+    is_private: bool | None = None,
+) -> ConversationAudiencePreview:
+    """Who would gain or lose the channel with another level or visibility (managers)."""
+    return await conversations.audience_preview(
+        session, access, level_rank=level_rank, is_private=is_private
+    )
+
+
+@router.post("/conversations/{conversation_id}/archive", responses=responses(403, 409))
+async def archive_conversation(access: ConversationDep, session: SessionDep) -> ConversationOut:
+    await conversations.set_archived(session, access, True)
+    await session.commit()
+    return await conversations.describe(session, access)
+
+
+@router.post("/conversations/{conversation_id}/unarchive", responses=responses(403, 409))
+async def unarchive_conversation(access: ConversationDep, session: SessionDep) -> ConversationOut:
+    await conversations.set_archived(session, access, False)
+    await session.commit()
+    return await conversations.describe(session, access)
+
+
+@router.post("/conversations/{conversation_id}/join", responses=responses(409))
+async def join_conversation(access: ConversationDep, session: SessionDep) -> ConversationOut:
+    """Join a channel the caller can read."""
+    joined = await conversations.ensure_member(session, access)
+    await session.commit()
+    return await conversations.describe(session, joined)
+
+
+@router.post(
+    "/conversations/{conversation_id}/leave",
+    status_code=status.HTTP_204_NO_CONTENT,
+    responses=responses(404, 409),
+)
+async def leave_conversation(access: ConversationDep, session: SessionDep) -> None:
+    await conversations.remove_member(session, access, access.user_id)
+    await session.commit()
+
+
+@router.get("/conversations/{conversation_id}/members")
+async def list_conversation_members(
+    access: ConversationDep, session: SessionDep
+) -> list[ConversationMemberOut]:
+    return await conversations.list_members(session, access.conversation)
+
+
+@router.put(
+    "/conversations/{conversation_id}/members/{user_id}", responses=responses(403, 409, 422)
+)
+async def set_conversation_member(
+    user_id: uuid.UUID, payload: MemberAdd, access: ConversationDep, session: SessionDep
+) -> ConversationMemberOut:
+    """Add a person to a channel, or change whether they manage it."""
+    member = await conversations.set_member(session, access, user_id, is_manager=payload.is_manager)
+    await session.commit()
+    return conversations.member_out(member)
+
+
+@router.delete(
+    "/conversations/{conversation_id}/members/{user_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    responses=responses(403, 404, 409),
+)
+async def remove_conversation_member(
+    user_id: uuid.UUID, access: ConversationDep, session: SessionDep
+) -> None:
+    await conversations.remove_member(session, access, user_id)
+    await session.commit()
+
+
+@router.patch("/conversations/{conversation_id}/preferences", responses=responses(409))
+async def update_conversation_preferences(
+    payload: PreferencesUpdate, access: ConversationDep, session: SessionDep
+) -> ConversationOut:
+    """What the caller is notified of in this conversation, and whether it is muted."""
+    await conversations.set_preferences(session, access, notify=payload.notify, muted=payload.muted)
+    await session.commit()
+    return await conversations.describe(session, access)

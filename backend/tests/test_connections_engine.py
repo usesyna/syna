@@ -17,6 +17,7 @@ from syna_connector_sdk.testing import MockSource
 
 from syna.audit.models import AuditEvent
 from syna.connections import engine, registry, service, tasks
+from syna.connections.errors import ConnectionFailure
 from syna.connections.models import (
     ConnectionRun,
     ConnectionScope,
@@ -24,6 +25,8 @@ from syna.connections.models import (
     RestrictionState,
     RunStatus,
 )
+from syna.errors import ApiError
+from syna.memory import service as memory_service
 from syna.memory.models import MemoryItem, TrashReason
 
 from .conftest import World
@@ -208,6 +211,67 @@ async def test_two_runs_of_a_connection_never_overlap(
     assert len(scenario.cursors) == 1
 
 
+async def _held(world: World, monkeypatch, db: AsyncSession) -> tuple:
+    """A sync of two pages, held before its second page; returns what drives it."""
+    scenario = install(monkeypatch, Scenario(pages=[[item(1)], [item(2)]]))
+    connection_id = await connect(db, world)
+    resume = asyncio.Event()
+    scenario.hold_at[1] = resume
+    running = asyncio.create_task(engine.run_sync(connection_id, force=True))
+    await asyncio.wait_for(scenario.holding.wait(), 5)
+    return scenario, connection_id, resume, running
+
+
+async def test_a_new_target_stops_the_running_sync_before_its_next_write(
+    db: AsyncSession, world: World, monkeypatch
+) -> None:
+    scenario, connection_id, resume, running = await _held(world, monkeypatch, db)
+
+    response = await world.admin.client.patch(
+        f"/connections/{connection_id}", json={"level_rank": 20}
+    )
+    assert response.status_code == 200
+    resume.set()
+    run_id = await running
+
+    async with engine.SessionLocal() as session:
+        stopped = await session.get(ConnectionRun, run_id)
+    assert stopped.status is RunStatus.INTERRUPTED
+    assert stopped.message.startswith("Stopped because the settings of the connection changed")
+    stored = await items_of(db, connection_id)
+    assert {key: entry.level_rank for key, entry in stored.items()} == {"1": 10}
+    connection = await load(db, connection_id)
+    assert connection.cursor == {"page": 1}
+    # Due at once: the next sync goes on with the new target.
+    assert connection.next_sync_at <= datetime.now(UTC)
+    async with engine.SessionLocal() as session:
+        assert connection_id in await engine.due_connections(session)
+
+    await sync(connection_id)
+    assert scenario.cursors[-1] == {"page": 1}
+    stored = await items_of(db, connection_id)
+    assert {key: entry.level_rank for key, entry in stored.items()} == {"1": 10, "2": 20}
+
+
+async def test_new_settings_are_not_overwritten_by_the_checkpoint_of_a_running_sync(
+    db: AsyncSession, world: World, monkeypatch
+) -> None:
+    scenario, connection_id, resume, running = await _held(world, monkeypatch, db)
+
+    response = await world.admin.client.patch(
+        f"/connections/{connection_id}", json={"config": {"collections": ["a"]}}
+    )
+    assert response.status_code == 200
+    resume.set()
+    await running
+
+    assert set(await items_of(db, connection_id)) == {"1"}
+    connection = await load(db, connection_id)
+    assert (connection.cursor, connection.lease_token) == ({}, None)
+    await sync(connection_id)
+    assert scenario.cursors[-1] == {}
+
+
 async def test_items_that_cannot_be_stored_are_counted_and_others_go_on(
     db: AsyncSession, world: World, monkeypatch
 ) -> None:
@@ -221,6 +285,86 @@ async def test_items_that_cannot_be_stored_are_counted_and_others_go_on(
         {"external_id": "2", "message": "This item could not be stored: invalid url."}
     ]
     assert run.message == "Items: 1 new. 1 could not be stored."
+
+
+def failing_storage(monkeypatch, *external_ids: str) -> set[str]:
+    """Storing these items fails, as a database error would, until they leave the set."""
+    failing = set(external_ids)
+    upsert = memory_service.upsert_source_item
+
+    async def flaky(session, **options):
+        if options["item"].external_id in failing:
+            raise RuntimeError("the database went away")
+        return await upsert(session, **options)
+
+    monkeypatch.setattr(memory_service, "upsert_source_item", flaky)
+    return failing
+
+
+async def test_an_item_that_cannot_be_stored_holds_its_batch_back_until_it_is(
+    db: AsyncSession, world: World, monkeypatch
+) -> None:
+    install(monkeypatch, Scenario(pages=[[item(1), item(2)], [item(3)]]))
+    connection_id = await connect(db, world)
+    failing = failing_storage(monkeypatch, "2")
+
+    for attempt in range(1, engine.MAX_FAILURES + 1):
+        run = await sync(connection_id)
+        assert (run.status, run.error_code) == (RunStatus.FAILED, "internal_error")
+        assert run.message == "The source object 2 could not be stored."
+        connection = await load(db, connection_id)
+        assert (connection.cursor, connection.consecutive_failures) == ({}, attempt)
+        assert await items_of(db, connection_id) == {}
+    assert connection.state == "error"
+    assert "The source object 2 could not be stored." in connection.error_message
+
+    failing.clear()
+    await world.admin.client.post(f"/connections/{connection_id}/retry")
+    assert (await sync(connection_id)).status is RunStatus.SUCCEEDED
+    assert set(await items_of(db, connection_id)) == {"1", "2", "3"}
+
+
+async def test_a_full_sync_that_could_not_store_an_item_removes_nothing(
+    db: AsyncSession, world: World, monkeypatch, api
+) -> None:
+    scenario = install(monkeypatch, Scenario(pages=[[item(1), item(2)]]))
+    connection_id = await connect(db, world)
+    await sync(connection_id)
+    scenario.pages = [[item(1), item(2, title="New")], [item(3)]]
+    response = await world.admin.client.post(
+        f"/connections/{connection_id}/sync", json={"full": True}
+    )
+    assert response.status_code == 200
+    failing = failing_storage(monkeypatch, "2")
+
+    assert (await sync(connection_id)).status is RunStatus.FAILED
+    failing.clear()
+    assert (await sync(connection_id)).status is RunStatus.SUCCEEDED
+
+    stored = await items_of(db, connection_id)
+    assert {key: (entry.title, entry.trashed_at) for key, entry in stored.items()} == {
+        "1": ("Item 1", None),
+        "2": ("New", None),
+        "3": ("Item 3", None),
+    }
+
+
+async def test_an_item_the_source_sends_invalid_is_kept_by_the_next_sweep(
+    db: AsyncSession, world: World, monkeypatch
+) -> None:
+    scenario = install(monkeypatch, Scenario(pages=[[item(1), item(2)]]))
+    connection_id = await connect(db, world)
+    await sync(connection_id)
+    scenario.pages = [[item(1), item(2, url="https://x/" + "a" * 3000)]]
+    await world.admin.client.post(f"/connections/{connection_id}/sync", json={"full": True})
+
+    full = await sync(connection_id)
+    later = await sync(connection_id)
+
+    assert (full.status, full.failed, later.status) == (RunStatus.SUCCEEDED, 1, RunStatus.SUCCEEDED)
+    stored = await items_of(db, connection_id)
+    # Its last valid version stays: the source still has it.
+    assert stored["2"].trashed_at is None
 
 
 async def test_items_of_a_parent_never_imported_go_with_it(
@@ -529,8 +673,9 @@ async def test_a_personal_connection_pauses_when_its_owner_loses_access(
     assert await engine.run_sync(connection.id, force=True) is None
     paused = await load(db, connection.id)
     assert paused.state == "paused"
+    # Above the owner's clearance now, the connection is out of their sight like its items.
     resume = await world.editor.client.post(f"/connections/{connection.id}/resume")
-    assert resume.status_code == 409
+    assert resume.status_code == 404
 
 
 # --- Real connectors, mocked sources ----------------------------------------
@@ -562,7 +707,8 @@ async def test_github_happy_path(db: AsyncSession, world: World) -> None:
         db,
         world,
         connector="github",
-        config={"repositories": ["octo/app"]},
+        # Issues only: files and releases are covered by the suite of the connector.
+        config={"repositories": ["octo/app"], "documentation": False, "releases": False},
         secrets={"access_token": "github_pat_TEST1234567890"},
         transport=source.transport,
     )
@@ -578,7 +724,8 @@ async def test_github_happy_path(db: AsyncSession, world: World) -> None:
     )
 
 
-async def test_jira_happy_path(db: AsyncSession, world: World) -> None:
+async def _jira(db: AsyncSession, world: World) -> tuple[uuid.UUID, MockSource]:
+    """A Jira connection of Acme that imported DOCS-1, which Jira restricts."""
     site = "https://acme.atlassian.net"
     api = f"{site}/rest/api/3"
     source = MockSource()
@@ -621,14 +768,45 @@ async def test_jira_happy_path(db: AsyncSession, world: World) -> None:
         secrets={"email": "ada@acme.example", "api_token": "ATATT3xTEST1234567890"},
         transport=source.transport,
     )
-
     run = await sync(connection_id, transport=source.transport)
-
     assert run.status is RunStatus.SUCCEEDED, run.message
+    return connection_id, source
+
+
+async def test_jira_happy_path(db: AsyncSession, world: World) -> None:
+    connection_id, _ = await _jira(db, world)
+
     [stored] = (await items_of(db, connection_id)).values()
     assert (stored.title, stored.source_type) == ("DOCS-1: Write the guide", "jira")
     # Jira restricts it with a security level: kept at the top level.
     assert stored.level_rank == 30
+
+
+async def test_a_restricted_jira_issue_is_not_changed_for_who_cannot_read_it(
+    db: AsyncSession, world: World
+) -> None:
+    connection_id, source = await _jira(db, world)
+    transitions = "/rest/api/3/issue/DOCS-1/transitions"
+
+    async def transition(actor) -> None:
+        await service.run_action(
+            db,
+            actor.principal,
+            connection_id,
+            "transition_issue",
+            {"issue": "DOCS-1", "transition": "Done"},
+            transport=source.transport,
+        )
+
+    with pytest.raises(ApiError) as refused:
+        await transition(world.editor)
+    assert refused.value.code == "connection.action_target_not_found"
+    assert not any(request.url.path == transitions for request in source.requests)
+
+    # The owner reads it: the action reaches Jira.
+    with pytest.raises(ConnectionFailure):
+        await transition(world.owner)
+    assert any(request.url.path == transitions for request in source.requests)
 
 
 async def test_webhook_connector_happy_path(db: AsyncSession, world: World, anonymous) -> None:

@@ -3,7 +3,6 @@
 Functions add and flush; the caller commits.
 """
 
-import asyncio
 import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -15,7 +14,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, jobs, permissions
 from syna.config import get_settings
-from syna.files.extract import Extraction, ExtractionState, detect, extract_text
+from syna.files.extract import Extraction, ExtractionState, detect
+from syna.files.isolation import extract_isolated
 from syna.files.models import MemoryFile
 from syna.memory import service as memory
 from syna.memory.access import get_manageable, get_readable, readable
@@ -208,13 +208,15 @@ async def run_extraction(session: AsyncSession, file_id: uuid.UUID) -> Extractio
                 ExtractionState.FAILED, file.file_type, detail="The stored file is missing"
             )
         else:
-            result = await asyncio.to_thread(
-                extract_text,
+            result = await extract_isolated(
                 data,
                 file_name=attachment.file_name,
+                file_type=file.file_type,
                 max_bytes=settings.extract_max_mb * 2**20,
                 max_pages=settings.extract_max_pages,
                 max_chars=settings.extract_max_chars,
+                timeout_seconds=settings.extract_timeout_seconds,
+                memory_bytes=settings.extract_memory_mb * 2**20,
             )
     file.file_type = result.file_type
     file.extraction_state = result.state

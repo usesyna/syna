@@ -28,6 +28,7 @@ def _upload_limit() -> int:
 # every other request gets SYNA_REQUEST_MAX_MB.
 BODY_LIMITS = (
     (rf"{API_PREFIX}/projects/[^/]+/attachments", _upload_limit),
+    (rf"{API_PREFIX}/conversations/[^/]+/attachments", _upload_limit),
     (rf"{API_PREFIX}/whiteboards/[^/]+/images", _upload_limit),
     (
         rf"{API_PREFIX}/projects/[^/]+/files",

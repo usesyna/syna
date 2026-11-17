@@ -100,8 +100,9 @@ class ImportTargetUpdate(BaseModel):
     level_rank: int | None = Field(default=None, ge=0)
 
 
-async def _out(session: SessionDep, row: Import) -> ImportOut:
-    duplicates = await service.duplicates(session, row)
+async def _out(session: SessionDep, principal: PrincipalDep, row: Import) -> ImportOut:
+    duplicates = await service.duplicates(session, principal, row)
+    report = await service.visible_report(session, principal, row)
     return ImportOut(
         id=row.id,
         workspace_id=row.workspace_id,
@@ -122,7 +123,7 @@ async def _out(session: SessionDep, row: Import) -> ImportOut:
             for other in duplicates
         ],
         progress=ImportProgress.model_validate(row.progress) if row.progress else None,
-        report=ImportReport.model_validate(row.report) if row.report else None,
+        report=ImportReport.model_validate(report) if report else None,
         root_page_id=row.root_page_id,
         error=row.error,
         finished_at=row.finished_at,
@@ -180,7 +181,7 @@ async def create_import(
         level_rank=level_rank,
     )
     await session.commit()
-    return await _out(session, row)
+    return await _out(session, principal, row)
 
 
 @router.get("/projects/{project_id}/imports")
@@ -191,14 +192,15 @@ async def list_imports(
 ) -> list[ImportOut]:
     """The caller's imports into the project, newest first."""
     return [
-        await _out(session, row) for row in await service.list_imports(session, principal, access)
+        await _out(session, principal, row)
+        for row in await service.list_imports(session, principal, access)
     ]
 
 
 @router.get("/imports/{import_id}")
-async def get_import(row: ImportDep, session: SessionDep) -> ImportOut:
+async def get_import(row: ImportDep, principal: PrincipalDep, session: SessionDep) -> ImportOut:
     """The analysis, the progress while it runs, and the report once done."""
-    return await _out(session, row)
+    return await _out(session, principal, row)
 
 
 @router.patch("/imports/{import_id}")
@@ -209,7 +211,7 @@ async def update_import_target(
     changes: dict[str, Any] = payload.model_dump(exclude_unset=True)
     await service.change_target(session, principal, row, changes)
     await session.commit()
-    return await _out(session, row)
+    return await _out(session, principal, row)
 
 
 @router.post("/imports/{import_id}/confirm")
@@ -217,15 +219,15 @@ async def confirm_import(row: ImportDep, principal: PrincipalDep, session: Sessi
     """Run the import in the background. A failed import can be confirmed again."""
     await service.confirm(session, principal, row)
     await session.commit()
-    return await _out(session, row)
+    return await _out(session, principal, row)
 
 
 @router.post("/imports/{import_id}/cancel")
-async def cancel_import(row: ImportDep, session: SessionDep) -> ImportOut:
+async def cancel_import(row: ImportDep, principal: PrincipalDep, session: SessionDep) -> ImportOut:
     """Drop an import that was not run, with its uploaded archive."""
     await service.cancel(session, row)
     await session.commit()
-    return await _out(session, row)
+    return await _out(session, principal, row)
 
 
 @router.post("/imports/{import_id}/undo")
@@ -238,4 +240,4 @@ async def undo_import(row: ImportDep, principal: PrincipalDep, session: SessionD
     trashed = await service.undo(session, principal, row)
     await session.commit()
     rooms.recheck(trashed)
-    return await _out(session, row)
+    return await _out(session, principal, row)

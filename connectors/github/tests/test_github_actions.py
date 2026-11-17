@@ -1,16 +1,18 @@
 import json
 
 import pytest
-from github_fakes import API, SECRETS, connect
+from github_fakes import API, SECRETS, connect, issue, repository
 from pydantic import ValidationError
 from syna_connector_github import AddedComment, CreatedIssue, GitHubConnector
+from syna_connector_github.actions import AddCommentInput, CreateIssueInput
+from syna_connector_github.mapping import Repository, issue_item
 from syna_connector_sdk import (
     ConnectorError,
     InvalidConfigurationError,
     PermissionLostError,
     TransientError,
 )
-from syna_connector_sdk.testing import MockSource
+from syna_connector_sdk.testing import MockSource, target_finds
 
 ISSUES = f"{API}/repos/octo/app/issues"
 COMMENTS = f"{API}/repos/octo/app/issues/12/comments"
@@ -141,3 +143,18 @@ async def test_a_short_rate_limit_on_a_write_is_waited_out():
     )
     assert output.id == 77
     assert run.sleeps == [5.0]
+
+
+def test_a_comment_names_the_imported_issue_or_pull_request_it_goes_to():
+    create, comment = GitHubConnector.actions()
+    repo = Repository.from_api(repository())
+    targets = comment.targets(AddCommentInput(repository="Octo/App", number=12, body="Hi"))
+
+    for imported in (
+        issue_item(repo, issue(12), pull_request=False),
+        issue_item(repo, issue(12, pull_request=True), pull_request=True),
+    ):
+        assert any(target_finds(target, imported) for target in targets)
+    other = issue_item(repo, issue(13), pull_request=False)
+    assert not any(target_finds(target, other) for target in targets)
+    assert create.targets(CreateIssueInput(repository="octo/app", title="New")) == ()

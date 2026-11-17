@@ -1,0 +1,361 @@
+"""Conversations, their members and messages, and what each person keeps about them."""
+
+import enum
+import uuid
+from datetime import datetime
+from typing import Any
+
+from sqlalchemy import (
+    BigInteger,
+    Boolean,
+    CheckConstraint,
+    Computed,
+    DateTime,
+    ForeignKey,
+    ForeignKeyConstraint,
+    Index,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+    Uuid,
+    text,
+)
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB, TSVECTOR
+from sqlalchemy.orm import Mapped, mapped_column
+
+from syna.db import Base, UpdatedAtMixin, string_enum
+
+
+class ConversationKind(enum.StrEnum):
+    CHANNEL = "channel"
+    # Between two people (or one person and themselves).
+    DIRECT = "direct"
+    # Between three or more people.
+    GROUP = "group"
+
+
+class NotifyLevel(enum.StrEnum):
+    ALL = "all"
+    MENTIONS = "mentions"
+    NOTHING = "nothing"
+
+
+class NotificationKind(enum.StrEnum):
+    MENTION = "mention"
+    DIRECT_MESSAGE = "direct_message"
+    THREAD_REPLY = "thread_reply"
+    # A message of a channel the person asked to be notified of entirely.
+    MESSAGE = "message"
+
+
+class Conversation(UpdatedAtMixin, Base):
+    """A channel of a project, or a direct conversation of a workspace.
+
+    A channel is content of its project at ``level_rank``; when ``is_private``
+    it is also restricted to its members. A direct or group conversation has no
+    project and no level: it is between ``participant_ids``, a set that never
+    changes and that identifies it (``direct_key``).
+    """
+
+    __tablename__ = "conversations"
+    __table_args__ = (
+        # Target of the composite foreign key of conversation_members.
+        UniqueConstraint("workspace_id", "id"),
+        ForeignKeyConstraint(
+            ["workspace_id", "project_id"],
+            ["projects.workspace_id", "projects.id"],
+            name="fk_conversations_project",
+            ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["workspace_id", "level_rank"],
+            ["confidentiality_levels.workspace_id", "confidentiality_levels.rank"],
+            name="fk_conversations_level",
+        ),
+        # No ON DELETE action, like the content an audience restricts.
+        ForeignKeyConstraint(
+            ["workspace_id", "audience_id"],
+            ["audiences.workspace_id", "audiences.id"],
+            name="fk_conversations_audience",
+        ),
+        CheckConstraint(
+            "kind <> 'channel' OR (project_id IS NOT NULL AND level_rank IS NOT NULL "
+            "AND name IS NOT NULL AND direct_key IS NULL AND participant_ids IS NULL)",
+            name="channel_shape",
+        ),
+        CheckConstraint(
+            "kind = 'channel' OR (project_id IS NULL AND level_rank IS NULL AND name IS NULL "
+            "AND is_private AND direct_key IS NOT NULL AND participant_ids IS NOT NULL)",
+            name="direct_shape",
+        ),
+        # One direct conversation per set of people in a workspace.
+        Index(
+            "uq_conversations_workspace_id_direct_key",
+            "workspace_id",
+            "direct_key",
+            unique=True,
+            postgresql_where=text("direct_key IS NOT NULL"),
+        ),
+        Index(None, "project_id"),
+        Index(
+            "ix_conversations_memory_rebuild",
+            "memory_rebuild_requested_at",
+            postgresql_where=text("memory_rebuild_requested_at IS NOT NULL"),
+        ),
+    )
+
+    workspace_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("workspaces.id", ondelete="CASCADE"))
+    kind: Mapped[ConversationKind] = mapped_column(string_enum(ConversationKind, "kind"))
+    is_private: Mapped[bool] = mapped_column(Boolean)
+    project_id: Mapped[uuid.UUID | None] = mapped_column()
+    level_rank: Mapped[int | None] = mapped_column(Integer)
+    # Names are not unique in the database: a clash with a private channel the
+    # creator cannot see must not reveal that the channel exists.
+    name: Mapped[str | None] = mapped_column(String(80))
+    topic: Mapped[str] = mapped_column(String(250), server_default="")
+    description: Mapped[str] = mapped_column(Text, server_default="")
+    # Messages of an excluded conversation are not mirrored into memory.
+    exclude_from_memory: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    # The people who read what the conversation has in the memory (syna.audiences):
+    # exactly its members. Given when it becomes private and kept from then on.
+    audience_id: Mapped[uuid.UUID | None] = mapped_column()
+    # Set when every memory item of the conversation has to be written again.
+    memory_rebuild_requested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    direct_key: Mapped[str | None] = mapped_column(String(64))
+    participant_ids: Mapped[list[uuid.UUID] | None] = mapped_column(ARRAY(Uuid))
+    created_by_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL")
+    )
+    archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Sequence of the newest message. Posting locks this row, so sequences follow
+    # the commit order inside a conversation.
+    last_seq: Mapped[int] = mapped_column(BigInteger, server_default=text("0"))
+    last_message_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class ConversationMember(Base):
+    """A person in a conversation, with their read position and preferences.
+
+    The membership ends with the workspace membership (composite foreign key),
+    so someone who comes back to a workspace does not silently regain their
+    private channels.
+    """
+
+    __tablename__ = "conversation_members"
+    __table_args__ = (
+        UniqueConstraint("conversation_id", "user_id"),
+        ForeignKeyConstraint(
+            ["workspace_id", "conversation_id"],
+            ["conversations.workspace_id", "conversations.id"],
+            name="fk_conversation_members_conversation",
+            ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["workspace_id", "user_id"],
+            ["workspace_members.workspace_id", "workspace_members.user_id"],
+            name="fk_conversation_members_workspace_member",
+            ondelete="CASCADE",
+        ),
+        Index(None, "user_id", "workspace_id"),
+    )
+
+    workspace_id: Mapped[uuid.UUID] = mapped_column()
+    conversation_id: Mapped[uuid.UUID] = mapped_column()
+    user_id: Mapped[uuid.UUID] = mapped_column()
+    is_manager: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    # Sequence of the last message the person has read.
+    last_read_seq: Mapped[int] = mapped_column(BigInteger, server_default=text("0"))
+    notify: Mapped[NotifyLevel] = mapped_column(string_enum(NotifyLevel, "notify"))
+    muted: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+
+
+class Message(Base):
+    """A message. ``seq`` orders the messages of a conversation and is the cursor of
+    history pagination and of read positions."""
+
+    __tablename__ = "messages"
+    __table_args__ = (
+        UniqueConstraint("conversation_id", "seq"),
+        # The main timeline of a conversation: everything but replies kept in their thread.
+        Index(
+            "ix_messages_timeline",
+            "conversation_id",
+            "seq",
+            postgresql_where=text("thread_root_id IS NULL OR broadcast"),
+        ),
+        Index(
+            None,
+            "thread_root_id",
+            "seq",
+            postgresql_where=text("thread_root_id IS NOT NULL"),
+        ),
+        Index(
+            "ix_messages_pinned",
+            "conversation_id",
+            "pinned_at",
+            postgresql_where=text("pinned_at IS NOT NULL"),
+        ),
+        Index("ix_messages_search", "search", postgresql_using="gin"),
+        Index(
+            "ix_messages_memory_sync",
+            "conversation_id",
+            "memory_sync_requested_at",
+            postgresql_where=text("memory_sync_requested_at IS NOT NULL"),
+        ),
+    )
+
+    conversation_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("conversations.id", ondelete="CASCADE")
+    )
+    seq: Mapped[int] = mapped_column(BigInteger)
+    author_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    # Markdown. Emptied when the message is deleted: the row stays as a tombstone.
+    body: Mapped[str] = mapped_column(Text)
+    # What the body refers to, as data: [{"type": "user", "id": "..."}, {"type": "everyone"}].
+    # Never a name or a title: whoever renders a reference resolves it with its own access.
+    mentions: Mapped[list[dict[str, Any]]] = mapped_column(
+        JSONB, server_default=text("'[]'::jsonb")
+    )
+    # Set on a reply: the first message of its thread.
+    thread_root_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("messages.id", ondelete="CASCADE")
+    )
+    # A reply also sent to the main timeline of the conversation.
+    broadcast: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    # Kept on the first message of a thread.
+    reply_count: Mapped[int] = mapped_column(Integer, server_default=text("0"))
+    reply_user_ids: Mapped[list[uuid.UUID]] = mapped_column(
+        ARRAY(Uuid), server_default=text("'{}'::uuid[]")
+    )
+    last_reply_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    edited_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Set when the message was posted, edited or deleted and the memory has not
+    # followed yet (syna.messaging.mirror).
+    memory_sync_requested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    pinned_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    pinned_by_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL")
+    )
+    # No stemming: conversations mix languages.
+    search: Mapped[Any] = mapped_column(
+        TSVECTOR, Computed("to_tsvector('simple', body)", persisted=True)
+    )
+
+
+class MessageRevision(Base):
+    """A previous text of an edited message. ``created_at`` is when it was replaced."""
+
+    __tablename__ = "message_revisions"
+
+    message_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("messages.id", ondelete="CASCADE"), index=True
+    )
+    body: Mapped[str] = mapped_column(Text)
+    written_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class MessageReaction(Base):
+    __tablename__ = "message_reactions"
+    __table_args__ = (UniqueConstraint("message_id", "user_id", "emoji"),)
+
+    message_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("messages.id", ondelete="CASCADE"))
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    # A Unicode emoji, or the ``:name:`` of a custom one.
+    emoji: Mapped[str] = mapped_column(String(64))
+
+
+class MessageAttachment(Base):
+    """A file uploaded to a conversation, attached to a message once it is posted.
+
+    The file is an attachment of ``syna.storage`` without a project: it is read
+    only through the conversation, by whoever can read the conversation.
+    """
+
+    __tablename__ = "message_attachments"
+
+    conversation_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("conversations.id", ondelete="CASCADE"), index=True
+    )
+    # NULL until the uploader posts the message.
+    message_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("messages.id", ondelete="CASCADE"), index=True
+    )
+    attachment_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("attachments.id", ondelete="CASCADE"), unique=True
+    )
+    position: Mapped[int] = mapped_column(Integer, server_default=text("0"))
+
+
+class SavedMessage(Base):
+    """A message a person saved for later. Private to that person."""
+
+    __tablename__ = "saved_messages"
+    __table_args__ = (
+        UniqueConstraint("user_id", "message_id"),
+        Index(None, "user_id", "created_at"),
+    )
+
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    message_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("messages.id", ondelete="CASCADE"), index=True
+    )
+
+
+class ThreadFollower(Base):
+    """Who is notified of the replies of a thread. ``following`` false records an
+    explicit choice to stop, which replying or being mentioned later does not undo."""
+
+    __tablename__ = "thread_followers"
+    __table_args__ = (UniqueConstraint("root_id", "user_id"),)
+
+    root_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("messages.id", ondelete="CASCADE"))
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    following: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
+
+
+class Notification(Base):
+    """An entry of the in-app notifications list of a person.
+
+    It only points to the message: what is shown is read from the message when
+    the list is loaded, if the person can still read the conversation.
+    """
+
+    __tablename__ = "notifications"
+    __table_args__ = (
+        UniqueConstraint("user_id", "message_id"),
+        Index(None, "user_id", "created_at"),
+        Index(
+            "ix_notifications_unread",
+            "user_id",
+            "conversation_id",
+            postgresql_where=text("read_at IS NULL"),
+        ),
+    )
+
+    workspace_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("workspaces.id", ondelete="CASCADE"))
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    kind: Mapped[NotificationKind] = mapped_column(string_enum(NotificationKind, "kind"))
+    conversation_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("conversations.id", ondelete="CASCADE"), index=True
+    )
+    message_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("messages.id", ondelete="CASCADE"), index=True
+    )
+    actor_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    read_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class UserStatus(UpdatedAtMixin, Base):
+    """The custom status a person shows next to their name."""
+
+    __tablename__ = "user_statuses"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), unique=True
+    )
+    text: Mapped[str] = mapped_column(String(100), server_default="")
+    emoji: Mapped[str] = mapped_column(String(64), server_default="")
+    # NULL: until the person clears it.
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

@@ -115,7 +115,10 @@ async def test_first_sync_imports_every_supported_file():
             ROOT: result.cursor["folders"][ROOT],
             POLICIES: result.cursor["folders"][POLICIES],
         },
+        "parents": {POLICIES: ROOT},
     }
+    assert {item.parent_external_id for item in result.upserts} == {ROOT, POLICIES}
+    assert leave.parent_external_id == POLICIES
     run.assert_no_secret_leaked(result)
 
 

@@ -50,6 +50,7 @@ class WhiteboardAccess:
 
     whiteboard: Whiteboard
     access: ProjectAccess
+    principal: Principal
 
 
 def _conflict(detail: str) -> HTTPException:
@@ -91,7 +92,7 @@ async def find_whiteboard(
     access = ProjectAccess(
         principal.user_id, board.workspace_id, board.project_id, row.role, row.clearance_rank
     )
-    return WhiteboardAccess(board, access)
+    return WhiteboardAccess(board, access, principal)
 
 
 async def get_whiteboard(
@@ -156,25 +157,45 @@ async def list_whiteboards(
                     row.role,
                     row.clearance_rank,
                 ),
+                principal,
             )
         )
         for row in rows
     ]
 
 
-async def _fresh(session: AsyncSession, found: WhiteboardAccess) -> WhiteboardAccess:
-    """The whiteboard read again, after a change, locked until the transaction ends."""
-    board = (
-        await session.execute(
-            select(Whiteboard)
-            .where(Whiteboard.id == found.whiteboard.id)
-            .with_for_update()
-            .execution_options(populate_existing=True)
-        )
-    ).scalar_one_or_none()
-    if board is None:
-        raise _not_found("Whiteboard not found")
-    return WhiteboardAccess(board, found.access)
+async def _fresh(
+    session: AsyncSession,
+    found: WhiteboardAccess,
+    minimum: Role = Role.EDITOR,
+    *,
+    in_trash: bool | None = False,
+    share: bool = False,
+) -> WhiteboardAccess:
+    """Lock the whiteboard until the transaction ends, then check the caller's access again.
+
+    The check made before waiting for the lock can be out of date: another
+    change may have raised, moved or trashed the whiteboard in the meantime.
+    ``share`` takes a lock that only keeps those changes out, for a write that
+    runs in a session of its own (the realtime room).
+    """
+    await session.execute(
+        select(Whiteboard.id)
+        .where(Whiteboard.id == found.whiteboard.id)
+        .with_for_update(key_share=share, read=share)
+    )
+    return await get_whiteboard(
+        session, found.principal, found.whiteboard.id, minimum, in_trash=in_trash
+    )
+
+
+async def lock_for_content(session: AsyncSession, found: WhiteboardAccess) -> WhiteboardAccess:
+    """Before replacing the content of a whiteboard: wait for its changes, check again.
+
+    No level change, move or trash runs between the check and the write, which
+    the realtime room makes from a session of its own.
+    """
+    return await _fresh(session, found, share=True)
 
 
 # --- The memory mirror ------------------------------------------------------
@@ -345,6 +366,7 @@ async def move_whiteboard(
     The caller needs the editor role in both projects. The images uploaded for the
     whiteboard go with it.
     """
+    found = await _fresh(session, found)
     board = found.whiteboard
     if project_id == board.project_id:
         return False
@@ -352,8 +374,6 @@ async def move_whiteboard(
     if target.workspace_id != board.workspace_id:
         raise _conflict("A whiteboard cannot be moved to another workspace")
     permissions.ensure_can_assign_level(target, board.level_rank)
-    found = await _fresh(session, found)
-    board = found.whiteboard
     origin = board.project_id
     board.project_id = project_id
     await session.flush()
@@ -478,7 +498,7 @@ async def trash_whiteboard(session: AsyncSession, found: WhiteboardAccess) -> No
 
 async def restore_whiteboard(session: AsyncSession, found: WhiteboardAccess) -> None:
     """Take a whiteboard out of the trash; its memory mirror comes back with the current text."""
-    found = await _fresh(session, found)
+    found = await _fresh(session, found, in_trash=True)
     board = found.whiteboard
     board.trashed_at = None
     await session.flush()
@@ -534,7 +554,7 @@ async def purge_whiteboard(session: AsyncSession, found: WhiteboardAccess) -> No
     The images go with ``syna.storage.service.purge_attachments`` once the
     transaction is committed.
     """
-    board = found.whiteboard
+    board = (await _fresh(session, found, Role.ADMIN, in_trash=True)).whiteboard
     images = await _image_ids(session, board.id)
     await session.execute(delete(Whiteboard).where(Whiteboard.id == board.id))
     await _record_purge(session, board.workspace_id, board.id, "manual")
@@ -594,7 +614,8 @@ async def store_content(
                 Whiteboard.updated_by_id,
             )
             .where(Whiteboard.id == whiteboard_id)
-            .with_for_update()
+            # Not a key update: a replacement of the scene holds a key share lock meanwhile.
+            .with_for_update(key_share=True)
         )
     ).one_or_none()
     if board is None:
@@ -634,10 +655,16 @@ async def store_content(
     return version
 
 
-async def add_image(
-    session: AsyncSession, whiteboard_id: uuid.UUID, attachment_id: uuid.UUID
-) -> None:
-    session.add(WhiteboardImage(whiteboard_id=whiteboard_id, attachment_id=attachment_id))
+async def add_image(session: AsyncSession, found: WhiteboardAccess, attachment: Attachment) -> None:
+    """Bind an uploaded image to the whiteboard, in its project and at its level as they are now.
+
+    The upload is stored before this lock is taken: the whiteboard may have
+    been moved or changed level meanwhile.
+    """
+    board = (await _fresh(session, found)).whiteboard
+    attachment.project_id = board.project_id
+    attachment.level_rank = board.level_rank
+    session.add(WhiteboardImage(whiteboard_id=board.id, attachment_id=attachment.id))
     await session.flush()
 
 
@@ -647,6 +674,7 @@ async def add_image(
 async def set_preview(
     session: AsyncSession, found: WhiteboardAccess, *, data: bytes, content_type: str
 ) -> None:
+    found = await _fresh(session, found)
     await session.execute(
         update(Whiteboard)
         .where(Whiteboard.id == found.whiteboard.id)

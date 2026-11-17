@@ -565,6 +565,10 @@ async def test_access_overview_is_for_owners_and_admins(world: World) -> None:
 
 # --- Workspace settings -----------------------------------------------------
 
+# Public links are off by default in a company workspace.
+DEFAULT_SHARING = {"public_links": "off", "public_links_show_workspace": False}
+DEFAULT_MESSAGING = {"index_direct_messages": True}
+
 
 async def test_workspace_settings_start_without_an_external_processing_ceiling(
     world: World,
@@ -573,7 +577,10 @@ async def test_workspace_settings_start_without_an_external_processing_ceiling(
 
     assert (await world.owner.client.get(url)).json() == {
         "external_processing_max_rank": None,
+        "require_two_step": False,
         "models": {},
+        **DEFAULT_SHARING,
+        **DEFAULT_MESSAGING,
     }
     assert (await world.editor.client.get(url)).status_code == 403
     assert (await world.editor.client.patch(url, json={})).status_code == 403
@@ -589,23 +596,44 @@ async def test_external_processing_ceiling_is_a_level_within_the_clearance_of_wh
 
     lowered = await admin.patch(url, json={"external_processing_max_rank": 20})
     assert lowered.status_code == 200
-    assert lowered.json() == {"external_processing_max_rank": 20, "models": {}}
+    assert lowered.json() == {
+        "external_processing_max_rank": 20,
+        "require_two_step": False,
+        "models": {},
+        **DEFAULT_SHARING,
+        **DEFAULT_MESSAGING,
+    }
     assert (await admin.patch(url, json={"external_processing_max_rank": 0})).status_code == 200
     # An empty patch changes nothing.
     assert (await admin.patch(url, json={})).json() == {
         "external_processing_max_rank": 0,
+        "require_two_step": False,
         "models": {},
+        **DEFAULT_SHARING,
+        **DEFAULT_MESSAGING,
     }
 
     assert (await admin.patch(url, json={"external_processing_max_rank": 30})).status_code == 403
     assert (await admin.patch(url, json={"external_processing_max_rank": None})).status_code == 403
     assert (await owner.patch(url, json={"external_processing_max_rank": 15})).status_code == 422
     assert (await owner.patch(url, json={"external_processing_max_rank": -1})).status_code == 422
-    assert (await owner.get(url)).json() == {"external_processing_max_rank": 0, "models": {}}
+    assert (await owner.get(url)).json() == {
+        "external_processing_max_rank": 0,
+        "require_two_step": False,
+        "models": {},
+        **DEFAULT_SHARING,
+        **DEFAULT_MESSAGING,
+    }
 
     assert (await owner.patch(url, json={"external_processing_max_rank": 30})).status_code == 200
     removed = await owner.patch(url, json={"external_processing_max_rank": None})
-    assert removed.json() == {"external_processing_max_rank": None, "models": {}}
+    assert removed.json() == {
+        "external_processing_max_rank": None,
+        "require_two_step": False,
+        "models": {},
+        **DEFAULT_SHARING,
+        **DEFAULT_MESSAGING,
+    }
 
 
 # --- Managing invites -------------------------------------------------------

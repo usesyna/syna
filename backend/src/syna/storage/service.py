@@ -74,6 +74,50 @@ def too_large_error(limit_bytes: int | None = None) -> ApiError:
     )
 
 
+async def _store(
+    session: AsyncSession,
+    upload: Readable,
+    *,
+    workspace_id: uuid.UUID,
+    user_id: uuid.UUID,
+    project_id: uuid.UUID | None,
+    level_rank: int | None,
+    file_name: str | None,
+    content_type: str | None,
+    limit_bytes: int | None = None,
+) -> Attachment:
+    """Stream an upload into the blob store, within the size limit, and add its row."""
+    limit = upload_limit_bytes() if limit_bytes is None else limit_bytes
+    digest = hashlib.sha256()
+    size = 0
+
+    async def chunks() -> AsyncIterator[bytes]:
+        nonlocal size
+        while chunk := await upload.read(CHUNK_SIZE):
+            size += len(chunk)
+            if size > limit:
+                raise too_large_error(limit)
+            digest.update(chunk)
+            yield chunk
+
+    storage_key = f"{workspace_id}/{uuid.uuid4().hex}"
+    await get_storage().write(storage_key, chunks())
+    attachment = Attachment(
+        workspace_id=workspace_id,
+        project_id=project_id,
+        level_rank=level_rank,
+        file_name=safe_file_name(file_name),
+        content_type=safe_content_type(content_type),
+        size_bytes=size,
+        sha256=digest.hexdigest(),
+        storage_key=storage_key,
+        created_by_id=user_id,
+    )
+    session.add(attachment)
+    await session.flush()
+    return attachment
+
+
 async def create_attachment(
     session: AsyncSession,
     access: ProjectAccess,
@@ -89,50 +133,73 @@ async def create_attachment(
     level = project.default_level_rank if level_rank is None else level_rank
     permissions.ensure_can_assign_level(access, level)
     await workspaces.ensure_level_exists(session, access.workspace_id, level)
-
-    limit = upload_limit_bytes() if limit_bytes is None else limit_bytes
-    digest = hashlib.sha256()
-    size = 0
-
-    async def chunks() -> AsyncIterator[bytes]:
-        nonlocal size
-        while chunk := await upload.read(CHUNK_SIZE):
-            size += len(chunk)
-            if size > limit:
-                raise too_large_error(limit)
-            digest.update(chunk)
-            yield chunk
-
-    storage_key = f"{access.workspace_id}/{uuid.uuid4().hex}"
-    await get_storage().write(storage_key, chunks())
-    attachment = Attachment(
+    attachment = await _store(
+        session,
+        upload,
         workspace_id=access.workspace_id,
+        user_id=access.user_id,
         project_id=access.project_id,
         level_rank=level,
-        file_name=safe_file_name(file_name),
-        content_type=safe_content_type(content_type),
-        size_bytes=size,
-        sha256=digest.hexdigest(),
-        storage_key=storage_key,
-        created_by_id=access.user_id,
+        file_name=file_name,
+        content_type=content_type,
+        limit_bytes=limit_bytes,
     )
-    session.add(attachment)
-    await session.flush()
     await events.emit(
         session,
         "attachment.create",
         workspace_id=access.workspace_id,
         target_type="attachment",
         target_id=attachment.id,
-        metadata={"project_id": access.project_id, "level_rank": level, "size_bytes": size},
+        metadata={
+            "project_id": access.project_id,
+            "level_rank": level,
+            "size_bytes": attachment.size_bytes,
+        },
     )
     return attachment
 
 
+async def create_owned_attachment(
+    session: AsyncSession,
+    upload: Readable,
+    *,
+    workspace_id: uuid.UUID,
+    user_id: uuid.UUID,
+    file_name: str | None,
+    content_type: str | None,
+) -> Attachment:
+    """Store a file that belongs to an object of another domain instead of a project.
+
+    It has no project and no level, so nothing that goes through the access
+    scope (``get_visible``, ``list_visible``, the attachment endpoints) returns
+    it. The calling domain keeps the link to its object, authorizes every read
+    and serves the content with :func:`syna.storage.download.content_response`.
+    """
+    return await _store(
+        session,
+        upload,
+        workspace_id=workspace_id,
+        user_id=user_id,
+        project_id=None,
+        level_rank=None,
+        file_name=file_name,
+        content_type=content_type,
+    )
+
+
 async def get_visible(
-    session: AsyncSession, principal: Principal, attachment_id: uuid.UUID
+    session: AsyncSession, principal: Principal, attachment_id: uuid.UUID, *, lock: bool = False
 ) -> tuple[Attachment, Role]:
-    """The attachment and the caller's role in its project; 404 when it is out of reach."""
+    """The attachment and the caller's role in its project; 404 when it is out of reach.
+
+    ``lock``, to change it: the row is locked until the transaction ends before
+    the access is checked, so a change of its level or project made meanwhile
+    is seen.
+    """
+    if lock:
+        await session.execute(
+            select(Attachment.id).where(Attachment.id == attachment_id).with_for_update()
+        )
     scope = permissions.access_scope_cte(principal)
     row = (
         await session.execute(
@@ -144,6 +211,7 @@ async def get_visible(
                 ),
             )
             .where(Attachment.id == attachment_id, Attachment.trashed_at.is_(None))
+            .execution_options(populate_existing=True)
         )
     ).one_or_none()
     if row is None:

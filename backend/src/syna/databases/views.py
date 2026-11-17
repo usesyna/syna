@@ -1,0 +1,236 @@
+"""Saved views of a database: layout, visible properties, filters, sorts and groups.
+
+The configuration of a view is one JSON object; every key has a default, and
+an update replaces only the keys it names:
+
+* ``visible_properties``: property ids in display order, or null for all.
+* ``property_widths``: ``{property id: width in pixels}`` (40 to 2000).
+* ``filter``: a filter tree (see ``syna.databases.query.clean_filter``) or null.
+* ``sorts``: ``[{"property": id, "direction": "ascending" | "descending"}]``.
+* ``group_by``: a select, multi-select, status or person property, or null;
+  boards are grouped by it.
+* ``group_order``: group keys (option ids, user ids, null for "no value") in
+  display order, the board column order; ``hidden_groups``: keys not shown;
+  ``hide_empty_groups``: leave out groups without rows.
+* ``date_property``: the date shown by calendars and timelines.
+* ``cover``: what a gallery card shows: ``"body"``, a files property, or null.
+* ``card_size``: ``small``, ``medium`` or ``large``; ``wrap_cells``: a boolean.
+
+A view that refers to a property deleted since keeps the reference: the query
+ignores it, and it works again if the property is restored.
+"""
+
+import uuid
+from collections.abc import Mapping
+from typing import Any
+
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from syna import events, permissions
+from syna.databases import query
+from syna.databases.access import DatabaseAccess, conflict, not_found
+from syna.databases.models import DatabaseView, DatabaseViewLayout
+from syna.databases.properties import PropertyType, Schema, invalid
+from syna.workspaces.models import Role
+
+T = PropertyType
+_DEFAULTS: dict[str, Any] = {
+    "visible_properties": None,
+    "property_widths": {},
+    "filter": None,
+    "sorts": [],
+    "group_by": None,
+    "group_order": [],
+    "hidden_groups": [],
+    "hide_empty_groups": False,
+    "date_property": None,
+    "cover": None,
+    "card_size": "medium",
+    "wrap_cells": False,
+}
+_DATE_TYPES = frozenset({T.DATE, T.CREATED_TIME, T.LAST_EDITED_TIME})
+
+
+def default_config() -> dict[str, Any]:
+    return {
+        key: (value.copy() if isinstance(value, dict | list) else value)
+        for key, value in _DEFAULTS.items()
+    }
+
+
+def _property(schema: Schema, value: Any, kinds: frozenset[PropertyType], what: str) -> str | None:
+    if value is None:
+        return None
+    prop = schema.get(str(value))
+    if prop is None or prop.type not in kinds:
+        raise invalid(f"{what} must be a property of type {', '.join(sorted(kinds))}")
+    return prop.id
+
+
+def _keys(value: Any, what: str) -> list[str | None]:
+    if not isinstance(value, list) or len(value) > 500:
+        raise invalid(f"{what} is a list of group keys")
+    if not all(item is None or (isinstance(item, str) and len(item) <= 64) for item in value):
+        raise invalid(f"{what} is a list of group keys")
+    return list(dict.fromkeys(value))
+
+
+def clean_config(
+    config: Mapping[str, Any], schema: Schema, previous: Mapping[str, Any] | None = None
+) -> dict[str, Any]:
+    """The full configuration of a view: ``previous`` with the keys of ``config`` replaced."""
+
+    result = {**default_config(), **(previous or {})}
+    for key, value in config.items():
+        if key not in _DEFAULTS:
+            raise invalid(f"Unknown view option {key!r}")
+        if key == "visible_properties":
+            if value is not None:
+                if not isinstance(value, list) or any(schema.get(str(v)) is None for v in value):
+                    raise invalid("visible_properties lists properties of this database")
+                value = list(dict.fromkeys(str(v) for v in value))
+        elif key == "property_widths":
+            if not isinstance(value, Mapping) or not all(
+                schema.get(str(k)) is not None
+                and isinstance(v, int)
+                and not isinstance(v, bool)
+                and 40 <= v <= 2000
+                for k, v in value.items()
+            ):
+                raise invalid("property_widths maps properties to a width from 40 to 2000")
+            value = {str(k): v for k, v in value.items()}
+        elif key == "filter":
+            value = query.clean_filter(value, schema) if value else None
+        elif key == "sorts":
+            value = query.clean_sorts(value, schema)
+        elif key == "group_by":
+            value = _property(schema, value, query.GROUPABLE, "group_by")
+        elif key in ("group_order", "hidden_groups"):
+            value = _keys(value, key)
+        elif key == "date_property":
+            value = _property(schema, value, _DATE_TYPES, "date_property")
+        elif key == "cover":
+            if value != "body":
+                value = _property(schema, value, frozenset({T.FILES}), "cover")
+        elif key == "card_size":
+            if value not in ("small", "medium", "large"):
+                raise invalid("card_size is small, medium or large")
+        elif not isinstance(value, bool):
+            raise invalid(f"{key} is true or false")
+        result[key] = value
+    return result
+
+
+async def list_views(session: AsyncSession, database_id: uuid.UUID) -> list[DatabaseView]:
+    views = await session.scalars(
+        select(DatabaseView)
+        .where(DatabaseView.database_id == database_id)
+        .order_by(DatabaseView.position, DatabaseView.created_at, DatabaseView.id)
+    )
+    return list(views)
+
+
+async def get_view(
+    session: AsyncSession, found: DatabaseAccess, view_id: uuid.UUID
+) -> DatabaseView:
+    view = await session.get(DatabaseView, view_id, populate_existing=True)
+    if view is None or view.database_id != found.id:
+        raise not_found("View")
+    return view
+
+
+async def _record(
+    session: AsyncSession, found: DatabaseAccess, action: str, view: DatabaseView, *, audit: bool
+) -> None:
+    await events.emit(
+        session,
+        action,
+        workspace_id=found.page.workspace_id,
+        target_type="database_view",
+        target_id=view.id,
+        metadata={"database_id": found.id, "layout": view.layout},
+        payload={"name": view.name},
+        audit=audit,
+    )
+
+
+def _name(name: str) -> str:
+    cleaned = " ".join(name.split())
+    if not cleaned or len(cleaned) > 120:
+        raise invalid("A view name has 1 to 120 characters")
+    return cleaned
+
+
+async def create_view(
+    session: AsyncSession,
+    found: DatabaseAccess,
+    *,
+    name: str,
+    layout: DatabaseViewLayout,
+    config: Mapping[str, Any] | None = None,
+) -> DatabaseView:
+    permissions.ensure_role(found.access, Role.EDITOR)
+    schema = Schema(found.database.properties)
+    position = await session.scalar(
+        select(func.coalesce(func.max(DatabaseView.position), -1) + 1).where(
+            DatabaseView.database_id == found.id
+        )
+    )
+    view = DatabaseView(
+        database_id=found.id,
+        name=_name(name),
+        layout=layout,
+        position=position or 0,
+        config=clean_config(config or {}, schema),
+        created_by_id=found.access.user_id,
+    )
+    session.add(view)
+    await session.flush()
+    await _record(session, found, "database_view.create", view, audit=True)
+    return view
+
+
+async def update_view(
+    session: AsyncSession,
+    found: DatabaseAccess,
+    view: DatabaseView,
+    changes: Mapping[str, Any],
+) -> DatabaseView:
+    """Rename, change the layout, or replace some keys of the configuration."""
+    permissions.ensure_role(found.access, Role.EDITOR)
+    if changes.get("name") is not None:
+        view.name = _name(changes["name"])
+    if changes.get("layout") is not None:
+        view.layout = DatabaseViewLayout(changes["layout"])
+    if changes.get("config") is not None:
+        view.config = clean_config(
+            changes["config"], Schema(found.database.properties), view.config
+        )
+    await session.flush()
+    await _record(session, found, "database_view.update", view, audit=False)
+    return view
+
+
+async def move_view(
+    session: AsyncSession, found: DatabaseAccess, view: DatabaseView, before_id: uuid.UUID | None
+) -> None:
+    permissions.ensure_role(found.access, Role.EDITOR)
+    others = [other for other in await list_views(session, found.id) if other.id != view.id]
+    ids = [other.id for other in others]
+    if before_id is not None and before_id not in ids:
+        raise not_found("View to place this one before")
+    others.insert(ids.index(before_id) if before_id else len(others), view)
+    for position, other in enumerate(others):
+        other.position = position
+    await session.flush()
+
+
+async def delete_view(session: AsyncSession, found: DatabaseAccess, view: DatabaseView) -> None:
+    permissions.ensure_role(found.access, Role.EDITOR)
+    count = await session.scalar(select(func.count()).where(DatabaseView.database_id == found.id))
+    if (count or 0) <= 1:
+        raise conflict("A database keeps at least one view")
+    await _record(session, found, "database_view.delete", view, audit=True)
+    await session.delete(view)
+    await session.flush()
