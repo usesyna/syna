@@ -1,0 +1,390 @@
+import { execFileSync, spawn } from 'node:child_process'
+import type { ChildProcess } from 'node:child_process'
+import { expect, test } from '@playwright/test'
+import type { APIRequestContext, Browser, BrowserContext, Page } from '@playwright/test'
+
+// Must match e2e/stack.py.
+const SETUP_TOKEN = 'e2e-setup-token'
+const ada = { name: 'Ada Lovelace', email: 'ada@example.com', password: 'analytical-engine' }
+const bob = { name: 'Bob Rule', email: 'bob.rules@example.com', password: 'rules-and-blocks' }
+const WORKSPACE = 'automation-lab'
+const DATABASE = process.env.SYNA_E2E_DATABASE ?? 'syna_e2e'
+// A deterministic model for the rules: never a real provider.
+const MODEL_PORT = Number(
+  process.env.SYNA_E2E_MODEL_PORT ?? Number(process.env.SYNA_E2E_API_PORT ?? 8020) + 1000,
+)
+
+test.describe.configure({ mode: 'serial' })
+
+let context: BrowserContext
+let page: Page
+let model: ChildProcess
+const ids: Record<string, string> = {}
+
+function backend(script: string, args: string[] = []): string {
+  return execFileSync(
+    'uv',
+    ['run', '--directory', '../backend', 'python', `../frontend/e2e/${script}`, ...args],
+    {
+      env: { ...process.env, SYNA_E2E_DATABASE: DATABASE, SYNA_LLM_ALLOWED_HOSTS: '127.0.0.1' },
+      encoding: 'utf8',
+    },
+  )
+}
+
+/** What a worker would do now: run the rules and page jobs that are waiting. */
+function runJobs() {
+  backend('run_jobs.py')
+}
+
+async function json<T = Record<string, string>>(
+  response: Awaited<ReturnType<APIRequestContext['get']>>,
+) {
+  expect(response.ok(), await response.text()).toBe(true)
+  return (await response.json()) as T
+}
+
+async function signIn(request: APIRequestContext) {
+  const setup = await request.post('/api/v1/auth/setup', {
+    data: { setup_token: SETUP_TOKEN, name: ada.name, email: ada.email, password: ada.password },
+  })
+  if (!setup.ok()) {
+    const login = await request.post('/api/v1/auth/login', {
+      data: { email: ada.email, password: ada.password },
+    })
+    expect(login.ok()).toBe(true)
+  }
+}
+
+async function newContext(browser: Browser): Promise<[BrowserContext, Page]> {
+  const other = await browser.newContext()
+  return [other, await other.newPage()]
+}
+
+async function signInAsBob(browser: Browser): Promise<[BrowserContext, Page]> {
+  const [other, otherPage] = await newContext(browser)
+  const login = await other.request.post('/api/v1/auth/login', {
+    data: { email: bob.email, password: bob.password },
+  })
+  expect(login.ok()).toBe(true)
+  return [other, otherPage]
+}
+
+test.beforeAll(async ({ browser }) => {
+  model = spawn('python3', ['e2e/fake_model.py', String(MODEL_PORT)], { stdio: 'ignore' })
+  context = await browser.newContext()
+  page = await context.newPage()
+  const request = context.request
+  await signIn(request)
+  const workspace = await json(
+    await request.post('/api/v1/workspaces', { data: { name: 'Automation Lab', slug: WORKSPACE } }),
+  )
+  ids.workspace = workspace.id!
+  const atlas = await json(
+    await request.post(`/api/v1/workspaces/${ids.workspace}/projects`, {
+      data: { name: 'Atlas', default_level_rank: 10, fact_review_mode: 'auto' },
+    }),
+  )
+  ids.atlas = atlas.id!
+  const borealis = await json(
+    await request.post(`/api/v1/workspaces/${ids.workspace}/projects`, {
+      data: { name: 'Borealis', default_level_rank: 10 },
+    }),
+  )
+  ids.borealis = borealis.id!
+  const projects = await json<{ id: string; is_default: boolean }[]>(
+    await request.get(`/api/v1/workspaces/${ids.workspace}/projects`),
+  )
+  ids.general = projects.find((project) => project.is_default)!.id
+  backend('seed_memory.py', [ids.atlas])
+})
+
+test.afterAll(async () => {
+  await context.close()
+  model.kill()
+})
+
+async function setUpModel() {
+  await json(
+    await context.request.put(`/api/v1/workspaces/${ids.workspace}/models/fast`, {
+      data: {
+        provider: 'openai_compatible',
+        model: 'fake-fast',
+        base_url: `http://127.0.0.1:${MODEL_PORT}/v1`,
+        api_key: 'sk-fake',
+      },
+    }),
+  )
+}
+
+function ruleRow(name: string) {
+  return page.getByRole('listitem').filter({ has: page.getByRole('link', { name, exact: true }) })
+}
+
+test('the default rules are listed, waiting for a model, with the way to set one up', async () => {
+  await page.goto(`/w/${WORKSPACE}`)
+  await page.getByRole('link', { name: 'Automations' }).click()
+  await expect(page.getByRole('heading', { name: 'Automations', level: 1 })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Default rules' })).toBeVisible()
+  for (const name of [
+    'Summarise long items',
+    'Extract facts from imported items',
+    'Classify by type',
+    'Weekly digest per project',
+  ]) {
+    await expect(ruleRow(name)).toBeVisible()
+  }
+  await expect(ruleRow('Summarise long items')).toContainText(
+    'When an item is added or changes, summarise it if it is longer than 1,500 characters.',
+  )
+  await expect(ruleRow('Classify by type')).toContainText('Waiting for a model')
+  await expect(ruleRow('Classify by type')).toContainText('It needs a model and none is set up')
+  await expect(
+    ruleRow('Classify by type').getByRole('link', { name: 'Set up a model' }),
+  ).toBeVisible()
+  // The digest writes pages: it ships turned off and needs no model.
+  await expect(ruleRow('Weekly digest per project')).toContainText('Off')
+  await expect(page.getByRole('heading', { name: 'No rules of your own yet' })).toBeVisible()
+})
+
+test('turning a rule off and on responds at once, and can be undone', async () => {
+  const toggle = page.getByRole('switch', { name: 'Run “Summarise long items”' })
+  await expect(toggle).toBeChecked()
+  await toggle.click()
+  await expect(toggle).not.toBeChecked()
+  await expect(page.getByText('“Summarise long items” is off')).toBeVisible()
+  await page.getByRole('button', { name: 'Undo' }).click()
+  await expect(toggle).toBeChecked()
+
+  await toggle.click()
+  await expect(toggle).not.toBeChecked()
+  await page.reload()
+  await expect(page.getByRole('switch', { name: 'Run “Summarise long items”' })).not.toBeChecked()
+  await page.getByRole('switch', { name: 'Run “Summarise long items”' }).click()
+  await expect(page.getByRole('switch', { name: 'Run “Summarise long items”' })).toBeChecked()
+})
+
+test('a default rule, once edited, says so and can be restored', async () => {
+  await setUpModel()
+  await page.reload()
+  await expect(ruleRow('Classify by type')).not.toContainText('Waiting for a model')
+  await page.getByRole('button', { name: 'More for “Classify by type”' }).click()
+  await page.getByRole('menuitem', { name: 'Edit' }).click()
+  await expect(page.getByRole('heading', { name: 'Classify by type', level: 1 })).toBeVisible()
+  await page.getByRole('textbox', { name: 'Name' }).fill('Classify incoming items')
+  await page.getByRole('button', { name: 'Save changes' }).click()
+
+  await expect(
+    page.getByRole('heading', { name: /Classify incoming items/, level: 1 }),
+  ).toBeVisible()
+  await expect(page.getByText('Default, edited')).toBeVisible()
+  await page.getByRole('button', { name: 'Restore default' }).click()
+  await expect(page.getByRole('dialog')).toContainText('go back to how Syna ships them')
+  await page.getByRole('button', { name: 'Restore', exact: true }).click()
+  await expect(page.getByRole('heading', { name: /Classify by type/, level: 1 })).toBeVisible()
+  await expect(page.getByText('Default', { exact: true })).toBeVisible()
+})
+
+test('a labelling rule written as a sentence, tested, saved and seen at work', async () => {
+  await page.goto(`/w/${WORKSPACE}/automations`)
+  await page.getByRole('link', { name: 'New rule' }).click()
+  await expect(page.getByRole('heading', { name: 'New rule', level: 1 })).toBeVisible()
+
+  const sentence = page.getByRole('region', { name: 'What it does' })
+  await expect(sentence).toContainText(
+    'When an item is added or changes, label it as the labels you choose.',
+  )
+  await page.getByRole('button', { name: /^Then:/ }).click()
+  const labels = page.getByRole('textbox', { name: 'Labels to choose from' })
+  await labels.fill('security')
+  await labels.press('Enter')
+  await labels.fill('billing')
+  await labels.press('Enter')
+  await page.keyboard.press('Escape')
+  await expect(sentence).toContainText('label it as security or billing.')
+
+  // Only items in Atlas: a typed condition, said in the sentence.
+  await page.getByRole('button', { name: /^Only if:/ }).click()
+  await page.getByRole('button', { name: 'Add a condition' }).click()
+  await page.getByRole('menuitem', { name: 'In these projects' }).click()
+  await page.getByRole('checkbox', { name: 'Atlas' }).check()
+  await page.keyboard.press('Escape')
+  await expect(sentence).toContainText('and it is in Atlas, label it as security or billing.')
+
+  await page.getByRole('textbox', { name: 'Name' }).fill('Security or billing')
+
+  // Try it before saving: nothing is written.
+  const test = page.getByRole('region', { name: 'Test this rule' })
+  await expect(test.getByText('Most recent item it would act on')).toBeVisible()
+  await test.getByRole('button', { name: 'Run the test' }).click()
+  await expect(test.getByText('It would write')).toBeVisible()
+  await expect(test.getByRole('list', { name: 'Labels it would add' })).toContainText('security')
+
+  await page.getByRole('button', { name: 'Create rule' }).click()
+  await expect(page.getByRole('heading', { name: 'Security or billing', level: 1 })).toBeVisible()
+  await expect(page.getByText('Runs as', { exact: true })).toBeVisible()
+  await expect(page.getByText('No runs yet.')).toBeVisible()
+
+  // A note about billing arrives; the rule labels it.
+  const note = await json(
+    await context.request.post('/api/v1/memory/items', {
+      data: {
+        kind: 'note',
+        project_id: ids.atlas,
+        title: 'Billing export fails',
+        body: 'The billing export fails every Monday since the upgrade.',
+      },
+    }),
+  )
+  runJobs()
+  await page.reload()
+  const runs = page.getByRole('list', { name: 'Run history' })
+  await expect(runs).toContainText('Done')
+  await expect(runs).toContainText('Read 1 · wrote 1')
+  await expect(runs).toContainText('after a change in memory')
+
+  await page.goto(`/w/${WORKSPACE}/memories/${note.id}`)
+  const tags = page.getByRole('list', { name: 'Labels' })
+  await expect(tags).toContainText('billing')
+})
+
+test('a paused rule says why, and an admin takes it over', async ({ browser }) => {
+  // Bob, an editor, writes a rule for Borealis, then becomes a viewer.
+  const invite = await json(
+    await context.request.post(`/api/v1/workspaces/${ids.workspace}/invites`, {
+      data: { email: bob.email, role: 'editor', clearance_rank: 10 },
+    }),
+  )
+  const token = invite.link!.split('/invite/')[1]!
+  const [bobContext] = await newContext(browser)
+  const accepted = await bobContext.request.post(`/api/v1/auth/invites/${token}/accept`, {
+    data: { name: bob.name, password: bob.password },
+  })
+  expect(accepted.ok(), await accepted.text()).toBe(true)
+  const rule = await json(
+    await bobContext.request.post(`/api/v1/workspaces/${ids.workspace}/automation-rules`, {
+      data: {
+        name: 'Borealis questions',
+        project_id: ids.borealis,
+        trigger: { type: 'manual' },
+        action: { type: 'classify', labels: ['question'] },
+      },
+    }),
+  )
+  await bobContext.close()
+  const members = await json<{ user_id: string; email: string }[]>(
+    await context.request.get(`/api/v1/workspaces/${ids.workspace}/members`),
+  )
+  ids.bob = members.find((member) => member.email === bob.email)!.user_id
+  await json(
+    await context.request.patch(`/api/v1/workspaces/${ids.workspace}/members/${ids.bob}`, {
+      data: { role: 'viewer' },
+    }),
+  )
+
+  await page.goto(`/w/${WORKSPACE}/automations/${rule.id}`)
+  await page.getByRole('button', { name: 'Run now' }).click()
+  await expect(
+    page.getByText('Run queued: it starts in a few seconds', { exact: true }),
+  ).toBeVisible()
+  runJobs()
+  await page.reload()
+  await expect(page.getByText('Paused', { exact: true })).toBeVisible()
+  const note = page.getByRole('note')
+  await expect(note).toContainText('It runs as someone who can no longer reach what it needs.')
+  await note.getByRole('button', { name: 'Take ownership' }).click()
+  await expect(page.getByText('The rule now runs as you', { exact: true })).toBeVisible()
+  await expect(page.getByRole('note')).toHaveCount(0)
+  await expect(page.getByText('On', { exact: true })).toBeVisible()
+})
+
+test('an editor of one project cannot change the rules of the whole workspace', async ({
+  browser,
+}) => {
+  await json(
+    await context.request.post(`/api/v1/projects/${ids.atlas}/members`, {
+      data: { user_id: ids.bob, role: 'editor' },
+    }),
+  )
+  const [bobContext, bobPage] = await signInAsBob(browser)
+  await bobPage.goto(`/w/${WORKSPACE}/automations`)
+  await expect(bobPage.getByRole('link', { name: 'New rule' })).toBeVisible()
+  const row = bobPage
+    .getByRole('listitem')
+    .filter({ has: bobPage.getByRole('link', { name: 'Classify by type', exact: true }) })
+  await expect(row).toBeVisible()
+  await expect(row.getByRole('switch')).toHaveCount(0)
+  await expect(row.getByRole('button', { name: /More for/ })).toHaveCount(0)
+
+  await row.getByRole('link', { name: 'Classify by type' }).click()
+  await expect(bobPage.getByRole('link', { name: 'Edit' })).toHaveCount(0)
+  await bobPage.goto(bobPage.url() + '/edit')
+  await expect(
+    bobPage.getByRole('heading', { name: "You can't change this rule" }).first(),
+  ).toBeVisible()
+  await expect(bobPage.getByText('Only admins change workspace-wide rules.')).toBeVisible()
+
+  // A rule of their own project is theirs to write.
+  await bobPage.goto(`/w/${WORKSPACE}/automations/new`)
+  await expect(bobPage.getByRole('combobox', { name: 'Applies to' })).toHaveValue(ids.atlas!)
+  await bobContext.close()
+})
+
+test('a living block fills itself, live for everyone, and becomes text when detached', async ({
+  browser,
+}) => {
+  const created = await json(
+    await context.request.post(`/api/v1/projects/${ids.general}/pages`, {
+      data: { title: 'Weekly status', kind: 'doc' },
+    }),
+  )
+  const url = `/w/${WORKSPACE}/p/general/pages/${created.id}`
+  await page.goto(url)
+  const editor = page.locator('.syna-editor [contenteditable="true"]')
+  await editor.click()
+  await page.keyboard.type('/living')
+  await expect(page.getByText('Answers a question from memory')).toBeVisible()
+  await page.keyboard.press('Enter')
+
+  const dialog = page.getByRole('dialog', { name: 'Add a living block' })
+  await expect(dialog).toContainText('It uses only sources every reader of this page can open')
+  await dialog.getByRole('textbox', { name: 'What should it answer?' }).fill('signing keys')
+  await dialog.getByRole('radio', { name: 'Only when asked' }).click()
+  await dialog.getByRole('button', { name: 'Add block' }).click()
+
+  const block = page.locator('.syna-living')
+  await expect(block).toContainText('Living block')
+  await expect(block).toContainText('signing keys')
+  await expect(block).toContainText('Writing the first answer…')
+
+  // A viewer opens the page in another browser: same block, no controls.
+  const [bobContext, bobPage] = await signInAsBob(browser)
+  await bobPage.goto(url)
+  const bobBlock = bobPage.locator('.syna-living')
+  await expect(bobBlock).toContainText('signing keys')
+  await expect(bobBlock.getByRole('button', { name: 'Refresh now' })).toHaveCount(0)
+
+  runJobs()
+  const bobEditor = bobPage.locator('.syna-editor')
+  await expect(page.locator('.syna-editor')).toContainText('Signing keys rotate every 90 days')
+  await expect(bobEditor).toContainText('Signing keys rotate every 90 days')
+  await expect(block).toContainText(/Updated .* from \d+ sources?/)
+
+  // People don't type into it: their keystrokes are refused, and the block says why.
+  await page.locator('.syna-editor').getByText('Signing keys rotate every 90 days').click()
+  await page.keyboard.type('zz')
+  await expect(page.locator('.syna-editor')).not.toContainText('zz')
+
+  await block.getByRole('button', { name: 'Refresh now' }).click()
+  runJobs()
+  await expect(page.locator('.syna-editor')).toContainText('Signing keys rotate every 90 days')
+
+  await block.getByRole('button', { name: 'Turn into ordinary text' }).click()
+  await page.getByRole('button', { name: 'Turn into text' }).click()
+  await expect(page.getByText('The block is now ordinary text')).toBeVisible()
+  await expect(page.locator('.syna-living')).toHaveCount(0)
+  await expect(page.locator('.syna-editor')).toContainText('Signing keys rotate every 90 days')
+  await expect(bobPage.locator('.syna-living')).toHaveCount(0)
+  await expect(bobEditor).toContainText('Signing keys rotate every 90 days')
+  await bobContext.close()
+})
