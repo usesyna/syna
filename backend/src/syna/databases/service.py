@@ -1,0 +1,709 @@
+"""Databases and their schema: creation, properties, type changes.
+
+Functions add and flush; the caller commits. Access is decided by
+``syna.permissions`` through :mod:`syna.databases.access`: reading needs the
+database page, changing the schema the editor role in its project.
+
+A schema change applies to every row, including rows the caller cannot read.
+Nothing the caller cannot read becomes visible through it: a type change
+counts and previews only the readable rows, and it is refused when rows the
+caller cannot read would lose their value or would turn their text into
+options (option names are visible to every reader of the database).
+"""
+
+import uuid
+from collections.abc import Mapping
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+from sqlalchemy import Select, select, text, update
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from syna import events, permissions
+from syna.auth.models import User
+from syna.databases import formula, views
+from syna.databases.access import (
+    DatabaseAccess,
+    Reader,
+    conflict,
+    get_database,
+    load_database,
+    not_found,
+)
+from syna.databases.models import Database, DatabaseRow, DatabaseView, DatabaseViewLayout
+from syna.databases.properties import (
+    AUTOMATIC,
+    COMPUTED,
+    OPTION_TYPES,
+    REFERENCE_TYPES,
+    Property,
+    PropertyType,
+    Schema,
+    clean_config,
+    clean_name,
+    convert,
+    converted_options,
+    default_schema,
+    invalid,
+    new_id,
+    render,
+)
+from syna.pages import service as pages
+from syna.pages.models import Page, PageKind
+from syna.pages.service import PageAccess
+from syna.permissions import Principal, ProjectAccess
+from syna.workspaces.models import Role, WorkspaceMember
+
+T = PropertyType
+# How long a deleted property can be restored; after that its values are removed.
+PROPERTY_RETENTION = timedelta(days=30)
+
+
+# --- Databases --------------------------------------------------------------
+
+
+async def create_database(
+    session: AsyncSession,
+    principal: Principal,
+    access: ProjectAccess,
+    *,
+    title: str = "",
+    icon: str | None = None,
+    description: str = "",
+    parent_id: uuid.UUID | None = None,
+    level_rank: int | None = None,
+    properties: list[Mapping[str, Any]] | None = None,
+) -> DatabaseAccess:
+    """Create a database page with a title property and a table view.
+
+    ``properties`` are added in order, as :func:`add_property` would: ``{"name",
+    "type", "config"}``. Like any page, the database takes the level of its
+    parent, or of the project at the root.
+    """
+    permissions.ensure_role(access, Role.EDITOR)
+    page = await pages.create_page(
+        session,
+        principal,
+        access,
+        title=title,
+        kind=PageKind.DATABASE,
+        icon=icon,
+        parent_id=parent_id,
+        level_rank=level_rank,
+    )
+    database = Database(id=page.id, description=description, properties=default_schema())
+    session.add(database)
+    session.add(
+        DatabaseView(
+            database_id=page.id,
+            name="Table",
+            layout=DatabaseViewLayout.TABLE,
+            position=0,
+            config=views.default_config(),
+            created_by_id=access.user_id,
+        )
+    )
+    await session.flush()
+    await events.emit(
+        session,
+        "database.create",
+        workspace_id=page.workspace_id,
+        target_type="database",
+        target_id=page.id,
+        metadata={"project_id": page.project_id, "level_rank": page.level_rank},
+        payload={"title": title},
+    )
+    found = DatabaseAccess(page, access, database)
+    for spec in properties or []:
+        await add_property(
+            session,
+            principal,
+            found,
+            name=spec["name"],
+            type=PropertyType(spec["type"]),
+            config=spec.get("config") or {},
+        )
+    return found
+
+
+async def update_database(
+    session: AsyncSession, found: DatabaseAccess, changes: Mapping[str, Any]
+) -> None:
+    """Rename, change the icon or the description. ``changes`` holds only what changes."""
+    page_changes = {key: changes[key] for key in ("title", "icon") if key in changes}
+    if page_changes:
+        await pages.update_page(session, PageAccess(found.page, found.access, False), page_changes)
+    description = changes.get("description")
+    if description is not None and description != found.database.description:
+        database = await load_database(session, found.id, for_update=True)
+        database.description = description
+        await session.flush()
+        await events.emit(
+            session,
+            "database.update",
+            workspace_id=found.page.workspace_id,
+            target_type="database",
+            target_id=found.id,
+            metadata={"changed": ["description"]},
+            payload={"description": description},
+        )
+
+
+async def list_databases(
+    session: AsyncSession, principal: Principal, workspace_id: uuid.UUID
+) -> list[Page]:
+    """Databases of a workspace the caller can open, for relation pickers."""
+    reader = Reader(principal)
+    pages_ = await session.scalars(
+        select(Page)
+        .where(
+            Page.workspace_id == workspace_id,
+            Page.kind == PageKind.DATABASE,
+            Page.trashed_at.is_(None),
+            reader.can_read(Page.project_id, Page.level_rank),
+        )
+        .order_by(Page.title, Page.id)
+    )
+    return list(pages_)
+
+
+# --- Schema helpers ---------------------------------------------------------
+
+
+async def _locked(session: AsyncSession, found: DatabaseAccess) -> tuple[Database, Schema]:
+    database = await load_database(session, found.id, for_update=True)
+    return database, Schema(database.properties)
+
+
+async def _save(session: AsyncSession, database: Database, schema: Schema) -> None:
+    """Store the schema, dropping the properties deleted longer than the retention."""
+    cutoff = datetime.now(UTC) - PROPERTY_RETENTION
+    expired = [
+        prop.id
+        for prop in schema.all
+        if prop.deleted_at is not None and datetime.fromisoformat(prop.deleted_at) < cutoff
+    ]
+    if expired:
+        schema.all = [prop for prop in schema.all if prop.id not in expired]
+        for property_id in expired:
+            await session.execute(
+                update(DatabaseRow)
+                .where(
+                    DatabaseRow.id.in_(_row_ids(database.id)),
+                    DatabaseRow.values.has_key(property_id),
+                )
+                .values(values=DatabaseRow.values.op("-")(property_id))
+                .execution_options(synchronize_session=False)
+            )
+    database.properties = schema.dump()
+    database.schema_version += 1
+    await session.flush()
+
+
+def _row_ids(database_id: uuid.UUID) -> Select:
+    return select(Page.id).where(Page.parent_id == database_id, Page.kind == PageKind.ROW)
+
+
+def _unique_name(schema: Schema, name: str, *, exclude: str | None = None) -> str:
+    taken = {prop.name.casefold() for prop in schema.active if prop.id != exclude}
+    if name.casefold() not in taken:
+        return name
+    counter = 2
+    while f"{name} {counter}".casefold() in taken:
+        counter += 1
+    return f"{name} {counter}"
+
+
+def _ensure_free_name(schema: Schema, name: str, *, exclude: str | None = None) -> None:
+    if _unique_name(schema, name, exclude=exclude) != name:
+        raise conflict(f"A property named {name!r} already exists")
+
+
+def _check_formula(schema: Schema, expression: str, own_name: str) -> None:
+    try:
+        node = formula.parse(expression)
+    except formula.FormulaError as error:
+        where = f" (at character {error.position + 1})" if error.position is not None else ""
+        raise invalid(f"Formula: {error.message}{where}") from error
+    for name in formula.references(node):
+        if name == own_name:
+            raise invalid("Formula: a formula cannot read its own property")
+        if schema.by_name(name) is None:
+            raise invalid(f"Formula: unknown property {name!r}")
+
+
+_ROLLUP_TARGETS = {
+    "sum": {T.NUMBER},
+    "average": {T.NUMBER},
+    "min": {T.NUMBER, T.DATE, T.CREATED_TIME, T.LAST_EDITED_TIME},
+    "max": {T.NUMBER, T.DATE, T.CREATED_TIME, T.LAST_EDITED_TIME},
+    "earliest": {T.DATE, T.CREATED_TIME, T.LAST_EDITED_TIME},
+    "latest": {T.DATE, T.CREATED_TIME, T.LAST_EDITED_TIME},
+    "percent_checked": {T.CHECKBOX},
+}
+
+
+async def _complete_config(
+    session: AsyncSession,
+    principal: Principal,
+    found: DatabaseAccess,
+    schema: Schema,
+    prop: Property,
+    config: Mapping[str, Any],
+    previous: Property | None,
+) -> dict[str, Any]:
+    """The configuration of ``prop``, checked against the schema and the related databases."""
+    cleaned = clean_config(prop.type, config, previous)
+    if prop.type is T.FORMULA:
+        _check_formula(schema, cleaned["expression"], prop.name)
+    elif prop.type is T.RELATION:
+        target_id = cleaned.get("database_id")
+        try:
+            target_uuid = uuid.UUID(str(target_id))
+        except ValueError as error:
+            raise invalid("A relation needs the id of the related database") from error
+        if previous is not None and previous.type is T.RELATION:
+            if str(target_uuid) != str(previous.config.get("database_id")):
+                raise invalid("The related database of a relation cannot change: add a new one")
+        else:
+            target = await _related_database(session, principal, target_uuid)
+            if target.page.workspace_id != found.page.workspace_id:
+                raise invalid("A relation stays inside its workspace")
+        cleaned["database_id"] = str(target_uuid)
+    elif prop.type is T.ROLLUP:
+        relation = schema.get(str(cleaned.get("relation_property_id")))
+        if relation is None or relation.type is not T.RELATION:
+            raise invalid("A rollup needs a relation property of this database")
+        target = await _related_database(
+            session, principal, uuid.UUID(relation.config["database_id"])
+        )
+        target_prop = Schema(target.database.properties).get(str(cleaned.get("target_property_id")))
+        if target_prop is None:
+            raise invalid("A rollup needs a property of the related database")
+        allowed = _ROLLUP_TARGETS.get(cleaned["function"])
+        if allowed and target_prop.type not in allowed | COMPUTED:
+            raise invalid(f"{cleaned['function']} cannot read a {target_prop.type.value} property")
+    return cleaned
+
+
+async def _related_database(
+    session: AsyncSession, principal: Principal, database_id: uuid.UUID
+) -> DatabaseAccess:
+    try:
+        return await get_database(session, principal, database_id)
+    except Exception as error:
+        if getattr(error, "status_code", None) in (404, 409):
+            raise invalid("The related database was not found") from error
+        raise
+
+
+async def _pair(
+    session: AsyncSession,
+    principal: Principal,
+    found: DatabaseAccess,
+    schema: Schema,
+    prop: Property,
+    related_name: str | None,
+) -> None:
+    """Add the other side of a two-way relation to the related database."""
+    target_id = uuid.UUID(prop.config["database_id"])
+    if target_id == found.id:
+        target_schema, target_database = schema, None
+    else:
+        target = await get_database(session, principal, target_id, Role.EDITOR, for_update=True)
+        target_database, target_schema = target.database, Schema(target.database.properties)
+    name = clean_name(related_name or "Related")
+    partner = Property(
+        new_id(),
+        _unique_name(target_schema, name),
+        T.RELATION,
+        {"database_id": str(found.id), "two_way": True, "related_property_id": prop.id},
+    )
+    target_schema.all.append(partner)
+    prop.config["related_property_id"] = partner.id
+    if target_database is not None:
+        await _save(session, target_database, target_schema)
+
+
+async def _unpair(
+    session: AsyncSession, found: DatabaseAccess, schema: Schema, prop: Property
+) -> None:
+    """Make both sides of a two-way relation one-way."""
+    partner_id = prop.config.get("related_property_id")
+    prop.config["two_way"] = False
+    prop.config["related_property_id"] = None
+    if not partner_id:
+        return
+    target_id = uuid.UUID(prop.config["database_id"])
+    if target_id == found.id:
+        partner = schema.get(partner_id, deleted=True)
+        if partner is not None:
+            partner.config["two_way"] = False
+            partner.config["related_property_id"] = None
+        return
+    target = await session.get(Page, target_id)
+    if target is None:
+        return
+    target_database = await load_database(session, target_id, for_update=True)
+    target_schema = Schema(target_database.properties)
+    partner = target_schema.get(partner_id, deleted=True)
+    if partner is not None:
+        partner.config["two_way"] = False
+        partner.config["related_property_id"] = None
+        await _save(session, target_database, target_schema)
+
+
+async def _record(
+    session: AsyncSession,
+    found: DatabaseAccess,
+    action: str,
+    prop: Property,
+    metadata: Mapping[str, Any] | None = None,
+) -> None:
+    await events.emit(
+        session,
+        action,
+        workspace_id=found.page.workspace_id,
+        target_type="database",
+        target_id=found.id,
+        metadata={"property_id": prop.id, "type": prop.type, **(metadata or {})},
+        payload={"name": prop.name},
+    )
+
+
+def _position(schema: Schema, before_id: str | None, moving: str | None = None) -> int:
+    order = [prop.id for prop in schema.all if prop.id != moving]
+    if before_id is None:
+        return len(order)
+    if before_id not in order:
+        raise not_found("Property to place this one before")
+    return order.index(before_id)
+
+
+# --- Properties -------------------------------------------------------------
+
+
+async def add_property(
+    session: AsyncSession,
+    principal: Principal,
+    found: DatabaseAccess,
+    *,
+    name: str,
+    type: PropertyType,
+    config: Mapping[str, Any] | None = None,
+    before_id: str | None = None,
+) -> Property:
+    """Add a property. A two-way relation also adds its other side to the related database.
+
+    For a two-way relation, ``config["related_property_name"]`` names the other
+    side (default "Related"): it is written into the related database.
+    """
+    permissions.ensure_role(found.access, Role.EDITOR)
+    database, schema = await _locked(session, found)
+    if type is T.TITLE:
+        raise invalid("A database has exactly one title property")
+    name = clean_name(name)
+    _ensure_free_name(schema, name)
+    prop = Property(new_id(), name, type)
+    config = dict(config or {})
+    related_name = config.pop("related_property_name", None)
+    prop.config = await _complete_config(session, principal, found, schema, prop, config, None)
+    schema.all.insert(_position(schema, before_id), prop)
+    if type is T.RELATION and prop.config["two_way"]:
+        await _pair(session, principal, found, schema, prop, related_name)
+    await _save(session, database, schema)
+    await _record(session, found, "database_property.create", prop)
+    return prop
+
+
+async def update_property(
+    session: AsyncSession,
+    principal: Principal,
+    found: DatabaseAccess,
+    property_id: str,
+    *,
+    name: str | None = None,
+    config: Mapping[str, Any] | None = None,
+) -> Property:
+    """Rename a property or change its configuration (not its type: see :func:`convert_property`).
+
+    Renaming rewrites the formulas of the database that read the property.
+    Removing options clears them from the rows that had them.
+    """
+    permissions.ensure_role(found.access, Role.EDITOR)
+    database, schema = await _locked(session, found)
+    prop = schema.require(property_id)
+    changed = []
+    if name is not None:
+        new_name = clean_name(name)
+        _ensure_free_name(schema, new_name, exclude=prop.id)
+        if new_name != prop.name:
+            old_name, prop.name = prop.name, new_name
+            for other in schema.all:
+                if other.type is T.FORMULA:
+                    other.config["expression"] = formula.rename_references(
+                        other.config["expression"], old_name, new_name
+                    )
+            changed.append("name")
+    if config is not None and prop.type is not T.TITLE:
+        config = dict(config)
+        related_name = config.pop("related_property_name", None)
+        previous = Property(prop.id, prop.name, prop.type, dict(prop.config))
+        cleaned = await _complete_config(session, principal, found, schema, prop, config, previous)
+        if prop.type is T.RELATION:
+            was, wants = bool(previous.config.get("two_way")), cleaned["two_way"]
+            cleaned["related_property_id"] = previous.config.get("related_property_id")
+            prop.config = cleaned
+            if was and not wants:
+                await _unpair(session, found, schema, prop)
+            elif wants and not was:
+                await _pair(session, principal, found, schema, prop, related_name)
+        else:
+            prop.config = cleaned
+        if prop.type in OPTION_TYPES:
+            kept = {option["id"] for option in prop.options}
+            removed = [o["id"] for o in previous.options if o["id"] not in kept]
+            if removed:
+                await _clear_options(session, found.id, prop, removed)
+        changed.append("config")
+    if not changed:
+        return prop
+    await _save(session, database, schema)
+    await _record(session, found, "database_property.update", prop, {"changed": changed})
+    return prop
+
+
+async def _clear_options(
+    session: AsyncSession, database_id: uuid.UUID, prop: Property, removed: list[str]
+) -> None:
+    """Remove options that no longer exist from the values of every row."""
+    rows = "SELECT id FROM pages WHERE parent_id = :database_id AND kind = 'row'"
+    if prop.type is T.MULTI_SELECT:
+        statement = f"""
+            UPDATE database_rows SET version = version + 1, values = jsonb_set(
+                values, ARRAY[CAST(:pid AS text)], COALESCE((
+                    SELECT jsonb_agg(item)
+                    FROM jsonb_array_elements(values -> CAST(:pid AS text)) AS item
+                    WHERE NOT (item #>> '{{}}') = ANY(CAST(:removed AS text[]))
+                ), '[]'::jsonb))
+            WHERE id IN ({rows}) AND values -> CAST(:pid AS text) ?| CAST(:removed AS text[])
+        """
+    else:
+        statement = f"""
+            UPDATE database_rows SET version = version + 1, values = values - CAST(:pid AS text)
+            WHERE id IN ({rows}) AND values ->> CAST(:pid AS text) = ANY(CAST(:removed AS text[]))
+        """
+    await session.execute(
+        text(statement), {"database_id": database_id, "pid": prop.id, "removed": removed}
+    )
+
+
+async def move_property(
+    session: AsyncSession, found: DatabaseAccess, property_id: str, before_id: str | None
+) -> Property:
+    """Place a property before another, or last."""
+    permissions.ensure_role(found.access, Role.EDITOR)
+    database, schema = await _locked(session, found)
+    prop = schema.require(property_id)
+    if before_id == property_id:
+        raise invalid("A property cannot be placed before itself")
+    index = _position(schema, before_id, moving=prop.id)
+    schema.all.remove(prop)
+    schema.all.insert(index, prop)
+    await _save(session, database, schema)
+    await _record(session, found, "database_property.move", prop)
+    return prop
+
+
+async def delete_property(
+    session: AsyncSession, found: DatabaseAccess, property_id: str
+) -> Property:
+    """Delete a property; it can be restored for :data:`PROPERTY_RETENTION`.
+
+    The other side of a two-way relation stays, as a one-way relation.
+    """
+    permissions.ensure_role(found.access, Role.EDITOR)
+    database, schema = await _locked(session, found)
+    prop = schema.require(property_id)
+    if prop.type is T.TITLE:
+        raise invalid("The title property cannot be deleted")
+    if prop.type is T.RELATION and prop.config.get("two_way"):
+        await _unpair(session, found, schema, prop)
+    prop.deleted_at = datetime.now(UTC).isoformat()
+    await _save(session, database, schema)
+    await _record(session, found, "database_property.delete", prop)
+    return prop
+
+
+async def restore_property(
+    session: AsyncSession, found: DatabaseAccess, property_id: str
+) -> Property:
+    """Bring back a deleted property with its values (a relation comes back one-way)."""
+    permissions.ensure_role(found.access, Role.EDITOR)
+    database, schema = await _locked(session, found)
+    prop = schema.get(property_id, deleted=True)
+    if prop is None or prop.deleted_at is None:
+        raise not_found("Deleted property")
+    prop.deleted_at = None
+    prop.name = _unique_name(schema, prop.name, exclude=prop.id)
+    await _save(session, database, schema)
+    await _record(session, found, "database_property.restore", prop)
+    return prop
+
+
+# --- Type changes -----------------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class Conversion:
+    applied: bool
+    from_type: PropertyType
+    to_type: PropertyType
+    # Readable rows whose value carries over, and readable rows whose value is lost.
+    converted: int
+    lost: int
+    # Rows the caller cannot read would lose a value: the change is refused.
+    blocked: bool
+    property: Property
+
+
+async def member_lookup(
+    session: AsyncSession, workspace_id: uuid.UUID
+) -> tuple[dict[str, str], dict[str, str]]:
+    """Names by user id, and user ids by folded name and email, of the workspace members."""
+    rows = await session.execute(
+        select(User.id, User.name, User.email)
+        .join(WorkspaceMember, WorkspaceMember.user_id == User.id)
+        .where(WorkspaceMember.workspace_id == workspace_id)
+    )
+    names, lookup = {}, {}
+    for row in rows:
+        names[str(row.id)] = row.name
+        lookup.setdefault(row.name.casefold(), str(row.id))
+        lookup[row.email.casefold()] = str(row.id)
+    return names, lookup
+
+
+async def convert_property(
+    session: AsyncSession,
+    principal: Principal,
+    found: DatabaseAccess,
+    property_id: str,
+    *,
+    type: PropertyType,
+    config: Mapping[str, Any] | None = None,
+    dry_run: bool = False,
+) -> Conversion:
+    """Change the type of a property and convert the stored values.
+
+    Lossless where the types allow it (see ``properties.convert``); converting
+    plain values to options creates the options from the readable rows.
+    ``dry_run`` reports how many readable rows keep or lose their value
+    without changing anything. The change is refused (``blocked``) when rows
+    the caller cannot read would lose their value or need an option made from
+    their text.
+    """
+    permissions.ensure_role(found.access, Role.EDITOR)
+    database, schema = await _locked(session, found)
+    old = schema.require(property_id)
+    if old.type is T.TITLE or type is T.TITLE:
+        raise invalid("The title property keeps its type")
+    if type is old.type:
+        raise invalid("The property already has this type")
+    config = dict(config or {})
+    config.pop("related_property_name", None)
+    carried = converted_options(old, type)
+    if carried is not None and "options" not in config:
+        config["options"] = carried
+
+    reader = Reader(principal)
+    rows = (
+        await session.execute(
+            select(
+                DatabaseRow.id,
+                DatabaseRow.values,
+                reader.can_read(Page.project_id, Page.level_rank).label("readable"),
+            )
+            .join(Page, Page.id == DatabaseRow.id)
+            .where(DatabaseRow.id.in_(_row_ids(found.id)), DatabaseRow.values.has_key(old.id))
+            .with_for_update(of=DatabaseRow)
+        )
+    ).all()
+    names, lookup = await member_lookup(session, found.page.workspace_id)
+    names_for_render = names if old.type is T.PERSON else {}
+
+    new = Property(old.id, old.name, type)
+    makes_options = (
+        type in OPTION_TYPES
+        and old.type not in OPTION_TYPES | REFERENCE_TYPES | COMPUTED | AUTOMATIC
+        and "options" not in config
+    )
+    hidden_texts: set[str] = set()
+    if makes_options:
+        options: list[dict[str, Any]] = []
+        seen: set[str] = set()
+        for row in rows:
+            text_value = render(old, row.values.get(old.id), names_for_render)
+            parts = text_value.split(",") if type is T.MULTI_SELECT else [text_value]
+            for part in (" ".join(p.split()) for p in parts):
+                if not part or "," in part or len(part) > 100:
+                    continue
+                if not row.readable:
+                    hidden_texts.add(part.casefold())
+                elif part.casefold() not in seen and len(options) < 200:
+                    seen.add(part.casefold())
+                    options.append({"name": part})
+        config["options"] = options
+    previous = old if carried is not None else None
+    new.config = await _complete_config(session, principal, found, schema, new, config, previous)
+
+    converted = lost = 0
+    blocked = bool(hidden_texts - {o["name"].casefold() for o in new.options})
+    updates = []
+    for row in rows:
+        value, was_lost = convert(old, new, row.values.get(old.id), names_for_render, lookup)
+        if row.readable:
+            lost += was_lost
+            converted += not was_lost
+        elif was_lost:
+            blocked = True
+        values = dict(row.values)
+        if value is None or value == []:
+            values.pop(old.id, None)
+        else:
+            values[old.id] = value
+        updates.append({"id": row.id, "values": values})
+
+    applied = not dry_run
+    if applied:
+        if blocked:
+            raise conflict(
+                "Some rows you cannot read would lose their value: ask someone who can read "
+                "every row of this database to change the type"
+            )
+        await _write_values(session, updates)
+        if old.type is T.RELATION and old.config.get("two_way"):
+            await _unpair(session, found, schema, old)
+        if type is T.RELATION and new.config["two_way"]:
+            await _pair(session, principal, found, schema, new, None)
+        schema.all[schema.all.index(old)] = new
+        await _save(session, database, schema)
+        await _record(
+            session,
+            found,
+            "database_property.convert",
+            new,
+            {"from": old.type, "to": type, "converted": converted, "lost": lost},
+        )
+    return Conversion(applied, old.type, type, converted, lost, blocked, new)
+
+
+async def _write_values(session: AsyncSession, updates: list[dict[str, Any]]) -> None:
+    for item in updates:
+        await session.execute(
+            update(DatabaseRow)
+            .where(DatabaseRow.id == item["id"])
+            .values(values=item["values"], version=DatabaseRow.version + 1)
+            .execution_options(synchronize_session=False)
+        )
