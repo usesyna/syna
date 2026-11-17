@@ -89,7 +89,7 @@ class GainedProject(BaseModel):
     name: str
 
 
-class AudienceGain(BaseModel):
+class GuestConversionPreview(BaseModel):
     """What a guest would read as a member, beyond their conversations."""
 
     role: Role
@@ -316,7 +316,7 @@ async def conversion_preview(
     *,
     role: Role,
     clearance_rank: int,
-) -> AudienceGain:
+) -> GuestConversionPreview:
     """What the guest would read as a member with this role and clearance."""
     await _guest(session, actor.workspace_id, user_id)
     permissions.ensure_can_grant(actor, role=role, clearance_rank=clearance_rank)
@@ -341,7 +341,7 @@ async def conversion_preview(
             Conversation.archived_at.is_(None),
         )
     )
-    return AudienceGain(
+    return GuestConversionPreview(
         role=role,
         clearance_rank=clearance_rank,
         projects=[GainedProject(id=row.id, name=row.name) for row in projects],
@@ -352,7 +352,7 @@ async def conversion_preview(
 
 async def convert(
     session: AsyncSession, actor: WorkspaceAccess, user_id: uuid.UUID, payload: GuestConversion
-) -> AudienceGain:
+) -> GuestConversionPreview:
     """Make a guest a member. The caller confirms having seen what they gain."""
     gain = await conversion_preview(
         session, actor, user_id, role=payload.role, clearance_rank=payload.clearance_rank

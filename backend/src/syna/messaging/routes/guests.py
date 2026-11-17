@@ -9,7 +9,13 @@ from syna.auth.principal import PrincipalDep
 from syna.db import SessionDep
 from syna.errors import responses
 from syna.messaging import guests
-from syna.messaging.guests import AudienceGain, Contact, GuestConversion, GuestInvite, MemberRole
+from syna.messaging.guests import (
+    Contact,
+    GuestConversion,
+    GuestConversionPreview,
+    GuestInvite,
+    MemberRole,
+)
 from syna.permissions import Role, WorkspaceAccess, require_workspace_role
 from syna.workspaces.schemas import InviteBulkResult
 
@@ -49,7 +55,7 @@ async def preview_guest_conversion(
     session: SessionDep,
     role: Annotated[MemberRole, Query()],
     clearance_rank: Annotated[int, Query()],
-) -> AudienceGain:
+) -> GuestConversionPreview:
     """What a guest would read as a member with this role and clearance."""
     return await guests.conversion_preview(
         session, access, user_id, role=role, clearance_rank=clearance_rank
@@ -61,7 +67,7 @@ async def preview_guest_conversion(
 )
 async def convert_guest(
     user_id: uuid.UUID, payload: GuestConversion, access: AsAdmin, session: SessionDep
-) -> AudienceGain:
+) -> GuestConversionPreview:
     """Make a guest a member of the workspace. Requires `confirm`, after the preview."""
     gain = await guests.convert(session, access, user_id, payload)
     await session.commit()
