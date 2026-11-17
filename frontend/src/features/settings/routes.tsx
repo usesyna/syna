@@ -10,6 +10,10 @@ export default {
           index: true,
           lazy: async () => ({ Component: (await import('./GeneralPage')).GeneralPage }),
         },
+        {
+          path: 'levels',
+          lazy: async () => ({ Component: (await import('./LevelsPage')).LevelsPage }),
+        },
       ],
     },
   ],
