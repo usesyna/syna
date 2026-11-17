@@ -95,7 +95,10 @@ async def _users(
     named = set(recipients.user_ids) & set(user_ids)
     if recipients.workspace_id is None:
         return named
-    return await permissions.members_with_access(session, recipients.workspace_id, named)
+    # People named explicitly: guests of the workspace too.
+    return await permissions.members_with_access(
+        session, recipients.workspace_id, named, guests=True
+    )
 
 
 async def _workspace(

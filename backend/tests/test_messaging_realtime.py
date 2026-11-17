@@ -156,6 +156,7 @@ async def test_threads_reactions_edits_and_deletions_are_announced(
         "conversation_id": channel["id"],
         "message_id": root["id"],
         "emoji": "🎉",
+        "custom_emoji_id": None,
         "user_id": str(peer.id),
     }
     assert (data[5]["message"]["body"], data[5]["message"]["edited_at"] is not None) == (
@@ -197,6 +198,10 @@ async def test_read_state_notifications_and_preferences_go_only_to_the_person(
     notified, read, preferences = (frame["data"] for frame in frames["phone"][1:])
     assert notified == {
         "kind": "mention",
+        "workspace_id": world.acme,
+        "source": {"type": "conversation", "id": channel["id"]},
+        "target": {"type": "message", "id": message["id"]},
+        "thread_id": None,
         "conversation_id": channel["id"],
         "message_id": message["id"],
         "actor_id": str(world.editor.id),
@@ -207,7 +212,12 @@ async def test_read_state_notifications_and_preferences_go_only_to_the_person(
         "unread_count": 0,
         "mention_count": 0,
     }
-    assert preferences == {"conversation_id": channel["id"], "notify": "mentions", "muted": True}
+    assert preferences == {
+        "conversation_id": channel["id"],
+        "notify": "mentions",
+        "muted": True,
+        "muted_until": None,
+    }
 
 
 async def test_typing_reaches_the_readers_of_the_conversation(
@@ -304,6 +314,9 @@ async def test_conversation_and_membership_changes_are_announced_to_its_readers(
         "conversation.updated",
     ]
     assert types(frames["viewer"]) == []
+    # Being added to the private channel is also a notification (syna.notifications).
+    assert [f["type"] for f in frames["peer"]].count("notification.created") == 1
+    frames["peer"] = [f for f in frames["peer"] if f["type"] != "notification.created"]
     assert [(f["type"], f["data"]["conversation"]["id"]) for f in frames["peer"]] == [
         ("conversation.created", public["id"]),
         ("membership.added", public["id"]),

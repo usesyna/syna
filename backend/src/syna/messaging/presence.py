@@ -39,7 +39,7 @@ async def _publish_status(
     session: AsyncSession, user_id: uuid.UUID, status_out: StatusOut | None
 ) -> None:
     """Tell the people who share a workspace with the user."""
-    workspaces = permissions.workspace_scope(Principal(user_id=user_id)).subquery()
+    workspaces = permissions.workspace_scope(Principal(user_id=user_id), guests=True).subquery()
     for workspace_id in await session.scalars(select(workspaces.c.workspace_id)):
         await realtime.publish_ephemeral(
             session,

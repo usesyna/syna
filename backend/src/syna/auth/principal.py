@@ -14,6 +14,7 @@ which signs in only through single sign-on.
 """
 
 import uuid
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Annotated
@@ -179,13 +180,29 @@ async def optional_principal(
     return principal
 
 
+# Checks of every authenticated request, registered by ``syna.permissions`` (which keeps
+# accounts that are only guests to the routes open to them). They raise to refuse.
+RequestCheck = Callable[[AsyncSession, Request, Principal], Awaitable[None]]
+_request_checks: list[RequestCheck] = []
+
+
+def add_request_check(check: RequestCheck) -> None:
+    _request_checks.append(check)
+
+
+# The refusal of an account that is only a guest (403) is not declared on every route: it
+# only happens on the routes that are not open to guests (``syna.permissions``).
 @declares(401)
 async def current_principal(
+    request: Request,
+    session: SessionDep,
     principal: Annotated[Principal | None, Depends(optional_principal)],
 ) -> Principal:
     """The single authentication dependency of the API."""
     if principal is None:
         raise ApiError(status.HTTP_401_UNAUTHORIZED, "auth.required", "Not authenticated")
+    for check in _request_checks:
+        await check(session, request, principal)
     return principal
 
 

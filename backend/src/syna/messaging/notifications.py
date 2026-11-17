@@ -6,23 +6,29 @@ What a person is notified of in a conversation follows their preference there:
   direct or group conversation), plus what ``mentions`` gives;
 * ``mentions``: messages that mention them, by name or with ``[[everyone]]``
   and ``[[here]]``, and replies in the threads they follow;
-* ``nothing``, or a muted conversation: nothing.
+* ``nothing``, or a muted conversation (for ever, or until ``muted_until``):
+  nothing.
 
 Someone mentioned by name in a channel they can read but have not joined is
-notified too. A notification is only created for a person who can read the
-conversation, and it only points to its message: the list shows what the
-person can still read when they open it (``syna.messaging.reads``).
+notified too. Being added to a channel by someone else is a notification too
+(``conversation_added``, about the conversation itself).
+
+Notifications go to the notification centre (``syna.notifications``), where
+conversations are a source: a notification is only created for a person who
+can read the conversation, and it only points to its message, so the list shows
+what the person can still read when they open it.
 """
 
 import uuid
 from collections.abc import Collection
+from datetime import UTC, datetime
 
-from sqlalchemy import select
-from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy import Select, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from syna import realtime
-from syna.messaging.access import readers
+from syna import events, realtime
+from syna.auth.models import User
+from syna.messaging.access import readable_conversations, readers
 from syna.messaging.models import (
     Conversation,
     ConversationKind,
@@ -33,7 +39,24 @@ from syna.messaging.models import (
     NotifyLevel,
     ThreadFollower,
 )
-from syna.messaging.references import mentioned_users
+from syna.messaging.references import mentioned_users, with_names
+from syna.notifications import registry
+from syna.notifications.registry import Notice, Ref, Rendered
+from syna.permissions import Principal
+from syna.workspaces.models import Workspace
+
+# Characters of a message kept in the excerpt of a notification.
+EXCERPT_LENGTH = 280
+
+
+def _muted(member: ConversationMember) -> bool:
+    return member.muted or (
+        member.muted_until is not None and member.muted_until > datetime.now(UTC)
+    )
+
+
+def _wants(member: ConversationMember) -> bool:
+    return not _muted(member) and member.notify is not NotifyLevel.NOTHING
 
 
 async def _create(
@@ -43,33 +66,26 @@ async def _create(
     wanted: dict[uuid.UUID, NotificationKind],
 ) -> list[Notification]:
     """Notify the people who can read the conversation, once per message."""
-    wanted.pop(message.author_id, None)
-    allowed = await readers(session, conversation, list(wanted))
-    if not allowed:
-        return []
-    created = await session.scalars(
-        insert(Notification)
-        .values(
-            [
-                {
-                    "workspace_id": conversation.workspace_id,
-                    "user_id": user_id,
-                    "kind": wanted[user_id],
-                    "conversation_id": conversation.id,
-                    "message_id": message.id,
-                    "actor_id": message.author_id,
-                }
-                for user_id in allowed
-            ]
+    by_kind: dict[NotificationKind, list[uuid.UUID]] = {}
+    for user_id, kind in wanted.items():
+        by_kind.setdefault(kind, []).append(user_id)
+    created: list[Notification] = []
+    for kind, user_ids in by_kind.items():
+        created += await registry.create(
+            session,
+            Notice(
+                kind=kind,
+                workspace_id=conversation.workspace_id,
+                user_ids=user_ids,
+                source=Ref("conversation", conversation.id),
+                target=Ref("message", message.id),
+                actor_id=message.author_id,
+                thread_id=message.thread_root_id,
+                conversation_id=conversation.id,
+                message_id=message.id,
+            ),
         )
-        .on_conflict_do_nothing()
-        .returning(Notification)
-    )
-    return list(created)
-
-
-def _wants(member: ConversationMember) -> bool:
-    return not member.muted and member.notify is not NotifyLevel.NOTHING
+    return created
 
 
 async def notify_message(
@@ -142,22 +158,122 @@ async def notify_mentions(
 
 
 async def publish_notifications(session: AsyncSession, notifications: list[Notification]) -> None:
-    """Tell the people notified, with one event per kind of notification."""
-    by_kind: dict[NotificationKind, list[Notification]] = {}
-    for notification in notifications:
-        by_kind.setdefault(notification.kind, []).append(notification)
-    for kind, group in by_kind.items():
-        first = group[0]
-        await realtime.publish(
-            session,
-            "notification.created",
-            {
-                "kind": kind,
-                "conversation_id": first.conversation_id,
-                "message_id": first.message_id,
-                "actor_id": first.actor_id,
-            },
-            realtime.to_users(
-                [notification.user_id for notification in group], workspace_id=first.workspace_id
-            ),
+    """Tell the people notified (``notification.created``)."""
+    await registry.publish(session, notifications)
+
+
+# --- Conversations as a source of the notification centre -------------------
+
+
+class ConversationSource:
+    name = "conversation"
+
+    def readable(self, principal: Principal, workspace_id: uuid.UUID | None) -> Select:
+        return readable_conversations(principal, workspace_id=workspace_id).with_only_columns(
+            Conversation.id
         )
+
+    async def readers(
+        self,
+        session: AsyncSession,
+        workspace_id: uuid.UUID,
+        source_id: uuid.UUID,
+        user_ids: Collection[uuid.UUID],
+    ) -> set[uuid.UUID]:
+        conversation = await session.get(Conversation, source_id)
+        if conversation is None or conversation.workspace_id != workspace_id:
+            return set()
+        return await readers(session, conversation, user_ids)
+
+    async def silenced(
+        self, session: AsyncSession, source_id: uuid.UUID, user_ids: Collection[uuid.UUID]
+    ) -> set[uuid.UUID]:
+        rows = await session.scalars(
+            select(ConversationMember.user_id).where(
+                ConversationMember.conversation_id == source_id,
+                ConversationMember.user_id.in_(user_ids),
+                or_(
+                    ConversationMember.muted,
+                    ConversationMember.muted_until > func.now(),
+                    ConversationMember.notify == NotifyLevel.NOTHING,
+                ),
+            )
+        )
+        return set(rows)
+
+    async def render(
+        self, session: AsyncSession, principal: Principal, notifications: list[Notification]
+    ) -> dict[uuid.UUID, Rendered]:
+        ids = {notification.source_id for notification in notifications}
+        readable = self.readable(principal, None).where(Conversation.id.in_(ids))
+        conversations = {
+            row.id: row
+            for row in await session.scalars(
+                select(Conversation).where(Conversation.id.in_(readable.scalar_subquery()))
+            )
+        }
+        slugs = dict(
+            (
+                await session.execute(
+                    select(Workspace.id, Workspace.slug).where(
+                        Workspace.id.in_({c.workspace_id for c in conversations.values()})
+                    )
+                )
+            ).all()
+        )
+        message_ids = {n.message_id for n in notifications if n.message_id is not None}
+        messages = {
+            message.id: message
+            for message in await session.scalars(
+                select(Message).where(Message.id.in_(message_ids), Message.deleted_at.is_(None))
+            )
+        }
+        people = {
+            uuid.UUID(mention["id"])
+            for message in messages.values()
+            for mention in message.mentions
+            if mention["type"] == "user"
+        }
+        names = dict(
+            (await session.execute(select(User.id, User.name).where(User.id.in_(people)))).all()
+        )
+        rendered: dict[uuid.UUID, Rendered] = {}
+        for notification in notifications:
+            conversation = conversations.get(notification.source_id)
+            if conversation is None:
+                continue
+            path = f"/w/{slugs[conversation.workspace_id]}/conversations/{conversation.id}"
+            excerpt = None
+            if notification.target_type == "message":
+                message = messages.get(notification.target_id)
+                if message is None:
+                    continue
+                path += f"?message={message.id}"
+                if message.thread_root_id is not None:
+                    path += f"&thread={message.thread_root_id}"
+                excerpt = with_names(message.body, names)[:EXCERPT_LENGTH] or None
+            name = f"#{conversation.name}" if conversation.name is not None else None
+            rendered[notification.id] = Rendered(place=name, excerpt=excerpt, path=path)
+        return rendered
+
+
+registry.register_source(ConversationSource())
+
+
+@registry.on("conversation_member.add")
+async def _added(session: AsyncSession, event: events.Event) -> list[Notice]:
+    """Someone added the person to a channel (joining by oneself notifies nobody)."""
+    if event.metadata.get("via") != "add" or event.target_id is None:
+        return []
+    conversation_id = uuid.UUID(event.target_id)
+    return [
+        Notice(
+            kind=NotificationKind.CONVERSATION_ADDED,
+            workspace_id=event.workspace_id,
+            user_ids=[uuid.UUID(str(event.metadata["user_id"]))],
+            source=Ref("conversation", conversation_id),
+            target=Ref("conversation", conversation_id),
+            actor_id=event.actor_user_id,
+            conversation_id=conversation_id,
+        )
+    ]

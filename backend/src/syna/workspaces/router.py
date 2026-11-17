@@ -29,6 +29,7 @@ from syna.workspaces.settings import WorkspaceSettings
 workspaces_router = APIRouter(prefix="/workspaces", tags=["workspaces"])
 
 AsMember = Annotated[WorkspaceAccess, Depends(require_workspace_role(Role.VIEWER))]
+AsGuest = Annotated[WorkspaceAccess, Depends(require_workspace_role(Role.GUEST))]
 AsAdmin = Annotated[WorkspaceAccess, Depends(require_workspace_role(Role.ADMIN))]
 
 
@@ -55,7 +56,7 @@ async def create_workspace(
 
 
 @workspaces_router.get("/{workspace_id}")
-async def get_workspace(access: AsMember, session: SessionDep) -> WorkspaceOut:
+async def get_workspace(access: AsGuest, session: SessionDep) -> WorkspaceOut:
     workspace = await service.get_workspace(session, access.workspace_id)
     return service.workspace_out(workspace, access.role, access.clearance_rank)
 

@@ -42,6 +42,7 @@ from syna.workspaces.schemas import (
     ProjectMemberOut,
     ProjectOut,
     ProjectVisibilityChange,
+    Seats,
     WorkspaceOut,
 )
 
@@ -216,7 +217,8 @@ async def create_workspace(
 
 
 async def list_workspaces(session: AsyncSession, principal: Principal) -> list[WorkspaceOut]:
-    scope = permissions.workspace_scope(principal).subquery()
+    """The caller's workspaces, the ones where they are a guest included."""
+    scope = permissions.workspace_scope(principal, guests=True).subquery()
     rows = await session.execute(
         select(Workspace, scope.c.role, scope.c.clearance_rank)
         .join(scope, scope.c.workspace_id == Workspace.id)
@@ -479,6 +481,13 @@ async def update_member(
     member, is_last_owner = await _lock_member(session, actor.workspace_id, user_id)
     permissions.ensure_can_modify_member(actor, member.role)
     permissions.ensure_can_grant(actor, role=role, clearance_rank=clearance_rank)
+    if role is not None and role is not member.role and Role.GUEST in (role, member.role):
+        # Becoming a guest goes through an invitation to conversations, and a guest becomes
+        # a member through the conversion, which states what they gain.
+        raise _conflict(
+            "member.guest_role",
+            "Guests are invited to conversations and become members through the conversion",
+        )
     user = await session.get_one(User, user_id)
 
     async def record(action: str, old: object, new: object, **extra: object) -> None:
@@ -566,7 +575,10 @@ async def access_overview(session: AsyncSession, workspace_id: uuid.UUID) -> Acc
         grants.setdefault(row.user_id, []).append(
             AccessGrant(project_id=row.project_id, role=row.role)
         )
+    members = members.all()
+    guests = sum(1 for member, _ in members if member.role is Role.GUEST)
     return AccessOverview(
+        seats=Seats(members=len(members) - guests, guests=guests),
         projects=[AccessProject.model_validate(p, from_attributes=True) for p in projects],
         members=[
             AccessMember(
@@ -817,7 +829,12 @@ async def add_project_member(
     user = await session.scalar(
         select(User)
         .join(WorkspaceMember, WorkspaceMember.user_id == User.id)
-        .where(WorkspaceMember.workspace_id == actor.workspace_id, User.id == user_id)
+        .where(
+            WorkspaceMember.workspace_id == actor.workspace_id,
+            User.id == user_id,
+            # A guest reaches no project.
+            WorkspaceMember.role != Role.GUEST,
+        )
     )
     if user is None:
         raise _not_found(

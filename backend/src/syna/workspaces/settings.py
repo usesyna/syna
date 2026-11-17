@@ -63,6 +63,33 @@ class WorkspaceSettings(BaseModel):
     public_links_show_workspace: bool = Field(
         default=False, description="Whether public pages show the name of the workspace."
     )
+    guests: Literal["off", "admins", "managers"] = Field(
+        default="admins",
+        description=(
+            "Who may invite guests (external people who only take part in the conversations "
+            "they are added to) and add them to channels: nobody, admins, or admins and the "
+            "managers of the channel."
+        ),
+    )
+    notification_text: Literal["summary", "full"] = Field(
+        default="summary",
+        description=(
+            "What e-mails and push notifications carry by default: `summary` (who and where, "
+            "no text of messages or comments) or `full`. People may choose otherwise within "
+            "`notification_text_limit`."
+        ),
+    )
+    notification_text_limit: Literal["summary", "full"] = Field(
+        default="full",
+        description=(
+            "The most e-mails and push notifications may carry, whatever people choose: "
+            "`summary` guarantees that no text of the workspace leaves the server that way."
+        ),
+    )
+    custom_emoji: Literal["everyone", "admins"] = Field(
+        default="everyone",
+        description="Who adds custom emoji: every member (guests never), or admins only.",
+    )
     index_direct_messages: bool = Field(
         default=True,
         description=(

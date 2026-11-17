@@ -101,6 +101,18 @@ async def set_read_position(
     member.last_read_seq = seq
     await session.flush()
     await session.execute(change)
+    if unread_from is None:
+        # Opening the conversation also reads the notifications about it (being added).
+        await session.execute(
+            update(Notification)
+            .where(
+                Notification.user_id == member.user_id,
+                Notification.target_type == "conversation",
+                Notification.target_id == conversation.id,
+                Notification.read_at.is_(None),
+            )
+            .values(read_at=func.now())
+        )
     state = await read_state(session, member)
     # The other devices of the person follow.
     await realtime.publish(session, "read.updated", state, realtime.to_users([access.user_id]))
@@ -111,7 +123,8 @@ async def set_read_position(
 
 
 def _readable(principal: Principal, workspace_id: uuid.UUID | None):
-    """Condition: the notification is about a conversation the caller can still read."""
+    """Condition: the notification is about a message of a conversation the caller can
+    still read. The other notifications are in the notification centre (``syna.notifications``)."""
     readable = (
         readable_conversations(principal, workspace_id=workspace_id)
         .with_only_columns(Conversation.id)
@@ -120,6 +133,7 @@ def _readable(principal: Principal, workspace_id: uuid.UUID | None):
     return (
         Notification.user_id == principal.user_id,
         Notification.conversation_id.in_(select(readable.c.id)),
+        Notification.message_id.is_not(None),
     )
 
 

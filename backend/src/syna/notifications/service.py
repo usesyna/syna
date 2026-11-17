@@ -1,0 +1,267 @@
+"""The notification centre of a person: list, counts and read state.
+
+Everything is read through the sources (``syna.notifications.registry``) with
+the access of the caller at the moment of the request: a notification about a
+place they can no longer read is neither listed nor counted.
+"""
+
+import uuid
+from datetime import UTC, datetime
+
+from fastapi import status
+from pydantic import BaseModel, Field
+from sqlalchemy import ColumnElement, and_, func, or_, select, tuple_, update
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from syna import realtime
+from syna.errors import ApiError
+from syna.notifications import registry
+from syna.notifications.models import Notification
+from syna.permissions import Principal
+
+__all__ = [
+    "NotificationCounts",
+    "NotificationItem",
+    "NotificationList",
+    "counts",
+    "list_notifications",
+    "mark_read",
+    "set_read",
+    "visible",
+]
+
+
+class RefOut(BaseModel):
+    type: str
+    id: uuid.UUID
+
+
+class NotificationItem(BaseModel):
+    id: uuid.UUID
+    workspace_id: uuid.UUID
+    kind: str = Field(
+        description="`mention`, `direct_message`, `thread_reply`, `message`, "
+        "`conversation_added`, `comment_mention`, `comment_reply`, `comment_thread_opened`, "
+        "`comment_thread_resolved`, `scheduled_message_failed`; more may come."
+    )
+    actor_id: uuid.UUID | None
+    source: RefOut = Field(description="Where it happened: a conversation, a page, ...")
+    target: RefOut = Field(description="What it is about: a message, a comment, ...")
+    thread_id: uuid.UUID | None
+    place: str | None = Field(
+        description="The name of the place as the caller may see it now (`#channel`, a page "
+        "title); null for a direct conversation."
+    )
+    excerpt: str | None = Field(description="The start of the message or comment.")
+    path: str = Field(description="Where the web app opens it, from its root.")
+    created_at: datetime
+    read_at: datetime | None
+
+
+class NotificationList(BaseModel):
+    items: list[NotificationItem] = Field(description="Newest first.")
+    has_more: bool
+    unread_count: int = Field(description="Unread notifications the caller can still open.")
+
+
+class WorkspaceCount(BaseModel):
+    workspace_id: uuid.UUID
+    unread: int
+
+
+class NotificationCounts(BaseModel):
+    total: int
+    workspaces: list[WorkspaceCount]
+
+
+def _not_found() -> ApiError:
+    return ApiError(status.HTTP_404_NOT_FOUND, "notification.not_found", "Notification not found")
+
+
+def visible(
+    principal: Principal, workspace_id: uuid.UUID | None = None
+) -> list[ColumnElement[bool]]:
+    """One condition per source: the caller's notifications about a source of that kind
+    they can read now. Each one is queried on its own (the sources build their SQL on the
+    same access scope)."""
+    mine = [Notification.user_id == principal.user_id]
+    if workspace_id is not None:
+        mine.append(Notification.workspace_id == workspace_id)
+    return [
+        and_(
+            *mine,
+            Notification.source_type == source.name,
+            Notification.source_id.in_(source.readable(principal, workspace_id).scalar_subquery()),
+        )
+        for source in registry.sources()
+    ]
+
+
+async def render(
+    session: AsyncSession, principal: Principal, notifications: list[Notification]
+) -> dict[uuid.UUID, registry.Rendered]:
+    by_source: dict[str, list[Notification]] = {}
+    for notification in notifications:
+        by_source.setdefault(notification.source_type, []).append(notification)
+    rendered: dict[uuid.UUID, registry.Rendered] = {}
+    for name, group in by_source.items():
+        source = registry.get_source(name)
+        if source is not None:
+            rendered.update(await source.render(session, principal, group))
+    return rendered
+
+
+def item(notification: Notification, shown: registry.Rendered) -> NotificationItem:
+    return NotificationItem(
+        id=notification.id,
+        workspace_id=notification.workspace_id,
+        kind=notification.kind,
+        actor_id=notification.actor_id,
+        source=RefOut(type=notification.source_type, id=notification.source_id),
+        target=RefOut(type=notification.target_type, id=notification.target_id),
+        thread_id=notification.thread_id,
+        place=shown.place,
+        excerpt=shown.excerpt,
+        path=shown.path,
+        created_at=notification.created_at,
+        read_at=notification.read_at,
+    )
+
+
+async def list_notifications(
+    session: AsyncSession,
+    principal: Principal,
+    *,
+    workspace_id: uuid.UUID | None,
+    unread_only: bool,
+    before: uuid.UUID | None,
+    limit: int,
+) -> NotificationList:
+    stmt = (
+        select(Notification)
+        .order_by(Notification.created_at.desc(), Notification.id.desc())
+        .limit(limit + 1)
+    )
+    if unread_only:
+        stmt = stmt.where(Notification.read_at.is_(None))
+    if before is not None:
+        cursor = (
+            await session.execute(
+                select(Notification.created_at, Notification.id).where(
+                    Notification.id == before, Notification.user_id == principal.user_id
+                )
+            )
+        ).one_or_none()
+        if cursor is None:
+            raise _not_found()
+        stmt = stmt.where(
+            tuple_(Notification.created_at, Notification.id) < tuple_(cursor[0], cursor[1])
+        )
+    rows: list[Notification] = []
+    unread = 0
+    for condition in visible(principal, workspace_id):
+        rows += await session.scalars(stmt.where(condition))
+        unread += (
+            await session.scalar(
+                select(func.count())
+                .select_from(Notification)
+                .where(condition, Notification.read_at.is_(None))
+            )
+            or 0
+        )
+    rows.sort(key=lambda row: (row.created_at, row.id), reverse=True)
+    page = rows[:limit]
+    shown = await render(session, principal, page)
+    return NotificationList(
+        items=[item(row, shown[row.id]) for row in page if row.id in shown],
+        has_more=len(rows) > limit,
+        unread_count=unread,
+    )
+
+
+async def counts(session: AsyncSession, principal: Principal) -> NotificationCounts:
+    unread: dict[uuid.UUID, int] = {}
+    for condition in visible(principal):
+        for workspace_id, count in await session.execute(
+            select(Notification.workspace_id, func.count())
+            .where(condition, Notification.read_at.is_(None))
+            .group_by(Notification.workspace_id)
+        ):
+            unread[workspace_id] = unread.get(workspace_id, 0) + count
+    return NotificationCounts(
+        total=sum(unread.values()),
+        workspaces=[
+            WorkspaceCount(workspace_id=workspace_id, unread=count)
+            for workspace_id, count in sorted(unread.items(), key=lambda item: str(item[0]))
+        ],
+    )
+
+
+async def _publish_read(
+    session: AsyncSession, user_id: uuid.UUID, changed: list[Notification]
+) -> None:
+    """Tell the other devices of the person: their lists and counts are loaded again."""
+    sources = list(dict.fromkeys((row.source_type, row.source_id) for row in changed))
+    await realtime.publish(
+        session,
+        "notification.read",
+        {
+            "conversation_ids": [i for t, i in sources if t == "conversation"],
+            "sources": [{"type": t, "id": i} for t, i in sources],
+        },
+        realtime.to_users([user_id]),
+    )
+
+
+async def set_read(
+    session: AsyncSession, principal: Principal, notification_id: uuid.UUID, read: bool
+) -> NotificationItem:
+    notification = await session.scalar(
+        select(Notification).where(
+            Notification.id == notification_id, Notification.user_id == principal.user_id
+        )
+    )
+    # Rendering checks that the caller can still read it.
+    shown = (await render(session, principal, [notification])) if notification else {}
+    if notification is None or notification.id not in shown:
+        raise _not_found()
+    if (notification.read_at is not None) != read:
+        notification.read_at = datetime.now(UTC) if read else None
+        await session.flush()
+        await _publish_read(session, principal.user_id, [notification])
+    return item(notification, shown[notification.id])
+
+
+async def mark_read(
+    session: AsyncSession,
+    principal: Principal,
+    *,
+    workspace_id: uuid.UUID | None = None,
+    source_type: str | None = None,
+    source_id: uuid.UUID | None = None,
+    thread_id: uuid.UUID | None = None,
+    target_id: uuid.UUID | None = None,
+) -> int:
+    """Mark as read the caller's unread notifications matching the filters; all without any."""
+    stmt = (
+        update(Notification)
+        .where(Notification.user_id == principal.user_id, Notification.read_at.is_(None))
+        .values(read_at=func.now())
+        .returning(Notification)
+    )
+    if workspace_id is not None:
+        stmt = stmt.where(Notification.workspace_id == workspace_id)
+    if source_type is not None:
+        stmt = stmt.where(Notification.source_type == source_type)
+    if source_id is not None:
+        stmt = stmt.where(Notification.source_id == source_id)
+    if thread_id is not None:
+        stmt = stmt.where(
+            or_(Notification.thread_id == thread_id, Notification.target_id == thread_id)
+        )
+    if target_id is not None:
+        stmt = stmt.where(Notification.target_id == target_id)
+    changed = list(await session.scalars(stmt.execution_options(synchronize_session=False)))
+    if changed:
+        await _publish_read(session, principal.user_id, changed)
+    return len(changed)

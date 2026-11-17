@@ -26,6 +26,7 @@ from syna.extensions import registry
 from syna.instance import services, setup, users
 from syna.instance import settings as instance_settings
 from syna.instance.settings import InstanceSettings
+from syna.notifications import channels
 from syna.permissions import Principal, require_instance_admin
 
 router = APIRouter(prefix="/instance", tags=["instance"])
@@ -49,6 +50,11 @@ class InstanceInfo(BaseModel):
     version: str | None = Field(description="Only for authenticated callers.")
     services: dict[str, bool] | None = Field(
         description="Optional services and whether they are configured. Only when authenticated."
+    )
+    push_public_key: str | None = Field(
+        default=None,
+        description="The application server key the browser subscribes to push "
+        "notifications with; null while push is not set up.",
     )
     can_create_workspace: bool | None = Field(
         description=(
@@ -113,6 +119,7 @@ async def get_instance(principal: OptionalPrincipalDep, session: SessionDep) -> 
         capabilities=sorted({*domains.capabilities(), *registry.capabilities}),
         version=version("syna") if authenticated else None,
         services=services.configured() if authenticated else None,
+        push_public_key=channels.push_public_key(),
         can_create_workspace=(
             await _can_create_workspace(session, principal) if principal is not None else None
         ),

@@ -20,6 +20,12 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from syna.config import get_settings
 
 MB = 1024 * 1024
+
+# Scheduled messages waiting to be sent, per person.
+MAX_SCHEDULED_MESSAGES_PER_PERSON = 100
+# A custom emoji: the bytes of its image, and its width and height in pixels.
+EMOJI_MAX_BYTES = 128 * 1024
+EMOJI_MAX_PIXELS = 128
 # Room for the multipart envelope and the form fields around an uploaded file.
 MULTIPART_ENVELOPE = 64 * 1024
 

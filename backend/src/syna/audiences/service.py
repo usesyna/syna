@@ -2,6 +2,9 @@
 
 For the domain that owns the restricted content (messaging): these functions
 check nothing about the caller. They add and flush; the caller commits.
+
+Guests of a workspace are never in an audience: an audience decides who reads
+content in the memory, which guests never read. Adding one is skipped.
 """
 
 import uuid
@@ -14,7 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events
 from syna.audiences.models import Audience, AudienceMember
-from syna.workspaces.models import WorkspaceMember
+from syna.workspaces.models import Role, WorkspaceMember
 
 __all__ = [
     "add_audience_members",
@@ -50,19 +53,22 @@ async def _change_members(
     session: AsyncSession, audience: Audience, *, add: set[uuid.UUID], remove: set[uuid.UUID]
 ) -> None:
     if add:
-        in_workspace = set(
-            await session.scalars(
-                select(WorkspaceMember.user_id).where(
-                    WorkspaceMember.workspace_id == audience.workspace_id,
-                    WorkspaceMember.user_id.in_(add),
+        roles = dict(
+            (
+                await session.execute(
+                    select(WorkspaceMember.user_id, WorkspaceMember.role).where(
+                        WorkspaceMember.workspace_id == audience.workspace_id,
+                        WorkspaceMember.user_id.in_(add),
+                    )
                 )
-            )
+            ).all()
         )
-        if in_workspace != add:
+        if set(roles) != add:
             raise HTTPException(
                 status.HTTP_422_UNPROCESSABLE_CONTENT,
                 "Only members of the workspace can be in an audience",
             )
+        add = {user_id for user_id, role in roles.items() if role is not Role.GUEST}
         session.add_all(
             AudienceMember(
                 workspace_id=audience.workspace_id, audience_id=audience.id, user_id=user

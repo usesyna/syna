@@ -47,6 +47,8 @@ class NotificationKind(enum.StrEnum):
     THREAD_REPLY = "thread_reply"
     # A message of a channel the person asked to be notified of entirely.
     MESSAGE = "message"
+    # Someone added the person to a channel.
+    CONVERSATION_ADDED = "conversation_added"
 
 
 class Conversation(UpdatedAtMixin, Base):
@@ -167,7 +169,9 @@ class ConversationMember(Base):
     # Sequence of the last message the person has read.
     last_read_seq: Mapped[int] = mapped_column(BigInteger, server_default=text("0"))
     notify: Mapped[NotifyLevel] = mapped_column(string_enum(NotifyLevel, "notify"))
+    # For ever; ``muted_until`` mutes until a time.
     muted: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    muted_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class Message(Base):
@@ -264,6 +268,10 @@ class MessageReaction(Base):
     user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
     # A Unicode emoji, or the ``:name:`` of a custom one.
     emoji: Mapped[str] = mapped_column(String(64))
+    # The custom emoji ``emoji`` names; NULL once it is removed (the name stays, as text).
+    custom_emoji_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("custom_emoji.id", ondelete="SET NULL")
+    )
 
 
 class MessageAttachment(Base):
@@ -315,36 +323,68 @@ class ThreadFollower(Base):
     following: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
 
 
-class Notification(Base):
-    """An entry of the in-app notifications list of a person.
+class CustomEmoji(Base):
+    """An emoji of a workspace (``syna.messaging.emoji``): ``:name:`` and a small image."""
 
-    It only points to the message: what is shown is read from the message when
-    the list is loaded, if the person can still read the conversation.
+    __tablename__ = "custom_emoji"
+    __table_args__ = (UniqueConstraint("workspace_id", "name"),)
+
+    workspace_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("workspaces.id", ondelete="CASCADE"))
+    name: Mapped[str] = mapped_column(String(48))
+    # A file of the workspace that no project owns (syna.storage).
+    attachment_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("attachments.id", ondelete="CASCADE"), unique=True
+    )
+    created_by_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL")
+    )
+
+
+class ScheduledState(enum.StrEnum):
+    PENDING = "pending"
+    SENT = "sent"
+    # Not sent at its time: ``failure`` says why. Scheduling it again makes it pending.
+    FAILED = "failed"
+
+
+class ScheduledMessage(UpdatedAtMixin, Base):
+    """A message its author wants posted later (``syna.messaging.scheduled``).
+
+    Visible to its author only, and not a message until it is sent: nothing is
+    mirrored, searched or notified before.
     """
 
-    __tablename__ = "notifications"
+    __tablename__ = "scheduled_messages"
     __table_args__ = (
-        UniqueConstraint("user_id", "message_id"),
-        Index(None, "user_id", "created_at"),
+        Index(None, "author_id", "send_at"),
         Index(
-            "ix_notifications_unread",
-            "user_id",
-            "conversation_id",
-            postgresql_where=text("read_at IS NULL"),
+            "ix_scheduled_messages_pending",
+            "send_at",
+            postgresql_where=text("state = 'pending'"),
         ),
     )
 
     workspace_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("workspaces.id", ondelete="CASCADE"))
-    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
-    kind: Mapped[NotificationKind] = mapped_column(string_enum(NotificationKind, "kind"))
     conversation_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("conversations.id", ondelete="CASCADE"), index=True
     )
-    message_id: Mapped[uuid.UUID] = mapped_column(
-        ForeignKey("messages.id", ondelete="CASCADE"), index=True
+    author_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    thread_root_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("messages.id", ondelete="CASCADE")
     )
-    actor_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
-    read_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    body: Mapped[str] = mapped_column(Text)
+    broadcast: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    # Files the author uploaded to the conversation for it (``MessageAttachment``).
+    attachment_ids: Mapped[list[uuid.UUID]] = mapped_column(
+        ARRAY(Uuid), server_default=text("'{}'::uuid[]")
+    )
+    send_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    state: Mapped[ScheduledState] = mapped_column(string_enum(ScheduledState, "state"))
+    failure: Mapped[str | None] = mapped_column(String(64))
+    message_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("messages.id", ondelete="SET NULL")
+    )
+    sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class UserStatus(UpdatedAtMixin, Base):
@@ -359,3 +399,7 @@ class UserStatus(UpdatedAtMixin, Base):
     emoji: Mapped[str] = mapped_column(String(64), server_default="")
     # NULL: until the person clears it.
     expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+# The notifications of messages live in the notification centre of each person.
+from syna.notifications.models import Notification  # noqa: E402, F401

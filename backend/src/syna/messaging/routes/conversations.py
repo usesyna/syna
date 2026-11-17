@@ -31,6 +31,8 @@ from syna.permissions import (
 router = APIRouter()
 
 AsWorkspaceMember = Annotated[WorkspaceAccess, Depends(require_workspace_role(Role.VIEWER))]
+# Guests too: what they reach is decided by ``syna.messaging.access``.
+AsWorkspaceGuest = Annotated[WorkspaceAccess, Depends(require_workspace_role(Role.GUEST))]
 AsProjectEditor = Annotated[ProjectAccess, Depends(require_project_role(Role.EDITOR))]
 
 
@@ -50,7 +52,7 @@ async def create_channel(
 
 @router.get("/workspaces/{workspace_id}/conversations")
 async def list_conversations(
-    access: AsWorkspaceMember,
+    access: AsWorkspaceGuest,
     principal: PrincipalDep,
     session: SessionDep,
     include_archived: bool = False,
@@ -87,7 +89,7 @@ async def browse_channels(
 @router.post("/workspaces/{workspace_id}/direct-conversations", responses=responses(403, 404, 422))
 async def open_direct_conversation(
     payload: DirectOpen,
-    access: AsWorkspaceMember,
+    access: AsWorkspaceGuest,
     principal: PrincipalDep,
     session: SessionDep,
     response: Response,
@@ -199,6 +201,12 @@ async def update_conversation_preferences(
     payload: PreferencesUpdate, access: ConversationDep, session: SessionDep
 ) -> ConversationOut:
     """What the caller is notified of in this conversation, and whether it is muted."""
-    await conversations.set_preferences(session, access, notify=payload.notify, muted=payload.muted)
+    await conversations.set_preferences(
+        session,
+        access,
+        notify=payload.notify,
+        muted=payload.muted,
+        muted_until=payload.muted_until,
+    )
     await session.commit()
     return await conversations.describe(session, access)

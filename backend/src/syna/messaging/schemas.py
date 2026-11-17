@@ -33,6 +33,9 @@ class MembershipOut(BaseModel):
     mention_count: int = Field(description="Unread notifications that mention the caller.")
     notify: NotifyLevel
     muted: bool
+    muted_until: datetime | None = Field(
+        default=None, description="Muted until this time; `muted` mutes for ever."
+    )
     joined_at: datetime
 
 
@@ -124,8 +127,14 @@ class MemberAdd(BaseModel):
 
 
 class PreferencesUpdate(BaseModel):
-    notify: NotifyLevel | None = None
-    muted: bool | None = None
+    notify: NotifyLevel | None = Field(
+        default=None,
+        description="Defaults: `all` in direct conversations, `mentions` in channels.",
+    )
+    muted: bool | None = Field(default=None, description="Mute for ever, or stop muting.")
+    muted_until: AwareDatetime | None = Field(
+        default=None, description="Mute until this time. Send null with `muted: false` to stop."
+    )
 
 
 # --- Messages ---------------------------------------------------------------
@@ -146,6 +155,11 @@ class ReactionOut(BaseModel):
     emoji: str
     count: int
     user_ids: list[uuid.UUID]
+    custom_emoji_id: uuid.UUID | None = Field(
+        default=None,
+        description="The custom emoji `:name:` stands for; null for a Unicode emoji, or once "
+        "the custom emoji was removed (show the name as text).",
+    )
 
 
 class MessageAttachmentOut(BaseModel):

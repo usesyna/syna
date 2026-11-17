@@ -187,8 +187,13 @@ async def test_reactions_are_counted_per_emoji(world: World, peer: Actor) -> Non
         assert (await actor.client.put(f"{url}/{emoji}")).status_code == 204
     reacted = (await world.editor.client.get(f"/messages/{message['id']}")).json()
     assert reacted["reactions"] == [
-        {"emoji": "🎉", "count": 2, "user_ids": [str(peer.id), str(world.editor.id)]},
-        {"emoji": ":shipit:", "count": 1, "user_ids": [str(peer.id)]},
+        {
+            "emoji": "🎉",
+            "count": 2,
+            "user_ids": [str(peer.id), str(world.editor.id)],
+            "custom_emoji_id": None,
+        },
+        {"emoji": ":shipit:", "count": 1, "user_ids": [str(peer.id)], "custom_emoji_id": None},
     ]
 
     assert (await peer.client.delete(f"{url}/🎉")).status_code == 204

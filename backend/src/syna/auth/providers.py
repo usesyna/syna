@@ -136,7 +136,9 @@ async def provision_user(
 ) -> User:
     """Return the active account of ``identity``, creating it if the provider allows.
 
-    A new account gets its personal workspace. A deactivated account is refused.
+    A new account gets its personal workspace, unless the claims say
+    ``personal_workspace: False`` (an account created to accept a guest
+    invitation). A deactivated account is refused.
     """
     user = await session.scalar(select(User).where(User.email == identity.email))
     if user is not None:
@@ -148,9 +150,10 @@ async def provision_user(
     user = await _provider(identity.provider).new_user(identity, claims or {})
     session.add(user)
     await session.flush()
-    await workspaces.create_workspace(
-        session, name=user.name, kind=WorkspaceKind.PERSONAL, owner_id=user.id
-    )
+    if (claims or {}).get("personal_workspace", True):
+        await workspaces.create_workspace(
+            session, name=user.name, kind=WorkspaceKind.PERSONAL, owner_id=user.id
+        )
     await events.emit(
         session,
         "user.create",
