@@ -395,6 +395,8 @@ async def history(
                 status=status,
                 target_type=None if target is None else "memory_item",
                 target_id=target,
+                # A run on no single target that read nothing: anyone who edits the rule knows.
+                input_ids=[] if target is None else None,
                 created_at=datetime(2026, 1, 1, tzinfo=UTC) + timedelta(minutes=number),
             )
             session.add(run)

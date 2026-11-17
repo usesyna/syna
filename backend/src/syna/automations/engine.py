@@ -403,6 +403,7 @@ async def _finish(
     run.cost_usd = ctx.cost
     run.error = error
     run.finished_at = datetime.now(UTC)
+    run.input_ids = sorted(ctx.inputs)
     await session.flush()
     await events.emit(
         session,
@@ -469,6 +470,7 @@ async def _act(ctx: RunContext, items: list[MemoryItem] | None, batch: bool) -> 
                 ctx.more = True
                 return
             matched += 1
+        ctx.inputs.add(item.id)
         try:
             await get_readable(ctx.session, ctx.principal, item.id)
         except (ItemNotFound, ApiError):

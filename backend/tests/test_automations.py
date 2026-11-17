@@ -14,6 +14,7 @@ from sqlalchemy import Connection, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, llm
+from syna.audiences import service as audiences
 from syna.audit.models import AuditEvent
 from syna.automations import engine, schedule, triggers
 from syna.automations.models import (
@@ -1252,8 +1253,42 @@ async def test_run_history_and_overview_show_only_what_the_caller_may_know(
     assert full["model_calls_24h"] >= 2
     partial = (await world.editor.client.get(overview)).json()
     [theirs] = [entry for entry in partial["rules"] if entry["id"] == rule["id"]]
-    assert (theirs["runs_24h"], theirs["failures_24h"], theirs["last_run_at"]) == (None, None, None)
+    # Counted over the runs they may know of: the run on what they read.
+    assert (theirs["runs_24h"], theirs["failures_24h"]) == (1, 0)
+    [their_run] = seen.json()["items"]
+    assert theirs["last_run_at"] == their_run["created_at"]
     assert (partial["model_calls_24h"], partial["cost_usd_24h"]) == (None, None)
+
+
+async def test_equal_clearance_shows_no_run_on_a_private_audience(
+    world: World, api: Api, model: FakeModel, db: AsyncSession
+) -> None:
+    await only_defaults(world.acme)
+    bob = await api.join(world.owner, world.acme, "bob@example.com", clearance_rank=10)
+    rule = await create_rule(
+        world.editor,
+        world.acme,
+        name="Summaries",
+        project_id=world.general,
+        trigger={"type": "memory_item", "debounce_seconds": 0},
+        action={"type": "summarise", "min_chars": 10},
+    )
+    dm = await audiences.create_audience(db, uuid.UUID(world.acme), [world.editor.id])
+    private = await imported(db, world.general, "Board", LONG, level_rank=0, audience_id=dm.id)
+    await run_due()
+    await world.editor.client.post(f"/automation-rules/{rule['id']}/run")
+    await run_due()
+    url = f"/automation-rules/{rule['id']}/runs"
+    mine = (await world.editor.client.get(url)).json()["items"]
+    assert str(private.id) in {run["target_id"] for run in mine}
+
+    # Bob is cleared as high as the rule's owner, but not in the audience.
+    theirs = await bob.client.get(url)
+    assert theirs.status_code == 200, theirs.text
+    assert theirs.json()["items"] == []
+    overview = (await bob.client.get(f"/workspaces/{world.acme}/automation-overview")).json()
+    [entry] = [entry for entry in overview["rules"] if entry["id"] == rule["id"]]
+    assert (entry["runs_24h"], entry["failures_24h"], entry["last_run_at"]) == (0, 0, None)
 
 
 async def test_scheduled_batches_skip_no_matching_item(

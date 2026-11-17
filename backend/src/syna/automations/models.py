@@ -122,6 +122,9 @@ class AutomationRun(Base):
     attempts: Mapped[int] = mapped_column(Integer, server_default=text("1"))
     error: Mapped[str | None] = mapped_column(Text)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Every item the run looked at (None for runs before it was recorded): who may know
+    # of a run on more than one item reads all of them.
+    input_ids: Mapped[list[uuid.UUID] | None] = mapped_column(ARRAY(Uuid))
 
 
 class AutomationPageBlock(Base):

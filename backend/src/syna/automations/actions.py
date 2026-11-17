@@ -126,6 +126,8 @@ class RunContext:
     # A batch: the last item looked at, and whether items remain after it.
     checkpoint: tuple[datetime, uuid.UUID] | None = None
     more: bool = False
+    # Every item the run looked at, kept with the run for its history.
+    inputs: set[uuid.UUID] = field(default_factory=set)
 
     @property
     def action(self) -> Any:
@@ -1033,6 +1035,7 @@ async def living_block(ctx: RunContext) -> None:
         within_ceiling=True,
         match="any",
     )
+    ctx.inputs.update(passage.item_id for passage in passages)
     found = await ctx.session.scalars(
         select(MemoryItem).where(MemoryItem.id.in_({passage.item_id for passage in passages}))
     )
@@ -1228,6 +1231,7 @@ async def digest(ctx: RunContext) -> None:
                 .limit(action.max_items)
             )
         )
+        ctx.inputs.update(item.id for item in changed)
         changed = await _caller_reads(ctx, changed)
         ctx.read += len(changed)
         statements: list[tuple[str, list[uuid.UUID]]] = []
