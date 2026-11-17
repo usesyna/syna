@@ -13,11 +13,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from syna.auth.principal import Principal, PrincipalDep
 from syna.config import get_settings
 from syna.db import SessionDep
+from syna.errors import ApiError
 from syna.pages import realtime as pages_realtime
 from syna.permissions import ProjectAccess, require_project_role
 from syna.storage import service as storage
 from syna.storage.router import INLINE_TYPES, _reject_oversized_body
-from syna.whiteboards import realtime, service
+from syna.whiteboards import document, realtime, service
 from syna.whiteboards.models import Whiteboard
 from syna.whiteboards.realtime import rooms
 from syna.whiteboards.schemas import (
@@ -229,15 +230,32 @@ async def replace_whiteboard_scene(
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Element ids must be unique")
     if not all(isinstance(element.get("type"), str) for element in payload.elements):
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Every element needs a type")
+    for index, element in enumerate(payload.elements):
+        problem = document.element_problem(element)
+        if problem is not None:
+            field, reason = problem
+            raise ApiError(
+                status.HTTP_422_UNPROCESSABLE_CONTENT,
+                "whiteboard.invalid_element",
+                f"Element {index}: {field} {reason}",
+                params={"index": index, "field": field},
+            )
+    files = {
+        file_id: file.model_dump(mode="json", by_alias=True)
+        for file_id, file in payload.files.items()
+    }
+    if not document.storable(files):
+        raise ApiError(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "whiteboard.invalid_files",
+            "The files hold text JSON cannot hold",
+        )
     found = await service.lock_for_content(session, found)
     try:
         await rooms.replace_scene(
             found.whiteboard.id,
             payload.elements,
-            {
-                file_id: file.model_dump(mode="json", by_alias=True)
-                for file_id, file in payload.files.items()
-            },
+            files,
             base_version=payload.base_version,
             editor_id=found.access.user_id,
         )

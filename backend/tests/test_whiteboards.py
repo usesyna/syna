@@ -1,11 +1,14 @@
 """Whiteboards over REST: lifecycle, permissions, scene, images, previews and the memory mirror."""
 
 import asyncio
+import json
+import random
 import uuid
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
+from pycrdt import Doc, Map
 from sqlalchemy import func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -15,6 +18,7 @@ from syna.storage import tasks as storage_tasks
 from syna.storage.models import Attachment
 from syna.whiteboards import document, service, tasks
 from syna.whiteboards.models import Whiteboard, WhiteboardImage
+from syna.whiteboards.realtime import rooms
 
 from .conftest import Actor, Api, World, wait_until_blocked
 
@@ -500,6 +504,181 @@ async def test_a_scene_must_be_well_formed_and_hold_references_not_images(world:
     assert (
         await world.viewer.client.put(url, json={"base_version": 0, "elements": []})
     ).status_code == 403
+
+
+def nested(depth: int) -> list:
+    value: list = []
+    for _ in range(depth):
+        value = [value]
+    return value
+
+
+@pytest.mark.parametrize(
+    ("element", "field"),
+    [
+        ({"id": "x", "type": "image", "fileId": []}, "fileId"),
+        ({"id": "x", "type": "image", "fileId": {"a": 1}}, "fileId"),
+        ({"id": "x", "type": "text", "text": ["not", "text"]}, "text"),
+        ({"id": "x", "type": "frame", "name": 7}, "name"),
+        ({"id": "x", "type": "rectangle", "index": 3}, "index"),
+        ({"id": "x", "type": "rectangle", "width": "wide"}, "width"),
+        ({"id": "x", "type": "rectangle", "x": True}, "x"),
+        ({"id": "x", "type": "rectangle", "y": 10**400}, "y"),
+        ({"id": "x", "type": "rectangle", "customData": {"n": 2**70}}, "customData"),
+        ({"id": "x", "type": "rectangle", "customData": nested(100)}, "customData"),
+    ],
+)
+async def test_a_scene_with_values_the_server_cannot_read_is_refused_with_a_reason(
+    world: World, element: dict, field: str
+) -> None:
+    board = await create(world.editor, world.general, "Scene", level_rank=0)
+    url = f"/whiteboards/{board['id']}/scene"
+
+    response = await world.editor.client.put(
+        url, json={"base_version": 0, "elements": [rectangle("ok"), element]}
+    )
+
+    assert response.status_code == 422, response.text
+    assert response.json()["code"] == "whiteboard.invalid_element"
+    assert response.json()["params"] == {"index": 1, "field": field}
+    assert (await world.editor.client.get(url)).json() == {
+        "version": 0,
+        "elements": [],
+        "files": {},
+    }
+
+
+@pytest.mark.parametrize(
+    ("elements", "files", "code"),
+    [
+        ('{"id": "x", "type": "rectangle", "x": NaN}', "{}", "whiteboard.invalid_element"),
+        (
+            '{"id": "x", "type": "rectangle", "height": Infinity}',
+            "{}",
+            "whiteboard.invalid_element",
+        ),
+        ('{"id": "x", "type": "text", "text": "\\ud800"}', "{}", "whiteboard.invalid_element"),
+        (
+            "",
+            '{"\\ud800": {"attachmentId": "' + str(uuid.uuid4()) + '", "mimeType": "image/png"}}',
+            "whiteboard.invalid_files",
+        ),
+    ],
+)
+async def test_a_scene_with_numbers_or_text_json_cannot_hold_is_refused(
+    world: World, elements: str, files: str, code: str
+) -> None:
+    board = await create(world.editor, world.general, "Scene", level_rank=0)
+
+    response = await world.editor.client.put(
+        f"/whiteboards/{board['id']}/scene",
+        content=f'{{"base_version": 0, "elements": [{elements}], "files": {files}}}',
+        headers={"Content-Type": "application/json"},
+    )
+
+    assert response.status_code == 422, response.text
+    assert response.json()["code"] == code
+
+
+def odd_value(rng: random.Random, depth: int = 0) -> object:
+    """A value a client may have written anywhere in the document, sensible or not."""
+    kind = rng.randrange(12 if depth < 4 else 8)
+    if kind == 0:
+        return None
+    if kind == 1:
+        return rng.choice([True, False])
+    if kind == 2:
+        return rng.choice([0, -1, 2**63 - 1, -(2**63), 2**53 + 1])
+    if kind == 3:
+        return rng.choice([0.5, 1e308, -1e308, float("nan"), float("inf"), -0.0])
+    if kind == 4:
+        return rng.choice(["", "a0", "\x00", "Ünïcødé ✓", "x" * 20_000, "z" * 3])
+    if kind == 5:
+        return rng.choice(["text", "image", "frame", "magicframe", "rectangle"])
+    if kind == 6:
+        return nested(rng.choice([1, 50, 3000]))
+    if kind == 7:
+        return {}
+    if kind in (8, 9):
+        return {
+            rng.choice(["id", "type", "text", "name", "fileId", "x", "y", "isDeleted", "w"]): (
+                odd_value(rng, depth + 1)
+            )
+            for _ in range(rng.randrange(6))
+        }
+    return [odd_value(rng, depth + 1) for _ in range(rng.randrange(4))]
+
+
+def odd_document(rng: random.Random) -> Doc:
+    doc = Doc()
+    with doc.transaction():
+        elements = doc.get(document.ELEMENTS, type=Map)
+        files = doc.get(document.FILES, type=Map)
+        for index in range(rng.randrange(1, 6)):
+            shape = rng.randrange(4)
+            if shape == 0:
+                elements[f"e{index}"] = odd_value(rng)
+            elif shape == 1:
+                elements[f"e{index}"] = Map({"el": odd_value(rng), "pos": odd_value(rng)})
+            else:
+                element = {"id": f"e{index}", "type": odd_value(rng)}
+                for key in ("text", "name", "fileId", "x", "y", "isDeleted"):
+                    if rng.random() < 0.5:
+                        element[key] = odd_value(rng)
+                elements[f"e{index}"] = Map({"el": element, "pos": odd_value(rng)})
+            files[rng.choice(["f", "e1", str(index)])] = odd_value(rng)
+        elements["survivor"] = Map(
+            {"el": label("survivor", "Still searchable", fileId="f"), "pos": "a0"}
+        )
+        files["f"] = {"attachmentId": str(uuid.uuid4()), "mimeType": "image/png"}
+    return doc
+
+
+def test_odd_values_in_the_document_never_stop_the_scene_and_text_from_being_derived() -> None:
+    rng = random.Random(20261117)
+    for _ in range(300):
+        text, scene = document.derive(odd_document(rng))
+
+        assert "Still searchable" in text.splitlines()
+        assert "survivor" in [element.get("id") for element in scene["elements"]]
+        assert "f" in scene["files"]
+        # What is stored is plain JSON PostgreSQL accepts.
+        stored = json.dumps(scene, allow_nan=False)
+        assert "\\u0000" not in stored
+        assert "\x00" not in text
+
+
+async def test_a_scene_with_odd_values_is_stored_read_mirrored_and_previewed(
+    world: World, db: AsyncSession
+) -> None:
+    board = await create(world.editor, world.general, "Odd", level_rank=0)
+    board_id = uuid.UUID(board["id"])
+    rng = random.Random(1117)
+
+    for _ in range(5):
+        odd = odd_document(rng)
+        async with rooms.open(board_id) as room, room.lock:
+            # As if a client had sent it: the update reaches the live document.
+            room.doc.apply_update(odd.get_update())
+            room.dirty = True
+            await room.store()
+
+        scene = await world.viewer.client.get(f"/whiteboards/{board['id']}/scene")
+        assert scene.status_code == 200, scene.text
+        assert "survivor" in [element.get("id") for element in scene.json()["elements"]]
+        await tasks.mirror.func(whiteboard_id=board["id"])
+        assert "Still searchable" in (await mirror_of(db, board)).body
+        preview = await world.editor.client.put(
+            f"/whiteboards/{board['id']}/preview",
+            content=PNG,
+            headers={"Content-Type": "image/png"},
+        )
+        assert preview.status_code == 204
+        assert (await world.viewer.client.get(f"/whiteboards/{board['id']}/preview")).content == PNG
+    # The well-formed edits made afterwards are stored as usual.
+    replaced = await put_scene(world.editor, board, [label("t", "After the junk")])
+    assert replaced.status_code == 200, replaced.text
+    assert [element["id"] for element in replaced.json()["elements"]] == ["t"]
 
 
 async def test_a_scene_over_the_document_limit_is_refused(world: World, monkeypatch) -> None:
