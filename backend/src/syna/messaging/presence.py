@@ -4,9 +4,10 @@ presence of the people of a workspace.
 Presence itself (online, away, offline) is derived by ``syna.realtime`` from
 the live connections and from who set themselves as away. What a person shows
 (status, away, notifications paused) reaches exactly the people who see them:
-the members of their workspaces, and the guests who share a conversation with
-them (``realtime.to_person``, resolved here). These events are ephemeral: a
-client that reconnects loads the presence of its workspace again.
+the members of their workspaces, and the guests who share with them a
+conversation the guest can read now (``realtime.to_person``, resolved here).
+These events are ephemeral: a client that reconnects loads the presence of its
+workspace again.
 
 A status is something a person typed for their colleagues: it is never sent to
 a model, never mirrored into the memory or the search index, never put in an
@@ -93,7 +94,7 @@ async def _people_who_see(
     session: AsyncSession, recipients: Recipients, user_ids: Collection[uuid.UUID]
 ) -> Collection[uuid.UUID]:
     """Among ``user_ids``: the members of the workspace with access, and its guests who
-    share a conversation with the person (or are the person)."""
+    share a conversation they can read now with the person (or are the person)."""
     workspace_id, person = recipients.workspace_id, recipients.id
     if workspace_id is None or person is None:
         return ()
@@ -101,9 +102,14 @@ async def _people_who_see(
     guests = await permissions.members_with_access(
         session, workspace_id, set(user_ids) - members, guests=True
     )
-    if guests:
-        guests &= await conversations.shared_with(session, workspace_id, person) | {person}
-    return members | guests
+    # What a guest reads decides whom they see: the same rule as their contacts.
+    seeing = {
+        guest
+        for guest in guests
+        if guest == person
+        or person in await conversations.shared_with(session, workspace_id, guest)
+    }
+    return members | seeing
 
 
 realtime.register_recipients(PERSON, _people_who_see)

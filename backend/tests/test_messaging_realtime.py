@@ -620,6 +620,28 @@ async def test_status_changes_reach_exactly_the_people_who_see_the_person(
     assert not {"status.changed", "presence.changed"} & set(stored.all())
 
 
+async def test_a_guest_who_can_no_longer_read_the_channel_gets_nothing_of_its_people(
+    api: Api, world: World, streams: Streams, db: AsyncSession
+) -> None:
+    channel = await create_channel(world.editor, world.general, "project-x")
+    guest = await invite_guest(api, world.owner, world.acme, "gina@partner.example.com", channel)
+    # Raised above the guest's clearance: the membership stays, the reading does not.
+    raised = await world.admin.client.patch(
+        f"/conversations/{channel['id']}", json={"level_rank": 20}
+    )
+    assert raised.status_code == 200, raised.text
+    await join(world.admin, channel)
+    connected = await connect(streams, world.owner, guest)
+
+    await world.editor.client.put("/auth/me/status", json={"text": "Lunch"})
+    await world.admin.client.put("/auth/me/status", json={"text": "Travelling"})
+
+    frames = await received(db, connected)
+    changed = [f["data"]["user_id"] for f in frames["owner"] if f["type"] == "status.changed"]
+    assert set(changed) == {str(world.editor.id), str(world.admin.id)}
+    assert "status.changed" not in types(frames["gina"])
+
+
 async def test_away_by_hand_is_announced_as_presence(
     api: Api, world: World, streams: Streams, db: AsyncSession
 ) -> None:

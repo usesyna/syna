@@ -13,7 +13,7 @@ from syna.ratelimit import RateLimiter
 from syna.realtime.models import RealtimeConnection
 
 from .conftest import Actor, Api, World
-from .messaging import create_channel
+from .messaging import create_channel, join
 from .test_guests import invite_guest
 
 
@@ -195,6 +195,33 @@ async def test_a_guest_sees_status_only_of_the_people_of_their_conversations(
     assert listed[str(guest.id)]["status"]["text"] == "Reviewing"
     # Nobody outside the workspace sees anything of it.
     assert str(guest.id) not in await presence(world.outsider, world.other)
+
+
+async def test_a_guest_stops_seeing_the_people_of_a_channel_they_can_no_longer_read(
+    api: Api, world: World
+) -> None:
+    channel = await create_channel(world.editor, world.general, "project-x")
+    guest = await invite_guest(api, world.owner, world.acme, "gina@partner.example.com", channel)
+    url = f"/workspaces/{world.acme}/contacts"
+    assert str(world.editor.id) in {c["user_id"] for c in (await guest.client.get(url)).json()}
+
+    # Raised above the guest's clearance: the membership stays, the reading does not.
+    raised = await world.admin.client.patch(
+        f"/conversations/{channel['id']}", json={"level_rank": 20}
+    )
+    assert raised.status_code == 200, raised.text
+    assert (await guest.client.get(f"/conversations/{channel['id']}")).status_code == 404
+    # A colleague who joins afterwards is not shown either.
+    await join(world.admin, channel)
+    await world.admin.client.put("/auth/me/status", json={"text": "Travelling"})
+
+    contacts = {c["user_id"] for c in (await guest.client.get(url)).json()}
+    assert not contacts & {str(world.editor.id), str(world.admin.id)}
+    for person in (world.editor, world.admin):
+        direct = await guest.client.post(
+            f"/workspaces/{world.acme}/direct-conversations", json={"user_ids": [str(person.id)]}
+        )
+        assert direct.status_code == 404, person.email
 
 
 async def test_changing_status_too_often_is_refused(
