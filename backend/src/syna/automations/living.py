@@ -88,23 +88,16 @@ def _children(node: XmlElement | XmlFragment) -> Iterator[tuple[int, XmlElement]
             yield index, child
 
 
-def _owner_block(container: XmlElement) -> XmlElement | None:
-    first = next((child for _, child in _children(container)), None)
-    return first if first is not None and first.tag == BLOCK else None
-
-
 def _find(
     node: XmlElement | XmlFragment, rule_id: str
 ) -> tuple[XmlElement | XmlFragment, int, XmlElement, XmlElement] | None:
     """The parent, position, container and block of the living block of a rule."""
-    for index, child in _children(node):
-        if child.tag == CONTAINER:
-            block = _owner_block(child)
-            if block is not None and block.attributes.get("ruleId") == rule_id:
-                return node, index, child, block
-        found = _find(child, rule_id)
-        if found is not None:
-            return found
+    for parent, index, container in document.block_containers(node, into_living=True):
+        if not document.is_living_container(container):
+            continue
+        block = next(child for _, child in _children(container))
+        if block.attributes.get("ruleId") == rule_id:
+            return parent, index, container, block
     return None
 
 
@@ -115,18 +108,9 @@ def _find_container(
 
     What a rule generated is replaced at every refresh, so nothing is placed in it.
     """
-    for index, child in _children(node):
-        if child.tag != CONTAINER:
-            found = _find_container(child, block_id)
-            if found is not None:
-                return found
-            continue
-        if child.attributes.get("id") == block_id:
-            return node, index
-        if _owner_block(child) is None:
-            found = _find_container(child, block_id)
-            if found is not None:
-                return found
+    for parent, index, container in document.block_containers(node):
+        if container.attributes.get("id") == block_id:
+            return parent, index
     return None
 
 
