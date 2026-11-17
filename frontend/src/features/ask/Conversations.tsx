@@ -21,6 +21,7 @@ import { useWorkspaceLabel } from '@/features/shell/workspaceLabel'
 import { cn } from '@/lib/cn'
 import { formatRelative } from '@/lib/format'
 import { useToast } from '@/lib/toast'
+import { useDebouncedValue } from '@/features/search/api'
 import { askKeys, deleteConversation, useConversations, useRenameConversation } from './api'
 import type { Conversation } from './api'
 import { dayLabel, groupByDay } from './days'
@@ -50,13 +51,13 @@ export function Conversations({
   const workspace = useCurrentWorkspace()
   const queryClient = useQueryClient()
   const notify = useToast()
-  const list = useConversations()
+  const [search, setSearch] = useState('')
+  const list = useConversations(useDebouncedValue(search, 250))
   const workspaces = useWorkspaces()
   const label = useWorkspaceLabel()
   // A conversation opens in its own workspace; one asked of every workspace, here.
   const home = (item: Conversation) =>
     workspaces.find((entry) => entry.id === item.workspace_id) ?? workspace
-  const [search, setSearch] = useState('')
   const [hidden, setHidden] = useState<Set<string>>(new Set())
   const [renaming, setRenaming] = useState<string | null>(null)
   const timers = useRef(new Map<string, number>())
@@ -112,9 +113,7 @@ export function Conversations({
   }
 
   const needle = search.trim().toLocaleLowerCase()
-  const items = (list.data?.items ?? []).filter(
-    (item) => !hidden.has(item.id) && (!needle || item.title.toLocaleLowerCase().includes(needle)),
-  )
+  const items = (list.data?.items ?? []).filter((item) => !hidden.has(item.id))
 
   const groups = groupByDay(items, (item) => item.updated_at)
   const time = new Intl.DateTimeFormat(i18n.language, { timeStyle: 'short' })

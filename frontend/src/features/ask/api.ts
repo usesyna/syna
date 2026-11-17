@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, unwrap } from '@/api/client'
 import type { Schemas } from '@/api/client'
 
@@ -20,15 +20,21 @@ export const askKeys = {
   unanswered: (workspaceId: string) => ['ask', 'unanswered', workspaceId] as const,
 }
 
-// The list endpoint returns at most 100 at a time: enough for the side column,
-// whose search narrows what is loaded.
+// The list endpoint returns at most 100 at a time: enough for the side column;
+// its search is done by the server, over every title.
 const CONVERSATIONS = 100
 
-export function useConversations() {
+export function useConversations(search = '') {
+  const q = search.trim()
   return useQuery({
-    queryKey: askKeys.conversations,
+    queryKey: [...askKeys.conversations, { q }],
     queryFn: () =>
-      unwrap(api.GET('/api/v1/ask/conversations', { params: { query: { limit: CONVERSATIONS } } })),
+      unwrap(
+        api.GET('/api/v1/ask/conversations', {
+          params: { query: { limit: CONVERSATIONS, ...(q ? { q } : {}) } },
+        }),
+      ),
+    placeholderData: keepPreviousData,
   })
 }
 
@@ -57,13 +63,15 @@ export function useRenameConversation() {
         }),
       ),
     onMutate: ({ id, title }) => {
-      queryClient.setQueryData<Schemas['AskConversationPage']>(askKeys.conversations, (page) =>
-        page
-          ? {
-              ...page,
-              items: page.items.map((item) => (item.id === id ? { ...item, title } : item)),
-            }
-          : page,
+      queryClient.setQueriesData<Schemas['AskConversationPage']>(
+        { queryKey: askKeys.conversations },
+        (page) =>
+          page
+            ? {
+                ...page,
+                items: page.items.map((item) => (item.id === id ? { ...item, title } : item)),
+              }
+            : page,
       )
     },
     onSettled: (_data, _error, { id }) => {
