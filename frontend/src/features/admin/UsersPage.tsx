@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { Ellipsis, PauseCircle, PlayCircle, ShieldMinus, ShieldPlus } from 'lucide-react'
+import { Ellipsis, PauseCircle, PlayCircle, ShieldMinus, ShieldOff, ShieldPlus } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { api, unwrap } from '@/api/client'
@@ -35,9 +35,9 @@ import { adminKeys, useInstanceUsers } from './api'
 import type { InstanceUser } from './api'
 
 const PAGE = 100
-type Change = 'deactivate' | 'reactivate' | 'grant' | 'revoke'
+type Change = 'deactivate' | 'reactivate' | 'grant' | 'revoke' | 'resetTwoStep'
 
-const BODIES: Record<Change, Schemas['InstanceUserUpdate']> = {
+const BODIES: Record<Exclude<Change, 'resetTwoStep'>, Schemas['InstanceUserUpdate']> = {
   deactivate: { is_active: false },
   reactivate: { is_active: true },
   grant: { is_instance_admin: true },
@@ -170,6 +170,7 @@ function UserBadges({ user }: { user: InstanceUser }) {
         <Badge tone="warning">{t('users.deactivated')}</Badge>
       )}
       {user.is_instance_admin ? <Badge tone="info">{t('users.admin')}</Badge> : null}
+      {user.two_step_enabled ? <Badge>{t('users.twoStep')}</Badge> : null}
     </span>
   )
 }
@@ -227,6 +228,14 @@ function UserActions({
             {t('users.menu.grant')}
           </DropdownMenuItem>
         )}
+        {user.two_step_enabled ? (
+          <DropdownMenuItem
+            icon={<ShieldOff aria-hidden />}
+            onSelect={() => onChange('resetTwoStep')}
+          >
+            {t('users.menu.resetTwoStep')}
+          </DropdownMenuItem>
+        ) : null}
         {lastAdmin ? (
           <p className="max-w-60 px-2 pt-1 pb-1.5 text-xs leading-snug text-fg-subtle">
             {t('users.lastAdmin')}
@@ -249,12 +258,18 @@ function ChangeDialog({
   const notify = useToast()
   const update = useMutation({
     mutationFn: ({ user, change }: { user: InstanceUser; change: Change }) =>
-      unwrap(
-        api.PATCH('/api/v1/instance/users/{user_id}', {
-          params: { path: { user_id: user.id } },
-          body: BODIES[change],
-        }),
-      ),
+      change === 'resetTwoStep'
+        ? unwrap(
+            api.POST('/api/v1/instance/users/{user_id}/two-step/reset', {
+              params: { path: { user_id: user.id } },
+            }),
+          )
+        : unwrap(
+            api.PATCH('/api/v1/instance/users/{user_id}', {
+              params: { path: { user_id: user.id } },
+              body: BODIES[change],
+            }),
+          ),
     onSuccess: async (_, { user, change }) => {
       await queryClient.invalidateQueries({ queryKey: adminKeys.allUsers })
       notify({ title: t(`users.${change}.done`, { name: user.name }) })
@@ -274,12 +289,13 @@ function ChangeDialog({
       }}
       title={t(`users.${change}.title`, { name })}
       confirmLabel={t(`users.${change}.confirm`)}
-      destructive={change === 'deactivate' || change === 'revoke'}
+      destructive={change === 'deactivate' || change === 'revoke' || change === 'resetTwoStep'}
       pending={update.isPending}
       error={update.isError ? update.error : undefined}
       onConfirm={() => pending && update.mutate(pending)}
     >
       <p>{t(`users.${change}.body`, { name })}</p>
+      {change === 'resetTwoStep' ? <p>{t('users.resetTwoStep.after', { name })}</p> : null}
     </ConfirmDialog>
   )
 }
