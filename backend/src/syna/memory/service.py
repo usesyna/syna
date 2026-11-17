@@ -14,7 +14,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from fastapi import HTTPException, status
-from sqlalchemy import ColumnElement, delete, or_, select, update
+from sqlalchemy import ColumnElement, and_, delete, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
@@ -608,16 +608,31 @@ async def delete_source_item(
 ) -> int:
     """The source deleted an item: remove it with its descendants (by parent).
 
+    The children of a parent that was never stored (a channel, a page the
+    connection does not import) go too: they name it as ``parent_external_id``.
     By default they move to the trash, where they are hidden from every reader
     and purged after the retention; ``purge=True`` deletes them at once. Returns
     the number of rows affected, 0 when the external id is unknown.
     """
-    root = await _find_source(
-        session, (MemoryItem.connection_id == connection_id, MemoryItem.external_id == external_id)
+    roots = list(
+        await session.scalars(
+            select(MemoryItem.id)
+            .where(
+                MemoryItem.connection_id == connection_id,
+                or_(
+                    MemoryItem.external_id == external_id,
+                    and_(
+                        MemoryItem.parent_external_id == external_id,
+                        MemoryItem.parent_id.is_(None),
+                    ),
+                ),
+            )
+            .with_for_update()
+        )
     )
-    if root is None:
+    if not roots:
         return 0
-    item_ids = [root.id, *await _descendant_ids(session, [root.id])]
+    item_ids = [*roots, *await _descendant_ids(session, roots)]
     if purge:
         return await _purge(session, item_ids, "source_deleted")
     return await _trash(session, item_ids, TrashReason.SOURCE)
