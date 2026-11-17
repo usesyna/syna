@@ -223,7 +223,14 @@ export function build() {
     search.push(...indexEntries(page.title, page.url, page.html));
   });
 
-  const screens = new Set(existsSync(join(SITE, 'assets', 'screens')) ? readdirSync(join(SITE, 'assets', 'screens')) : []);
+  // Screenshots by file name, with the pixel size read from the PNG header.
+  const screensDir = join(SITE, 'assets', 'screens');
+  const screens = new Map();
+  for (const file of existsSync(screensDir) ? readdirSync(screensDir) : []) {
+    if (!file.endsWith('.png')) continue;
+    const header = readFileSync(join(screensDir, file)).subarray(16, 24);
+    screens.set(file, { width: header.readUInt32BE(0), height: header.readUInt32BE(4) });
+  }
   write(join(DIST, 'index.html'), landingPage({ screens }));
   write(join(DIST, '404.html'), notFoundPage());
   write(join(DIST, 'search-index.json'), JSON.stringify(search));
@@ -232,9 +239,7 @@ export function build() {
   copyFonts();
   cpSync(join(SITE, 'src', 'site.js'), join(DIST, 'assets', 'site.js'));
   cpSync(join(SITE, 'src', 'favicon.svg'), join(DIST, 'favicon.svg'));
-  for (const screen of screens) {
-    if (screen.endsWith('.png')) cpSync(join(SITE, 'assets', 'screens', screen), join(DIST, 'assets', 'screens', screen));
-  }
+  for (const screen of screens.keys()) cpSync(join(screensDir, screen), join(DIST, 'assets', 'screens', screen));
   return { pages: pages.size, entries: search.length };
 }
 

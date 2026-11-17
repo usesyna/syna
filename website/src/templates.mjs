@@ -176,8 +176,11 @@ export function docsPage({ page, nav, pages, previous, next, section }) {
  * shown until website/assets/screens/<name>.png exists, then the screenshot replaces it.
  */
 function screen(screens, name, alt, vignette) {
-  if (!screens.has(`${name}.png`)) return vignette;
-  return `<img class="screen" src="/assets/screens/${name}.png" alt="${escape(alt)}" loading="lazy" decoding="async">`;
+  const size = screens.get(`${name}.png`);
+  if (!size) return vignette;
+  // Screenshots are taken at 2x: the CSS size is half the PNG's, which reserves the space.
+  const dimensions = `width="${Math.round(size.width / 2)}" height="${Math.round(size.height / 2)}"`;
+  return `<img class="screen" src="/assets/screens/${name}.png" alt="${escape(alt)}" ${dimensions} loading="lazy" decoding="async">`;
 }
 
 export function landingPage({ screens }) {

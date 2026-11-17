@@ -1,0 +1,297 @@
+// Takes the landing page's screenshots from a running Syna with the English sample loaded.
+//
+//   node website/scripts/screenshots.mjs --base http://localhost:5180 --accounts demo.json
+//
+// --base      the address of the web app (the one people open), not of the API
+// --accounts  the file written by `syna demo seed --json <path>` (passwords of the sample people)
+// --password  instead of --accounts: the one password given to `syna demo seed --password`
+// --only      comma-separated slot names, to retake some of them
+//
+// Each slot signs in as the person it names, opens one screen, brings it to the state the
+// slot describes and writes website/assets/screens/<slot>.png at 2x in the light theme.
+// It only reads, except that opening a conversation marks it read for that person, so it can
+// run again on the same instance. Playwright comes from the frontend's dependencies
+// (`pnpm --dir frontend install`, then `pnpm --dir frontend exec playwright install chromium`).
+import { mkdirSync, readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { parseArgs } from 'node:util';
+
+const SITE = join(dirname(fileURLToPath(import.meta.url)), '..');
+const OUT = join(SITE, 'assets', 'screens');
+const { chromium } = createRequire(join(SITE, '..', 'frontend', 'package.json'))('@playwright/test');
+
+const { values: args } = parseArgs({
+  options: {
+    base: { type: 'string' },
+    accounts: { type: 'string' },
+    password: { type: 'string' },
+    only: { type: 'string' },
+  },
+});
+if (!args.base || (!args.accounts && !args.password)) {
+  console.error('Usage: node website/scripts/screenshots.mjs --base <web address> (--accounts <demo.json> | --password <password>) [--only a,b]');
+  process.exit(2);
+}
+const BASE = args.base.replace(/\/$/, '');
+const accounts = args.accounts ? JSON.parse(readFileSync(args.accounts, 'utf8')).accounts : null;
+const password = (persona) => (accounts ? accounts.find((a) => a.persona === persona)?.password : args.password);
+
+// The people of the sample, by the persona `syna demo seed` gives them.
+const MAYA = 'admin';
+const DANIEL = 'writer';
+const PRIYA = 'reader';
+
+// --- Session and lookups ---------------------------------------------------------
+
+const browser = await chromium.launch();
+
+async function signIn(persona, viewport) {
+  const context = await browser.newContext({
+    viewport,
+    deviceScaleFactor: 2,
+    colorScheme: 'light',
+    reducedMotion: 'reduce',
+    locale: 'en-GB',
+    timezoneId: 'UTC',
+  });
+  // The app's own theme choice wins over the system's: ask for light, full glass.
+  await context.addInitScript(() => {
+    localStorage.setItem('syna.theme', 'light');
+    localStorage.removeItem('syna.transparency');
+  });
+  const login = await context.request.post(`${BASE}/api/v1/auth/login`, {
+    data: { email: `${persona}@demo.example`, password: password(persona) },
+  });
+  if (!login.ok()) throw new Error(`Signing in as ${persona}@demo.example failed (${login.status()}).`);
+  const api = async (path) => {
+    const response = await context.request.get(`${BASE}/api/v1${path}`);
+    if (!response.ok()) throw new Error(`GET ${path} answered ${response.status()}.`);
+    return response.json();
+  };
+  const workspace = (await api('/workspaces')).find((w) => w.is_sample && w.kind === 'company');
+  if (!workspace) throw new Error(`${persona}@demo.example sees no sample workspace: run syna demo seed.`);
+  if (workspace.name !== 'Larchwood') throw new Error(`The sample is "${workspace.name}": the slots need the English one (Larchwood).`);
+  const projects = await api(`/workspaces/${workspace.id}/projects`);
+  const project = (name) => {
+    const found = projects.find((p) => p.name === name);
+    if (!found) throw new Error(`No project "${name}" for ${persona}.`);
+    return found;
+  };
+  /** The address of a page, database or whiteboard of the sample, found by its exact title. */
+  const pageUrl = async (title) => {
+    // Suggestions match the beginnings of words: ask with the plain words of the title only.
+    const words = title.split(/\s+/).filter((word) => /^\p{L}+$/u.test(word)).join(' ');
+    const { items } = await api(`/search/suggest?q=${encodeURIComponent(words)}&workspace_id=${workspace.id}`);
+    const hit = items.find((item) => item.title === title && (item.page_id || item.whiteboard_id));
+    if (!hit) throw new Error(`No page titled "${title}" for ${persona}.`);
+    const slug = projects.find((p) => p.id === hit.project_id).slug;
+    return hit.whiteboard_id
+      ? `/w/${workspace.slug}/p/${slug}/whiteboards/${hit.whiteboard_id}`
+      : `/w/${workspace.slug}/p/${slug}/pages/${hit.page_id}`;
+  };
+  const page = await context.newPage();
+  return { context, page, api, workspace, project, pageUrl, ws: `/w/${workspace.slug}` };
+}
+
+/** Opens an address of the app and waits until it has settled. */
+async function open(page, path) {
+  await page.goto(BASE + path, { waitUntil: 'networkidle' });
+  await settle(page);
+}
+
+async function settle(page) {
+  await page.evaluate(() => document.fonts.ready);
+  await page.waitForLoadState('networkidle');
+  await page.waitForTimeout(800);
+}
+
+/** The app's working sheet: the top bar and the page under it, without the sidebar. */
+const sheet = (page) => page.locator('main').locator('xpath=..');
+
+/** No caret, no focus ring and no hover state left over from getting there. */
+async function quiet(page) {
+  await page.addStyleTag({ content: '*{caret-color:transparent !important}' });
+  await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
+}
+
+async function shoot(target, slot) {
+  const path = join(OUT, `${slot}.png`);
+  await target.screenshot({ path, animations: 'disabled' });
+  console.log(`wrote ${path}`);
+}
+
+/** One part of a page with a margin of the page around it. */
+async function shootAround(page, target, slot, margin = 32) {
+  const box = await target.boundingBox();
+  const path = join(OUT, `${slot}.png`);
+  const clip = { x: box.x - margin, y: box.y - margin, width: box.width + 2 * margin, height: box.height + 2 * margin };
+  await page.screenshot({ path, clip, animations: 'disabled' });
+  console.log(`wrote ${path}`);
+}
+
+// --- Slots -----------------------------------------------------------------------
+
+const slots = {
+  // The hero: a page as a reader with Internal clearance sees it, a citation's preview open.
+  async 'page-citation'() {
+    const s = await signIn(PRIYA, { width: 1440, height: 860 });
+    await open(s.page, await s.pageUrl('Dispatch 3.0 launch plan'));
+    const citation = s.page.getByText('Call with Harbourline ops: rollout order').first();
+    await citation.scrollIntoViewIfNeeded();
+    // The citation low in the window, so that its preview opens above it and the restricted
+    // link on the next line stays in view.
+    const top = await citation.evaluate((node) => node.getBoundingClientRect().top);
+    await s.page.locator('main').evaluate((main, by) => main.scrollBy(0, by), top - 740);
+    await settle(s.page);
+    await quiet(s.page);
+    await citation.hover();
+    await s.page.getByRole('dialog').or(s.page.locator('[data-radix-popper-content-wrapper]')).first().waitFor();
+    await s.page.waitForTimeout(400);
+    await shoot(s.page, 'page-citation');
+    await s.context.close();
+  },
+
+  // A saved conversation of Ask Syna: two answered questions with their numbered sources.
+  async 'ask-answer'() {
+    const s = await signIn(MAYA, { width: 1020, height: 820 });
+    const { items } = await s.api(`/ask/conversations?workspace_id=${s.workspace.id}`);
+    const saved = items.find((c) => c.title === 'When is Dispatch 3.0 generally available?');
+    if (!saved) throw new Error('The saved conversation of the sample is missing.');
+    await open(s.page, `${s.ws}/ask/${saved.id}`);
+    // The conversation opens on its latest turn: show it from the first question.
+    await s.page.locator('main').evaluate((main) => main.scrollTo(0, 0));
+    await settle(s.page);
+    await quiet(s.page);
+    await shoot(sheet(s.page), 'ask-answer');
+    await s.context.close();
+  },
+
+  // The same search by Daniel (Restricted) and then Priya (Internal), one above the other.
+  async 'search-access'() {
+    const halves = [];
+    for (const persona of [DANIEL, PRIYA]) {
+      const s = await signIn(persona, { width: 1020, height: 520 });
+      await open(s.page, `${s.ws}/search?q=${encodeURIComponent('harbourline renewal')}`);
+      await quiet(s.page);
+      halves.push(await sheet(s.page).screenshot({ animations: 'disabled' }));
+      await s.context.close();
+    }
+    await stack(halves, 'search-access');
+  },
+
+  // Workspace settings, Levels, as the owner.
+  async levels() {
+    const s = await signIn(MAYA, { width: 1020, height: 700 });
+    await open(s.page, `${s.ws}/settings/levels`);
+    await quiet(s.page);
+    await shoot(sheet(s.page), 'levels');
+    await s.context.close();
+  },
+
+  // Workspace settings, Models and usage: the external processing limit, Internal chosen
+  // in the form (not saved), with the sentence that says what stays on the server.
+  async ceiling() {
+    const s = await signIn(MAYA, { width: 1020, height: 820 });
+    await open(s.page, `${s.ws}/settings/models`);
+    const section = s.page.locator('section[aria-labelledby="ceiling-title"]');
+    await section.scrollIntoViewIfNeeded();
+    await section.getByLabel('Content sent to model providers').selectOption({ label: 'Up to Internal' });
+    await quiet(s.page);
+    await shootAround(s.page, section, 'ceiling');
+    await s.context.close();
+  },
+
+  // Sources: the connections of the workspace with their health.
+  async 'connection-health'() {
+    const s = await signIn(MAYA, { width: 1020, height: 620 });
+    await open(s.page, `${s.ws}/sources`);
+    await quiet(s.page);
+    await shoot(sheet(s.page), 'connection-health');
+    await s.context.close();
+  },
+
+  // The #launch channel as Daniel, with the sidebar's conversations.
+  async conversation() {
+    const s = await signIn(DANIEL, { width: 1200, height: 760 });
+    const channels = await s.api(`/workspaces/${s.workspace.id}/conversations`);
+    const launch = channels.find((c) => c.kind === 'channel' && c.name === 'launch');
+    if (!launch) throw new Error('The #launch channel of the sample is missing.');
+    await open(s.page, `${s.ws}/c/${launch.id}`);
+    await quiet(s.page);
+    await shoot(s.page, 'conversation');
+    await s.context.close();
+  },
+
+  // The launch tasks database in its board view, grouped by status.
+  async 'database-board'() {
+    const s = await signIn(DANIEL, { width: 1200, height: 760 });
+    await open(s.page, await s.pageUrl('Launch tasks'));
+    const tab = s.page.getByRole('tab', { name: 'By status' });
+    if (await tab.count()) {
+      await tab.first().click();
+      await settle(s.page);
+    }
+    await quiet(s.page);
+    await shoot(s.page, 'database-board');
+    await s.context.close();
+  },
+
+  // A whiteboard of the engineering project, drawn together by the team.
+  async whiteboard() {
+    const s = await signIn(DANIEL, { width: 1200, height: 760 });
+    await open(s.page, await s.pageUrl('How offline changes reach the planner'));
+    await s.page.locator('canvas').first().waitFor();
+    await s.page.waitForTimeout(1500);
+    await quiet(s.page);
+    await shoot(s.page, 'whiteboard');
+    await s.context.close();
+  },
+
+  // A project's own page with its tabs, as the owner: the engineering project.
+  async 'project-tabs'() {
+    const s = await signIn(MAYA, { width: 1200, height: 760 });
+    await open(s.page, `${s.ws}/p/${s.project('Engineering').slug}`);
+    await quiet(s.page);
+    await shoot(s.page, 'project-tabs');
+    await s.context.close();
+  },
+};
+
+/** Screenshots one above the other, 8 CSS pixels apart, on a transparent ground. */
+async function stack(images, slot) {
+  const context = await browser.newContext({ deviceScaleFactor: 1 });
+  const page = await context.newPage();
+  const sources = images.map((png) => `data:image/png;base64,${png.toString('base64')}`);
+  await page.setContent(
+    `<style>body{margin:0;background:transparent}div{display:flex;flex-direction:column;gap:16px;width:max-content}img{display:block}</style>` +
+      `<div>${sources.map((src) => `<img src="${src}">`).join('')}</div>`,
+  );
+  await page.evaluate(() => Promise.all([...document.images].map((img) => img.decode())));
+  const path = join(OUT, `${slot}.png`);
+  await page.locator('div').screenshot({ path, omitBackground: true });
+  console.log(`wrote ${path}`);
+  await context.close();
+}
+
+// --- Run -------------------------------------------------------------------------
+
+mkdirSync(OUT, { recursive: true });
+const wanted = args.only ? args.only.split(',').map((name) => name.trim()) : Object.keys(slots);
+const unknown = wanted.filter((name) => !(name in slots));
+if (unknown.length) {
+  console.error(`Unknown slot(s): ${unknown.join(', ')}. Slots: ${Object.keys(slots).join(', ')}.`);
+  process.exit(2);
+}
+let failed = 0;
+for (const name of wanted) {
+  try {
+    await slots[name]();
+  } catch (error) {
+    failed += 1;
+    console.error(`${name}: ${error.message}`);
+  }
+}
+await browser.close();
+process.exit(failed ? 1 : 0);
