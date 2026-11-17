@@ -65,6 +65,10 @@
     "checked": "Checked",
     "updated": "Updated",
     "untitled": "Untitled",
+    "count_one": "{{shown}} memory you can open",
+    "count_other": "{{shown}} memories you can open",
+    "matches_one": "{{shown}} memory matches",
+    "matches_other": "{{shown}} memories match",
     "loadMore": "Show more",
     "loadingMore": "Loading more",
     "access": "That's everything your access lets you see."
