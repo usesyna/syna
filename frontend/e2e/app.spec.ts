@@ -30,7 +30,7 @@ async function signIn(target: Page, person: { email: string; password: string })
 }
 
 async function openUserMenu(target: Page) {
-  await target.getByRole('button', { name: 'Preferences' }).click()
+  await target.getByRole('button', { name: /^Account menu:/ }).click()
 }
 
 async function newPage(browser: Browser): Promise<[BrowserContext, Page]> {
