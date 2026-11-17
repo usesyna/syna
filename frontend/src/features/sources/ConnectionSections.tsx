@@ -95,9 +95,7 @@ export function RunsSection({ connection }: { connection: Connection }) {
       ) : runs.isError ? (
         <LoadError error={runs.error} onRetry={runs.refetch} className="p-0 sm:p-0" />
       ) : items.length === 0 ? (
-        <p className="rounded-md border border-dashed border-border-strong px-4 py-6 text-sm text-fg-muted">
-          {t('runs.empty')}
-        </p>
+        <p className="border-y border-border py-5 text-sm text-fg-muted">{t('runs.empty')}</p>
       ) : (
         <>
           <ol className="border-t border-border">
@@ -214,7 +212,7 @@ export function DeliveriesSection({
         ) : deliveries.isError ? (
           <LoadError error={deliveries.error} onRetry={deliveries.refetch} className="p-0 sm:p-0" />
         ) : deliveries.data.length === 0 ? (
-          <p className="rounded-md border border-dashed border-border-strong px-4 py-6 text-sm text-fg-muted">
+          <p className="border-y border-border py-5 text-sm text-fg-muted">
             {t('deliveries.empty')}
           </p>
         ) : (

@@ -7,11 +7,13 @@ import { useLevels, useMe, useProjects } from '@/api/hooks'
 import { LoadError } from '@/components/LoadError'
 import { Button } from '@/components/ui/Button'
 import { Count } from '@/components/ui/Badge'
+import { DotSeparator } from '@/components/ui/Citation'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { Skeleton } from '@/components/ui/Skeleton'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/Tabs'
 import { useShortcuts } from '@/features/memories/keys'
-import { useCurrentWorkspace, usePageTitle } from '@/features/shell/WorkspaceContext'
+import { TopBarSlot, useCurrentWorkspace, usePageTitle } from '@/features/shell/WorkspaceContext'
+import { cn } from '@/lib/cn'
 import { formatNumber } from '@/lib/format'
 import { paths } from '@/lib/paths'
 import { hasCapability, useConnection, useConnector, useUnrestricted } from './api'
@@ -30,7 +32,9 @@ import {
   ConnectorGlyph,
   HealthDot,
   ProblemNote,
+  SourcesFrame,
   TargetLine,
+  gutter,
   When,
   useConnectorName,
   useHealthSentence,
@@ -56,7 +60,7 @@ export function ConnectionPage() {
   if (connection.isError) {
     if (isApiError(connection.error, 404)) {
       return (
-        <div className="mx-auto w-full max-w-200 px-5 pt-12 sm:px-10">
+        <div className={cn(gutter, 'pt-12')}>
           <EmptyState
             icon={SearchX}
             titleAs="h2"
@@ -87,7 +91,7 @@ export function ConnectionPage() {
 function DetailLoading() {
   const { t } = useTranslation()
   return (
-    <div aria-busy className="mx-auto w-full max-w-240 px-5 pt-8 sm:px-10 sm:pt-12">
+    <div aria-busy className={cn(gutter, 'pt-4 sm:pt-6')}>
       <span className="sr-only">{t('ui.loading')}</span>
       <div className="flex items-center gap-3">
         <Skeleton className="size-10 rounded-sm" />
@@ -156,43 +160,37 @@ function Detail({ connection, connector }: { connection: Connection; connector?:
   const tab = asked && tabs.includes(asked) ? asked : tabs[0]
 
   return (
-    <div className="mx-auto w-full max-w-240 px-5 pt-8 pb-16 sm:px-10 sm:pt-12">
-      <header className="flex flex-wrap items-start gap-x-4 gap-y-3">
-        <ConnectorGlyph connector={connection.connector} size="lg" />
-        <div className="min-w-0 flex-1 basis-60">
-          <h1 className="font-display text-2xl leading-tight font-bold tracking-display text-balance">
-            {connection.name}
-          </h1>
-          <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-fg-muted">
-            <span>{connectorName}</span>
-            <span aria-hidden className="text-fg-disabled">
-              ·
-            </span>
-            <TargetLine connection={connection} projects={projects} levels={levels} />
-            {connection.scope === 'personal' ? (
-              <>
-                <span aria-hidden className="text-fg-disabled">
-                  ·
-                </span>
-                <span>{t('detail.personal')}</span>
-              </>
-            ) : null}
-          </p>
-        </div>
-        {manage ? (
-          <ConnectionActions connection={connection} showOpen={false} showSync size="md" />
-        ) : null}
-      </header>
-
-      <section aria-label={t('detail.health')} className="mt-8 grid gap-3">
+    <SourcesFrame
+      title={connection.name}
+      leading={<ConnectorGlyph connector={connection.connector} size="lg" className="mt-1" />}
+      meta={
+        <>
+          <span>{connectorName}</span>
+          <DotSeparator />
+          <TargetLine connection={connection} projects={projects} levels={levels} />
+          {connection.scope === 'personal' ? (
+            <>
+              <DotSeparator />
+              <span>{t('detail.personal')}</span>
+            </>
+          ) : null}
+        </>
+      }
+    >
+      {manage ? (
+        <TopBarSlot slot="actions">
+          <ConnectionActions connection={connection} showOpen={false} showSync size="sm" />
+        </TopBarSlot>
+      ) : null}
+      <section aria-label={t('detail.health')} className={cn(gutter, 'grid gap-4')}>
         <p
           aria-live="polite"
-          className="flex items-center gap-3 font-display text-lg leading-snug font-semibold"
+          className="flex items-baseline gap-2.5 text-md leading-snug font-semibold"
         >
-          <HealthDot kind={kind} className="size-2.5" />
+          <HealthDot kind={kind} className="translate-y-[-1px]" />
           {sentence(connection)}
         </p>
-        <dl className="flex flex-wrap gap-x-6 gap-y-2 text-sm">
+        <dl className="flex flex-wrap gap-x-8 gap-y-3 text-sm">
           {pull ? (
             <Meta label={t('meta.lastSuccess')}>
               {health.last_success_at ? (
@@ -221,7 +219,7 @@ function Detail({ connection, connector }: { connection: Connection; connector?:
           ) : null}
         </dl>
         {health.problem ? (
-          <ProblemNote problem={health.problem} className="mt-1">
+          <ProblemNote problem={health.problem}>
             {manage && tab !== 'settings' && tabs.includes('settings') ? (
               <Button size="sm" onClick={() => setSearch({ tab: 'settings' }, { replace: true })}>
                 {t('detail.openSettings')}
@@ -240,7 +238,7 @@ function Detail({ connection, connector }: { connection: Connection; connector?:
         <Tabs
           value={tab}
           onValueChange={(next) => setSearch({ tab: next }, { replace: true })}
-          className="mt-10"
+          className={cn(gutter, 'mt-10')}
         >
           <TabsList className="overflow-x-auto">
             {tabs.map((item) => (
@@ -290,7 +288,7 @@ function Detail({ connection, connector }: { connection: Connection; connector?:
           </TabsContent>
         </Tabs>
       ) : null}
-    </div>
+    </SourcesFrame>
   )
 }
 
