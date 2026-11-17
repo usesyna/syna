@@ -54,6 +54,7 @@ from syna.messaging import conversations as channels
 from syna.messaging.access import (
     ConversationAccess,
     access_from_row,
+    lock_person,
     readable_conversations,
     require_access,
 )
@@ -176,6 +177,7 @@ async def _locked_access(call: Call, conversation_id: uuid.UUID) -> Conversation
     lock of the conversation together with the token (``still_authorized``), so a token
     revoked or a conversation lost while the call waited writes nothing."""
     access = await require_access(call.session, call.principal, conversation_id)
+    await lock_person(call.session, call.principal.user_id, access.conversation.workspace_id)
     await call.session.refresh(access.conversation, with_for_update=ROW_LOCK)
     await still_authorized(call, writes=True)
     return await require_access(call.session, call.principal, conversation_id)

@@ -1,10 +1,17 @@
 """An audit entry never tells its reader more than they could read directly."""
 
+import ast
 import json
+import pathlib
+import uuid
 
 import pytest
 
+import syna
+from syna.db import SessionLocal
 from syna.mcp.server import rate_limit
+from syna.memory import service as memory_service
+from syna.pages.service import _AUDITED_REFERENCES
 
 from .conftest import Api, World
 from .database_support import create_database, create_row
@@ -173,3 +180,257 @@ async def test_moves_level_changes_and_attachments_follow_the_same_rule(
     assert higher.status_code == 200, higher.text
     admin = await api.audit(world.admin, world.acme)
     assert about(admin, handbook["id"]) & {"page.change_level", "page.move"} == set()
+
+
+async def test_entries_about_memory_items_follow_what_the_reader_can_read(
+    api: Api, world: World
+) -> None:
+    """A note above the admin's clearance: neither its creation nor the agent's write that
+    made it says anything to them. One they can read is listed, until it is deleted for
+    good: then only who reads every level knows it existed."""
+    _, created = await api.token(world.owner)
+    async with connect(created["token"]) as client:
+        secret = await ok(
+            client, "create_note", project_id=world.general, text="Salaries.", level_rank=30
+        )
+        plain = await ok(
+            client, "create_note", project_id=world.general, text="Menu.", level_rank=0
+        )
+    secret_id = secret.data["item"]["id"]
+    plain_id = plain.data["item"]["id"]
+
+    owner = await api.audit(world.owner, world.acme)
+    admin = await api.audit(world.admin, world.acme)
+    assert {"memory_item.create", "mcp.write"} <= {
+        e["action"] for e in owner if mentions(e, {secret_id})
+    }
+    assert [e for e in admin if mentions(e, {secret_id})] == []
+    assert {"memory_item.create", "mcp.write"} <= {
+        e["action"] for e in admin if mentions(e, {plain_id})
+    }
+
+    async with SessionLocal() as session:
+        await memory_service.purge_item(session, uuid.UUID(plain_id))
+        await session.commit()
+    assert [e for e in await api.audit(world.admin, world.acme) if mentions(e, {plain_id})] == []
+    assert [e for e in await api.audit(world.owner, world.acme) if mentions(e, {plain_id})]
+
+
+async def test_entries_naming_a_page_purged_since_say_nothing_to_who_could_not_read_it(
+    api: Api, world: World
+) -> None:
+    """A version kept of a page above the admin names the page: once the page is purged,
+    the entry still says nothing to them."""
+    vault = await page(world.owner, world.general, "Vault", level_rank=30)
+    kept = await world.owner.client.post(f"/pages/{vault['id']}/revisions", json={"label": "v1"})
+    assert kept.status_code == 201, kept.text
+    assert (await world.owner.client.delete(f"/pages/{vault['id']}")).status_code == 204
+    purged = await world.owner.client.post(f"/pages/{vault['id']}/purge")
+    assert purged.status_code == 204, purged.text
+
+    owner = await api.audit(world.owner, world.acme)
+    admin = await api.audit(world.admin, world.acme)
+    assert "page_revision.create" in {e["action"] for e in owner if mentions(e, {vault["id"]})}
+    assert [e for e in admin if mentions(e, {vault["id"]})] == []
+
+
+# --- Every key an audited event stores is classified -----------------------------
+
+# Keys that name no content: people, projects, levels, audiences, settings, counts...
+NAMES_NO_CONTENT = {
+    "action", "added", "allowed_domains", "api_key", "archive", "attachments",
+    "audience_after", "audience_before", "audience_id", "auth", "bot_id", "bot_user_id",
+    "cause", "changed", "changes", "channels", "clearance_rank", "client_name", "code",
+    "columns", "connector", "converted", "count", "created_at", "default_level_rank",
+    "degraded", "edited", "elements", "email", "embeddings", "enabled", "ended_sessions",
+    "error_code", "exclude_from_memory", "expires_at", "failures", "fields", "file_as",
+    "files", "format", "from", "from_project_id", "full", "gained", "gained_access",
+    "gained_by_role_and_clearance", "host", "identity_provider_id", "images",
+    "include_conversations", "include_subpages", "is_manager", "is_private", "issuer",
+    "item_type", "items", "kind", "language", "layout", "level_rank", "lost", "lost_access",
+    "max_level_rank", "mode", "model_calls", "name", "names", "origin", "own", "pages",
+    "previous", "previous_host", "previous_owner_id", "private", "project_id", "project_ids",
+    "projects", "provider", "purged", "raised_descendants", "rank", "read", "read_only",
+    "reason", "recovery_codes_left", "removed", "resolution", "review_status", "revision",
+    "revoked", "revoked_tokens", "role", "rows", "run_id", "scope", "secrets", "size_bytes",
+    "skipped", "slot", "source_type", "status", "subpages", "target_type", "thread_deleted", "to",
+    "token_id", "token_name", "tool", "trigger", "two_step", "type", "unsent_scheduled_messages",
+    "user_id", "via", "visibility", "webhook_id", "widening", "written",
+}  # fmt: skip
+# Keys that name a part of what the event targets or references, and go with it: a message
+# of the target conversation, a comment thread of the target, a property or view of the
+# database, a revision of the page.
+NAMES_PART_OF_TARGET = {
+    "message_id", "scheduled_message_id", "thread_id", "property_id", "property_ids",
+    "view_id", "restored_from_id",
+}  # fmt: skip
+
+_Function = ast.FunctionDef | ast.AsyncFunctionDef
+
+
+def _called(call: ast.Call) -> str | None:
+    return (
+        call.func.attr if isinstance(call.func, ast.Attribute) else getattr(call.func, "id", None)
+    )
+
+
+def _own_nodes(function: _Function):
+    """The nodes of a function, without those of the functions it defines."""
+    stack = list(ast.iter_child_nodes(function))
+    while stack:
+        node = stack.pop()
+        yield node
+        if not isinstance(node, _Function):
+            stack.extend(ast.iter_child_nodes(node))
+
+
+def audited_metadata_keys() -> tuple[set[str], set[str]]:
+    """Every key of the metadata of an audited event in the code, and the places where the
+    metadata could not be followed to its keys.
+
+    The metadata is followed through dict literals, variables assigned in the function,
+    and the parameters of helpers into the arguments their callers pass.
+    """
+    source = pathlib.Path(syna.__file__).parent
+    trees = {path: ast.parse(path.read_text()) for path in sorted(source.rglob("*.py"))}
+    keys: set[str] = set()
+    unresolved: set[str] = set()
+    followed: set[tuple[pathlib.Path, str, str]] = set()
+
+    def parameters(function: _Function) -> list[str]:
+        arguments = function.args
+        return [a.arg for a in arguments.posonlyargs + arguments.args + arguments.kwonlyargs]
+
+    def callers(path: pathlib.Path, function: _Function):
+        for other, tree in trees.items():
+            imported = any(
+                isinstance(node, ast.ImportFrom)
+                and any(a.name == function.name for a in node.names)
+                for node in ast.walk(tree)
+            )
+            if other != path and not imported:
+                continue
+            for caller in ast.walk(tree):
+                if isinstance(caller, _Function):
+                    for call in _own_nodes(caller):
+                        if isinstance(call, ast.Call) and _called(call) == function.name:
+                            yield other, caller, call
+
+    def through(path: pathlib.Path, function: _Function, parameter: str) -> None:
+        if (path, function.name, parameter) in followed:
+            return
+        followed.add((path, function.name, parameter))
+        names = parameters(function)
+        variadic = function.args.kwarg is not None and parameter == function.args.kwarg.arg
+        for other, caller, call in callers(path, function):
+            for keyword in call.keywords:
+                if keyword.arg is None:
+                    if variadic:
+                        resolve(other, caller, keyword.value)
+                elif variadic and keyword.arg not in names:
+                    keys.add(keyword.arg)
+                elif keyword.arg == parameter:
+                    resolve(other, caller, keyword.value)
+            if not variadic:
+                index = names.index(parameter) - (names[:1] in (["self"], ["cls"]))
+                if index < len(call.args):
+                    resolve(other, caller, call.args[index])
+
+    def resolve(path: pathlib.Path, function: _Function, value: ast.expr) -> None:
+        if isinstance(value, ast.Dict):
+            for key, item in zip(value.keys, value.values, strict=True):
+                if key is None:
+                    resolve(path, function, item)
+                elif isinstance(key, ast.Constant) and isinstance(key.value, str):
+                    keys.add(key.value)
+                else:
+                    unresolved.add(f"{path.name}:{value.lineno}")
+        elif isinstance(value, ast.IfExp):
+            resolve(path, function, value.body)
+            resolve(path, function, value.orelse)
+        elif isinstance(value, ast.BoolOp):
+            for item in value.values:
+                resolve(path, function, item)
+        elif isinstance(value, ast.Constant) and value.value is None:
+            pass
+        elif isinstance(value, ast.Name) and (
+            value.id in parameters(function)
+            or (function.args.kwarg is not None and value.id == function.args.kwarg.arg)
+        ):
+            through(path, function, value.id)
+        elif isinstance(value, ast.Name):
+            assigned = False
+            for node in _own_nodes(function):
+                if not isinstance(node, ast.Assign | ast.AnnAssign) or node.value is None:
+                    continue
+                for target in node.targets if isinstance(node, ast.Assign) else [node.target]:
+                    if isinstance(target, ast.Name) and target.id == value.id:
+                        assigned = True
+                        resolve(path, function, node.value)
+                    elif (
+                        isinstance(target, ast.Subscript)
+                        and isinstance(target.value, ast.Name)
+                        and target.value.id == value.id
+                        and isinstance(target.slice, ast.Constant)
+                    ):
+                        keys.add(target.slice.value)
+            if not assigned:
+                unresolved.add(f"{path.name}:{value.lineno}")
+        else:
+            unresolved.add(f"{path.name}:{value.lineno}")
+
+    for path, tree in trees.items():
+        for function in ast.walk(tree):
+            if not isinstance(function, _Function):
+                continue
+            for call in _own_nodes(function):
+                if not (isinstance(call, ast.Call) and _called(call) == "emit"):
+                    continue
+                arguments = {keyword.arg: keyword.value for keyword in call.keywords}
+                audit = arguments.get("audit")
+                if isinstance(audit, ast.Constant) and audit.value is False:
+                    continue
+                if "metadata" in arguments:
+                    resolve(path, function, arguments["metadata"])
+    return keys, unresolved
+
+
+def test_every_key_of_an_audited_event_is_known_to_name_content_or_not() -> None:
+    """A key added to an audit call must be classified here or in the references of the
+    restriction: otherwise an id of content could reach a reader who cannot read it."""
+    keys, unresolved = audited_metadata_keys()
+    assert unresolved == set(), "metadata whose keys cannot be followed: list them"
+    references = set(_AUDITED_REFERENCES)
+    classified = NAMES_NO_CONTENT | NAMES_PART_OF_TARGET
+    assert references & classified == set()
+    assert keys - references - classified == set()
+    # The lists hold nothing that no event stores any longer.
+    assert (references | classified) - keys == set()
+
+
+async def test_paging_goes_on_when_the_last_entry_read_is_hidden_since(
+    api: Api, world: World
+) -> None:
+    """The cursor carries where the page ended: an entry raised above the reader between two
+    requests does not cut the log short."""
+    first = await page(world.owner, world.general, "First", level_rank=0)
+    last = await page(world.owner, world.general, "Last", level_rank=0)
+    url = f"/workspaces/{world.acme}/audit"
+    response = await world.admin.client.get(url, params={"limit": 1, "action": "page.create"})
+    assert response.status_code == 200, response.text
+    [newest] = response.json()["items"]
+    assert newest["target_id"] == last["id"]
+    raised = await world.owner.client.put(f"/pages/{last['id']}/level", json={"level_rank": 30})
+    assert raised.status_code == 200, raised.text
+
+    cursor = response.json()["next_cursor"]
+    following = await world.admin.client.get(
+        url, params={"limit": 1, "action": "page.create", "cursor": cursor}
+    )
+    assert following.status_code == 200, following.text
+    assert [e["target_id"] for e in following.json()["items"]] == [first["id"]]
+
+    for forged in ("nonsense", "bm9uc2Vuc2U=", str(newest["id"])):
+        refused = await world.admin.client.get(url, params={"cursor": forged})
+        assert refused.status_code == 422, refused.text
+        assert refused.json()["code"] == "audit.invalid_cursor"
