@@ -67,6 +67,18 @@ function LiveCanvas(props: WhiteboardCanvasProps) {
   return <BoundCanvas key={whiteboardId} session={session} {...props} />
 }
 
+/** Brings what is drawn into view, never closer than its real size. */
+function fitContent(excalidraw: ExcalidrawImperativeAPI) {
+  const elements = excalidraw.getSceneElements()
+  if (elements.length === 0) return
+  excalidraw.scrollToContent(elements, {
+    fitToViewport: true,
+    viewportZoomFactor: 0.85,
+    maxZoom: 1,
+    animate: false,
+  })
+}
+
 /** The canvas is the app's surface, in both themes. */
 function useCanvasBackground(excalidraw: ExcalidrawImperativeAPI | null, theme: 'light' | 'dark') {
   useEffect(() => {
@@ -104,6 +116,7 @@ function SnapshotCanvas({ whiteboardId, onStatus, controlsRef }: WhiteboardCanva
           elements: scene.elements as unknown as OrderedExcalidrawElement[],
           captureUpdate: CaptureUpdateAction.NEVER,
         })
+        requestAnimationFrame(() => fitContent(excalidraw))
         for (const [id, reference] of Object.entries(scene.files)) {
           void dataUrlOf(attachmentUrl(reference)).then((dataURL) => {
             if (cancelled) return
@@ -237,14 +250,7 @@ function BoundCanvas({
       fitted = true
       requestAnimationFrame(() =>
         requestAnimationFrame(() => {
-          const elements = excalidraw.getSceneElements()
-          if (elements.length === 0) return
-          excalidraw.scrollToContent(elements, {
-            fitToViewport: true,
-            viewportZoomFactor: 0.85,
-            maxZoom: 1,
-            animate: false,
-          })
+          fitContent(excalidraw)
         }),
       )
     }
