@@ -431,6 +431,20 @@ export function GraphPage() {
         label={label}
         bounds={bounds}
         fitKey={sceneKey}
+        // The labels of a project or a neighbourhood are 10.5 units: at this zoom, 11px at least.
+        minFitZoom={mode === 'clusters' ? undefined : 11 / 10.5}
+        controls={
+          mode === 'clusters' ? null : (
+            <Legend
+              shapes={shapesPresent}
+              edgeTypes={edgeTypesPresent}
+              hidden={hiddenEdges}
+              onToggle={(type) =>
+                setUserHidden((current) => ({ ...current, [type]: !hiddenEdges.has(type) }))
+              }
+            />
+          )
+        }
         autoFocus={keyboardMoved}
         onKeyDown={onKeyDown}
         onBackgroundClick={() => select(defaultSelection)}
@@ -470,16 +484,7 @@ export function GraphPage() {
                   </p>
                 ) : null}
               </div>
-              {mode !== 'clusters' ? (
-                <Legend
-                  shapes={shapesPresent}
-                  edgeTypes={edgeTypesPresent}
-                  hidden={hiddenEdges}
-                  onToggle={(type) =>
-                    setUserHidden((current) => ({ ...current, [type]: !hiddenEdges.has(type) }))
-                  }
-                />
-              ) : (
+              {mode !== 'clusters' ? null : (
                 // The two lines stack, so that they never run into each other.
                 <div className="pointer-events-none absolute bottom-3 left-3 grid max-w-lg gap-0.5 text-xs text-fg-subtle">
                   <p>{t('overview.bridges')}</p>
