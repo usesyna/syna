@@ -40,6 +40,22 @@
     ]
   },
   {
+    "title": "Connectors",
+    "pages": [
+      "connectors/index",
+      "connectors/github",
+      "connectors/git",
+      "connectors/jira",
+      "connectors/confluence",
+      "connectors/linear",
+      "connectors/slack",
+      "connectors/google-drive",
+      "connectors/gmail",
+      "connectors/transcripts",
+      "connectors/webhook"
+    ]
+  },
+  {
     "title": "Reference",
     "pages": [
       "reference/configuration",
