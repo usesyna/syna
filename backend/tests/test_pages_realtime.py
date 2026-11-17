@@ -36,6 +36,7 @@ from websockets.exceptions import ConnectionClosed, InvalidStatus
 
 from syna import events
 from syna.auth.principal import SESSION_COOKIE
+from syna.config import get_settings
 from syna.events import Event
 from syna.main import app
 from syna.pages import document, realtime
@@ -437,6 +438,83 @@ async def test_malformed_messages_close_the_connection_and_spare_the_document(
     await alice.type("Still working")
     assert await stored_text(world.owner, page) == "Intact\nStill working"
     await alice.leave()
+
+
+# --- Limits -----------------------------------------------------------------
+
+
+async def send_line(client: Collaborator, line: str) -> None:
+    """Append a paragraph and send the update without waiting for the server's answer."""
+    before = client.doc.get_state()
+    with client.doc.transaction():
+        if len(client.fragment.children) == 0:
+            client.fragment.children.append(XmlElement("blockGroup"))
+        block = client.fragment.children[0].children.append(XmlElement("blockContainer"))
+        block.children.append(XmlElement("paragraph")).children.append(XmlText(line))
+    await client.socket.send(create_update_message(client.doc.get_update(before)))
+
+
+async def test_an_oversized_update_is_refused_and_not_stored(
+    world: World, server: Server, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(get_settings(), "realtime_max_update_bytes", 2000)
+    page = await create(world.editor, world.general, "Shared")
+    alice = await Collaborator.join(server, world.editor, page)
+    bob = await Collaborator.join(server, world.admin, page)
+    await alice.type("Small enough")
+
+    await send_line(bob, "x" * 5000)
+
+    assert await bob.closed() == 4413
+    assert bob.socket.close_reason == "Update too large: the limit is 2000 bytes"
+    await alice.type("Still working")
+    assert alice.text == "Small enough\nStill working"
+    assert await stored_text(world.owner, page) == "Small enough\nStill working"
+    await alice.leave()
+
+
+async def test_the_document_cannot_grow_past_its_limit(
+    world: World, server: Server, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(get_settings(), "realtime_max_document_bytes", 3000)
+    page = await create(world.editor, world.general, "Shared")
+    alice = await Collaborator.join(server, world.editor, page)
+    bob = await Collaborator.join(server, world.admin, page)
+
+    # Each update is small; together they would grow the document without bound.
+    with contextlib.suppress(ConnectionClosed):
+        for index in range(10):
+            await send_line(alice, f"{index} " + "y" * 900)
+            await asyncio.sleep(0.02)
+
+    assert await alice.closed() == 4413
+    assert alice.socket.close_reason == "Document too large: the limit is 3000 bytes"
+    await bob.delivered()
+    assert 1 <= len(bob.text.splitlines()) < 10
+    await eventually(lambda: rooms.open_pages == {uuid.UUID(page["id"])})
+    await bob.leave()
+    await eventually(lambda: rooms.open_pages == set())
+    assert await stored_text(world.owner, page) == bob.text
+
+
+async def test_a_connection_sending_too_many_messages_is_disconnected(
+    world: World, server: Server, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(get_settings(), "realtime_max_messages_per_second", 5)
+    page = await create(world.editor, world.general, "Shared")
+    flooder = await Collaborator.join(server, world.editor, page)
+    other = await Collaborator.join(server, world.admin, page)
+
+    with contextlib.suppress(ConnectionClosed):
+        for _ in range(40):
+            await flooder.announce({"user": {"name": "Flood"}})
+
+    assert await flooder.closed() == 4429
+    assert flooder.socket.close_reason == "Too many messages"
+    # Everyone else is unaffected, and the flooder may reconnect.
+    await other.type("Calm")
+    assert other.text == "Calm"
+    await other.leave()
 
 
 # --- Revocation -------------------------------------------------------------

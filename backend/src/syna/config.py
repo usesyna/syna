@@ -33,6 +33,11 @@ class Settings(BaseSettings):
     # Blob store of the local storage backend (attachments and files).
     storage_dir: Path = ROOT_DIR / "data" / "storage"
     upload_max_mb: int = Field(default=25, gt=0)
+    # Collaborative documents (pages, whiteboards): the largest single update a client may
+    # send, the largest stored document, and the messages per second one connection may send.
+    realtime_max_update_bytes: int = Field(default=4 * 1024 * 1024, gt=0)
+    realtime_max_document_bytes: int = Field(default=16 * 1024 * 1024, gt=0)
+    realtime_max_messages_per_second: int = Field(default=200, gt=0)
 
     @field_validator("cors_origins", mode="before")
     @classmethod

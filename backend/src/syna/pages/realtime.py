@@ -72,6 +72,8 @@ CLOSE_UNAUTHENTICATED = 4401
 CLOSE_FORBIDDEN = 4403
 # An update, or the document it would produce, is over the size limit of the room.
 CLOSE_TOO_LARGE = 4413
+# The connection sent more messages per second than allowed.
+CLOSE_RATE_LIMITED = 4429
 
 _QUERY_AWARENESS = 3
 _EMPTY_UPDATE = b"\x00\x00"
@@ -122,6 +124,9 @@ class Connection:
         self.close_reason: str | None = None
         # Wakes the watcher: to close the connection, or to check access again now.
         self.wake = asyncio.Event()
+        # Token bucket of the messages the client may send.
+        self._tokens = float(get_settings().realtime_max_messages_per_second * 2)
+        self._refilled_at = time.monotonic()
 
     def send(self, message: bytes | None) -> None:
         if message is None:
@@ -131,6 +136,17 @@ class Connection:
         except asyncio.QueueFull:
             # The client reconnects and synchronizes again from its own state.
             self.close(status.WS_1013_TRY_AGAIN_LATER)
+
+    def allow_message(self) -> bool:
+        """Whether the client may send one more message now: a burst of two seconds' worth."""
+        rate = get_settings().realtime_max_messages_per_second
+        now = time.monotonic()
+        self._tokens = min(rate * 2, self._tokens + (now - self._refilled_at) * rate)
+        self._refilled_at = now
+        if self._tokens < 1:
+            return False
+        self._tokens -= 1
+        return True
 
     def close(self, code: int, reason: str | None = None) -> None:
         if self.close_code is None:
@@ -153,14 +169,12 @@ class Room:
     """The live document of a page and the clients connected to it.
 
     Other kinds of content (see ``syna.whiteboards``) subclass it and override
-    :meth:`persist`; the manager that owns the room is set when it opens. A
-    subclass can also set a size limit: updates over ``max_update_bytes``, or
-    that would make the stored document exceed ``max_document_bytes``, are
-    refused and their sender is disconnected.
+    :meth:`persist`; the manager that owns the room is set when it opens.
+    An update over ``SYNA_REALTIME_MAX_UPDATE_BYTES``, or one that would make
+    the document exceed ``SYNA_REALTIME_MAX_DOCUMENT_BYTES``, is refused and
+    its sender is disconnected: the document in memory and the stored one stay
+    within the bounds.
     """
-
-    max_update_bytes: int | None = None
-    max_document_bytes: int | None = None
 
     def __init__(self, page_id: uuid.UUID, kind: PageKind, state: bytes | None, version: int):
         self.page_id = page_id
@@ -262,16 +276,16 @@ class Room:
         The document is measured only when the sum of the updates accepted so
         far reaches the limit, since those overlap (edits replace content).
         """
-        if self.max_update_bytes is not None and len(update) > self.max_update_bytes:
-            raise UpdateRejected(f"Update too large: the limit is {self.max_update_bytes} bytes")
-        if self.max_document_bytes is None:
-            return
-        if self._size + len(update) > self.max_document_bytes:
+        settings = get_settings()
+        if len(update) > settings.realtime_max_update_bytes:
+            raise UpdateRejected(
+                f"Update too large: the limit is {settings.realtime_max_update_bytes} bytes"
+            )
+        limit = settings.realtime_max_document_bytes
+        if self._size + len(update) > limit:
             self._size = len(self.doc.get_update())
-            if self._size + len(update) > self.max_document_bytes:
-                raise UpdateRejected(
-                    f"Document too large: the limit is {self.max_document_bytes} bytes"
-                )
+            if self._size + len(update) > limit:
+                raise UpdateRejected(f"Document too large: the limit is {limit} bytes")
         self._size += len(update)
 
     def _on_update(self, event: TransactionEvent) -> None:
@@ -539,6 +553,9 @@ async def _receive(connection: Connection, room: Room) -> None:
         data = message.get("bytes")
         if not data:
             continue
+        if not connection.allow_message():
+            connection.close(CLOSE_RATE_LIMITED, "Too many messages")
+            return
         try:
             room.receive(connection, data)
         except UpdateRejected as rejected:
