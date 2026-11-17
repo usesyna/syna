@@ -56,6 +56,7 @@ from syna.mcp.tools import (
     ToolError,
     _audit_write,
     _lines,
+    still_authorized,
     tool,
 )
 from syna.pages.realtime import DocumentTooLarge, PageGone
@@ -519,6 +520,10 @@ async def _draw[T](call: Call, whiteboard_id: uuid.UUID, change: Callable[[Board
         call.session, call.principal, whiteboard_id, Role.EDITOR, in_trash=False
     )
     found = await service.lock_for_content(call.session, found)
+    # The room stores the change in a transaction of its own and sends it to the people who
+    # have the board open, which the rollback of this call does not undo: the token is read
+    # again before it, and its row stays locked until this call ends.
+    await still_authorized(call, writes=True)
     result: dict[str, Any] = {}
 
     def write(doc: Doc) -> bool:

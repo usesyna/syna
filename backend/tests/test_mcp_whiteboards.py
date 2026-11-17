@@ -21,6 +21,7 @@ from syna.whiteboards.realtime import WhiteboardRoomManager, rooms
 
 from .conftest import Actor, Api, World
 from .mcp_support import Result, call, connect, ok
+from .test_mcp_conversations import revoke
 from .test_pages_realtime import Collaborator, Server, eventually
 from .test_whiteboards import create, put_scene
 from .test_whiteboards_nesting import page
@@ -840,6 +841,88 @@ async def test_drawing_keeps_what_another_api_process_stored(
     doc = await stored(db, board["id"])
     live = check_scene(doc, written={added.data["created"][0]["id"]})
     assert {"r1", "theirs", added.data["created"][0]["id"]} <= set(live)
+
+
+async def test_a_token_revoked_during_a_call_draws_and_changes_nothing(
+    api: Api,
+    world: World,
+    server: Server,  # noqa: F811
+    db: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Every write reads the token again before anything is stored or sent to the people
+    who have the board open: one revoked while the call waited leaves no trace."""
+    board = await drawn_board(world.editor, world.general)
+    handbook = await page(world.editor, world.general, "Handbook")
+    old = await create(world.editor, world.general, "Old")
+    assert (await world.editor.client.delete(f"/whiteboards/{old['id']}")).status_code == 204
+    person = await Collaborator.join(server, world.admin, board)
+    await person.synced.wait()
+    seen = set(person.doc.get("elements", type=Map).keys())
+    before = await stored(db, board["id"])
+    version = await db.scalar(
+        select(Whiteboard.version).where(Whiteboard.id == uuid.UUID(board["id"]))
+    )
+
+    async def revoked_meanwhile(lookup: str, tool: str, arguments: dict) -> None:
+        _, created = await api.token(world.editor)
+        found = getattr(service, lookup)
+
+        async def then_revoked(*args, **kwargs):
+            result = await found(*args, **kwargs)
+            await revoke(created["id"])
+            return result
+
+        monkeypatch.setattr(service, lookup, then_revoked)
+        async with connect(created["token"]) as client:
+            # The client knows the tools before the token goes.
+            await client.list_tools()
+            late = await call(client, tool, **arguments)
+        monkeypatch.setattr(service, lookup, found)
+        assert late.error["code"] == "auth.token_revoked", tool
+
+    on_board = {"id": board["id"]}
+    calls = {
+        "create_whiteboard": ("create_whiteboard", {"project_id": world.general, "title": "Late"}),
+        "rename_whiteboard": ("get_whiteboard", {**on_board, "title": "Late"}),
+        "move_whiteboard": ("get_whiteboard", {**on_board, "parent_page_id": handbook["id"]}),
+        "trash_whiteboard": ("get_whiteboard", on_board),
+        "restore_whiteboard": ("get_whiteboard", {"id": old["id"]}),
+        "add_whiteboard_elements": (
+            "lock_for_content",
+            {**on_board, "elements": [{"kind": "sticky", "x": 0, "y": 0, "text": "Late"}]},
+        ),
+        "update_whiteboard_elements": (
+            "lock_for_content",
+            {**on_board, "changes": [{"id": "r1", "text": "Late"}]},
+        ),
+        "delete_whiteboard_elements": ("lock_for_content", {**on_board, "element_ids": ["e1"]}),
+        "add_whiteboard_diagram": (
+            "lock_for_content",
+            {**on_board, "nodes": [{"id": "a", "label": "Late"}]},
+        ),
+    }
+    assert set(calls) == WRITE_TOOLS
+    for tool, (lookup, arguments) in calls.items():
+        await revoked_meanwhile(lookup, tool, arguments)
+
+    # People with the board open received nothing, and nothing was stored.
+    await person.delivered()
+    assert set(person.doc.get("elements", type=Map).keys()) == seen
+    await person.leave()
+    after = await stored(db, board["id"])
+    assert entries(after) == entries(before)
+    assert version == await db.scalar(
+        select(Whiteboard.version).where(Whiteboard.id == uuid.UUID(board["id"]))
+    )
+    async with connect(await token(api, world.editor)) as client:
+        listed = await ok(client, "list_whiteboards", project_id=world.general)
+        trash = await ok(client, "list_whiteboards", project_id=world.general, trash=True)
+    assert [(item["title"], item["parent_page_id"]) for item in listed.data["whiteboards"]] == [
+        ("Plan", None)
+    ]
+    assert [item["title"] for item in trash.data["whiteboards"]] == ["Old"]
+    assert list(await db.scalars(select(AuditEvent).where(AuditEvent.action == "mcp.write"))) == []
 
 
 async def test_the_memory_mirror_carries_the_agent_labels_at_the_board_level(
