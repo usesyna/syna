@@ -36,8 +36,9 @@ from syna.errors import ApiError
 from syna.memory import access
 from syna.memory.content import excerpt
 from syna.memory.models import FactEvidence, MemoryItem, MemoryKind
-from syna.pages.models import Page, PageReference, ReferenceTarget
+from syna.pages.models import Page, PageKind, PageReference, ReferenceTarget
 from syna.permissions import Principal
+from syna.whiteboards.models import Whiteboard
 from syna.workspaces.models import Project, WorkspaceMember
 
 # Rows read by one edge query of a neighbourhood: a node with more is cut.
@@ -53,6 +54,7 @@ class NodeType(enum.StrEnum):
     PROJECT = "project"
     CONNECTION = "connection"
     PERSON = "person"
+    WHITEBOARD = "whiteboard"
 
 
 class EdgeType(enum.StrEnum):
@@ -62,11 +64,11 @@ class EdgeType(enum.StrEnum):
     LINKS = "links"
     # A fact was derived from an item or a page.
     EVIDENCE = "evidence"
-    # An item belongs to a parent item (a comment to its issue).
+    # An item belongs to a parent item (a comment to its issue), a row to its database.
     PARENT = "parent"
     # An item was imported by a connection.
     IMPORTED_BY = "imported_by"
-    # A page or an item was written by a member.
+    # A page, an item or a whiteboard was written by a member.
     AUTHORED_BY = "authored_by"
 
 
@@ -177,10 +179,38 @@ class _Reader:
             .where(MemoryItem.kind == MemoryKind.PAGE, Page.id.in_(self.pages()))
         )
 
+    def whiteboards(self) -> Select:
+        """Ids of the whiteboards the reader can open, outside the trash."""
+        stmt = (
+            select(Whiteboard.id)
+            .join(
+                self.scope,
+                permissions.content_visible(
+                    self.principal, self.scope, Whiteboard.project_id, Whiteboard.level_rank
+                ),
+            )
+            .where(Whiteboard.workspace_id == self.workspace_id, Whiteboard.trashed_at.is_(None))
+        )
+        if self.project_id is not None:
+            stmt = stmt.where(Whiteboard.project_id == self.project_id)
+        return stmt
+
+    def board_mirrors(self) -> Select:
+        """``(item_id, board_id)`` of the mirrors of the whiteboards the reader can open."""
+        return (
+            select(MemoryItem.id.label("item_id"), Whiteboard.id.label("board_id"))
+            .join(Whiteboard, cast(Whiteboard.id, String) == MemoryItem.external_id)
+            .where(MemoryItem.kind == MemoryKind.PAGE, Whiteboard.id.in_(self.whiteboards()))
+        )
+
     def item_targets(self) -> Select:
         """Ids of the memory items an edge may lead to: readable items and visible mirrors."""
-        mirrors = self.mirrors().subquery()
-        return union(self.items(), select(mirrors.c.item_id)).subquery().select()
+        mirrors, boards = self.mirrors().subquery(), self.board_mirrors().subquery()
+        return (
+            union(self.items(), select(mirrors.c.item_id), select(boards.c.item_id))
+            .subquery()
+            .select()
+        )
 
 
 async def reader(
@@ -235,6 +265,7 @@ async def _visible(session: AsyncSession, r: _Reader, keys: Iterable[Key]) -> di
     """Map every key the reader may see to its node key (a page mirror to its page)."""
     keys = set(keys)
     page_ids = {key[1] for key in keys if key[0] is NodeType.PAGE}
+    board_ids = {key[1] for key in keys if key[0] is NodeType.WHITEBOARD}
     item_ids = {key[1] for key in keys if key[0] is NodeType.ITEM}
     mirrored = {
         row.id: uuid.UUID(row.external_id)
@@ -251,6 +282,14 @@ async def _visible(session: AsyncSession, r: _Reader, keys: Iterable[Key]) -> di
             )
         )
     )
+    boards = set(
+        await session.scalars(
+            select(Whiteboard.id).where(
+                Whiteboard.id.in_(board_ids | set(mirrored.values())),
+                Whiteboard.id.in_(r.whiteboards()),
+            )
+        )
+    )
     items = set(
         await session.scalars(
             select(MemoryItem.id).where(
@@ -260,6 +299,7 @@ async def _visible(session: AsyncSession, r: _Reader, keys: Iterable[Key]) -> di
     )
     allowed = {
         NodeType.PAGE: pages,
+        NodeType.WHITEBOARD: boards,
         NodeType.ITEM: items,
         NodeType.CONNECTION: r.connections,
         NodeType.PERSON: r.people,
@@ -272,6 +312,8 @@ async def _visible(session: AsyncSession, r: _Reader, keys: Iterable[Key]) -> di
             visible[key] = key
         elif node_type is NodeType.ITEM and mirrored.get(node_id) in pages:
             visible[key] = (NodeType.PAGE, mirrored[node_id])
+        elif node_type is NodeType.ITEM and mirrored.get(node_id) in boards:
+            visible[key] = (NodeType.WHITEBOARD, mirrored[node_id])
     return visible
 
 
@@ -296,6 +338,7 @@ async def _raw_edges(session: AsyncSession, r: _Reader, frontier: set[Key]) -> _
     neighbourhood must not hint at hidden ones), and mapped by :func:`_visible`.
     """
     pages = [key[1] for key in frontier if key[0] is NodeType.PAGE]
+    boards = [key[1] for key in frontier if key[0] is NodeType.WHITEBOARD]
     items = [key[1] for key in frontier if key[0] is NodeType.ITEM]
     conns = [key[1] for key in frontier if key[0] is NodeType.CONNECTION]
     people = [key[1] for key in frontier if key[0] is NodeType.PERSON]
@@ -355,6 +398,52 @@ async def _raw_edges(session: AsyncSession, r: _Reader, frontier: set[Key]) -> _
             ),
             lambda row: Edge(
                 (page, row.id), (NodeType.PERSON, row.created_by_id), EdgeType.AUTHORED_BY
+            ),
+        )
+        # Rows and their database, both ways.
+        await raw.add(
+            session,
+            select(Page.id, Page.parent_id)
+            .where(
+                Page.kind == PageKind.ROW,
+                (Page.id.in_(pages) & Page.parent_id.in_(r.pages()))
+                | (Page.parent_id.in_(pages) & Page.id.in_(r.pages())),
+            )
+            .order_by(Page.position, Page.id),
+            lambda row: Edge((page, row.id), (page, row.parent_id), EdgeType.PARENT),
+        )
+    if boards:
+        board_mirrors = select(MemoryItem.id).where(
+            MemoryItem.kind == MemoryKind.PAGE,
+            MemoryItem.external_id.in_([str(board_id) for board_id in boards]),
+        )
+        await raw.add(
+            session,
+            select(PageReference.page_id, PageReference.target_type, PageReference.target_id)
+            .where(
+                PageReference.target_type == ReferenceTarget.MEMORY_ITEM,
+                PageReference.target_id.in_(board_mirrors),
+                PageReference.page_id.in_(r.pages()),
+            )
+            .order_by(PageReference.id),
+            lambda row: _reference(row),
+        )
+        await raw.add(
+            session,
+            select(FactEvidence.fact_id, FactEvidence.source_id)
+            .where(FactEvidence.source_id.in_(board_mirrors), FactEvidence.fact_id.in_(r.items()))
+            .order_by(FactEvidence.id),
+            lambda row: Edge((item, row.fact_id), (item, row.source_id), EdgeType.EVIDENCE),
+        )
+        await raw.add(
+            session,
+            select(Whiteboard.id, Whiteboard.created_by_id).where(
+                Whiteboard.id.in_(boards), Whiteboard.created_by_id.in_(known_people)
+            ),
+            lambda row: Edge(
+                (NodeType.WHITEBOARD, row.id),
+                (NodeType.PERSON, row.created_by_id),
+                EdgeType.AUTHORED_BY,
             ),
         )
     if items:
@@ -437,6 +526,17 @@ async def _raw_edges(session: AsyncSession, r: _Reader, frontier: set[Key]) -> _
                 (item, row.id), (NodeType.PERSON, row.author_user_id), EdgeType.AUTHORED_BY
             ),
         )
+        await raw.add(
+            session,
+            select(Whiteboard.id, Whiteboard.created_by_id)
+            .where(Whiteboard.created_by_id.in_(people), Whiteboard.id.in_(r.whiteboards()))
+            .order_by(Whiteboard.updated_at.desc(), Whiteboard.id),
+            lambda row: Edge(
+                (NodeType.WHITEBOARD, row.id),
+                (NodeType.PERSON, row.created_by_id),
+                EdgeType.AUTHORED_BY,
+            ),
+        )
     return raw
 
 
@@ -459,7 +559,7 @@ async def _edges(session: AsyncSession, r: _Reader, frontier: set[Key]) -> tuple
         if source is None or target is None or source == target:
             continue
         edge_type = edge.type
-        if edge_type is EdgeType.CITES and target[0] is NodeType.PAGE:
+        if edge_type is EdgeType.CITES and target[0] in (NodeType.PAGE, NodeType.WHITEBOARD):
             edge_type = EdgeType.LINKS
         edges.add(Edge(source, target, edge_type))
     return sorted(edges), raw.capped
@@ -482,6 +582,14 @@ async def _nodes(session: AsyncSession, r: _Reader, keys: Iterable[Key]) -> dict
         ):
             key = (NodeType.PAGE, row.id)
             nodes[key] = Node(key, row.title, row.kind, None, row.project_id, row.level_rank)
+    if by_type[NodeType.WHITEBOARD]:
+        for row in await session.execute(
+            select(
+                Whiteboard.id, Whiteboard.title, Whiteboard.project_id, Whiteboard.level_rank
+            ).where(Whiteboard.id.in_(by_type[NodeType.WHITEBOARD]))
+        ):
+            key = (NodeType.WHITEBOARD, row.id)
+            nodes[key] = Node(key, row.title, "whiteboard", None, row.project_id, row.level_rank)
     if by_type[NodeType.ITEM]:
         for row in await session.execute(
             select(
@@ -584,7 +692,9 @@ def _edge(s_type: NodeType, s_id, t_type: NodeType, t_id, edge_type: EdgeType) -
 def _edge_sql(r: _Reader) -> CTE:
     """Every visible edge as ``(s_type, s_id, t_type, t_id, type)``."""
     pages, items, mirrors = r.pages(), r.items(), r.mirrors().subquery("mirrors")
+    boards = r.board_mirrors().subquery("board_mirrors")
     page, item, person = NodeType.PAGE, NodeType.ITEM, NodeType.PERSON
+    board = NodeType.WHITEBOARD
     people = list(r.people)
     selects = [
         _edge(page, PageReference.page_id, item, PageReference.target_id, EdgeType.CITES).where(
@@ -619,6 +729,21 @@ def _edge_sql(r: _Reader) -> CTE:
         ),
         _edge(item, MemoryItem.id, person, MemoryItem.author_user_id, EdgeType.AUTHORED_BY).where(
             MemoryItem.id.in_(items), MemoryItem.author_user_id.in_(people)
+        ),
+        _edge(page, Page.id, page, Page.parent_id, EdgeType.PARENT).where(
+            Page.kind == PageKind.ROW, Page.id.in_(pages), Page.parent_id.in_(pages)
+        ),
+        _edge(page, PageReference.page_id, board, boards.c.board_id, EdgeType.LINKS)
+        .join(boards, boards.c.item_id == PageReference.target_id)
+        .where(
+            PageReference.target_type == ReferenceTarget.MEMORY_ITEM,
+            PageReference.page_id.in_(pages),
+        ),
+        _edge(item, FactEvidence.fact_id, board, boards.c.board_id, EdgeType.EVIDENCE)
+        .join(boards, boards.c.item_id == FactEvidence.source_id)
+        .where(FactEvidence.fact_id.in_(items)),
+        _edge(board, Whiteboard.id, person, Whiteboard.created_by_id, EdgeType.AUTHORED_BY).where(
+            Whiteboard.id.in_(r.whiteboards()), Whiteboard.created_by_id.in_(people)
         ),
     ]
     if r.connections:
@@ -721,4 +846,15 @@ async def clusters(session: AsyncSession, r: _Reader) -> list[Cluster]:
             for project_id, kind, count in rows
             if project_id in r.projects
         )
+    rows = await session.execute(
+        select(Whiteboard.project_id, func.count())
+        .where(Whiteboard.id.in_(r.whiteboards()))
+        .group_by(Whiteboard.project_id)
+        .order_by(Whiteboard.project_id)
+    )
+    found.extend(
+        Cluster(project_id, r.projects[project_id], NodeType.WHITEBOARD, "whiteboard", count)
+        for project_id, count in rows
+        if project_id in r.projects
+    )
     return found

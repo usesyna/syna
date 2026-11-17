@@ -18,10 +18,12 @@ router = APIRouter(tags=["graph"])
 class GraphNode(BaseModel):
     id: str = Field(description="`<type>:<uuid>`, the id used by edges and neighbourhoods.")
     type: NodeType
-    ref_id: uuid.UUID = Field(description="The id of the page, item, project, connection or user.")
+    ref_id: uuid.UUID = Field(
+        description="The id of the page, whiteboard, item, project, connection or user."
+    )
     label: str = Field(description="Title, name, or the start of the text of an untitled item.")
     kind: str | None = Field(
-        description="Pages: doc, database, row, whiteboard. Items: source or fact. "
+        description="Pages: doc, database, row. Whiteboards: whiteboard. Items: source or fact. "
         "Connections: the connector (github, jira...)."
     )
     item_type: str | None = Field(description="Items: issue, pull_request, note, file...")
@@ -135,8 +137,8 @@ async def get_graph_neighbourhood(
 ) -> GraphNeighbourhood:
     """A node and its neighbours (`limit` from `offset`), and theirs with `depth=2`.
 
-    `node_id` is `page:<uuid>`, `item:<uuid>`, `connection:<uuid>` or
-    `person:<uuid>`. A node you cannot read is not found.
+    `node_id` is `page:<uuid>`, `whiteboard:<uuid>`, `item:<uuid>`,
+    `connection:<uuid>` or `person:<uuid>`. A node you cannot read is not found.
     """
     key = service.parse_key(node_id)
     reader = await service.reader(session, principal, workspace_id)

@@ -20,7 +20,11 @@ from syna.memory.content import SourceItem
 from syna.memory.models import FactOrigin, MemoryItem
 
 from .conftest import Actor, World
+from .database_support import create_database, create_row
 from .test_page_memory import create, mirror_of, note, settle
+from .test_two_step_domains import require_two_step
+from .test_whiteboards import create as create_board
+from .test_whiteboards import mirror_of as board_mirror
 
 
 @dataclass
@@ -324,3 +328,44 @@ async def test_a_cut_neighbourhood_never_hints_at_hidden_edges(
     assert ids(graph) == {f"page:{page['id']}", f"person:{owner.id}"}
     assert graph["truncated"] is False
     assert graph["total_neighbours"] == 1
+
+
+async def test_whiteboards_and_database_rows_are_nodes(world: World, db: AsyncSession) -> None:
+    owner = world.owner
+    board = await create_board(owner, world.general, "Architecture", level_rank=0)
+    hidden_board = await create_board(owner, world.general, "Reorg", level_rank=30)
+    customers = await create_database(owner, world.general, "Customers", level_rank=0)
+    row = await create_row(owner, customers, "Acme Corp")
+    hidden_row = await create_row(owner, customers, "Hidden Corp", level_rank=30)
+    page = await create(owner, world.general, "Overview", level_rank=0)
+    mirrors = [(await board_mirror(db, item)).id for item in (board, hidden_board)]
+    await settle(page["id"], [("cite", mirror) for mirror in mirrors])
+
+    graph = await around(world.editor, world, f"page:{page['id']}")
+
+    assert (f"page:{page['id']}", f"whiteboard:{board['id']}", "links") in edges(graph)
+    assert f"whiteboard:{hidden_board['id']}" not in ids(graph)
+    node = next(node for node in graph["nodes"] if node["type"] == "whiteboard")
+    assert (node["label"], node["kind"]) == ("Architecture", "whiteboard")
+    database = await around(world.editor, world, f"page:{customers['id']}")
+    assert edges(database) >= {(f"page:{row['id']}", f"page:{customers['id']}", "parent")}
+    assert f"page:{hidden_row['id']}" not in ids(database)
+    await around(world.editor, world, f"whiteboard:{hidden_board['id']}", 404)
+
+    whole = await overview(world.editor, world.acme)
+    assert f"whiteboard:{board['id']}" in ids(whole)
+
+    def boards(graph: dict) -> list[int]:
+        return [c["count"] for c in graph["clusters"] if c["node_type"] == "whiteboard"]
+
+    assert boards(whole) == [1]
+    assert boards(await overview(world.owner, world.acme)) == [2]
+
+
+async def test_a_workspace_that_requires_two_step_verification(world: World) -> None:
+    await require_two_step(world)
+
+    held = await world.editor.client.get(f"/workspaces/{world.acme}/graph")
+
+    assert (held.status_code, held.json()["code"]) == (403, "workspace.two_step_required")
+    assert (await world.owner.client.get(f"/workspaces/{world.acme}/graph")).status_code == 200
