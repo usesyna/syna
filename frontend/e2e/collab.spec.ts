@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test'
 import type { Browser, BrowserContext, Locator, Page } from '@playwright/test'
+import { watchConsole } from './support'
 
 // Must match e2e/stack.py and the first account of app.spec.ts.
 const SETUP_TOKEN = 'e2e-setup-token'
@@ -421,6 +422,7 @@ test('share a page with its preview, read it without signing in, then stop shari
   const anonymous = await browser.newContext({ viewport: WIDE })
   const visitor = await anonymous.newPage()
   const calls: string[] = []
+  const consoleProblems = watchConsole(visitor)
   visitor.on('request', (request) => {
     const path = new URL(request.url()).pathname
     if (path.startsWith('/api/')) calls.push(path)
@@ -445,6 +447,7 @@ test('share a page with its preview, read it without signing in, then stop shari
   // Only the public endpoints were asked: nothing that needs, or tells about, a session.
   expect(calls.length).toBeGreaterThan(0)
   expect(calls.filter((path) => !path.startsWith('/api/v1/public/'))).toEqual([])
+  expect(consoleProblems).toEqual([])
 
   // A sub-page added after publishing stays private until someone reviews it.
   const later = await (

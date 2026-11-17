@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test'
 import type { Browser, BrowserContext, Page } from '@playwright/test'
+import { watchConsole } from './support'
 
 // Must match e2e/stack.py.
 const SETUP_TOKEN = 'e2e-setup-token'
@@ -68,6 +69,7 @@ test('first run: setup creates the admin and lands in a personal workspace', asy
 })
 
 test('sign out, refused sign in, and sign in back to the page asked for', async () => {
+  const consoleProblems = watchConsole(page)
   await openUserMenu(page)
   await page.getByRole('menuitem', { name: 'Sign out' }).click()
   await expect(page).toHaveURL(/\/login$/)
@@ -81,6 +83,8 @@ test('sign out, refused sign in, and sign in back to the page asked for', async 
   await signIn(page, ada)
   await expect(page).toHaveURL(/\/account\/tokens$/)
   await expect(page.getByRole('heading', { name: 'Access tokens' })).toBeVisible()
+  // Signing out and in again logs nothing the app did wrong.
+  expect(consoleProblems).toEqual([])
 })
 
 test('create a company workspace and a project in it', async () => {

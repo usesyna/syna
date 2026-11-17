@@ -17,6 +17,23 @@ const apiPort = Number(process.env.SYNA_E2E_API_PORT ?? 8020)
 /** Where e2e/oidc-provider.ts listens. */
 export const OIDC_URL = `http://127.0.0.1:${process.env.SYNA_E2E_OIDC_PORT ?? apiPort + 1000}`
 
+/**
+ * Collects what the app itself reports in the browser console (errors, warnings, uncaught
+ * exceptions) so that a flow can assert nothing unexpected was logged. The browser's own
+ * "Failed to load resource" lines are left out: a refused sign in or an anonymous visitor
+ * asking who they are produce them on purpose, and the tests assert the statuses.
+ */
+export function watchConsole(target: Page): string[] {
+  const problems: string[] = []
+  target.on('console', (message) => {
+    if (message.type() !== 'error' && message.type() !== 'warning') return
+    if (message.text().startsWith('Failed to load resource')) return
+    problems.push(`${message.type()}: ${message.text()}`)
+  })
+  target.on('pageerror', (error) => problems.push(`pageerror: ${error.message}`))
+  return problems
+}
+
 /** Signs the instance admin in through the API, setting the instance up when this spec runs alone. */
 export async function signInAdmin(request: APIRequestContext) {
   const setup = await request.post('/api/v1/auth/setup', {
