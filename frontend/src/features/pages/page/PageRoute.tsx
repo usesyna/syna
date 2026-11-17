@@ -234,7 +234,7 @@ function PageView({
       {people.length > 0 ? (
         <TopBarSlot slot="presence">
           <Presence
-            people={people.map((person) => ({ name: person.name }))}
+            people={people.map((person) => ({ name: person.name, idle: !person.canEdit }))}
             label={presenceLabel}
             labelClassName="hidden min-[1240px]:inline"
           />
