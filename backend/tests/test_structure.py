@@ -20,6 +20,7 @@ def test_every_domain_is_discovered() -> None:
         "instance",
         "jobs",
         "llm",
+        "messaging",
         "realtime",
         "status",
         "storage",
