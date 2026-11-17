@@ -8,8 +8,8 @@ What other domains may use:
   :func:`~syna.pages.service.purge_expired_trash` (run daily by the
   ``pages.purge_trash`` task).
 * ``syna.pages.realtime.rooms``: ``flush(page_id)`` stores the pending edits of
-  a page that is being edited, ``update_text`` replaces the content of a doc
-  page with a version check.
+  a page that is being edited, ``update_text`` and ``update_content`` replace
+  the content of a doc page (or, for the second, add to it) with a version check.
 * ``syna.pages.document``: the layout of the Yjs document, the conversions
   to plain text and ProseMirror JSON, and the inline nodes that cite memory
   items and mention pages.

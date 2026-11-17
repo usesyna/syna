@@ -257,6 +257,32 @@ def replace_content(doc: Doc, content: Json) -> None:
         _append(fragment, content.get("content", []))
 
 
+def append_content(doc: Doc, content: Json) -> None:
+    """Add the blocks of a ProseMirror JSON document after the blocks of the page, as one change.
+
+    What the page holds is left untouched, so connected editors keep their place.
+    """
+    fragment = _fragment(doc)
+    nodes = content.get("content", [])
+    with doc.transaction():
+        group = next(
+            (
+                child
+                for child in fragment.children
+                if isinstance(child, XmlElement) and child.tag == "blockGroup"
+            ),
+            None,
+        )
+        if group is None:
+            _append(fragment, nodes)
+            return
+        for node in nodes:
+            if node.get("type") == "blockGroup":
+                _append(group, node.get("content", []))
+            else:
+                _append(group, [node])
+
+
 def _append(parent: XmlElement | XmlFragment, nodes: list[Json]) -> None:
     text: XmlText | None = None
     for node in nodes:
