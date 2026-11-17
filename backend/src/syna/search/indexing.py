@@ -416,12 +416,35 @@ def _pending_of(workspace_id: uuid.UUID) -> Select:
     )
 
 
+def _free(entry_ids: Select | list[uuid.UUID]) -> Select:
+    """Those of the given entries that no change is updating, locked in id order.
+
+    The job never waits for an entry: a change of level holds it while taking
+    its other rows in its own order. What is skipped is left to that change,
+    or to the next batch.
+    """
+    return (
+        select(IndexedItem.id, IndexedItem.item_id)
+        .where(IndexedItem.id.in_(entry_ids))
+        .order_by(IndexedItem.id)
+        .with_for_update(skip_locked=True)
+    )
+
+
+async def _free_entries(
+    session: AsyncSession, entry_ids: list[uuid.UUID]
+) -> dict[uuid.UUID, uuid.UUID]:
+    """Lock the entries of :func:`_free` and return the item of each."""
+    return {row.id: row.item_id for row in await session.execute(_free(entry_ids))}
+
+
 async def _set_all_pending(
     session: AsyncSession, workspace_id: uuid.UUID, state: EmbeddingState, error: str | None
 ) -> None:
+    free = _free(_pending_of(workspace_id)).with_only_columns(IndexedItem.id)
     await session.execute(
         update(IndexedItem)
-        .where(IndexedItem.id.in_(_pending_of(workspace_id)))
+        .where(IndexedItem.id.in_(free))
         .values(embedding_state=state, embedding_error=error, embedding_requested_at=func.now())
     )
 
@@ -537,14 +560,15 @@ async def _embed_batch(workspace_id: uuid.UUID) -> bool:
             await session.commit()
             return False
         model, dimensions = target
-        above = [row for row in rows if _above(row.level_rank, ceiling)]
+        above = [row.id for row in rows if _above(row.level_rank, ceiling)]
+        # Entries a change is updating wait for the next batch, after a pause.
+        busy = False
         if above:
-            await _clear_vectors(session, [row.item_id for row in above])
+            free = await _free_entries(session, above)
+            busy = len(free) < len(above)
+            await _clear_vectors(session, list(free.values()))
             await _set_state(
-                session,
-                [row.id for row in above],
-                EmbeddingState.ABOVE_CEILING,
-                embedding_error=None,
+                session, list(free), EmbeddingState.ABOVE_CEILING, embedding_error=None
             )
         eligible = {row.item_id: row for row in rows if not _above(row.level_rank, ceiling)}
         chunks = (
@@ -576,7 +600,6 @@ async def _embed_batch(workspace_id: uuid.UUID) -> bool:
     entry_ids = [eligible[item_id].id for item_id in batch]
     pending = [chunk for item_chunks in batch.values() for chunk in item_chunks]
     received: dict[uuid.UUID, tuple[list[float] | None, str, int]] = {}
-    busy = False
     # One provider request at a time, each checked just before it leaves.
     per_request = llm_providers.EMBEDDING_BATCH_SIZE
     for start in range(0, len(pending), per_request):
@@ -595,15 +618,17 @@ async def _embed_batch(workspace_id: uuid.UUID) -> bool:
             return False
         except llm.CeilingExceeded:
             async with SessionLocal() as session:
-                await _clear_vectors(session, list(batch))
-                await _set_state(session, entry_ids, EmbeddingState.ABOVE_CEILING)
+                free = await _free_entries(session, entry_ids)
+                await _clear_vectors(session, list(free.values()))
+                await _set_state(session, list(free), EmbeddingState.ABOVE_CEILING)
                 await session.commit()
             return True
         except llm.ProviderError as error:
             async with SessionLocal() as session:
+                free = await _free_entries(session, entry_ids)
                 await session.execute(
                     update(IndexedItem)
-                    .where(IndexedItem.id.in_(entry_ids))
+                    .where(IndexedItem.id.in_(list(free)))
                     .values(
                         embedding_attempts=IndexedItem.embedding_attempts + 1,
                         embedding_error=str(error),

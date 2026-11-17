@@ -1,6 +1,7 @@
 """Search: indexing, ranking, languages, embeddings, model changes and operations."""
 
 import asyncio
+import contextlib
 import itertools
 import uuid
 
@@ -8,7 +9,8 @@ import pytest
 from sqlalchemy import select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from syna import cli
+from syna import cli, llm
+from syna.db import SessionLocal
 from syna.llm import providers
 from syna.llm.models import LlmUsage
 from syna.memory import service as memory
@@ -524,6 +526,59 @@ async def test_a_raise_holding_a_source_wins_over_a_request_holding_its_fact(
     assert not embedder.sent("anzibar")
     for item_id in [source.id, *(fact.id for fact in facts)]:
         assert (await entry_of(db, item_id)).embedding_state is EmbeddingState.ABOVE_CEILING
+
+
+async def _hold_entry(item_id: uuid.UUID) -> AsyncSession:
+    """A session holding the index entry of an item, as a change of that item does."""
+    holder = SessionLocal()
+    await holder.execute(
+        select(IndexedItem.id).where(IndexedItem.item_id == item_id).with_for_update()
+    )
+    return holder
+
+
+async def test_the_clean_up_above_the_ceiling_never_waits_for_an_entry_a_change_holds(
+    db: AsyncSession, world: World, embedder: FakeEmbeddings
+) -> None:
+    held = await note(db, world.owner, world.general, "Merger", "zanzibar talks", level_rank=20)
+    free = await note(db, world.owner, world.general, "Salaries", "the new bands", level_rank=20)
+    response = await world.owner.client.patch(
+        f"/workspaces/{world.acme}/settings", json={"external_processing_max_rank": 10}
+    )
+    assert response.status_code == 200
+    holder = await _hold_entry(held.id)
+    try:
+        assert await asyncio.wait_for(indexing._embed_batch(uuid.UUID(world.acme)), 5) is True
+        assert (await entry_of(db, free.id)).embedding_state is EmbeddingState.ABOVE_CEILING
+        assert (await entry_of(db, held.id)).embedding_state is EmbeddingState.PENDING
+    finally:
+        await holder.rollback()
+        await holder.close()
+
+    await indexing.embed_pending(uuid.UUID(world.acme))
+    assert (await entry_of(db, held.id)).embedding_state is EmbeddingState.ABOVE_CEILING
+    assert embedder.requests == 0
+
+
+@pytest.mark.parametrize("status", [401, 503])
+async def test_a_provider_failure_never_waits_for_an_entry_a_change_holds(
+    db: AsyncSession, world: World, embedder: FakeEmbeddings, status: int
+) -> None:
+    """A rejected key or an outage: the entry a change holds is left to that change."""
+    held = await note(db, world.owner, world.general, "Merger", "zanzibar talks")
+    free = await note(db, world.owner, world.general, "Salaries", "the new bands")
+    embedder.status = status
+    holder = await _hold_entry(held.id)
+    try:
+        with contextlib.suppress(llm.ProviderError):
+            await asyncio.wait_for(indexing._embed_batch(uuid.UUID(world.acme)), 5)
+        recorded, left = await entry_of(db, free.id), await entry_of(db, held.id)
+        assert recorded.embedding_attempts == 1
+        assert (recorded.embedding_state is EmbeddingState.FAILED) == (status == 401)
+        assert (left.embedding_state, left.embedding_attempts) == (EmbeddingState.PENDING, 0)
+    finally:
+        await holder.rollback()
+        await holder.close()
 
 
 async def test_a_new_model_re_embeds_while_search_keeps_working(
