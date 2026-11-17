@@ -1,0 +1,16 @@
+import type { FeatureRoutes } from '@/app/featureRoutes'
+
+export default {
+  shell: [
+    {
+      path: '/admin',
+      lazy: async () => ({ Component: (await import('./AdminPage')).AdminLayout }),
+      children: [
+        {
+          index: true,
+          lazy: async () => ({ Component: (await import('./UsersPage')).UsersPage }),
+        },
+      ],
+    },
+  ],
+} satisfies FeatureRoutes
