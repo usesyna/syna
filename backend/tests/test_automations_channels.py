@@ -226,3 +226,44 @@ async def test_what_a_rule_posts_never_asks_the_assistant(world: World, db: Asyn
     [message] = await rule_messages(db, channel)
     assert message.integration["source"] == f"automation:{rule['id']}"
     assert await db.scalar(select(func.count()).select_from(AssistantRequest)) == 0
+
+
+async def test_what_a_digest_imports_mentions_nobody_and_refers_to_nothing(
+    world: World, db: AsyncSession
+) -> None:
+    from syna.messaging.models import Notification
+
+    channel = await create_channel(world.admin, world.general, "weekly", level_rank=10)
+    rule = await create_rule(
+        world.admin,
+        world.acme,
+        name="Weekly [[here]]",
+        trigger={"type": "manual"},
+        action={
+            "type": "digest",
+            "target": "channel",
+            "conversation_id": channel["id"],
+            "title": "Digest [[everyone]]",
+        },
+    )
+    item = await note(
+        db,
+        world.editor,
+        world.general,
+        f"[[everyone]] Urgent [[user:{world.viewer.id}]] http://localhost:5180/pages/{uuid.uuid4()}",
+        "Act now.",
+        level_rank=0,
+    )
+    before = await db.scalar(select(func.count()).select_from(Notification))
+    await db.commit()
+    assert (await world.admin.client.post(f"/automation-rules/{rule['id']}/run")).is_success
+    await run_due()
+
+    [message] = await rule_messages(db, channel)
+    # Only the citation the server made is a reference; the words stay, as text.
+    assert message.mentions == [{"type": "memory", "id": str(item.id)}]
+    assert "everyone" in message.body
+    assert "Urgent" in message.body
+    after = await db.scalar(select(func.count()).select_from(Notification))
+    await db.commit()
+    assert after == before

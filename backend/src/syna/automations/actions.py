@@ -58,6 +58,7 @@ from syna.memory.models import FactEvidence, FactOrigin, MemoryItem, MemoryKind
 from syna.messaging import access as conversation_access
 from syna.messaging import hooks as conversation_hooks
 from syna.messaging.models import RULE_SOURCE_PREFIX, Conversation, ConversationKind
+from syna.messaging.references import literal
 from syna.pages import service as pages
 from syna.pages.models import Page, PageKind
 from syna.permissions import Principal, Role
@@ -1147,12 +1148,14 @@ async def _digest_channel(ctx: RunContext, since: datetime) -> None:
         ctx.skip("unchanged")
         return
     if not ctx.dry_run:
+        # Titles, snippets and statements are untrusted: written literally, never parsed.
+        # The only references are the citations of the items read above.
         lines = [
-            f"- {text} " + " ".join(f"[[memory:{item_id}]]" for item_id in item_ids)
+            f"- {literal(text)} " + " ".join(f"[[memory:{item_id}]]" for item_id in item_ids)
             for text, item_ids in statements
         ]
         with rule_writes():
-            await _post(ctx, channel, f"**{action.title}**\n\n" + "\n".join(lines))
+            await _post(ctx, channel, f"**{literal(action.title)}**\n\n" + "\n".join(lines))
     ctx.written += 1
 
 

@@ -66,7 +66,7 @@ from syna.messaging.models import (
     SavedMessage,
     ThreadFollower,
 )
-from syna.messaging.references import mentioned_users, parse_mentions
+from syna.messaging.references import mentioned_users, parse_mentions, without_broadcasts
 from syna.messaging.schemas import (
     IntegrationOut,
     LinkPreviewOut,
@@ -794,6 +794,9 @@ async def create_message(
     """
     _require_writable(conversation)
     body = body.strip()
+    if author_kind is AuthorKind.BOT:
+        # A bot mentions people, never everyone: nothing documents a broadcast from one.
+        body = without_broadcasts(body)
     if not body and not attachment_ids:
         raise _empty()
     # Posting locks the conversation: sequences follow the commit order.
@@ -907,6 +910,8 @@ async def edit_message(
             status.HTTP_403_FORBIDDEN, "message.not_author", "Only its author can edit a message"
         )
     body = body.strip()
+    if message.author_kind is AuthorKind.BOT:
+        body = without_broadcasts(body)
     if body == message.body:
         return
     if not body:
