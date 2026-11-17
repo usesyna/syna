@@ -12,6 +12,8 @@ from typing import Annotated, Any, Literal, get_args
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
+from syna.memory.schemas import MemoryItemOut
+
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
 Label = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=60)]
 
@@ -469,6 +471,12 @@ class AutomationDryRun(BaseModel):
     connection_inputs: dict[str, Any] | None = None
     statements: list[AutomationDryRunStatement] = Field(default_factory=list)
     model_calls: int = 0
+
+
+class AutomationMatches(BaseModel):
+    """The latest items a rule would act on, as the caller may read them."""
+
+    items: list[MemoryItemOut]
 
 
 class AutomationOverviewRule(BaseModel):

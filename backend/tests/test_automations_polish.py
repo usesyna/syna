@@ -19,6 +19,7 @@ from .automation_support import (
     install_model,
     only_defaults,
     rules,
+    run_due,
     runs_of,
 )
 from .conftest import Api, World
@@ -202,3 +203,123 @@ async def test_a_living_block_not_saved_yet_is_tried_on_its_page(
     assert (
         await world.editor.client.post(url, json=draft(world.general, action=action))
     ).status_code == 404
+
+
+# --- What would this match ----------------------------------------------------------
+
+
+async def test_the_editor_sees_the_latest_items_a_rule_would_match(
+    api: Api, world: World, db: AsyncSession
+) -> None:
+    await only_defaults(world.acme)
+    created = [
+        await note(db, world.admin, world.general, f"Launch {number}", "The launch plan.")
+        for number in range(12)
+    ]
+    await note(db, world.admin, world.general, "Lunch", "Pasta on Friday.")
+    await note(db, world.owner, world.general, "Launch board", "Launch.", level_rank=20)
+    await note(db, world.owner, world.general, "Launch top", "Launch.", level_rank=30)
+    saved = await create_rule(
+        world.editor,
+        world.acme,
+        name="Launch",
+        project_id=world.general,
+        trigger={"type": "memory_item"},
+        conditions={"text_contains": "launch"},
+        action={"type": "classify", "labels": ["plan"]},
+    )
+    newest_first = [str(item.id) for item in reversed(created)]
+
+    saved_url = f"/automation-rules/{saved['id']}/matches"
+    shown = await world.editor.client.get(saved_url)
+    assert shown.status_code == 200, shown.text
+    assert [item["id"] for item in shown.json()["items"]] == newest_first[:10]
+    few = await world.editor.client.get(saved_url, params={"limit": 3})
+    assert [item["id"] for item in few.json()["items"]] == newest_first[:3]
+    assert (await world.editor.client.get(saved_url, params={"limit": 0})).status_code == 422
+
+    # A definition in the body gives the same examples, and a rule of the editor's own cannot
+    # show what they cannot read (the admin reads the board's level, the editor does not).
+    url = f"/workspaces/{world.acme}/automation-rules/matches"
+    body = {
+        "project_id": world.general,
+        "trigger": {"type": "memory_item"},
+        "conditions": {"text_contains": "launch"},
+        "action": {"type": "classify", "labels": ["plan"]},
+    }
+    unsaved = await world.editor.client.post(url, json=body, params={"limit": 3})
+    assert unsaved.status_code == 200, unsaved.text
+    assert unsaved.json() == few.json()
+    wide = {**body, "project_id": None}
+    assert (await world.editor.client.post(url, json=wide)).status_code == 403
+    admin = await world.admin.client.post(url, json=wide, params={"limit": 50})
+    titles = {item["title"] for item in admin.json()["items"]}
+    assert "Launch board" in titles
+    assert "Launch top" not in titles
+    assert "Lunch" not in titles
+
+
+async def test_examples_hold_only_what_both_the_owner_and_the_caller_can_read(
+    api: Api, world: World, db: AsyncSession
+) -> None:
+    await only_defaults(world.acme)
+    await note(db, world.admin, world.general, "Plan", "Plan.")
+    await note(db, world.owner, world.general, "Board", "Board.", level_rank=20)
+    saved = await create_rule(
+        world.editor,
+        world.acme,
+        name="Everything",
+        project_id=world.general,
+        trigger={"type": "manual"},
+        action={"type": "classify", "labels": ["plan"]},
+    )
+    url = f"/automation-rules/{saved['id']}/matches"
+
+    # The admin reads the board, but the rule runs as the editor, who does not: not an example.
+    admin = await world.admin.client.get(url)
+    assert admin.status_code == 200, admin.text
+    assert [item["title"] for item in admin.json()["items"]] == ["Plan"]
+    # The editor does not know what the owner of a rule they cannot change reads.
+    assert (await world.viewer.client.get(url)).status_code == 403
+    hidden = await create_rule(
+        world.owner,
+        world.acme,
+        name="Secret",
+        project_id=world.secret,
+        trigger={"type": "manual"},
+        action={"type": "classify", "labels": ["plan"]},
+    )
+    assert (
+        await world.editor.client.get(f"/automation-rules/{hidden['id']}/matches")
+    ).status_code == 404
+    token, _ = await api.token(world.editor)
+    body = {
+        "project_id": world.general,
+        "trigger": {"type": "manual"},
+        "action": {"type": "classify", "labels": ["plan"]},
+    }
+    refused = await token.post(f"/workspaces/{world.acme}/automation-rules/matches", json=body)
+    assert (refused.status_code, refused.json()["code"]) == (403, "auth.session_required")
+
+
+async def test_a_page_trigger_matches_the_mirrors_of_its_pages(
+    world: World, db: AsyncSession
+) -> None:
+    await only_defaults(world.acme)
+    await note(db, world.admin, world.general, "A note", "Plan.")
+    first = await create(world.editor, world.general, "First")
+    await create(world.editor, world.general, "Second")
+    url = f"/workspaces/{world.acme}/automation-rules/matches"
+    body = {
+        "project_id": world.general,
+        "trigger": {"type": "page"},
+        "action": {"type": "classify", "labels": ["plan"]},
+    }
+    await run_due()
+    everything = await world.editor.client.post(url, json=body)
+    assert {item["kind"] for item in everything.json()["items"]} == {"page"}
+    assert {item["title"] for item in everything.json()["items"]} == {"First", "Second"}
+    one = await world.editor.client.post(
+        url, json={**body, "trigger": {"type": "page", "page_id": first["id"]}}
+    )
+    assert [item["title"] for item in one.json()["items"]] == ["First"]

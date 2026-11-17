@@ -8,13 +8,16 @@ from fastapi import APIRouter, Query, status
 from syna import errors, permissions
 from syna.auth.principal import PrincipalDep
 from syna.automations import defaults, engine, living, service
+from syna.automations.models import AutomationRule
 from syna.automations.schemas import (
     AutomationDryRun,
     AutomationDryRunRequest,
     AutomationLivingBlockCreate,
     AutomationLivingBlockOut,
+    AutomationMatches,
     AutomationOverview,
     AutomationRuleCreate,
+    AutomationRuleDraft,
     AutomationRuleDryRunRequest,
     AutomationRuleOut,
     AutomationRuleUpdate,
@@ -22,6 +25,7 @@ from syna.automations.schemas import (
     AutomationRunQueued,
 )
 from syna.db import SessionDep
+from syna.memory.schemas import MemoryItemOut
 from syna.permissions import Principal
 
 router = APIRouter(tags=["automations"])
@@ -30,6 +34,13 @@ router = APIRouter(tags=["automations"])
 async def _out(session: SessionDep, principal: Principal, rule_id: uuid.UUID) -> AutomationRuleOut:
     found = await service.get_rule(session, principal, rule_id)
     return service.rule_out(found, await service.model_configured(session, found.rule.workspace_id))
+
+
+async def _matches(
+    session: SessionDep, rule: AutomationRule, principal: Principal, limit: int
+) -> AutomationMatches:
+    items = await engine.recent_matches(session, rule, principal, limit)
+    return AutomationMatches(items=[MemoryItemOut.of(item) for item in items])
 
 
 # --- Rules --------------------------------------------------------------------
@@ -93,6 +104,26 @@ async def dry_run_unsaved_automation_rule(
     permissions.ensure_browser_session(principal)
     rule = await service.draft_rule(session, principal, workspace_id, payload)
     return await engine.dry_run(session, rule, principal, payload.item_id)
+
+
+@router.post(
+    "/workspaces/{workspace_id}/automation-rules/matches", responses=errors.responses(404, 409, 422)
+)
+async def matches_of_unsaved_automation_rule(
+    workspace_id: uuid.UUID,
+    payload: AutomationRuleDraft,
+    principal: PrincipalDep,
+    session: SessionDep,
+    limit: Annotated[int, Query(ge=1, le=50)] = 10,
+) -> AutomationMatches:
+    """The latest items a rule that is not saved yet would match, to see examples.
+
+    Needs what creating the rule needs, from a browser session. Only items the caller can
+    read appear.
+    """
+    permissions.ensure_browser_session(principal)
+    rule = await service.draft_rule(session, principal, workspace_id, payload)
+    return await _matches(session, rule, principal, limit)
 
 
 @router.get("/workspaces/{workspace_id}/automation-overview")
@@ -190,6 +221,22 @@ async def dry_run_automation_rule(
     """
     found = await service.get_rule(session, principal, rule_id, edit=True)
     return await engine.dry_run(session, found.rule, principal, payload.item_id)
+
+
+@router.get("/automation-rules/{rule_id}/matches", responses=errors.responses(404, 409, 422))
+async def matches_of_automation_rule(
+    rule_id: uuid.UUID,
+    principal: PrincipalDep,
+    session: SessionDep,
+    limit: Annotated[int, Query(ge=1, le=50)] = 10,
+) -> AutomationMatches:
+    """The latest items the rule matches (its trigger and conditions), newest first.
+
+    For people who can change the rule. Only items both the caller and the rule's owner
+    can read appear, since the rule acts with its owner's access.
+    """
+    found = await service.get_rule(session, principal, rule_id, edit=True)
+    return await _matches(session, found.rule, principal, limit)
 
 
 @router.get("/automation-rules/{rule_id}/runs", responses=errors.responses(404))

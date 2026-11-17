@@ -223,6 +223,44 @@ def matches(rule: AutomationRule, conditions: RuleConditions, item: MemoryItem) 
 
 # --- Targets --------------------------------------------------------------------
 
+# The latest items looked at to find examples of what a rule matches.
+MATCH_SCAN = 1000
+
+
+async def recent_matches(
+    session: AsyncSession, rule: AutomationRule, caller: Principal, limit: int
+) -> list[MemoryItem]:
+    """The latest items the rule's trigger and conditions match, newest first.
+
+    Only items the caller can read and the rule's owner can read (it acts with
+    their access, so it would not see the others): an example is never
+    something the caller is not shown, nor something the rule would not do.
+    """
+    owner, code, reason = await owner_access(session, rule)
+    if owner is None:
+        raise ApiError(409, f"automation_rule.{code}", reason)
+    definition = definition_of(rule)
+    stmt = readable_items(caller, workspace_id=rule.workspace_id, project_id=rule.project_id)
+    trigger = definition.trigger
+    if trigger.type == "page":
+        stmt = stmt.where(MemoryItem.kind == MemoryKind.PAGE)
+        if trigger.page_id is not None:
+            stmt = stmt.where(MemoryItem.external_id == str(trigger.page_id))
+    found = await session.scalars(
+        stmt.order_by(MemoryItem.updated_at.desc(), MemoryItem.id.desc()).limit(MATCH_SCAN)
+    )
+    matching = [item for item in found if matches(rule, definition.conditions, item)]
+    if not matching:
+        return []
+    owned = set(
+        await session.scalars(
+            readable_items(owner, workspace_id=rule.workspace_id, project_id=rule.project_id)
+            .where(MemoryItem.id.in_([item.id for item in matching]))
+            .with_only_columns(MemoryItem.id)
+        )
+    )
+    return [item for item in matching if item.id in owned][:limit]
+
 
 async def page_mirror(session: AsyncSession, page_id: uuid.UUID) -> MemoryItem | None:
     return await session.scalar(
