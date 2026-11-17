@@ -1,6 +1,7 @@
 import { ShieldCheck } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { ApiError } from '@/api/client'
 import { errorMessage } from '@/api/errors'
 import type { Workspace } from '@/api/hooks'
 import { FormAlert } from '@/components/FormAlert'
@@ -40,12 +41,15 @@ export function LivingBlockDialog({
   onOpenChange,
   pageId,
   workspace,
+  afterBlockId,
   onCreated,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
   pageId: string
   workspace: Workspace
+  /** The block of the page the new one goes after: where the cursor was. Without it, at the end. */
+  afterBlockId?: string | null
   onCreated: (ruleId: string) => void
 }) {
   const { t } = useTranslation('automations')
@@ -65,7 +69,12 @@ export function LivingBlockDialog({
   const submit = () => {
     if (clean.length < 3) return
     create.mutate(
-      { instruction: clean, project_ids: projects, trigger: TRIGGERS[refresh] },
+      {
+        instruction: clean,
+        project_ids: projects,
+        trigger: TRIGGERS[refresh],
+        ...(afterBlockId ? { after_block_id: afterBlockId } : {}),
+      },
       {
         onSuccess: (rule) => {
           onCreated(rule.id)
@@ -146,7 +155,14 @@ export function LivingBlockDialog({
               <ShieldCheck aria-hidden className={cn(iconSm, 'mt-0.5 shrink-0')} />
               {t('living.honest')}
             </p>
-            {create.isError ? <FormAlert>{errorMessage(create.error)}</FormAlert> : null}
+            {create.isError ? (
+              <FormAlert>
+                {create.error instanceof ApiError &&
+                create.error.code === 'automation_rule.block_not_found'
+                  ? t('living.placeGone')
+                  : errorMessage(create.error)}
+              </FormAlert>
+            ) : null}
           </DialogBody>
           <DialogFooter>
             <DialogClose asChild>

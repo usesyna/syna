@@ -574,7 +574,8 @@
     "honest": "It uses only sources every reader of this page can open: at or below this page's level, in this project or in projects open to the whole workspace, never private conversations.",
     "add": "Add block",
     "addedWaiting": "Living block added",
-    "addedWaitingHelp": "It will fill once a model is set up for automations."
+    "addedWaitingHelp": "It will fill once a model is set up for automations.",
+    "placeGone": "The place you chose isn't in the saved page yet. Wait a moment and try again, or choose another place."
   },
   "pickers": {
     "results": "Results",
@@ -653,7 +654,12 @@
     "untitledSource": "Untitled source",
     "restricted": "A source you can't open",
     "removed": "A source that was removed",
-    "checked": "Checked {{time}}"
+    "checked": "Checked {{time}}",
+    "waitingRefresh": "This block is waiting to be refreshed.",
+    "refreshNow": "Refresh",
+    "failed": "The last refresh failed. What you see is from before.",
+    "tryAgain": "Try again",
+    "off": "Its rule is turned off, so this block is not refreshed."
   },
   "results": {
     "summary": "Summary",

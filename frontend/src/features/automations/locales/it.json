@@ -574,7 +574,8 @@
     "honest": "Usa solo fonti che ogni lettore di questa pagina può aprire: allo stesso livello della pagina o più basso, in questo progetto o in progetti aperti a tutto il workspace, mai conversazioni private.",
     "add": "Aggiungi blocco",
     "addedWaiting": "Blocco vivo aggiunto",
-    "addedWaitingHelp": "Si riempirà quando sarà configurato un modello per le automazioni."
+    "addedWaitingHelp": "Si riempirà quando sarà configurato un modello per le automazioni.",
+    "placeGone": "Il punto scelto non è ancora nella pagina salvata. Aspetta un momento e riprova, oppure scegli un altro punto."
   },
   "pickers": {
     "results": "Risultati",
@@ -653,7 +654,12 @@
     "untitledSource": "Fonte senza titolo",
     "restricted": "Una fonte che non puoi aprire",
     "removed": "Una fonte eliminata",
-    "checked": "Controllato {{time}}"
+    "checked": "Controllato {{time}}",
+    "waitingRefresh": "Questo blocco attende di essere aggiornato.",
+    "refreshNow": "Aggiorna",
+    "failed": "L'ultimo aggiornamento non è riuscito. Quello che vedi risale a prima.",
+    "tryAgain": "Riprova",
+    "off": "La sua regola è disattivata, quindi questo blocco non viene aggiornato."
   },
   "results": {
     "summary": "Riassunto",
