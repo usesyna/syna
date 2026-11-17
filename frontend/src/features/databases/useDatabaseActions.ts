@@ -1,0 +1,509 @@
+import { useQueryClient } from '@tanstack/react-query'
+import { useMemo } from 'react'
+import { useTranslation } from 'react-i18next'
+import { api, unwrap } from '@/api/client'
+import type { Schemas } from '@/api/client'
+import { errorMessage } from '@/api/errors'
+import { invalidatePages } from '@/features/pages/api'
+import { useToast } from '@/lib/toast'
+import {
+  databaseKeys,
+  insertRow,
+  invalidateDatabase,
+  invalidateRows,
+  patchRow,
+  removeRows,
+  writeRow,
+} from './api'
+import type { Database, Layout, Property, Row, SelectOption, View, ViewConfig } from './model/types'
+import { optionsOf, viewConfig } from './model/types'
+
+type NewProperty = Schemas['DatabasePropertyCreate']
+
+/** Everything that changes a database: its page, schema, views and rows. */
+export function useDatabaseActions(database: Database) {
+  const { t } = useTranslation('databases')
+  const queryClient = useQueryClient()
+  const notify = useToast()
+  const id = database.id
+
+  return useMemo(() => {
+    const detailKey = databaseKeys.detail(id)
+    const current = () => queryClient.getQueryData<Database>(detailKey)
+    const setDetail = (change: (db: Database) => Database) =>
+      queryClient.setQueryData<Database>(detailKey, (db) => (db ? change(db) : db))
+    const failed = (title: string) => (error: unknown) => {
+      notify({ tone: 'error', title, description: errorMessage(error) })
+      void invalidateDatabase(queryClient, id)
+    }
+    const setProperty = (prop: Property) =>
+      setDetail((db) => ({
+        ...db,
+        properties: db.properties.some((item) => item.id === prop.id)
+          ? db.properties.map((item) => (item.id === prop.id ? prop : item))
+          : [...db.properties, prop],
+      }))
+
+    // --- The database page -------------------------------------------------
+
+    async function update(body: Schemas['DatabaseUpdate']) {
+      setDetail((db) => ({ ...db, ...body }) as Database)
+      try {
+        const db = await unwrap(
+          api.PATCH('/api/v1/databases/{database_id}', {
+            params: { path: { database_id: id } },
+            body,
+          }),
+        )
+        queryClient.setQueryData(detailKey, db)
+        void invalidatePages(queryClient)
+      } catch (error) {
+        failed(t('errors.save'))(error)
+      }
+    }
+
+    // --- Properties ----------------------------------------------------------
+
+    async function addProperty(body: NewProperty, view?: View): Promise<Property | null> {
+      try {
+        const prop = await unwrap(
+          api.POST('/api/v1/databases/{database_id}/properties', {
+            params: { path: { database_id: id } },
+            body,
+          }),
+        )
+        setProperty(prop)
+        const config = view ? viewConfig(view) : null
+        if (view && config?.visible_properties) {
+          void updateView(view.id, {
+            config: { visible_properties: [...config.visible_properties, prop.id] },
+          })
+        }
+        void invalidateDatabase(queryClient, id)
+        if (prop.type === 'formula' || prop.type === 'rollup' || prop.type === 'relation') {
+          void invalidateRows(queryClient, id)
+        }
+        return prop
+      } catch (error) {
+        failed(t('errors.addProperty'))(error)
+        return null
+      }
+    }
+
+    async function updateProperty(
+      prop: Property,
+      body: Schemas['DatabasePropertyUpdate'],
+    ): Promise<Property | null> {
+      setProperty({ ...prop, name: body.name ?? prop.name, config: body.config ?? prop.config })
+      try {
+        const saved = await unwrap(
+          api.PATCH('/api/v1/databases/{database_id}/properties/{property_id}', {
+            params: { path: { database_id: id, property_id: prop.id } },
+            body,
+          }),
+        )
+        setProperty(saved)
+        if (body.config) void invalidateRows(queryClient, id)
+        return saved
+      } catch (error) {
+        failed(t('errors.save'))(error)
+        return null
+      }
+    }
+
+    /** Adds options by name and answers with the property and the ids they got. */
+    async function addOptions(
+      prop: Property,
+      names: string[],
+    ): Promise<{ prop: Property; ids: Map<string, string> } | null> {
+      const existing = optionsOf(prop)
+      const colors = ['blue', 'green', 'yellow', 'orange', 'purple', 'pink', 'red', 'brown', 'gray']
+      const fresh = names.filter(
+        (name) =>
+          !existing.some((option) => option.name.toLocaleLowerCase() === name.toLocaleLowerCase()),
+      )
+      const options = [
+        ...existing,
+        ...fresh.map((name, index) => ({
+          name: name.replace(/,/g, ' ').trim(),
+          color: colors[(existing.length + index) % colors.length]!,
+        })),
+      ]
+      const saved = await updateProperty(prop, { config: { ...prop.config, options } })
+      if (!saved) return null
+      const ids = new Map(
+        optionsOf(saved).map((option) => [option.name.toLocaleLowerCase(), option.id]),
+      )
+      return { prop: saved, ids }
+    }
+
+    async function setOptions(prop: Property, options: SelectOption[]) {
+      return updateProperty(prop, { config: { ...prop.config, options } })
+    }
+
+    async function moveProperty(prop: Property, beforeId: string | null) {
+      setDetail((db) => {
+        const without = db.properties.filter((item) => item.id !== prop.id)
+        const index = beforeId ? without.findIndex((item) => item.id === beforeId) : -1
+        const properties =
+          index === -1
+            ? [...without, prop]
+            : [...without.slice(0, index), prop, ...without.slice(index)]
+        return { ...db, properties }
+      })
+      try {
+        await unwrap(
+          api.POST('/api/v1/databases/{database_id}/properties/{property_id}/move', {
+            params: { path: { database_id: id, property_id: prop.id } },
+            body: { before_id: beforeId },
+          }),
+        )
+      } catch (error) {
+        failed(t('errors.save'))(error)
+      }
+    }
+
+    async function restoreProperty(prop: Property) {
+      try {
+        const restored = await unwrap(
+          api.POST('/api/v1/databases/{database_id}/properties/{property_id}/restore', {
+            params: { path: { database_id: id, property_id: prop.id } },
+          }),
+        )
+        setProperty(restored)
+        void invalidateDatabase(queryClient, id)
+        void invalidateRows(queryClient, id)
+        notify({ title: t('property.restored', { name: prop.name }) })
+      } catch (error) {
+        failed(t('errors.restoreProperty'))(error)
+      }
+    }
+
+    async function deleteProperty(prop: Property) {
+      setDetail((db) => ({
+        ...db,
+        properties: db.properties.filter((item) => item.id !== prop.id),
+      }))
+      try {
+        await unwrap(
+          api.DELETE('/api/v1/databases/{database_id}/properties/{property_id}', {
+            params: { path: { database_id: id, property_id: prop.id } },
+          }),
+        )
+        void invalidateDatabase(queryClient, id)
+        notify({
+          title: t('property.deleted', { name: prop.name }),
+          description: t('property.deletedHelp'),
+          action: { label: t('undo'), onClick: () => void restoreProperty(prop) },
+        })
+      } catch (error) {
+        failed(t('errors.deleteProperty'))(error)
+      }
+    }
+
+    async function convertProperty(
+      prop: Property,
+      type: Property['type'],
+      config: Record<string, unknown>,
+      dryRun: boolean,
+    ) {
+      const outcome = await unwrap(
+        api.POST('/api/v1/databases/{database_id}/properties/{property_id}/convert', {
+          params: { path: { database_id: id, property_id: prop.id } },
+          body: { type, config, dry_run: dryRun },
+        }),
+      )
+      if (outcome.applied) {
+        setProperty(outcome.property)
+        void invalidateDatabase(queryClient, id)
+        void invalidateRows(queryClient, id)
+      }
+      return outcome
+    }
+
+    // --- Views -----------------------------------------------------------------
+
+    const setView = (view: View) =>
+      setDetail((db) => ({
+        ...db,
+        views: db.views.some((item) => item.id === view.id)
+          ? db.views.map((item) => (item.id === view.id ? view : item))
+          : [...db.views, view],
+      }))
+
+    async function createView(
+      name: string,
+      layout: Layout,
+      config: Partial<ViewConfig> = {},
+    ): Promise<View | null> {
+      try {
+        const view = await unwrap(
+          api.POST('/api/v1/databases/{database_id}/views', {
+            params: { path: { database_id: id } },
+            body: { name, layout, config: config as Record<string, unknown> },
+          }),
+        )
+        setView(view)
+        return view
+      } catch (error) {
+        failed(t('errors.createView'))(error)
+        return null
+      }
+    }
+
+    async function updateView(
+      viewId: string,
+      body: { name?: string; layout?: Layout; config?: Partial<ViewConfig> },
+    ): Promise<View | null> {
+      const before = current()?.views.find((view) => view.id === viewId)
+      if (before) {
+        setView({
+          ...before,
+          name: body.name ?? before.name,
+          layout: body.layout ?? before.layout,
+          config: { ...before.config, ...(body.config ?? {}) },
+        })
+      }
+      try {
+        const view = await unwrap(
+          api.PATCH('/api/v1/database-views/{view_id}', {
+            params: { path: { view_id: viewId } },
+            body: body as Schemas['DatabaseViewUpdate'],
+          }),
+        )
+        setView(view)
+        return view
+      } catch (error) {
+        failed(t('errors.saveView'))(error)
+        return null
+      }
+    }
+
+    async function moveView(viewId: string, beforeId: string | null) {
+      setDetail((db) => {
+        const view = db.views.find((item) => item.id === viewId)
+        if (!view) return db
+        const without = db.views.filter((item) => item.id !== viewId)
+        const index = beforeId ? without.findIndex((item) => item.id === beforeId) : -1
+        const views =
+          index === -1
+            ? [...without, view]
+            : [...without.slice(0, index), view, ...without.slice(index)]
+        return { ...db, views }
+      })
+      try {
+        const views = await unwrap(
+          api.POST('/api/v1/database-views/{view_id}/move', {
+            params: { path: { view_id: viewId } },
+            body: { before_id: beforeId },
+          }),
+        )
+        setDetail((db) => ({ ...db, views }))
+      } catch (error) {
+        failed(t('errors.saveView'))(error)
+      }
+    }
+
+    async function deleteView(view: View, onRestored?: (view: View) => void) {
+      const views = current()?.views ?? []
+      const index = views.findIndex((item) => item.id === view.id)
+      const nextId = views[index + 1]?.id ?? null
+      setDetail((db) => ({ ...db, views: db.views.filter((item) => item.id !== view.id) }))
+      try {
+        await unwrap(
+          api.DELETE('/api/v1/database-views/{view_id}', {
+            params: { path: { view_id: view.id } },
+          }),
+        )
+        notify({
+          title: t('view.deleted', { name: view.name }),
+          action: {
+            label: t('undo'),
+            onClick: () =>
+              void (async () => {
+                const again = await createView(view.name, view.layout, viewConfig(view))
+                if (!again) return
+                await moveView(again.id, nextId)
+                onRestored?.(again)
+              })(),
+          },
+        })
+      } catch (error) {
+        failed(t('errors.deleteView'))(error)
+      }
+    }
+
+    // --- Rows --------------------------------------------------------------------
+
+    async function createRow(
+      body: Schemas['DatabaseRowCreate'],
+      options: { beforeId?: string | null } = {},
+    ): Promise<Row | null> {
+      try {
+        const row = await unwrap(
+          api.POST('/api/v1/databases/{database_id}/rows', {
+            params: { path: { database_id: id } },
+            body: { ...body, before_id: options.beforeId ?? body.before_id ?? null },
+          }),
+        )
+        queryClient.setQueryData(databaseKeys.row(row.id), row)
+        insertRow(queryClient, id, row, options.beforeId ?? null)
+        void invalidatePages(queryClient)
+        return row
+      } catch (error) {
+        notify({ tone: 'error', title: t('errors.createRow'), description: errorMessage(error) })
+        return null
+      }
+    }
+
+    function updateRow(
+      row: Row,
+      write: { values?: Record<string, unknown>; title?: string; icon?: string | null },
+      display?: { values?: Record<string, unknown>; title?: string; icon?: string | null },
+    ) {
+      return writeRow(queryClient, id, row.id, write, display).catch((error: unknown) => {
+        notify({ tone: 'error', title: t('errors.saveCell'), description: errorMessage(error) })
+        return null
+      })
+    }
+
+    async function restoreRows(rows: Row[]) {
+      const results = await Promise.allSettled(
+        rows.map((row) =>
+          unwrap(
+            api.POST('/api/v1/database-rows/{row_id}/restore', {
+              params: { path: { row_id: row.id } },
+            }),
+          ),
+        ),
+      )
+      const failures = results.filter((result) => result.status === 'rejected')
+      void invalidateRows(queryClient, id)
+      void invalidatePages(queryClient)
+      if (failures.length) {
+        notify({
+          tone: 'error',
+          title: t('errors.restoreRows'),
+          description: errorMessage((failures[0] as PromiseRejectedResult).reason),
+        })
+      } else {
+        notify({ title: t('rows.restored', { count: rows.length }) })
+      }
+    }
+
+    async function trashRows(rows: Row[]) {
+      if (!rows.length) return
+      const ids = rows.map((row) => row.id)
+      removeRows(queryClient, id, ids)
+      try {
+        if (ids.length === 1) {
+          await unwrap(
+            api.DELETE('/api/v1/database-rows/{row_id}', { params: { path: { row_id: ids[0]! } } }),
+          )
+        } else {
+          for (let start = 0; start < ids.length; start += 500) {
+            await unwrap(
+              api.POST('/api/v1/databases/{database_id}/rows/bulk-trash', {
+                params: { path: { database_id: id } },
+                body: { row_ids: ids.slice(start, start + 500) },
+              }),
+            )
+          }
+        }
+        void invalidatePages(queryClient)
+        notify({
+          title:
+            rows.length === 1
+              ? t('rows.trashedOne', { title: rows[0]!.title || t('untitled') })
+              : t('rows.trashed', { count: rows.length }),
+          description: t('rows.trashedHelp'),
+          action: { label: t('undo'), onClick: () => void restoreRows(rows) },
+        })
+      } catch (error) {
+        notify({ tone: 'error', title: t('errors.trashRows'), description: errorMessage(error) })
+        void invalidateRows(queryClient, id)
+      }
+    }
+
+    async function bulkUpdate(rows: Row[], values: Record<string, unknown>, display = values) {
+      const ids = rows.map((row) => row.id)
+      // Shown at once; the server answers for all of them together.
+      for (const row of rows) {
+        patchRow(queryClient, id, row.id, (item) => ({
+          ...item,
+          values: { ...item.values, ...display },
+        }))
+      }
+      try {
+        for (let start = 0; start < ids.length; start += 500) {
+          await unwrap(
+            api.POST('/api/v1/databases/{database_id}/rows/bulk-update', {
+              params: { path: { database_id: id } },
+              body: { row_ids: ids.slice(start, start + 500), values },
+            }),
+          )
+        }
+        void invalidateRows(queryClient, id)
+        notify({ title: t('rows.updated', { count: rows.length }) })
+      } catch (error) {
+        notify({ tone: 'error', title: t('errors.saveCell'), description: errorMessage(error) })
+        void invalidateRows(queryClient, id)
+      }
+    }
+
+    async function duplicateRow(row: Row) {
+      try {
+        const copy = await unwrap(
+          api.POST('/api/v1/database-rows/{row_id}/duplicate', {
+            params: { path: { row_id: row.id } },
+          }),
+        )
+        insertRow(queryClient, id, copy, null)
+        void invalidateRows(queryClient, id)
+        return copy
+      } catch (error) {
+        notify({ tone: 'error', title: t('errors.createRow'), description: errorMessage(error) })
+        return null
+      }
+    }
+
+    async function moveRow(row: Row, place: { beforeId?: string | null; afterId?: string | null }) {
+      try {
+        await unwrap(
+          api.POST('/api/v1/database-rows/{row_id}/move', {
+            params: { path: { row_id: row.id } },
+            body: { before_id: place.beforeId ?? null, after_id: place.afterId ?? null },
+          }),
+        )
+      } catch (error) {
+        notify({ tone: 'error', title: t('errors.moveRow'), description: errorMessage(error) })
+        void invalidateRows(queryClient, id)
+      }
+    }
+
+    return {
+      update,
+      addProperty,
+      updateProperty,
+      addOptions,
+      setOptions,
+      moveProperty,
+      deleteProperty,
+      restoreProperty,
+      convertProperty,
+      createView,
+      updateView,
+      moveView,
+      deleteView,
+      createRow,
+      updateRow,
+      trashRows,
+      restoreRows,
+      bulkUpdate,
+      duplicateRow,
+      moveRow,
+    }
+  }, [id, queryClient, notify, t])
+}
+
+export type DatabaseActions = ReturnType<typeof useDatabaseActions>

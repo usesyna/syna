@@ -1,0 +1,412 @@
+import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
+import type { InfiniteData, QueryClient } from '@tanstack/react-query'
+import { api, isApiError, unwrap } from '@/api/client'
+import type { Schemas } from '@/api/client'
+import type { GroupKey, QueryResult, Row, RowDetail } from './model/types'
+import type { QuerySpec } from './model/viewState'
+
+/** Query keys of the databases domain. Everything starts with 'databases'. */
+export const databaseKeys = {
+  all: ['databases'] as const,
+  detail: (databaseId: string) => ['databases', databaseId, 'detail'] as const,
+  rows: (databaseId: string) => ['databases', databaseId, 'rows'] as const,
+  query: (databaseId: string, spec: unknown, group: GroupKey | undefined, size: number) =>
+    ['databases', databaseId, 'rows', spec, group === undefined ? '*' : group, size] as const,
+  row: (rowId: string) => ['databases', 'row', rowId] as const,
+  list: (workspaceId: string) => ['databases', 'list', workspaceId] as const,
+  picker: (databaseId: string, search: string) =>
+    ['databases', databaseId, 'picker', search] as const,
+}
+
+export function useDatabase(databaseId: string | undefined) {
+  return useQuery({
+    queryKey: databaseKeys.detail(databaseId ?? ''),
+    queryFn: () =>
+      unwrap(
+        api.GET('/api/v1/databases/{database_id}', {
+          params: { path: { database_id: databaseId! } },
+        }),
+      ),
+    enabled: Boolean(databaseId),
+    staleTime: 15_000,
+  })
+}
+
+/** Databases of the workspace the person can open: the targets a relation can choose. */
+export function useWorkspaceDatabases(workspaceId: string, enabled = true) {
+  return useQuery({
+    queryKey: databaseKeys.list(workspaceId),
+    queryFn: () =>
+      unwrap(
+        api.GET('/api/v1/workspaces/{workspace_id}/databases', {
+          params: { path: { workspace_id: workspaceId } },
+        }),
+      ),
+    enabled,
+    staleTime: 60_000,
+  })
+}
+
+export function queryRows(
+  databaseId: string,
+  body: Schemas['DatabaseQuery'],
+): Promise<QueryResult> {
+  return unwrap(
+    api.POST('/api/v1/databases/{database_id}/query', {
+      params: { path: { database_id: databaseId } },
+      body,
+    }),
+  )
+}
+
+function queryBody(spec: QuerySpec, group: GroupKey | undefined): Schemas['DatabaseQuery'] {
+  return {
+    filter: (spec.filter as Record<string, unknown> | null) ?? null,
+    sorts: spec.sorts,
+    group_by: spec.group_by,
+    group: group === undefined || !spec.group_by ? null : { key: group },
+    search: spec.search || null,
+  }
+}
+
+export interface RowsOptions {
+  /** One group of the rows (board column, table section); undefined for all. */
+  group?: GroupKey
+  pageSize?: number
+  enabled?: boolean
+}
+
+/**
+ * The rows of a view, a page at a time. The server only counts and returns
+ * rows the reader may open, so totals and groups are safe to show as they are.
+ */
+export function useRows(databaseId: string, spec: QuerySpec, options: RowsOptions = {}) {
+  const { group, pageSize = 100, enabled = true } = options
+  return useInfiniteQuery({
+    queryKey: databaseKeys.query(databaseId, spec, group, pageSize),
+    queryFn: ({ pageParam }) =>
+      queryRows(databaseId, { ...queryBody(spec, group), cursor: pageParam, limit: pageSize }),
+    initialPageParam: null as string | null,
+    getNextPageParam: (last) => last.next_cursor,
+    enabled,
+    staleTime: 30_000,
+    placeholderData: (previous, query) =>
+      // Keep the rows on screen while a new filter or sort loads, but not across databases.
+      previous && query?.queryKey[1] === databaseId ? previous : undefined,
+  })
+}
+
+/** Every row of a page list, without the duplicates a moved or created row can leave. */
+export function flattenRows(data: InfiniteData<QueryResult> | undefined): Row[] {
+  if (!data) return []
+  const seen = new Set<string>()
+  const rows: Row[] = []
+  for (const page of data.pages) {
+    for (const row of page.rows) {
+      if (seen.has(row.id)) continue
+      seen.add(row.id)
+      rows.push(row)
+    }
+  }
+  return rows
+}
+
+export function fetchRow(rowId: string): Promise<RowDetail> {
+  return unwrap(api.GET('/api/v1/database-rows/{row_id}', { params: { path: { row_id: rowId } } }))
+}
+
+export function useRow(rowId: string | undefined | null) {
+  return useQuery({
+    queryKey: databaseKeys.row(rowId ?? ''),
+    queryFn: () => fetchRow(rowId!),
+    enabled: Boolean(rowId),
+    staleTime: 10_000,
+    retry: (count, error) => !isApiError(error, 404) && count < 2,
+  })
+}
+
+// --- Cache surgery -----------------------------------------------------------
+//
+// Edits show at once in every list holding the row; the server's answer then
+// replaces the guess, and an error puts the server's state back.
+
+type RowPages = InfiniteData<QueryResult>
+
+function rowLists(queryClient: QueryClient, databaseId: string) {
+  return queryClient.getQueriesData<RowPages>({ queryKey: databaseKeys.rows(databaseId) })
+}
+
+/** Changes one row wherever it is cached. */
+export function patchRow(
+  queryClient: QueryClient,
+  databaseId: string,
+  rowId: string,
+  change: (row: Row) => Row,
+): void {
+  for (const [key, data] of rowLists(queryClient, databaseId)) {
+    if (!data) continue
+    let touched = false
+    const pages = data.pages.map((page) => {
+      if (!page.rows.some((row) => row.id === rowId)) return page
+      touched = true
+      return { ...page, rows: page.rows.map((row) => (row.id === rowId ? change(row) : row)) }
+    })
+    if (touched) queryClient.setQueryData<RowPages>(key, { ...data, pages })
+  }
+  queryClient.setQueryData<RowDetail>(databaseKeys.row(rowId), (row) =>
+    row ? ({ ...row, ...change(row) } as RowDetail) : row,
+  )
+}
+
+/** Takes rows out of every cached list, adjusting the totals and the group counts. */
+export function removeRows(queryClient: QueryClient, databaseId: string, rowIds: string[]): void {
+  const ids = new Set(rowIds)
+  for (const [key, data] of rowLists(queryClient, databaseId)) {
+    if (!data) continue
+    const removed = data.pages.reduce(
+      (sum, page) => sum + page.rows.filter((row) => ids.has(row.id)).length,
+      0,
+    )
+    if (!removed) continue
+    const gone = data.pages.flatMap((page) => page.rows.filter((row) => ids.has(row.id)))
+    const pages = data.pages.map((page, index) => ({
+      ...page,
+      rows: page.rows.filter((row) => !ids.has(row.id)),
+      total: index === 0 ? Math.max(0, page.total - removed) : page.total,
+      groups: page.groups ? adjustGroups(page.groups, gone, key, -1) : page.groups,
+    }))
+    queryClient.setQueryData<RowPages>(key, { ...data, pages })
+  }
+}
+
+function adjustGroups(
+  groups: QueryResult['groups'],
+  rows: Row[],
+  key: readonly unknown[],
+  delta: number,
+): QueryResult['groups'] {
+  const spec = key[3] as { group_by?: string | null } | undefined
+  const groupBy = spec?.group_by
+  if (!groups || !groupBy) return groups
+  const counts = new Map<string | null, number>()
+  for (const row of rows) {
+    const value = row.values[groupBy]
+    const keys = Array.isArray(value)
+      ? value.length
+        ? value.map(String)
+        : [null]
+      : [value == null ? null : String(value)]
+    for (const item of keys) counts.set(item, (counts.get(item) ?? 0) + 1)
+  }
+  return groups.map((group) => ({
+    ...group,
+    count: Math.max(0, group.count + delta * (counts.get(group.key) ?? 0)),
+  }))
+}
+
+/**
+ * Puts a new row into the cached lists it belongs to: those of all rows, and
+ * the group lists whose key it carries. It goes before `beforeId`, or last.
+ */
+export function insertRow(
+  queryClient: QueryClient,
+  databaseId: string,
+  row: Row,
+  beforeId: string | null = null,
+): void {
+  for (const [key, data] of rowLists(queryClient, databaseId)) {
+    if (!data || data.pages.length === 0) continue
+    if (data.pages.some((page) => page.rows.some((item) => item.id === row.id))) continue
+    const spec = key[3] as { group_by?: string | null } | undefined
+    const group = key[4]
+    if (group !== '*' && spec?.group_by) {
+      const value = row.values[spec.group_by]
+      const keys = Array.isArray(value)
+        ? value.length
+          ? value.map(String)
+          : [null]
+        : [value == null ? null : String(value)]
+      if (!keys.includes(group as string | null)) continue
+    }
+    let placed = false
+    let pages = data.pages.map((page) => {
+      if (!beforeId || placed) return page
+      const index = page.rows.findIndex((item) => item.id === beforeId)
+      if (index === -1) return page
+      placed = true
+      return { ...page, rows: [...page.rows.slice(0, index), row, ...page.rows.slice(index)] }
+    })
+    if (!placed) {
+      const last = pages.length - 1
+      pages = pages.map((page, index) =>
+        index === last ? { ...page, rows: [...page.rows, row] } : page,
+      )
+    }
+    pages = pages.map((page, index) =>
+      index === 0
+        ? {
+            ...page,
+            total: page.total + 1,
+            groups: page.groups ? adjustGroups(page.groups, [row], key, 1) : page.groups,
+          }
+        : page,
+    )
+    queryClient.setQueryData<RowPages>(key, { ...data, pages })
+  }
+}
+
+export function invalidateRows(queryClient: QueryClient, databaseId: string): Promise<void> {
+  return queryClient.invalidateQueries({ queryKey: databaseKeys.rows(databaseId) })
+}
+
+export function invalidateDatabase(queryClient: QueryClient, databaseId: string): Promise<void> {
+  return queryClient.invalidateQueries({ queryKey: databaseKeys.detail(databaseId) })
+}
+
+// --- Row writes ----------------------------------------------------------------
+//
+// Writes to one row go out one after the other, each based on the version the
+// previous one returned, so fast typing never races itself into a conflict.
+// A conflict with someone else reads the row again and writes the same change
+// on top of it: the last change to a cell wins, as in a spreadsheet.
+
+interface RowPatch {
+  values?: Record<string, unknown>
+  title?: string
+  icon?: string | null
+}
+
+const chains = new Map<string, Promise<unknown>>()
+const versions = new Map<string, number>()
+
+function rememberVersion(rowId: string, version: number) {
+  versions.set(rowId, Math.max(versions.get(rowId) ?? 0, version))
+}
+
+function cachedVersion(queryClient: QueryClient, databaseId: string, rowId: string): number {
+  let version = versions.get(rowId) ?? 0
+  for (const [, data] of rowLists(queryClient, databaseId)) {
+    for (const page of data?.pages ?? []) {
+      const row = page.rows.find((item) => item.id === rowId)
+      if (row) version = Math.max(version, row.version)
+    }
+  }
+  const detail = queryClient.getQueryData<RowDetail>(databaseKeys.row(rowId))
+  return detail ? Math.max(version, detail.version) : version
+}
+
+/** The values a row shows, merged from the server's answer, keeping what is still on its way. */
+function serverRow(row: RowDetail): (current: Row) => Row {
+  return (current) => ({
+    ...current,
+    title: row.title,
+    icon: row.icon,
+    version: row.version,
+    updated_at: row.updated_at,
+    updated_by_id: row.updated_by_id,
+    level_rank: row.level_rank,
+    values: { ...row.values },
+  })
+}
+
+const pendingByRow = new Map<string, { id: number; display: RowPatch }[]>()
+let nextPatchId = 1
+
+function applyDisplay(row: Row, patch: RowPatch): Row {
+  return {
+    ...row,
+    title: patch.title ?? row.title,
+    icon: patch.icon !== undefined ? patch.icon : row.icon,
+    values: { ...row.values, ...(patch.values ?? {}) },
+  }
+}
+
+/**
+ * Writes a change to a row. `display` is how the cells look meanwhile (a
+ * relation shows titles, but is written as ids); it defaults to `write`.
+ */
+export function writeRow(
+  queryClient: QueryClient,
+  databaseId: string,
+  rowId: string,
+  write: RowPatch,
+  display: RowPatch = write,
+): Promise<RowDetail> {
+  const patchId = nextPatchId++
+  const pending = pendingByRow.get(rowId) ?? []
+  pending.push({ id: patchId, display })
+  pendingByRow.set(rowId, pending)
+  patchRow(queryClient, databaseId, rowId, (row) => applyDisplay(row, display))
+
+  const send = (baseVersion: number) =>
+    unwrap(
+      api.PATCH('/api/v1/database-rows/{row_id}', {
+        params: { path: { row_id: rowId } },
+        body: {
+          base_version: baseVersion,
+          ...(write.values ? { values: write.values } : {}),
+          ...(write.title !== undefined ? { title: write.title } : {}),
+          ...(write.icon !== undefined ? { icon: write.icon } : {}),
+        },
+      }),
+    )
+
+  const run = async (): Promise<RowDetail> => {
+    let result: RowDetail
+    try {
+      try {
+        result = await send(cachedVersion(queryClient, databaseId, rowId))
+      } catch (error) {
+        if (!isApiError(error, 409)) throw error
+        const fresh = await fetchRow(rowId)
+        rememberVersion(rowId, fresh.version)
+        result = await send(fresh.version)
+      }
+    } catch (error) {
+      settle()
+      // Put the server's state back.
+      void fetchRow(rowId).then(
+        (fresh) => {
+          rememberVersion(rowId, fresh.version)
+          patchRow(queryClient, databaseId, rowId, (row) => replay(serverRow(fresh)(row)))
+        },
+        () => undefined,
+      )
+      throw error
+    }
+    rememberVersion(rowId, result.version)
+    settle()
+    patchRow(queryClient, databaseId, rowId, (row) => replay(serverRow(result)(row)))
+    queryClient.setQueryData(databaseKeys.row(rowId), (current: RowDetail | undefined) =>
+      current ? { ...current, ...result } : result,
+    )
+    return result
+  }
+
+  function settle() {
+    const list = (pendingByRow.get(rowId) ?? []).filter((item) => item.id !== patchId)
+    if (list.length) pendingByRow.set(rowId, list)
+    else pendingByRow.delete(rowId)
+  }
+
+  function replay(row: Row): Row {
+    return (pendingByRow.get(rowId) ?? []).reduce(
+      (current, item) => applyDisplay(current, item.display),
+      row,
+    )
+  }
+
+  const previous = chains.get(rowId) ?? Promise.resolve()
+  const next = previous.then(run, run)
+  const tail = next.catch(() => undefined)
+  chains.set(rowId, tail)
+  void tail.then(() => {
+    if (chains.get(rowId) === tail) chains.delete(rowId)
+  })
+  return next
+}
+
+/** Whether a row has writes on their way. */
+export function hasPendingWrites(): boolean {
+  return pendingByRow.size > 0
+}

@@ -1,0 +1,86 @@
+import type { ReactNode } from 'react'
+import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/Popover'
+import type { Property } from '../model/types'
+import {
+  DateEditor,
+  FilesEditor,
+  INLINE_TYPES,
+  InlineEditor,
+  OptionEditor,
+  PersonEditor,
+  RelationEditor,
+} from './editors'
+import type { Direction, EditorProps } from './editors'
+
+interface CellEditorProps extends EditorProps {
+  rowLevel: number
+  /** Where focus goes once the editor closes: the grid, a card. */
+  onRestoreFocus?: () => void
+}
+
+export function isInlineType(prop: Property): boolean {
+  return INLINE_TYPES.has(prop.type)
+}
+
+/**
+ * The editor of one cell. Text-like values are typed in the cell itself;
+ * the others open a picker anchored on it.
+ */
+export function CellEditor(props: CellEditorProps) {
+  const { prop, onClose, onRestoreFocus, rowLevel, ...rest } = props
+  if (isInlineType(prop)) return <InlineEditor prop={prop} onClose={onClose} {...rest} />
+  let editor: ReactNode
+  switch (prop.type) {
+    case 'select':
+    case 'multi_select':
+    case 'status':
+      editor = <OptionEditor prop={prop} onClose={onClose} {...rest} />
+      break
+    case 'date':
+      editor = <DateEditor prop={prop} onClose={onClose} {...rest} />
+      break
+    case 'person':
+      editor = <PersonEditor prop={prop} onClose={onClose} {...rest} />
+      break
+    case 'relation':
+      editor = <RelationEditor prop={prop} onClose={onClose} {...rest} />
+      break
+    case 'files':
+      editor = <FilesEditor prop={prop} onClose={onClose} rowLevel={rowLevel} {...rest} />
+      break
+    default:
+      return null
+  }
+  return (
+    <Popover
+      open
+      onOpenChange={(open) => {
+        if (!open) onClose()
+      }}
+    >
+      <PopoverAnchor asChild>
+        <span aria-hidden className="pointer-events-none absolute inset-0" />
+      </PopoverAnchor>
+      <PopoverContent
+        className="w-auto p-0"
+        sideOffset={2}
+        onCloseAutoFocus={(event) => {
+          event.preventDefault()
+          onRestoreFocus?.()
+        }}
+        onKeyDown={(event) => {
+          // Keys handled in the picker never reach the grid underneath.
+          event.stopPropagation()
+          if (event.key === 'Escape') {
+            event.preventDefault()
+            onClose()
+          }
+        }}
+      >
+        {editor}
+      </PopoverContent>
+    </Popover>
+  )
+}
+
+export type { Direction }

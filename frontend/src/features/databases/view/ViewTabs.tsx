@@ -1,0 +1,261 @@
+import { ChevronLeft, ChevronRight, Copy, PencilLine, Plus, Trash2 } from 'lucide-react'
+import { useRef, useState } from 'react'
+import type { KeyboardEvent } from 'react'
+import { useTranslation } from 'react-i18next'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/DropdownMenu'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/Popover'
+import { cn } from '@/lib/cn'
+import { useAnnounce } from '../components/Announcer'
+import { useDatabaseContext } from '../context'
+import type { Layout, View } from '../model/types'
+import { viewConfig } from '../model/types'
+import { initialConfig, LAYOUT_ICONS, LAYOUTS } from './layouts'
+
+/** The views of the database as tabs: switch, add, rename, duplicate, reorder, delete. */
+export function ViewTabs({ view, onSelect }: { view: View; onSelect: (id: string) => void }) {
+  const { t } = useTranslation('databases')
+  const { database, canEdit, actions } = useDatabaseContext()
+  const announce = useAnnounce()
+  const views = database.views
+  const [renaming, setRenaming] = useState<string | null>(null)
+  const [adding, setAdding] = useState(false)
+  const [dragging, setDragging] = useState<string | null>(null)
+  const [dropBefore, setDropBefore] = useState<string | null | undefined>(undefined)
+  const list = useRef<HTMLDivElement>(null)
+
+  async function create(layout: Layout) {
+    setAdding(false)
+    const created = await actions.createView(
+      t(`layouts.${layout}`),
+      layout,
+      initialConfig(layout, database),
+    )
+    if (created) {
+      onSelect(created.id)
+      announce(t('view.created', { name: created.name }))
+    }
+  }
+
+  async function duplicate(source: View) {
+    const copy = await actions.createView(
+      t('view.copyName', { name: source.name }),
+      source.layout,
+      viewConfig(source),
+    )
+    if (!copy) return
+    const index = views.findIndex((item) => item.id === source.id)
+    await actions.moveView(copy.id, views[index + 1]?.id ?? null)
+    onSelect(copy.id)
+  }
+
+  function shift(source: View, step: -1 | 1) {
+    const index = views.findIndex((item) => item.id === source.id)
+    const target = index + step
+    if (target < 0 || target >= views.length) return
+    const beforeId = step === -1 ? views[target]!.id : (views[target + 1]?.id ?? null)
+    void actions.moveView(source.id, beforeId)
+    announce(t('view.moved', { name: source.name, position: target + 1 }))
+  }
+
+  function onKeyDown(event: KeyboardEvent) {
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
+    const tabs = Array.from(list.current?.querySelectorAll<HTMLElement>('[role=tab]') ?? [])
+    const index = tabs.indexOf(document.activeElement as HTMLElement)
+    if (index === -1) return
+    event.preventDefault()
+    const next = tabs[(index + (event.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length]
+    next?.focus()
+  }
+
+  return (
+    <div className="flex min-w-0 items-end gap-1 border-b border-border">
+      <div
+        ref={list}
+        role="tablist"
+        aria-label={t('view.tabs')}
+        onKeyDown={onKeyDown}
+        className="-mb-px flex min-w-0 items-end gap-1 overflow-x-auto [scrollbar-width:none]"
+      >
+        {views.map((item) => {
+          const Icon = LAYOUT_ICONS[item.layout]
+          const active = item.id === view.id
+          if (renaming === item.id) {
+            return (
+              <RenameTab
+                key={item.id}
+                view={item}
+                onDone={(name) => {
+                  setRenaming(null)
+                  if (name && name !== item.name) void actions.updateView(item.id, { name })
+                }}
+              />
+            )
+          }
+          const tab = (
+            <button
+              type="button"
+              role="tab"
+              aria-selected={active}
+              tabIndex={active ? 0 : -1}
+              draggable={canEdit}
+              onDragStart={(event) => {
+                setDragging(item.id)
+                event.dataTransfer.effectAllowed = 'move'
+                event.dataTransfer.setData('text/plain', item.name)
+              }}
+              onDragOver={(event) => {
+                if (!dragging || dragging === item.id) return
+                event.preventDefault()
+                const box = event.currentTarget.getBoundingClientRect()
+                const index = views.findIndex((other) => other.id === item.id)
+                setDropBefore(
+                  event.clientX > box.left + box.width / 2
+                    ? (views[index + 1]?.id ?? null)
+                    : item.id,
+                )
+              }}
+              onDrop={() => {
+                if (dragging && dropBefore !== undefined && dropBefore !== dragging)
+                  void actions.moveView(dragging, dropBefore)
+                setDragging(null)
+                setDropBefore(undefined)
+              }}
+              onDragEnd={() => {
+                setDragging(null)
+                setDropBefore(undefined)
+              }}
+              onClick={active ? undefined : () => onSelect(item.id)}
+              className={cn(
+                'relative inline-flex h-9 max-w-52 shrink-0 cursor-pointer items-center gap-1.5 rounded-t-sm px-2 text-sm font-medium whitespace-nowrap text-fg-subtle transition-colors duration-(--duration-fast)',
+                'hover:text-fg',
+                active &&
+                  'font-semibold text-fg after:absolute after:inset-x-1 after:bottom-0 after:h-0.5 after:rounded-full after:bg-fg',
+                dragging === item.id && 'opacity-50',
+                dropBefore === item.id &&
+                  'before:absolute before:inset-y-2 before:-left-0.5 before:w-0.5 before:rounded-full before:bg-secondary',
+              )}
+            >
+              <Icon aria-hidden className="size-3.5" />
+              <span className="truncate">{item.name}</span>
+            </button>
+          )
+          if (!canEdit || !active)
+            return (
+              <span key={item.id} className="contents">
+                {tab}
+              </span>
+            )
+          const index = views.findIndex((other) => other.id === item.id)
+          return (
+            <DropdownMenu key={item.id}>
+              <DropdownMenuTrigger asChild>{tab}</DropdownMenuTrigger>
+              <DropdownMenuContent align="start">
+                <DropdownMenuItem
+                  icon={<PencilLine aria-hidden />}
+                  onSelect={() => setRenaming(item.id)}
+                >
+                  {t('view.rename')}
+                </DropdownMenuItem>
+                <DropdownMenuItem icon={<Copy aria-hidden />} onSelect={() => void duplicate(item)}>
+                  {t('view.duplicate')}
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  icon={<ChevronLeft aria-hidden />}
+                  disabled={index === 0}
+                  onSelect={() => shift(item, -1)}
+                >
+                  {t('view.moveLeft')}
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  icon={<ChevronRight aria-hidden />}
+                  disabled={index === views.length - 1}
+                  onSelect={() => shift(item, 1)}
+                >
+                  {t('view.moveRight')}
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  danger
+                  icon={<Trash2 aria-hidden />}
+                  disabled={views.length <= 1}
+                  onSelect={() => {
+                    const next = views[index + 1] ?? views[index - 1]
+                    if (next) onSelect(next.id)
+                    void actions.deleteView(item, (restored) => onSelect(restored.id))
+                  }}
+                >
+                  {t('view.delete')}
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )
+        })}
+      </div>
+      {canEdit ? (
+        <Popover open={adding} onOpenChange={setAdding}>
+          <PopoverTrigger asChild>
+            <button
+              type="button"
+              aria-label={t('view.add')}
+              className="mb-1 grid size-7 shrink-0 cursor-pointer place-items-center rounded-sm text-fg-subtle transition-colors duration-(--duration-fast) hover:bg-muted hover:text-fg"
+            >
+              <Plus aria-hidden className="size-4" />
+            </button>
+          </PopoverTrigger>
+          <PopoverContent className="w-56 p-1" align="start">
+            <p className="px-2 pt-1 pb-1.5 text-xs font-semibold text-fg-subtle">
+              {t('view.addLead')}
+            </p>
+            {LAYOUTS.map((layout) => {
+              const Icon = LAYOUT_ICONS[layout]
+              return (
+                <button
+                  key={layout}
+                  type="button"
+                  onClick={() => void create(layout)}
+                  className="flex h-(--row-height) w-full cursor-pointer items-center gap-2 rounded-xs px-2 text-left text-sm font-medium hover:bg-muted focus-visible:bg-muted focus-visible:outline-none"
+                >
+                  <Icon aria-hidden className="size-4 text-fg-subtle" />
+                  {t(`layouts.${layout}`)}
+                </button>
+              )
+            })}
+          </PopoverContent>
+        </Popover>
+      ) : null}
+    </div>
+  )
+}
+
+function RenameTab({ view, onDone }: { view: View; onDone: (name: string) => void }) {
+  const { t } = useTranslation('databases')
+  const [name, setName] = useState(view.name)
+  return (
+    <input
+      autoFocus
+      aria-label={t('view.name')}
+      value={name}
+      maxLength={120}
+      onFocus={(event) => event.target.select()}
+      onChange={(event) => setName(event.target.value)}
+      onBlur={() => onDone(name.trim())}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter') {
+          event.preventDefault()
+          onDone(name.trim())
+        } else if (event.key === 'Escape') {
+          event.preventDefault()
+          onDone(view.name)
+        }
+      }}
+      className="mb-1 h-7 w-40 rounded-sm border border-border-control bg-surface px-2 text-sm font-semibold caret-accent outline-none focus-visible:border-focus"
+    />
+  )
+}
