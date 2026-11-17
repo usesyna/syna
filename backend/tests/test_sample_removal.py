@@ -24,8 +24,8 @@ from syna.automations.models import (
 from syna.comments.models import Comment, CommentThread
 from syna.config import get_settings
 from syna.connections.models import Connection
-from syna.db import SessionLocal
 from syna.databases.models import Database, DatabaseRow, DatabaseTemplate, DatabaseView
+from syna.db import SessionLocal
 from syna.memory.models import MemoryItem
 from syna.messaging import tasks as messaging_tasks
 from syna.messaging.integration_models import Bot, ConversationBot, IncomingWebhook
