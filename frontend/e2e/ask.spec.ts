@@ -174,9 +174,9 @@ test('a streamed answer cites its sources, and a citation opens the source', asy
   await expect(sources).toContainText('Atlas')
   await expect(sources).toContainText('Internal')
 
-  // The citation opens the memory panel on the source.
+  // The citation opens the source beside the answer, docked in place of the conversations.
   await chip.click()
-  const panel = page.getByRole('dialog', { name: 'Source' })
+  const panel = page.getByRole('complementary', { name: 'Source' })
   await expect(panel.getByRole('heading', { name: 'Release process' })).toBeVisible()
   await page.keyboard.press('Escape')
   await expect(panel).toHaveCount(0)

@@ -8,6 +8,7 @@
     "shortcut": "Press {{keys}} anywhere in Syna to come back here."
   },
   "composer": {
+    "stopShort": "Stop",
     "label": "Your question",
     "placeholder": "Ask a question…",
     "followUp": "Ask a follow-up…",
@@ -124,6 +125,10 @@
     "minutes_other": "{{count}} minutes"
   },
   "list": {
+    "today": "Today",
+    "yesterday": "Yesterday",
+    "show": "Conversations",
+    "hide": "Hide conversations",
     "title": "Conversations",
     "new": "New question",
     "search": "Search by title",

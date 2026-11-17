@@ -7,7 +7,6 @@ import { useLevels, useProjects } from '@/api/hooks'
 import type { Level, Project, Workspace } from '@/api/hooks'
 import { ChoiceList } from '@/components/ChoiceList'
 import { LoadError } from '@/components/LoadError'
-import { Page } from '@/components/Page'
 import { Button } from '@/components/ui/Button'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { FormField } from '@/components/ui/FormField'
@@ -20,7 +19,13 @@ import { hasCapability, useConnection, useConnectors } from './api'
 import type { Connection, ConnectionScope, Connector } from './api'
 import { creatableScopes, targetProjects } from './access'
 import { guideOf } from './connectors'
-import { ConnectorGlyph, useConnectorDescription, useConnectorName } from './parts'
+import {
+  ConnectorGlyph,
+  SourcesFrame,
+  gutter,
+  useConnectorDescription,
+  useConnectorName,
+} from './parts'
 import { sourcePaths } from './paths'
 import { initialValues, fieldsOf } from './formModel'
 import type { FormValues } from './formModel'
@@ -73,27 +78,31 @@ export function SetupPage() {
 
   if (creatableScopes(workspace).length === 0) {
     return (
-      <Page title={t('setup.title')}>
-        <EmptyState
-          icon={Lock}
-          titleAs="h2"
-          title={t('catalogue.noAccessTitle')}
-          description={t('catalogue.noAccessBody')}
-        />
-      </Page>
+      <SourcesFrame title={t('setup.title')}>
+        <div className={gutter}>
+          <EmptyState
+            icon={Lock}
+            titleAs="h2"
+            title={t('catalogue.noAccessTitle')}
+            description={t('catalogue.noAccessBody')}
+          />
+        </div>
+      </SourcesFrame>
     )
   }
   const failed = [connectors, projects, levels].find((query) => query.isError)
   if (failed || (opened && draft.isError)) {
     const error = failed?.error ?? draft.error
     return (
-      <Page title={t('setup.title')}>
-        <LoadError
-          error={error}
-          onRetry={() => void (failed ?? draft).refetch()}
-          className="p-0 sm:p-0"
-        />
-      </Page>
+      <SourcesFrame title={t('setup.title')}>
+        <div className={gutter}>
+          <LoadError
+            error={error}
+            onRetry={() => void (failed ?? draft).refetch()}
+            className="p-0 sm:p-0"
+          />
+        </div>
+      </SourcesFrame>
     )
   }
   if (
@@ -106,19 +115,21 @@ export function SetupPage() {
   }
   if (!connector) {
     return (
-      <Page title={t('setup.title')}>
-        <EmptyState
-          icon={SearchX}
-          titleAs="h2"
-          title={t('setup.unknownTitle')}
-          description={t('setup.unknownBody', { key })}
-          actions={
-            <Button asChild variant="primary">
-              <Link to={sourcePaths.catalogue(workspace.slug)}>{t('setup.backToCatalogue')}</Link>
-            </Button>
-          }
-        />
-      </Page>
+      <SourcesFrame title={t('setup.title')}>
+        <div className={gutter}>
+          <EmptyState
+            icon={SearchX}
+            titleAs="h2"
+            title={t('setup.unknownTitle')}
+            description={t('setup.unknownBody', { key })}
+            actions={
+              <Button asChild variant="primary">
+                <Link to={sourcePaths.catalogue(workspace.slug)}>{t('setup.backToCatalogue')}</Link>
+              </Button>
+            }
+          />
+        </div>
+      </SourcesFrame>
     )
   }
   // An old link to a setup finished since: the connection itself is more useful.
@@ -139,7 +150,7 @@ export function SetupPage() {
 function SetupLoading() {
   const { t } = useTranslation()
   return (
-    <div aria-busy className="mx-auto w-full max-w-200 px-5 pt-8 sm:px-10 sm:pt-12">
+    <div aria-busy className={cn(gutter, 'max-w-256 pt-4 sm:pt-6')}>
       <span className="sr-only">{t('ui.loading')}</span>
       <div className="flex items-center gap-3">
         <Skeleton className="size-10 rounded-sm" />
@@ -240,83 +251,79 @@ function Wizard({ workspace, connector, initialDraft, projects, levels }: Wizard
   const next = () => setStep(steps[index + 1] ?? 'done')
 
   return (
-    <div className="mx-auto w-full max-w-240 px-5 pt-8 pb-16 sm:px-10 sm:pt-12">
-      <header className="flex items-start gap-3">
-        <ConnectorGlyph connector={connector.key} size="lg" />
-        <div className="min-w-0">
-          <p className="text-sm text-fg-subtle">{t('setup.eyebrow')}</p>
-          <h1 className="font-display text-2xl leading-tight font-bold tracking-display">
-            {connectorName}
-          </h1>
-          <p className="mt-1 max-w-(--measure) text-sm text-fg-muted">{describe(connector)}</p>
+    <SourcesFrame
+      eyebrow={t('setup.eyebrow')}
+      title={connectorName}
+      lead={describe(connector)}
+      leading={<ConnectorGlyph connector={connector.key} size="lg" className="mt-1" />}
+    >
+      <div className={cn(gutter, 'max-w-256')}>
+        <Progress steps={steps} current={step} onGo={setStep} />
+
+        <div
+          key={step}
+          className="mt-8 transition-[opacity,translate] duration-(--duration-base) ease-out starting:translate-y-1 starting:opacity-0 motion-reduce:transition-none"
+        >
+          {step === 'basics' ? (
+            <BasicsStep
+              workspace={workspace}
+              connector={connector}
+              projects={projects}
+              levels={levels}
+              value={basics}
+              onChange={setBasics}
+              draft={draft}
+              onDone={next}
+            />
+          ) : step === 'connect' ? (
+            <ConnectStep
+              workspace={workspace}
+              connector={connector}
+              fields={fields}
+              basics={basics}
+              config={config}
+              onConfigChange={setConfig}
+              draft={draft}
+              onDraft={adoptDraft}
+              onBack={() => setStep('basics')}
+              onDone={next}
+            />
+          ) : step === 'choose' && draft ? (
+            <ChooseStep
+              connector={connector}
+              draft={draft}
+              onSaved={(saved) => setConfig(initialValues(fields, saved.config))}
+              onBack={() => setStep('connect')}
+              onDone={next}
+            />
+          ) : step === 'review' && draft ? (
+            <ReviewStep
+              workspace={workspace}
+              connector={connector}
+              draft={draft}
+              projects={projects}
+              levels={levels}
+              onBack={() => setStep(steps[index - 1] ?? 'connect')}
+              onEdit={setStep}
+              onActivated={finish}
+            />
+          ) : step === 'done' && draft ? (
+            <DoneStep workspace={workspace} connector={connector} connectionId={draft.id} />
+          ) : (
+            <BasicsStep
+              workspace={workspace}
+              connector={connector}
+              projects={projects}
+              levels={levels}
+              value={basics}
+              onChange={setBasics}
+              draft={draft}
+              onDone={() => setStep('connect')}
+            />
+          )}
         </div>
-      </header>
-
-      <Progress steps={steps} current={step} onGo={setStep} />
-
-      <div
-        key={step}
-        className="mt-8 transition-[opacity,translate] duration-(--duration-base) ease-out starting:translate-y-1 starting:opacity-0 motion-reduce:transition-none"
-      >
-        {step === 'basics' ? (
-          <BasicsStep
-            workspace={workspace}
-            connector={connector}
-            projects={projects}
-            levels={levels}
-            value={basics}
-            onChange={setBasics}
-            draft={draft}
-            onDone={next}
-          />
-        ) : step === 'connect' ? (
-          <ConnectStep
-            workspace={workspace}
-            connector={connector}
-            fields={fields}
-            basics={basics}
-            config={config}
-            onConfigChange={setConfig}
-            draft={draft}
-            onDraft={adoptDraft}
-            onBack={() => setStep('basics')}
-            onDone={next}
-          />
-        ) : step === 'choose' && draft ? (
-          <ChooseStep
-            connector={connector}
-            draft={draft}
-            onSaved={(saved) => setConfig(initialValues(fields, saved.config))}
-            onBack={() => setStep('connect')}
-            onDone={next}
-          />
-        ) : step === 'review' && draft ? (
-          <ReviewStep
-            workspace={workspace}
-            connector={connector}
-            draft={draft}
-            projects={projects}
-            levels={levels}
-            onBack={() => setStep(steps[index - 1] ?? 'connect')}
-            onEdit={setStep}
-            onActivated={finish}
-          />
-        ) : step === 'done' && draft ? (
-          <DoneStep workspace={workspace} connector={connector} connectionId={draft.id} />
-        ) : (
-          <BasicsStep
-            workspace={workspace}
-            connector={connector}
-            projects={projects}
-            levels={levels}
-            value={basics}
-            onChange={setBasics}
-            draft={draft}
-            onDone={() => setStep('connect')}
-          />
-        )}
       </div>
-    </div>
+    </SourcesFrame>
   )
 }
 
@@ -334,7 +341,7 @@ function Progress({
   const index = current === 'done' ? steps.length : steps.indexOf(current)
   const percent = Math.round((Math.min(index, steps.length) / steps.length) * 100)
   return (
-    <nav aria-label={t('setup.progress')} className="mt-8">
+    <nav aria-label={t('setup.progress')}>
       <p className="mb-2 text-xs font-semibold text-fg-subtle sm:hidden">
         {current === 'done'
           ? t('setup.allDone')
@@ -428,7 +435,7 @@ export function StepFrame({
   const body = (
     <>
       <div className={cn('grid gap-8', aside ? 'lg:grid-cols-[minmax(0,1fr)_18rem]' : undefined)}>
-        <div className="grid min-w-0 content-start gap-6">
+        <div className={cn('grid min-w-0 content-start gap-6', !aside && 'max-w-180')}>
           <div>
             <h2 className="font-display text-xl font-semibold tracking-heading">{title}</h2>
             {lead ? <p className="mt-1 max-w-(--measure) text-fg-muted">{lead}</p> : null}

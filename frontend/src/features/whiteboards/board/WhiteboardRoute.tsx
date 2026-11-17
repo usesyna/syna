@@ -19,6 +19,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/DropdownMenu'
 import { EmptyState } from '@/components/ui/EmptyState'
+import { iconXs } from '@/components/ui/icon'
 import { Skeleton } from '@/components/ui/Skeleton'
 import { Spinner } from '@/components/ui/Spinner'
 import { Tooltip } from '@/components/ui/Tooltip'
@@ -35,6 +36,7 @@ import { canEdit as roleCanEdit } from '@/features/pages/roles'
 import { shortDate, timeAgo } from '@/features/pages/time'
 import { useMembers } from '@/features/people/api'
 import { NotFoundPage } from '@/features/shell/NotFoundPage'
+import { ToolPage } from '@/features/shell/ToolPage'
 import { useShell } from '@/features/shell/ShellContext'
 import { TopBarSlot, useCurrentWorkspace, usePageTitle } from '@/features/shell/WorkspaceContext'
 import { cn } from '@/lib/cn'
@@ -50,6 +52,7 @@ import { BoardTitle } from './BoardTitle'
 import { download } from './download'
 import type { BoardControls } from './types'
 import { WhiteboardLevelControl } from './WhiteboardLevelControl'
+import './whiteboard.css'
 
 // Excalidraw and its fonts load with the first board opened, in their own chunk.
 const WhiteboardCanvas = lazy(() => import('./WhiteboardCanvas'))
@@ -219,6 +222,8 @@ function BoardView({
 
   let notice = null
   const floating = 'mx-auto w-full max-w-120 shadow-pop'
+  // Saved, saving and connecting are quiet: a reader only hears about trouble.
+  const quiet = status.kind === 'saved' || status.kind === 'saving' || status.kind === 'loading'
   if (trashed) {
     notice = (
       <TrashedNotice
@@ -269,11 +274,18 @@ function BoardView({
 
   return (
     <>
-      {isPersonal ? null : (
-        <TopBarSlot slot="level">
+      {/* The title stands in for the last crumb; the level follows it. */}
+      <TopBarSlot slot="level">
+        <BoardTitle
+          board={board}
+          editable={canEdit && !stopped}
+          autoFocus={created}
+          onDone={focusCanvas}
+        />
+        {isPersonal ? null : (
           <WhiteboardLevelControl workspace={workspace} board={board} canChange={canEdit} />
-        </TopBarSlot>
-      )}
+        )}
+      </TopBarSlot>
       {people.length > 0 ? (
         <TopBarSlot slot="presence">
           <Presence
@@ -284,6 +296,27 @@ function BoardView({
         </TopBarSlot>
       ) : null}
       <TopBarSlot slot="actions">
+        <span className="mr-1 hidden items-center text-xs text-fg-subtle sm:flex [&_b]:font-medium [&_b]:text-fg-muted">
+          <span className="hidden truncate xl:inline">
+            {editedBy ? (
+              <Trans
+                t={tCommon}
+                i18nKey="page.edited"
+                values={{ time: timeAgo(board.updated_at, i18n.language), name: editedBy }}
+                components={{ b: <b /> }}
+              />
+            ) : (
+              t('board.edited', { time: timeAgo(board.updated_at, i18n.language) })
+            )}
+          </span>
+          {/* Readers have nothing to save: the view-only note says it, unless something went wrong. */}
+          {canEdit || trashed || !quiet ? (
+            <>
+              <DotSeparator className="mx-1.5 hidden align-middle xl:inline-block" />
+              <SyncIndicator status={status} readOnly={!canEdit} uploadProgress={uploadProgress} />
+            </>
+          ) : null}
+        </span>
         <IconButton label={t('board.copyLink')} icon={<Link2 aria-hidden />} onClick={copyLink} />
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
@@ -323,32 +356,7 @@ function BoardView({
         </DropdownMenu>
       </TopBarSlot>
 
-      <div className="flex h-full min-h-0 flex-col">
-        <header className="flex min-h-11 shrink-0 flex-wrap items-center gap-x-3 gap-y-0.5 border-b border-border px-4 py-1.5 sm:px-5">
-          <BoardTitle
-            board={board}
-            editable={canEdit && !stopped}
-            autoFocus={created}
-            onDone={focusCanvas}
-          />
-          <p className="flex min-w-0 items-center text-xs text-fg-subtle [&_b]:font-medium [&_b]:text-fg-muted">
-            <span className="hidden truncate sm:inline">
-              {editedBy ? (
-                <Trans
-                  t={tCommon}
-                  i18nKey="page.edited"
-                  values={{ time: timeAgo(board.updated_at, i18n.language), name: editedBy }}
-                  components={{ b: <b /> }}
-                />
-              ) : (
-                t('board.edited', { time: timeAgo(board.updated_at, i18n.language) })
-              )}
-            </span>
-            <DotSeparator className="mx-1.5 hidden align-middle sm:inline-block" />
-            <SyncIndicator status={status} readOnly={!canEdit} uploadProgress={uploadProgress} />
-          </p>
-        </header>
-
+      <ToolPage>
         {/* ⌘K opens the app's palette here too, rather than Excalidraw's link editor. */}
         <div
           ref={canvasRef}
@@ -380,14 +388,16 @@ function BoardView({
             />
           </Suspense>
           <CanvasLoading label={t('board.opening')} hidden={status.kind !== 'loading'} />
-          {!canEdit && !trashed && !stopped ? <ViewOnlyPill /> : null}
+          {/* Readers have no toolbar: the note takes its place, top centre. */}
           {notice ? (
-            <div className="pointer-events-none absolute inset-x-0 top-16 z-10 px-4 [&>*]:pointer-events-auto">
+            <div className="pointer-events-none absolute inset-x-0 top-4 z-10 px-4 [&>*]:pointer-events-auto">
               {notice}
             </div>
+          ) : !canEdit && !trashed && !stopped ? (
+            <ViewOnlyNote />
           ) : null}
         </div>
-      </div>
+      </ToolPage>
 
       {moving ? (
         <MoveWhiteboardDialog
@@ -401,16 +411,16 @@ function BoardView({
   )
 }
 
-/** A calm word for readers: they look, the others draw. */
-function ViewOnlyPill() {
+/** A calm word for readers: they look, the others draw. Floats where the toolbar would be. */
+function ViewOnlyNote() {
   const { t } = useTranslation('whiteboards')
   return (
     <Tooltip content={t('board.viewOnlyHelp')}>
       <span
         tabIndex={0}
-        className="absolute bottom-4 left-1/2 z-10 inline-flex -translate-x-1/2 items-center gap-1.5 rounded-full border border-border bg-raised px-3 py-1.5 text-xs font-medium text-fg-muted shadow-pop"
+        className="glass absolute top-4 left-1/2 z-10 inline-flex h-9 -translate-x-1/2 items-center gap-1.5 rounded-lg px-3 text-xs font-medium text-fg-muted anim-fade focus-visible:shadow-focus focus-visible:outline-none"
       >
-        <Eye aria-hidden className="size-3.5" />
+        <Eye aria-hidden className={iconXs} />
         {t('board.viewOnly')}
       </span>
     </Tooltip>
@@ -438,13 +448,12 @@ function CanvasLoading({ label, hidden = false }: { label: string; hidden?: bool
 function BoardSkeleton() {
   const { t } = useTranslation('whiteboards')
   return (
-    <div aria-busy className="flex h-full flex-col">
-      <span className="sr-only">{t('board.loading')}</span>
-      <div className="flex h-11 items-center gap-3 border-b border-border px-5">
-        <Skeleton className="h-5 w-48" />
-        <Skeleton className="w-24" />
-      </div>
-    </div>
+    <ToolPage className="items-center pt-4">
+      <span aria-busy className="sr-only">
+        {t('board.loading')}
+      </span>
+      <Skeleton className="h-12 w-[min(32rem,calc(100%-2rem))] rounded-lg" />
+    </ToolPage>
   )
 }
 

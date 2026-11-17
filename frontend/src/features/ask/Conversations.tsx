@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { Ellipsis, Globe, HeartPulse, Lock, Pencil, SquarePen, Trash2 } from 'lucide-react'
+import { Ellipsis, Globe, HeartPulse, Lock, Pencil, Trash2, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
@@ -15,7 +15,6 @@ import {
 } from '@/components/ui/DropdownMenu'
 import { Input, SearchField } from '@/components/ui/Input'
 import { Skeleton } from '@/components/ui/Skeleton'
-import { modKeyLabel } from '@/components/ui/Kbd'
 import { iconSm } from '@/components/ui/icon'
 import { useCurrentWorkspace } from '@/features/shell/WorkspaceContext'
 import { useWorkspaceLabel } from '@/features/shell/workspaceLabel'
@@ -24,26 +23,28 @@ import { formatRelative } from '@/lib/format'
 import { useToast } from '@/lib/toast'
 import { askKeys, deleteConversation, useConversations, useRenameConversation } from './api'
 import type { Conversation } from './api'
+import { dayLabel, groupByDay } from './days'
 import { askPaths } from './paths'
 
 const UNDO_MS = 6000
 
 interface ConversationsProps {
   currentId: string | undefined
-  onNew: () => void
   /** The current conversation was deleted. */
   onDeletedCurrent: () => void
   onPrivacy: () => void
   seesHealth: boolean
+  /** Hides the column; omitted where it cannot be hidden. */
+  onClose?: () => void
 }
 
 /** The person's saved conversations: private to them, searchable by title. */
 export function Conversations({
   currentId,
-  onNew,
   onDeletedCurrent,
   onPrivacy,
   seesHealth,
+  onClose,
 }: ConversationsProps) {
   const { t, i18n } = useTranslation('ask')
   const workspace = useCurrentWorkspace()
@@ -115,20 +116,69 @@ export function Conversations({
     (item) => !hidden.has(item.id) && (!needle || item.title.toLocaleLowerCase().includes(needle)),
   )
 
+  const groups = groupByDay(items, (item) => item.updated_at)
+  const time = new Intl.DateTimeFormat(i18n.language, { timeStyle: 'short' })
+
+  const row = (item: Conversation) =>
+    renaming === item.id ? (
+      <RenameRow key={item.id} conversation={item} onDone={() => setRenaming(null)} />
+    ) : (
+      <li key={item.id} className="group relative min-w-0">
+        <Link
+          to={askPaths.conversation(home(item).slug, item.id)}
+          aria-current={item.id === currentId ? 'page' : undefined}
+          className={cn(
+            'flex min-h-(--row-height) flex-col justify-center rounded-md py-1.5 pr-9 pl-2.5 text-sm outline-none',
+            'transition-[background-color,box-shadow] duration-(--duration-fast) ease-out hover:bg-glass-hover',
+            'aria-[current=page]:bg-glass-selected aria-[current=page]:font-semibold aria-[current=page]:shadow-lifted',
+            'focus-visible:shadow-focus',
+          )}
+        >
+          <span className="truncate text-fg">{item.title}</span>
+          <span className="flex items-center gap-1 text-xs font-regular text-fg-subtle">
+            {item.workspace_id ? null : <Globe aria-hidden className="size-3" />}
+            {item.workspace_id && item.workspace_id !== workspace.id
+              ? `${label(home(item))} · `
+              : null}
+            <time dateTime={item.updated_at} title={formatRelative(item.updated_at, i18n.language)}>
+              {time.format(new Date(item.updated_at))}
+            </time>
+          </span>
+        </Link>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <IconButton
+              size="xs"
+              tooltip={false}
+              label={t('list.actions', { title: item.title })}
+              icon={<Ellipsis aria-hidden className={iconSm} />}
+              className="absolute top-1/2 right-1.5 -translate-y-1/2 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 data-[state=open]:opacity-100 pointer-coarse:opacity-100"
+            />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            <DropdownMenuItem icon={<Pencil aria-hidden />} onSelect={() => setRenaming(item.id)}>
+              {t('list.rename')}
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem danger icon={<Trash2 aria-hidden />} onSelect={() => remove(item)}>
+              {t('list.delete')}
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </li>
+    )
+
   return (
-    <div className="flex h-full min-h-0 flex-col">
-      <div className="flex items-center gap-2 px-4 pt-4 pb-2">
-        <h2 className="mr-auto font-display text-md font-semibold tracking-heading">
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="flex h-(--topbar-height) shrink-0 items-center gap-1 pr-2 pl-4">
+        <h2 className="mr-auto font-display text-lg font-semibold tracking-heading">
           {t('list.title')}
         </h2>
-        <IconButton
-          label={t('list.new')}
-          shortcut={`${modKeyLabel()}J`}
-          icon={<SquarePen aria-hidden />}
-          onClick={onNew}
-        />
+        {onClose ? (
+          <IconButton label={t('list.hide')} icon={<X aria-hidden />} onClick={onClose} />
+        ) : null}
       </div>
-      <div className="px-3 pb-2">
+      <div className="px-3 pb-1">
         <SearchField
           value={search}
           onValueChange={setSearch}
@@ -138,75 +188,33 @@ export function Conversations({
       </div>
       <nav aria-label={t('list.title')} className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
         {list.isPending ? (
-          <div aria-hidden className="grid gap-3 px-2 py-2">
+          <div aria-hidden className="grid gap-3 px-2.5 py-4">
             <Skeleton className="w-4/5" />
             <Skeleton className="w-3/5" />
             <Skeleton className="w-2/3" />
           </div>
         ) : items.length ? (
-          <ul className="grid gap-px">
-            {items.map((item) =>
-              renaming === item.id ? (
-                <RenameRow key={item.id} conversation={item} onDone={() => setRenaming(null)} />
-              ) : (
-                <li key={item.id} className="group relative min-w-0">
-                  <Link
-                    to={askPaths.conversation(home(item).slug, item.id)}
-                    aria-current={item.id === currentId ? 'page' : undefined}
-                    className={cn(
-                      'flex min-h-(--row-height) flex-col justify-center rounded-sm py-1.5 pr-9 pl-2 text-sm',
-                      'transition-colors duration-(--duration-fast) ease-out hover:bg-muted',
-                      'aria-[current=page]:bg-muted aria-[current=page]:font-semibold',
-                      'focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus',
-                    )}
-                  >
-                    <span className="truncate text-fg">{item.title}</span>
-                    <span className="flex items-center gap-1 text-xs font-regular text-fg-subtle">
-                      {item.workspace_id ? null : <Globe aria-hidden className="size-3" />}
-                      {item.workspace_id && item.workspace_id !== workspace.id
-                        ? `${label(home(item))} · `
-                        : null}
-                      {formatRelative(item.updated_at, i18n.language)}
-                    </span>
-                  </Link>
-                  <DropdownMenu>
-                    <DropdownMenuTrigger asChild>
-                      <IconButton
-                        size="xs"
-                        tooltip={false}
-                        label={t('list.actions', { title: item.title })}
-                        icon={<Ellipsis aria-hidden className={iconSm} />}
-                        className="absolute top-1/2 right-1.5 -translate-y-1/2 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 data-[state=open]:opacity-100 max-lg:opacity-100"
-                      />
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent align="end">
-                      <DropdownMenuItem
-                        icon={<Pencil aria-hidden />}
-                        onSelect={() => setRenaming(item.id)}
-                      >
-                        {t('list.rename')}
-                      </DropdownMenuItem>
-                      <DropdownMenuSeparator />
-                      <DropdownMenuItem
-                        danger
-                        icon={<Trash2 aria-hidden />}
-                        onSelect={() => remove(item)}
-                      >
-                        {t('list.delete')}
-                      </DropdownMenuItem>
-                    </DropdownMenuContent>
-                  </DropdownMenu>
-                </li>
-              ),
-            )}
-          </ul>
+          groups.map((group) => {
+            const id = `ask-day-${group.day.getTime()}`
+            return (
+              <section key={id} aria-labelledby={id}>
+                <h3 id={id} className="px-2.5 pt-3 pb-1 text-xs font-semibold text-fg-subtle">
+                  {dayLabel(group, i18n.language, {
+                    today: t('list.today'),
+                    yesterday: t('list.yesterday'),
+                  })}
+                </h3>
+                <ul className="grid gap-px">{group.items.map(row)}</ul>
+              </section>
+            )
+          })
         ) : (
-          <p className="px-2 py-2 text-sm text-fg-subtle">
+          <p className="px-2.5 py-3 text-sm text-fg-subtle">
             {needle ? t('list.noMatch') : t('list.empty')}
           </p>
         )}
       </nav>
-      <div className="grid gap-1 border-t border-border px-3 py-3">
+      <div className="grid gap-0.5 border-t border-glass-divider p-2">
         {seesHealth ? (
           <Button asChild variant="ghost" size="sm" className="justify-start">
             <Link to={askPaths.unanswered(workspace.slug)}>

@@ -143,6 +143,8 @@ function TurnBody({
     )
   }
 
+  // The same four places as a finished answer (text, notes, actions, sources), so that
+  // when it is done nothing below the text moves: the actions take the space kept for them.
   if (view.phase === 'writing') {
     const cited = citedNumbers(view.text)
     return (
@@ -158,6 +160,8 @@ function TurnBody({
             }
           />
         )}
+        {null}
+        {view.mode === 'answer' ? <div aria-hidden className="mt-4 h-(--control-xs)" /> : null}
         {view.sources?.length ? (
           <Sources
             sources={view.sources}
@@ -445,7 +449,7 @@ function AnswerActions({ turn, context }: { turn: AskTurn; context: TurnContext 
   }
 
   return (
-    <div className="mt-4 flex flex-wrap items-center gap-x-1 gap-y-2 text-fg-subtle">
+    <div className="mt-4 flex flex-wrap items-center gap-x-1 gap-y-2 text-fg-subtle anim-fade">
       <IconButton
         size="xs"
         label={t('actions.copy')}

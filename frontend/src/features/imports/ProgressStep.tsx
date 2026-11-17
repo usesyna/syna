@@ -119,7 +119,7 @@ export function ProgressStep({
         })}
       </ol>
       {step ? null : <p className="text-sm text-fg-muted">{t('progress.queuedHelp')}</p>}
-      <div className="grid gap-3 rounded-md bg-subtle px-4 py-3 text-sm text-fg-muted">
+      <div className="grid gap-3 rounded-lg bg-subtle px-4 py-3 text-sm text-fg-muted">
         <p>{t('progress.leave')}</p>
         <div>
           <Button asChild>

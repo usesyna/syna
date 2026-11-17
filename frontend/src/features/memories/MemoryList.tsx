@@ -32,6 +32,8 @@ interface MemoryListProps {
   scrollElement: HTMLElement | null
   /** Called when the last rows come into view, to load the next page. */
   onEndReached?: () => void
+  /** How many memories the list holds, said in its header in place of the title column. */
+  count?: string
 }
 
 /** Moves focus to a rendered row by index. */
@@ -60,6 +62,7 @@ export function MemoryList({
   hrefFor,
   scrollElement,
   onEndReached,
+  count,
 }: MemoryListProps) {
   const { t, i18n } = useTranslation('memories')
   const workspace = useCurrentWorkspace()
@@ -112,16 +115,27 @@ export function MemoryList({
   return (
     <div className="@container">
       <div
-        aria-hidden
         className={cn(
           grid,
-          'sticky top-(--topbar-height) z-1 h-8 border-b border-border-strong bg-surface px-4 text-xs font-semibold text-fg-subtle @max-2xl:hidden sm:px-8',
+          'sticky top-0 z-1 h-8 border-b border-border-strong bg-surface px-4 text-xs font-semibold text-fg-subtle sm:px-8',
         )}
       >
-        <span className="pl-7">{t('list.title')}</span>
-        <span className={cn(showFrom2xl, 'text-right')}>{t('list.checked')}</span>
-        <span className={cn(showFrom2xl, isPersonal && 'invisible')}>{t('list.level')}</span>
-        <span className={cn(showFrom2xl, 'text-right')}>{t('list.updated')}</span>
+        {count ? (
+          <span className="truncate">{count}</span>
+        ) : (
+          <span aria-hidden className="pl-7">
+            {t('list.title')}
+          </span>
+        )}
+        <span aria-hidden className={cn(showFrom2xl, 'text-right')}>
+          {t('list.checked')}
+        </span>
+        <span aria-hidden className={cn(showFrom2xl, isPersonal && 'invisible')}>
+          {t('list.level')}
+        </span>
+        <span aria-hidden className={cn(showFrom2xl, 'text-right')}>
+          {t('list.updated')}
+        </span>
       </div>
       <ul
         ref={listRef}

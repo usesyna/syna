@@ -16,19 +16,21 @@ interface IssuesProps {
   tone: 'skip' | 'loss'
 }
 
+/** A row that opens what it summarises: the list language of the review and the report. */
+export const disclosureRow = cn(
+  '-mx-3 flex min-h-10 cursor-pointer list-none items-center gap-2 rounded-md px-3 py-2 text-sm font-semibold marker:hidden [&::-webkit-details-marker]:hidden',
+  'transition-colors duration-(--duration-fast) ease-out hover:bg-subtle',
+  'focus-visible:shadow-focus focus-visible:outline-none',
+)
+
 /** What the import leaves out or only partly keeps: a count first, the details when asked for. */
 export function Issues({ title, explanation, issues, tone }: IssuesProps) {
   const { t } = useTranslation('imports')
   const id = useId()
   if (issues.length === 0) return null
   return (
-    <details className="group rounded-md border border-border bg-surface open:bg-subtle">
-      <summary
-        className={cn(
-          'flex min-h-10 cursor-pointer list-none items-center gap-2 rounded-md px-3 py-2 text-sm font-semibold marker:hidden',
-          'outline-offset-[-2px] hover:bg-subtle [&::-webkit-details-marker]:hidden',
-        )}
-      >
+    <details className="group border-b border-border">
+      <summary className={disclosureRow}>
         <ChevronRight
           aria-hidden
           className="size-3.5 shrink-0 text-fg-subtle transition-transform duration-(--duration-fast) group-open:rotate-90 motion-reduce:transition-none"
@@ -42,13 +44,13 @@ export function Issues({ title, explanation, issues, tone }: IssuesProps) {
         />
         {title}
       </summary>
-      <div className="border-t border-border px-3 pt-2 pb-3">
+      <div className="pt-1 pb-3 pl-5.5">
         <p id={id} className="mb-2 text-sm text-fg-muted">
           {explanation}
         </p>
         <ul
           aria-describedby={id}
-          className="max-h-72 divide-y divide-border overflow-y-auto text-sm"
+          className="max-h-72 divide-y divide-border overflow-y-auto rounded-lg bg-subtle px-3 text-sm"
         >
           {issues.slice(0, SHOWN).map((issue, index) => (
             <li key={`${issue.path}-${index}`} className="grid gap-0.5 py-1.5">

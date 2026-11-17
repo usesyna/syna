@@ -1,4 +1,4 @@
-import { ChevronRight, CircleCheck, CircleX, Undo2 } from 'lucide-react'
+import { ChevronRight, CircleCheck, CircleX, FileText, Undo2 } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from 'react-router'
@@ -15,7 +15,7 @@ import { useToast } from '@/lib/toast'
 import { useCancelImport, useConfirmImport, useUndoImport } from './api'
 import type { Import } from './api'
 import { Counts } from './Counts'
-import { Issues } from './Issues'
+import { disclosureRow, Issues } from './Issues'
 import { importPaths } from './paths'
 
 interface ReportStepProps {
@@ -83,7 +83,7 @@ function DoneReport({ row, workspace, project }: ReportStepProps) {
           />
         ) : null}
         {report ? (
-          <div className="grid gap-2">
+          <div className="grid">
             <Issues
               tone="skip"
               title={t('issues.skippedDone', { count: report.skipped.length })}
@@ -97,24 +97,24 @@ function DoneReport({ row, workspace, project }: ReportStepProps) {
               issues={report.degraded}
             />
             {report.skipped.length + report.degraded.length === 0 ? (
-              <p className="text-sm text-fg-muted">{t('report.allKept')}</p>
+              <p className="border-b border-border py-2.5 text-sm text-fg-muted">
+                {t('report.allKept')}
+              </p>
             ) : null}
+            {total > 0 ? <CreatedPages row={row} workspace={workspace} project={project} /> : null}
           </div>
-        ) : null}
-        {report && total > 0 ? (
-          <CreatedPages row={row} workspace={workspace} project={project} />
         ) : null}
       </section>
 
-      <div className="flex flex-wrap items-center gap-2 border-t border-border pt-5">
+      <div className="flex flex-wrap items-center gap-2">
         {row.root_page_id ? (
-          <Button asChild variant="primary" size="lg">
+          <Button asChild variant="primary">
             <Link to={pagePaths.page(workspace.slug, project.slug, row.root_page_id)}>
               {t('report.open')}
             </Link>
           </Button>
         ) : null}
-        <Button asChild size="lg" variant="ghost">
+        <Button asChild variant="ghost">
           <Link to={importPaths.start(workspace.slug, project.slug)}>{t('report.another')}</Link>
         </Button>
         {row.undo_until ? (
@@ -122,7 +122,7 @@ function DoneReport({ row, workspace, project }: ReportStepProps) {
             <span className="text-sm text-fg-subtle">
               {t('undo.until', { date: formatDateTime(row.undo_until, i18n.language) })}
             </span>
-            <Button size="lg" onClick={() => setConfirming(true)}>
+            <Button onClick={() => setConfirming(true)}>
               <Undo2 aria-hidden />
               {t('undo.button')}
             </Button>
@@ -180,27 +180,31 @@ function CreatedPages({ row, workspace, project }: ReportStepProps) {
   walk(null, 0)
 
   return (
-    <details className="group rounded-md border border-border bg-surface open:bg-subtle">
-      <summary className="flex min-h-10 cursor-pointer list-none items-center gap-2 rounded-md px-3 py-2 text-sm font-semibold marker:hidden outline-offset-[-2px] hover:bg-subtle [&::-webkit-details-marker]:hidden">
+    <details className="group border-b border-border">
+      <summary className={disclosureRow}>
         <ChevronRight
           aria-hidden
           className="size-3.5 shrink-0 text-fg-subtle transition-transform duration-(--duration-fast) group-open:rotate-90 motion-reduce:transition-none"
         />
         {t('report.created', { count: created.length })}
       </summary>
-      <ul className="max-h-80 overflow-y-auto border-t border-border px-3 py-2 text-sm">
+      <ul className="-mx-1.5 max-h-80 overflow-y-auto pb-3 pl-5.5 text-sm">
         {rows.slice(0, SHOWN).map((entry) => (
           <li key={entry.id} style={{ paddingLeft: Math.min(entry.depth, 8) * 16 }}>
             <Link
               to={pagePaths.page(workspace.slug, project.slug, entry.id)}
-              className={cn('block truncate py-1 text-secondary-text hover:underline')}
+              className={cn(
+                'flex h-7.5 items-center gap-2 rounded-md px-1.5 text-fg transition-colors duration-(--duration-fast) ease-out hover:bg-subtle',
+                'focus-visible:shadow-focus focus-visible:outline-none',
+              )}
             >
-              {entry.title || t('report.untitled')}
+              <FileText aria-hidden className="shrink-0 text-fg-subtle" />
+              <span className="min-w-0 truncate">{entry.title || t('report.untitled')}</span>
             </Link>
           </li>
         ))}
         {rows.length > SHOWN ? (
-          <li className="py-1 text-xs text-fg-subtle">
+          <li className="px-1.5 py-1 text-xs text-fg-subtle">
             {t('report.moreCreated', { count: rows.length - SHOWN })}
           </li>
         ) : null}
@@ -227,17 +231,11 @@ function FailedReport({ row, workspace, project }: ReportStepProps) {
         </Callout>
       ) : null}
       {error ? <FormAlert>{errorMessage(error)}</FormAlert> : null}
-      <div className="flex flex-wrap gap-2 border-t border-border pt-5">
-        <Button
-          variant="primary"
-          size="lg"
-          loading={confirm.isPending}
-          onClick={() => confirm.mutate()}
-        >
+      <div className="flex flex-wrap gap-2">
+        <Button variant="primary" loading={confirm.isPending} onClick={() => confirm.mutate()}>
           {t('report.retry')}
         </Button>
         <Button
-          size="lg"
           variant="ghost"
           loading={cancel.isPending}
           onClick={() =>
@@ -265,12 +263,12 @@ function Ended({
       <p className="max-w-(--measure) text-fg-muted">
         {t(`report.${kind}Help`, { file: row.file_name, project: project.name })}
       </p>
-      <div className="flex flex-wrap gap-2 border-t border-border pt-5">
-        <Button asChild variant="primary" size="lg">
+      <div className="flex flex-wrap gap-2">
+        <Button asChild variant="primary">
           <Link to={importPaths.start(workspace.slug, project.slug)}>{t('report.another')}</Link>
         </Button>
         {kind === 'undone' ? (
-          <Button asChild size="lg">
+          <Button asChild>
             <Link to={pagePaths.trash(workspace.slug, project.slug)}>{t('report.trash')}</Link>
           </Button>
         ) : null}

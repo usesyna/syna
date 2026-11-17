@@ -1,21 +1,24 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { MessageSquareOff, PanelLeft, Shield, SquarePen } from 'lucide-react'
-import { Dialog as DialogPrimitive } from 'radix-ui'
+import { MessageSquareOff, PanelRight, Shield, SquarePen } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useMatch, useNavigate, useSearchParams } from 'react-router'
 import { isApiError } from '@/api/client'
 import { isAdminRole, useDefaultProject, useProjects, useWorkspaces } from '@/api/hooks'
 import { LoadError } from '@/components/LoadError'
-import { Button, IconButton } from '@/components/ui/Button'
+import { Button } from '@/components/ui/Button'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { modKeyLabel } from '@/components/ui/Kbd'
 import { Mark } from '@/components/ui/Mark'
 import { Skeleton } from '@/components/ui/Skeleton'
+import { Tooltip } from '@/components/ui/Tooltip'
 import { iconSm } from '@/components/ui/icon'
 import { MemoryDetail } from '@/features/memories/MemoryDetail'
 import { canEdit } from '@/features/pages/roles'
-import { useCurrentWorkspace, usePageTitle } from '@/features/shell/WorkspaceContext'
+import { DockedPanel } from '@/features/shell/DockedPanel'
+import { useShell } from '@/features/shell/ShellContext'
+import { ToolPage } from '@/features/shell/ToolPage'
+import { TopBarSlot, useCurrentWorkspace, usePageTitle } from '@/features/shell/WorkspaceContext'
 import { useWorkspaceLabel } from '@/features/shell/workspaceLabel'
 import { paths } from '@/lib/paths'
 import { NARROW_SCREEN, useMediaQuery } from '@/lib/useMediaQuery'
@@ -34,13 +37,10 @@ import {
 } from './scope'
 import type { Scope } from './scope'
 import { useSourceTargets } from './sourceLinks'
-import { Turn } from './Turn'
+import { Thread, useFollowAnswer } from './Thread'
 import type { TurnContext, TurnView } from './Turn'
 import { useLiveAnswer } from './useLiveAnswer'
 import type { LiveTurn } from './useLiveAnswer'
-
-// The conversations column docks beside the thread from this width.
-const COLUMN_DOCKED = '(min-width: 64rem)'
 
 export function AskPage() {
   const { t } = useTranslation('ask')
@@ -55,7 +55,6 @@ export function AskPage() {
   const queryClient = useQueryClient()
   const preferences = usePreferences().data
   const narrow = useMediaQuery(NARROW_SCREEN)
-  const docked = useMediaQuery(COLUMN_DOCKED)
   const targets = useSourceTargets()
   const conversation = useConversation(conversationId)
   usePageTitle(
@@ -75,21 +74,29 @@ export function AskPage() {
 
   const [draft, setDraft] = useState('')
   const [sourcesOnly, setSourcesOnly] = useState(false)
-  const [listOpen, setListOpen] = useState(false)
+  // The conversations column: open beside the thread on wide screens unless hidden, on demand below.
+  const [listChoice, setListChoice] = useState<boolean | null>(null)
   const [privacyOpen, setPrivacyOpen] = useState(false)
   const [announcement, setAnnouncement] = useState('')
   // Saved turns keep the key and the searched query of their live turn: no remount, no jump.
   const [kept, setKept] = useState<Record<string, { key: string; query: string | null }>>({})
   const inputRef = useRef<HTMLTextAreaElement>(null)
-  const scroller = useRef<HTMLDivElement>(null)
-  const stick = useRef(true)
+  // The thread scrolls with the sheet; the composer stays pinned to its bottom edge.
+  const { scrollElement: scroller, panelMode } = useShell()
+  const scrollerRef = useRef(scroller)
+  useLayoutEffect(() => {
+    scrollerRef.current = scroller
+  })
   const ownNavigation = useRef(false)
+  // Where the sheet was scrolled when an answer opened its new conversation.
+  const keptScroll = useRef<number | null>(null)
 
   const focusComposer = useCallback((select = false) => {
     requestAnimationFrame(() => {
       const input = inputRef.current
       if (!input || document.querySelector('[role="dialog"][data-state="open"]')) return
-      input.focus()
+      // The composer is pinned in view: focusing it must never scroll the sheet or the frame.
+      input.focus({ preventScroll: true })
       if (select) input.select()
     })
   }, [])
@@ -113,6 +120,7 @@ export function AskPage() {
     void queryClient.invalidateQueries({ queryKey: askKeys.conversations })
     if (id !== conversationId) {
       ownNavigation.current = true
+      keptScroll.current = scrollerRef.current?.scrollTop ?? null
       // Outside a transition: the next question must already see the new address.
       void navigate(askPaths.conversation(workspace.slug, id), {
         replace: !conversationId,
@@ -132,6 +140,13 @@ export function AskPage() {
   })
   const { reset } = live
 
+  // Follows the answer while it is written, unless the person scrolled up to read.
+  const savedTurns = conversationId ? (conversation.data?.turns.length ?? 0) : 0
+  const followingRef = useFollowAnswer(
+    scroller,
+    `${savedTurns}:${live.live?.phase ?? ''}:${live.live?.sources?.length ?? -1}:${live.live?.text.length ?? 0}`,
+  )
+
   // A conversation of another workspace opens there, where its sources and scope belong.
   const elsewhere = workspaces.find(
     (item) => item.id === conversation.data?.workspace_id && item.id !== workspace.id,
@@ -142,15 +157,21 @@ export function AskPage() {
     }
   }, [elsewhere, conversationId, navigate])
 
-  // Opening another conversation leaves the one being answered.
+  // Opening another conversation leaves the one being answered, and shows its newest answer.
+  // A new page starts at the top of the sheet (the shell scrolls it there before this runs):
+  // the conversation an answer just created keeps the place it was read at instead.
   useEffect(() => {
+    const element = scrollerRef.current
     if (ownNavigation.current) {
       ownNavigation.current = false
+      if (element && keptScroll.current !== null) element.scrollTo({ top: keptScroll.current })
+      keptScroll.current = null
       return
     }
     reset()
-    stick.current = true
-  }, [conversationId, reset])
+    followingRef.current = true
+    element?.scrollTo({ top: element.scrollHeight })
+  }, [conversationId, reset, followingRef])
 
   const ask = (text: string, options: { scope?: Scope; fresh?: boolean } = {}) => {
     const question = text.trim()
@@ -163,7 +184,7 @@ export function AskPage() {
         flushSync: true,
       })
     }
-    stick.current = true
+    followingRef.current = true
     setDraft('')
     setAnnouncement(t('live.asking'))
     void live.ask({
@@ -205,12 +226,6 @@ export function AskPage() {
   }))
   if (live.live) views.push({ ...live.live, turn: null })
 
-  // Follows the answer while it is written, unless the person scrolled up to read.
-  useLayoutEffect(() => {
-    const element = scroller.current
-    if (element && stick.current) element.scrollTop = element.scrollHeight
-  }, [live.live?.text, live.live?.phase, live.live?.sources, turns.length])
-
   const openSource = (source: AskSource) => {
     const found = targets.target(source)
     if (found.kind === 'link') void navigate(found.href)
@@ -231,7 +246,7 @@ export function AskPage() {
   }
 
   const startNew = () => {
-    setListOpen(false)
+    if (panelMode !== 'docked') setListChoice(false)
     setDraft('')
     void navigate(`${paths.ask(workspace.slug)}?${scopeParams(new URLSearchParams(), scope)}`)
     focusComposer()
@@ -258,171 +273,124 @@ export function AskPage() {
   const list = (
     <Conversations
       currentId={conversationId}
-      onNew={startNew}
       onDeletedCurrent={startNew}
       onPrivacy={() => {
-        setListOpen(false)
+        if (panelMode !== 'docked') setListChoice(false)
         setPrivacyOpen(true)
       }}
       seesHealth={seesHealth}
+      onClose={() => setListChoice(false)}
     />
   )
 
+  const listOpen = (listChoice ?? panelMode === 'docked') && !panelItem
+
   return (
-    <div className="flex h-full min-h-0">
-      {docked ? (
-        <aside
-          aria-label={t('list.title')}
-          className="flex w-68 shrink-0 flex-col border-r border-border bg-panel"
-        >
-          {list}
-        </aside>
-      ) : (
-        <DialogPrimitive.Root open={listOpen} onOpenChange={setListOpen}>
-          <DialogPrimitive.Portal>
-            <DialogPrimitive.Overlay className="fixed inset-0 z-40 bg-overlay" />
-            <DialogPrimitive.Content
-              aria-describedby={undefined}
-              onOpenAutoFocus={(event) => {
-                // Straight to the search, without a tooltip popping on the first button.
-                event.preventDefault()
-                document.querySelector<HTMLElement>('[role="dialog"] input[type="search"]')?.focus()
-              }}
-              className="fixed inset-y-0 left-0 z-40 flex w-80 max-w-[calc(100vw-3rem)] flex-col bg-panel shadow-dialog outline-none transition-[opacity,translate] duration-(--duration-base) ease-out starting:-translate-x-3 starting:opacity-0 motion-reduce:transition-none"
-            >
-              <DialogPrimitive.Title className="sr-only">{t('list.title')}</DialogPrimitive.Title>
-              {list}
-            </DialogPrimitive.Content>
-          </DialogPrimitive.Portal>
-        </DialogPrimitive.Root>
-      )}
-
-      <div className="flex min-w-0 flex-1 flex-col">
-        {docked ? null : (
-          <div className="flex shrink-0 items-center gap-1 border-b border-border px-3 py-1.5">
-            <Button variant="ghost" size="sm" onClick={() => setListOpen(true)}>
-              <PanelLeft aria-hidden />
-              {t('list.title')}
-            </Button>
-            <IconButton
-              label={t('list.new')}
-              icon={<SquarePen aria-hidden />}
-              onClick={startNew}
-              className="ml-auto"
-            />
-          </div>
+    <ToolPage mode="scroll" className="[overflow-anchor:none]">
+      <TopBarSlot slot="actions">
+        <Tooltip content={t('list.new')} shortcut={`${modKeyLabel()}J`}>
+          <Button variant="ghost" size="sm" onClick={startNew}>
+            <SquarePen aria-hidden />
+            <span className="max-sm:sr-only">{t('list.new')}</span>
+          </Button>
+        </Tooltip>
+        {listOpen ? null : (
+          <Button variant="ghost" size="sm" onClick={() => setListChoice(true)}>
+            <PanelRight aria-hidden />
+            <span className="max-sm:sr-only">{t('list.show')}</span>
+          </Button>
         )}
+      </TopBarSlot>
 
-        <div
-          ref={scroller}
-          onScroll={(event) => {
-            const element = event.currentTarget
-            stick.current = element.scrollHeight - element.scrollTop - element.clientHeight < 72
-          }}
-          className="min-h-0 flex-1 overflow-y-auto [overflow-anchor:none]"
-        >
-          <div className="mx-auto w-full max-w-[calc(var(--measure)+4rem)] px-5 pt-8 pb-12 sm:px-8 sm:pt-12">
-            {notFound ? (
-              <EmptyState
-                icon={MessageSquareOff}
-                titleAs="h2"
-                title={t('notFound.title')}
-                description={t('notFound.body')}
-                actions={
-                  <Button variant="primary" onClick={startNew}>
-                    {t('list.new')}
-                  </Button>
-                }
-              />
-            ) : conversationId && conversation.isError ? (
-              <LoadError error={conversation.error} onRetry={() => void conversation.refetch()} />
-            ) : conversationId && conversation.isPending && !live.live ? (
-              <ThreadSkeleton />
-            ) : views.length ? (
-              <div className="grid gap-12">
-                {views.map((view, index) => (
-                  <div
-                    key={view.key}
-                    className={index ? 'border-t border-border pt-10' : undefined}
-                  >
-                    <Turn view={view} context={context} />
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <Welcome
-                projectId={scope.kind === 'project' ? scope.project.id : defaultProject?.id}
-                onAsk={(question) => ask(question)}
-              />
-            )}
-          </div>
-        </div>
+      <div className="mx-auto w-full max-w-[calc(var(--measure)+4rem)] flex-1 px-4 pt-6 pb-10 sm:px-8 sm:pt-10">
+        {notFound ? (
+          <EmptyState
+            icon={MessageSquareOff}
+            titleAs="h2"
+            title={t('notFound.title')}
+            description={t('notFound.body')}
+            actions={
+              <Button variant="primary" onClick={startNew}>
+                {t('list.new')}
+              </Button>
+            }
+          />
+        ) : conversationId && conversation.isError ? (
+          <LoadError error={conversation.error} onRetry={() => void conversation.refetch()} />
+        ) : conversationId && conversation.isPending && !live.live ? (
+          <ThreadSkeleton />
+        ) : views.length ? (
+          <Thread views={views} context={context} />
+        ) : (
+          <Welcome
+            projectId={scope.kind === 'project' ? scope.project.id : defaultProject?.id}
+            onAsk={(question) => ask(question)}
+          />
+        )}
+      </div>
 
-        <div className="shrink-0 px-4 pt-2 pb-4 sm:px-8">
-          <div className="mx-auto w-full max-w-(--measure)">
-            <Composer
-              inputRef={inputRef}
-              value={draft}
-              onChange={setDraft}
-              onSubmit={() => ask(draft)}
-              onStop={live.stop}
-              busy={live.busy}
-              onEditLast={lastQuestion ? () => setDraft(lastQuestion) : undefined}
-              sourcesOnly={sourcesOnly}
-              onSourcesOnly={setSourcesOnly}
-              notice={live.notice}
-              onNoticeDone={live.clearNotice}
-              placeholder={views.length ? t('composer.followUp') : t('composer.placeholder')}
-              scope={
-                <ScopeMenu
-                  scope={scope}
-                  locked={Boolean(conversationId)}
-                  workspaceName={workspaceName}
-                  projects={projects ?? []}
-                  onChange={(next) => setParams(scopeParams(params, next), { replace: true })}
-                />
-              }
-            />
-          </div>
+      {/* Pinned to the bottom of the sheet: the thread scrolls under the glass. */}
+      <div className="sticky bottom-0 z-(--z-bar) px-2 pb-2 sm:px-6 sm:pb-4">
+        <div className="mx-auto w-full max-w-[calc(var(--measure)+2rem)]">
+          <Composer
+            inputRef={inputRef}
+            value={draft}
+            onChange={setDraft}
+            onSubmit={() => ask(draft)}
+            onStop={live.stop}
+            busy={live.busy}
+            onEditLast={lastQuestion ? () => setDraft(lastQuestion) : undefined}
+            sourcesOnly={sourcesOnly}
+            onSourcesOnly={setSourcesOnly}
+            notice={live.notice}
+            onNoticeDone={live.clearNotice}
+            placeholder={views.length ? t('composer.followUp') : t('composer.placeholder')}
+            scope={
+              <ScopeMenu
+                scope={scope}
+                locked={Boolean(conversationId)}
+                workspaceName={workspaceName}
+                projects={projects ?? []}
+                onChange={(next) => setParams(scopeParams(params, next), { replace: true })}
+              />
+            }
+          />
         </div>
       </div>
 
-      {!narrow ? (
-        <DialogPrimitive.Root
-          open={Boolean(panelItem)}
-          onOpenChange={(open) => {
-            if (!open) closePanel()
-          }}
-        >
-          <DialogPrimitive.Portal>
-            <DialogPrimitive.Overlay className="fixed inset-0 z-40 bg-overlay" />
-            <DialogPrimitive.Content
-              data-memory-sheet
-              aria-describedby={undefined}
-              className="fixed inset-y-0 right-0 z-40 w-120 max-w-full overflow-y-auto bg-panel shadow-dialog outline-none transition-[opacity,translate] duration-(--duration-base) ease-out starting:translate-x-4 starting:opacity-0 motion-reduce:transition-none"
-            >
-              <DialogPrimitive.Title className="sr-only">
-                {t('sources.panel')}
-              </DialogPrimitive.Title>
-              {panelItem ? (
-                <MemoryDetail
-                  key={panelItem}
-                  itemId={panelItem}
-                  variant="panel"
-                  hrefFor={(itemId) => paths.memory(workspace.slug, itemId)}
-                  onClose={closePanel}
-                />
-              ) : null}
-            </DialogPrimitive.Content>
-          </DialogPrimitive.Portal>
-        </DialogPrimitive.Root>
-      ) : null}
+      <DockedPanel
+        label={t('list.title')}
+        open={listOpen}
+        onOpenChange={(open) => setListChoice(open)}
+        className="overflow-hidden"
+      >
+        {list}
+      </DockedPanel>
+
+      {/* A source opens beside the answer, in place of the conversations. */}
+      <DockedPanel
+        label={t('sources.panel')}
+        open={Boolean(panelItem) && !narrow}
+        onOpenChange={(open) => {
+          if (!open) closePanel()
+        }}
+      >
+        {panelItem ? (
+          <MemoryDetail
+            key={panelItem}
+            itemId={panelItem}
+            variant="panel"
+            hrefFor={(itemId) => paths.memory(workspace.slug, itemId)}
+            onClose={closePanel}
+          />
+        ) : null}
+      </DockedPanel>
 
       <PrivacyDialog open={privacyOpen} onOpenChange={setPrivacyOpen} />
       <div aria-live="polite" className="sr-only">
         {announcement}
       </div>
-    </div>
+    </ToolPage>
   )
 }
 

@@ -108,10 +108,30 @@ export function FilterMenu({
 interface FilterBarProps {
   filters: MemoryFilters
   onChange: (filters: MemoryFilters) => void
-  searchRef?: RefObject<HTMLInputElement | null>
 }
 
-export function FilterBar({ filters, onChange, searchRef }: FilterBarProps) {
+/** The text filter: beside the page title on wide screens, above the chips on a phone. */
+export function FilterSearch({
+  filters,
+  onChange,
+  searchRef,
+  className,
+}: FilterBarProps & { searchRef?: RefObject<HTMLInputElement | null>; className?: string }) {
+  const { t } = useTranslation('memories')
+  return (
+    <SearchField
+      ref={searchRef}
+      shortcut="/"
+      label={t('filters.text')}
+      placeholder={t('filters.textPlaceholder')}
+      value={filters.q ?? ''}
+      onValueChange={(q) => onChange({ ...filters, q: q || undefined })}
+      className={className}
+    />
+  )
+}
+
+export function FilterBar({ filters, onChange }: FilterBarProps) {
   const { t } = useTranslation('memories')
   const { t: tCommon } = useTranslation()
   const workspace = useCurrentWorkspace()
@@ -123,15 +143,6 @@ export function FilterBar({ filters, onChange, searchRef }: FilterBarProps) {
 
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <SearchField
-        ref={searchRef}
-        shortcut="/"
-        label={t('filters.text')}
-        placeholder={t('filters.textPlaceholder')}
-        value={filters.q ?? ''}
-        onValueChange={(q) => set({ q: q || undefined })}
-        className="w-full sm:w-64"
-      />
       <div
         role="group"
         aria-label={t('filters.label')}

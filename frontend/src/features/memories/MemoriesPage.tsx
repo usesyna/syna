@@ -16,10 +16,11 @@ import type { Arrival } from '@/features/files/UploadDialog'
 import { DockedPanel } from '@/features/shell/DockedPanel'
 import { useShell } from '@/features/shell/ShellContext'
 import { TopBarSlot, useCurrentWorkspace, usePageTitle } from '@/features/shell/WorkspaceContext'
+import { formatNumber } from '@/lib/format'
 import { paths } from '@/lib/paths'
 import { useInvalidateMemory, useMemoryItems, useWritableProjects } from './api'
 import type { MemoryItem } from './api'
-import { FilterBar } from './FilterBar'
+import { FilterBar, FilterSearch } from './FilterBar'
 import { hasFilters, readFilters, writeFilters } from './filters'
 import type { MemoryFilters } from './filters'
 import { useShortcuts } from './keys'
@@ -32,7 +33,7 @@ import { UndoToast } from './UndoToast'
 import type { UndoMessage } from './UndoToast'
 
 export function MemoriesPage() {
-  const { t } = useTranslation('memories')
+  const { t, i18n } = useTranslation('memories')
   const { t: tFiles } = useTranslation('files')
   const workspace = useCurrentWorkspace()
   const me = useMe().data
@@ -224,14 +225,23 @@ export function MemoriesPage() {
         ) : null}
       </TopBarSlot>
       <div className="relative min-w-0">
-        <header className="px-4 pt-4 sm:px-8 sm:pt-6">
-          <h1 className="font-display text-3xl leading-tight font-bold tracking-display">
-            {t('title')}
-          </h1>
-          <p className="mt-1.5 max-w-[62ch] text-fg-muted max-sm:hidden">{t('leadShort')}</p>
+        {/* The text filter sits beside the title while both fit, so the chips keep one row. */}
+        <header className="flex flex-wrap items-start gap-x-8 gap-y-4 px-4 pt-4 sm:px-8 sm:pt-6">
+          <div className="min-w-0 flex-[1_1_22rem]">
+            <h1 className="font-display text-3xl leading-tight font-bold tracking-display">
+              {t('title')}
+            </h1>
+            <p className="mt-1.5 max-w-[62ch] text-fg-muted max-sm:hidden">{t('leadShort')}</p>
+          </div>
+          <FilterSearch
+            filters={filters}
+            onChange={setFilters}
+            searchRef={searchRef}
+            className="w-full sm:mt-1.5 sm:w-60"
+          />
         </header>
-        <div className="px-4 pt-5 pb-4 sm:px-8">
-          <FilterBar filters={filters} onChange={setFilters} searchRef={searchRef} />
+        <div className="px-4 pt-4 pb-4 sm:px-8 sm:pt-5">
+          <FilterBar filters={filters} onChange={setFilters} />
         </div>
 
         {list.isPending ? (
@@ -246,6 +256,12 @@ export function MemoriesPage() {
               hrefFor={hrefFor}
               scrollElement={scroller}
               onEndReached={loadMore}
+              count={t(hasFilters(filters) ? 'list.matches' : 'list.count', {
+                count: list.items.length,
+                shown: hasNextPage
+                  ? `${formatNumber(list.items.length, i18n.language)}+`
+                  : formatNumber(list.items.length, i18n.language),
+              })}
             />
             <footer className="flex h-14 items-center justify-center gap-2 px-5 text-xs text-fg-subtle">
               {isFetchingNextPage ? (

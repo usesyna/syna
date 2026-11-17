@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useParams, useSearchParams } from 'react-router'
 import { ArrowLeft, Lock } from 'lucide-react'
@@ -6,7 +6,6 @@ import { isApiError } from '@/api/client'
 import { useProjects } from '@/api/hooks'
 import type { Project, Workspace } from '@/api/hooks'
 import { LoadError } from '@/components/LoadError'
-import { Page } from '@/components/Page'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { Skeleton } from '@/components/ui/Skeleton'
 import { canEditIn } from '@/features/pages/roles'
@@ -32,6 +31,11 @@ function useImportProject() {
   return { workspace, projects, project: projects.data?.find((item) => item.slug === slug) }
 }
 
+/**
+ * The frame of every step: the way back, the title of the step and where it
+ * stands among the four. When the step changes, focus moves to its title, so
+ * a screen reader hears where the import is now.
+ */
 function Frame({
   workspace,
   project,
@@ -48,25 +52,41 @@ function Frame({
   children: React.ReactNode
 }) {
   const { t } = useTranslation('imports')
+  const heading = useRef<HTMLHeadingElement>(null)
+  const shown = useRef<Step | null>(null)
+
+  useEffect(() => {
+    // Not on the first step of a fresh visit: there the page has just opened.
+    if (shown.current !== step && (shown.current !== null || step !== 'source')) {
+      heading.current?.focus({ preventScroll: true })
+    }
+    shown.current = step
+  }, [step])
+
   return (
-    <Page
-      eyebrow={
+    <div className="mx-auto w-full max-w-200 px-5 pt-6 pb-16 sm:px-10 sm:pt-8">
+      <header>
         <Link
           to={paths.project(workspace.slug, project.slug)}
-          className="inline-flex items-center gap-1 font-medium hover:text-fg hover:underline"
+          className="-ml-1.5 inline-flex h-6.5 items-center gap-1 rounded-sm px-1.5 text-sm text-fg-subtle transition-colors duration-(--duration-fast) ease-out hover:bg-subtle hover:text-fg focus-visible:shadow-focus focus-visible:outline-none"
         >
           <ArrowLeft aria-hidden className="size-3.5" />
           {t('back', { project: project.name })}
         </Link>
-      }
-      title={title}
-      lead={lead}
-    >
-      <div className="mb-8">
+        <h1
+          ref={heading}
+          tabIndex={-1}
+          className="mt-2 font-display text-3xl leading-tight font-bold tracking-display text-balance outline-none"
+        >
+          {title}
+        </h1>
+        {lead ? <p className="mt-2 max-w-(--measure) text-fg-muted">{lead}</p> : null}
+      </header>
+      <div className="mt-6 mb-8 border-b border-border pb-4">
         <Stepper current={step} />
       </div>
       {children}
-    </Page>
+    </div>
   )
 }
 

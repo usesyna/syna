@@ -22,6 +22,62 @@ export function useNow(interval = 30_000): number {
   return now
 }
 
+/** The side padding of every sources page, so rows can run to the edges of the sheet. */
+export const gutter = 'px-4 sm:px-8'
+
+/**
+ * The frame of a sources page, like the other lists of the shell: the title on
+ * the left under the top bar, an optional control beside it, then the content.
+ * The content is not padded, so lists can run edge to edge; add `gutter` to
+ * what should line up with the title.
+ */
+export function SourcesFrame({
+  title,
+  eyebrow,
+  lead,
+  leading,
+  meta,
+  aside,
+  children,
+}: {
+  title: ReactNode
+  eyebrow?: ReactNode
+  lead?: ReactNode
+  /** Before the title, such as the glyph of the connector. */
+  leading?: ReactNode
+  /** Under the title, before the lead. */
+  meta?: ReactNode
+  /** Beside the title on wide screens, under it on a phone, such as a search field. */
+  aside?: ReactNode
+  children?: ReactNode
+}) {
+  return (
+    <div className="pb-16">
+      <header className={cn(gutter, 'flex flex-wrap items-start gap-x-6 gap-y-4 pt-4 sm:pt-6')}>
+        <div className="flex min-w-0 flex-1 basis-80 items-start gap-4">
+          {leading}
+          <div className="min-w-0">
+            {eyebrow ? <p className="mb-0.5 text-sm text-fg-subtle">{eyebrow}</p> : null}
+            <h1 className="font-display text-3xl leading-tight font-bold tracking-display text-balance">
+              {title}
+            </h1>
+            {meta ? (
+              <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-fg-muted">
+                {meta}
+              </div>
+            ) : null}
+            {lead ? <p className="mt-1.5 max-w-[62ch] text-fg-muted">{lead}</p> : null}
+          </div>
+        </div>
+        {aside ? (
+          <div className="flex shrink-0 items-center gap-2 max-sm:w-full">{aside}</div>
+        ) : null}
+      </header>
+      {children ? <div className="mt-6">{children}</div> : null}
+    </div>
+  )
+}
+
 /** "3 minutes ago", with the exact time on hover. */
 export function When({ value, now }: { value: string; now: number }) {
   const { i18n } = useTranslation()
@@ -39,7 +95,7 @@ export function ConnectorGlyph({
   className,
 }: {
   connector: string
-  size?: 'md' | 'lg'
+  size?: 'sm' | 'md' | 'lg'
   className?: string
 }) {
   const { icon: Icon, vars } = connectorLook(connector)
@@ -48,8 +104,12 @@ export function ConnectorGlyph({
       aria-hidden
       className={cn(
         vars,
-        'grid shrink-0 place-items-center rounded-sm bg-(--source-soft) text-(--source)',
-        size === 'lg' ? 'size-10' : 'size-8',
+        'grid shrink-0 place-items-center bg-(--source-soft) text-(--source)',
+        size === 'lg'
+          ? 'size-10 rounded-md'
+          : size === 'md'
+            ? 'size-8 rounded-sm'
+            : 'size-7 rounded-sm',
         className,
       )}
     >

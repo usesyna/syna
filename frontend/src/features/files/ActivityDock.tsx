@@ -8,7 +8,8 @@ import {
   TriangleAlert,
   X,
 } from 'lucide-react'
-import { useId, useState } from 'react'
+import { useId, useLayoutEffect, useState } from 'react'
+import { createPortal } from 'react-dom'
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
@@ -19,6 +20,7 @@ import { LevelTag } from '@/components/LevelTag'
 import { Button, IconButton } from '@/components/ui/Button'
 import { iconSm } from '@/components/ui/icon'
 import { Skeleton } from '@/components/ui/Skeleton'
+import { useShell } from '@/features/shell/ShellContext'
 import { cn } from '@/lib/cn'
 import { formatBytes } from '@/lib/format'
 import { paths } from '@/lib/paths'
@@ -62,7 +64,9 @@ export function ActivityDock() {
   const entries = useUploads()
   const [folded, setFolded] = useState(false)
   const [seen, setSeen] = useState(0)
+  const [dock, setDock] = useState<HTMLElement | null>(null)
   const panelId = useId()
+  useRoomBelow(dock, useShell().scrollElement)
 
   // New files unfold the dock: the person just asked for them.
   if (entries.length > seen) setFolded(false)
@@ -114,22 +118,31 @@ export function ActivityDock() {
     else groups.push([entry])
   }
 
-  return (
+  // Portalled to the body like every floating layer, so nothing in the shell clips it.
+  return createPortal(
     <section
+      ref={setDock}
       aria-label={t('dock.label')}
       className={cn(
-        'fixed bottom-4 left-4 z-40 w-96 max-w-[calc(100vw-2rem)] lg:left-[calc(var(--sidebar-width)+1.5rem)]',
-        'overflow-hidden rounded-lg border border-border-strong bg-raised text-fg shadow-pop',
-        'transition-[opacity,translate] duration-(--duration-base) ease-out starting:translate-y-2 starting:opacity-0 motion-reduce:transition-none',
+        'glass fixed right-2 bottom-2 left-2 z-(--z-float) overflow-hidden rounded-lg text-fg',
+        'min-[761px]:right-auto min-[761px]:bottom-[calc(var(--shell-gap)+var(--space-3))] min-[761px]:left-[calc(var(--sidebar-width)+2*var(--shell-gap)+var(--space-3))] min-[761px]:w-96',
+        'origin-bottom-left anim-pop',
+        // Under a modal layer the dock steps aside: the veil covers it anyway, and
+        // the screen keeps to its budget of blurred layers.
+        '[body:has(.veil[data-state=open])_&]:invisible',
       )}
     >
-      <div className="flex items-center gap-1 pr-1.5 pl-3">
+      <div className="flex items-center gap-1 p-1">
         <button
           type="button"
           aria-expanded={!folded}
           aria-controls={panelId}
           onClick={() => setFolded(!folded)}
-          className="flex min-h-11 min-w-0 flex-1 cursor-pointer items-center gap-2.5 py-2 text-left outline-offset-[-2px]"
+          className={cn(
+            'press flex min-h-10 min-w-0 flex-1 cursor-pointer items-center gap-2.5 rounded-md px-2 py-1.5 text-left',
+            'transition-colors duration-(--duration-fast) ease-out hover:bg-glass-hover',
+            'focus-visible:shadow-focus focus-visible:outline-none',
+          )}
         >
           <span className="min-w-0 flex-1">
             <span role="status" className="block truncate text-sm font-semibold">
@@ -163,24 +176,48 @@ export function ActivityDock() {
           aria-valuemin={0}
           aria-valuemax={100}
           aria-valuenow={Math.round(shown * 100)}
-          className="h-0.5 bg-muted"
+          className="mx-3 mb-1.5 h-0.5 overflow-hidden rounded-full bg-glass-active"
         >
           <div
-            className="h-full bg-secondary transition-[width] duration-(--duration-base) ease-out motion-reduce:transition-none"
+            className="h-full rounded-full bg-secondary transition-[width] duration-(--duration-base) ease-out motion-reduce:transition-none"
             style={{ width: `${shown * 100}%` }}
           />
         </div>
       ) : null}
       {folded ? null : (
-        <div id={panelId} className="max-h-80 overflow-y-auto border-t border-border">
+        <div
+          id={panelId}
+          className="grid max-h-[min(20rem,45dvh)] gap-2 overflow-y-auto border-t border-glass-divider p-1 pb-1.5"
+        >
           {groups.map((group) => (
             <UploadGroup key={group[0]!.batchId} entries={group} fileOf={fileOf} />
           ))}
           <ImportActivityRows items={imports.items} />
         </div>
       )}
-    </section>
+    </section>,
+    document.body,
   )
+}
+
+/**
+ * Keeps the last rows of the page clear of the dock: the page that scrolls
+ * under it ends with as much room as the dock takes, for as long as it shows.
+ */
+function useRoomBelow(dock: HTMLElement | null, main: HTMLElement | null) {
+  useLayoutEffect(() => {
+    if (!dock || !main) return
+    const update = () => {
+      main.style.setProperty('padding-bottom', `calc(${dock.offsetHeight}px + 2 * var(--space-4))`)
+    }
+    update()
+    const observer = new ResizeObserver(update)
+    observer.observe(dock)
+    return () => {
+      observer.disconnect()
+      main.style.removeProperty('padding-bottom')
+    }
+  }, [dock, main])
 }
 
 function UploadGroup({
@@ -197,13 +234,13 @@ function UploadGroup({
     target.levelRank === null ? undefined : levels?.find((item) => item.rank === target.levelRank)
   return (
     <div>
-      <p className="flex items-center gap-2 bg-subtle px-3 py-1.5 text-xs text-fg-muted">
+      <p className="flex items-center gap-2 px-2 pt-1.5 pb-1 text-xs text-fg-subtle">
         <span className="min-w-0 flex-1 truncate font-semibold">
           {t('dock.into', { project: target.projectName })}
         </span>
         {level ? <LevelTag level={level} /> : null}
       </p>
-      <ul className="divide-y divide-border">
+      <ul className="grid gap-px">
         {entries.map((entry) => (
           <UploadRow key={entry.id} entry={entry} file={fileOf.get(entry.id)} />
         ))}
@@ -224,6 +261,8 @@ function UploadRow({ entry, file }: { entry: UploadEntry; file: MemoryFile | und
   let help: string | null = null
   let icon: ReactNode = null
   let actions: ReactNode = null
+  // A way to fix what went wrong, under the explanation: room for its label even on a phone.
+  let fix: ReactNode = null
 
   const dismiss = (
     <IconButton
@@ -268,27 +307,23 @@ function UploadRow({ entry, file }: { entry: UploadEntry; file: MemoryFile | und
       tone = 'danger'
       help = uploadError(entry.error, t)
       icon = <TriangleAlert aria-hidden className={cn(iconSm, 'text-danger-text')} />
-      actions = (
-        <>
-          <Button size="xs" onClick={() => manager.retry(entry.id)}>
-            <RotateCcw aria-hidden className={iconSm} />
-            {t('row.retryUpload')}
-          </Button>
-          {dismiss}
-        </>
+      fix = (
+        <Button size="xs" onClick={() => manager.retry(entry.id)}>
+          <RotateCcw aria-hidden className={iconSm} />
+          {t('row.retryUpload')}
+        </Button>
       )
+      actions = dismiss
       break
     case 'cancelled':
       status = t('row.cancelled')
-      actions = (
-        <>
-          <Button size="xs" onClick={() => manager.retry(entry.id)}>
-            <RotateCcw aria-hidden className={iconSm} />
-            {t('row.retryUpload')}
-          </Button>
-          {dismiss}
-        </>
+      fix = (
+        <Button size="xs" onClick={() => manager.retry(entry.id)}>
+          <RotateCcw aria-hidden className={iconSm} />
+          {t('row.retryUpload')}
+        </Button>
       )
+      actions = dismiss
       break
     case 'stored': {
       const open = entry.itemId
@@ -312,14 +347,15 @@ function UploadRow({ entry, file }: { entry: UploadEntry; file: MemoryFile | und
         }
       }
       const settled = file && !isPending(file.extraction.state)
+      fix =
+        file && canRetry(file.extraction.state) ? (
+          <Button size="xs" loading={retry.isPending} onClick={() => retry.mutate(file.item.id)}>
+            <RotateCcw aria-hidden className={iconSm} />
+            {t('row.retryReading')}
+          </Button>
+        ) : null
       actions = (
         <>
-          {file && canRetry(file.extraction.state) ? (
-            <Button size="xs" loading={retry.isPending} onClick={() => retry.mutate(file.item.id)}>
-              <RotateCcw aria-hidden className={iconSm} />
-              {t('row.retryReading')}
-            </Button>
-          ) : null}
           {open ? (
             <Button asChild size="xs" variant="ghost">
               <Link to={open}>{t('row.open')}</Link>
@@ -335,13 +371,13 @@ function UploadRow({ entry, file }: { entry: UploadEntry; file: MemoryFile | und
   const reading = entry.phase === 'stored' && isPending(file?.extraction.state)
 
   return (
-    <li className="grid gap-1 px-3 py-2">
-      <div className="flex items-center gap-2.5">
-        <FileKindIcon
-          kind={(file?.file_type as FileKind | undefined) ?? entry.kind}
-          className="shrink-0 text-fg-subtle"
-        />
-        <div className="min-w-0 flex-1">
+    <li className="flex gap-2.5 rounded-md px-2 py-1.5 transition-colors duration-(--duration-fast) ease-out hover:bg-glass-hover">
+      <FileKindIcon
+        kind={(file?.file_type as FileKind | undefined) ?? entry.kind}
+        className="mt-0.5 shrink-0 text-fg-subtle"
+      />
+      <div className="grid min-w-0 flex-1 gap-1">
+        <div>
           <p className="truncate text-sm font-medium" title={entry.file.name}>
             {entry.file.name}
           </p>
@@ -353,28 +389,29 @@ function UploadRow({ entry, file }: { entry: UploadEntry; file: MemoryFile | und
             </span>
           </p>
         </div>
-        {actions ? <div className="flex shrink-0 items-center gap-1">{actions}</div> : null}
-      </div>
-      {entry.phase === 'sending' || entry.phase === 'saving' ? (
-        <div
-          role="progressbar"
-          aria-label={entry.file.name}
-          aria-valuemin={0}
-          aria-valuemax={100}
-          aria-valuenow={entry.phase === 'saving' ? undefined : percent}
-          className="ml-6.5 h-1 overflow-hidden rounded-full bg-muted"
-        >
+        {entry.phase === 'sending' || entry.phase === 'saving' ? (
           <div
-            className={cn(
-              'h-full rounded-full bg-secondary transition-[width] duration-(--duration-fast) ease-out motion-reduce:transition-none',
-              entry.phase === 'saving' && 'motion-safe:animate-pulse',
-            )}
-            style={{ width: `${percent}%` }}
-          />
-        </div>
-      ) : null}
-      {reading ? <Skeleton className="ml-6.5 h-1 w-1/2" /> : null}
-      {help ? <p className="ml-6.5 text-xs leading-snug text-fg-muted">{help}</p> : null}
+            role="progressbar"
+            aria-label={entry.file.name}
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={entry.phase === 'saving' ? undefined : percent}
+            className="h-1 overflow-hidden rounded-full bg-glass-active"
+          >
+            <div
+              className={cn(
+                'h-full rounded-full bg-secondary transition-[width] duration-(--duration-fast) ease-out motion-reduce:transition-none',
+                entry.phase === 'saving' && 'motion-safe:animate-pulse',
+              )}
+              style={{ width: `${percent}%` }}
+            />
+          </div>
+        ) : null}
+        {reading ? <Skeleton className="h-1 w-1/2" /> : null}
+        {help ? <p className="text-xs leading-snug text-fg-muted">{help}</p> : null}
+        {fix ? <div className="flex flex-wrap gap-1 pt-0.5">{fix}</div> : null}
+      </div>
+      {actions ? <div className="flex shrink-0 items-start gap-1">{actions}</div> : null}
     </li>
   )
 }

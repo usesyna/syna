@@ -80,8 +80,8 @@ export function ImportActivityRows({ items }: { items: ImportItem[] }) {
   if (items.length === 0) return null
   return (
     <div>
-      <p className="bg-subtle px-3 py-1.5 text-xs font-semibold text-fg-muted">{t('dock.label')}</p>
-      <ul className="divide-y divide-border">
+      <p className="px-2 pt-1.5 pb-1 text-xs font-semibold text-fg-subtle">{t('dock.label')}</p>
+      <ul className="grid gap-px">
         {items.map((item) => (
           <ImportRow key={item.follow.id} item={item} />
         ))}
@@ -120,10 +120,10 @@ function ImportRow({ item: { follow, row } }: { item: ImportItem }) {
   }
 
   return (
-    <li className="grid gap-1 px-3 py-2">
-      <div className="flex items-center gap-2.5">
-        <FileArchive aria-hidden className={cn(iconSm, 'shrink-0 text-fg-subtle')} />
-        <div className="min-w-0 flex-1">
+    <li className="flex gap-2.5 rounded-md px-2 py-1.5 transition-colors duration-(--duration-fast) ease-out hover:bg-glass-hover">
+      <FileArchive aria-hidden className={cn(iconSm, 'mt-0.5 shrink-0 text-fg-subtle')} />
+      <div className="grid min-w-0 flex-1 gap-1">
+        <div>
           <p className="truncate text-sm font-medium" title={follow.fileName}>
             {t('dock.from', { source: t(`source.${follow.format}.name`) })}
           </p>
@@ -140,41 +140,41 @@ function ImportRow({ item: { follow, row } }: { item: ImportItem }) {
             <span className="min-w-0 truncate">{status}</span>
           </p>
         </div>
-        <div className="flex shrink-0 items-center gap-1">
-          <Button asChild size="xs" variant="ghost">
-            <Link to={href}>{running ? t('dock.open') : t('dock.report')}</Link>
-          </Button>
-          {running ? null : (
-            <IconButton
-              label={t('dock.dismiss', { name: follow.fileName })}
-              tooltip={false}
-              size="xs"
-              icon={<X aria-hidden className={iconSm} />}
-              onClick={() => unfollow(follow.id)}
-            />
-          )}
-        </div>
-      </div>
-      {running ? (
-        fraction === null ? (
-          <Skeleton className="ml-6.5 h-1 w-1/2" />
-        ) : (
-          <div
-            role="progressbar"
-            aria-label={follow.fileName}
-            aria-valuemin={0}
-            aria-valuemax={100}
-            aria-valuenow={Math.round(fraction * 100)}
-            className="ml-6.5 h-1 overflow-hidden rounded-full bg-muted"
-          >
+        {running ? (
+          fraction === null ? (
+            <Skeleton className="h-1 w-1/2" />
+          ) : (
             <div
-              className="h-full rounded-full bg-secondary transition-[width] duration-(--duration-base) ease-out motion-reduce:transition-none"
-              style={{ width: `${fraction * 100}%` }}
-            />
-          </div>
-        )
-      ) : null}
-      <p className="sr-only">{t('dock.into', { project: follow.projectName })}</p>
+              role="progressbar"
+              aria-label={follow.fileName}
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={Math.round(fraction * 100)}
+              className="h-1 overflow-hidden rounded-full bg-glass-active"
+            >
+              <div
+                className="h-full rounded-full bg-secondary transition-[width] duration-(--duration-base) ease-out motion-reduce:transition-none"
+                style={{ width: `${fraction * 100}%` }}
+              />
+            </div>
+          )
+        ) : null}
+        <p className="sr-only">{t('dock.into', { project: follow.projectName })}</p>
+      </div>
+      <div className="flex shrink-0 items-start gap-1">
+        <Button asChild size="xs" variant="ghost">
+          <Link to={href}>{running ? t('dock.open') : t('dock.report')}</Link>
+        </Button>
+        {running ? null : (
+          <IconButton
+            label={t('dock.dismiss', { name: follow.fileName })}
+            tooltip={false}
+            size="xs"
+            icon={<X aria-hidden className={iconSm} />}
+            onClick={() => unfollow(follow.id)}
+          />
+        )}
+      </div>
     </li>
   )
 }

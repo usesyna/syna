@@ -7,6 +7,7 @@ import type { Level, Project, Workspace } from '@/api/hooks'
 import { LevelTag } from '@/components/LevelTag'
 import { LoadError } from '@/components/LoadError'
 import { Button } from '@/components/ui/Button'
+import { EmptyState } from '@/components/ui/EmptyState'
 import { iconSm } from '@/components/ui/icon'
 import { Skeleton } from '@/components/ui/Skeleton'
 import { canEditIn } from '@/features/pages/roles'
@@ -29,6 +30,13 @@ export function ProjectBoards({ workspace, project }: { workspace: Workspace; pr
 
   // Readers of a project without whiteboards have nothing to do here.
   if (!canEdit && boards.data?.length === 0) return null
+  const empty = boards.data?.length === 0
+  const newButton = () => (
+    <Button size="sm" loading={actions.creating} onClick={actions.createWhiteboard}>
+      <Plus aria-hidden className={iconSm} />
+      {t('project.new')}
+    </Button>
+  )
 
   return (
     <section aria-labelledby="project-boards" className="mt-10">
@@ -39,28 +47,27 @@ export function ProjectBoards({ workspace, project }: { workspace: Workspace; pr
         >
           {t('project.title')}
         </h2>
-        {canEdit ? (
-          <Button size="sm" loading={actions.creating} onClick={actions.createWhiteboard}>
-            <Plus aria-hidden className={iconSm} />
-            {t('project.new')}
-          </Button>
-        ) : null}
+        {/* An empty project offers the first board in its empty state instead. */}
+        {canEdit && !empty ? newButton() : null}
       </div>
       {boards.isPending ? (
-        <div aria-busy className="grid grid-cols-[repeat(auto-fill,minmax(13rem,1fr))] gap-4">
+        <div aria-busy className={grid}>
           <span className="sr-only">{t('project.loading')}</span>
-          <Skeleton className="aspect-[4/3] h-auto rounded-md" />
-          <Skeleton className="aspect-[4/3] h-auto rounded-md" />
+          <Skeleton className="aspect-[4/3] h-auto rounded-lg" />
+          <Skeleton className="aspect-[4/3] h-auto rounded-lg" />
         </div>
       ) : boards.isError ? (
         <LoadError error={boards.error} onRetry={boards.refetch} className="p-0" />
-      ) : boards.data.length === 0 ? (
-        <div className="grid gap-1 border-t border-border pt-4">
-          <p className="font-semibold">{t('project.emptyTitle')}</p>
-          <p className="max-w-120 text-fg-muted">{t('project.emptyBody')}</p>
+      ) : empty ? (
+        <div className="border-t border-border pt-5">
+          <EmptyState
+            title={t('project.emptyTitle')}
+            description={t('project.emptyBody')}
+            actions={newButton()}
+          />
         </div>
       ) : (
-        <ul className="grid grid-cols-[repeat(auto-fill,minmax(13rem,1fr))] gap-4">
+        <ul className={grid}>
           {boards.data.map((board) => (
             <BoardCard
               key={board.id}
@@ -77,6 +84,8 @@ export function ProjectBoards({ workspace, project }: { workspace: Workspace; pr
   )
 }
 
+const grid = 'grid grid-cols-[repeat(auto-fill,minmax(13rem,1fr))] gap-x-4 gap-y-5'
+
 function BoardCard({ href, board, level }: { href: string; board: Whiteboard; level?: Level }) {
   const { t, i18n } = useTranslation('whiteboards')
   const title = board.title || t('untitled')
@@ -84,9 +93,14 @@ function BoardCard({ href, board, level }: { href: string; board: Whiteboard; le
     <li>
       <Link
         to={href}
-        className="group/card grid gap-2 rounded-md outline-offset-2 transition-transform duration-(--duration-fast) ease-out"
+        className="group/card press grid gap-2.5 rounded-lg focus-visible:outline-none [&:focus-visible>:first-child]:shadow-focus"
       >
-        <span className="relative block aspect-[4/3] overflow-hidden rounded-md border border-border bg-surface transition-colors duration-(--duration-fast) ease-out group-hover/card:border-border-strong">
+        <span
+          className={cn(
+            'relative block aspect-[4/3] overflow-hidden rounded-lg border border-border shadow-control transition-[border-color,box-shadow] duration-(--duration-fast) ease-out group-hover/card:border-border-strong group-hover/card:shadow-pop',
+            board.has_preview ? 'bg-raised' : 'bg-subtle',
+          )}
+        >
           {board.has_preview ? (
             <Preview board={board} title={title} />
           ) : (
@@ -102,8 +116,8 @@ function BoardCard({ href, board, level }: { href: string; board: Whiteboard; le
           <span className="flex min-w-0 items-center gap-2">
             <span
               className={cn(
-                'min-w-0 flex-1 truncate font-medium',
-                !board.title && 'text-fg-subtle',
+                'min-w-0 flex-1 truncate text-sm font-semibold',
+                !board.title && 'font-medium text-fg-subtle',
               )}
             >
               {title}
@@ -132,8 +146,9 @@ function Preview({ board, title }: { board: Whiteboard; title: string }) {
         onError={() => setLoaded(true)}
         className={cn(
           'h-full w-full object-contain p-3 transition-opacity duration-(--duration-base) ease-out motion-reduce:transition-none',
-          // Drawn light; shown the way the canvas shows it in the dark theme.
-          '[[data-theme=dark]_&]:hue-rotate-180 [[data-theme=dark]_&]:invert-[93%]',
+          // Drawn on white; shown the way the canvas shows it in the dark theme. The
+          // blend drops the image's own background into the tile in both themes.
+          'mix-blend-darken [[data-theme=dark]_&]:mix-blend-lighten [[data-theme=dark]_&]:hue-rotate-180 [[data-theme=dark]_&]:invert-[93%]',
           loaded ? 'opacity-100' : 'opacity-0',
         )}
       />

@@ -624,5 +624,11 @@
     "connect": "Collega una fonte",
     "open": "Apri {{name}}",
     "sync": "Sincronizza {{name}} ora"
+  },
+  "list": {
+    "count_one": "{{count}} fonte",
+    "count_other": "{{count}} fonti",
+    "level": "Livello",
+    "status": "Stato"
   }
 }

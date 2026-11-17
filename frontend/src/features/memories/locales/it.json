@@ -65,6 +65,10 @@
     "checked": "Verifica",
     "updated": "Aggiornato",
     "untitled": "Senza titolo",
+    "count_one": "{{shown}} ricordo che puoi aprire",
+    "count_other": "{{shown}} ricordi che puoi aprire",
+    "matches_one": "{{shown}} ricordo corrisponde",
+    "matches_other": "{{shown}} ricordi corrispondono",
     "loadMore": "Mostra altri",
     "loadingMore": "Carico gli altri",
     "access": "Questo è tutto ciò che il tuo accesso ti permette di vedere."

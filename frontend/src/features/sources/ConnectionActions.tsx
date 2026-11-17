@@ -21,6 +21,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/DropdownMenu'
 import { useCurrentWorkspace } from '@/features/shell/WorkspaceContext'
+import { cn } from '@/lib/cn'
 import type { Connection } from './api'
 import { abilities } from './health'
 import { sourcePaths } from './paths'
@@ -44,6 +45,10 @@ interface ConnectionActionsProps {
   /** Shows "Sync now" as a button beside the menu. */
   showSync?: boolean
   size?: ButtonProps['size']
+  className?: string
+  /** On the main action, for rows that place it apart from the menu. */
+  primaryClassName?: string
+  menuClassName?: string
 }
 
 /** Sync, full resync, pause, resume and retry, from a row or from a connection's page. */
@@ -52,6 +57,9 @@ export function ConnectionActions({
   showOpen = true,
   showSync = false,
   size = 'sm',
+  className,
+  primaryClassName,
+  menuClassName,
 }: ConnectionActionsProps) {
   const { t } = useTranslation('sources')
   const navigate = useNavigate()
@@ -68,6 +76,7 @@ export function ConnectionActions({
     primary === 'setup' ? (
       <Button
         size={size}
+        className={primaryClassName}
         onClick={() =>
           void navigate(sourcePaths.draft(workspace.slug, connection.connector, connection.id))
         }
@@ -78,6 +87,7 @@ export function ConnectionActions({
     ) : primary ? (
       <Button
         size={size}
+        className={primaryClassName}
         loading={pendingOp === primary}
         onClick={() => ops.run(connection, primary)}
       >
@@ -87,6 +97,7 @@ export function ConnectionActions({
     ) : showSync && can.sync ? (
       <Button
         size={size}
+        className={primaryClassName}
         loading={pendingOp === 'sync'}
         onClick={() => ops.run(connection, 'sync')}
       >
@@ -97,13 +108,14 @@ export function ConnectionActions({
 
   const hasMenu = can.sync || can.pause || can.resume || can.retry || showOpen
   return (
-    <div className="flex items-center gap-1.5">
+    <div className={cn('flex items-center gap-1.5', className)}>
       {primaryButton}
       {hasMenu ? (
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <IconButton
               size={size}
+              className={menuClassName}
               label={t('ops.more', { name: connection.name })}
               icon={<Ellipsis aria-hidden />}
             />

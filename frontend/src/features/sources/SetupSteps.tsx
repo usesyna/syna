@@ -644,7 +644,7 @@ export function ReviewStep({
         </>
       }
     >
-      <dl className="grid gap-px overflow-hidden rounded-md border border-border bg-border text-sm">
+      <dl className="grid border-t border-border text-sm">
         <ReviewRow
           label={t('review.what')}
           onEdit={() => onEdit(field && chosen.length ? 'choose' : 'connect')}
@@ -715,7 +715,7 @@ function ReviewRow({
 }) {
   const { t } = useTranslation('sources')
   return (
-    <div className="grid gap-1 bg-surface px-4 py-3 sm:grid-cols-[9rem_minmax(0,1fr)_auto] sm:items-center sm:gap-4">
+    <div className="grid gap-1 border-b border-border py-3 sm:grid-cols-[9rem_minmax(0,1fr)_auto] sm:items-center sm:gap-4">
       <dt className="text-xs font-semibold text-fg-subtle">{label}</dt>
       <dd className="min-w-0 text-fg">{children}</dd>
       {onEdit ? (
@@ -723,7 +723,7 @@ function ReviewRow({
           type="button"
           onClick={onEdit}
           aria-label={t('review.change', { what: label })}
-          className="justify-self-start text-sm font-semibold text-secondary-text underline-offset-2 hover:underline sm:justify-self-end"
+          className="cursor-pointer justify-self-start rounded-xs text-sm font-semibold text-secondary-text underline-offset-2 hover:underline focus-visible:shadow-focus focus-visible:outline-none sm:justify-self-end"
         >
           {t('review.changeShort')}
         </button>
@@ -766,7 +766,7 @@ export function DoneStep({
         </p>
         <div
           aria-live="polite"
-          className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-md border border-border px-4 py-3 text-sm"
+          className="flex flex-wrap items-center gap-x-4 gap-y-2 border-y border-border py-3 text-sm"
         >
           <HealthLabel connection={connection} />
           <span className="text-fg-muted tabular-nums">
