@@ -589,6 +589,26 @@ export interface paths {
     patch: operations['update_memory_item']
     trace?: never
   }
+  '/api/v1/memory/items/{item_id}/backlinks': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * List Memory Item Backlinks
+     * @description The pages that cite a memory item and that the caller can open.
+     */
+    get: operations['list_memory_item_backlinks']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/memory/items/{item_id}/level': {
     parameters: {
       query?: never
@@ -821,6 +841,26 @@ export interface paths {
     patch: operations['update_page']
     trace?: never
   }
+  '/api/v1/pages/{page_id}/backlinks': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * List Page Backlinks
+     * @description The pages that link to this one and that the caller can open.
+     */
+    get: operations['list_page_backlinks']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/pages/{page_id}/children': {
     parameters: {
       query?: never
@@ -929,6 +969,31 @@ export interface paths {
      * @description Delete a trashed page and its subtree for good.
      */
     post: operations['purge_page']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/pages/{page_id}/references': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Get Page References
+     * @description What the page cites and links to, as the caller may see it.
+     *
+     *     A cited item the caller cannot read is a placeholder without title or
+     *     excerpt, and so is a page they cannot open. Editors of the page also get
+     *     how many of the page's readers can read each cited item. References follow
+     *     the content with a delay of a few seconds.
+     */
+    get: operations['get_page_references']
+    put?: never
+    post?: never
     delete?: never
     options?: never
     head?: never
@@ -1138,6 +1203,29 @@ export interface paths {
      * @description Trashed pages of the project, newest first: one entry per subtree trashed together.
      */
     get: operations['list_trashed_pages']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/references/lookup': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Lookup Reference Targets
+     * @description Memory items and pages whose title contains the text, to insert a citation or a mention.
+     *
+     *     Only what the caller can read, titles starting with the text first. Without
+     *     `workspace_id` or `project_id` it spans every workspace of the caller.
+     */
+    get: operations['lookup_reference_targets']
     put?: never
     post?: never
     delete?: never
@@ -2749,6 +2837,37 @@ export interface components {
        */
       user_id: string
     }
+    /**
+     * PageBacklink
+     * @description A page that points at something, among the ones the caller can open.
+     */
+    PageBacklink: {
+      /** Icon */
+      icon: string | null
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      kind: components['schemas']['PageKind']
+      /** Level Rank */
+      level_rank: number
+      /**
+       * Project Id
+       * Format: uuid
+       */
+      project_id: string
+      /**
+       * Title
+       * @description May be empty: the page is untitled.
+       */
+      title: string
+      /**
+       * Updated At
+       * Format: date-time
+       */
+      updated_at: string
+    }
     /** PageBreadcrumb */
     PageBreadcrumb: {
       /** Icon */
@@ -2760,6 +2879,34 @@ export interface components {
       id: string
       /** Title */
       title: string
+    }
+    /**
+     * PageCitation
+     * @description A memory item cited by a page, as the caller may see it.
+     *
+     *     ``item`` has no title, excerpt or any other field unless its state is
+     *     ``available``: ``restricted`` stands for an item the caller cannot read
+     *     (render "restricted reference"), ``removed`` for one that no longer exists
+     *     or is in the trash.
+     */
+    PageCitation: {
+      item: components['schemas']['RelatedItem']
+      /**
+       * Item Id
+       * Format: uuid
+       * @description The id written in the document.
+       */
+      item_id: string
+      /**
+       * Page Id
+       * @description Set when the cited item is the mirror of a page: open that page.
+       */
+      page_id: string | null
+      /**
+       * Readers
+       * @description Editors only, available items only: how many of the people who can read this page can also read the item. Fewer than `page_readers` means that some readers of the page will see a restricted reference.
+       */
+      readers: number | null
     }
     /**
      * PageContent
@@ -2856,6 +3003,28 @@ export interface components {
       dry_run?: boolean
       /** Level Rank */
       level_rank: number
+    }
+    /**
+     * PageMention
+     * @description A page linked from a page. Only an ``available`` mention has fields.
+     */
+    PageMention: {
+      /** Icon */
+      icon: string | null
+      kind: components['schemas']['PageKind'] | null
+      /** Level Rank */
+      level_rank: number | null
+      /**
+       * Page Id
+       * Format: uuid
+       * @description The id written in the document.
+       */
+      page_id: string
+      /** Project Id */
+      project_id: string | null
+      state: components['schemas']['ReferenceState']
+      /** Title */
+      title: string | null
     }
     /** PageMove */
     PageMove: {
@@ -2975,6 +3144,18 @@ export interface components {
        * Format: uuid
        */
       workspace_id: string
+    }
+    /** PageReferences */
+    PageReferences: {
+      /** Citations */
+      citations: components['schemas']['PageCitation'][]
+      /** Mentions */
+      mentions: components['schemas']['PageMention'][]
+      /**
+       * Page Readers
+       * @description Editors only: how many people can read this page.
+       */
+      page_readers: number | null
     }
     /** PageRevisionCreate */
     PageRevisionCreate: {
@@ -3190,10 +3371,43 @@ export interface components {
       waiting: number
     }
     /**
+     * ReferenceCandidate
+     * @description A memory item or a page the caller may cite or mention, found by its title.
+     */
+    ReferenceCandidate: {
+      /** Icon */
+      icon: string | null
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      /** @description Memory items only. */
+      item_kind: components['schemas']['MemoryKind'] | null
+      /** Level Rank */
+      level_rank: number
+      /** @description Pages only. */
+      page_kind: components['schemas']['PageKind'] | null
+      /**
+       * Project Id
+       * Format: uuid
+       */
+      project_id: string
+      /** @description `memory_item` is inserted as a citation, `page` as a page mention. */
+      target: components['schemas']['ReferenceTarget']
+      /** Title */
+      title: string
+    }
+    /**
      * ReferenceState
      * @enum {string}
      */
     ReferenceState: 'available' | 'restricted' | 'removed'
+    /**
+     * ReferenceTarget
+     * @enum {string}
+     */
+    ReferenceTarget: 'memory_item' | 'page'
     /**
      * RelatedItem
      * @description An item referenced by another one.
@@ -5443,6 +5657,46 @@ export interface operations {
       }
     }
   }
+  list_memory_item_backlinks: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        item_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['PageBacklink'][]
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
   change_memory_item_level: {
     parameters: {
       query?: never
@@ -6076,6 +6330,46 @@ export interface operations {
       }
     }
   }
+  list_page_backlinks: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        page_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['PageBacklink'][]
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
   list_page_children: {
     parameters: {
       query?: never
@@ -6344,6 +6638,46 @@ export interface operations {
       }
       /** @description The caller is not allowed to do this. */
       403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  get_page_references: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        page_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['PageReferences']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
         headers: {
           [name: string]: unknown
         }
@@ -7253,6 +7587,50 @@ export interface operations {
       }
       /** @description Not found, or out of the caller's reach. */
       404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  lookup_reference_targets: {
+    parameters: {
+      query: {
+        /** @description Part of a title. */
+        q: string
+        workspace_id?: string | null
+        project_id?: string | null
+        limit?: number
+      }
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ReferenceCandidate'][]
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
         headers: {
           [name: string]: unknown
         }
