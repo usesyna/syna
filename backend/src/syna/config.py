@@ -33,8 +33,11 @@ class Settings(BaseSettings):
     # Blob store of the local storage backend (attachments and files).
     storage_dir: Path = ROOT_DIR / "data" / "storage"
     upload_max_mb: int = Field(default=25, gt=0)
+    # Hosts and CIDR ranges a workspace may point a model endpoint at although they
+    # are not public (a model server on this machine or the LAN), over http too.
+    llm_allowed_hosts: Annotated[list[str], NoDecode] = []
 
-    @field_validator("cors_origins", mode="before")
+    @field_validator("cors_origins", "llm_allowed_hosts", mode="before")
     @classmethod
     def _split_origins(cls, value: object) -> object:
         if isinstance(value, str):

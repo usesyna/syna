@@ -1,5 +1,6 @@
 """The model gateway: providers mocked at the HTTP level, ceiling, ledger, settings, usage."""
 
+import ipaddress
 import json
 import uuid
 from decimal import Decimal
@@ -10,7 +11,7 @@ from pydantic import SecretStr
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from syna import crypto, llm
+from syna import crypto, llm, net
 from syna.config import get_settings
 from syna.extensions import registry
 from syna.llm import config as llm_config
@@ -156,6 +157,16 @@ def fake(monkeypatch: pytest.MonkeyPatch) -> FakeProviders:
     monkeypatch.setattr(providers, "transport", httpx2.MockTransport(fake.handle))
     monkeypatch.setattr(get_settings(), "embedding_dimensions", DIMENSIONS)
     return fake
+
+
+@pytest.fixture
+def public_dns(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Every host name resolves to a public address, without a network."""
+
+    async def resolve(host: str, port: int) -> list:
+        return [ipaddress.ip_address("93.184.215.14")]
+
+    monkeypatch.setattr(net, "_resolve", resolve)
 
 
 @pytest.fixture
@@ -529,7 +540,7 @@ async def test_a_workspace_uses_its_own_provider_and_encrypted_key(
 
 
 async def test_a_key_never_follows_a_new_endpoint(
-    world: World, fake: FakeProviders, environment, db: AsyncSession
+    world: World, fake: FakeProviders, environment, db: AsyncSession, public_dns: None
 ) -> None:
     environment(openai_api_key="sk-instance")
     url = f"/workspaces/{world.acme}/models/chat"
@@ -587,6 +598,51 @@ async def test_model_settings_are_validated(world: World) -> None:
     assert unknown_slot.status_code == 422
     assert through_settings.status_code == 422
     assert editor.status_code == 403
+
+
+async def test_a_workspace_endpoint_never_reaches_the_server_network(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    url = f"/workspaces/{world.acme}/models/chat"
+
+    def endpoint(base_url: str) -> dict:
+        return {"provider": "openai_compatible", "model": "m", "base_url": base_url}
+
+    for base_url in (
+        "https://localhost:8443/v1",
+        "https://127.0.0.1/v1",
+        "https://169.254.169.254/latest",
+        "https://[::ffff:10.0.0.1]/v1",
+        "http://llm.example.com/v1",
+    ):
+        refused = await world.admin.client.put(url, json=endpoint(base_url))
+        assert refused.status_code == 422, base_url
+
+    # The operator lets a local model server through, over plain http too.
+    monkeypatch.setattr(get_settings(), "llm_allowed_hosts", ["localhost", "10.1.0.0/16"])
+    for base_url in ("http://localhost:11434/v1", "http://10.1.2.3:8000/v1"):
+        accepted = await world.admin.client.put(url, json=endpoint(base_url))
+        assert accepted.status_code == 200, accepted.text
+
+
+async def test_a_provider_redirect_is_never_followed(
+    world: World, fake: FakeProviders, environment, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    environment(openai_api_key="sk-openai")
+    handle = fake.handle
+
+    def redirect_first(request: httpx2.Request) -> httpx2.Response:
+        if not fake.requests:
+            fake.requests.append(request)
+            return httpx2.Response(307, headers={"location": "http://169.254.169.254/latest"})
+        return handle(request)
+
+    monkeypatch.setattr(providers, "transport", httpx2.MockTransport(redirect_first))
+
+    result = (await world.admin.client.post(f"/workspaces/{world.acme}/models/chat/test")).json()
+
+    assert result["ok"] is False
+    assert [request.url.host for request in fake.requests] == ["api.openai.com"]
 
 
 # --- Admin endpoints --------------------------------------------------------
