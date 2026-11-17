@@ -25,7 +25,11 @@ clearance_rank)``, one per project it can reach:
   requires more than reading fails for it without further code. A token limited
   to some projects is a ``viewer`` at workspace level;
 * being an instance admin gives nothing here: content is reached only through
-  workspace membership.
+  workspace membership;
+* a workspace that requires two-step verification is out of the scope of a
+  credential that does not satisfy it (``Principal.two_step_verified``). The
+  checks below answer 403 ``workspace.two_step_required`` instead of 404 when
+  that is the only reason, so the interface can ask the person to set it up.
 
 A content row is visible when its project is in the scope, its ``level_rank <=
 clearance_rank`` and every registered scope policy agrees.
@@ -71,6 +75,8 @@ Lookups (return ``None`` or an empty list when there is no access):
 * :func:`list_workspace_access`, :func:`get_workspace_access`
 * :func:`list_project_access`, :func:`get_project_access`
 * :func:`is_instance_admin`
+* :func:`workspaces_requiring_two_step`: the workspaces left out of the scope
+  only because the credential does not satisfy their two-step requirement.
 
 Checks (raise ``HTTPException``, as ``syna.errors.ApiError`` with a code: 404
 when the target is not reachable, so its existence is not revealed, 403 when the
@@ -107,6 +113,7 @@ Extension seam:
   what the base check allows.
 """
 
+import dataclasses
 import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
@@ -128,6 +135,7 @@ from syna.workspaces.models import (
     ProjectMember,
     ProjectVisibility,
     Role,
+    Workspace,
     WorkspaceMember,
 )
 
@@ -160,6 +168,7 @@ __all__ = [
     "require_workspace_role",
     "workspace_access_overview",
     "workspace_scope",
+    "workspaces_requiring_two_step",
 ]
 
 # Clearance of workspace owners: the largest value of the integer rank columns.
@@ -239,9 +248,17 @@ def _reachable_projects(stmt: Select) -> Select:
     )
 
 
+# Workspaces whose setting ``require_two_step`` is on.
+_REQUIRING_TWO_STEP = select(Workspace.id).where(
+    Workspace.settings["require_two_step"].as_boolean()
+)
+
+
 def _memberships(principal: Principal, workspace_id: uuid.UUID | None) -> list[ColumnElement[bool]]:
     """Workspace memberships the credential may use."""
     conditions = [WorkspaceMember.user_id == principal.user_id]
+    if not principal.two_step_verified:
+        conditions.append(WorkspaceMember.workspace_id.not_in(_REQUIRING_TWO_STEP))
     if principal.workspace_id is not None:
         conditions.append(WorkspaceMember.workspace_id == principal.workspace_id)
     if workspace_id is not None:
@@ -413,6 +430,44 @@ async def get_project_access(
     )
 
 
+async def workspaces_requiring_two_step(
+    session: AsyncSession, principal: Principal
+) -> list[uuid.UUID]:
+    """Workspaces out of reach only because the credential does not satisfy their requirement."""
+    if principal.two_step_verified:
+        return []
+    verified = dataclasses.replace(principal, two_step_verified=True)
+    reachable = workspace_scope(verified).subquery()
+    rows = await session.scalars(
+        select(reachable.c.workspace_id).where(reachable.c.workspace_id.in_(_REQUIRING_TWO_STEP))
+    )
+    return list(rows)
+
+
+async def _ensure_not_held_by_two_step(
+    session: AsyncSession,
+    principal: Principal,
+    *,
+    project_id: uuid.UUID | None = None,
+    workspace_id: uuid.UUID | None = None,
+) -> None:
+    """Raise 403 when the target would be reachable once the credential satisfies two-step."""
+    if principal.two_step_verified:
+        return
+    verified = dataclasses.replace(principal, two_step_verified=True)
+    if project_id is not None:
+        access = await get_project_access(session, verified, project_id)
+    else:
+        assert workspace_id is not None
+        access = await get_workspace_access(session, verified, workspace_id)
+    if access is not None:
+        raise _forbidden(
+            "workspace.two_step_required",
+            "This workspace requires two-step verification: set it up in your account settings",
+            workspace_id=access.workspace_id,
+        )
+
+
 async def is_instance_admin(session: AsyncSession, principal: Principal) -> bool:
     user_id = await session.scalar(
         select(User.id).where(User.id == principal.user_id, User.is_instance_admin, User.is_active)
@@ -444,6 +499,7 @@ async def require_workspace_access(
 ) -> WorkspaceAccess:
     access = await get_workspace_access(session, principal, workspace_id)
     if access is None:
+        await _ensure_not_held_by_two_step(session, principal, workspace_id=workspace_id)
         raise ApiError(status.HTTP_404_NOT_FOUND, "workspace.not_found", "Workspace not found")
     ensure_role(access, minimum)
     return access
@@ -457,6 +513,7 @@ async def require_project_access(
 ) -> ProjectAccess:
     access = await get_project_access(session, principal, project_id)
     if access is None:
+        await _ensure_not_held_by_two_step(session, principal, project_id=project_id)
         raise ApiError(status.HTTP_404_NOT_FOUND, "project.not_found", "Project not found")
     ensure_role(access, minimum)
     return access

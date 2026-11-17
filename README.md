@@ -82,12 +82,12 @@ These rules hold for every feature, including background jobs, chat and MCP.
 ### Authentication
 
 - Local accounts (email and password, argon2) and OIDC single sign-on.
-- Two-step verification for local accounts: time-based codes from an authenticator app plus recovery codes. A workspace can require it from its members.
+- Two-step verification for local accounts: time-based codes from an authenticator app plus recovery codes. A workspace can require it from its members: until they turn it on, their sessions and tokens do not reach that workspace (a session opened through single sign-on satisfies it). With it on, creating an access token or changing the password needs a second step confirmed in the last ten minutes.
 - The first account created on a fresh instance becomes the instance admin; setup is protected by a one-time setup token. After that, accounts are created by invitation (a link `<SYNA_PUBLIC_BASE_URL>/invite/<token>` that can be copied, emailed only when SMTP is configured) or by OIDC just-in-time provisioning for allowed domains, which maps to a default workspace, role and clearance.
 - The instance admin is an operator: users, identity providers, instance defaults, jobs and backups. The role gives no access to workspace content; content is reached only through workspace membership.
 - Browser sessions use an httpOnly cookie backed by a server-side session row.
 - Personal access tokens (PAT) authenticate API and MCP clients. A token is scoped to one workspace or to all workspaces of its owner, and is either read-only or read-write. Tokens inherit the role and clearance of their owner, and may also be limited to some projects and to a maximum level.
-- A command line (`syna admin ...`) covers recovery: resetting a password and promoting an instance admin.
+- A command line (`syna admin ...`) covers recovery: resetting a password, turning off the two-step verification of a locked-out person and promoting an instance admin.
 
 ### Content
 
@@ -258,7 +258,7 @@ make worker            # run the background jobs worker (another terminal)
 
 Interactive API documentation is served at `http://localhost:8010/api/v1/docs`. On a fresh database, `POST /api/v1/auth/setup` creates the instance admin; it requires the setup token, which is `SYNA_SETUP_TOKEN` when set and otherwise a random token written to the API log at startup. `GET /api/v1/instance` tells whether setup is still required and what the instance offers.
 
-The `syna` command line covers recovery, from the `backend` environment (`uv run --directory backend syna ...`): `syna admin setup-token` (prints a new token: only the hash of the generated one is stored, so the previous one stops working), `syna admin reset-password <email>` and `syna admin promote <email>`. `syna worker [--concurrency N]` runs the background jobs; several workers can run at once.
+The `syna` command line covers recovery, from the `backend` environment (`uv run --directory backend syna ...`): `syna admin setup-token` (prints a new token: only the hash of the generated one is stored, so the previous one stops working), `syna admin reset-password <email>`, `syna admin reset-two-step <email>` and `syna admin promote <email>`. `syna worker [--concurrency N]` runs the background jobs; several workers can run at once.
 
 Background work goes through `syna.jobs` (Procrastinate on PostgreSQL): a domain declares its tasks in `tasks.py` and enqueues them in the transaction of the change. Work that must eventually happen keeps a state column on its rows and a sweeper that enqueues stale rows again; the module docstring describes the pattern. Model calls go through `syna.llm`, files through `syna.storage`, secrets through `syna.crypto`.
 

@@ -214,6 +214,7 @@ async def test_invited_person_creates_an_account_and_joins(
         "name": "Nia New",
         "is_instance_admin": False,
         "language": None,
+        "two_step_enabled": False,
     }
     by_kind = {workspace["kind"]: workspace for workspace in body["workspaces"]}
     assert by_kind["personal"]["role"] == "owner"

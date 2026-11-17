@@ -49,6 +49,7 @@ async def test_instance_is_described_to_anonymous_callers(api: Api, anonymous: A
             "models",
             "pages",
             "personal_access_tokens",
+            "two_step_verification",
             "workspace_settings",
         ],
         "version": None,
@@ -217,7 +218,15 @@ async def test_instance_admin_lists_accounts_without_workspace_data(world: World
         "viewer@example.com",
         "outsider@example.com",
     ]
-    assert set(users[0]) == {"id", "email", "name", "is_instance_admin", "is_active", "created_at"}
+    assert set(users[0]) == {
+        "id",
+        "email",
+        "name",
+        "is_instance_admin",
+        "is_active",
+        "two_step_enabled",
+        "created_at",
+    }
     assert [user["is_instance_admin"] for user in users] == [True, False, False, False, False]
     paged = (
         await world.owner.client.get("/instance/users", params={"limit": 2, "offset": 1})

@@ -78,11 +78,18 @@ async def get_workspace_settings(access: AsAdmin, session: SessionDep) -> Worksp
     return settings.get_settings(workspace)
 
 
-@workspaces_router.patch("/{workspace_id}/settings")
+@workspaces_router.patch("/{workspace_id}/settings", responses=responses(409))
 async def update_workspace_settings(
-    payload: WorkspaceSettings, access: AsAdmin, session: SessionDep
+    payload: WorkspaceSettings, access: AsAdmin, principal: PrincipalDep, session: SessionDep
 ) -> WorkspaceSettings:
     """Change the settings present in the body; the others keep their value."""
+    if payload.require_two_step and not principal.two_step_verified:
+        # The caller would lose access to the workspace with the next request.
+        raise ApiError(
+            status.HTTP_409_CONFLICT,
+            "settings.two_step_not_set_up",
+            "Turn on two-step verification for your own account before requiring it",
+        )
     workspace = await service.get_workspace(session, access.workspace_id)
     updated = await settings.update_settings(session, access, workspace, payload)
     await session.commit()

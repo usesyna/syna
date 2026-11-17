@@ -3,6 +3,7 @@
     syna admin setup-token               print a new first-time setup token
     syna admin reset-password <email>    set a new password and end the user's sessions
     syna admin promote <email>           make a user an instance admin
+    syna admin reset-two-step <email>    turn off the two-step verification of a locked-out user
     syna pages backfill-memory           mirror the pages that are not in the memory yet
     syna worker [--concurrency N] [--queue NAME ...]
                                          run background jobs until stopped
@@ -22,6 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events
 from syna.auth import service as auth
+from syna.auth import two_step
 from syna.auth.models import User
 from syna.config import get_settings
 from syna.crypto import SecretKeyMismatch
@@ -77,6 +79,13 @@ async def promote(session: AsyncSession, email: str) -> str:
     return f"{user.email} is now an instance admin."
 
 
+async def reset_two_step(session: AsyncSession, email: str) -> str:
+    user = await _user(session, email)
+    if not await two_step.reset(session, await two_step.lock_user(session, user.id), via="cli"):
+        return f"Two-step verification of {user.email} is already off."
+    return f"Two-step verification of {user.email} is off: they can set it up again."
+
+
 async def backfill_page_memory(session: AsyncSession) -> str:
     total = 0
     while synced := await mirror.backfill(session):
@@ -112,6 +121,11 @@ def _parser() -> argparse.ArgumentParser:
     promote_parser = commands.add_parser("promote", help="make a user an instance admin")
     promote_parser.add_argument("email")
 
+    reset_two_step_parser = commands.add_parser(
+        "reset-two-step", help="turn off the two-step verification of a locked-out user"
+    )
+    reset_two_step_parser.add_argument("email")
+
     pages = groups.add_parser("pages", help="maintenance of pages")
     page_commands = pages.add_subparsers(dest="command", required=True)
     page_commands.add_parser(
@@ -136,6 +150,8 @@ def _command(args: argparse.Namespace) -> Callable[[AsyncSession], Awaitable[str
     if args.command == "reset-password":
         password = _read_password()
         return lambda session: reset_password(session, args.email, password)
+    if args.command == "reset-two-step":
+        return lambda session: reset_two_step(session, args.email)
     return lambda session: promote(session, args.email)
 
 

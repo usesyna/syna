@@ -5,8 +5,8 @@ from fastapi import APIRouter, HTTPException, Request, Response, status
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from syna import events
-from syna.auth import service
+from syna import events, permissions
+from syna.auth import service, two_step
 from syna.auth.models import User
 from syna.auth.principal import (
     SESSION_COOKIE,
@@ -14,6 +14,7 @@ from syna.auth.principal import (
     Principal,
     PrincipalDep,
     SessionPrincipalDep,
+    principal_from_session_token,
 )
 from syna.auth.providers import Identity, local_provider, provision_user
 from syna.auth.schemas import (
@@ -25,11 +26,19 @@ from syna.auth.schemas import (
     Me,
     PasswordChange,
     ProfileUpdate,
+    RecoveryCodes,
     SessionOut,
     SetupRequest,
     TokenCreate,
     TokenCreated,
     TokenOut,
+    TwoStepChange,
+    TwoStepCode,
+    TwoStepLogin,
+    TwoStepRequiredWorkspace,
+    TwoStepSetup,
+    TwoStepSetupStart,
+    TwoStepStatus,
     UserOut,
 )
 from syna.auth.throttle import login_throttle
@@ -67,9 +76,16 @@ def _local_identity(email: str, name: str) -> Identity:
 
 async def _me(session: AsyncSession, principal: Principal) -> Me:
     user = await session.get_one(User, principal.user_id)
+    held = await permissions.workspaces_requiring_two_step(session, principal)
+    names = await session.execute(
+        select(Workspace.id, Workspace.name).where(Workspace.id.in_(held)).order_by(Workspace.name)
+    )
     return Me(
         user=UserOut.model_validate(user),
         workspaces=await workspaces.list_workspaces(session, principal),
+        workspaces_requiring_two_step=[
+            TwoStepRequiredWorkspace(id=row.id, name=row.name) for row in names
+        ],
     )
 
 
@@ -91,12 +107,85 @@ def _account_exists() -> ApiError:
     )
 
 
-async def _log_in(session: AsyncSession, response: Response, user_id: uuid.UUID) -> Me:
+async def _log_in(
+    session: AsyncSession, response: Response, user_id: uuid.UUID, *, two_step: bool = False
+) -> Me:
     """Open a browser session, commit, and return the profile of the user."""
-    token = await service.create_session(session, user_id)
+    token = await service.create_session(session, user_id, two_step=two_step)
     await session.commit()
     _set_session_cookie(response, token)
-    return await _me(session, Principal(user_id=user_id))
+    principal = await principal_from_session_token(session, token)
+    return await _me(session, principal or Principal(user_id=user_id))
+
+
+def _code_key(email: str) -> str:
+    """Throttle key of second-step codes: a correct password does not clear their failures."""
+    return f"two-step:{email}"
+
+
+async def _check_own_password(
+    session: AsyncSession, principal: Principal, password: str, action: str
+) -> User:
+    """The caller's account, locked, if ``password`` is theirs. Throttled like a sign-in.
+
+    A wrong password is recorded as a failure of ``action``.
+    """
+    email = await session.scalar(select(User.email).where(User.id == principal.user_id))
+    ip = events.request_context().ip
+    retry_after = login_throttle.attempt(email, ip)
+    if retry_after is not None:
+        raise _throttled(retry_after)
+    user = await service.check_password(session, email, password)
+    if user is None:
+        await events.emit(
+            session,
+            action,
+            outcome="failure",
+            target_type="user",
+            target_id=principal.user_id,
+            metadata={"reason": "wrong_password"},
+        )
+        await session.commit()
+        raise ApiError(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "auth.wrong_password",
+            "The current password is not right",
+        )
+    login_throttle.record_success(email, ip)
+    return user
+
+
+async def _check_own_code(
+    session: AsyncSession, user: User, code: str, action: str
+) -> two_step.Method:
+    """Check a second-step code of the caller (``user`` locked). Throttled like a sign-in."""
+    key, ip = _code_key(user.email), events.request_context().ip
+    retry_after = login_throttle.attempt(key, ip)
+    if retry_after is not None:
+        raise _throttled(retry_after)
+    method = await two_step.verify(session, user, code)
+    if method is None:
+        await events.emit(
+            session,
+            action,
+            outcome="failure",
+            target_type="user",
+            target_id=user.id,
+            metadata={"reason": "invalid_code"},
+        )
+        await session.commit()
+        raise _invalid_code(status.HTTP_422_UNPROCESSABLE_CONTENT)
+    login_throttle.record_success(key, ip)
+    return method
+
+
+def _invalid_code(status_code: int) -> ApiError:
+    return ApiError(
+        status_code,
+        "auth.invalid_code",
+        "This code is not valid: enter the current code from your authenticator app, "
+        "or an unused recovery code",
+    )
 
 
 @router.get("/status")
@@ -133,7 +222,12 @@ async def set_up_instance(payload: SetupRequest, response: Response, session: Se
 
 @router.post("/login", responses=responses(401, 403, 429))
 async def login(payload: LoginRequest, response: Response, session: SessionDep) -> Me:
-    """Sign in with email and password. Repeated failures are throttled (429)."""
+    """Sign in with email and password. Repeated failures are throttled (429).
+
+    An account with two-step verification gets no session yet: the answer is
+    401 ``auth.two_step_required`` with ``params.challenge`` (and its
+    ``expires_at``), to send with a code to ``POST /auth/login/two-step``.
+    """
     ip = events.request_context().ip
     retry_after = login_throttle.attempt(payload.email, ip)
     if retry_after is not None:
@@ -166,8 +260,63 @@ async def login(payload: LoginRequest, response: Response, session: SessionDep) 
     except HTTPException as error:
         raise await refuse("deactivated", error, user) from None
     login_throttle.record_success(payload.email, ip)
+    if user.two_step_enabled:
+        challenge, expires_at = await two_step.create_challenge(session, user.id)
+        await session.commit()
+        raise ApiError(
+            status.HTTP_401_UNAUTHORIZED,
+            "auth.two_step_required",
+            "Enter the code from your authenticator app",
+            params={"challenge": challenge, "expires_at": expires_at},
+        )
     await events.emit(session, "auth.sign_in", actor_user_id=user.id)
     return await _log_in(session, response, user.id)
+
+
+@router.post("/login/two-step", responses=responses(401, 403, 429))
+async def login_two_step(payload: TwoStepLogin, response: Response, session: SessionDep) -> Me:
+    """Second step of a sign-in: the challenge and a code (or a recovery code) open the session.
+
+    A wrong code answers 401 ``auth.invalid_code`` and the same challenge can be
+    tried again; failures are throttled per account and per address (429). An
+    expired or used challenge answers 401 ``auth.two_step_challenge_invalid``:
+    sign in again with the password.
+    """
+    challenge = await two_step.get_challenge(session, payload.challenge)
+    if challenge is None:
+        raise ApiError(
+            status.HTTP_401_UNAUTHORIZED,
+            "auth.two_step_challenge_invalid",
+            "This sign-in has expired: enter your email and password again",
+        )
+    user = await two_step.lock_user(session, challenge.user_id)
+    if not user.is_active:
+        raise ApiError(
+            status.HTTP_403_FORBIDDEN, "auth.account_deactivated", "This account is deactivated"
+        )
+    key, ip = _code_key(user.email), events.request_context().ip
+    retry_after = login_throttle.attempt(key, ip)
+    if retry_after is not None:
+        raise _throttled(retry_after)
+    method = await two_step.verify(session, user, payload.code)
+    # Single use: of two requests with valid codes, only the one that deletes it signs in.
+    used = method is not None and await two_step.use_challenge(session, challenge)
+    if not used:
+        await events.emit(
+            session,
+            "auth.sign_in",
+            outcome="failure",
+            actor_user_id=user.id,
+            metadata={"email": user.email, "reason": "invalid_code"},
+        )
+        await session.commit()
+        raise _invalid_code(status.HTTP_401_UNAUTHORIZED)
+    login_throttle.record_success(key, ip)
+    metadata: dict[str, object] = {"two_step": method}
+    if method == "recovery_code":
+        metadata["recovery_codes_left"] = await two_step.recovery_codes_left(session, user.id)
+    await events.emit(session, "auth.sign_in", actor_user_id=user.id, metadata=metadata)
+    return await _log_in(session, response, user.id, two_step=True)
 
 
 @router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)
@@ -221,30 +370,14 @@ async def change_password(
 ) -> None:
     """Replace the password of the caller and end their other sessions.
 
-    The current password is checked and throttled like a sign-in.
+    The current password is checked and throttled like a sign-in. With two-step
+    verification on, a second step must have been confirmed recently
+    (``POST /auth/two-step/confirm``).
     """
-    email = await session.scalar(select(User.email).where(User.id == principal.user_id))
-    ip = events.request_context().ip
-    retry_after = login_throttle.attempt(email, ip)
-    if retry_after is not None:
-        raise _throttled(retry_after)
-    user = await service.check_password(session, email, payload.current_password)
-    if user is None:
-        await events.emit(
-            session,
-            "user.change_password",
-            outcome="failure",
-            target_type="user",
-            target_id=principal.user_id,
-            metadata={"reason": "wrong_password"},
-        )
-        await session.commit()
-        raise ApiError(
-            status.HTTP_422_UNPROCESSABLE_CONTENT,
-            "auth.wrong_password",
-            "The current password is not right",
-        )
-    login_throttle.record_success(email, ip)
+    await two_step.ensure_recently_confirmed(session, principal)
+    user = await _check_own_password(
+        session, principal, payload.current_password, "user.change_password"
+    )
     ended = await service.set_password(
         session, user, payload.new_password, keep_token=request.cookies.get(SESSION_COOKIE)
     )
@@ -304,6 +437,127 @@ async def end_other_sessions(
         target_id=principal.user_id,
         metadata={"ended_sessions": ended},
     )
+    await session.commit()
+
+
+# --- Two-step verification -------------------------------------------------
+
+
+@router.get("/two-step")
+async def get_two_step(principal: SessionPrincipalDep, session: SessionDep) -> TwoStepStatus:
+    user = await session.get_one(User, principal.user_id)
+    return TwoStepStatus(
+        enabled=user.two_step_enabled,
+        enabled_at=user.two_step_enabled_at,
+        recovery_codes_left=await two_step.recovery_codes_left(session, user.id),
+    )
+
+
+@router.post("/two-step/setup", responses=responses(409, 429))
+async def start_two_step_setup(
+    payload: TwoStepSetupStart, principal: SessionPrincipalDep, session: SessionDep
+) -> TwoStepSetup:
+    """Start turning on two-step verification: a new secret for the authenticator app.
+
+    Nothing changes for signing in until ``POST /auth/two-step/enable`` gets a
+    valid code. Starting again replaces the secret.
+    """
+    user = await _check_own_password(session, principal, payload.password, "two_step.start_setup")
+    secret, uri = await two_step.start_setup(session, user)
+    await events.emit(session, "two_step.start_setup", target_type="user", target_id=user.id)
+    await session.commit()
+    return TwoStepSetup(secret=secret, otpauth_uri=uri)
+
+
+@router.post("/two-step/enable", responses=responses(409, 422, 429))
+async def enable_two_step(
+    payload: TwoStepCode, principal: SessionPrincipalDep, session: SessionDep
+) -> RecoveryCodes:
+    """Turn on two-step verification with a code of the new secret. Returns the recovery codes."""
+    user = await two_step.lock_user(session, principal.user_id)
+    key, ip = _code_key(user.email), events.request_context().ip
+    retry_after = login_throttle.attempt(key, ip)
+    if retry_after is not None:
+        raise _throttled(retry_after)
+    codes = await two_step.enable(session, user, payload.code.strip())
+    if codes is None:
+        await events.emit(
+            session,
+            "two_step.enable",
+            outcome="failure",
+            target_type="user",
+            target_id=user.id,
+            metadata={"reason": "invalid_code"},
+        )
+        await session.commit()
+        raise _invalid_code(status.HTTP_422_UNPROCESSABLE_CONTENT)
+    login_throttle.record_success(key, ip)
+    if principal.session_id is not None:
+        await two_step.confirm_session(session, principal.session_id)
+    await events.emit(session, "two_step.enable", target_type="user", target_id=user.id)
+    await session.commit()
+    return RecoveryCodes(recovery_codes=codes)
+
+
+def _not_enabled() -> ApiError:
+    return ApiError(
+        status.HTTP_409_CONFLICT, "two_step.not_enabled", "Two-step verification is off"
+    )
+
+
+@router.post(
+    "/two-step/disable", status_code=status.HTTP_204_NO_CONTENT, responses=responses(409, 429)
+)
+async def disable_two_step(
+    payload: TwoStepChange, principal: SessionPrincipalDep, session: SessionDep
+) -> None:
+    """Turn off two-step verification. Needs the password and a code (or a recovery code)."""
+    if not await session.scalar(
+        select(User.two_step_enabled_at.is_not(None)).where(User.id == principal.user_id)
+    ):
+        raise _not_enabled()
+    user = await _check_own_password(session, principal, payload.password, "two_step.disable")
+    await _check_own_code(session, user, payload.code, "two_step.disable")
+    await two_step.disable(session, user)
+    await events.emit(session, "two_step.disable", target_type="user", target_id=user.id)
+    await session.commit()
+
+
+@router.post("/two-step/recovery-codes", responses=responses(409, 429))
+async def regenerate_recovery_codes(
+    payload: TwoStepChange, principal: SessionPrincipalDep, session: SessionDep
+) -> RecoveryCodes:
+    """Replace every recovery code. Needs the password and a code (or a recovery code)."""
+    if not await session.scalar(
+        select(User.two_step_enabled_at.is_not(None)).where(User.id == principal.user_id)
+    ):
+        raise _not_enabled()
+    action = "two_step.regenerate_recovery_codes"
+    user = await _check_own_password(session, principal, payload.password, action)
+    await _check_own_code(session, user, payload.code, action)
+    codes = await two_step.regenerate_recovery_codes(session, user)
+    await events.emit(session, action, target_type="user", target_id=user.id)
+    await session.commit()
+    return RecoveryCodes(recovery_codes=codes)
+
+
+@router.post(
+    "/two-step/confirm", status_code=status.HTTP_204_NO_CONTENT, responses=responses(409, 429)
+)
+async def confirm_two_step(
+    payload: TwoStepCode, principal: SessionPrincipalDep, session: SessionDep
+) -> None:
+    """Confirm a code in this session, for the changes that need a recent second step.
+
+    They answer 403 ``auth.two_step_confirmation_required`` without one; a
+    confirmation lasts ten minutes.
+    """
+    user = await two_step.lock_user(session, principal.user_id)
+    if not user.two_step_enabled:
+        raise _not_enabled()
+    await _check_own_code(session, user, payload.code, "two_step.confirm")
+    assert principal.session_id is not None
+    await two_step.confirm_session(session, principal.session_id)
     await session.commit()
 
 
@@ -402,7 +656,12 @@ async def list_tokens(principal: SessionPrincipalDep, session: SessionDep) -> li
 async def create_token(
     payload: TokenCreate, principal: SessionPrincipalDep, session: SessionDep
 ) -> TokenCreated:
-    """Create a personal access token, optionally limited to a workspace, projects or a level."""
+    """Create a personal access token, optionally limited to a workspace, projects or a level.
+
+    With two-step verification on, a second step must have been confirmed
+    recently (``POST /auth/two-step/confirm``).
+    """
+    await two_step.ensure_recently_confirmed(session, principal)
     if payload.expires_at is not None and payload.expires_at <= datetime.now(UTC):
         raise ApiError(
             status.HTTP_422_UNPROCESSABLE_CONTENT,

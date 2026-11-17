@@ -37,6 +37,7 @@ class UserOut(BaseModel):
     name: str
     is_instance_admin: bool
     language: Language | None = Field(description="Null: the language of the browser.")
+    two_step_enabled: bool
 
 
 class ProfileUpdate(BaseModel):
@@ -62,10 +63,60 @@ class SessionOut(BaseModel):
     current: bool = Field(description="The session making this request.")
 
 
+class TwoStepRequiredWorkspace(BaseModel):
+    id: uuid.UUID
+    name: str
+
+
 class Me(BaseModel):
     user: UserOut
     workspaces: list[WorkspaceOut] = Field(
         description="Workspaces the current credential can reach, with the caller's role."
+    )
+    workspaces_requiring_two_step: list[TwoStepRequiredWorkspace] = Field(
+        description=(
+            "Workspaces of the caller that stay out of reach until they turn on two-step "
+            "verification."
+        )
+    )
+
+
+class TwoStepLogin(BaseModel):
+    challenge: str = Field(description="From the `auth.two_step_required` error of the sign-in.")
+    code: str = Field(
+        max_length=64, description="A code from the authenticator app, or a recovery code."
+    )
+
+
+class TwoStepStatus(BaseModel):
+    enabled: bool
+    enabled_at: datetime | None
+    recovery_codes_left: int
+
+
+class TwoStepSetupStart(BaseModel):
+    password: str
+
+
+class TwoStepSetup(BaseModel):
+    secret: str = Field(description="Base32 secret, for typing it into the app by hand.")
+    otpauth_uri: str = Field(description="The `otpauth://` URI to show as a QR code.")
+
+
+class TwoStepCode(BaseModel):
+    code: str = Field(max_length=64, description="A code from the authenticator app.")
+
+
+class TwoStepChange(BaseModel):
+    password: str
+    code: str = Field(
+        max_length=64, description="A code from the authenticator app, or a recovery code."
+    )
+
+
+class RecoveryCodes(BaseModel):
+    recovery_codes: list[str] = Field(
+        description="Shown only once: each one signs in once in place of a code."
     )
 
 

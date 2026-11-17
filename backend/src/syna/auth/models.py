@@ -1,15 +1,17 @@
-"""Accounts, browser sessions and personal access tokens."""
+"""Accounts, browser sessions, two-step verification and personal access tokens."""
 
 import uuid
 from datetime import datetime
 
 from sqlalchemy import (
+    BigInteger,
     Boolean,
     CheckConstraint,
     DateTime,
     ForeignKey,
     Integer,
     String,
+    Text,
     Uuid,
     text,
 )
@@ -31,6 +33,16 @@ class User(UpdatedAtMixin, Base):
     is_active: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
     # Language of the interface ("en", "it"); NULL follows the browser.
     language: Mapped[str | None] = mapped_column(String(8))
+    # Two-step verification (``syna.auth.two_step``). The secret is encrypted with
+    # ``syna.crypto``; it is set and inactive while the person is setting it up.
+    totp_secret: Mapped[str | None] = mapped_column(Text)
+    two_step_enabled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # The time step of the last accepted code: an older or equal one is refused.
+    totp_last_step: Mapped[int | None] = mapped_column(BigInteger)
+
+    @property
+    def two_step_enabled(self) -> bool:
+        return self.two_step_enabled_at is not None
 
 
 class UserSession(Base):
@@ -41,6 +53,30 @@ class UserSession(Base):
     )
     token_hash: Mapped[str] = mapped_column(String(64), unique=True)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    # When a second step was last confirmed in this session (sign-in or later).
+    two_step_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class TwoStepChallenge(Base):
+    """The proof that the password was right, waiting for the second step. It is not a session."""
+
+    __tablename__ = "two_step_challenges"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class RecoveryCode(Base):
+    __tablename__ = "recovery_codes"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
+    code_hash: Mapped[str] = mapped_column(String(64))
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class PersonalAccessToken(Base):
