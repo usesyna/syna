@@ -53,6 +53,7 @@
   },
   "citation": {
     "noAccess": "Above your clearance",
+    "removed": "No longer available",
     "openIn": "Open in {{source}}",
     "autoExtracted": "Auto-extracted",
     "preview": "Memory preview"
