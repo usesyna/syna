@@ -49,6 +49,7 @@ class PageAccess:
     page: Page
     access: ProjectAccess
     has_children: bool
+    principal: Principal
 
 
 def _conflict(detail: str) -> HTTPException:
@@ -96,7 +97,7 @@ async def find_page(
     access = ProjectAccess(
         principal.user_id, page.workspace_id, page.project_id, row.role, row.clearance_rank
     )
-    return PageAccess(page, access, row.has_children)
+    return PageAccess(page, access, row.has_children, principal)
 
 
 async def get_page(
@@ -224,6 +225,32 @@ async def _lock_tree(session: AsyncSession, page: Page | None, *project_ids: uui
             raise _not_found("Page not found")
         if fresh.project_id not in ids:
             raise _conflict("The page was moved in the meantime: try again")
+
+
+async def _ensure_subtree_reachable(
+    session: AsyncSession, principal: Principal, page: Page, *conditions: Any
+) -> None:
+    """Refuse to change a subtree that holds pages the caller cannot open.
+
+    Moving, trashing, restoring or purging a page acts on its descendants too:
+    one the caller cannot open is never changed on their behalf. The refusal
+    says nothing about how many such pages there are or what they are.
+    """
+    scope = permissions.access_scope_cte(principal, project_id=page.project_id)
+    reachable = select(Page.id).join(
+        scope, permissions.content_visible(principal, scope, Page.project_id, Page.level_rank)
+    )
+    hidden = await session.scalar(
+        select(Page.id)
+        .where(Page.id.in_(select(_subtree(page.id).c.id)), Page.id.not_in(reachable), *conditions)
+        .limit(1)
+    )
+    if hidden is not None:
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN,
+            "This page contains sub-pages you cannot access: "
+            "ask someone who can open them to do this",
+        )
 
 
 async def _get_in_project(
@@ -412,6 +439,8 @@ async def move_page(
 
     affected: list[uuid.UUID] = []
     if target_project != page.project_id:
+        # The members of the target project would reach the whole subtree.
+        await _ensure_subtree_reachable(session, principal, page)
         # Detached first: at every statement a child is in the project of its parent.
         page.parent_id = None
         await session.flush()
@@ -559,6 +588,7 @@ async def trash_page(session: AsyncSession, found: PageAccess) -> list[uuid.UUID
     """Move a page and its subtree to the trash; returns the ids of the pages trashed."""
     page = found.page
     await _lock_tree(session, page)
+    await _ensure_subtree_reachable(session, found.principal, page, Page.trashed_at.is_(None))
     trashed = list(
         await session.scalars(
             update(Page)
@@ -587,6 +617,7 @@ async def restore_page(session: AsyncSession, found: PageAccess) -> list[uuid.UU
     page = found.page
     await _lock_tree(session, page)
     batch = page.trashed_at
+    await _ensure_subtree_reachable(session, found.principal, page, Page.trashed_at == batch)
     if page.parent_id is not None:
         parent_trashed = await session.scalar(
             select(Page.trashed_at).where(Page.id == page.parent_id)
@@ -663,6 +694,7 @@ async def purge_page(session: AsyncSession, found: PageAccess) -> list[uuid.UUID
     """Delete a trashed page and its subtree for good; returns the ids of the pages deleted."""
     page = found.page
     await _lock_tree(session, page)
+    await _ensure_subtree_reachable(session, found.principal, page)
     purged = list(await session.scalars(select(_subtree(page.id).c.id)))
     await session.execute(delete(Page).where(Page.id == page.id))
     await _record_purge(session, page.workspace_id, page.id, "manual", purged)

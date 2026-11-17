@@ -485,6 +485,38 @@ async def test_moving_to_another_project_needs_the_editor_role_in_both(
     assert wrong_parent.status_code == 404
 
 
+async def test_a_subtree_with_pages_beyond_the_caller_stays_where_it_is(
+    api: Api, world: World
+) -> None:
+    lab = await api.create_project(world.owner, world.acme, "Lab")
+    team = await create(world.owner, world.general, "Team")
+    hidden = await create(
+        world.owner, world.general, "Layoffs", parent_id=team["id"], level_rank=30
+    )
+    url = f"/pages/{team['id']}"
+
+    moved = await world.editor.client.post(
+        f"{url}/move", json={"project_id": lab["id"], "parent_id": None}
+    )
+    trashed = await world.editor.client.delete(url)
+
+    assert (moved.status_code, trashed.status_code) == (403, 403)
+    assert "sub-pages you cannot access" in moved.json()["detail"]
+    assert "Layoffs" not in moved.text + trashed.text
+    stored = (await world.owner.client.get(f"/pages/{hidden['id']}")).json()
+    assert (stored["project_id"], stored["trashed_at"]) == (world.general, None)
+    # Inside the project the subtree can still be reordered: nobody gains access.
+    reordered = await world.editor.client.post(f"{url}/move", json={"parent_id": None})
+    assert reordered.status_code == 200
+    # Restore and purge take hidden pages along too.
+    assert (await world.owner.client.delete(url)).status_code == 204
+    restored = await world.editor.client.post(f"{url}/restore")
+    purged = await world.admin.client.post(f"{url}/purge")
+    assert (restored.status_code, purged.status_code) == (403, 403)
+    assert (await world.owner.client.get(f"/pages/{hidden['id']}")).json()["trashed_at"]
+    assert (await world.owner.client.post(f"{url}/purge")).status_code == 204
+
+
 async def test_pages_never_move_across_workspaces(world: World) -> None:
     page = await create(world.owner, world.general, "Acme only")
 

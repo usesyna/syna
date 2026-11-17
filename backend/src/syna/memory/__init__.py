@@ -75,7 +75,7 @@ On behalf of a caller (the principal's role, clearance and token limits apply):
 
 Inputs live in ``syna.memory.content`` (``SourceItem``, ``Author``,
 ``Provenance``), errors in ``syna.memory.errors`` (``ItemNotFound``,
-``RuleViolation``, ``Conflict``: ``HTTPException`` subclasses, so endpoints let
+``RuleViolation``, ``Conflict``, ``Forbidden``: ``HTTPException`` subclasses, so endpoints let
 them through and jobs catch them by type).
 
 Events

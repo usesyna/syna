@@ -952,6 +952,28 @@ async def test_trash_listing_is_for_editors_within_their_access(world: World) ->
     assert restore.status_code == 404
 
 
+async def test_replies_beyond_the_caller_keep_an_item_out_of_their_hands(
+    db: AsyncSession, world: World
+) -> None:
+    issue = await imported(db, world.general, "issue-1", level_rank=0)
+    hidden = await imported(
+        db, world.general, "comment-1", level_rank=30, parent_external_id="issue-1"
+    )
+    url = f"/memory/items/{issue.id}"
+
+    trashed = await world.editor.client.delete(url)
+
+    assert trashed.status_code == 403
+    assert "you cannot access" in trashed.json()["detail"]
+    assert await status_of(world.owner, hidden.id) == 200
+    assert await status_of(world.editor, issue.id) == 200
+    # Out of the trash only with everything that went there with it.
+    assert (await world.owner.client.delete(url)).status_code == 204
+    assert (await world.editor.client.post(f"{url}/restore")).status_code == 403
+    assert (await world.owner.client.post(f"{url}/restore")).status_code == 200
+    assert await status_of(world.owner, hidden.id) == 200
+
+
 async def test_trashing_a_source_hides_its_auto_facts(db: AsyncSession, world: World) -> None:
     source = await imported(db, world.general, "issue-1", level_rank=0)
     await imported(db, world.general, "comment-1", level_rank=0, parent_external_id="issue-1")
