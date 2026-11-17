@@ -35,7 +35,9 @@ export function useCreateDatabase(workspace: Workspace | undefined) {
             queryClient.setQueryData(databaseKeys.detail(database.id), database)
             void invalidatePages(queryClient)
             void queryClient.invalidateQueries({ queryKey: databaseKeys.list(workspace.id) })
-            void navigate(pagePaths.page(workspace.slug, project.slug, database.id))
+            void navigate(pagePaths.page(workspace.slug, project.slug, database.id), {
+              state: { created: true },
+            })
           },
           onError: (error) =>
             notify({

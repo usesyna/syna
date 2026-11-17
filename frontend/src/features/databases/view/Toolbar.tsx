@@ -70,7 +70,7 @@ export function Toolbar() {
             {filters ? <span className="tabular-nums">{filters}</span> : null}
           </Button>
         </PopoverTrigger>
-        <PopoverContent align="start" className="w-[min(36rem,calc(100vw-1rem))]">
+        <PopoverContent align="start" className="w-[min(44rem,calc(100vw-1rem))]">
           <FilterBuilder filter={config.filter} onChange={controls.setFilter} />
         </PopoverContent>
       </Popover>

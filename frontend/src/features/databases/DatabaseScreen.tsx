@@ -10,7 +10,7 @@ import {
   useState,
 } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useNavigate, useSearchParams } from 'react-router'
+import { useLocation, useNavigate, useSearchParams } from 'react-router'
 import { isApiError } from '@/api/client'
 import { useMe } from '@/api/hooks'
 import type { Project, Workspace } from '@/api/hooks'
@@ -389,6 +389,8 @@ function DatabaseView({
 function Header({ database, canEdit }: { database: Database; canEdit: boolean }) {
   const { t } = useTranslation('databases')
   const { actions } = useDatabaseContext()
+  const location = useLocation()
+  const created = (location.state as { created?: boolean } | null)?.created === true
   const [title, setTitle] = useState(database.title)
   const [description, setDescription] = useState(database.description)
   const [seen, setSeen] = useState({ title: database.title, description: database.description })
@@ -449,6 +451,7 @@ function Header({ database, canEdit }: { database: Database; canEdit: boolean })
       {canEdit ? (
         <input
           data-field="title"
+          autoFocus={created && !database.title}
           aria-label={t('database.title')}
           value={title}
           maxLength={255}

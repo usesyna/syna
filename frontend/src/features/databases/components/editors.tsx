@@ -329,7 +329,7 @@ export function OptionEditor({ prop, value, onChange, onClose }: EditorProps) {
     >
       {options.length === 0 && !query ? <Hint>{t('picker.noOptions')}</Hint> : null}
       {groups.map((group) =>
-        group.items.length || group.label ? (
+        group.items.length || (group.label && !query) ? (
           <Command.Group
             key={group.key}
             heading={group.label}

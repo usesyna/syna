@@ -99,6 +99,11 @@ export function RowPeek({ rowId, onClose }: { rowId: string; onClose: () => void
       <DialogPrimitive.Portal>
         <DialogPrimitive.Content
           aria-describedby={undefined}
+          onOpenAutoFocus={(event) => {
+            // Focus the panel itself: a tooltip on the first button would read as noise.
+            event.preventDefault()
+            ;(event.currentTarget as HTMLElement).focus()
+          }}
           onInteractOutside={(event) => {
             // Menus and pickers opened from the peek live outside it.
             const target = event.target as HTMLElement | null
