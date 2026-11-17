@@ -116,7 +116,13 @@ async def wait_until_blocked(task: asyncio.Task) -> None:
     deadline = time.monotonic() + 5
     async with engine.connect() as conn:
         while not task.done() and time.monotonic() < deadline:
-            waiting = await conn.scalar(text("SELECT count(*) FROM pg_locks WHERE NOT granted"))
+            # Only sessions of the test database: other suites may share the server.
+            waiting = await conn.scalar(
+                text(
+                    "SELECT count(*) FROM pg_locks l JOIN pg_stat_activity a ON a.pid = l.pid "
+                    "WHERE NOT l.granted AND a.datname = current_database()"
+                )
+            )
             await conn.rollback()
             if waiting:
                 return
