@@ -1,0 +1,334 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Syna glass · design reference</title>
+<script>
+  // Theme and transparency: URL (?theme=dark&glass=off, #dark) wins, then the saved choice.
+  (function () {
+    var root = document.documentElement, q = new URLSearchParams(location.search), hash = location.hash.slice(1);
+    function saved(k) { try { return localStorage.getItem("syna-glass-" + k); } catch (e) { return null; } }
+    var theme = q.get("theme") || (hash === "dark" || hash === "light" ? hash : saved("theme"));
+    root.dataset.theme = theme === "dark" ? "dark" : "light";
+    var glass = q.get("glass") || saved("glass");
+    if (glass === "off") root.dataset.transparency = "reduced";
+    if (q.has("bare")) root.dataset.bare = "";
+  })();
+</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500..700&family=Figtree:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="glass.css">
+<style>
+/* The rationale, the specification and the porting notes for the glass direction. */
+body { background: var(--canvas-grain), var(--canvas-ambient); background-color: var(--color-canvas); background-attachment: fixed; min-height: 100vh; }
+.page { max-width: 1040px; margin: 0 auto; padding: var(--space-10) var(--space-5) 120px; }
+.cover { padding: var(--space-8) var(--space-8) var(--space-6); border-radius: var(--radius-xl); }
+.cover h1 { font-family: var(--font-display); font-size: var(--text-4xl); font-weight: var(--weight-bold); letter-spacing: var(--tracking-display); line-height: 1.05; }
+.cover p { margin-top: var(--space-3); max-width: 64ch; font-size: var(--text-lg); line-height: var(--leading-relaxed); color: var(--color-fg-muted); }
+.pages { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1px; margin-top: var(--space-5); }
+.pages a { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 0 var(--space-3); padding: var(--space-2-5) var(--space-3); border-radius: var(--radius-md); transition: background var(--duration-fast) var(--ease-out); }
+.pages a:hover { background: var(--glass-fill-hover); }
+.pages a > .icon { grid-row: span 2; color: var(--color-secondary-text); }
+.pages b { font-weight: var(--weight-semibold); }
+.pages span { grid-column: 2; font-size: var(--text-sm); color: var(--color-fg-muted); }
+.pages a > .icon:last-child { grid-row: 1 / span 2; grid-column: 3; color: var(--color-fg-subtle); }
+.doc-sheet { margin-top: var(--space-4); padding: var(--space-8) var(--space-8) var(--space-10); border-radius: var(--radius-xl); }
+.doc-sheet section + section { margin-top: var(--space-10); }
+.doc-sheet h2 { font-family: var(--font-display); font-size: var(--text-2xl); font-weight: 650; letter-spacing: var(--tracking-heading); line-height: 1.25; }
+.doc-sheet h3 { margin-top: var(--space-5); font-size: var(--text-md); font-weight: var(--weight-semibold); }
+.doc-sheet p, .doc-sheet li { max-width: 72ch; font-size: 0.9375rem; line-height: 1.65; color: var(--color-fg); }
+.doc-sheet p { margin-top: var(--space-2); }
+.doc-sheet ul.list { margin-top: var(--space-2); padding-left: 1.1em; list-style: disc; display: grid; gap: var(--space-1); }
+.doc-sheet ul.list li::marker { color: var(--color-fg-disabled); }
+.doc-sheet code { white-space: nowrap; font-family: var(--font-mono); font-size: 0.8125em; padding: 1px 4px; border-radius: var(--radius-xs); background: var(--color-muted); }
+.doc-sheet pre { margin-top: var(--space-3); padding: var(--space-3) var(--space-4); border-radius: var(--radius-md); background: var(--color-subtle); box-shadow: inset 0 0 0 1px var(--color-border); font-family: var(--font-mono); font-size: 0.78125rem; line-height: 1.65; overflow-x: auto; }
+.doc-sheet pre code { padding: 0; background: none; font-size: inherit; white-space: pre; }
+.spec-table { width: 100%; margin-top: var(--space-3); font-size: var(--text-sm); }
+.spec-table th { text-align: left; font-size: var(--text-xs); font-weight: var(--weight-semibold); color: var(--color-fg-subtle); padding: var(--space-1-5) var(--space-3) var(--space-1-5) 0; border-bottom: 1px solid var(--color-border-strong); white-space: nowrap; vertical-align: bottom; }
+.spec-table td { padding: var(--space-2) var(--space-3) var(--space-2) 0; border-bottom: 1px solid var(--color-border); vertical-align: top; line-height: 1.45; }
+.spec-table td.num, .spec-table th.num { text-align: right; padding-right: 0; padding-left: var(--space-3); white-space: nowrap; }
+.spec-table td:first-child { font-weight: var(--weight-semibold); white-space: nowrap; }
+.scrollx { overflow-x: auto; }
+.sw { display: inline-block; width: 12px; height: 12px; margin-right: 6px; border-radius: 3px; vertical-align: -1px; box-shadow: inset 0 0 0 1px rgba(128, 128, 128, 0.35); }
+.dos { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-8); margin-top: var(--space-3); }
+.dos h3 { margin-top: 0; display: flex; align-items: center; gap: var(--space-1-5); }
+.dos .do h3 { color: var(--color-success-text); }
+.dos .dont h3 { color: var(--color-danger-text); }
+.worst { margin-top: var(--space-2); display: grid; gap: 2px; }
+.worst li { font-size: var(--text-sm); }
+.worst b { display: inline-block; min-width: 3.2em; }
+@media (max-width: 760px) { .cover, .doc-sheet { padding: var(--space-5); } .pages, .dos { grid-template-columns: minmax(0, 1fr); } .cover h1 { font-size: 2rem; } }
+</style>
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-home" viewBox="0 0 24 24"><path d="M4 10.5 12 4l8 6.5V19a1.5 1.5 0 0 1-1.5 1.5H15v-6H9v6H5.5A1.5 1.5 0 0 1 4 19z"/></symbol>
+    <symbol id="i-ask" viewBox="0 0 24 24"><path d="M20 11.5a7.5 7.5 0 0 1-11 6.6L4.5 19.5l1.4-4.2A7.5 7.5 0 1 1 20 11.5Z"/></symbol>
+    <symbol id="i-memory" viewBox="0 0 24 24"><circle cx="6" cy="7" r="2.3"/><circle cx="18" cy="6" r="2.3"/><circle cx="12" cy="13" r="2.6"/><circle cx="8" cy="19.5" r="2"/><path d="m7.6 8.7 2.6 2.6M16.3 7.6l-2.6 3.4M10.8 15.3l-1.7 2.5"/></symbol>
+    <symbol id="i-inbox" viewBox="0 0 24 24"><path d="M4 13.5 6.5 5.5h11l2.5 8V18a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 18z"/><path d="M4 13.5h4.5l1 2h5l1-2H20"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/></symbol>
+    <symbol id="i-chev-d" viewBox="0 0 24 24"><path d="m7 10 5 5 5-5"/></symbol>
+    <symbol id="i-chev-r" viewBox="0 0 24 24"><path d="m10 7 5 5-5 5"/></symbol>
+    <symbol id="i-page" viewBox="0 0 24 24"><path d="M6.5 3.5h7l4.5 4.5v11a1.5 1.5 0 0 1-1.5 1.5h-10A1.5 1.5 0 0 1 5 19V5a1.5 1.5 0 0 1 1.5-1.5Z"/><path d="M13.5 3.5V8H18M8.5 12.5h7M8.5 16h5"/></symbol>
+    <symbol id="i-db" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M3.5 9.5h17M3.5 14.5h17M9.5 9.5v10"/></symbol>
+    <symbol id="i-wb" viewBox="0 0 24 24"><rect x="3.5" y="4" width="17" height="13" rx="2.5"/><path d="M8 21l2-4M16 21l-2-4"/><path d="M7.5 12.5c1.5-3 3-3 4 0s2.5 3 4.5-2"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-minus" viewBox="0 0 24 24"><path d="M6 12h12"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="m6.5 6.5 11 11M17.5 6.5l-11 11"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m5.5 12.5 4 4 9-9"/></symbol>
+    <symbol id="i-github" viewBox="0 0 24 24"><circle cx="6.5" cy="6" r="2.3"/><circle cx="6.5" cy="18" r="2.3"/><circle cx="17.5" cy="18" r="2.3"/><path d="M6.5 8.3v7.4M17.5 15.7V10a3 3 0 0 0-3-3h-4"/><path d="m12.5 4.5-2.5 2.5 2.5 2.5"/></symbol>
+    <symbol id="i-jira" viewBox="0 0 24 24"><path d="M12 3.5 20.5 12 12 20.5 3.5 12Z"/><path d="M12 8.5 15.5 12 12 15.5 8.5 12Z"/></symbol>
+    <symbol id="i-webhook" viewBox="0 0 24 24"><path d="M9.5 7.5a3 3 0 1 1 4.2 2.7L16.5 15"/><path d="M5.6 16.6a3 3 0 1 0 4.4 2.4h6"/><path d="M18.5 19.2a3 3 0 1 0-1.5-5.6l-3-5"/></symbol>
+    <symbol id="i-slack" viewBox="0 0 24 24"><path d="M9.5 4 8 20M16 4l-1.5 16M4.5 9h15.5M4 15h15.5"/></symbol>
+    <symbol id="i-drive" viewBox="0 0 24 24"><path d="M9 4h6l6 10.5-3 5H6l-3-5Z"/><path d="m9 4 6 10.5M3 14.5h18M15 4 9 14.5"/></symbol>
+    <symbol id="i-mail" viewBox="0 0 24 24"><rect x="3.5" y="5.5" width="17" height="13" rx="2.5"/><path d="m4.5 7.5 7.5 6 7.5-6"/></symbol>
+    <symbol id="i-plug" viewBox="0 0 24 24"><path d="M9 3.5v4M15 3.5v4M6.5 7.5h11V11a5.5 5.5 0 0 1-11 0zM12 16.5v4"/></symbol>
+    <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3.5 19 6v5.5c0 4.3-3 7.6-7 9-4-1.4-7-4.7-7-9V6Z"/></symbol>
+    <symbol id="i-share" viewBox="0 0 24 24"><path d="M12 15V4M8 7.5 12 3.5l4 4"/><path d="M5 12v6.5A1.5 1.5 0 0 0 6.5 20h11a1.5 1.5 0 0 0 1.5-1.5V12"/></symbol>
+    <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5.5" cy="12" r="1.2" fill="currentColor"/><circle cx="12" cy="12" r="1.2" fill="currentColor"/><circle cx="18.5" cy="12" r="1.2" fill="currentColor"/></symbol>
+    <symbol id="i-table" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="14" rx="2.5"/><path d="M3.5 10h17M3.5 14.5h17"/></symbol>
+    <symbol id="i-board" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="5" height="15" rx="1.5"/><rect x="10.5" y="4.5" width="5" height="10" rx="1.5"/><rect x="17.5" y="4.5" width="3" height="7" rx="1.2"/></symbol>
+    <symbol id="i-cal" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/></symbol>
+    <symbol id="i-flag" viewBox="0 0 24 24"><path d="M5 21V4.5M5 5h11l-2 4 2 4H5"/></symbol>
+    <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8.5" r="3.5"/><path d="M5 20a7 7 0 0 1 14 0"/></symbol>
+    <symbol id="i-text" viewBox="0 0 24 24"><path d="M5 7V5h14v2M12 5v14M9 19h6"/></symbol>
+    <symbol id="i-status" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="2.5" fill="currentColor"/></symbol>
+    <symbol id="i-hash" viewBox="0 0 24 24"><path d="M9.5 4 8 20M16 4l-1.5 16M4.5 9h15.5M4 15h15.5"/></symbol>
+    <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2.8v2.4M12 18.8v2.4M2.8 12h2.4M18.8 12h2.4M5.5 5.5l1.7 1.7M16.8 16.8l1.7 1.7M5.5 18.5l1.7-1.7M16.8 7.2l1.7-1.7"/></symbol>
+    <symbol id="i-expand" viewBox="0 0 24 24"><path d="M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7"/></symbol>
+    <symbol id="i-send" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></symbol>
+    <symbol id="i-clip" viewBox="0 0 24 24"><path d="M19 11.5 12 18.5a4.5 4.5 0 0 1-6.4-6.4l7.4-7.4a3 3 0 0 1 4.3 4.3l-7.4 7.4a1.5 1.5 0 0 1-2.1-2.1l6.7-6.7"/></symbol>
+    <symbol id="i-at" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.5"/><path d="M15.5 12v1.5a2.5 2.5 0 0 0 5 0V12a8.5 8.5 0 1 0-3.4 6.8"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8.5" y="8.5" width="11" height="11" rx="2.5"/><path d="M15.5 8.5V6a1.5 1.5 0 0 0-1.5-1.5H6A1.5 1.5 0 0 0 4.5 6v8A1.5 1.5 0 0 0 6 15.5h2.5"/></symbol>
+    <symbol id="i-thumb" viewBox="0 0 24 24"><path d="M7.5 10.5v9H5a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1zM7.5 10.5 11 3.5a2 2 0 0 1 2 2v3.5h5.2a2 2 0 0 1 2 2.3l-1.1 6.5a2 2 0 0 1-2 1.7H7.5"/></symbol>
+    <symbol id="i-retry" viewBox="0 0 24 24"><path d="M4.5 12a7.5 7.5 0 0 1 13-5.1L19.5 9M19.5 4v5h-5M19.5 12a7.5 7.5 0 0 1-13 5.1L4.5 15M4.5 20v-5h5"/></symbol>
+    <symbol id="i-auto" viewBox="0 0 24 24"><path d="M12 4v4M12 16v4M4 12h4M16 12h4"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/></symbol>
+    <symbol id="i-edit" viewBox="0 0 24 24"><path d="M12 20h8M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></symbol>
+    <symbol id="i-out" viewBox="0 0 24 24"><path d="M8 16 16.5 7.5M9.5 7.5h7v7"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.8"/><path d="M12 3v2.2M12 18.8V21M3 12h2.2M18.8 12H21M5.6 5.6l1.6 1.6M16.8 16.8l1.6 1.6M5.6 18.4l1.6-1.6M16.8 7.2l1.6-1.6"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M19.5 14.2A8 8 0 0 1 9.8 4.5a8 8 0 1 0 9.7 9.7Z"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 4.5 21 19.5H3Z"/><path d="M12 10.5v4M12 17v.2"/></symbol>
+    <symbol id="i-check-circle" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="m8.5 12.3 2.4 2.4 4.6-5"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4.5 7h15M9.5 7V4.5h5V7M6.5 7l.8 11.5A1.5 1.5 0 0 0 8.8 20h6.4a1.5 1.5 0 0 0 1.5-1.5L17.5 7M10 11v5M14 11v5"/></symbol>
+    <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3A4 4 0 0 0 13 5.3l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3A4 4 0 0 0 11 18.7l1-1"/></symbol>
+    <symbol id="i-sort" viewBox="0 0 24 24"><path d="M12 5v14M7 14l5 5 5-5"/></symbol>
+    <symbol id="i-filter" viewBox="0 0 24 24"><path d="M4.5 6.5h15M7.5 12h9M10.5 17.5h3"/></symbol>
+    <symbol id="i-star" viewBox="0 0 24 24"><path d="m12 4 2.4 5 5.4.7-4 3.8 1 5.5-4.8-2.7L7.2 19l1-5.5-4-3.8L9.6 9Z"/></symbol>
+    <symbol id="i-grip" viewBox="0 0 24 24"><g class="solid"><circle cx="9" cy="6" r="1.5"/><circle cx="15" cy="6" r="1.5"/><circle cx="9" cy="12" r="1.5"/><circle cx="15" cy="12" r="1.5"/><circle cx="9" cy="18" r="1.5"/><circle cx="15" cy="18" r="1.5"/></g></symbol>
+    <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4.5 7h15M4.5 12h15M4.5 17h15"/></symbol>
+    <symbol id="i-panel" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M14.5 4.5v15"/></symbol>
+    <symbol id="i-chat" viewBox="0 0 24 24"><path d="M8 15.5H6.5L3.5 18V7A1.5 1.5 0 0 1 5 5.5h9A1.5 1.5 0 0 1 15.5 7v2"/><path d="M10.5 11.5A1.5 1.5 0 0 1 12 10h7a1.5 1.5 0 0 1 1.5 1.5V20l-3-2.5H12a1.5 1.5 0 0 1-1.5-1.5Z"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="9.5" rx="2.5"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/></symbol>
+    <symbol id="i-image" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="14" rx="2.5"/><circle cx="9" cy="10" r="1.5"/><path d="m4.5 17 4.5-4 3.5 3 3-2.5 4.5 3.5"/></symbol>
+    <symbol id="i-code" viewBox="0 0 24 24"><path d="m9 8-4.5 4L9 16M15 8l4.5 4-4.5 4"/></symbol>
+    <symbol id="i-list" viewBox="0 0 24 24"><path d="M9.5 7h10M9.5 12h10M9.5 17h10M5 7h.2M5 12h.2M5 17h.2"/></symbol>
+    <symbol id="i-todo" viewBox="0 0 24 24"><rect x="4.5" y="4.5" width="15" height="15" rx="3"/><path d="m8.5 12.2 2.4 2.4 4.6-5"/></symbol>
+    <symbol id="i-h" viewBox="0 0 24 24"><path d="M6.5 5.5v13M17.5 5.5v13M6.5 12h11"/></symbol>
+    <symbol id="i-quote" viewBox="0 0 24 24"><path d="M5 6.5v11M9.5 8.5h10M9.5 12h10M9.5 15.5h6"/></symbol>
+    <symbol id="i-history" viewBox="0 0 24 24"><path d="M4.5 12a7.5 7.5 0 1 0 2.3-5.4L4.5 9M4.5 4.5V9H9M12 8v4.5l2.8 1.7"/></symbol>
+    <symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8.5" r="3.2"/><path d="M3 19.5a6 6 0 0 1 12 0M16 5.6a3.2 3.2 0 0 1 0 5.8M17.5 14.2a6 6 0 0 1 3.5 5.3"/></symbol>
+    <symbol id="i-user-plus" viewBox="0 0 24 24"><circle cx="10" cy="8.5" r="3.5"/><path d="M3.5 20a6.5 6.5 0 0 1 13 0M19 8v5M16.5 10.5h5"/></symbol>
+    <symbol id="i-user-minus" viewBox="0 0 24 24"><circle cx="10" cy="8.5" r="3.5"/><path d="M3.5 20a6.5 6.5 0 0 1 13 0M16.5 10.5h5"/></symbol>
+    <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.5 12s3.5-6.5 9.5-6.5 9.5 6.5 9.5 6.5-3.5 6.5-9.5 6.5S2.5 12 2.5 12Z"/><circle cx="12" cy="12" r="2.8"/></symbol>
+    <symbol id="i-lvl-0" viewBox="0 0 24 24"><path d="M12 3.5 19 6v5.5c0 4.3-3 7.6-7 9-4-1.4-7-4.7-7-9V6Z"/></symbol>
+    <symbol id="i-lvl-1" viewBox="0 0 24 24"><path d="M12 3.5 19 6v5.5c0 4.3-3 7.6-7 9-4-1.4-7-4.7-7-9V6Z"/><path class="solid" d="M6.4 15.5h11.2c-1.2 2.3-3.2 4-5.6 5-2.4-1-4.4-2.7-5.6-5Z"/></symbol>
+    <symbol id="i-lvl-2" viewBox="0 0 24 24"><path d="M12 3.5 19 6v5.5c0 4.3-3 7.6-7 9-4-1.4-7-4.7-7-9V6Z"/><path class="solid" d="M5 11.5h14c0 4.3-3 7.6-7 9-4-1.4-7-4.7-7-9Z"/></symbol>
+    <symbol id="i-lvl-3" viewBox="0 0 24 24"><path style="fill:currentColor" d="M12 3.5 19 6v5.5c0 4.3-3 7.6-7 9-4-1.4-7-4.7-7-9V6Z"/></symbol>
+    <symbol id="i-arrow-r" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
+    <symbol id="i-enter" viewBox="0 0 24 24"><path d="M19 6v6a2 2 0 0 1-2 2H6M9.5 10.5 6 14l3.5 3.5"/></symbol>
+    <symbol id="i-bulb" viewBox="0 0 24 24"><path d="M9.5 17.5h5M10.5 20.5h3M12 3.5a6 6 0 0 0-3.6 10.8c.7.5 1.1 1.3 1.1 2.2v1h5v-1c0-.9.4-1.7 1.1-2.2A6 6 0 0 0 12 3.5Z"/></symbol>
+    <symbol id="i-comment" viewBox="0 0 24 24"><path d="M5 5.5h14A1.5 1.5 0 0 1 20.5 7v8a1.5 1.5 0 0 1-1.5 1.5h-6.5L8 20v-3.5H5A1.5 1.5 0 0 1 3.5 15V7A1.5 1.5 0 0 1 5 5.5Z"/></symbol>
+    <symbol id="i-folder" viewBox="0 0 24 24"><path d="M4.5 7A1.5 1.5 0 0 1 6 5.5h3.5l2 2.5H18A1.5 1.5 0 0 1 19.5 9.5V17A1.5 1.5 0 0 1 18 18.5H6A1.5 1.5 0 0 1 4.5 17Z"/></symbol>
+    <symbol id="i-undo" viewBox="0 0 24 24"><path d="M5 9.5h9a5 5 0 0 1 0 10H9M8.5 6 5 9.5 8.5 13"/></symbol>
+    <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6.5 16.5V11a5.5 5.5 0 0 1 11 0v5.5l1.5 2H5ZM10 21h4"/></symbol>
+    <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.5M12 7.8v.2"/></symbol>
+    <symbol id="i-smile" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M8.5 14a4.2 4.2 0 0 0 7 0M9 9.8v.2M15 9.8v.2"/></symbol>
+    <symbol id="i-pin" viewBox="0 0 24 24"><path d="M9 4.5h6l-1 5 3 3.5H7l3-3.5ZM12 13v7"/></symbol>
+    <symbol id="i-close-panel" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M14.5 4.5v15M8 10l2.5 2L8 14"/></symbol>
+  </defs>
+</svg>
+
+<div class="page">
+  <header class="cover glass glass--chrome">
+    <h1>Syna glass</h1>
+    <p>The redesign direction, made buildable. Three parents, one child: layered translucent materials for the frame, a calm typographic surface for the work, and Syna’s own sage, pine and coral with Bricolage Grotesque and Figtree. Glass carries the chrome; paper carries the words.</p>
+    <nav class="pages" aria-label="Reference pages">
+      <a href="app.html"><svg class="icon"><use href="#i-page"/></svg><b>Page editor</b><span>The shell with a page open and Ask Syna docked</span><svg class="icon icon--sm"><use href="#i-arrow-r"/></svg></a>
+      <a href="palette.html"><svg class="icon"><use href="#i-search"/></svg><b>Command palette</b><span>Plus the slash menu and a context menu, as three states</span><svg class="icon icon--sm"><use href="#i-arrow-r"/></svg></a>
+      <a href="memories.html"><svg class="icon"><use href="#i-memory"/></svg><b>Memories</b><span>The list with filters and one memory open</span><svg class="icon icon--sm"><use href="#i-arrow-r"/></svg></a>
+      <a href="admin.html"><svg class="icon"><use href="#i-users"/></svg><b>People and access</b><span>Roles, clearances and the level editor</span><svg class="icon icon--sm"><use href="#i-arrow-r"/></svg></a>
+      <a href="chat.html"><svg class="icon"><use href="#i-chat"/></svg><b>Team chat</b><span>A channel, a thread and the floating composer</span><svg class="icon icon--sm"><use href="#i-arrow-r"/></svg></a>
+      <a href="components.html"><svg class="icon"><use href="#i-board"/></svg><b>Components</b><span>Every part, light and dark side by side</span><svg class="icon icon--sm"><use href="#i-arrow-r"/></svg></a>
+    </nav>
+  </header>
+
+  <main class="doc-sheet paper">
+    <section>
+      <h2>The idea</h2>
+      <p>Syna is a place to read and write, wrapped in a frame that finds things. So there are two materials and they never swap jobs. <strong>Paper</strong> is solid and quiet: the page, a memory’s text, table cells, form fields. <strong>Glass</strong> is everything that frames or floats: sidebar, top bar, docked panels, palette, menus, dialogs, toasts, toolbars. Under both lies an <strong>ambient canvas</strong>, a static light field in sage with a pine shade and one faint warm corner. It exists so that glass has something to refract; it never moves.</p>
+      <p>Coral appears once per screen, on the thing that matters there: sending a question to Syna, or the line that marks new messages. Pine does the work everywhere else. The confidentiality tag is opaque on every material, so the level of what is on screen reads the same on paper and on glass.</p>
+      <p>To check a page without transparency, use the switcher at the bottom of each page, or add <code>?glass=off</code> to the address. <code>?theme=dark</code> sets the theme.</p>
+    </section>
+
+    <section>
+      <h2>Material system</h2>
+      <div class="scrollx">
+      <table class="spec-table">
+        <thead><tr><th>Material</th><th>Used for</th><th>What is behind it</th><th>Tint, light / dark</th><th>Blur</th><th>Shadow</th><th>Radius</th></tr></thead>
+        <tbody>
+          <tr><td>Paper</td><td>Pages, memory text, tables, forms, answers</td><td>Nothing shows through</td><td>Solid <code>--color-surface</code></td><td>None</td><td><code>--shadow-sheet</code></td><td>12</td></tr>
+          <tr><td>Chrome</td><td>Sidebar, docked panels (Ask Syna, memory, thread)</td><td>Only the canvas</td><td>56% / 52%</td><td>28 px</td><td><code>--glass-shadow-1</code></td><td>12</td></tr>
+          <tr><td>Bar</td><td>The top bar of the paper sheet</td><td>Any content, scrolling</td><td>86% / 80%, in the paper colour</td><td>20 px</td><td>Hairline, only while content is under it</td><td>0</td></tr>
+          <tr><td>Float</td><td>Menus, popovers, slash menu, toolbars, toasts, floating composer</td><td>Any content</td><td>86% / 87%</td><td>20 px</td><td><code>--glass-shadow-2</code></td><td>12</td></tr>
+          <tr><td>Modal</td><td>Command palette, dialogs, phone sheets</td><td>The veil, then any content</td><td>70% / 60%</td><td>22 px</td><td><code>--glass-shadow-3</code></td><td>16</td></tr>
+          <tr><td>Veil</td><td>Behind modal layers</td><td></td><td>50% canvas tone / 60% green-black</td><td>Never blurred</td><td></td><td></td></tr>
+        </tbody>
+      </table>
+      </div>
+      <p>Every glass layer is built the same way: tint and a soft sheen over a blurred backdrop saturated to 180%, a 1 px outer hairline (<code>--glass-border</code>), an inner top highlight and rim (<code>--glass-edge</code>), then a tight contact shadow plus one soft ambient shadow. Three elevations and no more. The veil pulls whatever is behind a modal toward the canvas tone instead of darkening it, which is why the palette can be the most translucent layer and still be readable. In dark, glass also dims its backdrop to 50% (<code>--glass-dim</code>), so a white image under a menu cannot wash it out.</p>
+      <p>Rows and controls inside glass never blur anything themselves. They use plain alpha fills: <code>--glass-fill-hover</code>, <code>--glass-fill-active</code>, <code>--glass-fill-selected</code> for the lifted current row, <code>--glass-fill-accent</code> for keyboard selection, <code>--glass-fill-control</code> for inset fields.</p>
+    </section>
+
+    <section>
+      <h2>Motion</h2>
+      <div class="scrollx">
+      <table class="spec-table">
+        <thead><tr><th>What</th><th>Duration</th><th>Easing</th><th>Movement</th></tr></thead>
+        <tbody>
+          <tr><td>Hover, press, colour</td><td>120 ms</td><td><code>--ease-out</code></td><td>Fill fades in; pressed buttons scale to 97%</td></tr>
+          <tr><td>Menu, popover, tooltip, toast</td><td>180 ms</td><td><code>--ease-spring</code></td><td>Grows from 95% at the corner it hangs from, with opacity</td></tr>
+          <tr><td>Palette, dialog</td><td>220 ms</td><td><code>--ease-spring</code></td><td>Settles from 97% and 8 px above; the veil fades in 180 ms</td></tr>
+          <tr><td>Sheet, phone navigation</td><td>220 ms</td><td><code>--ease-spring</code></td><td>Slides from its edge</td></tr>
+          <tr><td>Any exit</td><td>120 ms</td><td><code>--ease-in</code></td><td>Opacity and a 4 px retreat, never a bounce</td></tr>
+          <tr><td>Top bar hairline</td><td>180 ms</td><td><code>--ease-out</code></td><td>Appears when the page scrolls under the bar</td></tr>
+        </tbody>
+      </table>
+      </div>
+      <p>One family: exponential ease-out. The spring is a lightly damped <code>linear()</code> curve with 1.7% overshoot, and it is used only where something physical arrives. Under <code>prefers-reduced-motion</code> the duration tokens collapse, entrances become a plain fade, the skeleton shimmer stops and presses no longer scale.</p>
+    </section>
+
+    <section>
+      <h2>Contrast, measured</h2>
+      <p>Text is measured on each material composited over the worst backdrop it can meet, sheen included. Every pair is at or above 4.5:1.</p>
+      <div class="scrollx">
+      <table class="spec-table">
+        <thead><tr><th>Theme</th><th>Material</th><th>Worst backdrop</th><th>Resulting surface</th><th class="num">fg</th><th class="num">fg-muted</th><th class="num">subtle</th><th class="num">pine</th><th class="num">success</th><th class="num">danger</th><th class="num">subtle, selected row</th></tr></thead>
+        <tbody>
+          <tr><td>Light</td><td>Chrome</td><td>darkest point of the canvas</td><td><span class="sw" style="background:#D2E1DB"></span><code>#D2E1DB</code></td><td class="num">12.09</td><td class="num">6.07</td><td class="num">6.07</td><td class="num">5.86</td><td class="num">5.93</td><td class="num">5.64</td><td class="num">5.34</td></tr>
+          <tr><td>Light</td><td>Bar</td><td>pure black content</td><td><span class="sw" style="background:#D9DAD8"></span><code>#D9DAD8</code></td><td class="num">11.62</td><td class="num">5.83</td><td class="num">5.83</td><td class="num">5.63</td><td class="num">5.70</td><td class="num">5.42</td><td class="num">5.14</td></tr>
+          <tr><td>Light</td><td>Float</td><td>pure black content</td><td><span class="sw" style="background:#D5D8D6"></span><code>#D5D8D6</code></td><td class="num">11.38</td><td class="num">5.72</td><td class="num">5.72</td><td class="num">5.52</td><td class="num">5.58</td><td class="num">5.31</td><td class="num">5.04</td></tr>
+          <tr><td>Light</td><td>Modal</td><td>pure black under the veil</td><td><span class="sw" style="background:#CFD2D0"></span><code>#CFD2D0</code></td><td class="num">10.74</td><td class="num">5.39</td><td class="num">5.39</td><td class="num">5.20</td><td class="num">5.27</td><td class="num">5.01</td><td class="num">4.77</td></tr>
+          <tr><td>Dark</td><td>Chrome</td><td>lightest point of the canvas</td><td><span class="sw" style="background:#223730"></span><code>#223730</code></td><td class="num">10.78</td><td class="num">6.90</td><td class="num">6.48</td><td class="num">6.98</td><td class="num">6.46</td><td class="num">6.08</td><td class="num">5.23</td></tr>
+          <tr><td>Dark</td><td>Bar</td><td>pure white content, dimmed 50%</td><td><span class="sw" style="background:#333937"></span><code>#333937</code></td><td class="num">10.01</td><td class="num">6.41</td><td class="num">6.02</td><td class="num">6.48</td><td class="num">6.00</td><td class="num">5.65</td><td class="num">4.89</td></tr>
+          <tr><td>Dark</td><td>Float</td><td>pure white content, dimmed 50%</td><td><span class="sw" style="background:#353F3B"></span><code>#353F3B</code></td><td class="num">9.27</td><td class="num">5.93</td><td class="num">5.57</td><td class="num">6.00</td><td class="num">5.56</td><td class="num">5.23</td><td class="num">4.55</td></tr>
+          <tr><td>Dark</td><td>Modal</td><td>pure white under the veil, dimmed 50%</td><td><span class="sw" style="background:#303835"></span><code>#303835</code></td><td class="num">10.24</td><td class="num">6.56</td><td class="num">6.16</td><td class="num">6.63</td><td class="num">6.14</td><td class="num">5.78</td><td class="num">5.00</td></tr>
+        </tbody>
+      </table>
+      </div>
+      <p>Subtle text on paper measures 5.57 in light and 6.00 in dark. The weakest filled level tag measures 6.24 (public) in light and 7.24 (internal) in dark; the weakest unfilled tag on any material measures 5.20 and 5.23. The lowest figure in the whole set is 4.55.</p>
+      <h3>The six lowest pairs</h3>
+      <ul class="worst">
+          <li><b class="num">4.55</b> dark, <code>glass-fg-subtle</code> on float (menus, popovers, toasts) + selected row</li>
+          <li><b class="num">4.58</b> light, <code>fg-muted</code> on modal (palette, dialogs, sheets) + pressed row</li>
+          <li><b class="num">4.64</b> dark, <code>on-secondary</code> on pine button</li>
+          <li><b class="num">4.65</b> dark, <code>fg-muted</code> on float (menus, popovers, toasts) + pressed row</li>
+          <li><b class="num">4.77</b> light, <code>glass-fg-subtle</code> on modal (palette, dialogs, sheets) + selected row</li>
+          <li><b class="num">4.85</b> light, <code>fg-muted</code> on float (menus, popovers, toasts) + pressed row</li>
+      </ul>
+      <h3>Fallbacks</h3>
+      <ul class="list">
+        <li><code>prefers-reduced-transparency: reduce</code>, a user setting (<code>data-transparency="reduced"</code>) and browsers without <code>backdrop-filter</code> all get the same result: each tint is replaced by its <code>--glass-solid-*</code> twin, the filters and sheen are switched off, and the hierarchy is carried by tone steps, hairlines and shadows.</li>
+        <li>Focus is a 2 px ring in <code>--color-focus</code>, 2 px away from the control, on paper, on pine and on glass. Text fields draw the ring inside their edge with a soft halo.</li>
+        <li>Blur budget: at most four blurred layers at once (sidebar, top bar, one docked panel, one floating layer). The veil is a flat colour. Nothing that scrolls is blurred; the top bar is the only blurred layer that content scrolls under, and it is 48 px tall.</li>
+      </ul>
+    </section>
+
+    <section>
+      <h2>Do and do not</h2>
+      <div class="dos">
+        <div class="do">
+          <h3><svg class="icon"><use href="#i-check"/></svg>Do</h3>
+          <ul class="list">
+            <li>Put reading and typing on paper, including answers and memory text inside a glass panel.</li>
+            <li>Use glass only for layers that frame or float, and pick the weight by what can be behind it.</li>
+            <li>On glass, write with <code>--color-fg</code>, <code>--color-fg-muted</code> and <code>--glass-fg-subtle</code>.</li>
+            <li>Keep the level tag opaque. In dense lists drop the fill, never the label.</li>
+            <li>Keep one coral element per screen.</li>
+            <li>Nest radii: 16 outside, 12 for panes and menus, 8 for rows inside them, 6 for controls, 4 for tags.</li>
+          </ul>
+        </div>
+        <div class="dont">
+          <h3><svg class="icon"><use href="#i-x"/></svg>Do not</h3>
+          <ul class="list">
+            <li>Blur rows, cards, table headers, the veil, or anything inside a glass layer.</li>
+            <li>Lay text on a translucent layer thinner than the float weight when content can pass under it.</li>
+            <li>Turn content into glass cards, or arrange cards in a grid to fill space.</li>
+            <li>Animate the canvas, add glows, or tint glass with anything outside the palette.</li>
+            <li>Grow radii past 16, or give every label a pill.</li>
+            <li>Use colour alone for a level, a state or a source.</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <h2>Porting notes</h2>
+      <h3>Tokens</h3>
+      <p>Replace <code>frontend/src/styles/tokens.css</code> with <code>design/glass/tokens.css</code> and keep the self-hosted font stacks. Every existing name is still there. The dark selector is now <code>[data-theme="dark"]</code> so a subtree can carry a theme; it still matches the root. Values that changed on purpose: <code>--color-overlay</code> (now the veil), the dark surface steps, <code>--shadow-pop</code> and <code>--shadow-dialog</code>, and the text tones of success, danger, warning and the restricted and confidential levels, which are a step stronger so they hold on glass.</p>
+      <p>New names: <code>--canvas-ambient</code>, <code>--canvas-grain</code>, <code>--glass-tint-{chrome,bar,float,modal}</code>, <code>--glass-solid-{chrome,bar,float,modal}</code>, <code>--glass-veil</code>, <code>--glass-blur-{chrome,float,modal}</code>, <code>--glass-saturate</code>, <code>--glass-dim</code>, <code>--glass-filter-{chrome,float,modal}</code>, <code>--glass-sheen</code>, <code>--glass-border</code>, <code>--glass-highlight</code>, <code>--glass-rim</code>, <code>--glass-edge</code>, <code>--glass-divider</code>, <code>--glass-shadow-{1,2,3}</code>, <code>--glass-fill-{hover,active,selected,accent,control}</code>, <code>--glass-fg-subtle</code>, <code>--shadow-sheet</code>, <code>--focus-ring-inner</code>, <code>--focus-ring</code>, <code>--radius-xl</code>, <code>--space-2-5</code>, <code>--shell-gap</code>, <code>--duration-slow</code>, <code>--ease-in</code>, <code>--ease-spring</code>, <code>--press-scale</code>, <code>--z-{bar,float,modal,toast}</code>.</p>
+      <p>In <code>index.css</code>, map the new colours, radius, shadows and easings into <code>@theme</code> as the existing ones are, and add the materials as utilities so components never spell out a backdrop filter:</p>
+<pre><code>@utility glass {
+  --color-fg-subtle: var(--glass-fg-subtle);
+  background: var(--glass-sheen), var(--glass-tint-float);
+  background-clip: padding-box;
+  backdrop-filter: var(--glass-filter-float);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-edge), var(--glass-shadow-2);
+}
+@utility glass-chrome { /* same, with -chrome tint and filter, --glass-shadow-1 */ }
+@utility glass-modal  { /* same, with -modal tint and filter, --glass-shadow-3 */ }
+@utility paper { background: var(--color-surface); box-shadow: var(--shadow-sheet); }</code></pre>
+      <h3>Components that change structure</h3>
+      <ul class="list">
+        <li><strong>App shell.</strong> The root paints the canvas (<code>--canvas-grain</code> over <code>--canvas-ambient</code>) and lays out three panes with an 8 px gap and 8 px padding. The sidebar becomes a floating <code>glass-chrome</code> pane with a 12 px radius instead of bare canvas.</li>
+        <li><strong>Top bar.</strong> It leaves the document flow: positioned over the sheet’s scroll container, which gets <code>padding-top: var(--topbar-height)</code>. A scroll listener toggles the hairline. The level tag, saved state, presence and share live here.</li>
+        <li><strong>Docked panels</strong> (Ask Syna, memory detail, thread) are <code>glass-chrome</code> siblings of the sheet, not children of it. Answers and memory text sit on a <code>paper</code> inset inside the panel.</li>
+        <li><strong>Menu, popover, slash menu, toast.</strong> Replace <code>bg-raised border shadow-pop</code> with <code>glass</code>, radius 12, items radius 8. Keyboard selection uses <code>--glass-fill-accent</code>.</li>
+        <li><strong>Dialog and command palette.</strong> <code>glass-modal</code>, radius 16, over a veil that uses <code>--glass-veil</code> with no blur. Choice rows, the audience preview and the palette preview stay solid.</li>
+        <li><strong>Level tag.</strong> One component, three forms: filled, unfilled for dense lists, button with a chevron. The icon comes from four shield glyphs that fill up with the level’s position in the workspace list. It adds a 1 px inner line in its own colour.</li>
+        <li><strong>Memory rows.</strong> With the panel open, a row is two lines: title, then kind, source and project. Checked, level and time keep their columns.</li>
+        <li><strong>Phone.</strong> Below 760 px the sidebar is a <code>glass-modal</code> sheet over the veil, the memory detail rises as a sheet, and the page editor gets a floating glass question field.</li>
+      </ul>
+      <h3>Where blur must not be used</h3>
+      <ul class="list">
+        <li>On the sheet, table headers, rows, cards, callouts, code blocks or any scrolling container.</li>
+        <li>On the veil or any full-screen layer.</li>
+        <li>On anything nested in a glass layer: Chrome only lets a nested backdrop filter see its glass parent, so it costs a pass and shows nothing.</li>
+        <li>On tooltips (solid inverse) and level tags (opaque).</li>
+      </ul>
+      <h3>Shared files</h3>
+      <p><code>glass.css</code> holds the materials, the shell and every component used by these pages; each page adds only its own layout in a style block. <code>glass.js</code> is the theme and transparency switcher, the top bar scroll state and the phone navigation, nothing the React app needs to keep.</p>
+    </section>
+  </main>
+</div>
+
+<div class="proto" role="group" aria-label="Reference controls">
+  <a href="index.html">Syna glass</a>
+  <span class="proto__group">
+    <button type="button" data-set-theme="light">Light</button>
+    <button type="button" data-set-theme="dark">Dark</button>
+  </span>
+  <span class="proto__group">
+    <button type="button" data-set-glass="on">Glass</button>
+    <button type="button" data-set-glass="off" title="Simulates prefers-reduced-transparency">Reduced transparency</button>
+  </span>
+</div>
+
+<script src="glass.js"></script>
+</body>
+</html>
