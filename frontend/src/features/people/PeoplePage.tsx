@@ -254,7 +254,6 @@ function MemberName({
           <PresenceDot
             presence={shown.presence}
             paused={Boolean(paused)}
-            label
             className="absolute -right-0.5 -bottom-0.5"
           />
         ) : null}
