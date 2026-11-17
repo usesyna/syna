@@ -755,7 +755,9 @@ async def test_references_are_resolved_for_each_reader(db: AsyncSession, world: 
 
     # A member of another workspace opens nothing; the administrator is in the chat.
     assert (await references_of_page(world.outsider, page["id"], 404)) == {
-        "detail": "Page not found"
+        "detail": "Page not found",
+        "code": "http.not_found",
+        "params": {},
     }
     admin = await references_of_page(world.admin, page["id"])
     assert by_item(admin)[chat["id"]]["item"]["title"] == "Whisper in a private channel"
@@ -925,7 +927,11 @@ async def test_backlinks_of_an_item_show_only_pages_the_reader_can_open(
     }
     # A viewer reads the item but opens none of the pages that cite it.
     assert await backlinks(world.viewer, url) == []
-    assert await backlinks(world.outsider, url, 404) == {"detail": "Memory item not found"}
+    assert await backlinks(world.outsider, url, 404) == {
+        "detail": "Memory item not found",
+        "code": "http.not_found",
+        "params": {},
+    }
 
 
 async def test_backlinks_of_an_item_the_reader_cannot_read_are_not_found(
@@ -936,7 +942,11 @@ async def test_backlinks_of_an_item_the_reader_cannot_read_are_not_found(
     await settle(page["id"], [("cite", secret_item["id"])])
 
     url = f"/memory/items/{secret_item['id']}/backlinks"
-    assert await backlinks(world.editor, url, 404) == {"detail": "Memory item not found"}
+    assert await backlinks(world.editor, url, 404) == {
+        "detail": "Memory item not found",
+        "code": "http.not_found",
+        "params": {},
+    }
     # The service gives the same answer to a feature that asks for someone else.
     item = await db.get(MemoryItem, uuid.UUID(secret_item["id"]))
     assert await references.backlinks_of(db, world.editor.principal, item) == []
@@ -958,8 +968,16 @@ async def test_backlinks_of_an_item_of_a_private_conversation_need_membership(
 
     assert [p["title"] for p in await backlinks(world.admin, url)] == ["Page"]
     # Even the owner, who can open the page, is not in the conversation.
-    assert await backlinks(world.owner, url, 404) == {"detail": "Memory item not found"}
-    assert await backlinks(world.editor, url, 404) == {"detail": "Memory item not found"}
+    assert await backlinks(world.owner, url, 404) == {
+        "detail": "Memory item not found",
+        "code": "http.not_found",
+        "params": {},
+    }
+    assert await backlinks(world.editor, url, 404) == {
+        "detail": "Memory item not found",
+        "code": "http.not_found",
+        "params": {},
+    }
 
 
 async def test_backlinks_of_a_page(db: AsyncSession, world: World) -> None:
@@ -996,7 +1014,11 @@ async def test_backlinks_of_a_page(db: AsyncSession, world: World) -> None:
         "Target"
     ]
     # Who cannot open the page is told nothing; a trashed page has no backlinks.
-    assert await backlinks(world.outsider, url, 404) == {"detail": "Page not found"}
+    assert await backlinks(world.outsider, url, 404) == {
+        "detail": "Page not found",
+        "code": "http.not_found",
+        "params": {},
+    }
     await owner.client.delete(f"/pages/{target['id']}")
     pages = await references.backlinks_of(
         db, owner.principal, await db.get(Page, uuid.UUID(target["id"]))
