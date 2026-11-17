@@ -9,6 +9,8 @@ import re
 import secrets
 import unicodedata
 import uuid
+from collections import Counter
+from collections.abc import Collection
 
 from fastapi import status
 from sqlalchemy import ColumnElement, delete, func, or_, select
@@ -38,6 +40,7 @@ from syna.workspaces.schemas import (
     AccessOverview,
     AccessProject,
     AudienceGain,
+    ContentMoveChange,
     MemberOut,
     ProjectMemberOut,
     ProjectOut,
@@ -685,6 +688,85 @@ async def _visibility_gain(session: AsyncSession, project: Project) -> list[Audi
         .order_by(WorkspaceMember.role, WorkspaceMember.clearance_rank.desc())
     )
     return [AudienceGain(role=role, clearance_rank=rank, count=count) for role, rank, count in rows]
+
+
+async def move_change(
+    session: AsyncSession,
+    workspace_id: uuid.UUID,
+    source_id: uuid.UUID,
+    target_id: uuid.UUID,
+    level_ranks: Collection[int],
+    items: int,
+) -> ContentMoveChange:
+    """Who would read content at ``level_ranks`` once moved from ``source_id`` to
+    ``target_id`` and does not read it now, counted by role and clearance."""
+    overview = permissions.workspace_access_overview(workspace_id).subquery()
+    rows = (
+        await session.execute(
+            select(
+                overview.c.user_id,
+                overview.c.project_id,
+                overview.c.role,
+                overview.c.clearance_rank,
+            ).where(overview.c.project_id.in_((source_id, target_id)))
+        )
+    ).all()
+    before = {row.user_id: row.clearance_rank for row in rows if row.project_id == source_id}
+    gained: Counter[tuple[Role, int]] = Counter()
+    for row in rows:
+        if row.project_id != target_id or source_id == target_id:
+            continue
+        floor = before.get(row.user_id, -1)
+        if any(floor < rank <= row.clearance_rank for rank in level_ranks):
+            gained[(row.role, row.clearance_rank)] += 1
+    visibility = dict(
+        (
+            await session.execute(
+                select(Project.id, Project.visibility).where(Project.id.in_((source_id, target_id)))
+            )
+        ).all()
+    )
+    opens = (
+        visibility.get(source_id) is ProjectVisibility.PRIVATE
+        and visibility.get(target_id) is ProjectVisibility.WORKSPACE
+    )
+    total = sum(gained.values())
+    return ContentMoveChange(
+        from_project_id=source_id,
+        to_project_id=target_id,
+        items=items,
+        gained_total=total,
+        gained_access=[
+            AudienceGain(role=role, clearance_rank=rank, count=count)
+            for (role, rank), count in sorted(
+                gained.items(), key=lambda entry: (entry[0][0], -entry[0][1])
+            )
+        ],
+        widening=source_id != target_id and (total > 0 or opens),
+    )
+
+
+def ensure_widening_confirmed(
+    principal: Principal, change: ContentMoveChange | None, confirmed: bool, code: str
+) -> None:
+    """A move that widens who reads the content needs ``confirmed`` (409 ``code`` with the
+    preview in ``params.move_change``) and a person at a browser: never a token nor work
+    done in the background (an automation rule, a sync)."""
+    if change is None or not change.widening:
+        return
+    if not confirmed:
+        raise _conflict(
+            code,
+            "Moving it there lets more people read it: preview the move, then confirm it",
+            move_change=change.model_dump(mode="json"),
+        )
+    permissions.ensure_browser_session(principal)
+    if principal.session_id is None:
+        raise ApiError(
+            status.HTTP_403_FORBIDDEN,
+            "auth.session_required",
+            "This endpoint requires a browser session",
+        )
 
 
 async def update_project(

@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from syna.auth.principal import Principal, PrincipalDep
 from syna.config import get_settings
 from syna.db import SessionDep
-from syna.errors import ApiError
+from syna.errors import ApiError, responses
 from syna.pages import realtime as pages_realtime
 from syna.permissions import ProjectAccess, require_project_role
 from syna.storage import service as storage
@@ -28,6 +28,7 @@ from syna.whiteboards.schemas import (
     WhiteboardLevelChange,
     WhiteboardLevelUpdate,
     WhiteboardMove,
+    WhiteboardMoved,
     WhiteboardOut,
     WhiteboardScene,
     WhiteboardSceneUpdate,
@@ -136,19 +137,34 @@ async def change_whiteboard_level(
     return outcome
 
 
-@router.post("/whiteboards/{whiteboard_id}/move")
+@router.post("/whiteboards/{whiteboard_id}/move", responses=responses(409))
 async def move_whiteboard(
     payload: WhiteboardMove, found: Editable, principal: PrincipalDep, session: SessionDep
-) -> WhiteboardOut:
+) -> WhiteboardMoved:
     """Move the whiteboard to another project of the same workspace, with its images.
 
-    The caller needs the editor role in both projects.
+    The caller needs the editor role in both projects. A move whose target
+    readers would gain access (``move_change``) is previewed with ``dry_run``
+    and needs ``confirm_widening`` and a browser session (409
+    ``whiteboard.widening_confirmation_required`` with ``params.move_change``).
     """
-    moved = await service.move_whiteboard(session, principal, found, payload.project_id)
-    await session.commit()
+    whiteboard_id = found.whiteboard.id
+    moved, change = await service.move_whiteboard(
+        session,
+        principal,
+        found,
+        payload.project_id,
+        dry_run=payload.dry_run,
+        confirm_widening=payload.confirm_widening,
+    )
+    if payload.dry_run:
+        await session.rollback()
+    else:
+        await session.commit()
     if moved:
-        rooms.recheck([found.whiteboard.id])
-    return await _out(session, principal, found.whiteboard.id)
+        rooms.recheck([whiteboard_id])
+    out = await _out(session, principal, whiteboard_id)
+    return WhiteboardMoved(**out.model_dump(), applied=not payload.dry_run, move_change=change)
 
 
 # --- Trash ------------------------------------------------------------------

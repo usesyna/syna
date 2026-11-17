@@ -854,6 +854,28 @@ async def test_confirmed_files_that_leave_the_link_need_a_new_confirmation(
     assert (await state(world.editor, root["id"]))["link"]["pending_attachments"] == 2
 
 
+async def test_a_confirmed_sub_page_moved_to_another_project_and_back_stays_private(
+    world: World, anonymous: AsyncClient
+) -> None:
+    await allow(world)
+    root = await page(world.owner, world.general, "Root", level_rank=10)
+    child = await page(world.owner, world.general, "Child", parent_id=root["id"], level_rank=10)
+    token = (await publish(world.editor, root["id"], include_subpages=True))["link"]["token"]
+    assert page_titles(await read(anonymous, token)) == ["Root", "Child"]
+
+    # Into the private project: fewer readers, nothing to confirm.
+    await move(world.owner, child["id"], project_id=world.secret, parent_id=None)
+    await store(child["id"], paragraph(t("Private draft")))
+    # Back under the shared page: a widening move, confirmed, and still not public.
+    back = {"project_id": world.general, "parent_id": root["id"]}
+    refused = await world.owner.client.post(f"/pages/{child['id']}/move", json=back)
+    assert refused.json()["code"] == "page.widening_confirmation_required"
+    await move(world.owner, child["id"], **back, confirm_widening=True)
+    assert page_titles(await read(anonymous, token)) == ["Root"]
+    await assert_gone(anonymous, token, f"/pages/{child['id']}")
+    assert (await state(world.editor, root["id"]))["link"]["pending_subpages"] == 1
+
+
 async def test_a_view_withdraws_what_it_finds_no_longer_qualifying(
     db: AsyncSession, world: World, anonymous: AsyncClient
 ) -> None:
@@ -898,9 +920,11 @@ async def test_changes_to_the_page_stop_the_link_at_once_and_undoing_them_does_n
         )
         assert moved.status_code == 200
         await assert_gone(anonymous, token)
-        await world.owner.client.post(
-            f"/pages/{target['id']}/move", json={"project_id": world.general, "parent_id": None}
+        back = await world.owner.client.post(
+            f"/pages/{target['id']}/move",
+            json={"project_id": world.general, "parent_id": None, "confirm_widening": True},
         )
+        assert back.status_code == 200, back.text
     else:
         await allow(world, "off")
         await assert_gone(anonymous, token)

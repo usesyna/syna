@@ -196,6 +196,24 @@ class ProjectVisibilityChange(BaseModel):
     )
 
 
+class ContentMoveChange(BaseModel):
+    """Who gains access when content moves to another project (pages, whiteboards)."""
+
+    from_project_id: uuid.UUID
+    to_project_id: uuid.UUID
+    items: int = Field(description="How many pages (the subtree) or whiteboards move.")
+    gained_total: int
+    gained_access: list[AudienceGain] = Field(
+        description="Members who read some of the moved content only after the move, counted "
+        "by their role in the target project and their clearance, without names."
+    )
+    widening: bool = Field(
+        description="Whether the move needs `confirm_widening`: somebody gains access, or the "
+        "content leaves a private project for one open to the whole workspace (everyone "
+        "who joins later gains access too)."
+    )
+
+
 class ProjectUpdated(ProjectOut):
     """The project after the change, or as it is for a ``dry_run``."""
 

@@ -30,7 +30,8 @@ from syna.whiteboards.schemas import (
     WhiteboardTrashed,
 )
 from syna.workspaces.models import Project, Role
-from syna.workspaces.service import ensure_level_exists
+from syna.workspaces.schemas import ContentMoveChange
+from syna.workspaces.service import ensure_level_exists, ensure_widening_confirmed, move_change
 
 # How long after a change of the text the memory mirror is refreshed: edits keep arriving
 # while people draw, and the mirror follows once they pause.
@@ -359,21 +360,37 @@ async def _images_changing(
 
 
 async def move_whiteboard(
-    session: AsyncSession, principal: Principal, found: WhiteboardAccess, project_id: uuid.UUID
-) -> bool:
-    """Move a whiteboard to another project of the same workspace; returns whether it moved.
+    session: AsyncSession,
+    principal: Principal,
+    found: WhiteboardAccess,
+    project_id: uuid.UUID,
+    *,
+    dry_run: bool = False,
+    confirm_widening: bool = False,
+) -> tuple[bool, ContentMoveChange | None]:
+    """Move a whiteboard to another project of the same workspace; returns whether it
+    moved and who gains access.
 
     The caller needs the editor role in both projects. The images uploaded for the
-    whiteboard go with it.
+    whiteboard go with it. As for pages, ``dry_run`` only previews, and a move that
+    widens who reads it needs ``confirm_widening`` and a person at a browser.
     """
     found = await _fresh(session, found)
     board = found.whiteboard
     if project_id == board.project_id:
-        return False
+        return False, None
     target = await permissions.require_project_access(session, principal, project_id, Role.EDITOR)
     if target.workspace_id != board.workspace_id:
         raise _conflict("A whiteboard cannot be moved to another workspace")
     permissions.ensure_can_assign_level(target, board.level_rank)
+    change = await move_change(
+        session, board.workspace_id, board.project_id, project_id, {board.level_rank}, 1
+    )
+    if dry_run:
+        return False, change
+    ensure_widening_confirmed(
+        principal, change, confirm_widening, "whiteboard.widening_confirmation_required"
+    )
     origin = board.project_id
     board.project_id = project_id
     await session.flush()
@@ -390,9 +407,13 @@ async def move_whiteboard(
         workspace_id=board.workspace_id,
         target_type="whiteboard",
         target_id=board.id,
-        metadata={"from": {"project_id": origin}, "to": {"project_id": project_id}},
+        metadata={
+            "from": {"project_id": origin},
+            "to": {"project_id": project_id},
+            "gained_access": change.gained_total,
+        },
     )
-    return True
+    return True, change
 
 
 # --- Confidentiality level --------------------------------------------------
