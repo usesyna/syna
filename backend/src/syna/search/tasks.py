@@ -5,7 +5,6 @@ import uuid
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import jobs
-from syna.db import SessionLocal
 from syna.search import indexing
 
 
@@ -21,9 +20,7 @@ async def index_stale(workspace_id: str | None = None) -> None:
 
 @jobs.task(indexing.RECONCILE_TASK)
 async def reconcile_embeddings(workspace_id: str) -> None:
-    async with SessionLocal() as session:
-        await indexing.reconcile_embeddings(session, uuid.UUID(workspace_id))
-        await session.commit()
+    await indexing.reconcile_workspace(uuid.UUID(workspace_id))
 
 
 @jobs.periodic("search.reconcile_all", cron="23 * * * *")

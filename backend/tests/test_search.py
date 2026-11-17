@@ -3,6 +3,7 @@
 import asyncio
 import contextlib
 import itertools
+import time
 import uuid
 from collections.abc import Iterator
 
@@ -19,6 +20,7 @@ from syna.memory import service as memory
 from syna.memory.models import FactOrigin, MemoryItem
 from syna.search import indexing
 from syna.search import service as search_service
+from syna.search import tasks as search_tasks
 from syna.search.models import EmbeddingState, IndexedItem, MemoryChunk
 from syna.search.router import search_index_section
 from syna.search.text import CHUNK_OVERLAP, CHUNK_SIZE, chunk_text, snippet
@@ -734,6 +736,77 @@ async def test_nothing_is_marked_above_the_ceiling_while_its_vectors_remain(
         await holder.close()
 
     assert await indexing._embed_batch(uuid.UUID(world.acme)) is True
+    assert await _state_and_vectors(db, held.id) == (EmbeddingState.ABOVE_CEILING, False)
+
+
+async def _embedded_then_above_the_ceiling(db: AsyncSession, world: World, *titles: str) -> list:
+    """Embedded items the ceiling was then lowered below; the job that follows has not run."""
+    made = [
+        await note(db, world.owner, world.general, title, "zanzibar talks", level_rank=10)
+        for title in titles
+    ]
+    await indexing.embed_pending(uuid.UUID(world.acme))
+    response = await world.owner.client.patch(
+        f"/workspaces/{world.acme}/settings", json={"external_processing_max_rank": 0}
+    )
+    assert response.status_code == 200
+    return made
+
+
+async def test_a_lowered_ceiling_never_ends_in_a_deadlock_with_a_change_of_an_item(
+    db: AsyncSession, world: World, embedder: FakeEmbeddings
+) -> None:
+    """A change holds its item and its entry, then takes the chunks: the reconciliation
+    leaves that item alone instead of holding its chunks and waiting for its entry."""
+    changed, other = await _embedded_then_above_the_ceiling(db, world, "Merger", "Salaries")
+
+    async def change() -> None:
+        async with SessionLocal() as session:
+            await memory.raise_level(session, world.owner.principal, changed.id, 20)
+            await session.commit()
+
+    async def reconcile() -> bool:
+        async with SessionLocal() as session:
+            left = await indexing.reconcile_embeddings(session, uuid.UUID(world.acme))
+            await session.commit()
+        return left
+
+    # The change has locked the item and its entry.
+    with _paused_after("FROM search_indexed_items", "FOR UPDATE") as (locked, resume):
+        changing = asyncio.create_task(change())
+        await asyncio.wait_for(locked.wait(), 5)
+        reconciling = asyncio.create_task(reconcile())
+        await wait_until_blocked(reconciling)
+        resume.set()
+        outcome = await asyncio.gather(changing, reconciling, return_exceptions=True)
+
+    # The item was left to its change, and the reconciliation said so.
+    assert outcome == [None, True]
+    for item in (changed, other):
+        assert await _state_and_vectors(db, item.id) == (EmbeddingState.ABOVE_CEILING, False)
+
+
+async def test_the_job_of_a_lowered_ceiling_ends_once_no_vector_above_it_is_left(
+    db: AsyncSession, world: World, embedder: FakeEmbeddings
+) -> None:
+    """An item a change holds is never waited for, nor marked before its vectors are
+    dropped: the job comes back to it, and ends only when it is done."""
+    held, free = await _embedded_then_above_the_ceiling(db, world, "Merger", "Salaries")
+    holder = SessionLocal()
+    await holder.execute(select(MemoryItem.id).where(MemoryItem.id == held.id).with_for_update())
+    try:
+        job = asyncio.create_task(search_tasks.reconcile_embeddings.func(workspace_id=world.acme))
+        deadline = time.monotonic() + 5
+        while await _state_and_vectors(db, free.id) != (EmbeddingState.ABOVE_CEILING, False):
+            assert time.monotonic() < deadline
+            await asyncio.sleep(0.01)
+        assert not job.done()
+        assert await _state_and_vectors(db, held.id) == (EmbeddingState.EMBEDDED, True)
+    finally:
+        await holder.rollback()
+        await holder.close()
+
+    await asyncio.wait_for(job, 5)
     assert await _state_and_vectors(db, held.id) == (EmbeddingState.ABOVE_CEILING, False)
 
 
