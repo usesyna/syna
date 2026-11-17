@@ -1,15 +1,19 @@
+@reference '../../../styles/index.css';
+
 /*
- * The page editor in the typography of design/reference (the .doc styles of
+ * The page editor in the typography of design/glass (the .doc styles of
  * app.html): BlockNote's own look is replaced block by block, with tokens only.
  */
 
-/* Floating menus, toolbars and popovers live outside the editor element. */
+/* Floating menus, toolbars and popovers render in a portal on the body (see
+   CollaborativeEditor), above the sheet and its top bar, below modal layers. */
 .bn-root {
-  --bn-shadow-medium: var(--shadow-pop);
+  --bn-ui-base-z-index: var(--z-float);
+  --bn-shadow-medium: var(--glass-shadow-2);
   --bn-shadow-light: var(--shadow-control);
-  --bn-border: 1px solid var(--color-border-strong);
-  --bn-border-radius-medium: var(--radius-md);
-  --bn-border-radius-small: var(--radius-xs);
+  --bn-border: 1px solid var(--glass-border);
+  --bn-border-radius-medium: var(--radius-lg);
+  --bn-border-radius-small: var(--radius-md);
 }
 
 .syna-editor .bn-editor {
@@ -290,8 +294,44 @@
 
 /* ── Menus: the slash menu, the block menu and the toolbar ─── */
 
+/* Every floating layer of the editor is float glass, like the menus of the app. */
+.bn-root.bn-mantine
+  :is(
+    .bn-suggestion-menu,
+    .bn-grid-suggestion-menu,
+    .bn-toolbar,
+    .bn-menu-dropdown,
+    .bn-form-popover
+  ) {
+  @apply glass anim-pop;
+  border-radius: var(--radius-lg);
+  color: var(--color-fg);
+}
+
 .bn-mantine .bn-suggestion-menu {
+  width: 304px;
   max-width: 320px;
+  max-height: min(420px, var(--bn-suggestion-menu-max-height, 420px));
+  padding: var(--space-1);
+}
+.bn-mantine .bn-suggestion-menu-item[aria-selected='true'] {
+  background-color: var(--glass-fill-accent);
+}
+.bn-mantine .bn-suggestion-menu-item:not([aria-selected='true']):hover {
+  background-color: var(--glass-fill-hover);
+}
+.bn-mantine .bn-toolbar {
+  gap: 1px;
+  padding: 3px;
+}
+.bn-mantine .bn-toolbar :is(.mantine-Button-root, .mantine-ActionIcon-root) {
+  border-radius: var(--radius-md);
+  color: var(--color-fg-muted);
+  transition:
+    background-color var(--duration-fast) var(--ease-out),
+    color var(--duration-fast) var(--ease-out);
+}
+.bn-mantine .bn-menu-dropdown {
   padding: var(--space-1);
 }
 .bn-mantine .bn-suggestion-menu-label {
@@ -302,18 +342,31 @@
 }
 .bn-mantine .bn-suggestion-menu-item:not(.bn-suggestion-menu-item-small) {
   min-height: 44px;
+  gap: var(--space-2-5);
   padding: var(--space-1) var(--space-2);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-md);
 }
 .bn-mantine .bn-mt-suggestion-menu-item-section {
   color: var(--color-fg-subtle);
 }
+/* Each block type sits on a small solid tile; the chosen one turns pine. */
 .bn-mantine .bn-mt-suggestion-menu-item-section[data-position='left'] {
-  padding: 6px;
-  border: 1px solid var(--color-border);
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
   border-radius: var(--radius-sm);
-  background: var(--color-surface);
+  background: var(--color-raised);
+  box-shadow:
+    inset 0 0 0 1px var(--glass-border),
+    var(--shadow-control);
   color: var(--color-fg-muted);
+}
+.bn-mantine
+  .bn-suggestion-menu-item[aria-selected='true']
+  .bn-mt-suggestion-menu-item-section[data-position='left'] {
+  color: var(--color-secondary-text);
 }
 .bn-mantine .bn-mt-suggestion-menu-item-section[data-position='left'] svg {
   width: 16px;
@@ -331,10 +384,11 @@
 /* Shortcuts read like the Kbd of the design system. */
 .bn-mantine .bn-suggestion-menu-item .mantine-Badge-root {
   height: 18px;
-  padding: 0 5px;
-  border: 1px solid var(--color-border);
+  padding: 0 4px;
+  border: 0;
   border-radius: var(--radius-xs);
-  background: var(--color-surface);
+  background: var(--glass-fill-hover);
+  box-shadow: inset 0 0 0 1px var(--glass-divider);
   color: var(--color-fg-subtle);
   font-family: var(--font-text);
   font-size: var(--text-2xs);
@@ -347,7 +401,13 @@
   font-size: var(--text-sm);
 }
 .bn-mantine .bn-menu-dropdown .mantine-Menu-item {
-  border-radius: var(--radius-xs);
+  border-radius: var(--radius-md);
+}
+.bn-mantine .bn-menu-dropdown .mantine-Menu-item[data-hovered] {
+  background-color: var(--glass-fill-accent);
+}
+.bn-mantine .bn-menu-dropdown .mantine-Menu-divider {
+  border-color: var(--glass-divider);
 }
 
 @media (prefers-reduced-motion: reduce) {
