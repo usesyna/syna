@@ -177,6 +177,11 @@ class _Reader:
             .where(MemoryItem.kind == MemoryKind.PAGE, Page.id.in_(self.pages()))
         )
 
+    def item_targets(self) -> Select:
+        """Ids of the memory items an edge may lead to: readable items and visible mirrors."""
+        mirrors = self.mirrors().subquery()
+        return union(self.items(), select(mirrors.c.item_id)).subquery().select()
+
 
 async def reader(
     session: AsyncSession,
@@ -285,13 +290,26 @@ class _Raw:
 
 
 async def _raw_edges(session: AsyncSession, r: _Reader, frontier: set[Key]) -> _Raw:
-    """Every edge touching the frontier; the far end is checked by :func:`_visible`."""
+    """Every edge touching the frontier whose far end the reader may see.
+
+    The far end is filtered here, so that the cap counts visible rows only (a cut
+    neighbourhood must not hint at hidden ones), and mapped by :func:`_visible`.
+    """
     pages = [key[1] for key in frontier if key[0] is NodeType.PAGE]
     items = [key[1] for key in frontier if key[0] is NodeType.ITEM]
     conns = [key[1] for key in frontier if key[0] is NodeType.CONNECTION]
     people = [key[1] for key in frontier if key[0] is NodeType.PERSON]
     raw = _Raw()
     page, item = NodeType.PAGE, NodeType.ITEM
+    targets = r.item_targets()
+    known_people = list(r.people)
+    readable_reference = and_(
+        PageReference.target_type == ReferenceTarget.PAGE,
+        PageReference.target_id.in_(r.pages()),
+    ) | and_(
+        PageReference.target_type == ReferenceTarget.MEMORY_ITEM,
+        PageReference.target_id.in_(targets),
+    )
     if pages:
         mirrors = select(MemoryItem.id).where(
             MemoryItem.kind == MemoryKind.PAGE,
@@ -300,7 +318,7 @@ async def _raw_edges(session: AsyncSession, r: _Reader, frontier: set[Key]) -> _
         await raw.add(
             session,
             select(PageReference.page_id, PageReference.target_type, PageReference.target_id)
-            .where(PageReference.page_id.in_(pages))
+            .where(PageReference.page_id.in_(pages), readable_reference)
             .order_by(PageReference.id),
             lambda row: _reference(row),
         )
@@ -333,7 +351,7 @@ async def _raw_edges(session: AsyncSession, r: _Reader, frontier: set[Key]) -> _
         await raw.add(
             session,
             select(Page.id, Page.created_by_id).where(
-                Page.id.in_(pages), Page.created_by_id.is_not(None)
+                Page.id.in_(pages), Page.created_by_id.in_(known_people)
             ),
             lambda row: Edge(
                 (page, row.id), (NodeType.PERSON, row.created_by_id), EdgeType.AUTHORED_BY
@@ -354,7 +372,7 @@ async def _raw_edges(session: AsyncSession, r: _Reader, frontier: set[Key]) -> _
         await raw.add(
             session,
             select(FactEvidence.fact_id, FactEvidence.source_id)
-            .where(FactEvidence.fact_id.in_(items))
+            .where(FactEvidence.fact_id.in_(items), FactEvidence.source_id.in_(targets))
             .order_by(FactEvidence.id),
             lambda row: Edge((item, row.fact_id), (item, row.source_id), EdgeType.EVIDENCE),
         )
@@ -372,18 +390,19 @@ async def _raw_edges(session: AsyncSession, r: _Reader, frontier: set[Key]) -> _
                 MemoryItem.parent_id.is_not(None),
                 (MemoryItem.id.in_(items) | MemoryItem.parent_id.in_(items)),
                 MemoryItem.id.in_(r.items()),
+                MemoryItem.parent_id.in_(r.items()),
             )
             .order_by(MemoryItem.occurred_at.desc(), MemoryItem.id),
             lambda row: Edge((item, row.id), (item, row.parent_id), EdgeType.PARENT),
         )
-        for column, target, edge_type in (
-            (MemoryItem.connection_id, NodeType.CONNECTION, EdgeType.IMPORTED_BY),
-            (MemoryItem.author_user_id, NodeType.PERSON, EdgeType.AUTHORED_BY),
+        for column, target, edge_type, known in (
+            (MemoryItem.connection_id, NodeType.CONNECTION, EdgeType.IMPORTED_BY, r.connections),
+            (MemoryItem.author_user_id, NodeType.PERSON, EdgeType.AUTHORED_BY, r.people),
         ):
             await raw.add(
                 session,
                 select(MemoryItem.id, column.label("target")).where(
-                    MemoryItem.id.in_(items), column.is_not(None)
+                    MemoryItem.id.in_(items), column.in_(list(known))
                 ),
                 lambda row, target=target, edge_type=edge_type: Edge(
                     (item, row.id), (target, row.target), edge_type

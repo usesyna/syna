@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.audiences import service as audiences
 from syna.connections.models import Connection, ConnectionScope
+from syna.graph import service
 from syna.memory import service as memory
 from syna.memory.content import SourceItem
 from syna.memory.models import FactOrigin, MemoryItem
@@ -307,3 +308,19 @@ async def test_a_project_overview_stays_in_the_project(world: World, scene: Scen
     assert ids(graph) == {f"page:{secret['id']}", f"person:{world.owner.id}"}
     general = await overview(world.admin, world.acme, project_id=world.general)
     assert f"page:{secret['id']}" not in ids(general)
+
+
+async def test_a_cut_neighbourhood_never_hints_at_hidden_edges(
+    world: World, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    owner = world.owner
+    page = await create(owner, world.general, "Public page", level_rank=0)
+    hidden = [await note(owner, world.general, f"Hidden {n}", level_rank=30) for n in range(3)]
+    await settle(page["id"], [("cite", item["id"]) for item in hidden])
+    monkeypatch.setattr(service, "EDGE_QUERY_CAP", 2)
+
+    graph = await around(world.viewer, world, f"page:{page['id']}")
+
+    assert ids(graph) == {f"page:{page['id']}", f"person:{owner.id}"}
+    assert graph["truncated"] is False
+    assert graph["total_neighbours"] == 1
