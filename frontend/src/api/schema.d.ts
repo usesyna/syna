@@ -413,6 +413,228 @@ export interface paths {
     patch: operations['update_instance_user']
     trace?: never
   }
+  '/api/v1/pages/{page_id}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /** Get Page */
+    get: operations['get_page']
+    put?: never
+    post?: never
+    /**
+     * Trash Page
+     * @description Move the page and its subtree to the trash, where they stay for 30 days.
+     */
+    delete: operations['trash_page']
+    options?: never
+    head?: never
+    /**
+     * Update Page
+     * @description Rename the page or change its icon.
+     */
+    patch: operations['update_page']
+    trace?: never
+  }
+  '/api/v1/pages/{page_id}/children': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * List Page Children
+     * @description Children the caller can open. Others are left out without a trace.
+     */
+    get: operations['list_page_children']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/pages/{page_id}/content': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Get Page Content
+     * @description The content as stored, including what connected editors typed until now.
+     */
+    get: operations['get_page_content']
+    /**
+     * Update Page Content
+     * @description Replace the content of a doc page with plain text, one paragraph per line.
+     *
+     *     ``base_version`` is the version the caller read: when the page changed
+     *     since, nothing is written and the answer is 409. Connected editors see the
+     *     new content at once.
+     */
+    put: operations['update_page_content']
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/pages/{page_id}/level': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    /**
+     * Change Page Level
+     * @description Change the confidentiality level, or preview the change with ``dry_run``.
+     *
+     *     Lowering lets more people open the page: it needs ``confirm_lowering`` and
+     *     is recorded in the audit log with the number of people who gained access.
+     */
+    put: operations['change_page_level']
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/pages/{page_id}/move': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Move Page
+     * @description Move the page with its subtree, or reorder it among its siblings.
+     *
+     *     The target is in the same workspace; another project needs the editor role
+     *     there too. Under a more confidential parent the page is raised to its level.
+     */
+    post: operations['move_page']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/pages/{page_id}/purge': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Purge Page
+     * @description Delete a trashed page and its subtree for good.
+     */
+    post: operations['purge_page']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/pages/{page_id}/restore': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Restore Page
+     * @description Take the page out of the trash together with the subtree trashed with it.
+     */
+    post: operations['restore_page']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/pages/{page_id}/revisions': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * List Page Revisions
+     * @description Past states of the page, newest first.
+     */
+    get: operations['list_page_revisions']
+    put?: never
+    /**
+     * Save Page Version
+     * @description Save a version: keep the current content as a revision, with an optional label.
+     */
+    post: operations['save_page_version']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/pages/{page_id}/revisions/{revision_id}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /** Get Page Revision */
+    get: operations['get_page_revision']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/pages/{page_id}/revisions/{revision_id}/restore': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Restore Page Revision
+     * @description Make the page equal to a revision. Returns the new revision that records it.
+     *
+     *     Nothing is lost: what the page held is kept as a revision first.
+     */
+    post: operations['restore_page_revision']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/projects/{project_id}': {
     parameters: {
       query?: never
@@ -495,6 +717,50 @@ export interface paths {
     head?: never
     /** Update Project Member */
     patch: operations['update_project_member']
+    trace?: never
+  }
+  '/api/v1/projects/{project_id}/pages': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * List Pages
+     * @description Root pages of the project. Children are loaded page by page.
+     */
+    get: operations['list_pages']
+    put?: never
+    /**
+     * Create Page
+     * @description Create a page. Its level defaults to the parent's, or to the project's at the root.
+     */
+    post: operations['create_page']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/projects/{project_id}/trash': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * List Trashed Pages
+     * @description Trashed pages of the project, newest first: one entry per subtree trashed together.
+     */
+    get: operations['list_trashed_pages']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
     trace?: never
   }
   '/api/v1/workspaces': {
@@ -1566,6 +1832,329 @@ export interface components {
       /** Ok */
       ok: boolean
     }
+    /** PageAudienceMember */
+    PageAudienceMember: {
+      /** Name */
+      name: string
+      /**
+       * User Id
+       * Format: uuid
+       */
+      user_id: string
+    }
+    /** PageBreadcrumb */
+    PageBreadcrumb: {
+      /** Icon */
+      icon: string | null
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      /** Title */
+      title: string
+    }
+    /**
+     * PageContent
+     * @description The content of a page for clients that do not join the realtime session.
+     */
+    PageContent: {
+      /**
+       * Content
+       * @description ProseMirror JSON of a doc page; null for the other kinds.
+       */
+      content: {
+        [key: string]: unknown
+      } | null
+      /**
+       * Text
+       * @description Plain text derived by the server, one line per block.
+       */
+      text: string
+      /** Version */
+      version: number
+    }
+    /** PageContentUpdate */
+    PageContentUpdate: {
+      /**
+       * Base Version
+       * @description The version the caller read.
+       */
+      base_version: number
+      /**
+       * Text
+       * @description One paragraph per line.
+       */
+      text: string
+    }
+    /** PageCreate */
+    PageCreate: {
+      /** Icon */
+      icon?: string | null
+      /** @default doc */
+      kind: components['schemas']['PageKind']
+      /**
+       * Level Rank
+       * @description Defaults to the level of the parent, or of the project at the root.
+       */
+      level_rank?: number | null
+      /** Parent Id */
+      parent_id?: string | null
+      /**
+       * Title
+       * @default
+       */
+      title: string
+    }
+    /**
+     * PageKind
+     * @enum {string}
+     */
+    PageKind: 'doc' | 'database' | 'whiteboard' | 'row'
+    /**
+     * PageLevelChange
+     * @description Outcome, or preview, of a level change.
+     */
+    PageLevelChange: {
+      /** Applied */
+      applied: boolean
+      /** From Rank */
+      from_rank: number
+      /**
+       * Gained Access
+       * @description Members of the project who can open the page only after the change.
+       */
+      gained_access: components['schemas']['PageAudienceMember'][]
+      /**
+       * Lost Access
+       * @description Members of the project who can no longer open the page.
+       */
+      lost_access: components['schemas']['PageAudienceMember'][]
+      page: components['schemas']['PageOut']
+      /**
+       * Raised Descendants
+       * @description Pages below this one raised with it so none is less confidential.
+       */
+      raised_descendants: number
+      /** To Rank */
+      to_rank: number
+    }
+    /** PageLevelUpdate */
+    PageLevelUpdate: {
+      /**
+       * Confirm Lowering
+       * @description Required to lower a level: it widens the audience.
+       * @default false
+       */
+      confirm_lowering: boolean
+      /**
+       * Dry Run
+       * @description Only return what would change.
+       * @default false
+       */
+      dry_run: boolean
+      /** Level Rank */
+      level_rank: number
+    }
+    /** PageMove */
+    PageMove: {
+      /**
+       * Before Id
+       * @description Sibling to place the page before. Null places it last.
+       */
+      before_id?: string | null
+      /**
+       * Parent Id
+       * @description Null moves the page to the root.
+       */
+      parent_id: string | null
+      /**
+       * Project Id
+       * @description Another project of the same workspace. Omit to stay.
+       */
+      project_id?: string | null
+    }
+    /**
+     * PageNode
+     * @description A page as it appears in the tree.
+     */
+    PageNode: {
+      /**
+       * Has Children
+       * @description Whether the page has children the caller can open; load them lazily.
+       */
+      has_children: boolean
+      /** Icon */
+      icon: string | null
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      kind: components['schemas']['PageKind']
+      /** Level Rank */
+      level_rank: number
+      /** Parent Id */
+      parent_id: string | null
+      /**
+       * Project Id
+       * Format: uuid
+       */
+      project_id: string
+      /**
+       * Title
+       * @description May be empty: the page is untitled.
+       */
+      title: string
+      /**
+       * Updated At
+       * Format: date-time
+       */
+      updated_at: string
+    }
+    /** PageOut */
+    PageOut: {
+      /**
+       * Breadcrumbs
+       * @description Ancestors, from the root down.
+       */
+      breadcrumbs: components['schemas']['PageBreadcrumb'][]
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string
+      /** Created By Id */
+      created_by_id: string | null
+      /**
+       * Has Children
+       * @description Whether the page has children the caller can open; load them lazily.
+       */
+      has_children: boolean
+      /** Icon */
+      icon: string | null
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      kind: components['schemas']['PageKind']
+      /** Level Rank */
+      level_rank: number
+      /** Parent Id */
+      parent_id: string | null
+      /**
+       * Project Id
+       * Format: uuid
+       */
+      project_id: string
+      /** @description Role of the caller: viewers open the page read-only. */
+      role: components['schemas']['Role']
+      /**
+       * Title
+       * @description May be empty: the page is untitled.
+       */
+      title: string
+      /** Trashed At */
+      trashed_at: string | null
+      /**
+       * Updated At
+       * Format: date-time
+       */
+      updated_at: string
+      /** Updated By Id */
+      updated_by_id: string | null
+      /**
+       * Version
+       * @description Version of the stored content.
+       */
+      version: number
+      /**
+       * Workspace Id
+       * Format: uuid
+       */
+      workspace_id: string
+    }
+    /** PageRevisionCreate */
+    PageRevisionCreate: {
+      /** Label */
+      label?: string | null
+    }
+    /** PageRevisionDetail */
+    PageRevisionDetail: {
+      /** Content */
+      content: {
+        [key: string]: unknown
+      } | null
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string
+      /** Created By Id */
+      created_by_id: string | null
+      /** Created By Name */
+      created_by_name: string | null
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      kind: components['schemas']['PageRevisionKind']
+      /** Label */
+      label: string | null
+      /** Restored From Id */
+      restored_from_id: string | null
+      /** Text */
+      text: string
+      /**
+       * Title
+       * @description Title of the page when the revision was kept.
+       */
+      title: string
+    }
+    /**
+     * PageRevisionKind
+     * @enum {string}
+     */
+    PageRevisionKind: 'auto' | 'manual' | 'restore'
+    /** PageRevisionOut */
+    PageRevisionOut: {
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string
+      /** Created By Id */
+      created_by_id: string | null
+      /** Created By Name */
+      created_by_name: string | null
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      kind: components['schemas']['PageRevisionKind']
+      /** Label */
+      label: string | null
+      /** Restored From Id */
+      restored_from_id: string | null
+      /**
+       * Title
+       * @description Title of the page when the revision was kept.
+       */
+      title: string
+    }
+    /**
+     * PageUpdate
+     * @description Only the fields present in the body change. A null icon removes it.
+     */
+    PageUpdate: {
+      /** Icon */
+      icon?: string | null
+      /** Title */
+      title?: string | null
+    }
     /** ProjectCreate */
     ProjectCreate: {
       /**
@@ -1801,6 +2390,37 @@ export interface components {
        * @description Null: every workspace of the owner.
        */
       workspace_id: string | null
+    }
+    /** TrashedPage */
+    TrashedPage: {
+      /** Icon */
+      icon: string | null
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      kind: components['schemas']['PageKind']
+      /** Level Rank */
+      level_rank: number
+      /**
+       * Project Id
+       * Format: uuid
+       */
+      project_id: string
+      /**
+       * Purge At
+       * Format: date-time
+       * @description When the page is deleted for good.
+       */
+      purge_at: string
+      /** Title */
+      title: string
+      /**
+       * Trashed At
+       * Format: date-time
+       */
+      trashed_at: string
     }
     /** UsageTotals */
     UsageTotals: {
@@ -2618,6 +3238,458 @@ export interface operations {
       }
     }
   }
+  get_page: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        page_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['PageOut']
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  trash_page: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        page_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  update_page: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        page_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['PageUpdate']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['PageOut']
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  list_page_children: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        page_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['PageNode'][]
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  get_page_content: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        page_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['PageContent']
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  update_page_content: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        page_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['PageContentUpdate']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['PageContent']
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  change_page_level: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        page_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['PageLevelUpdate']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['PageLevelChange']
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  move_page: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        page_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['PageMove']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['PageOut']
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  purge_page: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        page_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  restore_page: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        page_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['PageOut']
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  list_page_revisions: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        page_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['PageRevisionOut'][]
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  save_page_version: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        page_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['PageRevisionCreate']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['PageRevisionOut']
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  get_page_revision: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        revision_id: string
+        page_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['PageRevisionDetail']
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  restore_page_revision: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        revision_id: string
+        page_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['PageRevisionOut']
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
   get_project: {
     parameters: {
       query?: never
@@ -2869,6 +3941,103 @@ export interface operations {
         }
         content: {
           'application/json': components['schemas']['ProjectMemberOut']
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  list_pages: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        project_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['PageNode'][]
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  create_page: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        project_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['PageCreate']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['PageOut']
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  list_trashed_pages: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        project_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['TrashedPage'][]
         }
       }
       /** @description Validation Error */
