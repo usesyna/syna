@@ -32,6 +32,17 @@ format:
 openapi:
 	$(BACKEND) python scripts/export_openapi.py
 
+# Public site and documentation (website/), built into website/dist; dev serves port 4321.
+.PHONY: website website-dev
+
+website:
+	pnpm --dir website install --frozen-lockfile
+	pnpm --dir website build
+
+website-dev:
+	pnpm --dir website install --frozen-lockfile
+	pnpm --dir website dev
+
 # --- Production (docker-compose.prod.yml, configured by .env.production) ---
 
 SYNA_ENV_FILE ?= .env.production

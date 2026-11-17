@@ -1,0 +1,130 @@
+  color-scheme: dark;
+
+  /* Surfaces: green-black, each step up a little lighter */
+  --color-canvas: #0A0F0D;
+  --color-canvas-hover: #19221F;
+  --color-surface: #151D1A;
+  --color-panel: #111816;
+  --color-subtle: #1A2320;
+  --color-muted: #222D29;
+  --color-raised: #1F2925;
+  --color-inverse: #E6EDE8;
+  --color-overlay: rgba(6, 10, 9, 0.6);
+  --color-selection: #1F4A3D;
+
+  --color-border: #26322D;
+  --color-border-strong: #384842;
+  --color-border-control: #44554E;
+  --color-border-canvas: #212B27;
+
+  --color-fg: #E7EEE9;
+  --color-fg-muted: #B5C2BB;
+  --color-fg-subtle: #8E9C95;
+  --color-fg-disabled: #5A6861;
+  --color-fg-inverse: #17221E;
+
+  --color-accent: #FF6B4A;
+  --color-accent-hover: #FF7F61;
+  --color-accent-soft: #3B1D14;
+  --color-accent-text: #FF8F73;
+  --color-on-accent: #2A0D05;
+
+  --color-secondary: #1B7F65;
+  --color-secondary-hover: #17705A;
+  --color-secondary-soft: #13322A;
+  --color-secondary-text: #74D1B5;
+  --color-on-secondary: #F3FAF7;
+
+  --color-success: #3FAE78;
+  --color-success-text: #6FCB98;
+  --color-success-soft: #14301F;
+  --color-warning: #D9A22B;
+  --color-warning-text: #E8BA55;
+  --color-warning-soft: #382A0C;
+  --color-danger: #C93B4E;
+  --color-danger-hover: #B53245;
+  --color-danger-text: #F59AA4;
+  --color-danger-soft: #3A161B;
+  --color-on-danger: #FFFFFF;
+  --color-info: #4F8FE8;
+  --color-info-text: #86B4F5;
+  --color-info-soft: #152740;
+
+  --level-public: #B5C2BB;
+  --level-public-soft: #26312D;
+  --level-internal: #74D1B5;
+  --level-internal-soft: #13362C;
+  --level-restricted: #E8BA55;
+  --level-restricted-soft: #3A2C0C;
+  --level-confidential: #F59AA4;
+  --level-confidential-soft: #3D171C;
+
+  --source-github: #A48AEE;
+  --source-github-soft: #261E42;
+  --source-jira: #6EA4F7;
+  --source-jira-soft: #15284A;
+  --source-webhook: #E0A53A;
+  --source-webhook-soft: #36290B;
+  --source-slack: #E37FB9;
+  --source-slack-soft: #3A1930;
+  --source-drive: #7BC47A;
+  --source-drive-soft: #17301A;
+  --source-mail: #55C1DE;
+  --source-mail-soft: #0F2F38;
+  --source-generic: #8E9C95;
+  --source-generic-soft: #222D29;
+
+  --identity-1: #2A8068;
+  --identity-2: #BF4C76;
+  --identity-3: #96690F;
+  --identity-4: #5965C8;
+  --identity-5: #B25632;
+  --identity-6: #566B7C;
+
+  --color-focus: #74D1B5;
+  --color-focus-soft: rgba(116, 209, 181, 0.26);
+  --focus-ring-inner: #0A0F0D;
+
+  /* On dark the luminous hairline does the lifting; shadows only deepen it */
+  --shadow-control: 0 1px 1px rgba(0, 0, 0, 0.3);
+  --shadow-pop: 0 1px 2px rgba(0, 0, 0, 0.45), 0 14px 36px -10px rgba(0, 0, 0, 0.6);
+  --shadow-dialog: 0 2px 5px rgba(0, 0, 0, 0.45), 0 32px 72px -18px rgba(0, 0, 0, 0.8);
+  --shadow-sheet: 0 0 0 1px rgba(255, 255, 255, 0.075), 0 1px 2px rgba(0, 0, 0, 0.4), 0 12px 32px -18px rgba(0, 0, 0, 0.7);
+
+  /* Ambient canvas: a pine glow from the top left, an ember far right */
+  --canvas-ambient:
+    radial-gradient(100% 75% at 0% 0%, rgba(44, 148, 118, 0.26) 0%, rgba(44, 148, 118, 0) 60%),
+    radial-gradient(80% 70% at 0% 100%, rgba(27, 127, 101, 0.10) 0%, rgba(27, 127, 101, 0) 62%),
+    radial-gradient(60% 55% at 100% 0%, rgba(255, 122, 84, 0.09) 0%, rgba(255, 122, 84, 0) 62%),
+    radial-gradient(90% 80% at 100% 100%, rgba(27, 127, 101, 0.11) 0%, rgba(27, 127, 101, 0) 62%),
+    linear-gradient(180deg, #0B110F 0%, #070B0A 100%);
+  --canvas-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .8 0 0 0 0 1 0 0 0 0 .92 0 0 0 .05 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+
+  /* Glass tints: deep green-black; floating layers are lighter than paper */
+  --glass-tint-chrome: rgba(30, 42, 37, 0.52);
+  --glass-tint-float: rgba(32, 44, 39, 0.87);
+  --glass-tint-modal: rgba(30, 41, 36, 0.60);
+  --glass-tint-bar: rgba(21, 29, 26, 0.80);
+  --glass-solid-chrome: #131B18;
+  --glass-solid-float: #212C27;
+  --glass-solid-modal: #1F2925;
+  --glass-solid-bar: #151D1A;
+  --glass-veil: rgba(6, 10, 9, 0.6);
+
+  --glass-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.04) 0%, rgba(255, 255, 255, 0) 42%);
+  --glass-border: rgba(0, 0, 0, 0.6);
+  --glass-highlight: rgba(255, 255, 255, 0.16);
+  --glass-rim: rgba(255, 255, 255, 0.075);
+  --glass-divider: rgba(255, 255, 255, 0.08);
+
+  --glass-shadow-1: 0 1px 1px rgba(0, 0, 0, 0.3), 0 8px 22px -12px rgba(0, 0, 0, 0.6);
+  --glass-shadow-2: 0 1px 2px rgba(0, 0, 0, 0.45), 0 12px 28px -10px rgba(0, 0, 0, 0.7);
+  --glass-shadow-3: 0 2px 5px rgba(0, 0, 0, 0.45), 0 28px 56px -18px rgba(0, 0, 0, 0.85);
+
+  --glass-fill-hover: rgba(255, 255, 255, 0.06);
+  --glass-fill-active: rgba(255, 255, 255, 0.08);
+  --glass-fill-selected: rgba(255, 255, 255, 0.10);
+  --glass-fill-accent: rgba(116, 209, 181, 0.10);
+  --glass-fill-control: rgba(0, 0, 0, 0.24);
+  --glass-fg-subtle: #B0BCB5;
+  --glass-dim: 0.5;                 /* dark glass dims what is behind it, so a white image cannot wash it out */
