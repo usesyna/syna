@@ -19,13 +19,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from syna.auth.models import PersonalAccessToken
 from syna.db import SessionLocal
 from syna.mcp import tools
+from syna.pages import document
 from syna.pages.models import Page
-from syna.pages.realtime import rooms
+from syna.pages.realtime import RoomManager, rooms
 from syna.workspaces.models import WorkspaceMember
 
 from .conftest import Api, World
 from .mcp_support import call, connect, ok
 from .test_mcp_conversations import revoke
+from .test_pages_realtime import Collaborator, Server, eventually, server  # noqa: F401
 
 SECRET = "Kestrel"
 
@@ -294,3 +296,61 @@ async def test_a_token_expiring_while_a_write_waits_for_its_room_stores_nothing(
         await db.execute(select(Page.content_text, Page.version).where(Page.id == page_id))
     ).one()
     assert (text, version) == (f"The {SECRET} plan.", page["version"])
+
+
+@pytest.mark.parametrize("change", ["suspended", "revoked"])
+async def test_a_write_that_waited_and_merged_another_process_is_still_checked(
+    api: Api,
+    world: World,
+    db: AsyncSession,
+    server: Server,  # noqa: F811
+    change: str,
+) -> None:
+    """The order inside the room: the wait, the merge of what another API process stored,
+    the version, the check of the call, and only then the change. A person suspended (or a
+    token revoked) during the wait stores and broadcasts nothing of the call, while what
+    the other process stored reaches the people who have the page open."""
+    page = await _page(api, world)
+    page_id = uuid.UUID(page["id"])
+    _, created = await api.token(world.editor)
+    reader = await Collaborator.join(server, world.admin, page)
+    await reader.synced.wait()
+
+    def elsewhere(doc) -> bool:
+        document.append_content(doc, document.from_text("Elsewhere"))
+        return True
+
+    async def happen() -> None:
+        if change == "revoked":
+            await revoke(created["id"])
+        else:
+            await _changes(world, page, created["id"])["suspended"]()
+
+    async with connect(created["token"]) as client:
+        await client.list_tools()
+        async with rooms.open(page_id) as room, room.lock:
+            write = asyncio.create_task(
+                call(client, "update_page", id=page["id"], markdown="Late", mode="append")
+            )
+            for _ in range(500):
+                if write.done() or room.lock._waiters:
+                    break
+                await asyncio.sleep(0.01)
+            assert not write.done()
+            await RoomManager().write(page_id, elsewhere)
+            await happen()
+        late = await write
+
+    assert late.error["code"] == "auth.token_revoked"
+    await eventually(lambda: "Elsewhere" in reader.text)
+    await reader.delivered()
+    assert "Late" not in reader.text
+    await reader.leave()
+    await rooms.flush(page_id)
+    text, version = (
+        await db.execute(select(Page.content_text, Page.version).where(Page.id == page_id))
+    ).one()
+    assert (text.split("\n"), version) == (
+        [f"The {SECRET} plan.", "Elsewhere"],
+        page["version"] + 1,
+    )
