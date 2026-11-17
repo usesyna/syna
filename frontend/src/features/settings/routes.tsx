@@ -11,6 +11,16 @@ export default {
           lazy: async () => ({ Component: (await import('./GeneralPage')).GeneralPage }),
         },
         {
+          path: 'projects',
+          lazy: async () => ({ Component: (await import('./ProjectsPage')).ProjectsPage }),
+        },
+        {
+          path: 'projects/:project',
+          lazy: async () => ({
+            Component: (await import('./ProjectSettingsPage')).ProjectSettingsPage,
+          }),
+        },
+        {
           path: 'levels',
           lazy: async () => ({ Component: (await import('./LevelsPage')).LevelsPage }),
         },
