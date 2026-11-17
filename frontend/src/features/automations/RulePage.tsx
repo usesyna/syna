@@ -23,8 +23,8 @@ import { SegmentedControl } from '@/components/ui/SegmentedControl'
 import { Skeleton } from '@/components/ui/Skeleton'
 import { pagePaths } from '@/features/pages/paths'
 import { useMembers } from '@/features/people/api'
-import { When, useNow } from '@/features/sources/parts'
-import { useCurrentWorkspace, usePageTitle } from '@/features/shell/WorkspaceContext'
+import { SourcesFrame, When, gutter, useNow } from '@/features/sources/parts'
+import { TopBarSlot, useCurrentWorkspace, usePageTitle } from '@/features/shell/WorkspaceContext'
 import { cn } from '@/lib/cn'
 import { formatCost, formatDateTime, formatNumber } from '@/lib/format'
 import { useToast } from '@/lib/toast'
@@ -109,13 +109,13 @@ function RuleDetail({ rule, name }: { rule: Rule; name: string }) {
   const canRun = rule.can_edit && rule.state !== 'disabled' && rule.state !== 'paused'
 
   return (
-    <Page
+    <SourcesFrame
       eyebrow={
         <>
           <Link to={automationPaths.home(workspace.slug)} className="hover:text-fg hover:underline">
             {t('title')}
           </Link>
-          <span aria-hidden>/</span>
+          <span aria-hidden> / </span>
           <span>{project ? project.name : t('scope.workspace')}</span>
         </>
       }
@@ -125,40 +125,39 @@ function RuleDetail({ rule, name }: { rule: Rule; name: string }) {
           <RuleMarkers rule={rule} />
         </span>
       }
-      actions={
-        rule.can_edit ? (
-          <>
-            <Button
-              variant="secondary"
-              disabled={!canRun}
-              loading={run.isPending}
-              onClick={() =>
-                run.mutate(rule.id, {
-                  onSuccess: (queued) =>
-                    notify({ title: queued.queued ? t('run.queued') : t('run.alreadyQueued') }),
-                  onError: (error) =>
-                    notify({
-                      tone: 'error',
-                      title: t('run.failed'),
-                      description: errorMessage(error),
-                    }),
-                })
-              }
-            >
-              <Play aria-hidden />
-              {t('menu.runNow')}
-            </Button>
-            <Button asChild variant="primary">
-              <Link to={automationPaths.edit(workspace.slug, rule.id)}>
-                <Pencil aria-hidden />
-                {t('menu.edit')}
-              </Link>
-            </Button>
-          </>
-        ) : undefined
-      }
     >
-      <div className="grid gap-8">
+      {rule.can_edit ? (
+        <TopBarSlot slot="actions">
+          <Button
+            size="sm"
+            variant="secondary"
+            disabled={!canRun}
+            loading={run.isPending}
+            onClick={() =>
+              run.mutate(rule.id, {
+                onSuccess: (queued) =>
+                  notify({ title: queued.queued ? t('run.queued') : t('run.alreadyQueued') }),
+                onError: (error) =>
+                  notify({
+                    tone: 'error',
+                    title: t('run.failed'),
+                    description: errorMessage(error),
+                  }),
+              })
+            }
+          >
+            <Play aria-hidden />
+            {t('menu.runNow')}
+          </Button>
+          <Button asChild size="sm" variant="primary">
+            <Link to={automationPaths.edit(workspace.slug, rule.id)}>
+              <Pencil aria-hidden />
+              {t('menu.edit')}
+            </Link>
+          </Button>
+        </TopBarSlot>
+      ) : null}
+      <div className={cn(gutter, 'grid max-w-200 gap-8')}>
         <p className="max-w-(--measure) font-display text-xl leading-snug font-medium tracking-heading text-fg-muted text-balance">
           <SentenceView segments={segments} />
         </p>
@@ -249,7 +248,7 @@ function RuleDetail({ rule, name }: { rule: Rule; name: string }) {
           })
         }
       />
-    </Page>
+    </SourcesFrame>
   )
 }
 
