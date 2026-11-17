@@ -15,11 +15,12 @@ from syna.config import get_settings
 from syna.messaging import messages as messages_service
 from syna.messaging import tasks
 from syna.messaging.conversations import IN_TIMELINE
-from syna.messaging.models import Conversation, Message, MessageAttachment
+from syna.messaging.models import Conversation, Message, MessageAttachment, MessageRevision
+from syna.realtime.models import RealtimeEvent
 from syna.storage import tasks as storage_tasks
 from syna.storage.models import Attachment
 
-from .conftest import Actor, Api, World
+from .conftest import Actor, Api, World, wait_until_blocked
 from .messaging import add_member, create_channel, history, join, mention, open_direct, post
 
 
@@ -681,6 +682,43 @@ async def test_concurrent_posts_replies_joins_and_deletions_all_go_through(
     assert page["items"][-1]["seq"] <= 41
     members = await world.editor.client.get(f"/conversations/{channel['id']}/members")
     assert len(members.json()) == 4
+
+
+async def test_a_pin_or_an_edit_waiting_for_a_deletion_does_not_bring_its_text_back(
+    world: World, db: AsyncSession
+) -> None:
+    channel = await create_channel(world.editor, world.general, "Launch")
+
+    for name in ("pin", "unpin", "edit"):
+        message = await post(world.editor, channel, f"the secret {name}")
+        url = f"/messages/{message['id']}"
+        if name == "unpin":
+            assert (await world.editor.client.put(f"{url}/pin")).status_code == 200
+        # A deletion holds the message while the request arrives.
+        found, access = await messages_service.require_message(
+            db, world.editor.principal, uuid.UUID(message["id"])
+        )
+        await messages_service.delete_message(db, access, found)
+        client = world.editor.client
+        if name == "edit":
+            call = client.patch(url, json={"body": "the new text"})
+        else:
+            call = (client.put if name == "pin" else client.delete)(f"{url}/pin")
+        request = asyncio.create_task(call)
+        await wait_until_blocked(request)
+        await db.commit()
+        response = await request
+
+        assert response.status_code == 404, response.text
+        replayable = str(list(await db.scalars(select(RealtimeEvent.payload))))
+        assert f"the secret {name}" not in replayable
+        assert "the new text" not in replayable
+        stored = await db.get_one(Message, uuid.UUID(message["id"]), populate_existing=True)
+        assert (stored.body, stored.pinned_at, stored.edited_at) == ("", None, None)
+        revisions = await db.scalars(
+            select(MessageRevision.body).where(MessageRevision.message_id == stored.id)
+        )
+        assert list(revisions) == []
 
 
 # --- Events for other domains -----------------------------------------------

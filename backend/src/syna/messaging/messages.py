@@ -86,6 +86,16 @@ def _require_live(message: Message) -> None:
         raise _not_found()
 
 
+async def _lock(session: AsyncSession, message: Message) -> None:
+    """Lock the message and read it again before checking or changing it.
+
+    A deletion committed meanwhile is seen, so nothing publishes the text it
+    removed. Taken before the lock of its thread root (``delete_message``), never
+    after the one of its conversation.
+    """
+    await session.refresh(message, with_for_update=ROW_LOCK)
+
+
 def _require_writable(conversation: Conversation) -> None:
     if conversation.archived_at is not None:
         raise ApiError(
@@ -537,6 +547,7 @@ async def edit_message(
 ) -> None:
     """Replace the text of the caller's own message, keeping the previous one as history."""
     conversation = access.conversation
+    await _lock(session, message)
     _require_live(message)
     _require_writable(conversation)
     if message.author_id != access.user_id:
@@ -596,6 +607,7 @@ async def delete_message(
     a placeholder only while a thread hangs from it.
     """
     conversation = access.conversation
+    await _lock(session, message)
     _require_live(message)
     if message.author_id != access.user_id and not access.can_manage:
         raise ApiError(
@@ -714,6 +726,7 @@ async def set_pinned(
     session: AsyncSession, access: ConversationAccess, message: Message, pinned: bool
 ) -> None:
     conversation = access.conversation
+    await _lock(session, message)
     _require_live(message)
     _require_writable(conversation)
     if (message.pinned_at is not None) == pinned:
