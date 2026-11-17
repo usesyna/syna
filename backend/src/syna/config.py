@@ -53,6 +53,8 @@ class Settings(BaseSettings):
     # Hosts and CIDR ranges a workspace may point a model endpoint at although they
     # are not public (a model server on this machine or the LAN), over http too.
     llm_allowed_hosts: Annotated[list[str], NoDecode] = []
+    # Requests one access token may send to the MCP server per minute.
+    mcp_rate_limit_per_minute: int = Field(default=120, gt=0)
 
     @field_validator("cors_origins", "llm_allowed_hosts", mode="before")
     @classmethod
