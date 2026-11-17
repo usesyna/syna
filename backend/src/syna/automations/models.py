@@ -138,5 +138,8 @@ class AutomationPageBlock(Base):
     # The project a digest page covers, for a rule writing one page per project.
     scope_project_id: Mapped[uuid.UUID | None] = mapped_column()
     source_ids: Mapped[list[uuid.UUID]] = mapped_column(ARRAY(Uuid), server_default=text("'{}'"))
+    # Everything the content was generated from (``source_ids`` is what it cites): when one
+    # of them is no longer in the page's scope, the content is blanked (``provenance``).
+    input_ids: Mapped[list[uuid.UUID]] = mapped_column(ARRAY(Uuid), server_default=text("'{}'"))
     content_hash: Mapped[str | None] = mapped_column(String(64))
     generated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

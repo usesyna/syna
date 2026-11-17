@@ -5,6 +5,7 @@ from collections.abc import Awaitable, Callable
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, WebSocket, status
+from pycrdt import Doc
 from sqlalchemy import select
 
 from syna.auth.principal import PrincipalDep
@@ -290,12 +291,19 @@ async def get_page_revision(
     )
     text, content = "", None
     if found.page.kind in DOCUMENT_KINDS:
-        text, content = document.derive(document.load(revision.state))
+        text, content = document.derive(_without_generated(revision.state))
     return PageRevisionDetail(
         **service.revision_out(revision, created_by_name, restored_from_shown).model_dump(),
         text=text,
         content=content,
     )
+
+
+def _without_generated(state: bytes | None) -> Doc:
+    """A revision with its living blocks waiting for a refresh: their sources may have changed."""
+    doc = document.load(state)
+    document.blank_living_blocks(doc)
+    return doc
 
 
 @router.post(
@@ -315,7 +323,7 @@ async def restore_page_revision(
     revision, _, _ = await service.get_revision(
         session, found.principal, found.page.id, revision_id
     )
-    state, level_rank = revision.state, revision.level_rank
+    state, level_rank = _without_generated(revision.state).get_update(), revision.level_rank
     if level_rank > found.page.level_rank:
         _, changed = await service.change_level(
             session, found.principal, found, level_rank, confirm_lowering=False, dry_run=False

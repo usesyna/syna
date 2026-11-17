@@ -699,6 +699,16 @@ async def detach_living_block(
         raise ApiError(
             status.HTTP_404_NOT_FOUND, "living_block.not_found", "This page has no such block"
         )
+    # From now on the content is the caller's own text: they must read all it came from.
+    inputs = {*binding.input_ids, *binding.source_ids}
+    references = await resolve_references(session, principal, inputs)
+    if any(reference.state is not ReferenceState.AVAILABLE for reference in references.values()):
+        raise ApiError(
+            status.HTTP_403_FORBIDDEN,
+            "living_block.sources_unreadable",
+            "This block was made from content you cannot read: only someone who can read all "
+            "of it can detach it",
+        )
     rule = await session.get(AutomationRule, rule_id)
     assert rule is not None
     await _emit(session, "detach_block", rule, page_id=page_id)

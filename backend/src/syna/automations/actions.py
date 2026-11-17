@@ -574,7 +574,7 @@ async def page_scope(
     return PageScope(frozenset({project_id, *open_projects}), level_rank, page_id)
 
 
-def _in_scope(item: MemoryItem, scope: PageScope) -> bool:
+def in_scope(item: MemoryItem, scope: PageScope) -> bool:
     return (
         item.project_id in scope.project_ids
         and item.level_rank <= scope.level_rank
@@ -634,6 +634,7 @@ async def _record_write(
     page: Page,
     statements: list[tuple[str, list[uuid.UUID]]],
     empty_message: str,
+    inputs: list[uuid.UUID],
 ) -> None:
     """Write the block, if the owner may still edit the page where the sources were chosen."""
     chosen_for = (page.project_id, page.level_rank)
@@ -652,6 +653,7 @@ async def _record_write(
     )
     if outcome == "written":
         binding.source_ids = sources
+        binding.input_ids = list(dict.fromkeys([*inputs, *sources]))
         binding.content_hash = digest
         binding.generated_at = datetime.now(UTC)
         ctx.written += 1
@@ -724,7 +726,7 @@ async def living_block(ctx: RunContext) -> None:
     texts: dict[uuid.UUID, list[str]] = {}
     for passage in passages:
         item = items.get(passage.item_id)
-        if item is None or not _in_scope(item, scope):
+        if item is None or not in_scope(item, scope):
             ctx.skip("outside_page_scope")
             continue
         if not ctx.within_ceiling(item.level_rank):
@@ -760,7 +762,8 @@ async def living_block(ctx: RunContext) -> None:
         ctx.written += 1
         return
     assert binding is not None
-    await _record_write(ctx, binding, page, statements, NOTHING_FOUND)
+    inputs = [source.item_id for source in sources]
+    await _record_write(ctx, binding, page, statements, NOTHING_FOUND, inputs)
 
 
 async def _digest_targets(
@@ -937,7 +940,8 @@ async def digest(ctx: RunContext) -> None:
             ctx.written += 1
             continue
         assert page is not None
-        await _record_write(ctx, binding, page, statements, NOTHING_CHANGED)
+        inputs = [item.id for item in changed]
+        await _record_write(ctx, binding, page, statements, NOTHING_CHANGED, inputs)
 
 
 PAGE_ACTIONS = {"living_block": living_block, "digest": digest}

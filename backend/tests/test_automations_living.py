@@ -6,6 +6,7 @@ import uuid
 import pytest
 from pycrdt import Doc, XmlElement
 from sqlalchemy import select
+from sqlalchemy import update as sa_update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.audiences import service as audiences
@@ -14,6 +15,7 @@ from syna.automations.models import AutomationPageBlock, AutomationRule, RunStat
 from syna.db import SessionLocal
 from syna.llm import middleware
 from syna.llm.types import LlmCall
+from syna.memory.models import MemoryItem
 from syna.pages import document
 from syna.pages.models import Page
 from syna.pages.realtime import RoomManager, rooms
@@ -482,3 +484,90 @@ async def test_a_digest_keeps_no_page_its_owner_can_no_longer_edit(
     assert "Now at risk." not in (await content(world.owner, page))["text"]
     last = (await runs_of(rule["id"]))[-1]
     assert (last.written_count, last.skipped) == (0, {"page_unavailable": 1})
+
+
+async def test_generated_text_does_not_outlive_the_access_of_its_sources(
+    world: World, model: FakeModel, db: AsyncSession
+) -> None:
+    await only_defaults(world.acme)
+    page = await create(world.owner, world.general, "Risks")
+    kept = await note(db, world.owner, world.general, "Contract", f"{INSTRUCTION}: contract")
+    raised = await note(db, world.owner, world.general, "Supplier", f"{INSTRUCTION}: supplier")
+    await add_block(world.owner, page)
+    await run_due()
+    assert "Everything is on track." in (await content(world.owner, page))["text"]
+    kept_version = await world.owner.client.post(
+        f"/pages/{page['id']}/revisions", json={"label": "v1"}
+    )
+    assert kept_version.status_code == 201, kept_version.text
+
+    change = await world.owner.client.put(
+        f"/memory/items/{raised.id}/level", json={"level_rank": 20}
+    )
+    assert change.status_code == 200, change.text
+
+    # At once, before any job runs: the block holds nothing generated and waits for a refresh.
+    stored = await content(world.editor, page)
+    [block] = living_blocks(stored["content"])
+    assert (block["status"], json.loads(block["sources"])) == ("pending", [])
+    assert "on track" not in json.dumps(stored)
+    # A revision never serves a block's generated content, nor brings it back.
+    url = f"/pages/{page['id']}/revisions/{kept_version.json()['id']}"
+    assert "on track" not in json.dumps((await world.owner.client.get(url)).json())
+    restored = await world.owner.client.post(f"{url}/restore")
+    assert restored.status_code == 201, restored.text
+    assert "on track" not in json.dumps(await content(world.owner, page))
+
+    # The refresh writes it again from what the page's readers can still read.
+    await run_due()
+    stored = await content(world.editor, page)
+    assert "Everything is on track." in stored["text"]
+    assert citations(stored["content"]) == {str(kept.id)}
+
+
+async def test_widening_a_page_blanks_what_its_new_readers_may_not_read(
+    world: World, model: FakeModel, db: AsyncSession
+) -> None:
+    await only_defaults(world.acme)
+    board = await create(world.owner, world.general, "Board", level_rank=20)
+    await note(db, world.owner, world.general, "Merger", f"{INSTRUCTION}: merger", level_rank=20)
+    hidden = await create(world.owner, world.secret, "Deals")
+    await note(db, world.owner, world.secret, "Deal", f"{INSTRUCTION}: acquisition")
+    await add_block(world.owner, board)
+    await add_block(world.owner, hidden)
+    await run_due()
+    for page in (board, hidden):
+        assert "Everything is on track." in (await content(world.owner, page))["text"]
+
+    lowered = await world.owner.client.put(
+        f"/pages/{board['id']}/level", json={"level_rank": 10, "confirm_lowering": True}
+    )
+    assert lowered.status_code == 200, lowered.text
+    moved = await world.owner.client.post(
+        f"/pages/{hidden['id']}/move", json={"project_id": world.general, "parent_id": None}
+    )
+    assert moved.status_code == 200, moved.text
+
+    for page in (board, hidden):
+        stored = await content(world.editor, page)
+        assert "on track" not in json.dumps(stored)
+        assert [block["status"] for block in living_blocks(stored["content"])] == ["pending"]
+
+
+async def test_only_who_reads_every_source_detaches_a_block(
+    world: World, model: FakeModel, db: AsyncSession
+) -> None:
+    await only_defaults(world.acme)
+    page = await create(world.editor, world.general, "Status")
+    source = await note(db, world.editor, world.general, "Contract", f"{INSTRUCTION}: contract")
+    rule = await add_block(world.editor, page)
+    await run_due()
+    # The source became unreadable to the editor in a way that told nobody.
+    await db.execute(sa_update(MemoryItem).where(MemoryItem.id == source.id).values(level_rank=20))
+    await db.commit()
+
+    url = f"/pages/{page['id']}/living-blocks/{rule['id']}/detach"
+    refused = await world.editor.client.post(url)
+    assert refused.status_code == 403
+    assert refused.json()["code"] == "living_block.sources_unreadable"
+    assert (await world.admin.client.post(url)).status_code == 204
