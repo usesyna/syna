@@ -88,16 +88,17 @@ function HistoryRow({
   project: Project
 }) {
   const { t, i18n } = useTranslation('imports')
+  const analysis = row.analysis
   const counts =
-    row.state === 'done' || row.state === 'undone'
+    (row.state === 'done' || row.state === 'undone') && analysis
       ? [
           t('history.pages', {
-            count: row.analysis.pages,
-            formatted: formatNumber(row.analysis.pages, i18n.language),
+            count: analysis.pages,
+            formatted: formatNumber(analysis.pages, i18n.language),
           }),
           t('history.attachments', {
-            count: row.analysis.attachments,
-            formatted: formatNumber(row.analysis.attachments, i18n.language),
+            count: analysis.attachments,
+            formatted: formatNumber(analysis.attachments, i18n.language),
           }),
         ].join(', ')
       : null
@@ -129,7 +130,7 @@ function HistoryRow({
         <p className="text-xs text-fg-subtle">
           {t(`format.${row.format}`)} · {formatDateTime(row.created_at, i18n.language)} ·{' '}
           {t('history.byYou')}
-          {counts ? ` · ${counts}` : ''}
+          {counts ? ` · ${counts}` : row.details_hidden ? ` · ${t('history.hidden')}` : ''}
         </p>
       </div>
       <div className="whitespace-nowrap max-sm:col-start-2 max-sm:row-start-2 max-sm:mt-1">

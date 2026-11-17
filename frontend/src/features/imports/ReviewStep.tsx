@@ -41,6 +41,9 @@ export function ReviewStep({ row, workspace, project }: ReviewStepProps) {
   const [picking, setPicking] = useState(false)
 
   const { analysis, target } = row
+  if (!analysis) {
+    return <p className="border-y border-border py-5 text-sm text-fg-muted">{t('report.hidden')}</p>
+  }
   const level = levels.find((item) => item.rank === target.level_rank)
   // A page cannot be less confidential than the page it goes into.
   const minLevel = parent.data?.level_rank ?? 0

@@ -73,6 +73,9 @@ function DoneReport({ row, workspace, project }: ReportStepProps) {
             </p>
           </div>
         </div>
+        {row.details_hidden ? (
+          <p className="border-y border-border py-3 text-sm text-fg-muted">{t('report.hidden')}</p>
+        ) : null}
         {report ? (
           <Counts
             variant="report"

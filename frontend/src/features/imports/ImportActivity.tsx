@@ -113,7 +113,8 @@ function ImportRow({ item: { follow, row } }: { item: ImportItem }) {
       : t('progress.queued')
   } else if (row.state === 'done') {
     tone = 'success'
-    status = t('dock.pagesCreated', { count: row.report?.created.length ?? row.analysis.pages })
+    const pages = row.report?.created.length ?? row.analysis?.pages
+    status = pages === undefined ? t('state.done') : t('dock.pagesCreated', { count: pages })
   } else {
     tone = 'danger'
     status = t('state.failed')
