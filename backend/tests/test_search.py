@@ -481,14 +481,8 @@ async def test_a_new_model_re_embeds_while_search_keeps_working(
 
 
 async def test_provider_errors_fall_back_to_words_and_are_retried(
-    db: AsyncSession, world: World, embedder: FakeEmbeddings, monkeypatch: pytest.MonkeyPatch
+    db: AsyncSession, world: World, embedder: FakeEmbeddings
 ) -> None:
-    # The worker also runs the periodic tasks that are due: the hourly reconciliation
-    # would enqueue a second attempt when the test runs just after its minute.
-    async def no_reconciliation() -> None:
-        pass
-
-    monkeypatch.setattr(indexing, "reconcile_all", no_reconciliation)
     embedder.status = 503
     item = await note(db, world.editor, world.general, "Car wash", "Bucket and sponge")
 
