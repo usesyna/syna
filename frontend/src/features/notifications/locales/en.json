@@ -1,0 +1,61 @@
+{
+  "title": "Notifications",
+  "lead": "Mentions, replies and messages for you, in every conversation and page you can read.",
+  "bell": "Notifications",
+  "bellUnread_one": "Notifications, {{count}} unread",
+  "bellUnread_other": "Notifications, {{count}} unread",
+  "someone": "Someone",
+  "unread": "Unread",
+  "view": {
+    "label": "Show",
+    "all": "All",
+    "unread": "Unread"
+  },
+  "markAll": "Mark all as read",
+  "more": "Show earlier",
+  "settings": "Notification settings",
+  "elsewhere_one": "{{count}} unread in another workspace",
+  "elsewhere_other": "{{count}} unread in other workspaces",
+  "empty": {
+    "title": "Nothing yet",
+    "body": "When someone mentions you, replies in a thread you follow or writes to you, it shows up here.",
+    "unreadTitle": "You're all caught up",
+    "unreadBody": "Nothing unread. Mentions and replies will appear here as they come."
+  },
+  "kinds": {
+    "mention": "mentioned you",
+    "mention_place": "mentioned you in {{place}}",
+    "direct_message": "sent you a message",
+    "direct_message_place": "sent you a message",
+    "thread_reply": "replied in a thread",
+    "thread_reply_place": "replied in a thread in {{place}}",
+    "message": "posted",
+    "message_place": "posted in {{place}}",
+    "conversation_added": "added you to a conversation",
+    "conversation_added_place": "added you to {{place}}",
+    "comment_mention": "mentioned you in a comment",
+    "comment_mention_place": "mentioned you in a comment on {{place}}",
+    "comment_reply": "replied to a comment",
+    "comment_reply_place": "replied to a comment on {{place}}",
+    "comment_thread_opened": "started a discussion",
+    "comment_thread_opened_place": "started a discussion on {{place}}",
+    "comment_thread_resolved": "resolved a discussion",
+    "comment_thread_resolved_place": "resolved a discussion on {{place}}",
+    "scheduled_message_failed": "A scheduled message could not be sent. Open it to fix or send it now.",
+    "scheduled_message_failed_place": "A scheduled message for {{place}} could not be sent. Open it to fix or send it now.",
+    "other": "has new activity for you",
+    "other_place": "has new activity for you in {{place}}"
+  },
+  "unsubscribe": {
+    "documentTitle": "Email notifications",
+    "workingTitle": "Turning off emails",
+    "doneTitle": "Notification emails are off",
+    "doneBody": "You will no longer get emails about mentions, replies and messages.",
+    "stillOn": "In-app notifications and push notifications on your devices are not affected. You can turn emails back on in your notification settings.",
+    "settings": "Notification settings",
+    "home": "Go to Syna",
+    "failedTitle": "This link did not work",
+    "failedBody": "It may be incomplete or no longer valid. Sign in and turn emails off in your notification settings instead.",
+    "retry": "Try again"
+  }
+}

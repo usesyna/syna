@@ -14,7 +14,7 @@ export const paths = {
     query ? `/w/${workspace}/search?q=${encodeURIComponent(query)}` : `/w/${workspace}/search`,
   sources: (workspace: string) => `/w/${workspace}/sources`,
   people: (workspace: string) => `/w/${workspace}/people`,
-  conversations: (workspace: string, view?: 'threads' | 'saved' | 'unread') =>
+  conversations: (workspace: string, view?: 'threads' | 'saved' | 'unread' | 'scheduled') =>
     view ? `/w/${workspace}/c/${view}` : `/w/${workspace}/c`,
   /** A conversation; with a message, opened at that message and highlighted. */
   conversation: (workspace: string, conversationId: string, messageId?: string) =>
@@ -22,6 +22,8 @@ export const paths = {
   /** A thread of a conversation, opened next to it. */
   conversationThread: (workspace: string, conversationId: string, rootId: string) =>
     `/w/${workspace}/c/${conversationId}/t/${rootId}`,
+  /** The notification centre as a page: what a phone opens. */
+  notifications: (workspace: string) => `/w/${workspace}/notifications`,
   project: (workspace: string, project: string) => `/w/${workspace}/p/${project}`,
   settings: (workspace: string, section?: SettingsSection) =>
     section ? `/w/${workspace}/settings/${section}` : `/w/${workspace}/settings`,
@@ -33,6 +35,9 @@ export const paths = {
   enrolTwoStep: (next?: string) =>
     `/account/security?setup=1${next ? `&next=${encodeURIComponent(next)}` : ''}`,
   tokens: '/account/tokens',
+  notificationSettings: '/account/notifications',
+  /** The page the one-click link of a notification e-mail opens. */
+  emailUnsubscribe: (token: string) => `/email/unsubscribe?token=${encodeURIComponent(token)}`,
   admin: (section?: AdminSection) => (section ? `/admin/${section}` : '/admin'),
 }
 

@@ -1,0 +1,61 @@
+{
+  "title": "Notifiche",
+  "lead": "Menzioni, risposte e messaggi per te, in ogni conversazione e pagina che puoi leggere.",
+  "bell": "Notifiche",
+  "bellUnread_one": "Notifiche, {{count}} non letta",
+  "bellUnread_other": "Notifiche, {{count}} non lette",
+  "someone": "Qualcuno",
+  "unread": "Non letta",
+  "view": {
+    "label": "Mostra",
+    "all": "Tutte",
+    "unread": "Non lette"
+  },
+  "markAll": "Segna tutte come lette",
+  "more": "Mostra precedenti",
+  "settings": "Impostazioni notifiche",
+  "elsewhere_one": "{{count}} non letta in un altro spazio di lavoro",
+  "elsewhere_other": "{{count}} non lette in altri spazi di lavoro",
+  "empty": {
+    "title": "Ancora niente",
+    "body": "Quando qualcuno ti menziona, risponde in una discussione che segui o ti scrive, lo trovi qui.",
+    "unreadTitle": "Sei in pari",
+    "unreadBody": "Nessuna notifica da leggere. Menzioni e risposte compariranno qui appena arrivano."
+  },
+  "kinds": {
+    "mention": "ti ha menzionato",
+    "mention_place": "ti ha menzionato in {{place}}",
+    "direct_message": "ti ha scritto",
+    "direct_message_place": "ti ha scritto",
+    "thread_reply": "ha risposto in una discussione",
+    "thread_reply_place": "ha risposto in una discussione in {{place}}",
+    "message": "ha scritto",
+    "message_place": "ha scritto in {{place}}",
+    "conversation_added": "ti ha aggiunto a una conversazione",
+    "conversation_added_place": "ti ha aggiunto a {{place}}",
+    "comment_mention": "ti ha menzionato in un commento",
+    "comment_mention_place": "ti ha menzionato in un commento su {{place}}",
+    "comment_reply": "ha risposto a un commento",
+    "comment_reply_place": "ha risposto a un commento su {{place}}",
+    "comment_thread_opened": "ha aperto una discussione",
+    "comment_thread_opened_place": "ha aperto una discussione su {{place}}",
+    "comment_thread_resolved": "ha risolto una discussione",
+    "comment_thread_resolved_place": "ha risolto una discussione su {{place}}",
+    "scheduled_message_failed": "Un messaggio programmato non è stato inviato. Aprilo per correggerlo o inviarlo subito.",
+    "scheduled_message_failed_place": "Un messaggio programmato per {{place}} non è stato inviato. Aprilo per correggerlo o inviarlo subito.",
+    "other": "ha novità per te",
+    "other_place": "ha novità per te in {{place}}"
+  },
+  "unsubscribe": {
+    "documentTitle": "Notifiche via email",
+    "workingTitle": "Disattivo le email",
+    "doneTitle": "Le email di notifica sono disattivate",
+    "doneBody": "Non riceverai più email su menzioni, risposte e messaggi.",
+    "stillOn": "Le notifiche nell'app e le notifiche push sui tuoi dispositivi non cambiano. Puoi riattivare le email dalle impostazioni delle notifiche.",
+    "settings": "Impostazioni notifiche",
+    "home": "Vai a Syna",
+    "failedTitle": "Questo link non ha funzionato",
+    "failedBody": "Potrebbe essere incompleto o non più valido. Accedi e disattiva le email dalle impostazioni delle notifiche.",
+    "retry": "Riprova"
+  }
+}

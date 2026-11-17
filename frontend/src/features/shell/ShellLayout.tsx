@@ -56,6 +56,7 @@ import { CreateWorkspaceDialog } from './CreateWorkspaceDialog'
 import { NotFoundPage } from './NotFoundPage'
 import { Sidebar } from './Sidebar'
 import type { SidebarNavItem, SidebarProject } from './Sidebar'
+import { NotificationBell } from '@/features/notifications/NotificationBell'
 import { TopBar } from './TopBar'
 import type { Crumb } from './TopBar'
 import { useShell } from './ShellContext'
@@ -394,6 +395,7 @@ export function ShellLayout() {
             levelControl={<span ref={setLevelSlot} className="contents" />}
             presence={<span ref={setPresenceSlot} className="contents" />}
             actions={<span ref={setActionsSlot} className="contents" />}
+            bell={<NotificationBell workspace={workspace} />}
           />
         }
       >
