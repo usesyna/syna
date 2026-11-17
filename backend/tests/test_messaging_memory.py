@@ -9,7 +9,8 @@ from sqlalchemy import func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.audiences import service as audiences
-from syna.memory.models import MemoryItem
+from syna.memory import service as memory
+from syna.memory.models import FactOrigin, MemoryItem
 from syna.messaging import mirror, tasks
 from syna.messaging.models import Conversation, Message
 from syna.search.models import EmbeddingState, IndexedItem
@@ -273,6 +274,47 @@ async def test_edits_and_deletions_reach_the_memory_promptly(
     assert set(remaining) == {"day"}
     assert "kestrel" in remaining["day"].body
     assert "heron" not in remaining["day"].body
+
+
+async def test_deleted_or_excluded_text_leaves_the_memory_without_waiting_for_a_job(
+    world: World, peer: Actor, spaces: dict[str, dict], db: AsyncSession
+) -> None:
+    public, direct = spaces["public"], spaces["direct"]
+    thread_root = await post(world.editor, public, "the osprey question")
+    answer = await post(world.editor, public, "the osprey answer", thread_root_id=thread_root["id"])
+    await mirror_now(public)
+    thread = (await items(db, public))["thread"]
+    fact = await memory.create_fact(
+        db,
+        world.editor.principal,
+        body="Birds are discussed",
+        evidence_ids=[thread.id],
+        origin=FactOrigin.AUTO,
+    )
+    await db.commit()
+    assert await found(world.viewer.client, "osprey") == ["#Launch"]
+
+    # No worker runs in this test: everything below happens in the request.
+    deleted = await world.editor.client.delete(f"/messages/{answer['id']}")
+    assert deleted.status_code == 204
+    assert await found(world.viewer.client, "osprey") == []
+    for item_id in (thread.id, fact.id):
+        response = await world.editor.client.get(f"/memory/items/{item_id}")
+        assert response.status_code == 404, response.text
+
+    excluded = await world.editor.client.patch(
+        f"/conversations/{public['id']}", json={"exclude_from_memory": True}
+    )
+    assert excluded.status_code == 200, excluded.text
+    assert await found(world.viewer.client) == []
+    assert await items(db, public) == {}
+
+    off = await world.owner.client.patch(
+        f"/workspaces/{world.acme}/settings", json={"index_direct_messages": False}
+    )
+    assert off.status_code == 200, off.text
+    assert await items(db, direct) == {}
+    assert await found(peer.client) == ["#Reorg"]
 
 
 # --- Settings ---------------------------------------------------------------

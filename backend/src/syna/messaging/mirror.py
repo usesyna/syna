@@ -29,7 +29,10 @@ The mirror follows the conversation in two ways:
 
 * What narrows who reads is applied **in the transaction of the change**:
   raising the level and making a channel private change the items at once, as
-  leaving a private conversation leaves its audience.
+  leaving a private conversation leaves its audience. Text that is edited or
+  deleted, a conversation excluded from the memory and direct conversations
+  switched off leave it at once too: their items are purged with the facts
+  derived from them, and the job writes again what remains.
 * The text arrives through a job. A message that is posted, edited or deleted
   is marked (``memory_sync_requested_at``) in its transaction, and a job per
   conversation, a few seconds later for new messages and at once for edits and
@@ -105,12 +108,43 @@ async def _on_message(session: AsyncSession, event: events.Event) -> None:
         .values(memory_sync_requested_at=func.now())
         .execution_options(synchronize_session=False)
     )
+    if event.action != "message.create":
+        await _forget_items_of(
+            session, uuid.UUID(event.metadata["conversation_id"]), uuid.UUID(str(event.target_id))
+        )
     # Text that was changed or deleted must not stay findable: no waiting for more.
     await enqueue(
         session,
         uuid.UUID(event.metadata["conversation_id"]),
         prompt=event.action != "message.create",
     )
+
+
+async def _forget_items_of(
+    session: AsyncSession, conversation_id: uuid.UUID, message_id: uuid.UUID
+) -> None:
+    """Take the items that may hold the text of a message out of the memory at once,
+    with the facts derived from them: the job writes again what remains."""
+    message = (
+        await session.execute(
+            select(Message.thread_root_id, Message.created_at).where(Message.id == message_id)
+        )
+    ).one()
+    root_id = message.thread_root_id or message_id
+    started = message.created_at
+    if message.thread_root_id is not None:
+        started = await session.scalar(select(Message.created_at).where(Message.id == root_id))
+    # The thread of its first message, or the day of that message before it had replies.
+    for external_id in (f"thread:{root_id}", f"day:{started.astimezone(UTC).date()}"):
+        await memory.delete_source_item(
+            session, connection_id=conversation_id, external_id=external_id, purge=True
+        )
+
+
+async def _forget_conversations(session: AsyncSession, conversation_ids: list[uuid.UUID]) -> None:
+    """Take everything these conversations have in the memory out of it at once."""
+    for conversation_id in conversation_ids:
+        await memory.purge_connection_items(session, conversation_id)
 
 
 # --- Changes of who reads ---------------------------------------------------
@@ -142,21 +176,27 @@ async def _on_placement_change(session: AsyncSession, event: events.Event) -> No
             await memory.purge_connection_items(session, conversation.id)
             await request_rebuild(session, [conversation.id])
     else:
-        # A lower level or a change of ``exclude_from_memory``: nothing to hide at once.
+        # A lower level or a change of ``exclude_from_memory``: what is excluded goes at once.
+        if event.action == "conversation.change_memory" and conversation.exclude_from_memory:
+            await _forget_conversations(session, [conversation.id])
         await request_rebuild(session, [conversation.id])
 
 
 async def _on_settings_change(session: AsyncSession, event: events.Event) -> None:
     if "index_direct_messages" not in event.metadata.get("changes", {}):
         return
-    direct = await session.scalars(
-        select(Conversation.id).where(
-            Conversation.workspace_id == event.workspace_id,
-            Conversation.kind != ConversationKind.CHANNEL,
-            Conversation.last_seq > 0,
+    direct = list(
+        await session.scalars(
+            select(Conversation.id).where(
+                Conversation.workspace_id == event.workspace_id,
+                Conversation.kind != ConversationKind.CHANNEL,
+                Conversation.last_seq > 0,
+            )
         )
     )
-    await request_rebuild(session, list(direct))
+    if not event.metadata["changes"]["index_direct_messages"]["to"]:
+        await _forget_conversations(session, direct)
+    await request_rebuild(session, direct)
 
 
 events.subscribe(_on_message, actions=("message.create", "message.update", "message.delete"))
