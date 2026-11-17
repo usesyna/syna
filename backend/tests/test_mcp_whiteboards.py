@@ -1128,3 +1128,53 @@ async def test_every_result_is_labelled_untrusted(api: Api, world: World) -> Non
         ]  # fmt: skip
     assert all(_untrusted(result) for result in results)
     assert results[0].data["whiteboards"][0]["untrusted"] is True
+
+
+async def test_a_change_that_would_reach_a_locked_element_is_refused_whole(
+    api: Api, world: World, db: AsyncSession
+) -> None:
+    """A person locked an arrow, the label of a shape and the shape the arrow points at:
+    moving or deleting the unlocked shape would move the arrow and the label with it, and
+    a new arrow to the locked shape would change it. Each is refused as a whole."""
+    board = await create(world.editor, world.general, "Locks")
+    scene = [
+        element(
+            "r1",
+            "rectangle",
+            boundElements=[{"id": "t1", "type": "text"}, {"id": "a1", "type": "arrow"}],
+        ),
+        element("t1", "text", text="Start", originalText="Start", containerId="r1", locked=True),
+        element("e1", "ellipse", x=300, boundElements=[{"id": "a1", "type": "arrow"}], locked=True),
+        element(
+            "a1",
+            "arrow",
+            x=100,
+            y=25,
+            width=200,
+            height=0,
+            points=[[0, 0], [200, 0]],
+            startBinding={"elementId": "r1", "focus": 0, "gap": 8},
+            endBinding={"elementId": "e1", "focus": 0, "gap": 8},
+            locked=True,
+        ),
+        element("r2", "rectangle", x=0, y=300),
+    ]
+    assert (await put_scene(world.editor, board, scene)).status_code == 200
+    before = entries(await stored(db, board["id"]))
+    async with connect(await token(api, world.editor)) as client:
+        refusals = {
+            "move": await call(client, "update_whiteboard_elements", whiteboard_id=board["id"],
+                               changes=[{"id": "r1", "x": 50}]),
+            "resize": await call(client, "update_whiteboard_elements", whiteboard_id=board["id"],
+                                 changes=[{"id": "r1", "width": 300}]),
+            "delete": await call(client, "delete_whiteboard_elements", whiteboard_id=board["id"],
+                                 element_ids=["r1"]),
+            "bind": await call(client, "add_whiteboard_elements", whiteboard_id=board["id"],
+                               elements=[{"kind": "arrow", "from": "r2", "to": "e1"}]),
+        }  # fmt: skip
+    for name, refused in refusals.items():
+        assert refused.error["code"] == "whiteboard.element_locked", (name, refused.text)
+        assert set(refused.error["params"]["ids"]) <= {"t1", "e1", "a1"}, name
+    assert set(refusals["move"].error["params"]["ids"]) == {"t1", "a1"}
+    assert refusals["bind"].error["params"]["ids"] == ["e1"]
+    assert entries(await stored(db, board["id"])) == before

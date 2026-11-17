@@ -884,8 +884,33 @@ class Board:
             max(box[3] for box in boxes),
         )
 
+    def _ensure_changeable(self) -> None:
+        """Refuse the whole change when it reaches, directly or through what follows it
+        (arrows bound to a moved shape, labels, binding targets, frame members), an element
+        a person locked or one the tools do not model."""
+        reached = [self.entries[key].element for key in sorted(self._changed - self._created)]
+        others = [el["id"] for el in reached if self.kind(el) not in KINDS | {"label"}]
+        if others:
+            raise refused(
+                "whiteboard.element_not_supported",
+                "This change would also change elements only a person changes: "
+                + ", ".join(others),
+                others,
+            )
+        locked = [el["id"] for el in reached if el.get("locked")]
+        if locked:
+            raise refused(
+                "whiteboard.element_locked",
+                "This change would also change elements a person locked on the board: "
+                + ", ".join(locked),
+                locked,
+            )
+
     def save(self) -> list[str]:
-        """Write what changed into the document, as one transaction; returns the ids written."""
+        """Write what changed into the document, as one transaction; returns the ids written.
+
+        Nothing is written when the change reaches what an agent may not change."""
+        self._ensure_changeable()
         element_map = self.doc.get(ELEMENTS, type=Map)
         written = sorted(self._changed | self._created)
         with self.doc.transaction():

@@ -1,0 +1,296 @@
+"""A tool call answers and writes only while it is still allowed to.
+
+A call is authorised when its request arrives, then runs for a while: it waits
+for a room or a lock, assembles a result. Whatever changed meanwhile (the token,
+the person's membership, clearance or projects, the level of what was read)
+stops it: nothing is written, stored, broadcast or returned.
+"""
+
+import asyncio
+import dataclasses
+import uuid
+from collections.abc import Awaitable, Callable
+
+import pytest
+from mcp.shared.exceptions import MCPError
+from sqlalchemy import func, select, update
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from syna.auth.models import PersonalAccessToken
+from syna.db import SessionLocal
+from syna.mcp import tools
+from syna.pages.models import Page
+from syna.pages.realtime import rooms
+from syna.workspaces.models import WorkspaceMember
+
+from .conftest import Api, World
+from .mcp_support import call, connect, ok
+from .test_mcp_conversations import revoke
+
+SECRET = "Kestrel"
+
+
+async def _page(api: Api, world: World, level_rank: int = 10) -> dict:
+    _, created = await api.token(world.owner)
+    async with connect(created["token"]) as client:
+        return (
+            await ok(
+                client,
+                "create_page",
+                project_id=world.general,
+                title=f"{SECRET} plan",
+                level_rank=level_rank,
+                markdown=f"The {SECRET} plan.",
+            )
+        ).data["page"]
+
+
+async def _set(model: type, where: object, **values: object) -> None:
+    """Change a row from another transaction, as someone else would meanwhile."""
+    async with SessionLocal() as other:
+        await other.execute(update(model).where(where).values(**values))
+        await other.commit()
+
+
+def _changes(world: World, page: dict, token_id: str) -> dict[str, Callable[[], Awaitable[None]]]:
+    """What can happen to the editor's access while a call of theirs runs."""
+
+    async def suspended() -> None:
+        response = await world.owner.client.patch(
+            f"/workspaces/{world.acme}/members/{world.editor.id}", json={"status": "suspended"}
+        )
+        assert response.status_code == 200, response.text
+
+    async def clearance_lowered() -> None:
+        response = await world.owner.client.patch(
+            f"/workspaces/{world.acme}/members/{world.editor.id}", json={"clearance_rank": 0}
+        )
+        assert response.status_code == 200, response.text
+
+    async def token_narrowed() -> None:
+        await _set(
+            PersonalAccessToken,
+            PersonalAccessToken.id == uuid.UUID(token_id),
+            max_level_rank=0,
+        )
+
+    async def page_raised() -> None:
+        await _set(Page, Page.id == uuid.UUID(page["id"]), level_rank=30)
+
+    return {
+        "suspended": suspended,
+        "clearance_lowered": clearance_lowered,
+        "token_narrowed": token_narrowed,
+        "page_raised": page_raised,
+    }
+
+
+REFUSALS = {
+    "suspended": "auth.token_revoked",
+    "clearance_lowered": "auth.token_revoked",
+    "token_narrowed": "auth.token_revoked",
+    "page_raised": "page.not_found",
+}
+
+
+@pytest.mark.parametrize("change", list(REFUSALS))
+async def test_a_read_returns_nothing_once_access_changed_while_it_ran(
+    api: Api, world: World, monkeypatch: pytest.MonkeyPatch, change: str
+) -> None:
+    """The editor's token reaches all their workspaces: losing Acme leaves it valid, and
+    what get_page assembled from Acme must not leave."""
+    page = await _page(api, world)
+    _, created = await api.token(world.editor)
+    spec = tools.TOOLS["get_page"]
+    happen = _changes(world, page, created["id"])[change]
+
+    async def then_changed(call, args):
+        outcome = await spec.handler(call, args)
+        await happen()
+        return outcome
+
+    monkeypatch.setitem(tools.TOOLS, "get_page", dataclasses.replace(spec, handler=then_changed))
+    async with connect(created["token"]) as client:
+        late = await call(client, "get_page", id=page["id"])
+
+    assert late.error["code"] == REFUSALS[change]
+    assert SECRET not in late.dump()
+
+
+@pytest.mark.parametrize("change", list(REFUSALS))
+async def test_a_write_waiting_for_its_room_stores_nothing_once_access_changed(
+    api: Api, world: World, db: AsyncSession, monkeypatch: pytest.MonkeyPatch, change: str
+) -> None:
+    """update_page passes its checks, then waits for the page's room: the room stores
+    the change in a transaction of its own, so the call is checked again inside it."""
+    from syna.pages import service as pages_service
+
+    page = await _page(api, world)
+    _, created = await api.token(world.editor)
+    happen = _changes(world, page, created["id"])[change]
+    lock = pages_service.lock_for_content
+
+    async def changed_meanwhile(*args, **kwargs):
+        found = await lock(*args, **kwargs)
+        await happen()
+        return found
+
+    monkeypatch.setattr(pages_service, "lock_for_content", changed_meanwhile)
+    async with connect(created["token"]) as client:
+        late = await call(client, "update_page", id=page["id"], markdown="Late", mode="append")
+
+    assert late.error["code"] == REFUSALS[change]
+    assert SECRET not in late.dump()
+    await rooms.flush(uuid.UUID(page["id"]))
+    text, version = (
+        await db.execute(
+            select(Page.content_text, Page.version).where(Page.id == uuid.UUID(page["id"]))
+        )
+    ).one()
+    assert (text, version) == (f"The {SECRET} plan.", page["version"])
+
+
+# --- Every response passes the check -------------------------------------------
+
+
+class _NoArguments(tools.Arguments):
+    pass
+
+
+async def _clearance(world: World, rank: int) -> None:
+    await _set(
+        WorkspaceMember,
+        (WorkspaceMember.user_id == world.editor.id)
+        & (WorkspaceMember.workspace_id == uuid.UUID(world.acme)),
+        clearance_rank=rank,
+    )
+
+
+async def test_no_tool_and_no_resource_answers_once_access_changed(
+    api: Api, world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Whatever a tool is (a read, a write, a dry run of one, a conversation tool) and
+    however it reaches its result, the result leaves the server only after the check:
+    each tool of the catalogue answers here with content it read, after its person's
+    clearance went down; so does each kind of resource."""
+    _, created = await api.token(world.editor, include_conversations=True)
+
+    def answering(name: str) -> tools.Handler:
+        async def handler(call: tools.Call, args: tools.Arguments) -> tools.Outcome:
+            await _clearance(world, 0)
+            return tools.Outcome({"secret": SECRET}, f"{name}: {SECRET}")
+
+        return handler
+
+    catalogue = dict(tools.TOOLS)
+    assert len(catalogue) >= 71
+    for name, spec in catalogue.items():
+        monkeypatch.setitem(
+            tools.TOOLS,
+            name,
+            dataclasses.replace(spec, arguments=_NoArguments, handler=answering(name)),
+        )
+    monkeypatch.setattr(tools, "get_page", answering("page"))
+    monkeypatch.setattr(tools, "get_memory_item", answering("memory"))
+
+    refused: dict[str, str] = {}
+    async with connect(created["token"]) as client:
+        listed = {listed.name for listed in (await client.list_tools()).tools}
+        assert listed == set(catalogue)
+        for name in sorted(catalogue):
+            await _clearance(world, 10)
+            result = await call(client, name)
+            assert SECRET not in result.dump(), name
+            refused[name] = result.error["code"]
+        for uri in (f"syna://page/{uuid.uuid4()}", f"syna://memory/{uuid.uuid4()}"):
+            await _clearance(world, 10)
+            with pytest.raises(MCPError) as raised:
+                await client.read_resource(uri)
+            assert SECRET not in str(raised.value)
+    assert set(refused.values()) == {"auth.token_revoked"}, refused
+
+
+async def test_a_resource_read_returns_nothing_to_a_token_revoked_while_it_ran(
+    api: Api, world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Reading a page waits for its room to store what people have open: a token
+    revoked meanwhile gets nothing."""
+    page = await _page(api, world, level_rank=0)
+    _, created = await api.token(world.editor)
+    flush = rooms.flush
+
+    async def revoked_meanwhile(page_id: uuid.UUID) -> None:
+        await flush(page_id)
+        await revoke(created["id"])
+
+    monkeypatch.setattr(tools.rooms, "flush", revoked_meanwhile)
+    async with connect(created["token"]) as client:
+        with pytest.raises(MCPError) as raised:
+            await client.read_resource(f"syna://page/{page['id']}")
+    assert SECRET not in str(raised.value)
+
+
+# --- Time ------------------------------------------------------------------------
+
+
+async def _expire_now(token_id: str) -> None:
+    """The token reaches its expiry now, by the clock: later than the call's transaction began."""
+    await _set(
+        PersonalAccessToken,
+        PersonalAccessToken.id == uuid.UUID(token_id),
+        expires_at=func.clock_timestamp(),
+    )
+
+
+async def test_a_token_expiring_while_a_read_runs_gets_nothing(
+    api: Api, world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The transaction of the call began before the expiry: the clock, not that start,
+    tells whether the token still authenticates."""
+    page = await _page(api, world, level_rank=0)
+    _, created = await api.token(world.editor)
+    spec = tools.TOOLS["get_page"]
+
+    async def then_expired(call, args):
+        outcome = await spec.handler(call, args)
+        await _expire_now(created["id"])
+        return outcome
+
+    monkeypatch.setitem(tools.TOOLS, "get_page", dataclasses.replace(spec, handler=then_expired))
+    async with connect(created["token"]) as client:
+        # The client knows the tools before the token goes.
+        await client.list_tools()
+        late = await call(client, "get_page", id=page["id"])
+
+    assert late.error["code"] == "auth.token_revoked"
+    assert SECRET not in late.dump()
+
+
+async def test_a_token_expiring_while_a_write_waits_for_its_room_stores_nothing(
+    api: Api, world: World, db: AsyncSession
+) -> None:
+    """Someone's edits hold the page's room while the agent's write waits for it; the
+    token expires during the wait: the write is checked again once it has the room."""
+    page = await _page(api, world, level_rank=0)
+    page_id = uuid.UUID(page["id"])
+    _, created = await api.token(world.editor)
+    async with connect(created["token"]) as client:
+        await client.list_tools()
+        async with rooms.open(page_id) as room, room.lock:
+            write = asyncio.create_task(
+                call(client, "update_page", id=page["id"], markdown="Late", mode="append")
+            )
+            for _ in range(500):
+                if write.done() or room.lock._waiters:
+                    break
+                await asyncio.sleep(0.01)
+            assert not write.done()
+            await _expire_now(created["id"])
+        late = await write
+
+    assert late.error["code"] == "auth.token_revoked"
+    await rooms.flush(page_id)
+    text, version = (
+        await db.execute(select(Page.content_text, Page.version).where(Page.id == page_id))
+    ).one()
+    assert (text, version) == (f"The {SECRET} plan.", page["version"])
