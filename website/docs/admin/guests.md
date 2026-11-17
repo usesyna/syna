@@ -9,7 +9,7 @@ A guest is someone from another company who takes part in some of your channels:
 
 - Read and write in the channels they were added to, up to the clearance they were given, with their whole history.
 - Use threads, reactions, files, emoji, commands and the bots of those channels.
-- Open a direct conversation only with people they already share a conversation with, and see only those people.
+- Open a direct conversation only with people they already share a conversation with, and see only those people. A conversation counts only while the guest can still read it: if a channel's level was raised above their clearance, its people drop out of what they see, even though the membership remains.
 - Keep their own profile, status and notification settings.
 
 ## What a guest never reaches
@@ -30,15 +30,15 @@ The person opens the link and creates an account with a name and a password. A l
 
 ### Who can invite guests
 
-The workspace setting `guests` decides:
+Owners and admins choose it in **Settings**, **People**, section **Guests**, under **Who may invite guests**:
 
-| Value | Who brings guests in |
-| --- | --- |
-| `admins` | Owners and admins. This is the default. |
-| `managers` | Owners and admins, and the managers of the channels concerned. |
-| `off` | Nobody. |
+| Choice | Who brings guests in | API value |
+| --- | --- | --- |
+| **Admins** | Owners and admins. This is the default. | `admins` |
+| **Admins and channel managers** | Also the managers of a channel, into that channel. | `managers` |
+| **Nobody** | Guests are switched off. Invitations not yet accepted stop working. | `off` |
 
-This setting has no screen yet: change it through the API, with `PATCH /api/v1/workspaces/{workspace_id}/settings` and `{"guests": "managers"}`, from a signed-in browser session.
+The change applies at once, and **Invite a guest** in a channel follows it: a channel manager sees it only while the workspace allows managers to invite. Through the API it is the workspace setting `guests` (`PATCH /api/v1/workspaces/{workspace_id}/settings` with `{"guests": "managers"}`).
 
 ## Remove a guest
 
