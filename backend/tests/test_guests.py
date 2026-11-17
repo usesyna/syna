@@ -362,3 +362,26 @@ async def test_a_token_never_converts_a_guest(
     assert response.json()["code"] == "auth.session_required"
     workspaces = (await guest.client.get("/workspaces")).json()
     assert [(w["id"], w["role"]) for w in workspaces] == [(world.acme, "guest")]
+
+
+async def test_a_token_never_brings_a_guest_into_a_conversation(
+    api: Api, world: World, channel: dict, guest: Actor
+) -> None:
+    # Public channel, lowest level: still a grant to someone outside the company.
+    client, _ = await api.token(world.owner, include_conversations=True)
+    public = await create_channel(world.owner, world.general, "open", level_rank=0)
+    invited = await client.post(
+        f"/workspaces/{world.acme}/guests",
+        json={"emails": ["new@partner.example.com"], "conversation_ids": [public["id"]]},
+    )
+    assert (invited.status_code, invited.json()["code"]) == (403, "auth.session_required")
+    added = await client.put(
+        f"/conversations/{public['id']}/members/{guest.id}", json={"is_manager": False}
+    )
+    assert (added.status_code, added.json()["code"]) == (403, "auth.session_required")
+    assert set(await my_conversations(guest, world.acme)) == {channel["id"]}
+    # A member is still added by a token to a public channel they could join.
+    member = await client.put(
+        f"/conversations/{public['id']}/members/{world.viewer.id}", json={"is_manager": False}
+    )
+    assert member.status_code == 200, member.text

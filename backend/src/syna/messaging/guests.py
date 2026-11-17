@@ -152,10 +152,20 @@ async def _ensure_can_bring_guests(
 
 
 async def ensure_can_add(
-    session: AsyncSession, access: ConversationAccess, user_id: uuid.UUID, *, is_manager: bool
+    session: AsyncSession,
+    principal: Principal,
+    access: ConversationAccess,
+    user_id: uuid.UUID,
+    *,
+    is_manager: bool,
 ) -> bool:
     """Whether a guest may be added to the channel by the caller (raises when the caller may
-    not); false when the guest's clearance is below the level of the channel."""
+    not); false when the guest's clearance is below the level of the channel.
+
+    Always a person at a browser: whatever the channel, its history goes to someone outside
+    the company.
+    """
+    permissions.ensure_browser_session(principal)
     conversation = access.conversation
     if is_manager:
         raise _unprocessable("conversation.guest_cannot_manage", "A guest cannot manage a channel")
@@ -175,7 +185,12 @@ async def ensure_can_add(
 async def invite_guests(
     session: AsyncSession, principal: Principal, access: WorkspaceAccess, payload: GuestInvite
 ) -> InviteBulkResult:
-    """Invite people as guests of some channels of the workspace."""
+    """Invite people as guests of some channels of the workspace.
+
+    Always a person at a browser: whatever the channels, it opens them to someone outside
+    the company.
+    """
+    permissions.ensure_browser_session(principal)
     channels: list[ConversationAccess] = []
     for conversation_id in dict.fromkeys(payload.conversation_ids):
         found = await require_access(session, principal, conversation_id)
@@ -197,9 +212,6 @@ async def invite_guests(
         access.user_id,
         manages=all(channel.can_manage for channel in channels),
     )
-    if any(channel.conversation.is_private for channel in channels):
-        # Opening a private channel to someone is a grant, as adding a member is.
-        permissions.ensure_browser_session(principal)
     highest = max(channel.conversation.level_rank or 0 for channel in channels)
     clearance = highest if payload.clearance_rank is None else payload.clearance_rank
     if clearance < highest:
