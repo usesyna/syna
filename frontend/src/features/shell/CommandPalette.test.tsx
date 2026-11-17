@@ -50,4 +50,27 @@ describe('CommandPalette', () => {
     expect(openRoadmap).toHaveBeenCalledOnce()
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
+
+  it('offers a command named after the typed text, and hands the text over', async () => {
+    const user = userEvent.setup()
+    const ask = vi.fn()
+    render(
+      <Harness
+        commands={[
+          { id: 'home', label: 'Home', group: 'Go to', onSelect: () => {} },
+          {
+            id: 'ask',
+            label: 'Ask Syna…',
+            group: 'Ask',
+            withSearch: (search) => `Ask Syna: ${search}`,
+            onSelect: ask,
+          },
+        ]}
+      />,
+    )
+    await user.keyboard('{Control>}k{/Control}')
+    await user.keyboard('when do we ship')
+    await user.click(screen.getByRole('option', { name: 'Ask Syna: when do we ship' }))
+    expect(ask).toHaveBeenCalledWith('when do we ship')
+  })
 })
