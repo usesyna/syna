@@ -120,6 +120,10 @@ test('search finds words as they are typed, narrows by source and opens a memory
   ).toBeVisible()
   await expect(results.locator('mark', { hasText: 'signing' }).first()).toBeVisible()
   await expect(page).toHaveURL(/q=signing\+keys/)
+  await expect(page.getByRole('link', { name: 'Ask Syna about “signing keys”' })).toHaveAttribute(
+    'href',
+    `/w/${WORKSPACE}/ask?q=signing%20keys`,
+  )
   await expect(page.getByText('Results depend on what you can access.')).toBeVisible()
   await expect(page.getByText(/Matching words only/)).toBeVisible()
   // Markdown of the imported text is not shown as syntax.

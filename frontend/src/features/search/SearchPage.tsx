@@ -1,5 +1,5 @@
 import { Dialog as DialogPrimitive } from 'radix-ui'
-import { History, Search, SearchX, X } from 'lucide-react'
+import { History, MessageCircle, Search, SearchX, X } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
@@ -13,6 +13,7 @@ import { iconSm, iconXs } from '@/components/ui/icon'
 import { Kbd } from '@/components/ui/Kbd'
 import { SegmentedControl } from '@/components/ui/SegmentedControl'
 import { Spinner } from '@/components/ui/Spinner'
+import { askPaths } from '@/features/ask/paths'
 import { FilterMenu } from '@/features/memories/FilterBar'
 import { useSourceName } from '@/features/memories/marks'
 import { MemoryDetail } from '@/features/memories/MemoryDetail'
@@ -243,6 +244,14 @@ export function SearchPage() {
             ) : null}
             {state.q ? (
               <FilterChips state={state} facets={first?.facets} onChange={update} />
+            ) : null}
+            {state.q ? (
+              <Button asChild size="sm" variant="ghost" className="ml-auto">
+                <Link to={askPaths.question(workspace.slug, state.q)}>
+                  <MessageCircle aria-hidden />
+                  {t('askAbout', { query: state.q })}
+                </Link>
+              </Button>
             ) : null}
           </div>
         </header>

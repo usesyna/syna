@@ -33,6 +33,7 @@
     "month": "Ultimo mese",
     "year": "Ultimo anno"
   },
+  "askAbout": "Chiedi a Syna: “{{query}}”",
   "results": {
     "label": "Risultati",
     "untitled": "Senza titolo",

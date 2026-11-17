@@ -33,6 +33,7 @@
     "month": "Past month",
     "year": "Past year"
   },
+  "askAbout": "Ask Syna about “{{query}}”",
   "results": {
     "label": "Results",
     "untitled": "Untitled",
