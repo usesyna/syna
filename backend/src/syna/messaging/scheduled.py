@@ -10,7 +10,8 @@ as the author, after checking again that they can still read the conversation
 (and so post in it). When they cannot, or posting is refused, the message stays
 in their list as ``failed`` with the reason, and they get a notification
 (``scheduled_message_failed``) that tells them without naming a conversation
-they may no longer read.
+they may no longer read. Once sent, the text is the message's alone: the row
+keeps the id of the message and an empty ``body``.
 """
 
 import logging
@@ -69,7 +70,7 @@ class ScheduledOut(BaseModel):
     workspace_id: uuid.UUID
     conversation_id: uuid.UUID
     thread_root_id: uuid.UUID | None
-    body: str
+    body: str = Field(description="Empty once sent: the text is then the message's.")
     broadcast: bool
     attachment_ids: list[uuid.UUID]
     send_at: datetime
@@ -305,6 +306,9 @@ async def send(session: AsyncSession, row: ScheduledMessage) -> ScheduledMessage
             row.state = ScheduledState.SENT
             row.message_id = message.id
             row.sent_at = datetime.now(UTC)
+            # The text lives in the message from now on: an edit or a deletion of it leaves
+            # no earlier copy here.
+            row.body = ""
     if failure is not None:
         row.state = ScheduledState.FAILED
         row.failure = failure

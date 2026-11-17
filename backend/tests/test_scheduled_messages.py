@@ -67,6 +67,13 @@ async def test_a_scheduled_message_is_private_until_sent_then_posted_as_its_auth
     await run_due(db, item["id"])
     sent = (await world.editor.client.get(f"/scheduled-messages/{item['id']}")).json()
     assert sent["state"] == "sent"
+    # The text is the message's from now on: editing or deleting it leaves no copy here.
+    assert sent["body"] == ""
+    stored = await db.scalar(
+        select(ScheduledMessage.body).where(ScheduledMessage.id == uuid.UUID(item["id"]))
+    )
+    await db.commit()
+    assert stored == ""
     [message] = (await history(world.admin, channel))["items"]
     assert (message["id"], message["author_id"]) == (sent["message_id"], str(world.editor.id))
     # The mention is notified when the message is posted, not before.
