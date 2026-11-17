@@ -33994,7 +33994,7 @@
         ]
       },
       "put": {
-        "description": "Add a bot of the workspace: managers of a channel (and admins who read it), or a\nparticipant of a direct conversation. The bot then reads the whole history. In a private\nchannel or a direct conversation it takes a browser session.",
+        "description": "Add a bot of the workspace: managers of a channel (and admins who read it), or a\nparticipant of a direct conversation. The bot then reads the whole history: it takes a\nbrowser session (403 `auth.session_required` for a token).",
         "operationId": "add_conversation_bot",
         "parameters": [
           {
@@ -35919,7 +35919,7 @@
         ]
       },
       "post": {
-        "description": "Create an address where an external system posts in the channel. The secret is shown\nonce. Posts appear as the webhook (`author_kind` `integration`), never as a person. In a\nprivate channel it takes a browser session (403 `auth.session_required` for a token).",
+        "description": "Create an address where an external system posts in the channel. The secret is shown\nonce. Posts appear as the webhook (`author_kind` `integration`), never as a person. It\ntakes a browser session (403 `auth.session_required` for a token).",
         "operationId": "create_channel_webhook",
         "parameters": [
           {
@@ -50533,7 +50533,7 @@
         ]
       },
       "patch": {
-        "description": "Rename it, change how its posts look, or pause it.",
+        "description": "Rename it, change how its posts look, or pause it. Resuming a paused one takes a\nbrowser session (403 `auth.session_required` for a token).",
         "operationId": "update_channel_webhook",
         "parameters": [
           {
@@ -50711,7 +50711,7 @@
     },
     "/api/v1/webhooks/{webhook_id}/secret": {
       "post": {
-        "description": "A new secret, shown once: the previous one stops working at once.",
+        "description": "A new secret, shown once: the previous one stops working at once. It takes a browser\nsession (403 `auth.session_required` for a token).",
         "operationId": "rotate_channel_webhook_secret",
         "parameters": [
           {
