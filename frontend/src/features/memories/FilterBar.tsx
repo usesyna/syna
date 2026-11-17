@@ -123,7 +123,11 @@ export function FilterBar({ filters, onChange, searchRef }: FilterBarProps) {
         onValueChange={(q) => set({ q: q || undefined })}
         className="w-full sm:w-64"
       />
-      <div role="group" aria-label={t('filters.label')} className="flex flex-wrap gap-1.5">
+      <div
+        role="group"
+        aria-label={t('filters.label')}
+        className="flex flex-wrap gap-1.5 max-sm:-mx-4 max-sm:w-[calc(100%+2rem)] max-sm:flex-nowrap max-sm:overflow-x-auto max-sm:px-4 max-sm:py-0.5 max-sm:[scrollbar-width:none] max-sm:*:shrink-0"
+      >
         {projects.length > 1 ? (
           <FilterMenu
             label={t('filters.project')}

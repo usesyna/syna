@@ -115,7 +115,7 @@ export function MemoryList({
         aria-hidden
         className={cn(
           grid,
-          'sticky top-(--topbar-height) z-1 h-8 border-b border-border-strong bg-surface px-4 text-xs font-semibold text-fg-subtle sm:px-8',
+          'sticky top-(--topbar-height) z-1 h-8 border-b border-border-strong bg-surface px-4 text-xs font-semibold text-fg-subtle @max-2xl:hidden sm:px-8',
         )}
       >
         <span className="pl-7">{t('list.title')}</span>
@@ -165,7 +165,7 @@ export function MemoryList({
                   <span className="grid min-w-0 leading-snug">
                     <span
                       className={cn(
-                        'truncate text-md font-semibold text-fg max-@2xl:line-clamp-2 max-@2xl:whitespace-normal',
+                        'truncate text-md font-semibold text-fg @max-2xl:line-clamp-2 @max-2xl:whitespace-normal',
                         !item.title && 'font-medium text-fg-muted',
                       )}
                     >
