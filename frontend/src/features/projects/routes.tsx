@@ -1,10 +1,43 @@
 import type { FeatureRoutes } from '@/app/featureRoutes'
+import { automationsTool } from '@/features/automations/routes'
+import { graphTool } from '@/features/graph/routes'
+import { healthTool } from '@/features/health/routes'
+import { memoriesTool } from '@/features/memories/routes'
+import { reviewTool } from '@/features/review/routes'
+
+const tools = [reviewTool, memoriesTool, automationsTool, healthTool, graphTool]
 
 export default {
   workspace: [
     {
+      // "All projects": one layout above the overview and the workspace-wide tools,
+      // which keep their addresses, so the header and the tabs stay while switching.
+      lazy: async () => ({ Component: (await import('./AllProjectsLayout')).AllProjectsLayout }),
+      children: [
+        {
+          path: 'projects',
+          lazy: async () => ({ Component: (await import('./AllProjectsPage')).AllProjectsPage }),
+        },
+        ...tools.flatMap((tool) => tool.workspace),
+      ],
+    },
+    {
       path: 'p/:project',
-      lazy: async () => ({ Component: (await import('./ProjectHomePage')).ProjectHomePage }),
+      lazy: async () => ({ Component: (await import('./ProjectLayout')).ProjectLayout }),
+      children: [
+        {
+          index: true,
+          lazy: async () => ({ Component: (await import('./ProjectHomePage')).ProjectHomePage }),
+        },
+        ...tools.flatMap((tool) => tool.project),
+        {
+          path: 'settings',
+          lazy: async () => ({
+            Component: (await import('@/features/settings/ProjectSettingsPage'))
+              .ProjectSettingsPage,
+          }),
+        },
+      ],
     },
   ],
 } satisfies FeatureRoutes

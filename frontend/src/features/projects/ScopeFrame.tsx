@@ -1,0 +1,101 @@
+import { useEffect, useRef } from 'react'
+import type { ReactNode } from 'react'
+import { useTranslation } from 'react-i18next'
+import { NavLink, useLocation } from 'react-router'
+import { Count } from '@/components/ui/Badge'
+import { navTabClasses } from '@/components/ui/Tabs'
+import { useReviewCount } from '@/features/review/api'
+import { useCurrentWorkspace } from '@/features/shell/WorkspaceContext'
+import { cn } from '@/lib/cn'
+import type { ScopeTab } from './tabs'
+import { tabPath } from './tabs'
+
+interface ScopeFrameProps {
+  /** The project's mark, or nothing for "All projects". */
+  leading?: ReactNode
+  title: string
+  /** One quiet line under the title. */
+  meta?: ReactNode
+  actions?: ReactNode
+  tabs: ScopeTab[]
+  /** The project the tabs belong to; none for "All projects". */
+  project?: { id: string; slug: string }
+  /** The tool fills the sheet below the tabs (the graph) instead of scrolling with them. */
+  fill?: boolean
+  children: ReactNode
+}
+
+/**
+ * The header and the tab bar of a project's page and of "All projects". It stays
+ * mounted while the person moves between tabs: only the tool below it changes.
+ */
+export function ScopeFrame({
+  leading,
+  title,
+  meta,
+  actions,
+  tabs,
+  project,
+  fill = false,
+  children,
+}: ScopeFrameProps) {
+  const { t } = useTranslation('projects')
+  const workspace = useCurrentWorkspace()
+  const { pathname } = useLocation()
+  const bar = useRef<HTMLElement>(null)
+  const counted = tabs.includes('review')
+  const reviewCount = useReviewCount(workspace.id, project?.id, counted).data
+
+  // On a phone the seven tabs scroll sideways: the current one stays in view.
+  useEffect(() => {
+    bar.current
+      ?.querySelector('[aria-current=page]')
+      ?.scrollIntoView({ inline: 'nearest', block: 'nearest' })
+  }, [pathname])
+
+  return (
+    <div className={cn('flex flex-col', fill ? 'h-full min-h-0' : 'min-h-full')}>
+      <div className="shrink-0 px-4 pt-4 sm:px-8 sm:pt-6">
+        <header className="flex flex-wrap items-center gap-x-4 gap-y-3">
+          <div className="flex min-w-0 flex-1 basis-64 items-center gap-3">
+            {leading}
+            <div className="min-w-0">
+              <h1 className="truncate font-display text-2xl leading-tight font-bold tracking-display">
+                {title}
+              </h1>
+              {meta ? (
+                <div className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-sm text-fg-subtle">
+                  {meta}
+                </div>
+              ) : null}
+            </div>
+          </div>
+          {actions ? <div className="flex flex-wrap gap-2">{actions}</div> : null}
+        </header>
+        <nav
+          ref={bar}
+          aria-label={project ? t('tabs.projectLabel', { name: title }) : t('tabs.allLabel')}
+          className="mt-4 flex gap-5 overflow-x-auto border-b border-border [scrollbar-width:none] max-sm:-mx-4 max-sm:px-4 [&::-webkit-scrollbar]:hidden"
+        >
+          {tabs.map((tab) => (
+            <NavLink
+              key={tab}
+              to={tabPath(workspace.slug, tab, project?.slug)}
+              end={tab === 'overview'}
+              className={navTabClasses}
+            >
+              {t(`tabs.${tab}`)}
+              {tab === 'review' && reviewCount ? (
+                <>
+                  <Count aria-hidden value={reviewCount} />
+                  <span className="sr-only">{t('tabs.reviewWaiting', { count: reviewCount })}</span>
+                </>
+              ) : null}
+            </NavLink>
+          ))}
+        </nav>
+      </div>
+      <div className={cn('flex flex-col', fill ? 'min-h-0 flex-1' : 'flex-1')}>{children}</div>
+    </div>
+  )
+}

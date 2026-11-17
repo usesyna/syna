@@ -12,9 +12,5 @@ export default {
         { path: ':conversationId', element: null },
       ],
     },
-    {
-      path: 'health/unanswered',
-      lazy: async () => ({ Component: (await import('./UnansweredPage')).UnansweredPage }),
-    },
   ],
 } satisfies FeatureRoutes
