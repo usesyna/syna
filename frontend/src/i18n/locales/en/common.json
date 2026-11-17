@@ -255,5 +255,17 @@
     "useRecovery": "Use a recovery code instead",
     "useApp": "Use the code from your app instead",
     "incomplete": "Enter all six digits of the code."
+  },
+  "widening": {
+    "loading": "Checking who would gain access",
+    "everyLevel": "every level",
+    "upTo": "up to {{level}}",
+    "moveGain_one": "{{count}} more person will be able to open {{what}}, up to their clearance:",
+    "moveGain_other": "{{count}} more people will be able to open {{what}}, up to their clearance:",
+    "moveGainLater": "Nobody new can open {{what}} today, but everyone who joins the workspace later will.",
+    "thisPage": "this page",
+    "thesePages": "this page and its sub-pages",
+    "thisBoard": "this whiteboard",
+    "confirmMove": "Move and share"
   }
 }

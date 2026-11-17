@@ -104,9 +104,7 @@
     "everyoneAdded": "Tutti i membri dello spazio di lavoro sono già elencati qui.",
     "addSubmit": "Aggiungi al progetto",
     "added": "{{name}} aggiunto a {{project}}",
-    "cancel": "Annulla",
-    "everyLevel": "tutti i livelli",
-    "upTo": "fino a {{level}}"
+    "cancel": "Annulla"
   },
   "access": {
     "title": "Accessi",

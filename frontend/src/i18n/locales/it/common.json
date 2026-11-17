@@ -255,5 +255,17 @@
     "useRecovery": "Usa invece un codice di recupero",
     "useApp": "Usa invece il codice dell'app",
     "incomplete": "Inserisci tutte e sei le cifre del codice."
+  },
+  "widening": {
+    "loading": "Controllo chi otterrebbe l'accesso",
+    "everyLevel": "tutti i livelli",
+    "upTo": "fino a {{level}}",
+    "moveGain_one": "{{count}} persona in più potrà aprire {{what}}, fino al proprio livello di accesso:",
+    "moveGain_other": "{{count}} persone in più potranno aprire {{what}}, fino al proprio livello di accesso:",
+    "moveGainLater": "Oggi nessun altro può aprire {{what}}, ma potrà farlo chiunque entri nello spazio di lavoro in seguito.",
+    "thisPage": "questa pagina",
+    "thesePages": "questa pagina e le sue sottopagine",
+    "thisBoard": "questa lavagna",
+    "confirmMove": "Sposta e condividi"
   }
 }

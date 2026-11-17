@@ -10,6 +10,7 @@ import { errorMessage } from '@/api/errors'
 import { queryKeys, useLevels, useProjects } from '@/api/hooks'
 import type { Project } from '@/api/hooks'
 import { ChoiceList } from '@/components/ChoiceList'
+import { GainedRows } from '@/components/AudienceGain'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { FormAlert } from '@/components/FormAlert'
 import { levelName } from '@/components/LevelTag'
@@ -322,31 +323,12 @@ function SettingsForm({ project }: { project: Project }) {
 /** Who gains access when a private project opens to the workspace, by role and clearance. */
 function WideningAudience({ change }: { change: VisibilityChange | null }) {
   const { t } = useTranslation('settings')
-  const { t: tCommon } = useTranslation()
   const workspace = useCurrentWorkspace()
-  const levels = useLevels(workspace.id).data ?? []
   if (!change) return <p>{t('project.audienceUnknown')}</p>
-  const reach = (rank: number) => {
-    const reachable = levels.filter((item) => item.rank <= rank)
-    const top = reachable[reachable.length - 1]
-    return reachable.length === levels.length || !top
-      ? t('project.everyLevel')
-      : t('project.upTo', { level: levelName(top, tCommon) })
-  }
   return (
     <>
       <p className="font-medium text-fg">{t('project.gain', { count: change.gained_total })}</p>
-      {change.gained_access.length ? (
-        <ul className="grid gap-1 rounded-md border border-border bg-subtle px-3 py-2 text-sm">
-          {change.gained_access.map((group) => (
-            <li key={`${group.role}-${group.clearance_rank}`} className="flex items-baseline gap-3">
-              <span className="font-medium text-fg">{tCommon(`roles.${group.role}`)}</span>
-              <span className="text-fg-muted">{reach(group.clearance_rank)}</span>
-              <span className="ml-auto font-semibold text-fg tabular-nums">{group.count}</span>
-            </li>
-          ))}
-        </ul>
-      ) : null}
+      <GainedRows workspaceId={workspace.id} gained={change.gained_access} />
     </>
   )
 }
