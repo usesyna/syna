@@ -44,6 +44,7 @@ from syna.db import SessionDep
 from syna.errors import ApiError, declares
 from syna.messaging.models import Conversation, ConversationKind, ConversationMember
 from syna.permissions import Principal, Role
+from syna.workspaces.models import WorkspaceMember
 
 
 @dataclass(frozen=True, slots=True)
@@ -191,6 +192,21 @@ async def member_ids(
     if user_ids is not None:
         stmt = stmt.where(ConversationMember.user_id.in_(user_ids))
     return set(await session.scalars(stmt))
+
+
+async def readers_now(session: AsyncSession, conversation: Conversation) -> set[uuid.UUID]:
+    """Every person who can read the conversation at this moment (bots are not people)."""
+    if conversation.kind is ConversationKind.CHANNEL and not conversation.is_private:
+        candidates = set(
+            await session.scalars(
+                select(WorkspaceMember.user_id).where(
+                    WorkspaceMember.workspace_id == conversation.workspace_id
+                )
+            )
+        )
+    else:
+        candidates = await member_ids(session, conversation.id)
+    return await readers(session, conversation, candidates)
 
 
 async def readers(

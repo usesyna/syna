@@ -305,6 +305,10 @@ class AssistantRequest(Base):
     project_id: Mapped[uuid.UUID | None] = mapped_column()
     level_rank: Mapped[int | None] = mapped_column(Integer)
     is_private: Mapped[bool | None] = mapped_column()
+    # Every item an answer was written from (``AskResult.item_ids``): it is shown only to
+    # a reader who can read all of them now. Null for answers written before they were
+    # recorded, which are withheld.
+    item_ids: Mapped[list[uuid.UUID] | None] = mapped_column(ARRAY(Uuid))
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 

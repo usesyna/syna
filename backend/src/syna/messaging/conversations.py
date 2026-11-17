@@ -291,7 +291,7 @@ _PENDING = "syna_system_messages"
 
 async def publish_system(session: AsyncSession, conversation: Conversation) -> None:
     """Tell the readers about the system messages recorded for the conversation."""
-    from syna.messaging.messages import serialize_one
+    from syna.messaging.messages import EVERY_READER, serialize_one
 
     # What a rolled-back transaction recorded is not in the session any more.
     pending: list[Message] = [m for m in session.info.get(_PENDING, []) if m in session]
@@ -301,7 +301,7 @@ async def publish_system(session: AsyncSession, conversation: Conversation) -> N
         await realtime.publish(
             session,
             "message.created",
-            {"message": await serialize_one(session, message)},
+            {"message": await serialize_one(session, message, EVERY_READER)},
             recipients(conversation),
             subject=f"message:{message.id}",
         )

@@ -170,7 +170,7 @@ async def list_notifications(
             tuple_(Notification.created_at, Notification.id) < tuple_(cursor[0], cursor[1])
         )
     rows = (await session.execute(stmt)).all()
-    messages = await serialize(session, [row[1] for row in rows[:limit]])
+    messages = await serialize(session, [row[1] for row in rows[:limit]], principal)
     unread = await session.scalar(
         select(func.count()).select_from(Notification).where(*mine, Notification.read_at.is_(None))
     )

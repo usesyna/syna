@@ -118,7 +118,7 @@ async def thread(client: AsyncClient, message: dict) -> list[dict]:
 async def test_a_mention_gets_an_answer_in_the_thread_with_citations(
     world: World, responder: FakeResponder, db: AsyncSession
 ) -> None:
-    item = await note(db, world.editor, world.general, "Launch plan", "on Friday")
+    item = await note(db, world.editor, world.general, "Launch plan", "on Friday", level_rank=0)
     await db.commit()
     item_id = item.id
     responder.result = Result(
@@ -257,7 +257,8 @@ async def test_citations_are_checked_for_each_reader_also_one_who_joins_later(
 ) -> None:
     secret = await note(db, world.admin, world.general, "Board notes", "x", level_rank=20)
     await db.commit()
-    responder.result = Result("answered", "See [1].", [Source(1, secret.id)])
+    # The sources alone: an answer itself is withheld from such a reader (below).
+    responder.result = Result("sources_only", "", [Source(1, secret.id)])
     channel = await create_channel(world.admin, world.general, "board", is_private=True)
     question = await post(world.admin, channel, ASK)
     [request] = await answer_all(db)
@@ -322,3 +323,100 @@ async def test_a_message_posted_with_an_access_token_never_wakes_the_assistant(
     # The same person at a browser session does wake it.
     await post(world.editor, channel, ASK)
     assert len(await answer_all(db)) == 1
+
+
+# --- Answers whose sources a reader cannot read -------------------------------
+
+
+def is_withheld(message: dict) -> bool:
+    withheld = message["withheld"] is True and message["withheld_reason"] == "sources_unavailable"
+    return withheld and message["body"] == "" and message["mentions"] == []
+
+
+async def test_an_answer_is_withheld_from_a_reader_who_cannot_read_every_source(
+    api: Api, world: World, responder: FakeResponder, db: AsyncSession, peer: Actor
+) -> None:
+    from .mcp_support import connect, ok
+
+    secret_id = (await note(db, world.admin, world.general, "Board notes", "x", level_rank=20)).id
+    await db.commit()
+    responder.result = Result("answered", "The board meets on Tuesday [1].", [Source(1, secret_id)])
+    channel = await create_channel(world.admin, world.general, "board", is_private=True)
+    question = await post(world.admin, channel, ASK)
+    [request] = await answer_all(db)
+    assert request.outcome == "answered"
+    assert request.item_ids == [secret_id]
+    answer_id = str(request.reply_id)
+    assert (await world.admin.client.put(f"/messages/{answer_id}/pin")).status_code == 200
+    await add_member(world.admin, channel, peer)
+    assert (await peer.client.put(f"/messages/{answer_id}/saved")).status_code == 204
+
+    # The asker reads every source: the answer.
+    [seen] = await thread(world.admin.client, question)
+    assert "Tuesday" in seen["body"]
+    assert seen["withheld"] is False
+    # The new member (clearance 10) cannot: the message is there, its text is not.
+    [replied] = await thread(peer.client, question)
+    assert is_withheld(replied)
+    assert replied["author_kind"] == "assistant"
+    single = (await peer.client.get(f"/messages/{answer_id}")).json()
+    assert is_withheld(single)
+    history = (await peer.client.get(f"/conversations/{channel['id']}/messages")).json()
+    assert all(is_withheld(m) for m in history["items"] if m["author_kind"] == "assistant")
+    [pinned] = (await peer.client.get(f"/conversations/{channel['id']}/pins")).json()
+    assert is_withheld(pinned)
+    [saved] = (await peer.client.get(f"/workspaces/{world.acme}/saved-messages")).json()
+    assert is_withheld(saved["message"])
+    found = await peer.client.get(
+        f"/workspaces/{world.acme}/messages/search", params={"q": "tuesday"}
+    )
+    assert found.json()["items"] == []
+    references = (await peer.client.get(f"/messages/{answer_id}/references")).json()
+    assert references["citations"] == []
+    batch = await peer.client.post("/message-references", json={"message_ids": [answer_id]})
+    assert batch.json()["references"] == []
+    _, created = await api.token(peer, include_conversations=True)
+    async with connect(created["token"]) as client:
+        read = await ok(client, "read_thread", message_id=question["id"])
+    assert "Tuesday" not in read.dump()
+    assert read.data["replies"][0]["withheld"] is True
+    for response in (single, history, pinned, saved, found.json(), references):
+        assert "Tuesday" not in str(response)
+
+    # Once the source is in the trash, the asker no longer reads the answer either.
+    assert (await world.admin.client.delete(f"/memory/items/{secret_id}")).status_code == 204
+    [replied] = await thread(world.admin.client, question)
+    assert is_withheld(replied)
+    notified = (await world.admin.client.get("/notifications")).json()["items"]
+    assert "Tuesday" not in str(notified)
+
+
+async def test_an_answer_is_checked_again_right_before_it_is_posted(
+    world: World, responder: FakeResponder, db: AsyncSession
+) -> None:
+    from sqlalchemy import update
+
+    secret_id = (await note(db, world.admin, world.general, "Board notes", "x", level_rank=20)).id
+    await db.commit()
+    responder.result = Result("answered", "The board meets on Tuesday [1].", [Source(1, secret_id)])
+    original = responder.__call__
+
+    async def trashing(session: AsyncSession, *args, **kwargs) -> Result:
+        result = await original(session, *args, **kwargs)
+        # Meanwhile, the source is raised above the clearance of the only reader.
+        await session.execute(
+            update(MemoryItem).where(MemoryItem.id == secret_id).values(level_rank=30)
+        )
+        return result
+
+    previous = assistant.register_responder(trashing)
+    try:
+        channel = await create_channel(world.admin, world.general, "board", is_private=True)
+        question = await post(world.admin, channel, ASK)
+        [request] = await answer_all(db)
+    finally:
+        assistant.register_responder(previous)
+    assert request.outcome == "sources_changed"
+    [reply] = await thread(world.admin.client, question)
+    assert reply["body"] == assistant.REPLIES["sources_changed"]
+    assert "Tuesday" not in str(await db.scalars(select(RealtimeEvent.payload)))

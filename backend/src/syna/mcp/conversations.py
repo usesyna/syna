@@ -63,6 +63,8 @@ def _message(message: MessageOut, people: dict[uuid.UUID, str]) -> Json:
         "conversation_id": message.conversation_id,
         "author": _author(message, people),
         "text": message.body,
+        # An answer of the assistant written from something you cannot read: no text.
+        "withheld": message.withheld,
         # What happened to the conversation (a person joined, a rename): no text, an event.
         "event": message.system.event if message.system else None,
         "deleted": message.deleted_at is not None,
@@ -83,7 +85,11 @@ def _message_line(message: Json) -> str:
     who = author["name"] or author["kind"]
     if author["kind"] is not AuthorKind.PERSON:
         who = f"{who} ({author['kind']})"
-    text = "(deleted)" if message["deleted"] else " ".join((message["text"] or "").split())
+    text = " ".join((message["text"] or "").split())
+    if message["deleted"]:
+        text = "(deleted)"
+    elif message["withheld"]:
+        text = "(withheld: written from something you cannot read)"
     replies = f" [{message['reply_count']} replies]" if message["reply_count"] else ""
     return f"- {message['created_at']:%Y-%m-%d %H:%M} {who}: {text}{replies} id={message['id']}"
 
@@ -216,7 +222,7 @@ class ReadConversation(Arguments):
 async def read_conversation(call: Call, args: ReadConversation) -> Outcome:
     access = await require_access(call.session, call.principal, args.conversation_id)
     page = await messages.history(
-        call.session, access.conversation, before=args.before, limit=args.limit
+        call.session, access.conversation, call.principal, before=args.before, limit=args.limit
     )
     found = await _messages(call, page.items)
     lines = [_message_line(message) for message in found]
@@ -244,7 +250,7 @@ class ReadThread(Arguments):
 async def read_thread(call: Call, args: ReadThread) -> Outcome:
     message, access = await messages.require_message(call.session, call.principal, args.message_id)
     thread = await messages.thread(
-        call.session, access, message, before=args.before, limit=args.limit
+        call.session, access, message, call.principal, before=args.before, limit=args.limit
     )
     [root, *replies] = await _messages(call, [thread.root, *thread.replies])
     lines = [_message_line(root), *("  " + _message_line(reply) for reply in replies)]
@@ -345,5 +351,7 @@ async def post_message(call: Call, args: PostMessage) -> Outcome:
         target_id=access.conversation.id,
         message_id=message.id,
     )
-    [posted] = await _messages(call, [await messages.serialize_one(call.session, message)])
+    [posted] = await _messages(
+        call, [await messages.serialize_one(call.session, message, call.principal)]
+    )
     return Outcome({"message": posted}, f"Posted: {_message_line(posted)}")

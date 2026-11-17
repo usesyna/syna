@@ -240,6 +240,9 @@ class ConversationSource:
         names = dict(
             (await session.execute(select(User.id, User.name).where(User.id.in_(people)))).all()
         )
+        from syna.messaging.messages import withheld
+
+        hidden = await withheld(session, list(messages.values()), principal)
         rendered: dict[uuid.UUID, Rendered] = {}
         for notification in notifications:
             conversation = conversations.get(notification.source_id)
@@ -253,7 +256,8 @@ class ConversationSource:
                 if message is None:
                     continue
                 path = weblinks.message(slug, conversation.id, message.id, message.thread_root_id)
-                excerpt = with_names(message.body, names)[:EXCERPT_LENGTH] or None
+                if message.id not in hidden:
+                    excerpt = with_names(message.body, names)[:EXCERPT_LENGTH] or None
             name = f"#{conversation.name}" if conversation.name is not None else None
             rendered[notification.id] = Rendered(place=name, excerpt=excerpt, path=path)
         return rendered

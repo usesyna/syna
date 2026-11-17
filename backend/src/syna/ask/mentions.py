@@ -55,6 +55,8 @@ async def respond(
             for source in result.sources
         ],
         "level_rank": result.level_rank,
+        # Every item the answer was written from: it is shown only to who reads them all.
+        "item_ids": list(result.item_ids),
     }
 
 

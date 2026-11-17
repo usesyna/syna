@@ -68,12 +68,13 @@ async def post_message(
         wakes_assistant=may_wake_assistant(principal),
     )
     await session.commit()
-    return await messages.serialize_one(session, message)
+    return await messages.serialize_one(session, message, principal)
 
 
 @router.get("/conversations/{conversation_id}/messages", responses=responses(404, 422))
 async def list_messages(
     access: ConversationDep,
+    principal: PrincipalDep,
     session: SessionDep,
     before: Annotated[uuid.UUID | None, Query(description="Messages older than this one.")] = None,
     after: Annotated[uuid.UUID | None, Query(description="Messages newer than this one.")] = None,
@@ -86,13 +87,21 @@ async def list_messages(
     if sum(anchor is not None for anchor in (before, after, around)) > 1:
         raise _one_anchor("Use one of before, after and around")
     return await messages.history(
-        session, access.conversation, before=before, after=after, around=around, limit=limit
+        session,
+        access.conversation,
+        principal,
+        before=before,
+        after=after,
+        around=around,
+        limit=limit,
     )
 
 
 @router.get("/conversations/{conversation_id}/pins")
-async def list_pinned_messages(access: ConversationDep, session: SessionDep) -> list[MessageOut]:
-    return await messages.list_pins(session, access.conversation)
+async def list_pinned_messages(
+    access: ConversationDep, principal: PrincipalDep, session: SessionDep
+) -> list[MessageOut]:
+    return await messages.list_pins(session, access.conversation, principal)
 
 
 @router.post(
@@ -124,19 +133,21 @@ async def download_message_attachment(
 
 
 @router.get("/messages/{message_id}")
-async def get_message(found: MessageDep, session: SessionDep) -> MessageOut:
-    return await messages.get_message(session, found[0])
+async def get_message(
+    found: MessageDep, principal: PrincipalDep, session: SessionDep
+) -> MessageOut:
+    return await messages.get_message(session, found[0], principal)
 
 
 @router.patch("/messages/{message_id}", responses=responses(403, 409, 422))
 async def edit_message(
-    payload: MessageUpdate, found: MessageDep, session: SessionDep
+    payload: MessageUpdate, found: MessageDep, principal: PrincipalDep, session: SessionDep
 ) -> MessageOut:
     """Edit the caller's own message; the previous text stays in its history."""
     message, access = found
     await messages.edit_message(session, access, message, payload.body)
     await session.commit()
-    return await messages.serialize_one(session, message)
+    return await messages.serialize_one(session, message, principal)
 
 
 @router.delete(
@@ -157,6 +168,7 @@ async def list_message_revisions(found: MessageDep, session: SessionDep) -> list
 @router.get("/messages/{message_id}/thread", responses=responses(404, 422))
 async def get_thread(
     found: MessageDep,
+    principal: PrincipalDep,
     session: SessionDep,
     before: uuid.UUID | None = None,
     after: uuid.UUID | None = None,
@@ -166,7 +178,9 @@ async def get_thread(
     if before is not None and after is not None:
         raise _one_anchor("Use one of before and after")
     message, access = found
-    return await messages.thread(session, access, message, before=before, after=after, limit=limit)
+    return await messages.thread(
+        session, access, message, principal, before=before, after=after, limit=limit
+    )
 
 
 @router.put(
@@ -192,19 +206,23 @@ async def remove_reaction(emoji: EmojiPath, found: MessageDep, session: SessionD
 
 
 @router.put("/messages/{message_id}/pin", responses=responses(409))
-async def pin_message(found: MessageDep, session: SessionDep) -> MessageOut:
+async def pin_message(
+    found: MessageDep, principal: PrincipalDep, session: SessionDep
+) -> MessageOut:
     message, access = found
     await messages.set_pinned(session, access, message, True)
     await session.commit()
-    return await messages.serialize_one(session, message)
+    return await messages.serialize_one(session, message, principal)
 
 
 @router.delete("/messages/{message_id}/pin", responses=responses(409))
-async def unpin_message(found: MessageDep, session: SessionDep) -> MessageOut:
+async def unpin_message(
+    found: MessageDep, principal: PrincipalDep, session: SessionDep
+) -> MessageOut:
     message, access = found
     await messages.set_pinned(session, access, message, False)
     await session.commit()
-    return await messages.serialize_one(session, message)
+    return await messages.serialize_one(session, message, principal)
 
 
 @router.put("/messages/{message_id}/saved", status_code=status.HTTP_204_NO_CONTENT)
