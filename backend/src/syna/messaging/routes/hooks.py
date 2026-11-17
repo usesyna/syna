@@ -49,11 +49,15 @@ async def list_channel_webhooks(
     responses=responses(403, 409),
 )
 async def create_channel_webhook(
-    payload: IncomingWebhookCreate, access: ConversationDep, session: SessionDep
+    payload: IncomingWebhookCreate,
+    access: ConversationDep,
+    principal: PrincipalDep,
+    session: SessionDep,
 ) -> IncomingWebhookCreated:
     """Create an address where an external system posts in the channel. The secret is shown
-    once. Posts appear as the webhook (`author_kind` `integration`), never as a person."""
-    created = await hooks.create_webhook(session, access, payload)
+    once. Posts appear as the webhook (`author_kind` `integration`), never as a person. In a
+    private channel it takes a browser session (403 `auth.session_required` for a token)."""
+    created = await hooks.create_webhook(session, principal, access, payload)
     await session.commit()
     return created
 

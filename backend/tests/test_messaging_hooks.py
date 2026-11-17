@@ -267,3 +267,22 @@ async def test_other_domains_post_as_a_named_integration(
             body="y",
             source="automation:x",
         )
+
+
+async def test_a_webhook_in_a_private_channel_needs_a_browser_session(
+    api: Api, world: World
+) -> None:
+    """Whoever holds its secret posts to the members of a private channel."""
+    private = await create_channel(world.editor, world.general, "inner", is_private=True)
+    public = await create_channel(world.editor, world.general, "open")
+    editor, _ = await api.token(world.editor, include_conversations=True)
+    payload = {"name": "CI", "auth": "header"}
+
+    refused = await editor.post(f"/conversations/{private['id']}/webhooks", json=payload)
+    assert refused.status_code == 403
+    assert refused.json()["code"] == "auth.session_required"
+    assert (await editor.post(f"/conversations/{public['id']}/webhooks", json=payload)).is_success
+    created = await world.editor.client.post(
+        f"/conversations/{private['id']}/webhooks", json=payload
+    )
+    assert created.status_code == 201, created.text
