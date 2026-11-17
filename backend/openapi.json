@@ -20758,6 +20758,272 @@
         "title": "SetupStepOut",
         "type": "object"
       },
+      "SidebarLayoutData": {
+        "additionalProperties": false,
+        "description": "The order and the hidden entries of a sidebar. An empty list keeps the default.",
+        "properties": {
+          "conversation_groups": {
+            "description": "The groups inside the conversations section in their order.",
+            "items": {
+              "pattern": "^[a-z0-9][a-z0-9_.-]{0,59}$",
+              "type": "string"
+            },
+            "maxItems": 500,
+            "title": "Conversation Groups",
+            "type": "array"
+          },
+          "conversations": {
+            "description": "Conversations in their order.",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 500,
+            "title": "Conversations",
+            "type": "array"
+          },
+          "hidden_conversations": {
+            "description": "Hidden conversations.",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 500,
+            "title": "Hidden Conversations",
+            "type": "array"
+          },
+          "hidden_projects": {
+            "description": "Hidden projects.",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 500,
+            "title": "Hidden Projects",
+            "type": "array"
+          },
+          "hidden_sections": {
+            "description": "Hidden sections.",
+            "items": {
+              "enum": [
+                "tools",
+                "conversations",
+                "projects",
+                "sources"
+              ],
+              "type": "string"
+            },
+            "maxItems": 500,
+            "title": "Hidden Sections",
+            "type": "array"
+          },
+          "hidden_tools": {
+            "description": "Hidden tool entries.",
+            "items": {
+              "pattern": "^[a-z0-9][a-z0-9_.-]{0,59}$",
+              "type": "string"
+            },
+            "maxItems": 500,
+            "title": "Hidden Tools",
+            "type": "array"
+          },
+          "projects": {
+            "description": "Projects in their order.",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 500,
+            "title": "Projects",
+            "type": "array"
+          },
+          "sections": {
+            "description": "The sections in their order.",
+            "items": {
+              "enum": [
+                "tools",
+                "conversations",
+                "projects",
+                "sources"
+              ],
+              "type": "string"
+            },
+            "maxItems": 500,
+            "title": "Sections",
+            "type": "array"
+          },
+          "tools": {
+            "description": "The tool entries in their order.",
+            "items": {
+              "pattern": "^[a-z0-9][a-z0-9_.-]{0,59}$",
+              "type": "string"
+            },
+            "maxItems": 500,
+            "title": "Tools",
+            "type": "array"
+          }
+        },
+        "required": [
+          "sections",
+          "tools",
+          "hidden_tools",
+          "hidden_sections",
+          "projects",
+          "hidden_projects",
+          "conversations",
+          "hidden_conversations",
+          "conversation_groups"
+        ],
+        "title": "SidebarLayoutData",
+        "type": "object"
+      },
+      "SidebarLayoutDataInput": {
+        "additionalProperties": false,
+        "description": "The order and the hidden entries of a sidebar. An empty list keeps the default.",
+        "properties": {
+          "conversation_groups": {
+            "description": "The groups inside the conversations section in their order.",
+            "items": {
+              "pattern": "^[a-z0-9][a-z0-9_.-]{0,59}$",
+              "type": "string"
+            },
+            "maxItems": 500,
+            "title": "Conversation Groups",
+            "type": "array"
+          },
+          "conversations": {
+            "description": "Conversations in their order.",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 500,
+            "title": "Conversations",
+            "type": "array"
+          },
+          "hidden_conversations": {
+            "description": "Hidden conversations.",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 500,
+            "title": "Hidden Conversations",
+            "type": "array"
+          },
+          "hidden_projects": {
+            "description": "Hidden projects.",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 500,
+            "title": "Hidden Projects",
+            "type": "array"
+          },
+          "hidden_sections": {
+            "description": "Hidden sections.",
+            "items": {
+              "enum": [
+                "tools",
+                "conversations",
+                "projects",
+                "sources"
+              ],
+              "type": "string"
+            },
+            "maxItems": 500,
+            "title": "Hidden Sections",
+            "type": "array"
+          },
+          "hidden_tools": {
+            "description": "Hidden tool entries.",
+            "items": {
+              "pattern": "^[a-z0-9][a-z0-9_.-]{0,59}$",
+              "type": "string"
+            },
+            "maxItems": 500,
+            "title": "Hidden Tools",
+            "type": "array"
+          },
+          "projects": {
+            "description": "Projects in their order.",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 500,
+            "title": "Projects",
+            "type": "array"
+          },
+          "sections": {
+            "description": "The sections in their order.",
+            "items": {
+              "enum": [
+                "tools",
+                "conversations",
+                "projects",
+                "sources"
+              ],
+              "type": "string"
+            },
+            "maxItems": 500,
+            "title": "Sections",
+            "type": "array"
+          },
+          "tools": {
+            "description": "The tool entries in their order.",
+            "items": {
+              "pattern": "^[a-z0-9][a-z0-9_.-]{0,59}$",
+              "type": "string"
+            },
+            "maxItems": 500,
+            "title": "Tools",
+            "type": "array"
+          }
+        },
+        "title": "SidebarLayoutData",
+        "type": "object"
+      },
+      "SidebarLayoutOut": {
+        "properties": {
+          "layout": {
+            "$ref": "#/components/schemas/SidebarLayoutData"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "None while the default sidebar is in use.",
+            "title": "Updated At"
+          }
+        },
+        "required": [
+          "layout",
+          "updated_at"
+        ],
+        "title": "SidebarLayoutOut",
+        "type": "object"
+      },
+      "SidebarLayoutUpdate": {
+        "additionalProperties": false,
+        "properties": {
+          "layout": {
+            "$ref": "#/components/schemas/SidebarLayoutDataInput"
+          }
+        },
+        "required": [
+          "layout"
+        ],
+        "title": "SidebarLayoutUpdate",
+        "type": "object"
+      },
       "SnippetPartOut": {
         "description": "Plain text: render it as text, emphasising the parts that match.",
         "properties": {
@@ -56941,6 +57207,251 @@
         "summary": "Update Workspace Settings",
         "tags": [
           "workspaces"
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/sidebar": {
+      "delete": {
+        "description": "Back to the default sidebar.",
+        "operationId": "reset_sidebar_layout",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Reset Sidebar Layout",
+        "tags": [
+          "sidebar"
+        ]
+      },
+      "get": {
+        "description": "The caller's layout as they saved it, or an empty one.",
+        "operationId": "get_sidebar_layout",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SidebarLayoutOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Get Sidebar Layout",
+        "tags": [
+          "sidebar"
+        ]
+      },
+      "put": {
+        "description": "Replace the caller's layout as a whole.",
+        "operationId": "replace_sidebar_layout",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SidebarLayoutUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SidebarLayoutOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Replace Sidebar Layout",
+        "tags": [
+          "sidebar"
         ]
       }
     },
