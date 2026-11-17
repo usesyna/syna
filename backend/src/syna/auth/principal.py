@@ -4,6 +4,13 @@ A request is authenticated either by the session cookie or by a personal
 access token sent as ``Authorization: Bearer``. Both resolve to a
 :class:`Principal`, which is all that ``syna.permissions`` needs to decide what
 the caller can reach. Credentials of a deactivated account resolve to nobody.
+
+A principal also says whether its credential satisfies the two-step
+verification that a workspace can require (``two_step_verified``): a session
+of an account with two-step verification on, or opened through single sign-on
+(the identity provider is responsible for the second factor); a token of an
+account with two-step verification on, or of an account without a password,
+which signs in only through single sign-on.
 """
 
 import uuid
@@ -17,7 +24,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events
-from syna.auth.models import PersonalAccessToken, User, UserSession
+from syna.auth.models import PersonalAccessToken, SessionMethod, User, UserSession
 from syna.db import SessionDep
 from syna.errors import ApiError, declares
 from syna.security import PAT_PREFIX, hash_token
@@ -52,39 +59,62 @@ class Principal:
     # Tokens only: whether the token reaches content restricted to an audience its
     # owner is in. A browser session always does.
     include_conversations: bool = False
+    # Set for a browser session.
+    session_id: uuid.UUID | None = None
+    # Whether the credential satisfies a workspace that requires two-step verification.
+    two_step_verified: bool = False
 
 
 async def principal_from_session_token(session: AsyncSession, token: str) -> Principal | None:
-    user_id = await session.scalar(
-        select(UserSession.user_id)
-        .join(User, User.id == UserSession.user_id)
-        .where(
-            UserSession.token_hash == hash_token(token),
-            UserSession.expires_at > func.now(),
-            User.is_active,
+    row = (
+        await session.execute(
+            select(
+                UserSession.id,
+                UserSession.user_id,
+                or_(
+                    UserSession.method == SessionMethod.OIDC,
+                    User.two_step_enabled_at.is_not(None),
+                ).label("two_step_verified"),
+            )
+            .join(User, User.id == UserSession.user_id)
+            .where(
+                UserSession.token_hash == hash_token(token),
+                UserSession.expires_at > func.now(),
+                User.is_active,
+            )
         )
+    ).one_or_none()
+    if row is None:
+        return None
+    return Principal(
+        user_id=row.user_id, session_id=row.id, two_step_verified=row.two_step_verified
     )
-    return Principal(user_id=user_id) if user_id else None
 
 
 async def principal_from_access_token(session: AsyncSession, token: str) -> Principal | None:
     """Resolve a personal access token and record its use."""
     if not token.startswith(PAT_PREFIX):
         return None
-    pat = await session.scalar(
-        select(PersonalAccessToken)
-        .join(User, User.id == PersonalAccessToken.user_id)
-        .where(
-            PersonalAccessToken.token_hash == hash_token(token),
-            or_(
-                PersonalAccessToken.expires_at.is_(None),
-                PersonalAccessToken.expires_at > func.now(),
-            ),
-            User.is_active,
+    row = (
+        await session.execute(
+            select(
+                PersonalAccessToken,
+                or_(User.two_step_enabled_at.is_not(None), User.password_hash.is_(None)),
+            )
+            .join(User, User.id == PersonalAccessToken.user_id)
+            .where(
+                PersonalAccessToken.token_hash == hash_token(token),
+                or_(
+                    PersonalAccessToken.expires_at.is_(None),
+                    PersonalAccessToken.expires_at > func.now(),
+                ),
+                User.is_active,
+            )
         )
-    )
-    if pat is None:
+    ).one_or_none()
+    if row is None:
         return None
+    pat, two_step_verified = row
     now = datetime.now(UTC)
     if pat.last_used_at is None or now - pat.last_used_at > _LAST_USED_RESOLUTION:
         pat.last_used_at = now
@@ -97,6 +127,7 @@ async def principal_from_access_token(session: AsyncSession, token: str) -> Prin
         project_ids=frozenset(pat.project_ids) if pat.project_ids is not None else None,
         max_level_rank=pat.max_level_rank,
         include_conversations=pat.include_conversations,
+        two_step_verified=two_step_verified,
     )
 
 

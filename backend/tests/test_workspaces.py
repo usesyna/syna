@@ -573,6 +573,7 @@ async def test_workspace_settings_start_without_an_external_processing_ceiling(
 
     assert (await world.owner.client.get(url)).json() == {
         "external_processing_max_rank": None,
+        "require_two_step": False,
         "models": {},
     }
     assert (await world.editor.client.get(url)).status_code == 403
@@ -589,11 +590,16 @@ async def test_external_processing_ceiling_is_a_level_within_the_clearance_of_wh
 
     lowered = await admin.patch(url, json={"external_processing_max_rank": 20})
     assert lowered.status_code == 200
-    assert lowered.json() == {"external_processing_max_rank": 20, "models": {}}
+    assert lowered.json() == {
+        "external_processing_max_rank": 20,
+        "require_two_step": False,
+        "models": {},
+    }
     assert (await admin.patch(url, json={"external_processing_max_rank": 0})).status_code == 200
     # An empty patch changes nothing.
     assert (await admin.patch(url, json={})).json() == {
         "external_processing_max_rank": 0,
+        "require_two_step": False,
         "models": {},
     }
 
@@ -601,11 +607,19 @@ async def test_external_processing_ceiling_is_a_level_within_the_clearance_of_wh
     assert (await admin.patch(url, json={"external_processing_max_rank": None})).status_code == 403
     assert (await owner.patch(url, json={"external_processing_max_rank": 15})).status_code == 422
     assert (await owner.patch(url, json={"external_processing_max_rank": -1})).status_code == 422
-    assert (await owner.get(url)).json() == {"external_processing_max_rank": 0, "models": {}}
+    assert (await owner.get(url)).json() == {
+        "external_processing_max_rank": 0,
+        "require_two_step": False,
+        "models": {},
+    }
 
     assert (await owner.patch(url, json={"external_processing_max_rank": 30})).status_code == 200
     removed = await owner.patch(url, json={"external_processing_max_rank": None})
-    assert removed.json() == {"external_processing_max_rank": None, "models": {}}
+    assert removed.json() == {
+        "external_processing_max_rank": None,
+        "require_two_step": False,
+        "models": {},
+    }
 
 
 # --- Managing invites -------------------------------------------------------

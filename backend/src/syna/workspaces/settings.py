@@ -38,6 +38,13 @@ class WorkspaceSettings(BaseModel):
             "Null: no ceiling."
         ),
     )
+    require_two_step: bool = Field(
+        default=False,
+        description=(
+            "Members reach the workspace only with two-step verification on, or signed in "
+            "through single sign-on. Turning it on requires the caller to satisfy it."
+        ),
+    )
     models: dict[Literal["chat", "fast", "embedding"], ModelOverride] = Field(
         default_factory=dict,
         description=(
