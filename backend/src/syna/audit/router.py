@@ -11,20 +11,22 @@ who can read it at that moment. Content that events can refer to from any target
 (pages, databases and their rows, whiteboards) registers without a target type.
 """
 
+import base64
 import uuid
 from collections.abc import Awaitable, Callable
 from datetime import datetime
 from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, status
 from pydantic import AwareDatetime, BaseModel, Field
-from sqlalchemy import ColumnElement, or_, select, tuple_
+from sqlalchemy import ColumnElement, literal, or_, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.audit.models import AuditEvent
 from syna.auth.models import User
 from syna.auth.principal import PrincipalDep
 from syna.db import SessionDep
+from syna.errors import ApiError, responses
 from syna.permissions import (
     Principal,
     Role,
@@ -70,7 +72,7 @@ class AuditEventOut(BaseModel):
 
 class AuditPage(BaseModel):
     items: list[AuditEventOut]
-    next_cursor: uuid.UUID | None = Field(
+    next_cursor: str | None = Field(
         description="Pass it as `cursor` to get the next, older page. Null on the last page."
     )
 
@@ -80,8 +82,27 @@ class AuditFilters(BaseModel):
     actor: uuid.UUID | None = Field(default=None, description="User who performed the action.")
     since: AwareDatetime | None = Field(default=None, description="Events at or after this time.")
     until: AwareDatetime | None = Field(default=None, description="Events before this time.")
-    cursor: uuid.UUID | None = None
+    cursor: str | None = Field(default=None, max_length=200)
     limit: int = Field(default=50, ge=1, le=200)
+
+
+def _cursor(event: AuditEvent) -> str:
+    """Where a page ended, as the time and the id it is ordered by: paging never reads that
+    entry again, so one hidden from the reader since does not cut the log short."""
+    return base64.urlsafe_b64encode(f"{event.created_at.isoformat()}|{event.id}".encode()).decode()
+
+
+def _decode_cursor(cursor: str) -> tuple[datetime, uuid.UUID]:
+    try:
+        created_at, event_id = base64.urlsafe_b64decode(cursor.encode()).decode().split("|")
+        decoded = datetime.fromisoformat(created_at), uuid.UUID(event_id)
+    except ValueError:
+        decoded = None
+    if decoded is None or decoded[0].tzinfo is None:
+        raise ApiError(
+            status.HTTP_422_UNPROCESSABLE_CONTENT, "audit.invalid_cursor", "Invalid cursor"
+        )
+    return decoded
 
 
 async def list_events(
@@ -120,13 +141,9 @@ async def list_events(
     if filters.until is not None:
         stmt = stmt.where(AuditEvent.created_at < filters.until)
     if filters.cursor is not None:
-        cursor_time = (
-            # A cursor from another log matches nothing, so it reveals nothing about that log.
-            select(AuditEvent.created_at)
-            .where(AuditEvent.id == filters.cursor, in_log)
-            .scalar_subquery()
-        )
-        stmt = stmt.where(order < tuple_(cursor_time, filters.cursor))
+        # Only a starting point: what follows it is filtered as any page is.
+        created_at, event_id = _decode_cursor(filters.cursor)
+        stmt = stmt.where(order < tuple_(literal(created_at), literal(event_id)))
     rows = (
         await session.execute(
             stmt.order_by(AuditEvent.created_at.desc(), AuditEvent.id.desc()).limit(
@@ -155,10 +172,10 @@ async def list_events(
         for event, name, email in page
     ]
     has_more = len(rows) > filters.limit
-    return AuditPage(items=items, next_cursor=items[-1].id if has_more else None)
+    return AuditPage(items=items, next_cursor=_cursor(page[-1][0]) if has_more else None)
 
 
-@router.get("/workspaces/{workspace_id}/audit")
+@router.get("/workspaces/{workspace_id}/audit", responses=responses(422))
 async def list_workspace_audit_events(
     access: Annotated[WorkspaceAccess, Depends(require_workspace_role(Role.ADMIN))],
     filters: Annotated[AuditFilters, Query()],
@@ -171,7 +188,7 @@ async def list_workspace_audit_events(
     return await list_events(session, access.workspace_id, filters, principal)
 
 
-@router.get("/instance/audit")
+@router.get("/instance/audit", responses=responses(422))
 async def list_instance_audit_events(
     _: Annotated[Principal, Depends(require_instance_admin)],
     filters: Annotated[AuditFilters, Query()],

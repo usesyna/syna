@@ -406,3 +406,31 @@ def test_every_key_of_an_audited_event_is_known_to_name_content_or_not() -> None
     assert keys - references - classified == set()
     # The lists hold nothing that no event stores any longer.
     assert (references | classified) - keys == set()
+
+
+async def test_paging_goes_on_when_the_last_entry_read_is_hidden_since(
+    api: Api, world: World
+) -> None:
+    """The cursor carries where the page ended: an entry raised above the reader between two
+    requests does not cut the log short."""
+    first = await page(world.owner, world.general, "First", level_rank=0)
+    last = await page(world.owner, world.general, "Last", level_rank=0)
+    url = f"/workspaces/{world.acme}/audit"
+    response = await world.admin.client.get(url, params={"limit": 1, "action": "page.create"})
+    assert response.status_code == 200, response.text
+    [newest] = response.json()["items"]
+    assert newest["target_id"] == last["id"]
+    raised = await world.owner.client.put(f"/pages/{last['id']}/level", json={"level_rank": 30})
+    assert raised.status_code == 200, raised.text
+
+    cursor = response.json()["next_cursor"]
+    following = await world.admin.client.get(
+        url, params={"limit": 1, "action": "page.create", "cursor": cursor}
+    )
+    assert following.status_code == 200, following.text
+    assert [e["target_id"] for e in following.json()["items"]] == [first["id"]]
+
+    for forged in ("nonsense", "bm9uc2Vuc2U=", str(newest["id"])):
+        refused = await world.admin.client.get(url, params={"cursor": forged})
+        assert refused.status_code == 422, refused.text
+        assert refused.json()["code"] == "audit.invalid_cursor"
