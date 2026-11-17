@@ -6,6 +6,7 @@ the English sample company. The tables are emptied once, after the last test.
 
 import uuid
 from collections.abc import AsyncIterator
+from datetime import UTC, datetime, timedelta
 from urllib.parse import urlsplit
 
 import pytest
@@ -30,6 +31,16 @@ from syna.connections.models import (
 from syna.db import SessionLocal
 from syna.main import app
 from syna.memory.models import FactOrigin, MemoryItem, MemoryKind, ReviewStatus
+from syna.messaging.integration_models import Bot, ConversationBot
+from syna.messaging.models import (
+    AuthorKind,
+    Conversation,
+    ConversationKind,
+    Message,
+    MessageReaction,
+    ScheduledMessage,
+    ScheduledState,
+)
 from syna.pages import document
 from syna.pages.models import Page, PageKind, PageReference, PageRevision, PageRevisionKind
 from syna.permissions import UNLIMITED_CLEARANCE
@@ -746,3 +757,169 @@ async def test_the_status_page_shows_two_views_of_the_tasks_database(
     )
     assert shown.status_code == 200
     assert len(shown.json()["rows"]) >= 15
+
+
+# --- Conversations ---------------------------------------------------------------
+
+
+async def _channels(db: AsyncSession, workspace_id: uuid.UUID) -> dict[str, Conversation]:
+    rows = await db.scalars(
+        select(Conversation).where(
+            Conversation.workspace_id == workspace_id, Conversation.kind == ConversationKind.CHANNEL
+        )
+    )
+    return {channel.name: channel for channel in rows}
+
+
+async def test_the_company_talks_in_channels_at_the_levels_of_their_projects(
+    seeded: demo.DemoResult, db: AsyncSession
+) -> None:
+    channels = await _channels(db, seeded.workspace_id)
+    projects = {
+        project.id: project.name
+        for project in await db.scalars(
+            select(Project).where(Project.workspace_id == seeded.workspace_id)
+        )
+    }
+    assert {
+        name: (projects[channel.project_id], channel.level_rank, channel.is_private)
+        for name, channel in channels.items()
+    } == {
+        "launch": ("Dispatch 3.0 launch", 10, False),
+        "engineering": ("Engineering", 10, False),
+        "go-no-go": ("Dispatch 3.0 launch", 10, True),
+        # The project that holds the confidential pay data.
+        "compensation": ("People and operations", 30, False),
+    }
+    total = await db.scalar(
+        select(func.count())
+        .select_from(Message)
+        .where(
+            Message.conversation_id.in_(
+                select(Conversation.id).where(Conversation.workspace_id == seeded.workspace_id)
+            )
+        )
+    )
+    assert 38 <= total <= 46
+
+
+async def test_the_messages_are_spread_over_days_and_refer_to_the_company(
+    seeded: demo.DemoResult, db: AsyncSession
+) -> None:
+    workspace_id = seeded.workspace_id
+    channels = await _channels(db, workspace_id)
+    everything = list(
+        await db.scalars(
+            select(Message).where(
+                Message.conversation_id.in_(
+                    select(Conversation.id).where(Conversation.workspace_id == workspace_id)
+                )
+            )
+        )
+    )
+    now = datetime.now(UTC)
+    assert all(message.created_at < now for message in everything)
+    assert max(message.created_at for message in everything) > now - timedelta(days=2)
+    assert min(message.created_at for message in everything) < now - timedelta(days=4)
+    launch = [m for m in everything if m.conversation_id == channels["launch"].id]
+    # Two threads with replies, a pinned message, reactions, mentions and links.
+    roots = [m for m in everything if m.reply_count]
+    assert sorted(m.reply_count for m in roots) == [4, 4]
+    assert [m.conversation_id for m in everything if m.pinned_at] == [channels["launch"].id]
+    reacted = await db.scalar(
+        select(func.count())
+        .select_from(MessageReaction)
+        .where(MessageReaction.message_id.in_([m.id for m in launch]))
+    )
+    assert reacted >= 5
+    kinds = {mention["type"] for m in everything for mention in m.mentions}
+    assert {"user", "page", "memory"} <= kinds
+    authors = {message.author_id for message in everything if message.author_id is not None}
+    assert len(authors) >= 4
+    for channel in channels.values():
+        sequence = [m for m in everything if m.conversation_id == channel.id]
+        ordered = sorted(sequence, key=lambda m: m.seq)
+        assert [m.created_at for m in ordered] == sorted(m.created_at for m in ordered)
+
+
+async def test_each_conversation_is_readable_by_exactly_who_its_level_and_members_allow(
+    seeded: demo.DemoResult, db: AsyncSession, clients: dict[str, AsyncClient]
+) -> None:
+    channels = await _channels(db, seeded.workspace_id)
+    direct = await db.scalar(
+        select(Conversation).where(
+            Conversation.workspace_id == seeded.workspace_id,
+            Conversation.kind == ConversationKind.DIRECT,
+        )
+    )
+    expected = {
+        "launch": {"admin": 200, "writer": 200, "reader": 200, "support": 200},
+        "engineering": {"admin": 200, "writer": 200, "reader": 200, "support": 200},
+        "go-no-go": {"admin": 200, "writer": 200, "reader": 404, "support": 200},
+        "compensation": {"admin": 200, "writer": 404, "reader": 404, "support": 404},
+    }
+    for name, answers in expected.items():
+        for persona, status in answers.items():
+            response = await clients[persona].get(f"/conversations/{channels[name].id}/messages")
+            assert response.status_code == status, (name, persona)
+    # The direct conversation: its two people and nobody else.
+    for persona, status in (("admin", 200), ("writer", 200), ("reader", 404), ("support", 404)):
+        response = await clients[persona].get(f"/conversations/{direct.id}/messages")
+        assert response.status_code == status, persona
+    assert len(direct.participant_ids) == 2
+    # What a conversation has in the memory is read by the same people.
+    private = (await clients["writer"].get(f"/conversations/{channels['go-no-go'].id}")).json()
+    assert private["is_private"] is True
+    visible = {
+        channel["name"]
+        for channel in (
+            await clients["reader"].get(f"/workspaces/{seeded.workspace_id}/channels")
+        ).json()
+    }
+    assert visible == {"launch", "engineering"}
+
+
+async def test_a_bot_announces_two_releases_and_a_message_waits_to_be_sent(
+    seeded: demo.DemoResult, db: AsyncSession, clients: dict[str, AsyncClient]
+) -> None:
+    workspace_id = seeded.workspace_id
+    channels = await _channels(db, workspace_id)
+    bot = await db.scalar(select(Bot).where(Bot.workspace_id == workspace_id))
+    assert bot.name == "Deploy bot"
+    in_channels = list(
+        await db.scalars(
+            select(ConversationBot.conversation_id).where(ConversationBot.bot_id == bot.id)
+        )
+    )
+    assert in_channels == [channels["engineering"].id]
+    posted = list(
+        await db.scalars(
+            select(Message).where(
+                Message.author_kind == AuthorKind.BOT, Message.author_id == bot.user_id
+            )
+        )
+    )
+    assert len(posted) == 2
+    assert all("rc3" in (message.body or "") for message in posted)
+    # It has no token: it posts only through the sample.
+    assert not list(
+        await db.scalars(
+            select(PersonalAccessToken).where(PersonalAccessToken.user_id == bot.user_id)
+        )
+    )
+
+    admin = await _user(db, "admin")
+    pending = list(
+        await db.scalars(
+            select(ScheduledMessage).where(ScheduledMessage.workspace_id == workspace_id)
+        )
+    )
+    assert [(row.author_id, row.conversation_id, row.state) for row in pending] == [
+        (admin.id, channels["launch"].id, ScheduledState.PENDING)
+    ]
+    assert pending[0].send_at > datetime.now(UTC)
+    mine = (await clients["admin"].get(f"/workspaces/{workspace_id}/scheduled-messages")).json()
+    assert len(mine) == 1
+    assert (
+        await clients["writer"].get(f"/workspaces/{workspace_id}/scheduled-messages")
+    ).json() == []

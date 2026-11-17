@@ -144,10 +144,12 @@ async def once(
     if not context.topup:
         made = await build()
     else:
+        before = dict(context.parts)
         try:
             async with context.session.begin_nested():
                 made = await build()
         except ApiError as error:
+            context.parts = before  # What it had made is undone, and so is its record.
             context.report.append(("skipped", kind, title, error.detail))
             return None
     context.parts[key] = str(made)

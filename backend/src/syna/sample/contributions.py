@@ -14,6 +14,7 @@ from collections.abc import Awaitable, Callable
 
 from syna.sample import (
     answers,
+    channels,
     databases,
     discussions,
     documents,
@@ -54,5 +55,6 @@ TOPUP: list[Contribution] = [
     databases.add_tracking,
     embeds.add_nested_board,
     embeds.add_embed_pages,
+    channels.add_channels,
 ]
 CONTRIBUTIONS += TOPUP

@@ -26,7 +26,7 @@ _EMBED = re.compile(r"\{\{(whiteboard|database):([a-z0-9-]+)(?::([^}]+))?\}\}")
 _REFERENCE = re.compile(r"\{\{(cite|page):([a-z0-9-]+)\}\}")
 
 
-def _titles(context: SampleContext) -> dict[str, str]:
+def titles_of(context: SampleContext) -> dict[str, str]:
     data = context.data
     return {
         **{page["key"]: page["title"] for page in data["pages"]["pages"]},
@@ -39,7 +39,7 @@ def _titles(context: SampleContext) -> dict[str, str]:
 
 def _without_missing(context: SampleContext, body: str) -> str:
     """The text with the references to pages and items this workspace lacks as plain titles."""
-    titles = _titles(context)
+    titles = titles_of(context)
 
     def plain(match: re.Match[str]) -> str:
         kind, key = match.groups()
