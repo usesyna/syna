@@ -42,6 +42,13 @@ MAX_LIST = 1000
 type Value = bool | float | str | date | datetime | list[Any] | None
 
 
+@dataclass(frozen=True, slots=True)
+class Failed:
+    """A property value that could not be computed: a formula that reads it fails."""
+
+    message: str
+
+
 class FormulaError(Exception):
     def __init__(self, message: str, position: int | None = None) -> None:
         super().__init__(message)
@@ -445,7 +452,7 @@ def is_empty(value: Value) -> bool:
     return value is None or value == "" or value == [] or value is False or value == 0
 
 
-def _as_datetime(value: date) -> datetime:
+def as_datetime(value: date) -> datetime:
     if isinstance(value, datetime):
         return value
     return datetime(value.year, value.month, value.day, tzinfo=UTC)
@@ -463,7 +470,7 @@ class Function:
 
 
 class _Evaluator:
-    def __init__(self, props: Mapping[str, Value], now: datetime) -> None:
+    def __init__(self, props: Mapping[str, Value | Failed], now: datetime) -> None:
         self.props = props
         self.now = now
         self.steps = 0
@@ -477,7 +484,10 @@ class _Evaluator:
         if isinstance(node, Prop):
             if node.name not in self.props:
                 raise FormulaError(f"Unknown property {node.name!r}", node.position)
-            return self.props[node.name]
+            value = self.props[node.name]
+            if isinstance(value, Failed):
+                raise FormulaError(value.message, node.position)
+            return value
         if isinstance(node, Unary):
             operand = self.eval(node.operand)
             if node.op == "not":
@@ -567,7 +577,7 @@ def _comparable(left: Value, right: Value) -> tuple[Any, Any] | None:
     if isinstance(left, str) and isinstance(right, str):
         return left, right
     if isinstance(left, date) and isinstance(right, date):
-        return _as_datetime(left), _as_datetime(right)
+        return as_datetime(left), as_datetime(right)
     return None
 
 
@@ -586,7 +596,9 @@ def _compare(op: str, left: Value, right: Value) -> bool:
     return {"<": a < b, "<=": a <= b, ">": a > b, ">=": a >= b}[op]
 
 
-def evaluate(node: Node, props: Mapping[str, Value], *, now: datetime | None = None) -> Value:
+def evaluate(
+    node: Node, props: Mapping[str, Value | Failed], *, now: datetime | None = None
+) -> Value:
     """Evaluate a parsed formula with the values of the properties it reads, by name."""
     return _checked(_Evaluator(props, now or datetime.now(UTC)).eval(node))
 
@@ -680,7 +692,7 @@ def _extreme(choose: Callable[..., Any], name: str) -> Callable[..., Value]:
         if not flat:
             return None
         if all(isinstance(value, date) for value in flat):
-            return choose(flat, key=_as_datetime)
+            return choose(flat, key=as_datetime)
         return choose(_numbers(flat, name))
 
     return implementation
@@ -732,7 +744,7 @@ def _date_add(_: _Evaluator, value: Value, amount: Value, unit: Value) -> Value:
         delta = timedelta(seconds=count * seconds[name])
         if name in ("weeks", "days") and not isinstance(start, datetime) and count.is_integer():
             return start + delta
-        return _as_datetime(start) + delta
+        return as_datetime(start) + delta
     except OverflowError as error:
         raise FormulaError("The date is out of range") from error
 
@@ -740,8 +752,8 @@ def _date_add(_: _Evaluator, value: Value, amount: Value, unit: Value) -> Value:
 def _date_between(_: _Evaluator, first: Value, second: Value, unit: Value) -> Value:
     if first is None or second is None:
         return None
-    a = _as_datetime(_date(first, "dateBetween"))
-    b = _as_datetime(_date(second, "dateBetween"))
+    a = as_datetime(_date(first, "dateBetween"))
+    b = as_datetime(_date(second, "dateBetween"))
     name = _unit(unit, "dateBetween")
     if name in ("years", "quarters", "months"):
         months = (a.year - b.year) * 12 + a.month - b.month
@@ -822,7 +834,7 @@ def _to_number(_: _Evaluator, value: Value) -> Value:
     if isinstance(value, int | float):
         return float(value)
     if isinstance(value, date):
-        return float(int(_as_datetime(value).timestamp() * 1000))
+        return float(int(as_datetime(value).timestamp() * 1000))
     if isinstance(value, str):
         try:
             number = float(value.strip().replace(",", ""))
