@@ -49,6 +49,8 @@ from syna.audit import router as audit
 from syna.audit.models import AuditEvent
 from syna.auth.models import User
 from syna.config import get_settings
+from syna.memory import access as memory_access
+from syna.memory.models import MemoryItem, MemoryKind, ReviewStatus
 from syna.pages.models import Page, PageKind, PageRevision, PageRevisionKind
 from syna.pages.schemas import (
     PageAudienceMember,
@@ -1414,16 +1416,25 @@ async def get_revision(
 # --- The audit log ----------------------------------------------------------
 
 # What an event targets when it is about content: a database and its rows are pages.
-_AUDITED_CONTENT = ("page", "database", "database_row", "whiteboard", "attachment")
-# Where an event names the rows or the database it is about (the database of a view or a
-# template, the rows of a bulk change, the row a copy was made from), and the pages and
-# whiteboards a move took along or a change of level raised.
+_AUDITED_CONTENT = ("page", "database", "database_row", "whiteboard", "attachment", "memory_item")
+# The metadata keys under which an event names content by its id (a page, database, row,
+# whiteboard, attachment or memory item, or what a comment is on), alone or in a list, at
+# any depth. Every key an audited event stores is either one of these or one that names
+# no content: ``tests/test_audit_content.py`` walks every audit call to keep it so.
 _AUDITED_REFERENCES = (
-    "lax $.database_id",
-    "lax $.source_row_id",
-    "lax $.row_ids[*]",
-    "lax $.page_ids[*]",
-    "lax $.whiteboard_ids[*]",
+    "database_id",
+    "from_parent_page_id",
+    "item_id",
+    "page_id",
+    "page_ids",
+    "parent_id",
+    "parent_page_id",
+    "row_ids",
+    "source_row_id",
+    "target_id",
+    "whiteboard_ids",
+    "withdrawn_attachment_ids",
+    "withdrawn_page_ids",
 )
 
 
@@ -1442,11 +1453,12 @@ async def _audited_content(
 ) -> ColumnElement[bool]:
     """An event is listed only to who can read now the content it is about or refers to.
 
-    That is its target when it is a page, a database, a row, a whiteboard or an
-    attachment, every reference of :data:`_AUDITED_REFERENCES`, and any page, whiteboard
-    or attachment of the workspace whose id is somewhere in its metadata. Content that no
-    longer exists is known only to a reader of every level of every project: to anyone
-    else an event about it says nothing.
+    That is its target when it is a page, a database, a row, a whiteboard, an attachment
+    or a memory item, every reference of :data:`_AUDITED_REFERENCES`, and any such content
+    of the workspace whose id is somewhere in its metadata. A memory item is read as the
+    memory reads it (project, level, audience, and a fact under review only by editors).
+    Content that no longer exists is known only to a reader of every level of every
+    project: to anyone else an event about it says nothing.
     """
     scope = permissions.access_scope_cte(principal, workspace_id=workspace_id)
     readable = union_all(
@@ -1465,6 +1477,17 @@ async def _audited_content(
                 principal, scope, Attachment.project_id, Attachment.level_rank
             ),
         ),
+        select(cast(MemoryItem.id, Text)).join(
+            scope,
+            and_(
+                memory_access.reachable(principal, scope),
+                or_(
+                    MemoryItem.kind != MemoryKind.FACT,
+                    MemoryItem.review_status == ReviewStatus.APPROVED,
+                    scope.c.role.in_(memory_access.EDITOR_ROLES),
+                ),
+            ),
+        ),
     ).cte("audit_readable")
     hidden = union_all(
         *(
@@ -1472,7 +1495,7 @@ async def _audited_content(
                 table.workspace_id == workspace_id,
                 cast(table.id, Text).not_in(select(readable.c.id)),
             )
-            for table in (Page, Whiteboard, Attachment)
+            for table in (Page, Whiteboard, Attachment, MemoryItem)
         )
     ).cte("audit_hidden")
     clearance = await session.scalar(
@@ -1507,8 +1530,8 @@ async def _audited_content(
             ~unknown(AuditEvent.target_id),
         )
     ]
-    for index, path in enumerate(_AUDITED_REFERENCES):
-        values, value = _metadata_values(path, f"audit_reference_{index}")
+    for index, key in enumerate(_AUDITED_REFERENCES):
+        values, value = _metadata_values(f"lax $.**.{key}[*]", f"audit_reference_{index}")
         conditions.append(~exists(select(1).select_from(values).where(unknown(value))))
     values, value = _metadata_values("strict $.**", "audit_value")
     conditions.append(~exists(select(1).select_from(values).where(value.in_(select(hidden.c.id)))))
