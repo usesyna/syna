@@ -57,6 +57,13 @@ Lookups (return ``None`` or an empty list when there is no access):
 * :func:`list_project_access`, :func:`get_project_access`
 * :func:`is_instance_admin`
 
+Reverse lookups (who reaches something, to fan an event out to the people
+connected right now; they answer for people signed in with a browser session):
+
+* :func:`members_with_access`: which of some users have access to a workspace.
+* :func:`readers_of`: which of some users see content of a project at a level,
+  scope policies included.
+
 Checks (raise ``HTTPException``: 404 when the target is not reachable, so its
 existence is not revealed, 403 when the role or clearance is insufficient):
 
@@ -92,7 +99,7 @@ Extension seam:
 """
 
 import uuid
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Collection
 from dataclasses import dataclass
 
 from fastapi import HTTPException, status
@@ -134,6 +141,8 @@ __all__ = [
     "is_instance_admin",
     "list_project_access",
     "list_workspace_access",
+    "members_with_access",
+    "readers_of",
     "require_instance_admin",
     "require_project_access",
     "require_project_role",
@@ -371,6 +380,56 @@ async def is_instance_admin(session: AsyncSession, principal: Principal) -> bool
         select(User.id).where(User.id == principal.user_id, User.is_instance_admin, User.is_active)
     )
     return user_id is not None
+
+
+# --- Reverse lookups --------------------------------------------------------
+
+
+async def members_with_access(
+    session: AsyncSession, workspace_id: uuid.UUID, user_ids: Collection[uuid.UUID]
+) -> set[uuid.UUID]:
+    """The users among ``user_ids`` whose membership of the workspace gives access."""
+    if not user_ids:
+        return set()
+    rows = await session.scalars(
+        select(WorkspaceMember.user_id).where(
+            _HAS_ACCESS,
+            WorkspaceMember.workspace_id == workspace_id,
+            WorkspaceMember.user_id.in_(user_ids),
+        )
+    )
+    return set(rows)
+
+
+async def readers_of(
+    session: AsyncSession,
+    workspace_id: uuid.UUID,
+    project_id: uuid.UUID,
+    level_rank: int,
+    user_ids: Collection[uuid.UUID],
+) -> set[uuid.UUID]:
+    """The users among ``user_ids`` who see content of the project at this level."""
+    if not user_ids:
+        return set()
+    if registry.scope_policies:
+        # A policy is written against the scope of one principal: ask for each user.
+        readers = set()
+        for user_id in user_ids:
+            principal = Principal(user_id=user_id)
+            scope = access_scope_cte(principal, project_id=project_id)
+            visible = content_visible(principal, scope, literal(project_id), literal(level_rank))
+            if await session.scalar(select(scope.c.project_id).where(visible)) is not None:
+                readers.add(user_id)
+        return readers
+    overview = workspace_access_overview(workspace_id).subquery()
+    rows = await session.scalars(
+        select(overview.c.user_id).where(
+            overview.c.project_id == project_id,
+            overview.c.clearance_rank >= level_rank,
+            overview.c.user_id.in_(user_ids),
+        )
+    )
+    return set(rows)
 
 
 # --- Checks -----------------------------------------------------------------
