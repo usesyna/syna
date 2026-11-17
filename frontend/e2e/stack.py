@@ -2,9 +2,10 @@
 
 Recreates the ``syna_e2e`` database on the PostgreSQL server of
 ``SYNA_DATABASE_URL``, applies the migrations and serves the API on port 8020
-with a known setup token. Run it from the backend environment:
+with a known setup token. Run it from the backend environment, after syncing
+its dependencies (playwright.config.ts does both):
 
-    uv run --directory ../backend python ../frontend/e2e/stack.py
+    uv sync && uv run --directory ../backend python ../frontend/e2e/stack.py
 """
 
 import os
