@@ -78,7 +78,7 @@
     "hostInvalid": "“{{host}}” non è un host. Scrivi nomi come zoom.us.",
     "honestTitle": "Cosa esce da Syna",
     "honest": "Syna non trasporta la chiamata: audio e video passano dal servizio che scegli, con le sue regole. Chi ha il link di una chiamata può provare a entrare secondo quelle regole, quindi un link è riservato solo quanto lo rende il servizio, e i livelli di riservatezza non valgono dentro la chiamata.",
-    "honestKept": "Dentro Syna il link resta nella sua conversazione: memoria, ricerca, e-mail e notifiche push dicono solo che qualcuno ha avviato una chiamata.",
+    "honestKept": "Dentro Syna il link resta nella sua conversazione: memoria, ricerca, e-mail e notifiche push dicono solo che qualcuno ha avviato una chiamata. I bot aggiunti a una conversazione la leggono come chiunque altro, quindi ricevono anche il link.",
     "confidential": "Per il lavoro riservato usate un vostro server Jitsi oppure link con sala d'attesa."
   }
 }

@@ -78,7 +78,7 @@
     "hostInvalid": "“{{host}}” isn't a host. Write names such as zoom.us.",
     "honestTitle": "What leaves Syna",
     "honest": "Syna doesn't carry the call: audio and video go through the service you choose, under its own rules. Anyone who has a call's link can try to join as that service allows, so a link is only as private as the service makes it, and confidentiality levels don't apply inside the call.",
-    "honestKept": "Inside Syna the link stays in its conversation: the memory, search, e-mails and push notifications only say that someone started a call.",
+    "honestKept": "Inside Syna the link stays in its conversation: the memory, search, e-mails and push notifications only say that someone started a call. Bots added to a conversation read it like anyone else there, so they receive the link too.",
     "confidential": "For confidential work, run your own Jitsi server or use links with a waiting room."
   }
 }
