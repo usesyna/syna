@@ -32,6 +32,7 @@ from typing import Any, Self
 from urllib.parse import urlsplit
 
 import httpx
+from syna_connector_sdk.addresses import is_public, parse_allowed
 
 __all__ = [
     "Allowlist",
@@ -46,7 +47,6 @@ __all__ = [
 type Address = ipaddress.IPv4Address | ipaddress.IPv6Address
 type Network = ipaddress.IPv4Network | ipaddress.IPv6Network
 
-_NAT64 = ipaddress.ip_network("64:ff9b::/96")
 _BLOCKED = "This address is not reachable from Syna: it points into a private network"
 
 
@@ -64,15 +64,7 @@ class Allowlist:
     @classmethod
     def parse(cls, entries: Iterable[str]) -> Self:
         """Host names and CIDR ranges (a single address is a range of one)."""
-        hosts, networks = set(), []
-        for entry in (entry.strip().lower() for entry in entries):
-            if not entry:
-                continue
-            try:
-                networks.append(ipaddress.ip_network(entry, strict=False))
-            except ValueError:
-                hosts.add(entry.rstrip("."))
-        return cls(frozenset(hosts), tuple(networks))
+        return cls(*parse_allowed(entries))
 
     def lists_name(self, host: str) -> bool:
         return host.lower().rstrip(".") in self.hosts
@@ -91,26 +83,6 @@ def _literal(host: str) -> Address | None:
         return ipaddress.ip_address(host.split("%")[0])
     except ValueError:
         return None
-
-
-def is_public(address: Address) -> bool:
-    """An address on the public internet, including the IPv4 address an IPv6 one embeds."""
-    if isinstance(address, ipaddress.IPv6Address):
-        embedded = address.ipv4_mapped or address.sixtofour
-        if embedded is None and address.teredo is not None:
-            embedded = address.teredo[1]
-        if embedded is None and address in _NAT64:
-            embedded = ipaddress.IPv4Address(int(address) & 0xFFFFFFFF)
-        if embedded is not None:
-            return is_public(embedded)
-    return address.is_global and not (
-        address.is_private
-        or address.is_loopback
-        or address.is_link_local
-        or address.is_multicast
-        or address.is_reserved
-        or address.is_unspecified
-    )
 
 
 def _allowed(address: Address, allow: Allowlist) -> bool:

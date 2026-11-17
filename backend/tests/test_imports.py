@@ -25,6 +25,8 @@ from syna.storage import tasks as storage_tasks
 from syna.storage.models import Attachment
 
 from .conftest import Actor, Api, World
+from .database_support import create_database, create_row
+from .database_support import titles as row_titles
 from .documents import PNG, make_pdf, make_zip
 
 WIKI = "0123456789abcdef0123456789abcdef"
@@ -348,6 +350,29 @@ async def test_an_image_shared_by_two_pages_follows_each_page(
     restored = await world.admin.client.post(f"/pages/{result['root_page_id']}/restore")
     assert restored.status_code == 200, restored.text
     assert await status(world.admin, second) == 200
+
+
+async def test_an_import_never_goes_inside_a_database(world: World) -> None:
+    database = await create_database(world.editor, world.general, "Tasks")
+    row = await create_row(world.editor, database, "Write the plan")
+
+    for parent in (database, row):
+        refused = await analyze(
+            world.editor, world.general, notion_export(), parent_page_id=parent["id"]
+        )
+        assert refused.status_code == 409, refused.text
+    analysis = await analyze(world.editor, world.general, notion_export())
+    assert analysis.status_code == 201, analysis.text
+    for parent in (database, row):
+        moved = await world.editor.client.patch(
+            f"/imports/{analysis.json()['id']}", json={"parent_page_id": parent["id"]}
+        )
+        assert moved.status_code == 409, moved.text
+
+    # An export with a database of its own becomes doc pages, never rows of a database.
+    result = await run_import(world.editor, world.general, notion_export())
+    assert result["state"] == "done", result
+    assert await row_titles(world.editor, database) == ["Write the plan"]
 
 
 # --- Undo, duplicates, failures ---------------------------------------------

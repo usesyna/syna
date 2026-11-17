@@ -125,9 +125,17 @@ def removed(file_id: str) -> dict[str, Any]:
     return {"changeType": "file", "fileId": file_id, "removed": True}
 
 
-def cursor(**folders: str) -> dict[str, Any]:
-    """The cursor after a first sync of the Handbook folder."""
-    return {"roots": [ROOT], "feeds": {"my-drive": "t1"}, "folders": {ROOT: "x", **folders}}
+def cursor(parents: dict[str, str] | None = None, **folders: str) -> dict[str, Any]:
+    """The cursor after a first sync of the Handbook folder.
+
+    Folders below it sit right in it unless ``parents`` says otherwise.
+    """
+    return {
+        "roots": [ROOT],
+        "feeds": {"my-drive": "t1"},
+        "folders": {ROOT: "x", **folders},
+        "parents": {**dict.fromkeys(folders, ROOT), **(parents or {})},
+    }
 
 
 def connect(source: MockSource, **config: Any) -> ConnectorTester:

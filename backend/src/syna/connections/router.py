@@ -14,7 +14,7 @@ from syna_connector_sdk import Capability, ConnectorError, WebhookRequest
 
 from syna import errors, jobs, permissions
 from syna import status as status_page
-from syna.auth.principal import PrincipalDep
+from syna.auth.principal import Principal, PrincipalDep
 from syna.connections import engine, registry, service, tasks
 from syna.connections.errors import ConnectionFailure, problem_of
 from syna.connections.models import (
@@ -57,15 +57,21 @@ MAX_WEBHOOK_BYTES = 16 * 1024 * 1024
 MAX_DELIVERIES = 50
 
 
-async def _out(session: AsyncSession, connections: list[Connection]) -> list[ConnectionOut]:
-    counts = await service.item_counts(session, [connection.id for connection in connections])
+async def _out(
+    session: AsyncSession, principal: Principal, connections: list[Connection]
+) -> list[ConnectionOut]:
+    counts = await service.item_counts(
+        session, principal, [connection.id for connection in connections]
+    )
     return [
         ConnectionOut.of(connection, counts.get(connection.id, 0)) for connection in connections
     ]
 
 
-async def _one(session: AsyncSession, connection: Connection) -> ConnectionOut:
-    return (await _out(session, [connection]))[0]
+async def _one(
+    session: AsyncSession, principal: Principal, connection: Connection
+) -> ConnectionOut:
+    return (await _out(session, principal, [connection]))[0]
 
 
 # --- Catalog ----------------------------------------------------------------
@@ -91,7 +97,9 @@ async def list_connections(
     personal connections."""
     await permissions.require_workspace_access(session, principal, workspace_id)
     return await _out(
-        session, await service.list_connections(session, principal, workspace_id=workspace_id)
+        session,
+        principal,
+        await service.list_connections(session, principal, workspace_id=workspace_id),
     )
 
 
@@ -115,7 +123,7 @@ async def create_connection(
         secrets=payload.secrets,
     )
     await session.commit()
-    return await _one(session, connection)
+    return await _one(session, principal, connection)
 
 
 @router.get("/workspaces/{workspace_id}/connections/overview")
@@ -127,7 +135,7 @@ async def get_connections_overview(
     return ConnectionsOverviewOut(
         shared=overview.shared,
         personal=overview.personal,
-        attention=await _out(session, overview.attention),
+        attention=await _out(session, principal, overview.attention),
         failed_runs_24h=overview.failed_runs_24h,
     )
 
@@ -136,7 +144,9 @@ async def get_connections_overview(
 async def get_connection(
     connection_id: uuid.UUID, principal: PrincipalDep, session: SessionDep
 ) -> ConnectionOut:
-    return await _one(session, await service.get_connection(session, principal, connection_id))
+    return await _one(
+        session, principal, await service.get_connection(session, principal, connection_id)
+    )
 
 
 @router.patch("/connections/{connection_id}")
@@ -155,7 +165,7 @@ async def update_connection(
         session, principal, connection_id, payload.model_dump(exclude_unset=True)
     )
     await session.commit()
-    return await _one(session, connection)
+    return await _one(session, principal, connection)
 
 
 @router.delete("/connections/{connection_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -259,7 +269,7 @@ async def activate_connection(
     """Check once more and start: the first import begins right away."""
     connection = await service.activate(session, principal, connection_id)
     await session.commit()
-    return await _one(session, connection)
+    return await _one(session, principal, connection)
 
 
 # --- Operation --------------------------------------------------------------
@@ -275,7 +285,7 @@ async def sync_connection(
     """Sync now, or import everything again with `full`."""
     connection = await service.request_sync(session, principal, connection_id, full=payload.full)
     await session.commit()
-    return await _one(session, connection)
+    return await _one(session, principal, connection)
 
 
 @router.post("/connections/{connection_id}/pause")
@@ -284,7 +294,7 @@ async def pause_connection(
 ) -> ConnectionOut:
     connection = await service.pause_connection(session, principal, connection_id)
     await session.commit()
-    return await _one(session, connection)
+    return await _one(session, principal, connection)
 
 
 @router.post("/connections/{connection_id}/resume")
@@ -293,7 +303,7 @@ async def resume_connection(
 ) -> ConnectionOut:
     connection = await service.resume_connection(session, principal, connection_id)
     await session.commit()
-    return await _one(session, connection)
+    return await _one(session, principal, connection)
 
 
 @router.post("/connections/{connection_id}/retry")
@@ -303,7 +313,7 @@ async def retry_connection(
     """Try again after an error, once its cause is fixed."""
     connection = await service.retry_connection(session, principal, connection_id)
     await session.commit()
-    return await _one(session, connection)
+    return await _one(session, principal, connection)
 
 
 def _encode_cursor(started_at: datetime, run_id: uuid.UUID) -> str:
@@ -468,6 +478,10 @@ async def receive_webhook(hook_id: str, request: Request, session: SessionDep) -
         )
     )
     if connection is None or not engine.has_capability(connection, Capability.WEBHOOK):
+        raise ApiError(status.HTTP_404_NOT_FOUND, "webhook.not_found", "Not found")
+    if await engine.pause_if_owner_lost(session, connection):
+        await session.commit()
+        # Answered as for any paused connection.
         raise ApiError(status.HTTP_404_NOT_FOUND, "webhook.not_found", "Not found")
     webhook = WebhookRequest(
         body=body, headers=dict(request.headers), query=dict(request.query_params)

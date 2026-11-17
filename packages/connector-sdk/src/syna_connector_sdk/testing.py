@@ -17,7 +17,7 @@ from typing import Any, ClassVar
 import httpx
 from pydantic import BaseModel
 
-from .connector import CheckResult, Connector, Estimate, Resource
+from .connector import CheckResult, Connector, Estimate, Resource, Target
 from .context import Context, open_context
 from .errors import ConnectorError, WebhookRejectedError
 from .items import Checkpoint, Cursor, Event, Item, ItemDelete, ItemUpsert
@@ -32,6 +32,7 @@ __all__ = [
     "MockSource",
     "PullResult",
     "assert_pull_contract",
+    "target_finds",
     "webhook_request",
 ]
 
@@ -169,6 +170,25 @@ def assert_pull_contract(result: PullResult) -> None:
         assert isinstance(result.events[-1], Checkpoint), (
             "pull must end with a Checkpoint, otherwise the last items are read again on every run"
         )
+
+
+def target_finds(target: Target, item: Item) -> bool:
+    """Whether Syna finds ``item`` (as a pull emits it) from ``target``, the way it matches."""
+
+    def same(expected: Any, actual: Any) -> bool:
+        if isinstance(expected, str) and isinstance(actual, str):
+            return expected.lower() == actual.lower()
+        return expected == actual
+
+    return (
+        (target.external_id is None or target.external_id == item.external_id)
+        and (target.title is None or same(target.title, item.title))
+        and (target.type is None or target.type == item.type)
+        and all(
+            key in item.metadata and same(value, item.metadata[key])
+            for key, value in (target.metadata or {}).items()
+        )
+    )
 
 
 def webhook_request(

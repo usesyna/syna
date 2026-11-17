@@ -33,6 +33,17 @@ async def apply_delivery(delivery_id: str) -> None:
     await engine.apply_delivery(uuid.UUID(delivery_id))
 
 
+@jobs.task("connections.check_owners")
+async def check_owners(
+    workspace_id: str, user_id: str | None = None, project_id: str | None = None
+) -> None:
+    await engine.pause_unfit_owners(
+        uuid.UUID(workspace_id),
+        owner_id=uuid.UUID(user_id) if user_id else None,
+        project_id=uuid.UUID(project_id) if project_id else None,
+    )
+
+
 @jobs.task("connections.remove")
 async def remove(connection_id: str) -> None:
     await engine.remove_connection(uuid.UUID(connection_id))

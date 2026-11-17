@@ -9,6 +9,7 @@ from email.message import EmailMessage
 from email.utils import getaddresses, parseaddr
 
 from pydantic import BaseModel, Field
+from syna_connector_sdk import Target
 
 from .mapping import headers
 
@@ -75,3 +76,8 @@ def encode(message: EmailMessage) -> str:
 def _clean(value: str) -> str:
     """A header value from the source on one line, so it cannot add headers of its own."""
     return " ".join(value.replace("\r", " ").replace("\n", " ").split())
+
+
+def replied(input: CreateDraftReplyInput) -> Target:
+    """The conversation a draft replies in, as the connection imported it."""
+    return Target(external_id=input.thread_id)
