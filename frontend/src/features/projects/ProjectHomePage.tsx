@@ -9,6 +9,7 @@ import { Page } from '@/components/Page'
 import { Button } from '@/components/ui/Button'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { Skeleton } from '@/components/ui/Skeleton'
+import { ProjectPages } from '@/features/pages/ProjectPages'
 import { NotFoundPage } from '@/features/shell/NotFoundPage'
 import { useCurrentWorkspace, usePageTitle } from '@/features/shell/WorkspaceContext'
 import { paths } from '@/lib/paths'
@@ -71,21 +72,26 @@ export function ProjectHomePage() {
         </Fact>
       </dl>
 
-      <EmptyState
-        icon={FileText}
-        titleAs="h2"
-        title={t('home.emptyTitle')}
-        description={t('home.emptyBody')}
-        className="mt-10"
-        actions={
-          <>
-            <Button asChild variant="primary">
-              <Link to={paths.sources(workspace.slug)}>{t('home.source')}</Link>
-            </Button>
-            <Button asChild>
-              <Link to={paths.ask(workspace.slug)}>{t('home.ask')}</Link>
-            </Button>
-          </>
+      <ProjectPages
+        workspace={workspace}
+        project={project}
+        empty={
+          <EmptyState
+            icon={FileText}
+            titleAs="h3"
+            title={t('home.emptyTitle')}
+            description={t('home.emptyBody')}
+            actions={
+              <>
+                <Button asChild>
+                  <Link to={paths.sources(workspace.slug)}>{t('home.source')}</Link>
+                </Button>
+                <Button asChild>
+                  <Link to={paths.ask(workspace.slug)}>{t('home.ask')}</Link>
+                </Button>
+              </>
+            }
+          />
         }
       />
     </Page>
