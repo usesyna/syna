@@ -26,6 +26,8 @@ import './whiteboard.css'
 declare global {
   interface Window {
     EXCALIDRAW_ASSET_PATH?: string | string[]
+    /** Development only: the open board, for the end-to-end suite to read its scene. */
+    synaWhiteboard?: ExcalidrawImperativeAPI | null
   }
 }
 
@@ -187,6 +189,14 @@ function BoundCanvas({
       binding.current = null
     }
   }, [excalidraw, doc, provider, user.id, canEdit, upload, onPeople, onPreviewSaved, whiteboardId])
+
+  useEffect(() => {
+    if (!import.meta.env.DEV || !excalidraw) return
+    window.synaWhiteboard = excalidraw
+    return () => {
+      if (window.synaWhiteboard === excalidraw) window.synaWhiteboard = null
+    }
+  }, [excalidraw])
 
   // The canvas is the app's surface, in both themes.
   useEffect(() => {
