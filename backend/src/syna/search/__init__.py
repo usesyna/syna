@@ -5,17 +5,21 @@ Public API (``syna.search.service``)
 For other domains (grounded answers, MCP tools), with the caller's principal:
 
 * ``search(session, principal, query, *, workspace_ids=None, project_ids=None,
-  filters=SearchFilters(), limit=20, cursor=None) -> SearchResults``: one hit
-  per item, best first, with a snippet of its best chunk as plain-text parts,
-  facets over all the results and ``mode`` (``"hybrid"`` or ``"text"`` when no
-  embedding model could be used, with ``notice`` saying why).
+  filters=SearchFilters(), limit=20, cursor=None, match="all") -> SearchResults``:
+  one hit per item, best first, with a snippet of its best chunk as plain-text
+  parts, facets over all the results and ``mode`` (``"hybrid"`` or ``"text"``
+  when no embedding model could be used, with ``notice`` saying why). By words,
+  a chunk needs every word of the query; ``match="any"`` treats it as a question,
+  as ``retrieve`` does.
 * ``retrieve(session, principal, query, *, workspace_ids=None, project_ids=None,
-  filters=SearchFilters(), k=8, within_ceiling=True) -> list[RetrievedChunk]``:
-  the passages to ground an answer on, each with its text, item, title, kind,
-  link, level and score. ``within_ceiling`` keeps only what each workspace
-  allows to send to an external model provider.
+  filters=SearchFilters(), k=8, within_ceiling=True, match="any") ->
+  list[RetrievedChunk]``: the passages to ground an answer on, each with its
+  text, item, title, kind, link, level and score. ``within_ceiling`` keeps only
+  what each workspace allows to send to an external model provider. The query
+  is a question: by words, a chunk needs any of its meaningful words and is
+  ranked by how much of the question it covers.
 * ``retrieve_shared(session, principals, query, *, workspace_id,
-  audience_id=None, k=8, within_ceiling=True) -> list[RetrievedChunk]``: the
+  audience_id=None, k=8, within_ceiling=True, match="any") -> list[RetrievedChunk]``: the
   passages every one of several readers can read (an answer posted in a
   conversation). Their access scopes are reduced to what they have in common:
   the projects all of them reach at the lowest clearance among them; content

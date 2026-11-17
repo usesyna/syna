@@ -474,7 +474,8 @@ async def test_reviewing_an_unanswered_question(
     assert (await _unanswered(world.editor.client, world.acme))["total"] == 0
     listed = await _unanswered(world.editor.client, world.acme, status="addressed")
     assert listed["items"][0]["page_id"] == page.json()["id"]
-    # Asked again: it opens again.
+    # Asked again: it opens again (the new page, still empty, does not answer it).
+    fake.reply = "[NOT_COVERED]"
     await ask(world.viewer.client, "Parking rules for visitors", project_id=world.general)
     [again] = (await _unanswered(world.editor.client, world.acme))["items"]
     assert (again["id"], again["count"], again["status"]) == (entry["id"], 2, "open")

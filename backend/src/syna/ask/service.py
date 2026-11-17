@@ -13,9 +13,12 @@ How a question is answered
    model can only repeat what was retrieved for this caller.
 3. Relevance floor. A passage is kept when its fused score reaches
    :data:`MIN_SCORE` and :data:`RELATIVE_FLOOR` of the best one. Retrieval
-   already only returns chunks matching every word of the query or close in
-   meaning; the floor drops the tail of weak matches next to strong ones.
-   Nothing left: the answer is "not covered" and no model is called.
+   treats the query as a question: chunks matching its meaningful words,
+   ranked by how much of it they cover (not those matching only common
+   words), or close in meaning; the floor drops the tail of weak matches next
+   to strong ones, and at most :data:`PASSAGES` reach the model, which still
+   says when they do not cover the question. Nothing left: the answer is "not
+   covered" and no model is called.
 4. Model. The workspace of the best passage answers (its ``chat`` slot and its
    usage ledger). Asking across workspaces, passages of another workspace are
    sent only when both use the instance's own model and the passage is within

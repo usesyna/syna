@@ -235,6 +235,39 @@ async def test_passages_for_grounding_follow_the_same_rules(
     assert {_code(passage.title) for passage in only_acme} == {"public", "internal", "dm"}
 
 
+async def asked(db: AsyncSession, principal: Principal) -> set:
+    """Codes found by questions naming each item's own words, as passages and as hits."""
+    found = set()
+    for code in CODES:
+        question = f"Where was a falcon seen near the {code} tower?"
+        passages = await search_service.retrieve(db, principal, question, k=20)
+        results = await search_service.search(db, principal, question, match="any", limit=50)
+        hits = {_code(hit.title) for hit in results.hits}
+        assert {_code(passage.title) for passage in passages} == hits
+        assert sum(facet.count for facet in results.facets.kinds) == len(results.hits)
+        assert sum(facet.count for facet in results.facets.workspaces) == len(results.hits)
+        found |= hits
+    return found
+
+
+async def test_questions_matching_any_word_follow_the_same_rules(
+    world: World, db: AsyncSession, corpus: dict[str, uuid.UUID]
+) -> None:
+    # Every word of "... near the secret tower?" is in the Secret item: still out of reach.
+    assert await asked(db, world.viewer.principal) == {"public"}
+    assert await asked(db, world.editor.principal) == {"public", "internal", "dm", "other"}
+    assert await asked(db, world.admin.principal) == {
+        "public",
+        "internal",
+        "restricted",
+        "secret",
+        "dm",
+    }
+    assert await asked(db, world.outsider.principal) == {"other"}
+    capped = Principal(user_id=world.owner.id, token_id=uuid.uuid4(), max_level_rank=10)
+    assert await asked(db, capped) == {"public", "internal", "secret", "other"}
+
+
 # --- Answers several people read --------------------------------------------
 
 
