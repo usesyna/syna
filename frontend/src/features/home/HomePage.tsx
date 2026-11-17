@@ -1,4 +1,5 @@
 import { useQueries } from '@tanstack/react-query'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import { isAdminRole, useDefaultProject, useLevels, useMe, useProjects } from '@/api/hooks'
@@ -30,6 +31,9 @@ export function HomePage() {
   const hasPages = useHasPages(workspace.id)
   const connections = useConnections(workspace.id)
   usePageTitle(t('title'))
+  const checklist = isAdmin && !workspace.is_sample
+  // Assumed on screen until the checklist says otherwise, so the list never flashes in first.
+  const [checklistShown, setChecklistShown] = useState(true)
 
   const firstName = me?.user.name.split(/\s+/)[0] ?? ''
   // Brand new: nothing to read yet, so the home says what Syna is and how to begin.
@@ -54,8 +58,13 @@ export function HomePage() {
         ) : fresh ? (
           <FirstRun workspace={workspace} project={project} canWrite={canWrite} />
         ) : null}
-        {isAdmin && !workspace.is_sample ? <SetupChecklist workspace={workspace} /> : null}
-        {!unknown && !fresh ? <RecentlyUpdated workspace={workspace} /> : null}
+        {checklist ? (
+          <SetupChecklist workspace={workspace} quiet={fresh} onShownChange={setChecklistShown} />
+        ) : null}
+        {/* One thing to do at a time: what changed waits until the setup is done or hidden. */}
+        {!unknown && !fresh && !(checklist && checklistShown) ? (
+          <RecentlyUpdated workspace={workspace} />
+        ) : null}
       </div>
     </Page>
   )
