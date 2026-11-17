@@ -253,6 +253,7 @@ design/                  reference mockups and tokens
 docker-compose.yml       development database
 docker-compose.prod.yml  production stack (images in docker/)
 docker-compose.build.yml the same stack with images built from the checkout
+.github/                 CI, image builds, releases and dependency updates
 ```
 
 ## Install
@@ -334,6 +335,10 @@ Other targets:
 - `make openapi` regenerates `backend/openapi.json`, the schema the frontend generates its API types from. Run it after changing an endpoint or a schema and commit the result.
 
 A schema change is a new revision: `uv run --directory backend alembic revision --autogenerate -m "<change>"`. Let Alembic choose the revision id. When two branches each added a revision, the history has two heads and a test fails: after merging the branches, run `uv run --directory backend alembic merge heads -m "merge <a> and <b>"` and commit the merge revision.
+
+### Continuous integration
+
+GitHub Actions run `.github/workflows/`. On every pull request, `ci` runs only what the changed paths can break: backend lint, the committed OpenAPI schema, the backend tests split across eleven runners (each with its own PostgreSQL), the connector tests, the frontend checks, unit tests and build, and the end-to-end tests split across six runners; a change to the workflows, the lockfile of the workspace or the `Makefile` runs everything, and so does every push to `main`. The single check to require is `ci-ok`. The shards follow `.github/backend-test-durations.json`; refresh it from the `backend-junit-*` reports of a run on `main` with `.github/scripts/backend_shards.py record`. `docker` builds the images for amd64 and arm64 on native runners: a pull request that changes the Dockerfiles or the dependencies builds them without pushing, `main` publishes `edge` and `sha-<commit>`. To release, tag a commit of `main` that passed `ci`, `git tag v1.4.0 && git push origin v1.4.0`: the images get `1.4.0`, `1.4`, `1` and `latest`, then a GitHub release with generated notes is created.
 
 ### Try it with sample data
 
