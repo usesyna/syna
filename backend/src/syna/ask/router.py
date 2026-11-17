@@ -302,12 +302,22 @@ async def ask_question_stream(
 async def list_ask_conversations(
     principal: PrincipalDep,
     session: SessionDep,
+    workspace_id: Annotated[
+        uuid.UUID | None, Query(description="Only conversations asked of this workspace.")
+    ] = None,
+    q: Annotated[
+        str | None,
+        Query(
+            max_length=200,
+            description="Only titles containing this text (case and accents ignored).",
+        ),
+    ] = None,
     limit: Annotated[int, Query(ge=1, le=100)] = 30,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> AskConversationPage:
     """The caller's own conversations, most recent first. Nobody else can see them."""
     rows, total = await conversations.list_conversations(
-        session, principal, limit=limit, offset=offset
+        session, principal, limit=limit, offset=offset, workspace_id=workspace_id, q=q
     )
     return AskConversationPage(
         items=[AskConversationOut.model_validate(row, from_attributes=True) for row in rows],

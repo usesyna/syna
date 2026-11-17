@@ -41,6 +41,7 @@ from syna.memory import access
 from syna.memory.access import ReferenceState
 from syna.memory.models import MemoryItem, MemoryKind
 from syna.permissions import Principal
+from syna.search.text import fold
 
 TITLE_LENGTH = 120
 
@@ -93,9 +94,24 @@ async def get_conversation(
 
 
 async def list_conversations(
-    session: AsyncSession, principal: Principal, *, limit: int, offset: int
+    session: AsyncSession,
+    principal: Principal,
+    *,
+    limit: int,
+    offset: int,
+    workspace_id: uuid.UUID | None = None,
+    q: str | None = None,
 ) -> tuple[list[AskConversation], int]:
+    """The caller's conversations, of one workspace and with a title containing ``q`` if given.
+
+    ``q`` is compared without case or accents.
+    """
     conditions = await _visible(session, principal)
+    if workspace_id is not None:
+        conditions.append(AskConversation.workspace_id == workspace_id)
+    if q and q.strip():
+        title = func.lower(func.unaccent(AskConversation.title))
+        conditions.append(title.contains(fold(" ".join(q.split())), autoescape=True))
     total = await session.scalar(
         select(func.count()).select_from(AskConversation).where(*conditions)
     )
