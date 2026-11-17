@@ -143,6 +143,11 @@ A streamable HTTP MCP server is mounted at `/mcp` and authenticated with persona
 
 Pages and whiteboards are collaborative. Documents are synchronized with Yjs (pycrdt on the server). A page stores its Yjs state together with a JSON snapshot and its plain text, which feed indexing, export and revisions.
 
+- **Endpoint.** `WS /api/v1/realtime/pages/{page_id}` speaks the sync and awareness protocol of the stock `y-websocket` provider: `new WebsocketProvider("wss://<host>/api/v1/realtime/pages", pageId, ydoc)`. The browser authenticates with the session cookie. A doc page lives in the XML fragment `document-store` of the Yjs document, which is what the editor binds to.
+- **Access.** The connection goes through `syna.permissions` like any request. Viewers receive the document and share their cursor, but the server drops their document updates. Access is checked again every few seconds, and at once after a change made through the API: a suspended or removed member, a trashed page or a page raised above the clearance closes the connection. Close code `4401` means not signed in and `4403` no access; the provider does not reconnect after either.
+- **Persistence.** The server holds the authoritative document while a page is open and stores it two seconds after the last change, at least every ten seconds while changes keep coming, and when the last client leaves. Text and snapshot are derived on the server, never taken from a client. While a page is edited the state being replaced is kept as a revision at most every ten minutes; restoring a revision is an ordinary edit that connected editors receive.
+- **One process.** Open documents live in the memory of the API process, so the API runs as a single process for now. Running several needs every connection of a page, and the HTTP writes to it, to reach the same process (routing by page id at the proxy), or a channel that relays updates and awareness between processes (PostgreSQL `LISTEN/NOTIFY` or Redis) with one of them storing each page.
+
 ### Administration
 
 Workspace owners and admins get:
