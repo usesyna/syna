@@ -1,13 +1,12 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { UserPlus } from 'lucide-react'
+import { Lock, UserPlus } from 'lucide-react'
 import { useState } from 'react'
 import type { FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Link, useParams } from 'react-router'
 import { api, isApiError, unwrap } from '@/api/client'
 import type { Schemas } from '@/api/client'
 import { errorMessage } from '@/api/errors'
-import { queryKeys, useLevels, useProjects } from '@/api/hooks'
+import { isAdminRole, queryKeys, useLevels } from '@/api/hooks'
 import type { Project } from '@/api/hooks'
 import { ChoiceList } from '@/components/ChoiceList'
 import { GainedRows } from '@/components/AudienceGain'
@@ -33,17 +32,15 @@ import { FormField } from '@/components/ui/FormField'
 import { Input, Select } from '@/components/ui/Input'
 import { useMembers } from '@/features/people/api'
 import type { Member } from '@/features/people/api'
-import { NotFoundPage } from '@/features/shell/NotFoundPage'
 import { useCurrentWorkspace } from '@/features/shell/WorkspaceContext'
 import { useWorkspaceLabel } from '@/features/shell/workspaceLabel'
-import { paths } from '@/lib/paths'
 import { useToast } from '@/lib/toast'
 import { NARROW_SCREEN, useMediaQuery } from '@/lib/useMediaQuery'
 import { visibilityChange } from './access'
 import { ExportSection } from '@/features/exports/ExportSection'
+import { useProjectScope, useScopedTitle } from '@/features/projects/scope'
 import { settingsKeys, useAccess, useProjectMembers } from './api'
 import type { ProjectMember } from './api'
-import { SettingsPage } from './SettingsPage'
 
 type Visibility = Schemas['ProjectVisibility']
 type VisibilityChange = Schemas['ProjectVisibilityChange']
@@ -52,38 +49,38 @@ type ProjectRole = 'admin' | 'editor' | 'viewer'
 
 const PROJECT_ROLES: ProjectRole[] = ['admin', 'editor', 'viewer']
 
+/**
+ * `p/:project/settings`: the Settings tab of a project, for the people who manage
+ * it. Owners and admins of the workspace can always open it.
+ */
 export function ProjectSettingsPage() {
   const { t } = useTranslation('settings')
-  const { project: slug } = useParams()
   const workspace = useCurrentWorkspace()
-  const projects = useProjects(workspace.id)
-  const project = projects.data?.find((item) => item.slug === slug)
+  const project = useProjectScope()!
+  useScopedTitle(t('project.settings'))
 
-  if (projects.isPending) {
+  if (workspace.kind === 'personal' || !isAdminRole(project.role)) {
     return (
-      <SettingsPage title={t('projects.title')}>
-        <ListLoading rows={4} />
-      </SettingsPage>
+      <div className="px-4 pt-8 pb-16 sm:px-8">
+        <EmptyState
+          icon={Lock}
+          titleAs="h2"
+          title={t('project.forbiddenTitle')}
+          description={t('project.forbiddenBody')}
+        />
+      </div>
     )
   }
-  if (projects.isError) return <LoadError error={projects.error} onRetry={projects.refetch} />
-  if (!project) return <NotFoundPage />
 
   return (
-    <SettingsPage
-      title={project.name}
-      crumbs={[t('projects.title')]}
-      lead={t('project.lead')}
-      actions={
-        <Button asChild>
-          <Link to={paths.project(workspace.slug, project.slug)}>{t('project.open')}</Link>
-        </Button>
-      }
-    >
-      <SettingsForm key={project.id} project={project} />
-      <ProjectMembers project={project} />
-      <ExportSection workspaceId={project.workspace_id} project={project} />
-    </SettingsPage>
+    <div className="px-4 pt-6 pb-16 sm:px-8">
+      <div className="max-w-200">
+        <p className="mb-8 max-w-(--measure) text-fg-muted">{t('project.lead')}</p>
+        <SettingsForm key={project.id} project={project} />
+        <ProjectMembers project={project} />
+        <ExportSection workspaceId={project.workspace_id} project={project} />
+      </div>
+    </div>
   )
 }
 
