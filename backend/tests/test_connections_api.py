@@ -204,10 +204,67 @@ async def test_only_managers_change_a_connection(world: World, scenario: Scenari
 
 async def test_read_only_tokens_cannot_manage(api: Api, world: World, scenario: Scenario) -> None:
     mine = await create(world.editor, world.acme, scope="personal")
-    client, _ = await api.token(world.editor, read_only=True)
+    client, _ = await api.token(world.editor, read_only=True, include_conversations=True)
 
     assert (await client.get(f"/connections/{mine['id']}")).status_code == 200
     assert (await client.post(f"/connections/{mine['id']}/pause")).status_code == 403
+
+
+async def test_a_connection_above_the_callers_clearance_is_not_found(
+    world: World, scenario: Scenario
+) -> None:
+    hidden = await activate(world.admin, await create(world.admin, world.acme, level_rank=20))
+    seen = await create(world.admin, world.acme, level_rank=10)
+
+    listed = await world.editor.client.get(f"/workspaces/{world.acme}/connections")
+    assert [c["id"] for c in listed.json()] == [seen["id"]]
+    for path in ("", "/runs", "/actions", "/deliveries", "/audience", "/unrestricted"):
+        response = await world.editor.client.get(f"/connections/{hidden['id']}{path}")
+        assert response.status_code == 404, path
+    action = await world.editor.client.post(
+        f"/connections/{hidden['id']}/actions/create_note", json={"input": {"title": "x"}}
+    )
+    assert action.status_code == 404
+    assert (await world.admin.client.get(f"/connections/{hidden['id']}")).status_code == 200
+
+
+async def test_item_counts_include_only_what_the_caller_can_read(
+    world: World, monkeypatch, db: AsyncSession
+) -> None:
+    install(monkeypatch, Scenario(pages=[[item(1), item(2, restricted=True)]]))
+    connection = await activate(world.admin, await create(world.admin, world.acme))
+    await engine.run_sync(uuid.UUID(connection["id"]), force=True)
+    url = f"/connections/{connection['id']}"
+
+    # The restricted item is kept at the top level, which only the owner reads.
+    assert (await world.owner.client.get(url)).json()["health"]["item_count"] == 2
+    assert (await world.admin.client.get(url)).json()["health"]["item_count"] == 1
+    assert (await world.editor.client.get(url)).json()["health"]["item_count"] == 1
+    listed = await world.editor.client.get(f"/workspaces/{world.acme}/connections")
+    assert [c["health"]["item_count"] for c in listed.json()] == [1]
+
+
+async def test_tokens_see_personal_connections_only_within_their_limits(
+    api: Api, world: World, scenario: Scenario
+) -> None:
+    elsewhere = await api.create_project(world.owner, world.acme, "Elsewhere")
+    private = await create(world.editor, world.acme, scope="personal", name="Private")
+    public = await create(world.editor, world.acme, scope="personal", name="Open", private=False)
+    url = f"/workspaces/{world.acme}/connections"
+
+    async def seen(**limits) -> set[str]:
+        client, _ = await api.token(world.editor, **limits)
+        listed = {c["name"] for c in (await client.get(url)).json()}
+        for connection in (private, public):
+            shown = (await client.get(f"/connections/{connection['id']}")).status_code == 200
+            assert shown == (connection["name"] in listed)
+        return listed
+
+    assert await seen(include_conversations=True) == {"Private", "Open"}
+    # What the connection imports for its owner alone is conversation-like content.
+    assert await seen() == {"Open"}
+    assert await seen(include_conversations=True, project_ids=[elsewhere["id"]]) == set()
+    assert await seen(include_conversations=True, max_level_rank=0) == set()
 
 
 async def test_secrets_are_never_returned_or_logged(

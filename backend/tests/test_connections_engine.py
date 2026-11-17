@@ -529,8 +529,9 @@ async def test_a_personal_connection_pauses_when_its_owner_loses_access(
     assert await engine.run_sync(connection.id, force=True) is None
     paused = await load(db, connection.id)
     assert paused.state == "paused"
+    # Above the owner's clearance now, the connection is out of their sight like its items.
     resume = await world.editor.client.post(f"/connections/{connection.id}/resume")
-    assert resume.status_code == 409
+    assert resume.status_code == 404
 
 
 # --- Real connectors, mocked sources ----------------------------------------

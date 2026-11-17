@@ -27,6 +27,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from syna_connector_sdk import Capability, Connector, Estimate, Resource
 
 from syna import events, jobs, permissions
+from syna.audiences.models import AudienceMember
 from syna.audiences.service import create_audience
 from syna.config import get_settings
 from syna.connections import engine, registry, tasks
@@ -51,7 +52,7 @@ from syna.connections.models import (
 from syna.memory import access as memory_access
 from syna.memory import service as memory
 from syna.memory.models import MemoryItem
-from syna.permissions import Principal, Role, WorkspaceAccess
+from syna.permissions import Principal, ProjectAccess, Role
 from syna.workspaces.models import ConfidentialityLevel, Project
 from syna.workspaces.service import ensure_level_exists
 
@@ -153,24 +154,27 @@ def _running(connection: Connection) -> bool:
 def _can_see(
     connection: Connection,
     principal: Principal,
-    workspace: WorkspaceAccess,
-    editable_projects: set[uuid.UUID],
+    project: ProjectAccess | None,
+    audiences: set[uuid.UUID],
 ) -> bool:
+    """Seen like the content it imports (project, level, audience), then by role."""
+    if project is None or project.clearance_rank < connection.level_rank:
+        return False
+    if connection.audience_id is not None and connection.audience_id not in audiences:
+        return False
     if connection.scope is ConnectionScope.PERSONAL:
         return connection.owner_id == principal.user_id
-    return workspace.role.at_least(Role.ADMIN) or connection.project_id in editable_projects
+    return project.role.at_least(Role.EDITOR)
 
 
-async def _editable_projects(
-    session: AsyncSession, principal: Principal, workspace_id: uuid.UUID | None
-) -> set[uuid.UUID]:
-    return {
-        access.project_id
-        for access in await permissions.list_project_access(
-            session, principal, workspace_id=workspace_id
-        )
-        if access.role.at_least(Role.EDITOR)
-    }
+async def _audiences(session: AsyncSession, principal: Principal) -> set[uuid.UUID]:
+    """The audiences whose content the credential reaches (see ``permissions.audience_visible``)."""
+    if principal.token_id is not None and not principal.include_conversations:
+        return set()
+    rows = await session.scalars(
+        select(AudienceMember.audience_id).where(AudienceMember.user_id == principal.user_id)
+    )
+    return set(rows)
 
 
 async def get_connection(
@@ -190,12 +194,8 @@ async def get_connection(
     workspace = await permissions.get_workspace_access(session, principal, connection.workspace_id)
     if workspace is None:
         raise _not_found()
-    editable = (
-        await _editable_projects(session, principal, connection.workspace_id)
-        if connection.scope is ConnectionScope.SHARED
-        else set()
-    )
-    if not _can_see(connection, principal, workspace, editable):
+    project = await permissions.get_project_access(session, principal, connection.project_id)
+    if not _can_see(connection, principal, project, await _audiences(session, principal)):
         raise _not_found()
     if manage:
         if connection.scope is ConnectionScope.PERSONAL:
@@ -221,7 +221,8 @@ async def list_connections(
     }
     if not workspaces:
         return []
-    editable = await _editable_projects(session, principal, workspace_id)
+    projects = await _project_access(session, principal, workspace_id)
+    audiences = await _audiences(session, principal)
     rows = await session.scalars(
         select(Connection)
         .where(Connection.workspace_id.in_(workspaces))
@@ -230,8 +231,19 @@ async def list_connections(
     return [
         connection
         for connection in rows
-        if _can_see(connection, principal, workspaces[connection.workspace_id], editable)
+        if _can_see(connection, principal, projects.get(connection.project_id), audiences)
     ]
+
+
+async def _project_access(
+    session: AsyncSession, principal: Principal, workspace_id: uuid.UUID | None
+) -> dict[uuid.UUID, ProjectAccess]:
+    return {
+        access.project_id: access
+        for access in await permissions.list_project_access(
+            session, principal, workspace_id=workspace_id
+        )
+    }
 
 
 # --- Settings ---------------------------------------------------------------
@@ -961,15 +973,18 @@ def health_sentence(connection: Connection) -> str:
 
 
 async def item_counts(
-    session: AsyncSession, connection_ids: Sequence[uuid.UUID]
+    session: AsyncSession, principal: Principal, connection_ids: Sequence[uuid.UUID]
 ) -> dict[uuid.UUID, int]:
-    """Items each connection imported that are not in the trash."""
+    """Items each connection imported that the caller can read (the trash excluded)."""
     if not connection_ids:
         return {}
+    readable = (
+        memory_access.readable_items(principal)
+        .where(MemoryItem.connection_id.in_(connection_ids))
+        .subquery()
+    )
     rows = await session.execute(
-        select(MemoryItem.connection_id, func.count())
-        .where(MemoryItem.connection_id.in_(connection_ids), MemoryItem.trashed_at.is_(None))
-        .group_by(MemoryItem.connection_id)
+        select(readable.c.connection_id, func.count()).group_by(readable.c.connection_id)
     )
     return dict(rows.all())
 
@@ -987,24 +1002,33 @@ async def workspace_overview(
 ) -> WorkspaceOverview:
     """For admins: shared connections by state and those that need attention.
 
-    Personal connections are only counted: they belong to their owners.
+    Only connections within the caller's projects and clearance count. Personal
+    connections are only counted: they belong to their owners.
     """
     await permissions.require_workspace_access(session, principal, workspace_id, Role.ADMIN)
-    connections = list(
-        await session.scalars(
+    projects = await _project_access(session, principal, workspace_id)
+    audiences = await _audiences(session, principal)
+    connections = [
+        connection
+        for connection in await session.scalars(
             select(Connection)
             .where(Connection.workspace_id == workspace_id)
             .order_by(Connection.created_at, Connection.id)
         )
-    )
-    shared = [c for c in connections if c.scope is ConnectionScope.SHARED]
+        if connection.project_id in projects
+        and projects[connection.project_id].clearance_rank >= connection.level_rank
+    ]
+    shared = [
+        c
+        for c in connections
+        if c.scope is ConnectionScope.SHARED
+        and _can_see(c, principal, projects[c.project_id], audiences)
+    ]
     failed = await session.scalar(
         select(func.count())
         .select_from(ConnectionRun)
-        .join(Connection, Connection.id == ConnectionRun.connection_id)
         .where(
-            ConnectionRun.workspace_id == workspace_id,
-            Connection.scope == ConnectionScope.SHARED,
+            ConnectionRun.connection_id.in_([c.id for c in shared]),
             ConnectionRun.status == RunStatus.FAILED,
             ConnectionRun.created_at > _now() - timedelta(hours=24),
         )

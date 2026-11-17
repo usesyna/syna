@@ -120,7 +120,7 @@ class ConnectionHealthOut(BaseModel):
     next_sync_at: datetime | None
     consecutive_failures: int
     problem: ConnectionProblem | None = Field(description="The last error, until a run succeeds.")
-    item_count: int = Field(description="Items imported, trash excluded.")
+    item_count: int = Field(description="Items imported that the caller can read, trash excluded.")
 
 
 class ConnectionOut(BaseModel):
