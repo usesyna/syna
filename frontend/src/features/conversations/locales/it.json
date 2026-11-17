@@ -451,7 +451,7 @@
     "integration": "Integrazione",
     "assistant": "Assistente",
     "botHelp": "Pubblicato da un bot di questo spazio di lavoro. Il testo non è di una persona.",
-    "integrationHelp": "Pubblicato da un webhook in ingresso o da una connessione. Il testo non è di una persona.",
+    "integrationHelp": "Pubblicato da un webhook in ingresso, da una connessione o da una regola di automazione. Il testo non è di una persona.",
     "assistantHelp": "Scritto dall'assistente di questo spazio di lavoro.",
     "unnamedBot": "Un bot",
     "system": "Syna",
