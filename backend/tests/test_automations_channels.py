@@ -170,3 +170,40 @@ async def test_a_channel_that_can_never_receive_the_rule_is_refused(api: Api, wo
     )
     assert unreadable.status_code == missing.status_code == 404
     assert unreadable.json() == missing.json()
+
+
+async def test_a_channel_with_a_guest_is_refused_and_checked_again_at_each_run(
+    api: Api, world: World, db: AsyncSession
+) -> None:
+    shared = await create_channel(world.owner, world.general, "partners", level_rank=10)
+    await invite_guest(api, world.owner, world.acme, "gina@partner.example.com", shared)
+    refused = await world.owner.client.post(
+        f"/workspaces/{world.acme}/automation-rules",
+        json={
+            "name": "Rule",
+            "trigger": {"type": "memory_item"},
+            "action": {"type": "notify", "conversation_id": shared["id"]},
+        },
+    )
+    assert refused.status_code == 422, refused.text
+    assert refused.json()["code"] == "automation_rule.channel_audience"
+
+    # A guest who comes after the rule: nothing is posted from then on.
+    channel = await create_channel(world.owner, world.general, "outages", level_rank=10)
+    rule = await create_rule(
+        world.owner,
+        world.acme,
+        name="Outages",
+        trigger={"type": "memory_item", "debounce_seconds": 0},
+        conditions={"text_contains": "OUTAGE"},
+        action={"type": "notify", "conversation_id": channel["id"]},
+    )
+    await note(db, world.editor, world.general, "Status", "Outage in Milan.", level_rank=10)
+    await run_due()
+    assert len(await rule_messages(db, channel)) == 1
+    await invite_guest(api, world.owner, world.acme, "gus@partner.example.com", channel)
+    await note(db, world.editor, world.general, "Status", "Outage in Rome.", level_rank=10)
+    await run_due()
+    assert len(await rule_messages(db, channel)) == 1
+    last = (await runs_of(rule["id"]))[-1]
+    assert (last.written_count, last.skipped) == (0, {"confidentiality": 1})

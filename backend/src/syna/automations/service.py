@@ -353,6 +353,12 @@ async def _check_channel(
             "The channel's level is below every item this rule matches: choose a channel at "
             "a higher level",
         )
+    if await actions.channel_has_guests(session, channel):
+        # Checked again at every run: a guest may come later.
+        raise _invalid(
+            "channel_audience",
+            "A guest reads this channel and nothing of the memory: choose a channel without guests",
+        )
 
 
 async def _time_zone(session: AsyncSession, workspace_id: uuid.UUID) -> str:
