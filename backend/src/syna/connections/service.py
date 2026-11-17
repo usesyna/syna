@@ -489,6 +489,13 @@ async def _retarget(
         was_private,
     ):
         return
+    if (
+        (was_private and not private)
+        or level_rank < connection.level_rank
+        or project_id != connection.project_id
+    ):
+        # What it imports from now on may reach other people.
+        permissions.ensure_browser_session(principal)
     before = await preview_audience(session, connection)
     after = await preview_audience(
         session, connection, project_id=project_id, level_rank=level_rank, private=private
@@ -701,8 +708,13 @@ async def activate(
     connection_id: uuid.UUID,
     *,
     transport: httpx.AsyncBaseTransport | None = None,
+    schedule: bool = True,
 ) -> Connection:
-    """Check the connection once more and start it: the first sync is a full one."""
+    """Check the connection once more and start it: the first sync is a full one.
+
+    Without ``schedule`` no sync is queued or due: the caller runs the one it
+    wants inline (the sample data, against a fake service).
+    """
     connection = await get_connection(session, principal, connection_id, manage=True)
     if connection.state is not ConnectionState.DRAFT:
         raise _conflict("Only a connection being set up can be activated")
@@ -717,7 +729,11 @@ async def activate(
         raise _conflict("Only a connection being set up can be activated")
     connection.state = ConnectionState.ACTIVE
     connection.cursor = {}
-    await _schedule_now(session, connection, RunTrigger.ACTIVATE)
+    if schedule:
+        await _schedule_now(session, connection, RunTrigger.ACTIVATE)
+    else:
+        connection.next_sync_at = None
+        await session.flush()
     await _emit(session, "activate", connection)
     return connection
 
@@ -1035,6 +1051,7 @@ async def accept_unrestricted(
     session: AsyncSession, principal: Principal, connection_id: uuid.UUID, item_id: uuid.UUID
 ) -> MemoryItem:
     """Lower the item to the level of the connection, through the audited lowering."""
+    permissions.ensure_browser_session(principal)
     connection, restriction = await _lifted(session, principal, connection_id, item_id)
     item, _ = await memory_access.get_manageable(session, principal, item_id)
     if item.level_rank > connection.level_rank:

@@ -7,10 +7,12 @@ import pytest
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from syna.audit.models import AuditEvent
 from syna.messaging.models import Conversation
 
 from .conftest import Actor, Api, World
 from .messaging import add_member, create_channel, join, my_conversations, open_direct
+from .migration_support import run_migration
 
 
 @pytest.fixture
@@ -72,7 +74,6 @@ async def test_an_editor_creates_a_channel_and_manages_it(api: Api, world: World
         "project_id": world.general,
         "level_rank": 10,
         "exclude_from_memory": False,
-        "name": "Launch",
     }
 
 
@@ -199,6 +200,8 @@ async def test_private_channels_grow_only_through_their_managers(
     third = await api.join(world.owner, world.acme, "third@example.com", clearance_rank=10)
     private = await create_channel(world.editor, world.general, "Reorg", is_private=True)
     public = await create_channel(world.editor, world.general, "Lunch")
+    # An admin reads the events of a private channel in the audit log as one of its members.
+    await add_member(world.editor, private, world.admin)
     await add_member(world.editor, private, peer)
 
     assert (await add_member(peer, private, third)).status_code == 403
@@ -219,7 +222,7 @@ async def test_private_channels_grow_only_through_their_managers(
     assert missing.status_code == 404
     actions = [
         (event["action"], event["metadata"].get("user_id"), event["metadata"].get("via"))
-        for event in await api.audit(world.owner, world.acme, target_type="conversation")
+        for event in await api.audit(world.admin, world.acme, target_type="conversation")
         if event["target_id"] == private["id"] and "member" in event["action"]
     ]
     assert actions == [
@@ -227,6 +230,7 @@ async def test_private_channels_grow_only_through_their_managers(
         ("conversation_member.add", str(third.id), "add"),
         ("conversation_member.change_role", str(peer.id), None),
         ("conversation_member.add", str(peer.id), "add"),
+        ("conversation_member.add", str(world.admin.id), "add"),
     ]
 
 
@@ -248,7 +252,7 @@ async def test_a_private_channel_keeps_a_manager_while_it_has_members(
     assert (await world.editor.client.post(f"/conversations/{cid}/leave")).status_code == 204
     await assert_hidden(world.editor, world.acme, private)
     assert await managers() == {str(peer.id)}
-    [event] = await api.audit(world.owner, world.acme, action="conversation_member.change_role")
+    [event] = await api.audit(world.admin, world.acme, action="conversation_member.change_role")
     assert event["metadata"]["user_id"] == str(peer.id)
     assert event["metadata"]["via"] == "succession"
 
@@ -320,7 +324,7 @@ async def test_channel_settings_belong_to_its_managers_and_project_admins(
         for event in await api.audit(world.owner, world.acme, target_type="conversation")
     }
     assert events["conversation.update"]["fields"] == ["name", "topic", "description"]
-    assert events["conversation.update"]["name"] == {"from": "Launch", "to": "Launch Q3"}
+    assert "Launch Q3" not in str(events)
     assert "Everything launch" not in str(events)
     assert events["conversation.change_memory"]["exclude_from_memory"] is True
 
@@ -521,7 +525,7 @@ async def test_a_deactivated_account_reaches_nothing(world: World, peer: Actor, 
 # --- Access tokens ----------------------------------------------------------
 
 
-async def test_a_token_reaches_private_conversations_only_with_the_conversations_option(
+async def test_a_token_reaches_conversations_only_with_the_conversations_option(
     api: Api, world: World, peer: Actor
 ) -> None:
     public = await create_channel(world.editor, world.general, "Launch")
@@ -540,19 +544,26 @@ async def test_a_token_reaches_private_conversations_only_with_the_conversations
         response = await client.get(f"/workspaces/{world.acme}/conversations")
         return {item["id"] for item in response.json()}
 
-    assert await statuses(plain) == [200, 404, 404]
-    assert await listed(plain) == {public["id"]}
+    assert await statuses(plain) == [404, 404, 404]
+    assert await listed(plain) == set()
+    channels = await plain.get(f"/workspaces/{world.acme}/channels")
+    assert (channels.status_code, channels.json()) == (200, [])
     assert await statuses(conversational) == [200, 200, 200]
     assert await listed(conversational) == {public["id"], private["id"], direct["id"]}
     # Without the option a token does not create what it could not read afterwards.
-    created = await plain.post(
-        f"/projects/{world.general}/channels", json={"name": "Mine", "is_private": True}
-    )
+    for is_private in (False, True):
+        created = await plain.post(
+            f"/projects/{world.general}/channels", json={"name": "Mine", "is_private": is_private}
+        )
+        assert (created.status_code, created.json()["code"]) == (
+            403,
+            "conversation.token_not_allowed",
+        )
     opened = await plain.post(
         f"/workspaces/{world.acme}/direct-conversations", json={"user_ids": [str(peer.id)]}
     )
     made_private = await plain.patch(f"/conversations/{public['id']}", json={"is_private": True})
-    assert (created.status_code, opened.status_code, made_private.status_code) == (403, 403, 403)
+    assert (opened.status_code, made_private.status_code) == (403, 404)
 
 
 async def test_token_limits_narrow_the_conversations_it_reaches(
@@ -579,3 +590,134 @@ async def test_token_limits_narrow_the_conversations_it_reaches(
     assert await reached(project_ids=[world.general]) == [200, 200, 404, 404]
     assert await reached(max_level_rank=0) == [404, 200, 404, 404]
     assert await reached(project_ids=[world.secret], max_level_rank=10) == [404, 404, 200, 404]
+
+
+async def test_a_token_cannot_grant_access_or_weaken_a_protection(
+    api: Api, world: World, peer: Actor
+) -> None:
+    channel = await create_channel(world.editor, world.general, "Launch", level_rank=10)
+    private = await create_channel(world.editor, world.general, "Reorg", is_private=True)
+    excluded = await create_channel(
+        world.editor, world.general, "Offsite", exclude_from_memory=True
+    )
+    await join(peer, channel)
+    token, _ = await api.token(world.editor, include_conversations=True)
+
+    async def refused(response) -> None:
+        assert (response.status_code, response.json()["code"]) == (403, "auth.session_required")
+
+    def settings(conversation: dict, **payload: object):
+        return token.patch(f"/conversations/{conversation['id']}", json=payload)
+
+    # Lowering a level, going public, putting it back into the memory.
+    await refused(await settings(channel, level_rank=0, confirm_widening=True))
+    await refused(await settings(private, is_private=False, confirm_widening=True))
+    await refused(await settings(excluded, exclude_from_memory=False))
+    # Adding someone to a private channel, making someone a manager.
+    await refused(await token.put(f"/conversations/{private['id']}/members/{peer.id}", json={}))
+    await refused(
+        await token.put(
+            f"/conversations/{channel['id']}/members/{peer.id}", json={"is_manager": True}
+        )
+    )
+    # Switching the memory of direct conversations back on, for the workspace.
+    owner_token, _ = await api.token(world.owner)
+    url = f"/workspaces/{world.acme}/settings"
+    assert (await world.owner.client.patch(url, json={"index_direct_messages": False})).is_success
+    await refused(await owner_token.patch(url, json={"index_direct_messages": True}))
+
+    # Nothing changed.
+    current = (await world.editor.client.get(f"/conversations/{channel['id']}")).json()
+    assert current["level_rank"] == 10
+    members = await world.editor.client.get(f"/conversations/{channel['id']}/members")
+    assert [m["is_manager"] for m in members.json() if m["user_id"] == str(peer.id)] == [False]
+    assert (await peer.client.get(f"/conversations/{private['id']}")).status_code == 404
+
+    # What narrows or only uses what the person may do stays open to the token.
+    low = await create_channel(world.editor, world.general, "Lobby", level_rank=0)
+    assert (await settings(low, level_rank=10, topic="Launch plans")).status_code == 200
+    assert (await settings(channel, exclude_from_memory=True)).status_code == 200
+    assert (await settings(channel, is_private=True)).status_code == 200
+    public = await create_channel(world.owner, world.general, "Hall")
+    assert (await token.post(f"/conversations/{public['id']}/join")).status_code == 200
+    message = await token.post(f"/conversations/{public['id']}/messages", json={"body": "hi"})
+    assert message.status_code == 201, message.text
+    reacted = await token.put(f"/messages/{message.json()['id']}/reactions/%F0%9F%91%8D")
+    assert reacted.status_code in (200, 204), reacted.text
+    added = await token.put(f"/conversations/{public['id']}/members/{peer.id}", json={})
+    assert added.status_code == 200, added.text
+    assert (await token.get(f"/conversations/{public['id']}/messages")).status_code == 200
+    # A browser session does all of it.
+    lowered = await world.editor.client.patch(
+        f"/conversations/{private['id']}", json={"is_private": False, "confirm_widening": True}
+    )
+    assert lowered.status_code == 200, lowered.text
+
+
+async def test_a_token_does_not_bring_a_returning_person_back_into_a_direct_conversation(
+    api: Api, world: World, peer: Actor
+) -> None:
+    direct = await open_direct(world.editor, world.acme, peer)
+    assert (
+        await world.owner.client.delete(f"/workspaces/{world.acme}/members/{peer.id}")
+    ).status_code == 204
+    await api.add(world.owner, world.acme, peer)
+    token, _ = await api.token(world.editor, include_conversations=True)
+    url = f"/workspaces/{world.acme}/direct-conversations"
+
+    again = await token.post(url, json={"user_ids": [str(peer.id)]})
+
+    assert (again.status_code, again.json()["code"]) == (403, "auth.session_required")
+    assert (await peer.client.get(f"/conversations/{direct['id']}")).status_code == 404
+    reopened = await world.editor.client.post(url, json={"user_ids": [str(peer.id)]})
+    assert (reopened.status_code, reopened.json()["id"]) == (200, direct["id"])
+    assert (await peer.client.get(f"/conversations/{direct['id']}")).status_code == 200
+
+
+async def test_the_audit_log_shows_a_conversation_only_to_who_can_read_it(
+    api: Api, world: World, peer: Actor, db: AsyncSession
+) -> None:
+    board = await create_channel(world.owner, world.general, "Board", level_rank=30)
+    private = await create_channel(world.admin, world.general, "Reorg", is_private=True)
+    await add_member(world.admin, private, peer)
+    hidden = await create_channel(world.editor, world.general, "Hidden", is_private=True)
+    await add_member(world.editor, hidden, peer)
+    lobby = await create_channel(world.admin, world.general, "Lobby", level_rank=0)
+    renamed = await world.admin.client.patch(
+        f"/conversations/{lobby['id']}", json={"name": "Quiet room", "is_private": True}
+    )
+    assert renamed.status_code == 200, renamed.text
+
+    def about(events: list[dict], conversation: dict) -> list[str]:
+        return [e["action"] for e in events if e["target_id"] == conversation["id"]]
+
+    admin_log = await api.audit(world.admin, world.acme)
+    owner_log = await api.audit(world.owner, world.acme)
+    # Names are content: no event carries one, whoever reads the log.
+    for name in ("Board", "Reorg", "Hidden", "Lobby", "Quiet room"):
+        assert name not in str(admin_log + owner_log)
+    # The admin is cleared to 20 and is a member of their two private channels only.
+    assert about(admin_log, board) == []
+    assert about(admin_log, hidden) == []
+    assert about(admin_log, private) == ["conversation_member.add", "conversation.create"]
+    assert "conversation.change_visibility" in about(admin_log, lobby)
+    # The owner reads every public channel and no private one.
+    assert about(owner_log, board) == ["conversation.create"]
+    assert about(owner_log, private) == about(owner_log, hidden) == about(owner_log, lobby) == []
+    assert "conversation_member" not in str([e["action"] for e in owner_log])
+
+    # Names stored before are removed from the log.
+    db.add(
+        AuditEvent(
+            workspace_id=uuid.UUID(world.acme),
+            action="conversation.update",
+            target_type="conversation",
+            target_id=board["id"],
+            outcome="success",
+            details={"fields": ["name"], "name": {"from": "Board", "to": "Council"}},
+        )
+    )
+    await db.commit()
+    await run_migration("6de54ee98627")
+    [stored] = await api.audit(world.owner, world.acme, action="conversation.update")
+    assert stored["metadata"] == {"fields": ["name"]}

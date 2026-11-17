@@ -1,0 +1,419 @@
+"""Workspace exports: content as the requester may read it, download rules, expiry, audit.
+
+Acme's General project has the default level 10: owner (everything), admin
+(20), editor (10), viewer (0). Secret is private to the owner and the admin.
+"""
+
+import io
+import json
+import uuid
+import zipfile
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+import pytest
+from sqlalchemy import update
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from syna.audiences import service as audiences
+from syna.config import get_settings
+from syna.exports import service, tasks
+from syna.exports.models import Export
+from syna.memory import service as memory
+from syna.messaging import tasks as messaging_tasks
+
+from .conftest import Actor, Api, World
+from .database_support import add_property, create_database, create_row
+from .messaging import create_channel, post
+from .test_page_memory import create, mirror_of, note, settle
+from .test_two_step_domains import require_two_step
+from .test_whiteboards import create as create_board
+from .test_whiteboards import label, put_scene
+
+
+@pytest.fixture(autouse=True)
+def storage_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    root = tmp_path / "blobs"
+    monkeypatch.setattr(get_settings(), "storage_dir", root)
+    return root
+
+
+async def request(actor: Actor, workspace: str, expect: int = 201, **body) -> dict:
+    response = await actor.client.post(f"/workspaces/{workspace}/exports", json=body)
+    assert response.status_code == expect, response.text
+    return response.json()
+
+
+async def build(export: dict) -> dict:
+    await tasks.build_export.func(export_id=export["id"])
+    return export
+
+
+async def status_of(actor: Actor, export: dict) -> dict:
+    response = await actor.client.get(f"/exports/{export['id']}")
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+async def download(actor: Actor, export: dict, expect: int = 200) -> zipfile.ZipFile | dict:
+    response = await actor.client.get(f"/exports/{export['id']}/download")
+    assert response.status_code == expect, response.text
+    if expect != 200:
+        return response.json()
+    assert response.headers["content-type"] == "application/zip"
+    assert 'attachment; filename="syna-export-acme' in response.headers["content-disposition"]
+    return zipfile.ZipFile(io.BytesIO(response.content))
+
+
+def items_of(archive: zipfile.ZipFile) -> dict[str, dict]:
+    lines = archive.read("memory/items.jsonl").decode().splitlines()
+    return {record["title"]: record for record in map(json.loads, lines)}
+
+
+def page_file(archive: zipfile.ZipFile, suffix: str) -> str:
+    [name] = [name for name in archive.namelist() if name.endswith(suffix)]
+    return archive.read(name).decode()
+
+
+async def content(db: AsyncSession, world: World) -> dict:
+    owner = world.owner
+    cited = await note(owner, world.general, "Cited decision", level_rank=0)
+    above = await note(owner, world.general, "Board minutes", level_rank=30)
+    private = await note(owner, world.general, "Direct conversation", level_rank=0)
+    audience = await audiences.create_audience(db, uuid.UUID(world.acme), [owner.id])
+    await memory.set_audience(db, [uuid.UUID(private["id"])], audience.id)
+    await db.commit()
+    parent = await create(owner, world.general, "Handbook", level_rank=0)
+    child = await create(owner, world.general, "Onboarding", level_rank=0, parent_id=parent["id"])
+    linked = await create(owner, world.general, "Linked page", level_rank=0)
+    restricted = await create(owner, world.general, "Restricted page", level_rank=30)
+    secret = await create(owner, world.secret, "Secret plan", level_rank=0)
+    mirror = await mirror_of(db, linked["id"])
+    await settle(
+        child["id"],
+        [
+            "See ",
+            ("cite", cited["id"]),
+            " and ",
+            ("mention", linked["id"]),
+            " and ",
+            ("cite", mirror.id),
+            " and ",
+            ("cite", above["id"]),
+            " and ",
+            ("mention", restricted["id"]),
+        ],
+    )
+    fact = await memory.create_fact(
+        db,
+        world.owner.principal,
+        body="We decided it",
+        title="Derived fact",
+        evidence_ids=[uuid.UUID(cited["id"]), mirror.id],
+    )
+    await db.commit()
+    uploaded = await owner.client.post(
+        f"/projects/{world.general}/attachments",
+        files={"file": ("diagram.txt", b"boxes and arrows", "text/plain")},
+        data={"level_rank": "0"},
+    )
+    assert uploaded.status_code == 201, uploaded.text
+    hidden_file = await owner.client.post(
+        f"/projects/{world.general}/attachments",
+        files={"file": ("salaries.txt", b"numbers", "text/plain")},
+        data={"level_rank": "30"},
+    )
+    assert hidden_file.status_code == 201
+    other = await create(owner, world.other_general, "Other workspace page", level_rank=0)
+    return {
+        "cited": cited,
+        "fact": fact,
+        "linked": linked,
+        "secret": secret,
+        "other": other,
+        "attachment": uploaded.json(),
+    }
+
+
+async def test_an_export_holds_what_the_requester_can_read(
+    api: Api, db: AsyncSession, world: World
+) -> None:
+    made = await content(db, world)
+    export = await build(await request(world.admin, world.acme))
+
+    state = await status_of(world.admin, export)
+    assert (state["status"], state["progress"]) == ("ready", 100)
+    assert "partial" not in state
+    assert state["counts"] == {
+        "pages": 4,
+        "databases": 0,
+        "memory_items": 2,
+        "facts": 1,
+        "whiteboards": 0,
+        "attachments": 1,
+    }
+    archive = await download(world.admin, export)
+    names = archive.namelist()
+
+    assert "pages/general/Handbook.md" in names
+    assert "pages/general/Handbook/Onboarding.md" in names
+    assert "pages/secret/Secret plan.md" in names
+    assert not any("Restricted" in name or "Other" in name for name in names)
+    onboarding = archive.read("pages/general/Handbook/Onboarding.md").decode()
+    assert '\ntitle: "Onboarding"\n' in onboarding
+    assert '\nlevel: "Public"\n' in onboarding
+    assert '\nauthor: "Olivia Owner"\n' in onboarding
+    assert f'citations: ["{made["cited"]["id"]}"]' in onboarding
+    assert f'mentions: ["{made["linked"]["id"]}"]' in onboarding
+    assert f"[Cited decision](memory:{made['cited']['id']})" in onboarding
+    # The mention and the citation of the page's mirror both link to its file.
+    assert onboarding.count("[Linked page](<../Linked page.md>)") == 2
+    assert onboarding.count("(not included in this export)") == 2
+    assert "Board minutes" not in onboarding
+
+    records = items_of(archive)
+    assert set(records) == {"Cited decision", "Derived fact"}
+    evidence = records["Derived fact"]["evidence"]
+    assert sorted(evidence, key=json.dumps) == sorted(
+        [{"item_id": made["cited"]["id"]}, {"page_id": made["linked"]["id"]}], key=json.dumps
+    )
+    assert records["Cited decision"]["level"] == "Public"
+    assert records["Cited decision"]["provenance"]["source_type"] == "manual"
+    attachment = made["attachment"]
+    assert archive.read(f"attachments/{attachment['id']}/diagram.txt") == b"boxes and arrows"
+    assert not any("salaries" in name for name in names)
+
+    manifest = json.loads(archive.read("manifest.json"))
+    assert manifest["format_version"] == 1
+    # Whether anything was left out is not said: it would reveal that it exists.
+    assert manifest["access_note"] == service.ACCESS_NOTE
+    assert "partial" not in manifest
+    assert {project["name"] for project in manifest["projects"]} == {"General", "Secret"}
+    assert [level["name"] for level in manifest["levels"]] == [
+        "Public",
+        "Internal",
+        "Restricted",
+        "Confidential",
+    ]
+    member = next(m for m in manifest["members"] if m["email"] == "viewer@example.com")
+    assert set(member) == {"name", "email", "role", "clearance_rank", "status"}
+    assert "Board minutes" not in json.dumps(manifest)
+
+    events = await api.audit(world.owner, world.acme, action="export.request")
+    assert [event["target_id"] for event in events] == [export["id"]]
+    [downloaded] = await api.audit(world.owner, world.acme, action="export.download")
+    assert downloaded["actor"]["user_id"] == str(world.admin.id)
+
+
+async def test_conversations_are_exported_only_as_what_they_add_to_the_memory_of_the_requester(
+    world: World,
+) -> None:
+    public = await create_channel(world.editor, world.general, "Launch", level_rank=0)
+    theirs = await create_channel(world.editor, world.general, "Reorg", is_private=True)
+    mine = await create_channel(world.admin, world.general, "Board", is_private=True)
+    for conversation, word in ((public, "kestrel"), (theirs, "heron"), (mine, "osprey")):
+        author = world.admin if conversation is mine else world.editor
+        await post(author, conversation, f"the {word} supplier is late")
+        await messaging_tasks.sync_memory.func(conversation_id=conversation["id"])
+
+    archive = await download(world.admin, await build(await request(world.admin, world.acme)))
+
+    everything = b"".join(archive.read(name) for name in archive.namelist()).decode(
+        errors="replace"
+    )
+    assert "kestrel" in everything
+    assert "osprey" in everything
+    # A private channel the requester is not in: neither its text nor its name or id.
+    assert "heron" not in everything
+    assert "Reorg" not in everything
+    assert theirs["id"] not in everything
+    # Only the memory holds conversation text: the conversations are not exported.
+    holding = {name for name in archive.namelist() if b"kestrel" in archive.read(name)}
+    assert holding == {"memory/items.jsonl"}
+
+
+async def test_the_owner_in_the_audience_gets_everything(db: AsyncSession, world: World) -> None:
+    await content(db, world)
+    export = await build(await request(world.owner, world.acme))
+
+    archive = await download(world.owner, export)
+
+    records = items_of(archive)
+    assert set(records) == {
+        "Cited decision",
+        "Board minutes",
+        "Direct conversation",
+        "Derived fact",
+    }
+    assert records["Direct conversation"]["restricted_to_audience"] is True
+    assert json.loads(archive.read("manifest.json"))["access_note"] == service.ACCESS_NOTE
+    assert "pages/general/Restricted page.md" in archive.namelist()
+
+
+async def test_only_the_requester_downloads_with_a_session(
+    api: Api, db: AsyncSession, world: World
+) -> None:
+    export = await build(await request(world.admin, world.acme))
+
+    assert (await world.owner.client.get(f"/exports/{export['id']}")).status_code == 404
+    await download(world.owner, export, 404)
+    token_client, _ = await api.token(world.admin)
+    response = await token_client.get(f"/exports/{export['id']}/download")
+    assert response.status_code == 403
+    assert (
+        await token_client.post(f"/workspaces/{world.acme}/exports", json={})
+    ).status_code == 403
+    await request(world.editor, world.acme, 403)
+    await request(world.outsider, world.acme, 404)
+    listed = await world.admin.client.get(f"/workspaces/{world.acme}/exports")
+    assert [item["id"] for item in listed.json()] == [export["id"]]
+    assert (await world.owner.client.get(f"/workspaces/{world.acme}/exports")).json() == []
+
+    # Losing the admin role stops the download.
+    response = await world.owner.client.patch(
+        f"/workspaces/{world.acme}/members/{world.admin.id}", json={"role": "editor"}
+    )
+    assert response.status_code == 200, response.text
+    await download(world.admin, export, 403)
+
+
+async def test_one_export_at_a_time_and_progress(db: AsyncSession, world: World) -> None:
+    export = await request(world.admin, world.acme)
+    assert (export["status"], export["download_path"]) == ("queued", None)
+    again = await request(world.admin, world.acme, 409)
+    assert again["code"] == "export.in_progress"
+    assert (await download(world.admin, export, 409))["code"] == "export.not_ready"
+
+    await build(export)
+    ready = await status_of(world.admin, export)
+    assert ready["download_path"] == f"/exports/{export['id']}/download"
+    assert ready["expires_at"] is not None
+    await request(world.admin, world.acme)
+
+
+async def test_a_person_prepares_two_exports_at_a_time(db: AsyncSession, world: World) -> None:
+    await request(world.owner, world.acme)
+    second = await request(world.owner, world.acme, project_id=world.general)
+
+    third = await request(world.owner, world.acme, 409, project_id=world.secret)
+
+    assert (third["code"], third["params"]) == ("export.too_many", {"limit": 2})
+    # Other people are not held back.
+    await request(world.admin, world.acme)
+    await build(second)
+    await request(world.owner, world.acme, project_id=world.secret)
+
+
+async def test_exports_expire_and_their_file_is_removed(
+    db: AsyncSession, world: World, storage_dir: Path
+) -> None:
+    export = await build(await request(world.admin, world.acme))
+    blob = storage_dir / "exports" / uuid.UUID(export["id"]).hex
+    assert blob.exists()
+
+    await db.execute(
+        update(Export)
+        .where(Export.id == uuid.UUID(export["id"]))
+        .values(expires_at=datetime.now(UTC) - timedelta(minutes=1))
+    )
+    await db.commit()
+    assert (await download(world.admin, export, 409))["code"] == "export.expired"
+
+    await tasks.expire_exports.func()
+
+    assert not blob.exists()
+    assert (await status_of(world.admin, export))["status"] == "expired"
+    assert (await download(world.admin, export, 409))["code"] == "export.expired"
+
+
+async def test_a_project_admin_exports_their_project(
+    api: Api, db: AsyncSession, world: World
+) -> None:
+    await create(world.owner, world.general, "General page", level_rank=0)
+    await create(world.owner, world.secret, "Secret plan", level_rank=0)
+    response = await world.owner.client.post(
+        f"/projects/{world.general}/members",
+        json={"user_id": str(world.editor.id), "role": "admin"},
+    )
+    assert response.status_code == 201, response.text
+
+    await request(world.editor, world.acme, 403)
+    await request(world.editor, world.acme, 404, project_id=world.secret)
+    await request(world.editor, world.other, 404, project_id=world.general)
+    export = await build(await request(world.editor, world.acme, project_id=world.general))
+
+    archive = await download(world.editor, export)
+    assert [name for name in archive.namelist() if name.startswith("pages/")] == [
+        "pages/general/General page.md"
+    ]
+    manifest = json.loads(archive.read("manifest.json"))
+    assert manifest["project_id"] == world.general
+    assert {project["name"] for project in manifest["projects"]} == {"General"}
+    assert "viewer@example.com" in {member["email"] for member in manifest["members"]}
+
+
+async def test_failures_are_explained(
+    db: AsyncSession, world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await create(world.owner, world.general, "Some page", level_rank=0)
+    monkeypatch.setattr(service, "limit_bytes", lambda: 10)
+    too_large = await build(await request(world.admin, world.acme))
+    state = await status_of(world.admin, too_large)
+    assert state["status"] == "failed"
+    assert state["error"]["code"] == "too_large"
+    assert "export one project at a time" in state["error"]["message"]
+    monkeypatch.undo()
+
+    stopped = await request(world.admin, world.acme)
+    response = await world.owner.client.patch(
+        f"/workspaces/{world.acme}/members/{world.admin.id}", json={"role": "viewer"}
+    )
+    assert response.status_code == 200
+    await build(stopped)
+    state = await status_of(world.admin, stopped)
+    assert (state["status"], state["error"]["code"]) == ("failed", "no_access")
+
+
+async def test_databases_and_whiteboards_are_exported_as_the_requester_reads_them(
+    db: AsyncSession, world: World
+) -> None:
+    owner = world.owner
+    customers = await create_database(owner, world.general, "Customers", level_rank=0)
+    stage = await add_property(owner, customers, "Stage", "text")
+    await create_row(owner, customers, "Acme Corp", values={stage["id"]: "Signed"})
+    await create_row(owner, customers, "Hidden Corp", level_rank=30, values={stage["id"]: "Lead"})
+    board = await create_board(owner, world.general, "Architecture", level_rank=0)
+    assert (await put_scene(owner, board, [label("t1", "Load balancer")])).status_code == 200
+    hidden_board = await create_board(owner, world.general, "Reorg", level_rank=30)
+    assert (await put_scene(owner, hidden_board, [label("t2", "Who leaves")])).status_code == 200
+
+    export = await build(await request(world.admin, world.acme))
+
+    state = await status_of(world.admin, export)
+    assert (state["counts"]["databases"], state["counts"]["whiteboards"]) == (1, 1)
+    archive = await download(world.admin, export)
+    names = archive.namelist()
+    rows = archive.read("pages/general/Customers.csv").decode().splitlines()
+    assert rows == ["Name,Stage", "Acme Corp,Signed"]
+    assert 'rows_file: "Customers.csv"' in page_file(archive, "general/Customers.md")
+    assert "pages/general/Customers/Acme Corp.md" in names
+    assert not any("Hidden" in name or "Reorg" in name for name in names)
+    scene = json.loads(archive.read("whiteboards/general/Architecture.json"))
+    assert (scene["id"], scene["level"]) == (board["id"], "Public")
+    assert [element["text"] for element in scene["elements"]] == ["Load balancer"]
+    assert "Who leaves" not in json.dumps([archive.read(name).decode() for name in names])
+
+
+async def test_a_workspace_that_requires_two_step_verification(
+    api: Api, db: AsyncSession, world: World
+) -> None:
+    await create(world.owner, world.general, "Policy", level_rank=0)
+    await require_two_step(world)
+
+    held = await request(world.admin, world.acme, 403)
+    assert held["code"] == "workspace.two_step_required"
+    export = await build(await request(world.owner, world.acme))
+
+    assert (await status_of(world.owner, export))["status"] == "ready"
+    archive = await download(world.owner, export)
+    assert "pages/general/Policy.md" in archive.namelist()

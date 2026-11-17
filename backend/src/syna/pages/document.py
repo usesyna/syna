@@ -379,3 +379,60 @@ def _append(parent: XmlElement | XmlFragment, nodes: list[Json]) -> None:
         for key, value in node.get("attrs", {}).items():
             element.attributes[key] = value
         _append(element, node.get("content", []))
+
+
+# --- Living blocks ----------------------------------------------------------
+
+LIVING_BLOCK = "livingBlock"
+LIVING_PLACEHOLDER = "This block is waiting to be refreshed."
+
+
+def _living_containers(node: XmlElement | XmlFragment) -> list[XmlElement]:
+    """The containers of the living blocks under ``node``, outermost first."""
+    found = []
+    for child in node.children:
+        if not isinstance(child, XmlElement):
+            continue
+        first = next((sub for sub in child.children if isinstance(sub, XmlElement)), None)
+        if child.tag == "blockContainer" and first is not None and first.tag == LIVING_BLOCK:
+            found.append(child)
+        else:
+            found.extend(_living_containers(child))
+    return found
+
+
+def blank_living_blocks(doc: Doc, rule_ids: set[str] | None = None) -> bool:
+    """Replace what living blocks hold by a placeholder, pending a refresh; all, or a rule's.
+
+    Generated content is only as readable as its sources are now: a revision
+    never serves it, and a block whose sources changed waits for its rule.
+    Returns whether anything changed.
+    """
+    changed = False
+    with doc.transaction():
+        for container in _living_containers(_fragment(doc)):
+            elements = [child for child in container.children if isinstance(child, XmlElement)]
+            block = elements[0]
+            if rule_ids is not None and block.attributes.get("ruleId") not in rule_ids:
+                continue
+            group = next((child for child in elements[1:] if child.tag == "blockGroup"), None)
+            if group is None:
+                group = container.children.append(XmlElement("blockGroup"))
+            for key, value in (("updatedAt", ""), ("sources", "[]"), ("status", "pending")):
+                block.attributes[key] = value
+            if "contentHash" in block.attributes:
+                del block.attributes["contentHash"]
+            del group.children[:]
+            _append(group, [_placeholder()])
+            changed = True
+    return changed
+
+
+def _placeholder() -> Json:
+    style = {"backgroundColor": "default", "textColor": "default", "textAlignment": "left"}
+    paragraph = {
+        "type": "paragraph",
+        "attrs": style,
+        "content": [{"type": "text", "text": LIVING_PLACEHOLDER}],
+    }
+    return {"type": "blockContainer", "attrs": {"id": str(uuid.uuid4())}, "content": [paragraph]}

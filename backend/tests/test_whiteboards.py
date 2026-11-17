@@ -912,3 +912,39 @@ async def test_a_trashed_whiteboard_is_not_mirrored_until_it_is_restored(
     mirror = await mirror_of(db, board)
     assert mirror.trashed_at is None
     assert mirror.body == "Written before the trash"
+
+
+async def test_moving_a_whiteboard_into_a_wider_project_is_confirmed(
+    api: Api, world: World
+) -> None:
+    board = await create(world.owner, world.secret, "Roadmap", level_rank=0)
+    url = f"/whiteboards/{board['id']}/move"
+    preview = await world.owner.client.post(
+        url, json={"project_id": world.general, "dry_run": True}
+    )
+    assert preview.status_code == 200, preview.text
+    change = preview.json()["move_change"]
+    # The editor and the viewer gain access; the owner and the admin already have it.
+    assert (change["gained_total"], change["items"], change["widening"]) == (2, 1, True)
+    assert preview.json()["project_id"] == world.secret
+
+    refused = await world.owner.client.post(url, json={"project_id": world.general})
+    assert (refused.status_code, refused.json()["code"]) == (
+        409,
+        "whiteboard.widening_confirmation_required",
+    )
+    assert refused.json()["params"]["move_change"] == change
+    token, _ = await api.token(world.owner)
+    through_token = await token.post(
+        url, json={"project_id": world.general, "confirm_widening": True}
+    )
+    assert through_token.json()["code"] == "auth.session_required"
+    assert (await world.viewer.client.get(f"/whiteboards/{board['id']}")).status_code == 404
+
+    moved = await world.owner.client.post(
+        url, json={"project_id": world.general, "confirm_widening": True}
+    )
+    assert (moved.status_code, moved.json()["project_id"]) == (200, world.general), moved.text
+    assert (await world.viewer.client.get(f"/whiteboards/{board['id']}")).status_code == 200
+    back = await token.post(url, json={"project_id": world.secret})
+    assert (back.status_code, back.json()["move_change"]["widening"]) == (200, False)

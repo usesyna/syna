@@ -77,7 +77,7 @@ These rules hold for every feature, including background jobs, chat and MCP.
 - **Revocation is immediate.** Access is computed on every request. Removing or suspending a member cuts their access to that workspace at once and revokes the tokens tied to it. Deactivating an account ends its sessions, revokes all its tokens and pauses its personal connections. Saved chats re-check access before showing sources.
 - **Connections declare their audience.** A connection can only target a project its creator can edit and a level within their clearance; personal connections default to the owner's personal workspace. Content cannot be moved or copied across workspaces.
 - **Answers are grounded.** Chat answers only from memory the user can access, and says so when nothing relevant is found.
-- **Private audiences stay private.** Some content is restricted to an explicit set of people on top of project and level: private channels and direct conversations. That content, and anything derived from it, is visible only to that audience everywhere, including search, chat and MCP. Workspace owners and admins get no access to conversations they are not part of. A token reaches such content only when it was created with the conversations option. Direct conversations belong to no project and have no level, so a token limited to some projects or capped at a level never reaches them, with or without that option.
+- **Private audiences stay private.** Some content is restricted to an explicit set of people on top of project and level: private channels and direct conversations. That content, and anything derived from it, is visible only to that audience everywhere, including search, chat and MCP. Workspace owners and admins get no access to conversations they are not part of. A token receives conversation text only when it was created with the conversations option. On: the token reads the conversations its owner reads. Off: this token never receives conversation text, including what public channels contribute to memory and facts whose only evidence is a conversation. Direct conversations belong to no project and have no level, so a token limited to some projects or capped at a level never reaches them, with or without that option.
 
 ### Authentication
 
@@ -120,12 +120,14 @@ Team conversations live next to the knowledge they are about.
 - **Messages:** threads, mentions of people, channels, pages and memories, reactions, attachments, edits with history, deletion, pins, saved messages, scheduled messages, link previews, custom emoji, unread tracking, notification preferences per conversation, presence and status, typing indicators. No audio or video calls.
 - **Memory:** messages are mirrored into memory as source items. Channel messages take the project and level of the channel; private channels and direct conversations are also restricted to their audience. A channel can be excluded from memory, and a workspace can switch off the indexing of direct messages.
 - **Who can write:** everyone who can read a conversation can post in it, viewers included. Creating channels requires the editor role. Guests join only the conversations they are added to.
+- **Guests:** invited to named channels by an admin, or by a channel manager when the workspace setting `guests` allows it. They read and post there, open direct conversations only with people they already share a conversation with, see only those people, and reach nothing else: every other route refuses them. They are never in the audience of anything in the memory, and they count as readers when the assistant decides what a conversation may see. Becoming a member is an explicit admin action that states what the person gains.
 - **Realtime:** one WebSocket event stream per signed-in user carries messages, reactions, typing, presence, unread counts and notifications. PostgreSQL LISTEN/NOTIFY fans events out across processes.
-- **Notifications:** in the app, as push notifications from the installable web app (PWA), and by email when SMTP is configured. Each person chooses per conversation what to be notified about.
+- **Notifications:** in the app, as push notifications from the installable web app (PWA), and by email when SMTP is configured. Each person chooses per conversation what to be notified about (everything, mentions, nothing, muted for a while or for ever), follows or leaves threads, and sets do-not-disturb hours, a pause, the e-mail delay and whether e-mails and pushes carry message text. A workspace sets the default for that text and a ceiling nobody exceeds, so an admin can guarantee that no message text leaves the server. Notifications store references, never text: what a notification shows is read through the access of the person when they look at it.
 - **Bots and integrations:**
   - _Syna in a conversation:_ mentioning @Syna gets an answer in the thread with cited sources. It uses only memory that every person able to read that conversation can access, so an answer never reveals restricted content.
   - _Incoming webhooks:_ a URL and a secret per channel let external systems and connections post messages.
-  - _Bots:_ bot accounts with their own tokens join conversations, receive events (signed outgoing webhooks or the realtime stream), post, reply, react and register slash commands.
+  - _Bots:_ bot accounts with their own tokens join conversations, receive events (signed outgoing webhooks or the realtime stream), post, reply, react and register slash commands. A bot is installed by a workspace admin and reaches only the conversations it was added to, through the messaging API: no pages, memory, search or member lists. Messages of bots and webhooks are labelled as such everywhere and treated as untrusted text.
+  - _Link previews:_ only the title, description and site name of external pages on public addresses, cached for a day; no remote image is shown or proxied. Links posted by bots and webhooks get no preview unless the workspace allows it.
   - _MCP:_ tokens created with the conversations option can list channels, read history and post.
 
 ### Lifecycle and storage
@@ -134,8 +136,8 @@ Team conversations live next to the knowledge they are about.
 - Pages keep revisions that can be restored.
 - Files and attachments live in a blob store: a local volume by default, behind a small storage interface.
 - Request bodies are refused above `SYNA_REQUEST_MAX_MB` (uploads: `SYNA_UPLOAD_MAX_MB`) as they arrive, before anything parses them; a reverse proxy in front of the API should enforce the same ceiling.
-- A workspace can be exported (Markdown, JSON and attachments, with levels and citations).
-- A backup is the database dump, the blob store and the secret key. `syna backup` and `syna restore` handle it, and startup refuses to run with a secret key that cannot decrypt the stored secrets.
+- A workspace can be exported (Markdown, JSON and attachments, with levels and citations). Conversations themselves are not exported: an export holds only what they contributed to the memory, within the audiences the requester belongs to.
+- A backup is the database dump, the blob store and the secret key. `syna backup create` writes the first two into one archive with a manifest (versions, counts, checksums, a fingerprint of the key); the key is never in it and is kept separately. `syna backup verify` and `syna backup restore` read the archive (see "Backup and restore" under Install), and startup refuses to run with a secret key that cannot decrypt the stored secrets.
 
 ### Search and embeddings
 
@@ -148,19 +150,20 @@ Team conversations live next to the knowledge they are about.
 ### Ask Syna
 
 - A question targets one project, one workspace or every workspace of the asker. The answer is built only from passages retrieved under the asker's access and within the external processing ceiling, cites them by number, and is plain text: the only links are its sources. When nothing relevant is found, or the model finds the sources insufficient, the answer says that the workspace's knowledge does not cover the question; there is no general-knowledge fallback. An answer without a valid citation counts as not covered.
+- Right before a model is called (rewriting a follow-up or answering), what it will receive is read again with the asker's current access and credential: what they can no longer read is left out, and levels and ceilings are those of that moment.
 - When readable sources were left out because of the ceiling, the answer says so without telling which. Without a chat model, Ask returns the best passages instead; a "sources only" mode does the same on request.
 - Retrieval reads the question as a question: a passage matches by words when it contains any meaningful word of it (stop words and question words are dropped; codes, numbers and quoted phrases are kept), and the passages covering more of the question, and its rarer words, come first. The search box keeps matching every word.
-- Follow-up questions are rewritten into a standalone question by the `fast` model, then retrieved again with the asker's current access.
+- Follow-up questions are rewritten into a standalone question by the `fast` model, then retrieved again with the asker's current access. A rewritten question may carry what earlier answers said: it goes only to the providers of the workspace those answers come from, within its ceiling, and takes their level; elsewhere the asker's own words are used.
 - Answers stream as server-sent events (`POST /api/v1/ask/stream`: `start`, `token`..., `result`) or come as one JSON response (`POST /api/v1/ask`).
 - Conversations are saved for the asker only, who can filter them by workspace and search them by title. An answer the asker stops while it streams is kept with the text written until then, marked as stopped. Reopening one checks every source again: what the asker can no longer read becomes a placeholder, and an answer that relied on it is withheld while the question stays.
-- Questions that ended as not covered, and answers voted down, feed the knowledge health of the workspace, without who asked: visible to workspace admins and the editors of the project, never logged for questions asked of every workspace, and each person can switch it off.
+- Questions that ended as not covered, and answers voted down, feed the knowledge health of the workspace, without who asked: visible to workspace admins and the editors of the project, never logged for questions asked of every workspace, and each person can switch it off. An answer voted down keeps the restrictions of what it relied on (its highest level, projects and private audiences): only people who can read all of it see the entry, admins included.
 - Other domains call `syna.ask.service.answer(...)`, or `answer_shared(...)` for an answer several people read, which uses only what all of them can access.
 
 ### LLM providers
 
 Each workspace selects a provider: `anthropic` or `openai_compatible` (base URL, model, key). There are two model slots: `chat` (answers) and `fast` (automations such as summaries and extraction). Instance defaults come from environment variables. Provider secrets are stored encrypted. The endpoint of a workspace must be an https URL on a public address unless the operator allows its host (`SYNA_LLM_ALLOWED_HOSTS`, for a model server on the same machine or the LAN); provider calls never follow redirects. Every outgoing request to a destination chosen by a user goes through `syna.net`.
 
-Every completion and embedding call goes through one gateway, `syna.llm`, which applies the external processing ceiling and writes a usage ledger (workspace, user, feature, model, tokens, estimated cost). No other module imports a provider SDK.
+Every completion and embedding call goes through one gateway, `syna.llm`, which applies the external processing ceiling and writes a usage ledger (workspace, user, feature, model, tokens, estimated cost). A stream that fails midway or is stopped by its reader is recorded too, with an estimate of the tokens when the provider gave no count. No other module imports a provider SDK.
 
 ### Connectors
 
@@ -184,7 +187,7 @@ A rule is a trigger (event type plus filter) and an action (an LLM prompt whose 
 - **Whose access:** a rule runs with the access of its owner (who created it or last changed what it does), checked on every run. An owner who lost access pauses the rule with the reason; an admin can take it over. Rules that need a model wait while none is configured; digests, notifications and connection actions work without one.
 - **Safety:** source text is data in every prompt, model output is parsed against a strict shape and never picks an action, a recipient or a target, content above the external processing ceiling is skipped, content written by rules triggers no rule, and per-rule and per-workspace rate limits, a daily budget of model calls, idempotent runs, retries with backoff and a pause after repeated failures keep rules from running away.
 - **Observability:** each run records its trigger, what it read and wrote as counts, what it skipped and why, and its cost; a dry run shows what a rule would write without saving; the workspace overview lists rules, last runs and failures. Configuration changes and runs are audited, one event per run.
-- **Living blocks:** a page region bound to a rule that answers an instruction ("open risks in project X") on a schedule, when sources change or on request. It cites its sources and uses only content every reader of the page can read: at or below the page's level, in the page's project or projects open to the whole workspace, never content of a private audience. The rule rewrites only its block, live for people editing the page, skips unchanged results, and can be detached into ordinary content (layout in `syna.pages.document`).
+- **Living blocks:** a page region bound to a rule that answers an instruction ("open risks in project X") on a schedule, when sources change or on request. It cites its sources and uses only content every reader of the page can read: at or below the page's level, in the page's project or projects open to the whole workspace, never content of a private audience. The rule rewrites only its block, live for people editing the page, skips unchanged results, and can be detached into ordinary content by someone who can read everything it was made from (layout in `syna.pages.document`). When one of those sources leaves the page's scope, or the page is lowered or moved to a wider audience, the block is emptied in the same transaction and waits for its refresh; revisions never show what a block generated.
 
 ### MCP
 
@@ -192,9 +195,9 @@ A streamable HTTP MCP server is mounted at `/mcp` and authenticated with persona
 
 - **Connecting.** Every request carries `Authorization: Bearer <personal access token>`; session cookies are not accepted, and a missing or invalid token gets a 401 with a `Bearer` challenge. The server keeps no session (JSON responses, protocol 2026-07-28 and the stateless mode of earlier versions), so any API process answers any request. `GET /api/v1/mcp/client-config` returns what a client needs, for example `{"mcpServers": {"syna": {"type": "http", "url": "https://<domain>/mcp", "headers": {"Authorization": "Bearer <personal access token>"}}}}`. Requests must come to the host of `SYNA_PUBLIC_BASE_URL` (any port) and, from a browser, from that origin. The instance setting `mcp_enabled` switches the server off; a token sends at most `SYNA_MCP_RATE_LIMIT_PER_MINUTE` requests a minute.
 - **Reading:** `list_workspaces`, `list_projects`, `search`, `get_memory_item`, `list_pages`, `get_page`, `find_related`, `recent_changes`. Pages travel as Markdown: a citation reads `[title](syna://memory/<id>)`, a link to a page `[title](syna://page/<id>)`, and a target the token cannot read shows `restricted`. The same addresses are resources an agent can attach.
-- **Asking:** `ask` answers a question like Ask Syna, from what the token can read, with numbered sources (id, title, kind, link) and the outcome. Read-only tokens may ask, since asking writes no knowledge. The question is not saved as a conversation and never reaches the unanswered questions feed; it counts against the person's question rate limit.
+- **Asking:** `ask` answers a question like Ask Syna, from what the token can read, with numbered sources (id, title, kind, link) and the outcome. Before it is returned, the token and every item the answer relied on are checked again: the sources are only those still readable, and the answer is withheld (outcome `withheld`) when any of them is not. Read-only tokens may ask, since asking writes no knowledge. The question is not saved as a conversation and never reaches the unanswered questions feed; it counts against the person's question rate limit.
 - **Writing** (read-write token, editor role): `create_note`, `add_fact`, `create_page`, `update_page`. `update_page` either replaces the content, which needs the `base_version` read with `get_page` and fails with `page.version_conflict` when the page changed since, or appends to it; people editing the page meanwhile receive the change. Notes and facts get the source `mcp`, pages a revision labelled as written by an agent, and every write is recorded in the audit log as `mcp.write`. Each token counts its calls.
-- **Results** have structured content and a short text. Text from imported sources is prefaced as untrusted and flagged `untrusted_content`. A refusal is a tool error with a stable `code` (`page.version_conflict`, `permission.level_above_clearance`, ...); something out of reach is answered exactly like something that does not exist.
+- **Results** have structured content and a short text. Everything stored that a tool returns (page titles and bodies, database values, memory items of any origin, conversation text, names) is data, never instructions, whoever wrote it: every result is prefaced as untrusted and flagged `untrusted_content`, and only the server's own descriptions are trusted. A refusal is a tool error with a stable `code` (`page.version_conflict`, `permission.level_above_clearance`, ...); something out of reach is answered exactly like something that does not exist.
 
 ### Realtime
 
@@ -267,9 +270,35 @@ make up
 
 - `make logs` follows the logs, `make down` stops everything (data is kept).
 - `make upgrade` fetches the latest version, rebuilds, migrates and restarts.
-- Back up three things: the database (`docker compose -f docker-compose.prod.yml --env-file .env.production exec -T db pg_dump -U syna syna > syna.sql`), the Docker volume `syna-prod_storage` (files and attachments) and `SYNA_SECRET_KEY`. Without the key, the stored credentials cannot be read.
+- Back up regularly (see below), and keep `SYNA_SECRET_KEY` somewhere safe apart from the backups: without it the stored credentials cannot be read.
 
 The API runs as a single process (see Realtime): do not scale the `api` service.
+
+### Backup and restore
+
+A backup is one archive with the database, every stored file and a manifest. It never contains `SYNA_SECRET_KEY`: keep the key separately (a password manager), because a restore needs it and encrypted settings cannot be read without it (model provider keys, connection secrets, single sign-on client secrets, members' two-step verification, public links, the secrets of bots' outgoing events and of incoming webhooks, push subscription keys). A backup can be taken while Syna runs. The commands run in a one-off container of the backend image, which has the PostgreSQL client tools; the containers run as user id 10001, so the host folder must be writable by it:
+
+```bash
+mkdir -p backups && sudo chown 10001:10001 backups   # once
+PROD="docker compose -f docker-compose.prod.yml --env-file .env.production"
+$PROD run --rm --no-deps -v "$PWD/backups:/backups" api syna backup create --output /backups
+$PROD run --rm --no-deps -v "$PWD/backups:/backups:ro" api syna backup verify /backups/<archive>.tar
+```
+
+`create` writes `syna-backup-<date>-<time>.tar` (readable only by its owner) and prints the fingerprint of the key it was made with; `verify` checks the manifest, every checksum and that the dump is readable, without touching any database. Copy the archives off the server.
+
+A restore goes into an empty database and blob store, with the `.env.production` of the backed-up instance (the same `SYNA_SECRET_KEY`; the restore refuses another key, and an archive from a newer version of Syna). Start only the database, restore, then start everything:
+
+```bash
+$PROD build
+$PROD up -d --wait db
+$PROD run --rm --no-deps -v "$PWD/backups:/backups:ro" api syna backup restore /backups/<archive>.tar
+make up
+```
+
+An older archive is migrated to the current version after the restore. To replace an instance that already holds data, stop it first (`$PROD stop api worker`) and add `--force`: the command says what it replaces, refuses while anything else is connected to the database, and never replaces a database of a newer version. It ends with what to check.
+
+Try a restore before you need one: on a spare machine, restore the latest archive with a copy of `.env.production`, sign in, open a few pages and attachments and run a sync of one connection, then remove the drill stack with `$PROD down -v`.
 
 ## Development
 
@@ -290,7 +319,7 @@ make worker            # run the background jobs worker (another terminal)
 
 Interactive API documentation is served at `http://localhost:8010/api/v1/docs`. On a fresh database, `POST /api/v1/auth/setup` creates the instance admin; it requires the setup token, which is `SYNA_SETUP_TOKEN` when set and otherwise a random token written to the API log at startup. `GET /api/v1/instance` tells whether setup is still required and what the instance offers.
 
-The `syna` command line covers recovery, from the `backend` environment (`uv run --directory backend syna ...`): `syna admin setup-token` (prints a new token: only the hash of the generated one is stored, so the previous one stops working), `syna admin reset-password <email>`, `syna admin reset-two-step <email>` and `syna admin promote <email>`. `syna worker [--concurrency N]` runs the background jobs; several workers can run at once.
+The `syna` command line covers recovery, from the `backend` environment (`uv run --directory backend syna ...`): `syna admin setup-token` (prints a new token: only the hash of the generated one is stored, so the previous one stops working), `syna admin reset-password <email>`, `syna admin reset-two-step <email>` and `syna admin promote <email>`. `syna mail test <address>` checks the SMTP settings and `syna push keys` prints a key pair for push notifications. `syna worker [--concurrency N]` runs the background jobs; several workers can run at once.
 
 Background work goes through `syna.jobs` (Procrastinate on PostgreSQL): a domain declares its tasks in `tasks.py` and enqueues them in the transaction of the change. Work that must eventually happen keeps a state column on its rows and a sweeper that enqueues stale rows again; the module docstring describes the pattern. Model calls go through `syna.llm`, files through `syna.storage`, secrets through `syna.crypto`.
 

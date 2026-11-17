@@ -6,7 +6,8 @@ before authentication too, so an endpoint cannot bound an upload on its own.
 at once when ``Content-Length`` announces it, and as soon as the bytes received
 pass the limit when it is sent in chunks. Routes that take files or large
 documents get their own limit (``main.BODY_LIMITS``: uploads, imports,
-whiteboard scenes), every other request ``SYNA_REQUEST_MAX_MB``. The reverse
+whiteboard scenes), quick capture a smaller one (1 MB), every other request
+``SYNA_REQUEST_MAX_MB``. The reverse
 proxy should apply the same ceiling (see the README).
 """
 
@@ -20,8 +21,16 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from syna.config import get_settings
 
 MB = 1024 * 1024
+
+# Scheduled messages waiting to be sent, per person.
+MAX_SCHEDULED_MESSAGES_PER_PERSON = 100
+# A custom emoji: the bytes of its image, and its width and height in pixels.
+EMOJI_MAX_BYTES = 128 * 1024
+EMOJI_MAX_PIXELS = 128
 # Room for the multipart envelope and the form fields around an uploaded file.
 MULTIPART_ENVELOPE = 64 * 1024
+# The body of a request to the incoming webhook of a channel (``syna.messaging.hooks``).
+INCOMING_WEBHOOK_MAX_BYTES = 256 * 1024
 
 
 class BodyTooLarge(HTTPException):
@@ -94,3 +103,20 @@ class BodySizeLimitMiddleware:
             headers={"Connection": "close"},
         )
         await response(scope, receive, send)
+
+
+# --- The realtime event stream (``syna.realtime``) --------------------------
+
+# Streams one person may hold open on one API process (tabs, devices), and all the
+# streams of the process. Over the first the stream closes with 4429, over the
+# second with 1013 (try again later).
+STREAM_CONNECTIONS_PER_PERSON = 20
+STREAM_CONNECTIONS_PER_PROCESS = 10_000
+# Frames a client may send over a window of seconds: per stream and per person over
+# all their streams. Over either the stream that sent it closes with 4429.
+STREAM_FRAMES_WINDOW = 10.0
+STREAM_FRAMES_PER_CONNECTION = 100
+STREAM_FRAMES_PER_PERSON = 300
+# Seconds between two presence changes stored for one stream: the changes asked
+# for meanwhile collapse into the last one.
+STREAM_PRESENCE_INTERVAL = 1.0

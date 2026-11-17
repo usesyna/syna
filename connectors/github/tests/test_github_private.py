@@ -1,7 +1,5 @@
 """What happens to private and internal repositories, in each of the three modes."""
 
-import time
-
 import pytest
 from github_fakes import (
     API,
@@ -10,6 +8,7 @@ from github_fakes import (
     add_releases,
     comment,
     commit_sha,
+    connect,
     connect_all,
     delivery,
     github,
@@ -19,11 +18,14 @@ from github_fakes import (
     repository,
     repository_with_files,
 )
-from syna_connector_sdk import ItemDelete, ItemUpsert, PermissionLostError, RateLimitedError
+from syna_connector_github.mapping import Repository, issue_item
+from syna_connector_sdk import ItemDelete, ItemUpsert, PermissionLostError
 from syna_connector_sdk.testing import MockSource
 
 C1 = commit_sha("one")
 ISSUES = "/repos/octo/app/issues"
+# Everything a repository left: its ids start with its numeric id.
+GONE = [ItemDelete(f"{REPO_ID}#", prefix=True), ItemDelete(f"{REPO_ID}:", prefix=True)]
 
 
 def repo(**fields):
@@ -73,7 +75,7 @@ async def test_a_repository_that_turns_private_is_stored_again_as_restricted():
     result = await connect_all(source, private_repositories="restricted").pull(first.cursor)
 
     # Removed at once, then read again, so that what was stored openly is restricted now.
-    assert result.deletes == [f"{REPO_ID}:repository", f"{REPO_ID}:files", f"{REPO_ID}:releases"]
+    assert result.events[: len(GONE)] == GONE
     assert "since" not in queries(source, ISSUES)[0]
     assert [item.type for item in result.upserts] == ["issue", "comment", "document", "release"]
     assert all(item.restricted for item in result.upserts)
@@ -128,7 +130,7 @@ async def test_a_repository_that_turns_private_is_removed_in_skip_mode():
 
     assert result.upserts == []
     # Each item goes with its parent, comments with their issue: nothing is listed.
-    assert result.deletes == [f"{REPO_ID}:repository", f"{REPO_ID}:files", f"{REPO_ID}:releases"]
+    assert result.events[: len(GONE)] == GONE
     assert result.cursor == {"repositories": {"octo/app": {"skipped": True}}}
     assert queries(source, ISSUES) == []
 
@@ -140,34 +142,14 @@ async def test_a_repository_that_turns_private_is_removed_in_skip_mode():
     assert "skipped" not in back.cursor["repositories"]["octo/app"]
 
 
-async def test_a_removal_interrupted_by_a_rate_limit_resumes():
-    def minute(index: int) -> str:
-        return f"2026-03-01T{index // 60:02d}:{index % 60:02d}:00Z"
-
+async def test_a_removal_lists_nothing_even_for_issues_stored_by_an_earlier_version():
+    # A cursor of an earlier version: its issues were stored without the repository as parent.
     imported = {"repositories": {"octo/app": {"issues": "2026-02-01T10:00:00Z"}}}
-    source = github(issues=[issue(n, minute(n)) for n in range(1, 101)], private=True)
-    source.add(
-        "GET",
-        f"{API}{ISSUES}",
-        params={"since": minute(100)},
-        status=403,
-        json={"message": "API rate limit exceeded"},
-        headers={"X-RateLimit-Remaining": "0", "X-RateLimit-Reset": str(int(time.time()) + 3600)},
-    )
-    stopped = await connect_all(source, private_repositories="skip").pull(
-        imported, raise_errors=False
-    )
-    assert isinstance(stopped.error, RateLimitedError)
-    # What has a parent goes first; issues stored by an earlier version are listed.
-    scopes = [f"{REPO_ID}:repository", f"{REPO_ID}:files", f"{REPO_ID}:releases"]
-    assert stopped.deletes[:3] == scopes
-    assert len(stopped.deletes) == 103
-    assert stopped.cursor["repositories"]["octo/app"]["forgetting"] == minute(100)
-
-    rest = github(issues=[issue(100, minute(100)), issue(101, minute(101))], private=True)
-    result = await connect_all(rest, private_repositories="skip").pull(stopped.cursor)
-    assert queries(rest, ISSUES)[0]["since"] == minute(100)
-    assert result.deletes == [*scopes, f"{REPO_ID}#100", f"{REPO_ID}#101"]
+    source = github(issues=[issue(n) for n in range(1, 101)], private=True)
+    result = await connect_all(source, private_repositories="skip").pull(imported)
+    assert result.events[: len(GONE)] == GONE
+    assert result.deletes == [f"{REPO_ID}#", f"{REPO_ID}:"]
+    assert [request.url.path for request in source.requests] == ["/repos/octo/app"]
     assert result.cursor == {"repositories": {"octo/app": {"skipped": True}}}
 
 
@@ -235,13 +217,63 @@ async def test_a_sync_that_finds_the_repository_private_revokes_before_storing_i
         first.cursor
     )
     events = [event for event in result.events if isinstance(event, ItemUpsert | ItemDelete)]
-    assert events[0] == ItemDelete(f"{REPO_ID}:repository")
+    assert events[:2] == GONE
     first_upsert = next(i for i, event in enumerate(events) if isinstance(event, ItemUpsert))
     assert not [event for event in events[first_upsert:] if isinstance(event, ItemDelete)]
 
     memory = Memory().apply(first.events).apply(result.events)
     assert len(memory.items) == 6
     assert all(item.restricted for item in memory.items.values())
+
+
+async def stranded(memory: Memory) -> Memory:
+    """Add what the parents of a repository do not reach."""
+    # A comment delivered before its issue was ever imported.
+    orphan = await connect_all(MockSource()).webhook(
+        delivery(
+            "issue_comment", {"action": "created", "issue": issue(77), "comment": comment(977, 77)}
+        )
+    )
+    # An issue an earlier version stored, without the repository as parent.
+    legacy = issue_item(Repository.from_api(repository()), issue(78), pull_request=False)
+    memory.apply(orphan.events)
+    memory.apply([ItemUpsert(legacy.model_copy(update={"parent_external_id": None}))])
+    assert {f"{REPO_ID}#comment-977", f"{REPO_ID}#78"} <= set(memory.items)
+    return memory
+
+
+async def other_repository() -> dict:
+    source = github(
+        issues=[issue(1, repo="octo/lib")],
+        comments=[comment(5, 1, repo="octo/lib")],
+        repo="octo/lib",
+        repo_id=42,
+    )
+    result = await connect(source, repositories=["octo/lib"]).pull()
+    return {item.external_id: item for item in result.upserts}
+
+
+async def test_privatisation_removes_comments_without_their_issue_and_legacy_issues():
+    first = await connect_all(everything()).pull()
+    memory = await stranded(Memory().apply(first.events))
+    other = await other_repository()
+    memory.items.update(other)
+
+    result = await connect_all(MockSource(), private_repositories="skip").webhook(privatized())
+    assert memory.apply(result.events).items == other
+
+
+async def test_a_repository_gone_removes_comments_without_their_issue_and_legacy_issues():
+    first = await connect_all(everything()).pull()
+    memory = await stranded(Memory().apply(first.events))
+    other = await other_repository()
+    memory.items.update(other)
+
+    source = MockSource()
+    source.add("GET", f"{API}/repos/octo/app", status=404, json={"message": "Not Found"})
+    result = await connect_all(source).pull(first.cursor, raise_errors=False)
+    assert isinstance(result.error, PermissionLostError)
+    assert memory.apply(result.events).items == other
 
 
 @pytest.mark.parametrize("status", [403, 404])

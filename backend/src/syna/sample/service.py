@@ -22,8 +22,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, jobs
 from syna.ask import conversations as ask_conversations
-from syna.auth.models import User
+from syna.auth.models import User, UserKind
 from syna.errors import ApiError, raise_on_unique
+from syna.messaging.integration_models import Bot
 from syna.sample import content, documents, memory
 from syna.sample.content import OWNER, SampleContext
 from syna.sample.contributions import CONTRIBUTIONS
@@ -196,10 +197,11 @@ async def remove_sample_workspace(session: AsyncSession, workspace_id: uuid.UUID
     workspace: pages with their databases, rows, views and templates, comment
     threads, public links, saved answers and the unanswered questions, rules
     with their runs and living blocks, tokens limited to it, conversations with
-    their messages, members, audiences and stored events), the blobs of its
-    files first: deleting a blob is idempotent, so a failure leaves a
-    workspace that can be removed again. Saved answers asked elsewhere keep no
-    excerpt or answer built on its items, as when an item is purged.
+    their messages, members, audiences and stored events, bots with their
+    accounts, webhooks, scheduled messages, custom emoji and notifications), the
+    blobs of its files first: deleting a blob is idempotent, so a failure
+    leaves a workspace that can be removed again. Saved answers asked elsewhere
+    keep no excerpt or answer built on its items, as when an item is purged.
     """
     workspace = await session.scalar(
         select(Workspace).where(Workspace.id == workspace_id).with_for_update()
@@ -221,6 +223,13 @@ async def remove_sample_workspace(session: AsyncSession, workspace_id: uuid.UUID
     await session.execute(
         delete(Attachment).where(
             Attachment.workspace_id == workspace_id, Attachment.project_id.is_(None)
+        )
+    )
+    # The accounts its bots act through, with their tokens: a bot lives in one workspace.
+    await session.execute(
+        delete(User).where(
+            User.id.in_(select(Bot.user_id).where(Bot.workspace_id == workspace_id)),
+            User.kind == UserKind.BOT,
         )
     )
     await ask_conversations.forget_workspace(session, workspace_id)

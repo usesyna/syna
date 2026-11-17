@@ -24,6 +24,7 @@ from syna import events, permissions
 from syna.auth.models import User
 from syna.config import get_settings
 from syna.memory.access import (
+    CONVERSATION_SOURCE_TYPE,
     audience_size,
     get_manageable,
     get_readable,
@@ -176,6 +177,14 @@ def _item_hash(item: MemoryItem) -> str:
 def _ensure_not_page(item: MemoryItem) -> None:
     if item.kind is MemoryKind.PAGE:
         raise RuleViolation("This item mirrors a page: change the page instead")
+
+
+def _ensure_not_mirror(item: MemoryItem) -> None:
+    """The project, level and audience of what mirrors a conversation are the
+    conversation's, changed only through it."""
+    _ensure_not_page(item)
+    if item.source_type == CONVERSATION_SOURCE_TYPE and item.kind is MemoryKind.SOURCE:
+        raise RuleViolation("This item mirrors a conversation: change the conversation instead")
 
 
 def _ensure_fact(item: MemoryItem) -> None:
@@ -652,28 +661,35 @@ async def upsert_source_item(
 
 
 async def delete_source_item(
-    session: AsyncSession, *, connection_id: uuid.UUID, external_id: str, purge: bool = False
+    session: AsyncSession,
+    *,
+    connection_id: uuid.UUID,
+    external_id: str,
+    purge: bool = False,
+    prefix: bool = False,
 ) -> int:
     """The source deleted an item: remove it with its descendants (by parent).
 
     The children of a parent that was never stored (a channel, a page the
     connection does not import) go too: they name it as ``parent_external_id``.
-    By default they move to the trash, where they are hidden from every reader
-    and purged after the retention; ``purge=True`` deletes them at once. Returns
-    the number of rows affected, 0 when the external id is unknown.
+    With ``prefix``, every item whose external id (or missing parent's) starts
+    with ``external_id`` is removed that way. By default they move to the
+    trash, where they are hidden from every reader and purged after the
+    retention; ``purge=True`` deletes them at once. Returns the number of rows
+    affected, 0 when the external id is unknown.
     """
+    if prefix:
+        own = MemoryItem.external_id.startswith(external_id, autoescape=True)
+        parent = MemoryItem.parent_external_id.startswith(external_id, autoescape=True)
+    else:
+        own = MemoryItem.external_id == external_id
+        parent = MemoryItem.parent_external_id == external_id
     roots = list(
         await session.scalars(
             select(MemoryItem.id)
             .where(
                 MemoryItem.connection_id == connection_id,
-                or_(
-                    MemoryItem.external_id == external_id,
-                    and_(
-                        MemoryItem.parent_external_id == external_id,
-                        MemoryItem.parent_id.is_(None),
-                    ),
-                ),
+                or_(own, and_(parent, MemoryItem.parent_id.is_(None))),
             )
             .with_for_update()
         )
@@ -1230,7 +1246,7 @@ async def _load_for_level_change(
     session: AsyncSession, principal: Principal, item_id: uuid.UUID, level_rank: int
 ) -> tuple[MemoryItem, ProjectAccess]:
     item, access = await get_manageable(session, principal, item_id)
-    _ensure_not_page(item)
+    _ensure_not_mirror(item)
     await ensure_level_exists(session, item.workspace_id, level_rank)
     return item, access
 
@@ -1301,6 +1317,7 @@ async def lower_level(
     item, _ = await _load_for_level_change(session, principal, item_id, level_rank)
     if level_rank >= item.level_rank:
         raise RuleViolation("This is not a lower level than the one the item has")
+    permissions.ensure_browser_session(principal)
     if item.kind is MemoryKind.FACT:
         floor = await _evidence_floor(session, item)
         if floor is not None and level_rank < floor:

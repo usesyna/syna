@@ -2,11 +2,13 @@
 counts, groups, relations, rollups, formulas, exports or plain text."""
 
 import asyncio
+import json
 import uuid
 from pathlib import Path
 
 import pytest
 from httpx import AsyncClient
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.config import get_settings
@@ -461,6 +463,95 @@ async def test_templates_only_show_and_apply_the_links_the_caller_can_read(
     full = await create_row(world.owner, tasks, "Owner copy", template_id=template["id"])
     owner_view = (await get_row(world.owner, full))["values"][relation_id]
     assert [item["title"] for item in owner_view] == ["Project Falcon"]
+
+
+async def _template_values(actor: Actor, database: dict) -> dict:
+    listed = await actor.client.get(f"/databases/{database['id']}/templates")
+    assert listed.status_code == 200, listed.text
+    return listed.json()[0]["values"]
+
+
+async def test_a_retyped_relation_does_not_expose_the_links_of_a_template(
+    world: World, linked: dict, db: AsyncSession
+) -> None:
+    tasks, relation_id = linked["tasks"], linked["relation"]["id"]
+    alpha, falcon = linked["alpha"]["id"], linked["falcon"]["id"]
+    created = await world.owner.client.post(
+        f"/databases/{tasks['id']}/templates",
+        json={"name": "Linked", "values": {relation_id: [alpha, falcon]}},
+    )
+    assert created.status_code == 201, created.text
+
+    converted = await world.owner.client.post(
+        f"/databases/{tasks['id']}/properties/{relation_id}/convert", json={"type": "text"}
+    )
+    assert converted.status_code == 200, converted.text
+    # The template's cell is converted with the rows': a relation does not survive as text.
+    assert falcon not in str(await _template_values(world.editor, tasks))
+    assert await _template_values(world.owner, tasks) == {}
+    stored = await db.scalar(
+        text("SELECT values FROM database_templates WHERE id = :id"), {"id": created.json()["id"]}
+    )
+    assert stored == {}
+
+    # A cell left from before, holding the old ids, does not fit a text property: never shown.
+    await db.execute(
+        text("UPDATE database_templates SET values = CAST(:values AS jsonb) WHERE id = :id"),
+        {"values": json.dumps({relation_id: [alpha, falcon]}), "id": created.json()["id"]},
+    )
+    await db.commit()
+    assert await _template_values(world.editor, tasks) == {}
+    row = await create_row(world.editor, tasks, "From template", template_id=created.json()["id"])
+    assert falcon not in str(await get_row(world.owner, row))
+
+
+async def test_a_removed_property_does_not_expose_its_template_value(
+    world: World, db: AsyncSession
+) -> None:
+    database = await create_database(world.owner, world.general, "Deals", level_rank=10)
+    plan = await add_property(world.owner, database, "Plan", "text")
+    created = await world.owner.client.post(
+        f"/databases/{database['id']}/templates",
+        json={"name": "Deal", "values": {plan["id"]: "Acquire Globex"}},
+    )
+    assert created.status_code == 201, created.text
+    template_id = created.json()["id"]
+
+    deleted = await world.owner.client.delete(
+        f"/databases/{database['id']}/properties/{plan['id']}"
+    )
+    assert deleted.status_code == 200, deleted.text
+    assert await _template_values(world.editor, database) == {}
+    # Restored within the retention, the value comes back.
+    await world.owner.client.post(f"/databases/{database['id']}/properties/{plan['id']}/restore")
+    assert await _template_values(world.editor, database) == {plan["id"]: "Acquire Globex"}
+
+    # Past the retention the property leaves the schema, and its template cells with it.
+    await world.owner.client.delete(f"/databases/{database['id']}/properties/{plan['id']}")
+    await db.execute(
+        text(
+            "UPDATE databases SET properties = (SELECT jsonb_agg(CASE WHEN p ->> 'id' = :pid "
+            "THEN jsonb_set(p, '{deleted_at}', to_jsonb(CAST(:old AS text))) ELSE p END) "
+            "FROM jsonb_array_elements(properties) p) WHERE id = :id"
+        ),
+        {"pid": plan["id"], "old": "2020-01-01T00:00:00+00:00", "id": database["id"]},
+    )
+    await db.commit()
+    await add_property(world.owner, database, "Other", "text")
+    schema = (await world.owner.client.get(f"/databases/{database['id']}")).json()
+    assert plan["id"] not in str(schema["properties"])
+    stored = await db.scalar(
+        text("SELECT values FROM database_templates WHERE id = :id"), {"id": template_id}
+    )
+    assert stored == {}
+
+    # A value for a property the schema does not know is never shown.
+    await db.execute(
+        text("UPDATE database_templates SET values = CAST(:values AS jsonb) WHERE id = :id"),
+        {"values": json.dumps({plan["id"]: "Acquire Globex"}), "id": template_id},
+    )
+    await db.commit()
+    assert await _template_values(world.editor, database) == {}
 
 
 async def test_duplicates_only_copy_what_the_caller_sees(world: World, linked: dict) -> None:

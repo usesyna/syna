@@ -424,7 +424,11 @@ async def set_ask_feedback(
     voted_down = payload.vote == "down" and turn.feedback != "down"
     turn.feedback = payload.vote
     turn.feedback_reason = payload.reason if payload.vote == "down" else None
+    restrictions = None
     if voted_down and turn.outcome == "answered":
+        # Not logged when what the answer relied on cannot be established any more.
+        restrictions = await health.restrictions_of(session, turn)
+    if restrictions is not None:
         await health.log(
             session,
             principal.user_id,
@@ -433,6 +437,7 @@ async def set_ask_feedback(
             kind="answered_badly",
             question=turn.question,
             reason=payload.reason or None,
+            restrictions=restrictions,
         )
     await session.flush()
     [shown] = await conversations.turns_out(session, principal, [turn])

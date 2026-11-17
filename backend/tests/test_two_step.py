@@ -650,3 +650,76 @@ async def test_weakening_a_workspace_or_sign_in_needs_a_recent_second_step(
     assert confirmed.status_code == 204
     off = await world.owner.client.patch(settings_url, json={"require_two_step": False})
     assert (off.status_code, off.json()["require_two_step"]) == (200, False)
+
+
+async def test_handing_out_instance_administration_needs_a_recent_second_step(
+    api: Api, db: AsyncSession, world: World, clock: Clock
+) -> None:
+    secret, _ = await enrol(world.owner)
+    # A former admin, deactivated, and an ordinary account, deactivated.
+    await db.execute(
+        update(User)
+        .where(User.id == world.admin.id)
+        .values(is_instance_admin=True, is_active=False)
+    )
+    await db.execute(update(User).where(User.id == world.viewer.id).values(is_active=False))
+    await db.execute(
+        update(UserSession).values(two_step_at=datetime.now(UTC) - timedelta(minutes=11))
+    )
+    await db.commit()
+    users = "/instance/users"
+
+    async def refused(user_id, body: dict) -> None:
+        response = await world.owner.client.patch(f"{users}/{user_id}", json=body)
+        assert (response.status_code, response.json()["code"]) == (
+            403,
+            "auth.two_step_confirmation_required",
+        )
+
+    await refused(world.editor.id, {"is_instance_admin": True})
+    await refused(world.admin.id, {"is_active": True})
+    await refused(world.viewer.id, {"is_active": True, "is_instance_admin": True})
+    listed = {user["id"]: user for user in (await world.owner.client.get(users)).json()}
+    assert listed[str(world.editor.id)]["is_instance_admin"] is False
+    assert listed[str(world.admin.id)]["is_active"] is False
+    # Reactivating an ordinary account and taking the role away need nothing more.
+    reactivated = await world.owner.client.patch(
+        f"{users}/{world.viewer.id}", json={"is_active": True}
+    )
+    assert reactivated.status_code == 200, reactivated.text
+    revoked = await world.owner.client.patch(
+        f"{users}/{world.admin.id}", json={"is_instance_admin": False}
+    )
+    assert revoked.status_code == 200, revoked.text
+
+    clock.advance()
+    confirmed = await world.owner.client.post("/auth/two-step/confirm", json={"code": code(secret)})
+    assert confirmed.status_code == 204
+    granted = await world.owner.client.patch(
+        f"{users}/{world.editor.id}", json={"is_instance_admin": True}
+    )
+    assert (granted.status_code, granted.json()["is_instance_admin"]) == (200, True)
+
+
+async def test_an_admin_without_two_step_cannot_reset_another_admins(
+    api: Api, db: AsyncSession, world: World
+) -> None:
+    await enrol(world.owner)
+    await enrol(world.viewer)
+    # A second admin who never turned two-step verification on.
+    await db.execute(update(User).where(User.id == world.editor.id).values(is_instance_admin=True))
+    await db.commit()
+
+    owner = await world.editor.client.post(
+        f"/instance/users/{world.owner.id}/two-step/reset", json={"password": PASSWORD}
+    )
+    assert (owner.status_code, owner.json()["code"]) == (403, "two_step.reset_admin_needs_two_step")
+    status = await db.scalar(select(User.two_step_enabled_at).where(User.id == world.owner.id))
+    assert status is not None
+    # An ordinary account is still reset with the admin's password; the command line
+    # remains the way back for a locked-out admin.
+    viewer = await world.editor.client.post(
+        f"/instance/users/{world.viewer.id}/two-step/reset", json={"password": PASSWORD}
+    )
+    assert viewer.status_code == 204, viewer.text
+    assert "is off" in await cli.reset_two_step(db, world.owner.email)

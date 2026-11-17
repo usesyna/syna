@@ -52,7 +52,6 @@ from .mapping import (
     files_scope,
     hides,
     is_pull_request_comment,
-    issue_external_id,
     issue_item,
     release_item,
     releases_scope,
@@ -437,20 +436,10 @@ class GitHubConnector(Connector[GitHubConfig, GitHubSecrets]):
         if "skipped" in state:
             return
         if state:
-            # Everything goes at once, without reading GitHub.
+            # Everything goes at once, without reading GitHub, also what an earlier
+            # version stored without the repository as parent (see ``revoke``).
             for event in revoke(repository.id):
                 yield event
-        if state and not state.get("scoped"):
-            # Issues stored before they had the repository as parent are deleted one by one,
-            # and their comments go with them.
-            async for records, since in self._changed(
-                ctx, repository.full_name, "/issues", state.get("forgetting"), state="all"
-            ):
-                for record in records:
-                    yield ItemDelete(issue_external_id(repository, record["number"]))
-                if since:
-                    state["forgetting"] = since
-                yield Checkpoint(cursor)
         state.clear()
         state["skipped"] = True
         yield Checkpoint(cursor)

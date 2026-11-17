@@ -29,6 +29,7 @@ from syna.workspaces.settings import WorkspaceSettings
 workspaces_router = APIRouter(prefix="/workspaces", tags=["workspaces"])
 
 AsMember = Annotated[WorkspaceAccess, Depends(require_workspace_role(Role.VIEWER))]
+AsGuest = Annotated[WorkspaceAccess, Depends(require_workspace_role(Role.GUEST))]
 AsAdmin = Annotated[WorkspaceAccess, Depends(require_workspace_role(Role.ADMIN))]
 
 
@@ -55,7 +56,7 @@ async def create_workspace(
 
 
 @workspaces_router.get("/{workspace_id}")
-async def get_workspace(access: AsMember, session: SessionDep) -> WorkspaceOut:
+async def get_workspace(access: AsGuest, session: SessionDep) -> WorkspaceOut:
     workspace = await service.get_workspace(session, access.workspace_id)
     return service.workspace_out(workspace, access.role, access.clearance_rank)
 
@@ -98,6 +99,8 @@ async def update_workspace_settings(
             "Turn on two-step verification for your own account before requiring it",
         )
     workspace = await service.get_workspace(session, access.workspace_id)
+    if settings.indexes_more_messages(settings.get_settings(workspace), payload):
+        permissions.ensure_browser_session(principal)
     turning_off = "require_two_step" in payload.model_fields_set and not payload.require_two_step
     if turning_off and settings.get_settings(workspace).require_two_step:
         if principal.token_id is not None:

@@ -7,6 +7,11 @@ How a question is answered
    questions (the asker's own words) always, earlier answers only when they
    were written by the same workspace's model from content within its ceiling.
    Without a ``fast`` model, or when it fails, the question is used as it is.
+   The rewritten query may carry what those answers said: it keeps their
+   items, workspace and highest level. It is embedded only by that
+   workspace's provider within its ceiling and given only to that
+   workspace's model; elsewhere the asker's own words are used, and the
+   answer takes the query's level.
 2. Retrieval. ``syna.search.service.retrieve`` under the caller's principal
    (``retrieve_shared`` for an answer several people read), with
    ``within_ceiling=True``. Only these passages ever reach a prompt, so a
@@ -23,7 +28,11 @@ How a question is answered
    usage ledger). Asking across workspaces, passages of another workspace are
    sent only when both use the instance's own model and the passage is within
    the answering workspace's ceiling; otherwise they are left out and the
-   result says so (``workspaces_left_out``).
+   result says so (``workspaces_left_out``). Right before a model is called
+   (the rewriting too), what it will be given is read again with the asker's
+   current access and credential (``syna.search.service.readable_now``): what
+   they can no longer read is dropped, the rest takes its current level,
+   checked against the current ceilings. Nothing left: "not covered".
 5. Prompt. A system prompt with the rules, then the sources, each inside a
    tag that carries a random nonce (a source cannot close its own tag), then
    the question. Sources are data: the model is told to ignore instructions
@@ -46,11 +55,12 @@ trying again may help). ``ceiling_limited`` tells that readable passages above
 the external processing ceiling were not used, without saying which.
 """
 
+import dataclasses
 import logging
 import re
 import secrets
 import uuid
-from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Collection, Sequence
 from dataclasses import dataclass
 from typing import Literal
 
@@ -58,11 +68,12 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import llm, permissions
+from syna.auth.principal import still_valid
 from syna.llm import settings as llm_settings
 from syna.llm.types import ModelConfig
 from syna.permissions import Principal
 from syna.search import service as search
-from syna.search.service import RRF_K, RetrievedChunk, SearchFilters
+from syna.search.service import RRF_K, Readable, RetrievedChunk, SearchFilters
 from syna.workspaces.models import Workspace
 from syna.workspaces.settings import get_settings
 
@@ -158,8 +169,9 @@ class AskStart:
 
     query: str
     sources: list[AskSource]
-    # The items of the earlier answers a follow-up was built on.
+    # The items of the earlier answers a follow-up was built on, and their highest level.
     history_items: tuple[uuid.UUID, ...] = ()
+    history_level_rank: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -287,16 +299,22 @@ def _ceilings(workspaces: Sequence[Workspace]) -> dict[uuid.UUID, int | None]:
     }
 
 
-Retriever = Callable[[str, bool], Awaitable[list[RetrievedChunk]]]
+Retriever = Callable[[str, bool, search.Rewritten | None], Awaitable[list[RetrievedChunk]]]
+# What the asker still reads of some items, as they are now; None once their
+# credential no longer authenticates.
+Recheck = Callable[[Collection[uuid.UUID]], Awaitable[dict[uuid.UUID, Readable] | None]]
 
 
 async def _above_ceiling(
-    retriever: Retriever, query: str, ceilings: dict[uuid.UUID, int | None]
+    retriever: Retriever,
+    query: str,
+    rewritten: search.Rewritten | None,
+    ceilings: dict[uuid.UUID, int | None],
 ) -> bool:
     """Whether relevant passages the caller can read were held back by the ceiling."""
     if all(ceiling is None for ceiling in ceilings.values()):
         return False
-    unrestricted = _relevant(await retriever(query, False))
+    unrestricted = _relevant(await retriever(query, False, rewritten))
     return any(
         ceilings.get(passage.workspace_id) is not None
         and passage.level_rank > ceilings[passage.workspace_id]
@@ -396,29 +414,93 @@ def _rewrite_prompt(question: str, history: Sequence[HistoryTurn], nonce: str) -
     )
 
 
+@dataclass(frozen=True, slots=True)
+class _Query:
+    """What is searched: the question, or a follow-up a model made standalone."""
+
+    text: str
+    # A follow-up written from earlier answers: their items, the workspace whose
+    # model wrote it and the highest level among those answers. Content of that
+    # workspace up to that level may be in ``text``.
+    items: tuple[uuid.UUID, ...] = ()
+    workspace_id: uuid.UUID | None = None
+    level_rank: int = 0
+
+    def rewritten(self, question: str) -> search.Rewritten | None:
+        if not self.items or self.workspace_id is None:
+            return None
+        return search.Rewritten(question, self.workspace_id, self.level_rank)
+
+
+def _still(query: _Query, question: str, current: dict[uuid.UUID, Readable] | None) -> _Query:
+    """The query while the asker reads all it was written from, at their current level;
+    otherwise the question in the asker's own words."""
+    if not query.items:
+        return query
+    if current is None or not set(query.items) <= current.keys():
+        return _Query(question)
+    rank = max([query.level_rank, *(current[item].level_rank for item in query.items)])
+    return dataclasses.replace(query, level_rank=rank)
+
+
+def _replayed(
+    turn: HistoryTurn,
+    workspace_id: uuid.UUID,
+    current: dict[uuid.UUID, Readable],
+    ceilings: dict[uuid.UUID, int | None],
+) -> HistoryTurn:
+    """An earlier turn as it may be given to the model of ``workspace_id`` now.
+
+    Its answer is classified by the highest current level of what it depended
+    on, never below the level it was written at. It is left out when another
+    workspace's model wrote it, when the asker can no longer read all it
+    depended on, or when any of that is now above the ceiling of its own
+    workspace or of this one.
+    """
+    if turn.answer is None or turn.workspace_id != workspace_id:
+        return HistoryTurn(turn.question)
+    if not all(item in current for item in turn.item_ids):
+        return HistoryTurn(turn.question)
+    for item in (current[item] for item in turn.item_ids):
+        own = ceilings.get(item.workspace_id)
+        if own is not None and item.level_rank > own:
+            return HistoryTurn(turn.question)
+    rank = max([turn.level_rank, *(current[item].level_rank for item in turn.item_ids)])
+    ceiling = ceilings.get(workspace_id)
+    if ceiling is not None and rank > ceiling:
+        return HistoryTurn(turn.question)
+    return dataclasses.replace(turn, level_rank=rank)
+
+
 async def _standalone(
+    session: AsyncSession,
     question: str,
     history: Sequence[HistoryTurn],
     workspace: Workspace | None,
     user_id: uuid.UUID | None,
-) -> tuple[str, tuple[uuid.UUID, ...]]:
-    """The follow-up as a standalone query, and the items of the answers it was given."""
+    recheck: Recheck,
+) -> _Query:
+    """The follow-up as a standalone query, with what the answers it was given carry.
+
+    Right before the model is called, the items of every earlier answer are
+    read again (:func:`_replayed`).
+    """
     if not history or workspace is None:
-        return question, ()
-    ceiling = get_settings(workspace).external_processing_max_rank
-    shared = []
-    for turn in history[-MAX_HISTORY_TURNS:]:
-        usable = (
-            turn.answer is not None
-            and turn.workspace_id == workspace.id
-            and (ceiling is None or turn.level_rank <= ceiling)
-        )
-        shared.append(turn if usable else HistoryTurn(turn.question))
+        return _Query(question)
+    history = history[-MAX_HISTORY_TURNS:]
+    current = await recheck({item for turn in history if turn.answer for item in turn.item_ids})
+    if current is None:
+        return _Query(question)
+    ceilings = await _current_ceilings(
+        session, {workspace.id, *(item.workspace_id for item in current.values())}
+    )
+    shared = [_replayed(turn, workspace.id, current, ceilings) for turn in history]
+    level_rank = max((turn.level_rank for turn in shared if turn.answer), default=0)
     try:
         completion = await llm.complete(
             [llm.Message("user", _rewrite_prompt(question, shared, secrets.token_hex(6)))],
             feature=REWRITE_FEATURE,
-            max_level_rank=max((turn.level_rank for turn in shared if turn.answer), default=0),
+            max_level_rank=level_rank,
             workspace_id=workspace.id,
             user_id=user_id,
             slot="fast",
@@ -426,13 +508,74 @@ async def _standalone(
             max_tokens=REWRITE_MAX_TOKENS,
         )
     except llm.LlmError:
-        return question, ()
+        return _Query(question)
     lines = [line.strip().strip("\"'") for line in completion.text.splitlines()]
     rewritten = next((line for line in lines if line), "")[: search.MAX_QUERY_LENGTH]
     if not rewritten:
-        return question, ()
+        return _Query(question)
     items = tuple(item for turn in shared if turn.answer for item in turn.item_ids)
-    return rewritten, items
+    return _Query(rewritten, items, workspace.id, level_rank)
+
+
+# --- Right before the answer ------------------------------------------------------
+
+
+async def _current_ceilings(
+    session: AsyncSession, workspace_ids: Collection[uuid.UUID]
+) -> dict[uuid.UUID, int | None]:
+    workspaces = await session.scalars(
+        select(Workspace)
+        .where(Workspace.id.in_(list(workspace_ids)))
+        .execution_options(populate_existing=True)
+    )
+    return _ceilings(list(workspaces))
+
+
+async def _rechecked(
+    session: AsyncSession,
+    recheck: Recheck,
+    answerer: _Answerer,
+    question: str,
+    query: _Query,
+) -> tuple[_Answerer, _Query, str]:
+    """What may still be sent to the model, read again right before it is called.
+
+    Retrieval and the checks after it take a while, during which a level, a
+    membership, an audience, the trash or the credential may change. A passage
+    the asker can no longer read is dropped; the others take their current
+    level, checked against the current ceilings of their workspace and of the
+    answering one. A follow-up built on answers the asker can no longer read
+    in full is put to the model in the asker's own words, and so is one
+    written from another workspace's answers or above the answering ceiling.
+
+    Returns the answerer, the query and the text of it the model may be given.
+    """
+    current = await recheck({passage.item_id for passage in answerer.passages} | {*query.items})
+    if current is None:
+        return dataclasses.replace(answerer, passages=[]), _Query(question), question
+    query = _still(query, question, current)
+    ceilings = await _current_ceilings(
+        session, {answerer.workspace_id, *(item.workspace_id for item in current.values())}
+    )
+    passages, limited = [], answerer.ceiling_limited
+    for passage in answerer.passages:
+        now = current.get(passage.item_id)
+        if now is None:
+            continue
+        own, answering = ceilings.get(now.workspace_id), ceilings.get(answerer.workspace_id)
+        if any(ceiling is not None and now.level_rank > ceiling for ceiling in (own, answering)):
+            limited = True
+            continue
+        passages.append(dataclasses.replace(passage, level_rank=now.level_rank))
+    rechecked = dataclasses.replace(answerer, passages=passages, ceiling_limited=limited)
+    answering = ceilings.get(answerer.workspace_id)
+    shown = query.text
+    if query.items and (
+        query.workspace_id != answerer.workspace_id
+        or (answering is not None and query.level_rank > answering)
+    ):
+        shown = question
+    return rechecked, query, shown
 
 
 # --- Generation -----------------------------------------------------------------
@@ -440,28 +583,31 @@ async def _standalone(
 
 async def _generate(
     question: str,
-    query: str,
+    query: _Query,
+    shown: str,
     answerer: _Answerer,
     ceiling_limited: bool,
-    history_items: tuple[uuid.UUID, ...],
     user_id: uuid.UUID | None,
 ) -> AsyncIterator[str | AskResult]:
     sources = _numbered(answerer.passages)
     level_rank = max(source.passage.level_rank for source in sources)
+    # The answer was searched with the query: it takes its level even when the model
+    # is given the question in the asker's own words.
+    sent_rank = max(level_rank, query.level_rank) if shown != question else level_rank
     base = {
         "question": question,
-        "query": query,
-        "item_ids": tuple(dict.fromkeys([s.passage.item_id for s in sources] + [*history_items])),
+        "query": query.text,
+        "item_ids": tuple(dict.fromkeys([s.passage.item_id for s in sources] + [*query.items])),
         "workspace_id": answerer.workspace_id,
-        "level_rank": level_rank,
+        "level_rank": max(level_rank, query.level_rank),
         "ceiling_limited": ceiling_limited or answerer.ceiling_limited,
         "workspaces_left_out": answerer.workspaces_left_out,
     }
     try:
         completions = await llm.stream(
-            [llm.Message("user", answer_prompt(question, query, sources))],
+            [llm.Message("user", answer_prompt(question, shown, sources))],
             feature=ANSWER_FEATURE,
-            max_level_rank=level_rank,
+            max_level_rank=sent_rank,
             workspace_id=answerer.workspace_id,
             user_id=user_id,
             slot="chat",
@@ -533,6 +679,7 @@ async def _generate(
 async def _run(
     session: AsyncSession,
     retriever: Retriever,
+    recheck: Recheck,
     question: str,
     *,
     workspaces: list[Workspace],
@@ -541,38 +688,59 @@ async def _run(
     user_id: uuid.UUID | None,
 ) -> AsyncIterator[AskStart | str | AskResult]:
     question = question.strip()[:MAX_QUESTION_LENGTH]
-    query, history_items = question, ()
+    query = _Query(question)
     if mode == "answer" and history:
         rewriter = _rewrite_workspace(workspaces, history)
-        query, history_items = await _standalone(question, history, rewriter, user_id)
+        query = await _standalone(session, question, history, rewriter, user_id, recheck)
+        if query.items:
+            # The rewriting took a while: the query is searched only while its sources are read.
+            query = _still(query, question, await recheck(query.items))
+    rewritten = query.rewritten(question)
 
     if mode == "sources_only":
         # Nothing is sent to a model: what is above the ceiling may be shown.
-        sources = _numbered(_relevant(await retriever(query, False)))
-        yield AskStart(query, sources)
+        sources = _numbered(_relevant(await retriever(query.text, False, rewritten)))
+        yield AskStart(query.text, sources)
         outcome = "sources_only" if sources else "not_covered"
         text = NOT_COVERED_TEXT if not sources else None
-        yield AskResult(outcome, question, query, text, sources)
+        yield AskResult(outcome, question, query.text, text, sources)
         return
 
-    passages = _relevant(await retriever(query, True))
-    ceiling_limited = await _above_ceiling(retriever, query, _ceilings(workspaces))
+    passages = _relevant(await retriever(query.text, True, rewritten))
+    ceiling_limited = await _above_ceiling(retriever, query.text, rewritten, _ceilings(workspaces))
     if not passages:
-        yield AskStart(query, [])
+        yield AskStart(query.text, [])
         yield AskResult(
-            "not_covered", question, query, NOT_COVERED_TEXT, [], ceiling_limited=ceiling_limited
+            "not_covered",
+            question,
+            query.text,
+            NOT_COVERED_TEXT,
+            [],
+            ceiling_limited=ceiling_limited,
         )
         return
     answerer = await _answerer(session, passages)
     if not answerer.configured:
         sources = _numbered(passages)
-        yield AskStart(query, sources)
-        yield AskResult("no_model", question, query, None, sources, ceiling_limited=ceiling_limited)
+        yield AskStart(query.text, sources)
+        yield AskResult(
+            "no_model", question, query.text, None, sources, ceiling_limited=ceiling_limited
+        )
         return
-    yield AskStart(query, _numbered(answerer.passages), history_items)
-    async for event in _generate(
-        question, query, answerer, ceiling_limited, history_items, user_id
-    ):
+    answerer, query, shown = await _rechecked(session, recheck, answerer, question, query)
+    if not answerer.passages:
+        yield AskStart(query.text, [])
+        yield AskResult(
+            "not_covered",
+            question,
+            query.text,
+            NOT_COVERED_TEXT,
+            [],
+            ceiling_limited=ceiling_limited or answerer.ceiling_limited,
+        )
+        return
+    yield AskStart(query.text, _numbered(answerer.passages), query.items, query.level_rank)
+    async for event in _generate(question, query, shown, answerer, ceiling_limited, user_id):
         yield event
 
 
@@ -595,7 +763,9 @@ def stopped(start: AskStart, question: str, text: str) -> AskResult:
             dict.fromkeys([passage.item_id for passage in passages] + [*start.history_items])
         ),
         workspace_id=passages[0].workspace_id if passages else None,
-        level_rank=max((passage.level_rank for passage in passages), default=None),
+        level_rank=max(start.history_level_rank, *(passage.level_rank for passage in passages))
+        if passages
+        else None,
         stopped=True,
     )
 
@@ -637,7 +807,9 @@ async def stream(
     """
     workspaces = await _scope_workspaces(session, principal, workspace_ids)
 
-    async def retriever(query: str, within_ceiling: bool) -> list[RetrievedChunk]:
+    async def retriever(
+        query: str, within_ceiling: bool, rewritten: search.Rewritten | None
+    ) -> list[RetrievedChunk]:
         return await search.retrieve(
             session,
             principal,
@@ -647,11 +819,20 @@ async def stream(
             filters=filters,
             k=PASSAGES,
             within_ceiling=within_ceiling,
+            rewritten=rewritten,
+        )
+
+    async def recheck(item_ids: Collection[uuid.UUID]) -> dict[uuid.UUID, Readable] | None:
+        if not await still_valid(session, principal):
+            return None
+        return await search.readable_now(
+            session, principal, item_ids, workspace_ids=workspace_ids, project_ids=project_ids
         )
 
     async for event in _run(
         session,
         retriever,
+        recheck,
         question,
         workspaces=workspaces,
         history=history or (),
@@ -714,7 +895,10 @@ async def stream_shared(
     workspace = await session.get(Workspace, workspace_id)
     workspaces = [workspace] if workspace is not None and principals else []
 
-    async def retriever(query: str, within_ceiling: bool) -> list[RetrievedChunk]:
+    async def retriever(
+        query: str, within_ceiling: bool, rewritten: search.Rewritten | None
+    ) -> list[RetrievedChunk]:
+        # Never a follow-up (no history): the query is the question.
         return await search.retrieve_shared(
             session,
             principals,
@@ -725,9 +909,20 @@ async def stream_shared(
             within_ceiling=within_ceiling,
         )
 
+    async def recheck(item_ids: Collection[uuid.UUID]) -> dict[uuid.UUID, Readable] | None:
+        # Readers without a credential of their own are checked by the shared scope.
+        for principal in principals:
+            credential = principal.token_id or principal.session_id
+            if credential is not None and not await still_valid(session, principal):
+                return None
+        return await search.readable_now_shared(
+            session, principals, item_ids, workspace_id=workspace_id, audience_id=audience_id
+        )
+
     async for event in _run(
         session,
         retriever,
+        recheck,
         question,
         workspaces=workspaces,
         history=(),

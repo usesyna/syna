@@ -136,12 +136,11 @@ async def test_a_private_channel_exists_only_for_its_members_admins_included(
 
     assert (await peer.client.get(file_url)).content == b"the plan"
     assert [item["body"] for item in (await history(peer, private))["items"]] == [message["body"]]
-    # Its name is content of its members: the audit log records the channel without it.
+    # Its events are in the audit log for its members only, without its name.
     events = await api.audit(world.owner, world.acme)
     assert "Reorg" not in str(events)
     assert "confidential" not in str(events)
-    [created] = [event for event in events if event["action"] == "conversation.create"]
-    assert (created["target_id"], created["metadata"]["is_private"]) == (private["id"], True)
+    assert private["id"] not in str(events)
 
 
 async def test_direct_conversations_are_closed_to_everyone_else_admins_included(
@@ -213,6 +212,8 @@ async def test_the_audit_log_of_a_private_channel_has_ids_and_no_content(
         description="The list of names",
     )
     await add_member(world.editor, private, peer)
+    # An admin reads its events as one of its members; the owner, who is not, reads none.
+    await add_member(world.editor, private, world.admin)
     renamed = await world.editor.client.patch(
         f"/conversations/{private['id']}", json={"name": "Layoffs", "topic": "Who stays"}
     )
@@ -223,7 +224,8 @@ async def test_the_audit_log_of_a_private_channel_has_ids_and_no_content(
     assert (await peer.client.post(f"/conversations/{private['id']}/leave")).status_code == 204
     await mirror_now(private)
 
-    logged = await api.audit(world.owner, world.acme)
+    assert private["id"] not in str(await api.audit(world.owner, world.acme))
+    logged = await api.audit(world.admin, world.acme)
     written = str(logged)
     for content in ("Reorg", "Layoffs", "Who", "names", "confidential", "plan.txt"):
         assert content not in written, content
@@ -344,7 +346,7 @@ async def test_a_removed_member_does_not_regain_private_channels_when_they_retur
 # --- Access tokens ----------------------------------------------------------
 
 
-async def test_a_token_without_the_conversations_option_stays_out_of_private_audiences(
+async def test_a_token_without_the_conversations_option_receives_no_conversation_text(
     api: Api, world: World, peer: Actor
 ) -> None:
     public = await create_channel(world.editor, world.general, "Launch")
@@ -356,20 +358,18 @@ async def test_a_token_without_the_conversations_option_stays_out_of_private_aud
     plain, _ = await api.token(world.editor)
     conversational, _ = await api.token(world.editor, include_conversations=True)
 
-    for conversation, message in ((private, in_private), (direct, in_direct)):
-        await assert_hidden(plain, world.acme, conversation, "token-test private")
-        await assert_hidden(plain, world.acme, conversation, "token-test direct")
+    # Whatever the conversation: a public channel is no exception.
+    for conversation, message in ((public, in_public), (private, in_private), (direct, in_direct)):
+        for word in ("public", "private", "direct"):
+            await assert_hidden(plain, world.acme, conversation, f"token-test {word}")
         await assert_message_hidden(plain, message)
         assert (await conversational.get(f"/messages/{message['id']}")).status_code == 200
-    # A public channel is ordinary content of its project: any token of the person reads it.
-    assert (await plain.get(f"/messages/{in_public['id']}")).status_code == 200
     posted = await plain.post(f"/conversations/{public['id']}/messages", json={"body": "by token"})
-    assert posted.status_code == 201
+    assert posted.status_code == 404
     found = await plain.get(f"/workspaces/{world.acme}/messages/search", params={"q": "token-test"})
-    assert [item["id"] for item in found.json()["items"]] == [in_public["id"]]
+    assert found.json()["items"] == []
     listed = (await plain.get("/messaging/notifications")).json()
-    assert [item["message_id"] for item in listed["items"]] == [in_public["id"]]
-    assert listed["unread_count"] == 1
+    assert (listed["items"], listed["unread_count"]) == ([], 0)
     everything = (await conversational.get("/messaging/notifications")).json()
     assert everything["unread_count"] == 2
 

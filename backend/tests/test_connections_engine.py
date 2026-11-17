@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from syna_connector_sdk import (
     AuthenticationError,
     ConnectorError,
+    ItemDelete,
     RateLimitedError,
     TransientError,
 )
@@ -384,6 +385,45 @@ async def test_items_of_a_parent_never_imported_go_with_it(
 
     assert run.deleted == 1
     assert all(entry.trashed_at for entry in (await items_of(db, connection_id)).values())
+
+
+async def test_a_prefix_delete_removes_every_item_whose_id_starts_with_it(
+    db: AsyncSession, world: World, monkeypatch
+) -> None:
+    scenario = install(
+        monkeypatch,
+        Scenario(
+            pages=[
+                [
+                    item("12#1", parent_external_id="12:repository"),
+                    # Stored before its parent, and stored before parents existed.
+                    item("12#comment-5", parent_external_id="12#9"),
+                    item("12#2"),
+                    item("12:file:README.md", parent_external_id="12:files"),
+                    item("12#comment-6", parent_external_id="12#1"),
+                    # Another container whose id starts with the same digits.
+                    item("123#1", parent_external_id="123:repository"),
+                    item("123:file:a.md"),
+                ]
+            ]
+        ),
+    )
+    connection_id = await connect(db, world)
+    await sync(connection_id)
+    scenario.pages.append([ItemDelete("12#", prefix=True), ItemDelete("12:", prefix=True)])
+
+    run = await sync(connection_id)
+
+    assert run.deleted == 2
+    stored = await items_of(db, connection_id)
+    assert {key for key, entry in stored.items() if entry.trashed_at is None} == {
+        "123#1",
+        "123:file:a.md",
+    }
+    # A delivery stored for later keeps the prefix.
+    event = ItemDelete("12#", prefix=True)
+    assert engine._decode(engine._encode(event)) == event
+    assert engine._decode(engine._encode(ItemDelete("12#1"))) == ItemDelete("12#1")
 
 
 # --- Audit ------------------------------------------------------------------

@@ -290,17 +290,22 @@ async def on_memory_event(session: AsyncSession, event: events.Event) -> None:
     """Subscriber: index the item in the transaction of its change.
 
     A failure here never fails the change: it is logged, and the sweeper
-    repairs the entry later.
+    repairs the entry later. Until then the item has no chunks: chunks of its
+    previous text never stay searchable beside its new one.
     """
     if event.target_id is None:
         return
+    item_id = uuid.UUID(event.target_id)
     # The change's own pending writes must not end up inside the savepoint below.
     await session.flush()
     try:
         async with session.begin_nested():
-            await index_item(session, uuid.UUID(event.target_id))
+            await index_item(session, item_id)
     except Exception:
-        logger.exception("Could not index memory item %s; the sweeper will retry", event.target_id)
+        logger.exception("Could not index memory item %s; the sweeper will retry", item_id)
+        # Without an entry, the sweeper rebuilds the chunks.
+        await session.execute(delete(MemoryChunk).where(MemoryChunk.item_id == item_id))
+        await session.execute(delete(IndexedItem).where(IndexedItem.item_id == item_id))
 
 
 async def on_workspace_event(session: AsyncSession, event: events.Event) -> None:

@@ -1,0 +1,421 @@
+"""The built-in assistant in conversations: ``@Syna`` answers in the thread, with sources.
+
+Syna is an identity of every workspace, not a bot anyone manages. A person
+mentions it with the reference ``[[syna]]`` (a mention node of the composer,
+never matched in plain text) in a channel, a thread or a direct conversation.
+Mentions written by bots, integrations or the assistant itself are ignored, so
+nothing loops.
+
+What happens
+------------
+In the transaction of the message, a request is recorded and a job enqueued,
+within :data:`PER_CONVERSATION` requests per conversation and
+:data:`PER_PERSON` per person in :data:`WINDOW_SECONDS` (beyond that the
+person alone receives ``assistant.limited`` (ephemeral) ``{"conversation_id",
+"message_id", "retry_after"}``). The job:
+
+1. publishes ``assistant.answering`` ``{"conversation_id", "message_id",
+   "thread_root_id"}`` to the readers of the conversation;
+2. takes the question: the text with the mention removed and people named;
+3. computes the principal of **every person who can read the conversation
+   now** (``access.readers``, built on ``permissions.readers_of``) and calls the
+   responder registered with :func:`register_responder` with all of them, and
+   the audience of a private conversation, so the answer uses only memory every
+   one of them can access;
+4. posts the answer as a reply in the thread of the question, written by the
+   assistant (``author_kind`` ``assistant``, no author). Sources are memory
+   citations ``[[memory:<id>]]``: the inline markers ``[n]`` of the text and a
+   list at the end. They carry ids only, and every reader resolves them with
+   their own access (``GET /messages/{id}/references``): someone who joins
+   later and cannot read a source sees a restricted placeholder;
+5. publishes ``assistant.answered`` ``{"conversation_id", "message_id",
+   "reply_id", "outcome"}``.
+
+``outcome`` is ``answered``, ``sources_only``, ``not_covered``, ``no_model``,
+``provider_error``, ``no_responder`` or ``empty`` (nothing was asked); every
+one but ``answered`` gets a plain-language reply.
+
+The responder
+-------------
+``async (session, principals, question, *, workspace_id, audience_id) ->
+result``, where ``result`` has ``outcome`` (``answered``, ``not_covered``,
+``sources_only``, ``no_model``, ``provider_error``), ``text`` and
+``sources``: numbered entries with ``number``, ``item_id`` (a memory item),
+``title``, ``kind`` and ``excerpt`` (attributes or keys). Only ``number`` and
+``item_id`` are used: titles and excerpts are never copied into the message.
+The engine that answers questions registers its ``answer_shared``.
+
+Only the question is passed. Answering with the context of the thread would
+need the responder to accept the recent messages (author kind and text, the
+text of bots and integrations marked as untrusted) as a ``history`` argument.
+
+Limits
+------
+The answer is computed from what all its readers could access when it was
+written. Readers who join later read its text (the citations stay checked per
+reader). In the memory, an answer is part of the item of its thread, at the
+conversation's own level and audience; it is left out of the memory once the
+conversation's readership widened beyond the one it was computed for: a lower
+level, a channel made public, or, for a private conversation, a member who
+was not a reader then. A public channel whose readers gain access by other
+means (a person joining the workspace, a raised clearance) is not detected.
+"""
+
+import logging
+import re
+import uuid
+from collections.abc import Awaitable, Callable, Mapping, Sequence
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+from sqlalchemy import func, select, update
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from syna import events, jobs, realtime
+from syna.auth.models import User
+from syna.auth.principal import principal_of_user
+from syna.db import SessionLocal
+from syna.messaging import messages
+from syna.messaging.access import member_ids, readers, recipients, to_readers
+from syna.messaging.integration_models import AssistantRequest
+from syna.messaging.models import AuthorKind, Conversation, ConversationKind, Message
+from syna.messaging.references import mentioned_users, parse_mentions, with_names
+from syna.permissions import Principal
+from syna.ratelimit import RateLimiter
+from syna.workspaces.models import WorkspaceMember
+
+logger = logging.getLogger("syna.messaging.assistant")
+
+ANSWER_TASK = "messaging.answer_mention"
+PER_CONVERSATION = 10
+PER_PERSON = 5
+WINDOW_SECONDS = 600
+# A request still open after this long is closed by the sweeper.
+STALE_AFTER = timedelta(minutes=15)
+
+conversation_limiter = RateLimiter(limit=PER_CONVERSATION, window=WINDOW_SECONDS)
+person_limiter = RateLimiter(limit=PER_PERSON, window=WINDOW_SECONDS)
+
+# (session, principals, question, *, workspace_id, audience_id) -> result
+Responder = Callable[..., Awaitable[Any]]
+
+_responder: Responder | None = None
+
+REPLIES = {
+    "not_covered": (
+        "I could not find anything about this in what everyone in this conversation can "
+        "access, so I would rather not guess."
+    ),
+    "sources_only": "I could not write an answer, but these sources look relevant:",
+    "no_model": (
+        "I cannot answer yet: no language model is set up for this workspace. An admin can "
+        "add one in the workspace settings, under Models."
+    ),
+    "provider_error": (
+        "I could not reach the language model just now. Please ask again in a moment."
+    ),
+    "no_responder": "Answers are not available on this server yet.",
+    "empty": "What would you like to know? Mention me together with your question.",
+}
+
+_REFERENCE = re.compile(r"\[\[[^\]\n]*\]\]")
+_MARKER = re.compile(r"\[(\d{1,3})\]")
+
+
+def register_responder(responder: Responder | None) -> None:
+    """Set the function that answers questions (None removes it)."""
+    global _responder
+    _responder = responder
+
+
+# --- Asking -----------------------------------------------------------------
+
+
+def asks_assistant(message: Message) -> bool:
+    """A person mentioned the assistant: a real mention node, never text that looks like one."""
+    return message.author_kind is AuthorKind.PERSON and any(
+        mention.get("type") == "syna" for mention in message.mentions
+    )
+
+
+async def _on_message(session: AsyncSession, event: events.Event) -> None:
+    message = await session.get(Message, uuid.UUID(str(event.target_id)))
+    if message is None or not asks_assistant(message) or message.author_id is None:
+        return
+    conversation = await session.get_one(Conversation, message.conversation_id)
+    wait = person_limiter.hit(str(message.author_id)) or conversation_limiter.hit(
+        str(conversation.id)
+    )
+    if wait is not None:
+        await realtime.publish_ephemeral(
+            session,
+            "assistant.limited",
+            {
+                "conversation_id": str(conversation.id),
+                "message_id": str(message.id),
+                "retry_after": wait,
+            },
+            to_readers(conversation, [message.author_id]),
+        )
+        return
+    request = AssistantRequest(
+        conversation_id=conversation.id,
+        message_id=message.id,
+        user_id=message.author_id,
+        thread_root_id=message.thread_root_id or message.id,
+        status="pending",
+    )
+    session.add(request)
+    await session.flush()
+    await jobs.enqueue(
+        session, ANSWER_TASK, idempotency_key=f"assistant:{request.id}", request_id=request.id
+    )
+
+
+events.subscribe(_on_message, actions=("message.create",))
+
+
+# --- Answering --------------------------------------------------------------
+
+
+async def readers_now(session: AsyncSession, conversation: Conversation) -> set[uuid.UUID]:
+    """Every person who can read the conversation at this moment."""
+    if conversation.kind is ConversationKind.CHANNEL and not conversation.is_private:
+        candidates = set(
+            await session.scalars(
+                select(WorkspaceMember.user_id).where(
+                    WorkspaceMember.workspace_id == conversation.workspace_id
+                )
+            )
+        )
+    else:
+        candidates = await member_ids(session, conversation.id)
+    return await readers(session, conversation, candidates)
+
+
+async def _question(session: AsyncSession, body: str) -> str:
+    """The text of the question: the mention removed, people named."""
+    people = mentioned_users(parse_mentions(body))
+    names = dict(
+        (await session.execute(select(User.id, User.name).where(User.id.in_(people)))).all()
+    )
+    text = with_names(body.replace("[[syna]]", " "), names)
+    return " ".join(text.split())
+
+
+def _field(source: Any, name: str) -> Any:
+    return source.get(name) if isinstance(source, Mapping) else getattr(source, name, None)
+
+
+def _citations(sources: Sequence[Any]) -> dict[int, uuid.UUID]:
+    cited: dict[int, uuid.UUID] = {}
+    for position, source in enumerate(sources or (), start=1):
+        try:
+            item_id = uuid.UUID(str(_field(source, "item_id")))
+        except ValueError:
+            continue
+        number = _field(source, "number")
+        cited[int(number) if isinstance(number, int) else position] = item_id
+    return cited
+
+
+def compose(outcome: str, text: str = "", sources: Sequence[Any] = ()) -> str:
+    """The reply: memory citations by id only, never a title or an excerpt."""
+    cited = _citations(sources)
+    listing = "\n".join(f"{number}. [[memory:{item_id}]]" for number, item_id in cited.items())
+    if outcome == "answered" and text.strip():
+        # References the model wrote are not trusted: only the citations below are kept.
+        answer = _REFERENCE.sub("", text).strip()
+        answer = _MARKER.sub(
+            lambda m: (
+                f"[[memory:{cited[int(m.group(1))]}]]" if int(m.group(1)) in cited else m.group(0)
+            ),
+            answer,
+        )
+        return f"{answer}\n\nSources:\n{listing}" if listing else answer
+    if outcome == "sources_only" and listing:
+        return f"{REPLIES['sources_only']}\n\n{listing}"
+    return REPLIES.get(outcome, REPLIES["provider_error"])
+
+
+async def _ask(
+    session: AsyncSession,
+    principals: list[Principal],
+    question: str,
+    conversation: Conversation,
+) -> tuple[str, str]:
+    """``(outcome, reply)`` from the responder."""
+    if not question:
+        return "empty", REPLIES["empty"]
+    if _responder is None:
+        return "no_responder", REPLIES["no_responder"]
+    try:
+        result = await _responder(
+            session,
+            principals,
+            question,
+            workspace_id=conversation.workspace_id,
+            audience_id=conversation.audience_id if conversation.is_private else None,
+        )
+        outcome = str(_field(result, "outcome"))
+        if outcome not in ("answered", "not_covered", "sources_only", "no_model"):
+            outcome = "provider_error"
+        return outcome, compose(
+            outcome, _field(result, "text") or "", _field(result, "sources") or ()
+        )
+    except Exception:
+        logger.exception("The assistant could not answer a question")
+        await session.rollback()
+        return "provider_error", REPLIES["provider_error"]
+
+
+async def _start(request_id: uuid.UUID) -> bool:
+    """Mark the request as being answered and tell the readers."""
+    async with SessionLocal() as session:
+        request = await session.scalar(
+            select(AssistantRequest)
+            .where(AssistantRequest.id == request_id, AssistantRequest.status == "pending")
+            .with_for_update(skip_locked=True)
+        )
+        if request is None:
+            return False
+        conversation = await session.get_one(Conversation, request.conversation_id)
+        request.status = "answering"
+        await session.flush()
+        await realtime.publish(
+            session,
+            "assistant.answering",
+            {
+                "conversation_id": conversation.id,
+                "message_id": request.message_id,
+                "thread_root_id": request.thread_root_id,
+            },
+            recipients(conversation),
+        )
+        await session.commit()
+    return True
+
+
+async def _finish(
+    session: AsyncSession,
+    request: AssistantRequest,
+    conversation: Conversation,
+    outcome: str | None,
+    reply: Message | None,
+) -> None:
+    request.status = "done"
+    request.outcome = outcome
+    request.reply_id = reply.id if reply is not None else None
+    request.finished_at = datetime.now(UTC)
+    await session.flush()
+    await realtime.publish(
+        session,
+        "assistant.answered",
+        {
+            "conversation_id": conversation.id,
+            "message_id": request.message_id,
+            "reply_id": request.reply_id,
+            "outcome": outcome,
+        },
+        recipients(conversation),
+    )
+
+
+async def answer(request_id: uuid.UUID) -> None:
+    """Answer a request once. Safe to run twice: only a pending request is answered."""
+    if not await _start(request_id):
+        return
+    async with SessionLocal() as session:
+        request = await session.get_one(AssistantRequest, request_id)
+        conversation = await session.get_one(Conversation, request.conversation_id)
+        message = await session.get(Message, request.message_id)
+        if message is None or message.deleted_at is not None or conversation.archived_at:
+            # Nothing left to answer, or nowhere to answer it.
+            await _finish(session, request, conversation, None, None)
+            await session.commit()
+            return
+        conversation_id, thread_root_id = conversation.id, request.thread_root_id
+        reader_ids = await readers_now(session, conversation)
+        principals = [await principal_of_user(session, user_id) for user_id in sorted(reader_ids)]
+        question = await _question(session, message.body)
+        outcome, body = await _ask(session, principals, question, conversation)
+        # What the responder wrote (the usage ledger) is kept; its locks are released.
+        await session.commit()
+        conversation = await session.get_one(Conversation, conversation_id)
+        request = await session.get_one(AssistantRequest, request_id)
+        request.reader_ids = sorted(reader_ids)
+        request.project_id = conversation.project_id
+        request.level_rank = conversation.level_rank
+        request.is_private = conversation.is_private
+        reply = await messages.create_message(
+            session,
+            conversation,
+            None,
+            body=body,
+            thread_root_id=thread_root_id,
+            author_kind=AuthorKind.ASSISTANT,
+        )
+        await _finish(session, request, conversation, outcome, reply)
+        await session.commit()
+
+
+@jobs.task(ANSWER_TASK, retries=0)
+async def answer_mention(*, request_id: str) -> None:
+    await answer(uuid.UUID(request_id))
+
+
+@jobs.sweeper("messaging.sweep_assistant_requests", cron="* * * * *")
+async def sweep_assistant_requests(session: AsyncSession) -> int:
+    """Enqueue again the questions still waiting; close those stuck while being answered."""
+    stale = func.now() - STALE_AFTER
+    await session.execute(
+        update(AssistantRequest)
+        .where(AssistantRequest.status == "answering", AssistantRequest.created_at < stale)
+        .values(status="done", outcome="provider_error", finished_at=func.now())
+    )
+    waiting = list(
+        await session.scalars(
+            select(AssistantRequest.id).where(
+                AssistantRequest.status == "pending",
+                AssistantRequest.created_at < func.now() - timedelta(minutes=1),
+            )
+        )
+    )
+    for request_id in waiting:
+        await jobs.enqueue(
+            session, ANSWER_TASK, idempotency_key=f"assistant:{request_id}", request_id=request_id
+        )
+    return len(waiting)
+
+
+# --- The memory -------------------------------------------------------------
+
+
+async def widened_answers(
+    session: AsyncSession, conversation: Conversation, message_ids: Sequence[uuid.UUID]
+) -> set[uuid.UUID]:
+    """The answers among ``message_ids`` whose conversation is now read by more people than
+    the ones they were computed for (see the limits above)."""
+    rows = list(
+        await session.scalars(
+            select(AssistantRequest).where(AssistantRequest.reply_id.in_(message_ids))
+        )
+    )
+    if not rows:
+        return set()
+    members = await member_ids(session, conversation.id) if conversation.is_private else set()
+    widened = set()
+    for row in rows:
+        lower = (
+            row.level_rank is not None
+            and conversation.level_rank is not None
+            and conversation.level_rank < row.level_rank
+        )
+        if (
+            lower
+            or row.project_id != conversation.project_id
+            or (row.is_private and not conversation.is_private)
+            or (conversation.is_private and not members <= set(row.reader_ids or ()))
+        ):
+            widened.add(row.reply_id)
+    return widened

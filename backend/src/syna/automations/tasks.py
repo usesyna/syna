@@ -28,8 +28,10 @@ async def run_rule(
 
 @jobs.periodic("automations.tick", cron="* * * * *")
 async def tick() -> None:
-    """Enqueue the scheduled rules that are due; give older workspaces their default rules."""
+    """Enqueue the scheduled rules that are due, give older workspaces their default rules
+    and run again what a dead worker left running."""
     async with SessionLocal() as session:
         await triggers.enqueue_due(session)
         await triggers.ensure_missing_defaults(session)
+        await engine.recover_abandoned(session)
         await session.commit()

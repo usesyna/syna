@@ -25,11 +25,23 @@ Who reads an item is who reads the conversation:
 
 Nothing of a conversation with ``exclude_from_memory`` is in the memory.
 
+Text written by bots and integrations is untrusted input, like everything a
+connection imports: its lines name the author with ``(bot)`` or
+``(integration)``, and the item carries the label ``integration`` and the
+metadata ``untrusted_authors: true``.
+
+Answers of the assistant are part of the item of their thread; one is left
+out once the conversation is read by more people than the answer was computed
+for (``syna.messaging.assistant.widened_answers``).
+
 The mirror follows the conversation in two ways:
 
 * What narrows who reads is applied **in the transaction of the change**:
   raising the level and making a channel private change the items at once, as
-  leaving a private conversation leaves its audience.
+  leaving a private conversation leaves its audience. Text that is edited or
+  deleted, a conversation excluded from the memory and direct conversations
+  switched off leave it at once too: their items are purged with the facts
+  derived from them, and the job writes again what remains.
 * The text arrives through a job. A message that is posted, edited or deleted
   is marked (``memory_sync_requested_at``) in its transaction, and a job per
   conversation, a few seconds later for new messages and at once for edits and
@@ -55,9 +67,9 @@ from syna.memory import service as memory
 from syna.memory.content import Author, SourceItem
 from syna.memory.errors import RuleViolation
 from syna.memory.models import MemoryItem
-from syna.messaging.models import Conversation, ConversationKind, Message
-from syna.messaging.references import mentioned_users, parse_mentions, with_names
-from syna.workspaces.models import Project, Workspace
+from syna.messaging.models import AuthorKind, Conversation, ConversationKind, Message
+from syna.messaging.references import mentioned_users, with_names
+from syna.workspaces.models import Project, Workspace, WorkspaceMember
 from syna.workspaces.settings import get_settings
 
 __all__ = ["MIRROR_DELAY", "SOURCE_TYPE", "SYNC_TASK", "enqueue", "sync_step"]
@@ -105,12 +117,43 @@ async def _on_message(session: AsyncSession, event: events.Event) -> None:
         .values(memory_sync_requested_at=func.now())
         .execution_options(synchronize_session=False)
     )
+    if event.action != "message.create":
+        await _forget_items_of(
+            session, uuid.UUID(event.metadata["conversation_id"]), uuid.UUID(str(event.target_id))
+        )
     # Text that was changed or deleted must not stay findable: no waiting for more.
     await enqueue(
         session,
         uuid.UUID(event.metadata["conversation_id"]),
         prompt=event.action != "message.create",
     )
+
+
+async def _forget_items_of(
+    session: AsyncSession, conversation_id: uuid.UUID, message_id: uuid.UUID
+) -> None:
+    """Take the items that may hold the text of a message out of the memory at once,
+    with the facts derived from them: the job writes again what remains."""
+    message = (
+        await session.execute(
+            select(Message.thread_root_id, Message.created_at).where(Message.id == message_id)
+        )
+    ).one()
+    root_id = message.thread_root_id or message_id
+    started = message.created_at
+    if message.thread_root_id is not None:
+        started = await session.scalar(select(Message.created_at).where(Message.id == root_id))
+    # The thread of its first message, or the day of that message before it had replies.
+    for external_id in (f"thread:{root_id}", f"day:{started.astimezone(UTC).date()}"):
+        await memory.delete_source_item(
+            session, connection_id=conversation_id, external_id=external_id, purge=True
+        )
+
+
+async def _forget_conversations(session: AsyncSession, conversation_ids: list[uuid.UUID]) -> None:
+    """Take everything these conversations have in the memory out of it at once."""
+    for conversation_id in conversation_ids:
+        await memory.purge_connection_items(session, conversation_id)
 
 
 # --- Changes of who reads ---------------------------------------------------
@@ -142,21 +185,27 @@ async def _on_placement_change(session: AsyncSession, event: events.Event) -> No
             await memory.purge_connection_items(session, conversation.id)
             await request_rebuild(session, [conversation.id])
     else:
-        # A lower level or a change of ``exclude_from_memory``: nothing to hide at once.
+        # A lower level or a change of ``exclude_from_memory``: what is excluded goes at once.
+        if event.action == "conversation.change_memory" and conversation.exclude_from_memory:
+            await _forget_conversations(session, [conversation.id])
         await request_rebuild(session, [conversation.id])
 
 
 async def _on_settings_change(session: AsyncSession, event: events.Event) -> None:
     if "index_direct_messages" not in event.metadata.get("changes", {}):
         return
-    direct = await session.scalars(
-        select(Conversation.id).where(
-            Conversation.workspace_id == event.workspace_id,
-            Conversation.kind != ConversationKind.CHANNEL,
-            Conversation.last_seq > 0,
+    direct = list(
+        await session.scalars(
+            select(Conversation.id).where(
+                Conversation.workspace_id == event.workspace_id,
+                Conversation.kind != ConversationKind.CHANNEL,
+                Conversation.last_seq > 0,
+            )
         )
     )
-    await request_rebuild(session, list(direct))
+    if not event.metadata["changes"]["index_direct_messages"]["to"]:
+        await _forget_conversations(session, direct)
+    await request_rebuild(session, direct)
 
 
 events.subscribe(_on_message, actions=("message.create", "message.update", "message.delete"))
@@ -215,29 +264,81 @@ class _Line:
     author_id: uuid.UUID | None
     body: str
     created_at: datetime
+    # The references the message kept when it was written (``Message.mentions``).
+    mentions: list[dict]
+    author_kind: AuthorKind = AuthorKind.PERSON
+    integration: dict | None = None
+
+    @property
+    def untrusted(self) -> bool:
+        return self.author_kind in (AuthorKind.BOT, AuthorKind.INTEGRATION)
 
 
-async def _transcript(session: AsyncSession, lines: list[_Line]) -> str:
+def _author(line: _Line, names: dict[uuid.UUID, str]) -> str:
+    """Who wrote a line, with what they are when it is not a person."""
+    name = names.get(line.author_id, "Someone") if line.author_id else "Someone"
+    if line.author_kind is AuthorKind.BOT:
+        return f"{name} (bot)"
+    if line.author_kind is AuthorKind.ASSISTANT:
+        return "Syna (assistant)"
+    if line.author_kind is AuthorKind.INTEGRATION:
+        return f"{(line.integration or {}).get('name') or 'Integration'} (integration)"
+    return name
+
+
+async def _transcript(session: AsyncSession, conversation: Conversation, lines: list[_Line]) -> str:
     """The messages as Markdown, with the names of their authors and of the people
     mentioned. Other references stay as written: a title is never copied here."""
-    people = {line.author_id for line in lines if line.author_id is not None}
-    for line in lines:
-        people |= mentioned_users(parse_mentions(line.body))
+    authors = {line.author_id for line in lines if line.author_id is not None}
     names = dict(
-        (await session.execute(select(User.id, User.name).where(User.id.in_(people)))).all()
+        (await session.execute(select(User.id, User.name).where(User.id.in_(authors)))).all()
+    )
+    mentioned = await _mentioned_names(
+        session, conversation, set().union(*(mentioned_users(line.mentions) for line in lines))
     )
 
+    def text(line: _Line) -> str:
+        # Only the people the message mentioned in its workspace are named: any other
+        # reference to a person reads the same, whether that person exists or not.
+        kept = mentioned_users(line.mentions)
+        return with_names(line.body, {k: v for k, v in mentioned.items() if k in kept})
+
     return "\n\n".join(
-        f"**{names.get(line.author_id, 'Someone')}** "
-        f"({line.created_at.astimezone(UTC):%Y-%m-%d %H:%M} UTC):\n{with_names(line.body, names)}"
+        f"**{_author(line, names)}** "
+        f"({line.created_at.astimezone(UTC):%Y-%m-%d %H:%M} UTC):\n{text(line)}"
         for line in lines
     )
+
+
+async def _mentioned_names(
+    session: AsyncSession, conversation: Conversation, user_ids: set[uuid.UUID]
+) -> dict[uuid.UUID, str]:
+    """The names of these people, among the members of the workspace of the conversation."""
+    if not user_ids:
+        return {}
+    rows = await session.execute(
+        select(User.id, User.name)
+        .join(WorkspaceMember, WorkspaceMember.user_id == User.id)
+        .where(
+            WorkspaceMember.workspace_id == conversation.workspace_id,
+            User.id.in_(user_ids),
+        )
+    )
+    return dict(rows.all())
 
 
 def _live(conversation_id: uuid.UUID):
     """The messages of a conversation that have text to mirror."""
     return (
-        select(Message.id, Message.author_id, Message.body, Message.created_at)
+        select(
+            Message.id,
+            Message.author_id,
+            Message.body,
+            Message.created_at,
+            Message.mentions,
+            Message.author_kind,
+            Message.integration,
+        )
         .where(
             Message.conversation_id == conversation_id,
             Message.deleted_at.is_(None),
@@ -265,6 +366,11 @@ async def _write(
     *,
     author: bool = False,
 ) -> None:
+    if any(line.author_kind is AuthorKind.ASSISTANT for line in lines):
+        from syna.messaging.assistant import widened_answers
+
+        skipped = await widened_answers(session, conversation, [line.id for line in lines])
+        lines = [line for line in lines if line.id not in skipped]
     if not lines:
         await memory.delete_source_item(
             session, connection_id=conversation.id, external_id=external_id, purge=True
@@ -272,25 +378,62 @@ async def _write(
         return
     first = lines[0]
     name = None
-    if author and first.author_id is not None:
+    if author and first.author_id is not None and first.author_kind is AuthorKind.PERSON:
         name = await session.scalar(select(User.name).where(User.id == first.author_id))
-    await memory.upsert_source_item(
+    untrusted = any(line.untrusted for line in lines)
+    await _upsert(
         session,
-        connection_id=conversation.id,
-        project_id=placement.project_id,
-        level_rank=placement.level_rank,
-        audience_id=placement.audience_id,
-        source_type=SOURCE_TYPE,
-        item=SourceItem(
+        conversation,
+        placement,
+        SourceItem(
             external_id=external_id,
             type="thread" if author else "messages",
             title=title,
-            body=await _transcript(session, lines),
+            body=await _transcript(session, conversation, lines),
             author=Author(name=name, external_id=str(first.author_id)) if name else None,
             created_at=first.created_at,
-            metadata={"conversation_id": str(conversation.id), "message_id": str(first.id)},
+            labels=("integration",) if untrusted else (),
+            metadata={
+                "conversation_id": str(conversation.id),
+                "message_id": str(first.id),
+                **({"untrusted_authors": True} if untrusted else {}),
+            },
         ),
     )
+
+
+async def _upsert(
+    session: AsyncSession, conversation: Conversation, placement: _Placement, item: SourceItem
+) -> None:
+    """Write an item where the conversation puts it now, whatever happened to it before.
+
+    ``memory.upsert_source_item`` keeps the placement of an existing item: one
+    that drifted from the conversation is raised to its level, or written again
+    when its project or audience differ or its level is higher.
+    """
+
+    async def upsert() -> MemoryItem:
+        result = await memory.upsert_source_item(
+            session,
+            connection_id=conversation.id,
+            project_id=placement.project_id,
+            level_rank=placement.level_rank,
+            audience_id=placement.audience_id,
+            source_type=SOURCE_TYPE,
+            item=item,
+        )
+        return result.item
+
+    stored = await upsert()
+    if (stored.project_id, stored.audience_id) != (placement.project_id, placement.audience_id) or (
+        stored.level_rank > placement.level_rank
+    ):
+        await memory.delete_source_item(
+            session, connection_id=conversation.id, external_id=item.external_id, purge=True
+        )
+        await upsert()
+    elif stored.level_rank < placement.level_rank:
+        await memory.restrict_source_item(session, stored.id, placement.level_rank)
 
 
 async def _mirror_thread(

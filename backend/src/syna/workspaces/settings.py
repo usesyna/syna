@@ -39,6 +39,12 @@ class WorkspaceSettings(BaseModel):
             "Null: no ceiling."
         ),
     )
+    stale_page_days: int = Field(
+        default=180,
+        ge=1,
+        le=3650,
+        description="Days without an edit or a review after which a page is listed as stale.",
+    )
     require_two_step: bool = Field(
         default=False,
         description=(
@@ -69,6 +75,45 @@ class WorkspaceSettings(BaseModel):
     public_links_show_workspace: bool = Field(
         default=False, description="Whether public pages show the name of the workspace."
     )
+    guests: Literal["off", "admins", "managers"] = Field(
+        default="admins",
+        description=(
+            "Who may invite guests (external people who only take part in the conversations "
+            "they are added to) and add them to channels: nobody, admins, or admins and the "
+            "managers of the channel."
+        ),
+    )
+    notification_text: Literal["summary", "full"] = Field(
+        default="summary",
+        description=(
+            "What e-mails and push notifications carry by default: `summary` (who and where, "
+            "no text of messages or comments) or `full`. People may choose otherwise within "
+            "`notification_text_limit`."
+        ),
+    )
+    notification_text_limit: Literal["summary", "full"] = Field(
+        default="full",
+        description=(
+            "The most e-mails and push notifications may carry, whatever people choose: "
+            "`summary` guarantees that no text of the workspace leaves the server that way."
+        ),
+    )
+    custom_emoji: Literal["everyone", "admins"] = Field(
+        default="everyone",
+        description="Who adds custom emoji: every member (guests never), or admins only.",
+    )
+    link_previews: bool = Field(
+        default=True,
+        description="Whether external links in messages get a preview (title and description, "
+        "fetched by the server from public addresses).",
+    )
+    integration_link_previews: bool = Field(
+        default=False,
+        description=(
+            "Whether links posted by bots and incoming webhooks get a preview too. Off: an "
+            "integration cannot make the server fetch the addresses it chooses."
+        ),
+    )
     index_direct_messages: bool = Field(
         default=True,
         description=(
@@ -96,7 +141,8 @@ _PUBLIC_LINKS_ORDER = ("off", "admins", "editors")
 
 
 def widens(current: WorkspaceSettings, patch: WorkspaceSettings) -> bool:
-    """Whether ``patch`` lets more people publish or sends more content to model providers."""
+    """Whether ``patch`` lets more people publish, shows more on public pages or sends more
+    content to model providers."""
     fields = patch.model_fields_set
     if "public_links" in fields and _PUBLIC_LINKS_ORDER.index(
         patch.public_links
@@ -106,6 +152,8 @@ def widens(current: WorkspaceSettings, patch: WorkspaceSettings) -> bool:
         before, after = current.external_processing_max_rank, patch.external_processing_max_rank
         if before is not None and (after is None or after > before):
             return True
+    if "public_links_show_workspace" in fields:
+        return patch.public_links_show_workspace and not current.public_links_show_workspace
     return False
 
 
@@ -145,3 +193,12 @@ async def update_settings(
         metadata={"changes": changes},
     )
     return updated
+
+
+def indexes_more_messages(current: WorkspaceSettings, patch: WorkspaceSettings) -> bool:
+    """Whether ``patch`` switches the mirror of direct conversations into the memory on."""
+    return (
+        "index_direct_messages" in patch.model_fields_set
+        and patch.index_direct_messages
+        and not current.index_direct_messages
+    )

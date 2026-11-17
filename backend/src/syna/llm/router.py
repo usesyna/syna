@@ -10,7 +10,9 @@ from pydantic import BaseModel
 from sqlalchemy import Select, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from syna import permissions
 from syna.auth.models import User
+from syna.auth.principal import PrincipalDep
 from syna.db import SessionDep
 from syna.llm import gateway, settings
 from syna.llm.models import LlmUsage
@@ -93,9 +95,17 @@ async def get_workspace_models(access: AsAdmin, session: SessionDep) -> list[Mod
 
 @router.put("/workspaces/{workspace_id}/models/{slot}")
 async def update_workspace_model(
-    slot: Slot, payload: ModelSlotUpdate, access: AsAdmin, session: SessionDep
+    slot: Slot,
+    payload: ModelSlotUpdate,
+    access: AsAdmin,
+    principal: PrincipalDep,
+    session: SessionDep,
 ) -> list[ModelSlotOut]:
-    """Use another provider, model or key for a slot in this workspace."""
+    """Use another provider, model or key for a slot in this workspace.
+
+    It decides where the workspace's content is sent: a browser session is needed.
+    """
+    permissions.ensure_browser_session(principal)
     workspace = await settings.update_slot(session, access.workspace_id, slot, payload)
     await session.commit()
     return await settings.describe(session, workspace)

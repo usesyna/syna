@@ -40,7 +40,7 @@ import json
 import math
 import uuid
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from itertools import combinations
@@ -101,12 +101,16 @@ __all__ = [
     "Facets",
     "InvalidCursor",
     "Match",
+    "Readable",
     "RetrievedChunk",
+    "Rewritten",
     "SearchFilters",
     "SearchHit",
     "SearchResults",
     "SnippetPart",
     "Suggestion",
+    "readable_now",
+    "readable_now_shared",
     "retrieve",
     "retrieve_shared",
     "search",
@@ -359,6 +363,20 @@ def _readable_chunks(
 
 
 @dataclass(frozen=True, slots=True)
+class Rewritten:
+    """A query a model wrote from earlier answers (a follow-up made standalone).
+
+    It may carry content of ``workspace_id`` up to ``level_rank``: it is embedded
+    only by that workspace's provider, within its ceiling. Other workspaces are
+    searched by meaning with ``words``, what the person typed.
+    """
+
+    words: str
+    workspace_id: uuid.UUID
+    level_rank: int
+
+
+@dataclass(frozen=True, slots=True)
 class _QueryVector:
     model: str
     dimensions: int
@@ -366,8 +384,36 @@ class _QueryVector:
     vector: list[float]
 
 
+def _embedding_jobs(
+    groups: list[list[uuid.UUID]],
+    query: str,
+    rewritten: Rewritten | None,
+    ceilings: dict[uuid.UUID, int | None],
+) -> list[tuple[str, list[uuid.UUID], int]]:
+    """What each group of workspaces sharing a model embeds: text, workspaces, level."""
+    if rewritten is None:
+        # The query is the caller's own text, not content of a level.
+        return [(query, workspace_ids, 0) for workspace_ids in groups]
+    jobs = []
+    origin, words = rewritten.workspace_id, _clean(rewritten.words)
+    ceiling = ceilings.get(origin)
+    for workspace_ids in groups:
+        if origin in workspace_ids and (ceiling is None or rewritten.level_rank <= ceiling):
+            jobs.append((query, [origin], rewritten.level_rank))
+            workspace_ids = [
+                workspace_id for workspace_id in workspace_ids if workspace_id != origin
+            ]
+        if workspace_ids and words:
+            jobs.append((words, workspace_ids, 0))
+    return jobs
+
+
 async def _query_vectors(
-    session: AsyncSession, user_id: uuid.UUID | None, query: str, workspaces: list[Workspace]
+    session: AsyncSession,
+    user_id: uuid.UUID | None,
+    query: str,
+    workspaces: list[Workspace],
+    rewritten: Rewritten | None = None,
 ) -> tuple[list[_QueryVector], Notice | None]:
     """Embed the query once per embedding model of the target workspaces."""
     groups: dict[tuple[str, str | None], list[uuid.UUID]] = {}
@@ -379,15 +425,20 @@ async def _query_vectors(
         groups.setdefault((model_config.model, model_config.base_url), []).append(workspace.id)
     if not groups:
         return [], "no_model"
+    ceilings = {
+        workspace.id: get_settings(workspace).external_processing_max_rank
+        for workspace in workspaces
+    }
     vectors = []
-    for workspace_ids in groups.values():
+    for embedded, workspace_ids, level_rank in _embedding_jobs(
+        list(groups.values()), query, rewritten, ceilings
+    ):
         try:
-            # The query is the caller's own text, not content of a level.
             embeddings = await asyncio.wait_for(
                 llm.embed(
-                    [query],
+                    [embedded],
                     feature="search.query",
-                    max_level_rank=0,
+                    max_level_rank=level_rank,
                     workspace_id=workspace_ids[0],
                     user_id=user_id,
                 ),
@@ -603,6 +654,7 @@ async def _ranked_chunks(
     filters: SearchFilters,
     within_ceiling: bool,
     match: Match,
+    rewritten: Rewritten | None = None,
 ) -> tuple[list[_Scored], Mode, Notice | None]:
     """Every candidate chunk with its fused score, best first."""
     base = _readable_chunks(
@@ -613,7 +665,7 @@ async def _ranked_chunks(
         lists = [await _any_word_candidates(session, base, question)]
     else:
         lists = [await _text_candidates(session, base, query)]
-    query_vectors, notice = await _query_vectors(session, user_id, query, workspaces)
+    query_vectors, notice = await _query_vectors(session, user_id, query, workspaces, rewritten)
     for query_vector in query_vectors:
         lists.append(await _vector_candidates(session, base, query_vector))
     current = await _still_readable(
@@ -891,6 +943,7 @@ async def retrieve(
     k: int = 8,
     within_ceiling: bool = True,
     match: Match = "any",
+    rewritten: Rewritten | None = None,
 ) -> list[RetrievedChunk]:
     """The ``k`` passages that best match ``query`` among what the caller can read.
 
@@ -905,6 +958,9 @@ async def retrieve(
     ranked by how much of the question it covers, rare words weighing more,
     and by how close together they are. Chunks matching only common words are
     dropped. The vectors, when there are any, are fused with this ranking.
+
+    Pass ``rewritten`` when a model wrote ``query`` from earlier answers (see
+    :class:`Rewritten`).
     """
     query = _clean(query)
     workspaces = await _workspaces(session, principal, workspace_ids)
@@ -921,7 +977,75 @@ async def retrieve(
         k=k,
         within_ceiling=within_ceiling,
         match=match,
+        rewritten=rewritten,
     )
+
+
+@dataclass(frozen=True, slots=True)
+class Readable:
+    """An item as a caller can read it at this moment: where it is and its level."""
+
+    workspace_id: uuid.UUID
+    level_rank: int
+
+
+async def _readable_now(
+    session: AsyncSession,
+    visibility: _Visibility,
+    item_ids: Collection[uuid.UUID],
+    workspace_ids: Sequence[uuid.UUID] | None,
+    project_ids: Sequence[uuid.UUID] | None,
+) -> dict[uuid.UUID, Readable]:
+    if not item_ids:
+        return {}
+    # Columns, not entities: an item loaded earlier in the session would keep its old level.
+    stmt = (
+        select(MemoryItem.id, MemoryItem.workspace_id, MemoryItem.level_rank)
+        .join(visibility.scope, visibility.condition)
+        .where(MemoryItem.id.in_(list(item_ids)))
+    )
+    if workspace_ids is not None:
+        stmt = stmt.where(MemoryItem.workspace_id.in_(list(workspace_ids)))
+    if project_ids is not None:
+        stmt = stmt.where(MemoryItem.project_id.in_(list(project_ids)))
+    rows = await session.execute(stmt)
+    return {row.id: Readable(row.workspace_id, row.level_rank) for row in rows}
+
+
+async def readable_now(
+    session: AsyncSession,
+    principal: Principal,
+    item_ids: Collection[uuid.UUID],
+    *,
+    workspace_ids: Sequence[uuid.UUID] | None = None,
+    project_ids: Sequence[uuid.UUID] | None = None,
+) -> dict[uuid.UUID, Readable]:
+    """The items among ``item_ids`` the caller still reads, as they are now.
+
+    For what was retrieved a while ago and is about to be used (a prompt):
+    project, level, audience, trash and review status are read again, within
+    the same limits as :func:`retrieve`.
+    """
+    return await _readable_now(
+        session, _visibility(principal), item_ids, workspace_ids, project_ids
+    )
+
+
+async def readable_now_shared(
+    session: AsyncSession,
+    principals: Sequence[Principal],
+    item_ids: Collection[uuid.UUID],
+    *,
+    workspace_id: uuid.UUID,
+    audience_id: uuid.UUID | None = None,
+) -> dict[uuid.UUID, Readable]:
+    """:func:`readable_now` for what every one of ``principals`` reads (:func:`retrieve_shared`)."""
+    if not principals:
+        return {}
+    visibility = await _shared_visibility(session, principals, workspace_id, audience_id)
+    if visibility is None:
+        return {}
+    return await _readable_now(session, visibility, item_ids, [workspace_id], None)
 
 
 async def _passages(
@@ -936,9 +1060,19 @@ async def _passages(
     k: int,
     within_ceiling: bool,
     match: Match,
+    rewritten: Rewritten | None = None,
 ) -> list[RetrievedChunk]:
     scored, _, _ = await _ranked_chunks(
-        session, visibility, user_id, query, workspaces, project_ids, filters, within_ceiling, match
+        session,
+        visibility,
+        user_id,
+        query,
+        workspaces,
+        project_ids,
+        filters,
+        within_ceiling,
+        match,
+        rewritten,
     )
     top = scored[:k]
     loaded = await _load(session, visibility, [entry.candidate.chunk_id for entry in top])
@@ -1027,6 +1161,7 @@ async def _shared_visibility(
     for principal in principals:
         # ... and every reader is part of it (and, through a token, may read conversations).
         predicates.append(permissions.audience_visible(principal, item.audience_id))
+        predicates.append(access.within_conversations_option(principal, item))
         target = permissions.ContentTarget(
             principal, scope, item.project_id, item.level_rank, item.audience_id
         )

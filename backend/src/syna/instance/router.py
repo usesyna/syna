@@ -27,6 +27,7 @@ from syna.instance import services, setup, users
 from syna.instance import settings as instance_settings
 from syna.instance.settings import InstanceSettings
 from syna.mcp.server import mcp_url
+from syna.notifications import channels
 from syna.permissions import Principal, require_instance_admin
 
 router = APIRouter(prefix="/instance", tags=["instance"])
@@ -53,6 +54,11 @@ class InstanceInfo(BaseModel):
     version: str | None = Field(description="Only for authenticated callers.")
     services: dict[str, bool] | None = Field(
         description="Optional services and whether they are configured. Only when authenticated."
+    )
+    push_public_key: str | None = Field(
+        default=None,
+        description="The application server key the browser subscribes to push "
+        "notifications with; null while push is not set up.",
     )
     can_create_workspace: bool | None = Field(
         description=(
@@ -122,6 +128,7 @@ async def get_instance(principal: OptionalPrincipalDep, session: SessionDep) -> 
         mcp_url=mcp_url() if settings.mcp_enabled else None,
         version=version("syna") if authenticated else None,
         services=services.configured() if authenticated else None,
+        push_public_key=channels.push_public_key(),
         can_create_workspace=(
             await _can_create_workspace(session, principal) if principal is not None else None
         ),
@@ -160,14 +167,20 @@ async def list_instance_users(
 
 @router.patch("/users/{user_id}", responses=responses(404, 409))
 async def update_instance_user(
-    user_id: uuid.UUID, payload: InstanceUserUpdate, _: InstanceAdmin, session: SessionDep
+    user_id: uuid.UUID, payload: InstanceUserUpdate, principal: InstanceAdmin, session: SessionDep
 ) -> InstanceUser:
-    """Deactivate or reactivate an account, grant or revoke the instance admin role."""
+    """Deactivate or reactivate an account, grant or revoke the instance admin role.
+
+    Granting the role, or reactivating an account that has it, needs a recent
+    second step when the caller has two-step verification on (403
+    ``auth.two_step_confirmation_required``: ``POST /auth/two-step/confirm``).
+    """
     user = await users.update_user(
         session,
         user_id,
         is_active=payload.is_active,
         is_instance_admin=payload.is_instance_admin,
+        actor=principal,
     )
     await session.commit()
     return InstanceUser.model_validate(user)
@@ -190,6 +203,11 @@ async def reset_user_two_step(
     it off from their account with their password and a code, or, locked out,
     with ``syna admin reset-two-step``. Nothing is revealed: no secret, no
     recovery code. Recorded in the audit log.
+
+    The two-step verification of an instance admin is reset only by an admin who
+    has it on too (403 ``two_step.reset_admin_needs_two_step``): a password alone
+    never removes an admin's second factor. ``syna admin reset-two-step`` stays
+    the way back for an instance whose other admins do not use it.
     """
     if user_id == principal.user_id:
         raise ApiError(
@@ -208,6 +226,12 @@ async def reset_user_two_step(
     user = await two_step.lock_user(session, user_id)
     if user is None:
         raise ApiError(status.HTTP_404_NOT_FOUND, "user.not_found", "User not found")
+    if user.is_instance_admin and not await two_step.is_enabled(session, principal.user_id):
+        raise ApiError(
+            status.HTTP_403_FORBIDDEN,
+            "two_step.reset_admin_needs_two_step",
+            "Only an admin who uses two-step verification can turn off another admin's",
+        )
     if user.two_step_enabled or user.totp_secret is not None:
         ended = await auth_service.end_sessions(session, user.id)
         await two_step.reset(session, user, ended_sessions=ended)

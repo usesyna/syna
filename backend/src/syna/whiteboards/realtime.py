@@ -8,12 +8,14 @@ What is stored, and the awareness state the server stamps for every client
 (``user.id``, ``user.name`` and ``user.color``), are as for pages.
 """
 
+import contextlib
 import uuid
 from typing import Any
 
 from fastapi import WebSocket
 from pycrdt import Doc
 from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.auth.principal import principal_from_session_token
 from syna.config import get_settings
@@ -34,9 +36,16 @@ class WhiteboardRoom(Room):
     def __init__(self, whiteboard_id: uuid.UUID, state: bytes | None, version: int) -> None:
         super().__init__(whiteboard_id, PageKind.WHITEBOARD, state, version)
 
-    async def persist(self, state: bytes, restored_from_id: uuid.UUID | None) -> int | None:
+    async def persist(
+        self,
+        state: bytes,
+        restored_from_id: uuid.UUID | None,
+        session: AsyncSession | None = None,
+    ) -> int | None:
         text, snapshot = document.derive(self.doc)
-        async with SessionLocal() as session:
+        async with contextlib.AsyncExitStack() as stack:
+            if session is None:
+                session = await stack.enter_async_context(SessionLocal())
             version = await service.store_content(
                 session,
                 self.page_id,

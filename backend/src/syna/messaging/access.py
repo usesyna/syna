@@ -5,15 +5,22 @@
 * A private channel adds a condition: being one of its members.
 * A direct or group conversation is readable by its participants while their
   membership of the workspace gives access.
+* A guest of the workspace reads the channels they are a member of, up to their
+  clearance, and their direct conversations; nothing else, public channels
+  included.
 
 Nothing else opens a conversation: workspace owners and admins and instance
 admins read the private channels and direct conversations they are part of,
-like anyone else. A personal access token reaches private channels and direct
-conversations only when it was created with ``include_conversations``; one that
-is limited to some projects or capped to a level never reaches direct
-conversations, which have neither.
+like anyone else. A personal access token reaches conversations, public
+channels included, only when it was created with ``include_conversations``
+(``permissions.reaches_conversations``); one that is limited to some projects
+or capped to a level never reaches direct conversations, which have neither.
 
 Everyone who can read a conversation can post in it.
+
+Bots are the exception to all of the above: a bot reads exactly the
+conversations it was added to (``syna.messaging.bots``), whatever their
+project, level or audience, and nothing else.
 
 Forward checks (what a caller reaches): :func:`readable_conversations`,
 :func:`get_access`, :func:`require_access`. Reverse lookup (who reaches a
@@ -26,10 +33,12 @@ from dataclasses import dataclass
 from typing import Annotated
 
 from fastapi import Depends, status
-from sqlalchemy import Row, Select, and_, false, or_, select
+from sqlalchemy import ColumnElement, Row, Select, and_, false, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import permissions, realtime
+from syna.audit import router as audit
+from syna.audit.models import AuditEvent
 from syna.auth.principal import PrincipalDep
 from syna.db import SessionDep
 from syna.errors import ApiError, declares
@@ -49,6 +58,8 @@ class ConversationAccess:
     # direct conversation.
     role: Role | None
     clearance_rank: int | None
+    # The caller is a bot added to the conversation: it is never a member and manages nothing.
+    is_bot: bool = False
 
     @property
     def can_manage(self) -> bool:
@@ -59,14 +70,9 @@ class ConversationAccess:
         return is_manager or (self.role is not None and self.role.at_least(Role.ADMIN))
 
 
-def reaches_private(principal: Principal) -> bool:
-    """A browser session always does; a token only with ``include_conversations``."""
-    return principal.token_id is None or principal.include_conversations
-
-
 def reaches_direct(principal: Principal) -> bool:
     return (
-        reaches_private(principal)
+        permissions.reaches_conversations(principal)
         and principal.project_ids is None
         and principal.max_level_rank is None
     )
@@ -82,11 +88,25 @@ def readable_conversations(
     channel = and_(
         Conversation.kind == ConversationKind.CHANNEL,
         scope.c.project_id.is_not(None),
-        or_(~Conversation.is_private, is_member if reaches_private(principal) else false()),
+        or_(~Conversation.is_private, is_member),
+    )
+    # Guests reach no project: the channels they were added to, up to their clearance.
+    guests = permissions.guest_scope(principal, workspace_id=workspace_id).subquery()
+    guest_channel = and_(
+        Conversation.kind == ConversationKind.CHANNEL,
+        is_member,
+        select(guests.c.workspace_id)
+        .where(
+            guests.c.workspace_id == Conversation.workspace_id,
+            guests.c.clearance_rank >= Conversation.level_rank,
+        )
+        .exists(),
     )
     direct = false()
     if reaches_direct(principal):
-        workspaces = permissions.workspace_scope(principal, workspace_id=workspace_id).subquery()
+        workspaces = permissions.workspace_scope(
+            principal, workspace_id=workspace_id, guests=True
+        ).subquery()
         direct = and_(
             Conversation.kind != ConversationKind.CHANNEL,
             is_member,
@@ -107,10 +127,13 @@ def readable_conversations(
                 ConversationMember.user_id == principal.user_id,
             ),
         )
-        .where(or_(channel, direct))
+        .where(or_(channel, guest_channel, direct))
     )
     if workspace_id is not None:
         stmt = stmt.where(Conversation.workspace_id == workspace_id)
+    if not permissions.reaches_conversations(principal):
+        # A token without the conversations option: none, public channels included.
+        stmt = stmt.where(false())
     return stmt
 
 
@@ -125,6 +148,10 @@ def access_from_row(principal: Principal, row: Row) -> ConversationAccess:
 async def get_access(
     session: AsyncSession, principal: Principal, conversation_id: uuid.UUID
 ) -> ConversationAccess | None:
+    if principal.is_bot:
+        from syna.messaging.bots import bot_access
+
+        return await bot_access(session, principal, conversation_id)
     row = (
         await session.execute(
             readable_conversations(principal).where(Conversation.id == conversation_id)
@@ -159,7 +186,11 @@ async def member_ids(
 async def readers(
     session: AsyncSession, conversation: Conversation, user_ids: Collection[uuid.UUID]
 ) -> set[uuid.UUID]:
-    """The users among ``user_ids`` who can read the conversation, signed in with a session."""
+    """The users among ``user_ids`` who can read the conversation, signed in with a session.
+
+    Guests who are in the conversation are readers like anyone else; a principal
+    of a guest has no access to any content beyond the conversations.
+    """
     if not user_ids:
         return set()
     if conversation.kind is ConversationKind.CHANNEL:
@@ -170,13 +201,21 @@ async def readers(
             conversation.level_rank,
             user_ids,
         )
+        guests = await permissions.guests_with_access(
+            session, conversation.workspace_id, conversation.level_rank, set(user_ids) - allowed
+        )
+        if guests:
+            guests &= await member_ids(session, conversation.id, guests)
         if not conversation.is_private:
-            return allowed
+            return allowed | guests
     else:
         allowed = await permissions.members_with_access(
-            session, conversation.workspace_id, user_ids
+            session, conversation.workspace_id, user_ids, guests=True
         )
-    return allowed & await member_ids(session, conversation.id, allowed) if allowed else set()
+        guests = set()
+    if not allowed:
+        return guests
+    return (allowed & await member_ids(session, conversation.id, allowed)) | guests
 
 
 @declares(404)
@@ -200,6 +239,75 @@ def recipients(conversation: Conversation) -> realtime.Recipients:
     )
 
 
+def to_readers(conversation: Conversation, user_ids: Collection[uuid.UUID]) -> realtime.Recipients:
+    """These people, only while they can read the conversation when an event is delivered
+    or replayed: for what is personal to them about it (read state, preferences)."""
+    return realtime.Recipients(
+        "conversation",
+        workspace_id=conversation.workspace_id,
+        id=conversation.id,
+        user_ids=tuple(dict.fromkeys(user_ids)),
+    )
+
+
+# --- The audit log ----------------------------------------------------------
+
+
+async def _audited_conversation(
+    session: AsyncSession, principal: Principal, workspace_id: uuid.UUID
+) -> ColumnElement[bool]:
+    """The events of a conversation are listed to an admin who can read it now."""
+    readable = readable_conversations(principal, workspace_id=workspace_id)
+    ids = await session.scalars(readable.with_only_columns(Conversation.id))
+    return AuditEvent.target_id.in_([str(conversation_id) for conversation_id in ids])
+
+
+async def _hidden_audiences(
+    session: AsyncSession, principal: Principal, workspace_id: uuid.UUID
+) -> list[str]:
+    """The audiences of the conversations of the workspace the principal cannot read."""
+    readable = (
+        readable_conversations(principal, workspace_id=workspace_id)
+        .with_only_columns(Conversation.id)
+        .subquery()
+    )
+    hidden = await session.scalars(
+        select(Conversation.audience_id).where(
+            Conversation.workspace_id == workspace_id,
+            Conversation.audience_id.is_not(None),
+            Conversation.id.not_in(select(readable.c.id)),
+        )
+    )
+    return [str(audience_id) for audience_id in hidden]
+
+
+async def _audited_audience(
+    session: AsyncSession, principal: Principal, workspace_id: uuid.UUID
+) -> ColumnElement[bool]:
+    """The audience of a conversation is listed with the conversation."""
+    return AuditEvent.target_id.not_in(await _hidden_audiences(session, principal, workspace_id))
+
+
+async def _audited_memory_item(
+    session: AsyncSession, principal: Principal, workspace_id: uuid.UUID
+) -> ColumnElement[bool]:
+    """The items mirroring a conversation follow it: their changes are those of the
+    conversation, listed with it. Facts in the audience of a conversation go with it."""
+    audience = AuditEvent.details["audience_id"].astext
+    return and_(
+        AuditEvent.details["source_type"].astext.is_distinct_from("messaging"),
+        or_(
+            audience.is_(None),
+            audience.not_in(await _hidden_audiences(session, principal, workspace_id)),
+        ),
+    )
+
+
+audit.restrict_to_readers("conversation", _audited_conversation)
+audit.restrict_to_readers("audience", _audited_audience)
+audit.restrict_to_readers("memory_item", _audited_memory_item)
+
+
 async def _resolve_recipients(
     session: AsyncSession, target: realtime.Recipients, user_ids: Collection[uuid.UUID]
 ) -> Collection[uuid.UUID]:
@@ -209,7 +317,15 @@ async def _resolve_recipients(
         .where(Conversation.id == target.id)
         .execution_options(populate_existing=True)
     )
-    return await readers(session, conversation, user_ids) if conversation is not None else ()
+    if conversation is None:
+        return ()
+    if target.user_ids:
+        # Addressed to some people (``to_readers``).
+        user_ids = set(user_ids) & set(target.user_ids)
+    from syna.messaging.bots import bot_readers
+
+    found = await readers(session, conversation, user_ids)
+    return found | await bot_readers(session, conversation.id, user_ids)
 
 
 realtime.register_recipients("conversation", _resolve_recipients)

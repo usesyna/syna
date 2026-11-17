@@ -8,8 +8,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import jobs
 from syna.db import SessionLocal
-from syna.messaging import mirror
-from syna.messaging.models import Conversation, Message, MessageAttachment
+from syna.messaging import mirror, scheduled
+from syna.messaging.models import (
+    Conversation,
+    Message,
+    MessageAttachment,
+    ScheduledMessage,
+    ScheduledState,
+)
 from syna.storage import service as storage
 
 # How long a file uploaded to a conversation waits for its message.
@@ -45,11 +51,35 @@ async def sweep_memory_sync(session: AsyncSession) -> int:
 async def purge_unposted_uploads() -> None:
     """Delete the files uploaded for a message that was never posted."""
     async with SessionLocal() as session:
+        # Files of a scheduled message wait for it.
+        waiting = select(func.unnest(ScheduledMessage.attachment_ids)).where(
+            ScheduledMessage.state != ScheduledState.SENT
+        )
         abandoned = await session.scalars(
             select(MessageAttachment.attachment_id).where(
                 MessageAttachment.message_id.is_(None),
                 MessageAttachment.created_at < func.now() - UNPOSTED_UPLOAD_LIFETIME,
+                MessageAttachment.attachment_id.not_in(waiting),
             )
         )
         await storage.purge_attachments(session, list(abandoned))
         await session.commit()
+
+
+@jobs.task(scheduled.SEND_TASK)
+async def send_scheduled(*, scheduled_id: str) -> None:
+    """Post a scheduled message at its time, as its author."""
+    await scheduled.send_due(uuid.UUID(scheduled_id))
+
+
+@jobs.sweeper("messaging.sweep_scheduled", cron="* * * * *")
+async def sweep_scheduled(session: AsyncSession) -> int:
+    """Enqueue again the scheduled messages that are due and still waiting."""
+    return await scheduled.sweep(session)
+
+
+# Bots and integrations declare their tasks in their own modules.
+from syna.messaging import assistant as _assistant  # noqa: E402, F401
+from syna.messaging import commands as _commands  # noqa: E402, F401
+from syna.messaging import outgoing as _outgoing  # noqa: E402, F401
+from syna.messaging import previews as _previews  # noqa: E402, F401

@@ -22,7 +22,11 @@ Modules
 * :mod:`~syna.messaging.messages`: posting, threads, references, reactions,
   attachments, edits, deletion, pins, saved messages, history.
 * :mod:`~syna.messaging.notifications` and :mod:`~syna.messaging.reads`: who is
-  notified of a message; read positions, unread counts, the notifications list.
+  notified of a message (conversations are a source of the notification centre,
+  ``syna.notifications``); read positions, unread counts, the list of message
+  notifications.
+* :mod:`~syna.messaging.guests`: guests, people who only take part in the
+  channels they were added to; invitations, contacts, becoming a member.
 * :mod:`~syna.messaging.presence`: custom status and typing indicators.
 * :mod:`~syna.messaging.search`: full-text search of messages.
 * :mod:`~syna.messaging.mirror`: conversations in the memory (``syna.memory``),
@@ -56,7 +60,9 @@ Audited, for channels: ``conversation.create``, ``conversation.update``,
 ``conversation.unarchive``, ``conversation_member.add``,
 ``conversation_member.remove``, ``conversation_member.change_role``. The target
 is the conversation; the metadata carries ``kind``, ``is_private``,
-``project_id`` and ``level_rank``, and never the name of a private channel.
+``project_id`` and ``level_rank``, and never the name of a channel: the
+workspace audit log lists the events of a conversation only to an admin who can
+read it.
 
 Not audited, for subscribers only: the same events of direct and group
 conversations, and ``message.create``, ``message.update``, ``message.delete``.
@@ -92,9 +98,9 @@ To one person, on all their devices:
 
 * ``read.updated``: ``{"conversation_id", "last_read_seq", "unread_count",
   "mention_count"}``.
-* ``preferences.updated``: ``{"conversation_id", "notify", "muted"}``.
-* ``notification.created``: ``{"kind", "conversation_id", "message_id",
-  "actor_id"}``; ``notification.read``: ``{"conversation_ids"}``.
+* ``preferences.updated``: ``{"conversation_id", "notify", "muted",
+  "muted_until"}``.
+* ``notification.created`` and ``notification.read``: see ``syna.notifications``.
 
 To a workspace: ``access.changed`` ``{"workspace_id"}`` when the level or the
 visibility of a channel changed, and ``status.changed`` (ephemeral)

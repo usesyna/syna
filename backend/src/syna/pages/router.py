@@ -5,8 +5,10 @@ from collections.abc import Awaitable, Callable
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, WebSocket, status
+from pycrdt import Doc
 from sqlalchemy import select
 
+from syna import errors
 from syna.auth.principal import PrincipalDep
 from syna.db import SessionDep
 from syna.memory.access import get_readable
@@ -21,6 +23,7 @@ from syna.pages.schemas import (
     PageLevelChange,
     PageLevelUpdate,
     PageMove,
+    PageMoved,
     PageNode,
     PageOut,
     PageReferences,
@@ -146,26 +149,39 @@ async def change_page_level(
     return outcome
 
 
-@router.post("/pages/{page_id}/move")
+@router.post("/pages/{page_id}/move", responses=errors.responses(409))
 async def move_page(
     payload: PageMove, found: Editable, principal: PrincipalDep, session: SessionDep
-) -> PageOut:
+) -> PageMoved:
     """Move the page with its subtree, or reorder it among its siblings.
 
     The target is in the same workspace; another project needs the editor role
     there too. Under a more confidential parent the page is raised to its level.
+    A move to another project whose readers would gain access to the page or its
+    sub-pages (``move_change``, by role and clearance, without names) is
+    previewed with ``dry_run`` and needs ``confirm_widening`` and a browser
+    session: without it the answer is 409 ``page.widening_confirmation_required``
+    with the preview in ``params.move_change``. Moving within a project, or to
+    one whose readers already read it, needs nothing more.
     """
-    affected = await service.move_page(
+    page_id = found.page.id
+    affected, change = await service.move_page(
         session,
         principal,
         found,
         project_id=payload.project_id,
         parent_id=payload.parent_id,
         before_id=payload.before_id,
+        dry_run=payload.dry_run,
+        confirm_widening=payload.confirm_widening,
     )
-    await session.commit()
-    rooms.recheck(affected)
-    return await service.page_out(session, principal, found.page.id)
+    if payload.dry_run:
+        await session.rollback()
+    else:
+        await session.commit()
+        rooms.recheck(affected)
+    out = await service.page_out(session, principal, page_id)
+    return PageMoved(**out.model_dump(), applied=not payload.dry_run, move_change=change)
 
 
 # --- Trash ------------------------------------------------------------------
@@ -290,12 +306,19 @@ async def get_page_revision(
     )
     text, content = "", None
     if found.page.kind in DOCUMENT_KINDS:
-        text, content = document.derive(document.load(revision.state))
+        text, content = document.derive(_without_generated(revision.state))
     return PageRevisionDetail(
         **service.revision_out(revision, created_by_name, restored_from_shown).model_dump(),
         text=text,
         content=content,
     )
+
+
+def _without_generated(state: bytes | None) -> Doc:
+    """A revision with its living blocks waiting for a refresh: their sources may have changed."""
+    doc = document.load(state)
+    document.blank_living_blocks(doc)
+    return doc
 
 
 @router.post(
@@ -315,7 +338,7 @@ async def restore_page_revision(
     revision, _, _ = await service.get_revision(
         session, found.principal, found.page.id, revision_id
     )
-    state, level_rank = revision.state, revision.level_rank
+    state, level_rank = _without_generated(revision.state).get_update(), revision.level_rank
     if level_rank > found.page.level_rank:
         _, changed = await service.change_level(
             session, found.principal, found, level_rank, confirm_lowering=False, dry_run=False

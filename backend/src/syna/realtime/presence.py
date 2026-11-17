@@ -66,7 +66,7 @@ async def _announce_change(session: AsyncSession, user_id: uuid.UUID, before: Pr
     after = (await presence_of(session, [user_id]))[user_id]
     if after == before:
         return
-    workspaces = permissions.workspace_scope(Principal(user_id=user_id)).subquery()
+    workspaces = permissions.workspace_scope(Principal(user_id=user_id), guests=True).subquery()
     for workspace_id in await session.scalars(select(workspaces.c.workspace_id)):
         await publish_ephemeral(
             session,

@@ -9,6 +9,7 @@ from syna.memory.models import MemoryKind
 from syna.memory.schemas import RelatedItem
 from syna.pages.models import PageKind, PageRevisionKind, ReferenceTarget
 from syna.workspaces.models import Role
+from syna.workspaces.schemas import ContentMoveChange
 
 Title = Annotated[str, StringConstraints(strip_whitespace=True, max_length=255)]
 Icon = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=64)]
@@ -71,6 +72,15 @@ class PageUpdate(BaseModel):
     full_width: bool | None = None
 
 
+class PageMoved(PageOut):
+    """The page after the move, or as it is for a ``dry_run``."""
+
+    applied: bool = Field(description="False for a dry run: nothing changed.")
+    move_change: ContentMoveChange | None = Field(
+        description="Who gains access, for a move to another project; null otherwise."
+    )
+
+
 class PageMove(BaseModel):
     project_id: uuid.UUID | None = Field(
         default=None, description="Another project of the same workspace. Omit to stay."
@@ -78,6 +88,15 @@ class PageMove(BaseModel):
     parent_id: uuid.UUID | None = Field(description="Null moves the page to the root.")
     before_id: uuid.UUID | None = Field(
         default=None, description="Sibling to place the page before. Null places it last."
+    )
+    dry_run: bool = Field(
+        default=False,
+        description="Change nothing: answer with who would gain access (`move_change`).",
+    )
+    confirm_widening: bool = Field(
+        default=False,
+        description="Needed when the move lets more people read the page or its sub-pages "
+        "(`move_change.widening`); needs a browser session.",
     )
 
 

@@ -11,6 +11,7 @@ and callable only with a token that is not read-only; the services check the
 role in the target project on top of that.
 """
 
+import dataclasses
 import uuid
 from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass, field
@@ -25,6 +26,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from syna import events, permissions
 from syna.ask import router as ask_router
 from syna.ask import service as ask_service
+from syna.auth.principal import still_valid
 from syna.databases import access as database_access
 from syna.databases import rows as database_rows
 from syna.databases.properties import Schema
@@ -62,10 +64,10 @@ class Call:
 
 @dataclass(frozen=True, slots=True)
 class Outcome:
+    """What a tool returns. All of it is labelled untrusted (``content.UNTRUSTED_PREFACE``)."""
+
     data: Json
     text: str
-    # Some of the text comes from imported sources: see ``content.is_untrusted``.
-    untrusted: bool = False
 
 
 class ToolError(Exception):
@@ -196,10 +198,6 @@ def _page_id(item: MemoryItem) -> uuid.UUID | None:
         return None
 
 
-def _item_untrusted(item: MemoryItem) -> bool:
-    return content.is_untrusted(item.kind, item.source_type, item.origin)
-
-
 def _item_summary(item: MemoryItem, names: Names) -> Json:
     page_id = _page_id(item)
     return {
@@ -217,7 +215,7 @@ def _item_summary(item: MemoryItem, names: Names) -> Json:
         "origin": item.origin,
         "verified": item.verified,
         "occurred_at": item.occurred_at,
-        "untrusted": _item_untrusted(item),
+        "untrusted": True,
     }
 
 
@@ -489,7 +487,6 @@ async def search(call: Call, args: Search) -> Outcome:
     names = await Names.load(call.session, {hit.workspace_id for hit in results.hits})
     hits, lines = [], []
     for number, hit in enumerate(results.hits, start=1):
-        untrusted = content.is_untrusted(hit.kind, hit.source_type, hit.origin)
         level = names.level(hit.workspace_id, hit.level_rank)
         snippet = _snippet(hit.snippet)
         hits.append(
@@ -514,7 +511,7 @@ async def search(call: Call, args: Search) -> Outcome:
                 "verified": hit.verified,
                 "occurred_at": hit.occurred_at,
                 "snippet": snippet,
-                "untrusted": untrusted,
+                "untrusted": True,
             }
         )
         label = hit.kind.value if hit.kind is not MemoryKind.SOURCE else hit.item_type
@@ -524,7 +521,6 @@ async def search(call: Call, args: Search) -> Outcome:
             f"{content.memory_uri(hit.item_id)}"
             f"\n   {' '.join(snippet.split())}"
         )
-    untrusted = any(hit["untrusted"] for hit in hits)
     footer = []
     if results.mode == "text":
         footer.append("(Matched words only: meaning-based search is not available right now.)")
@@ -535,16 +531,7 @@ async def search(call: Call, args: Search) -> Outcome:
         lines + footer,
         "Nothing found that this token can read.",
     )
-    return Outcome(
-        {
-            "hits": hits,
-            "mode": results.mode,
-            "next_cursor": results.next_cursor,
-            "untrusted_content": untrusted,
-        },
-        text,
-        untrusted,
-    )
+    return Outcome({"hits": hits, "mode": results.mode, "next_cursor": results.next_cursor}, text)
 
 
 class GetMemoryItem(Arguments):
@@ -599,7 +586,6 @@ async def get_memory_item(call: Call, args: GetMemoryItem) -> Outcome:
     )
     summary = _item_summary(item, names)
     key = "evidence" if item.kind is MemoryKind.FACT else "facts"
-    untrusted = any(_item_untrusted(i) for i in shown)
     data = {
         "item": {
             **summary,
@@ -612,7 +598,6 @@ async def get_memory_item(call: Call, args: GetMemoryItem) -> Outcome:
             "parent": _item_summary(parent, names) if parent else None,
         },
         key: [_item_summary(i, names) for i in related],
-        "untrusted_content": untrusted,
     }
     written = item.client_name or ("an agent" if item.created_by_token_id else None)
     lines = [
@@ -630,7 +615,7 @@ async def get_memory_item(call: Call, args: GetMemoryItem) -> Outcome:
     if related:
         lines += ["", "Evidence:" if key == "evidence" else "Facts derived from it:"]
         lines += [f"- {_item_line(i, names)}" for i in related]
-    return Outcome(data, "\n".join(lines), untrusted)
+    return Outcome(data, "\n".join(lines))
 
 
 # --- Pages ------------------------------------------------------------------
@@ -711,7 +696,6 @@ class _RenderedPage:
     markdown: str
     citations: list[Json]
     mentions: list[Json]
-    untrusted: bool
 
 
 async def _render(call: Call, page: Page, snapshot: Json | None, names: Names) -> _RenderedPage:
@@ -743,9 +727,7 @@ async def _render(call: Call, page: Page, snapshot: Json | None, names: Names) -
         else {"id": page_id, "uri": content.page_uri(page_id), "state": content.RESTRICTED}
         for page_id in sorted(page_ids - {page.id})
     ]
-    return _RenderedPage(
-        markdown, citations, mentions, any(_item_untrusted(item) for item in items.values())
-    )
+    return _RenderedPage(markdown, citations, mentions)
 
 
 class GetPage(Arguments):
@@ -788,7 +770,6 @@ async def get_page(call: Call, args: GetPage) -> Outcome:
         "markdown": "\n\n".join(part for part in (heading, rendered.markdown.strip()) if part),
         "citations": rendered.citations,
         "mentions": rendered.mentions,
-        "untrusted_content": rendered.untrusted,
     }
     path = " / ".join([*(crumb.title or "(untitled)" for crumb in crumbs), page.title])
     lines = [
@@ -805,7 +786,7 @@ async def get_page(call: Call, args: GetPage) -> Outcome:
             else f"(a {page.kind} page: its content is not text)"
         ),
     ]
-    return Outcome(data, "\n".join(lines), rendered.untrusted)
+    return Outcome(data, "\n".join(lines))
 
 
 def _one_line(text: str) -> str:
@@ -820,9 +801,16 @@ async def _database_part(call: Call, page: Page) -> tuple[Json, str]:
     ``list_pages``.
     """
     if page.kind is PageKind.ROW:
-        _, values = await database_rows.row_values(call.session, page.id, principal=call.principal)
+        too_large: list[str] = []
+        _, values = await database_rows.row_values(
+            call.session, page.id, principal=call.principal, too_large=too_large
+        )
         properties = [{"name": name, "value": value} for name, value in values]
         lines = [f"- **{_one_line(name)}:** {_one_line(value)}" for name, value in values]
+        # Computed within the budget of the database services: an error, never the text.
+        error = {"error": "Too large to compute", "code": "too_large"}
+        properties += [{"name": name, **error} for name in too_large]
+        lines += [f"- **{_one_line(name)}:** {error['error']}" for name in too_large]
         return {"database_id": page.parent_id, "properties": properties}, "\n".join(lines)
     if page.kind is PageKind.DATABASE:
         found = await database_access.get_database(call.session, call.principal, page.id)
@@ -912,12 +900,8 @@ async def find_related(call: Call, args: FindRelated) -> Outcome:
     for key, group in related_items.items():
         data[key] = [_item_summary(i, names) for i in group]
         lines += [f"{key}:", *[f"- {_item_line(i, names)}" for i in group]] if group else []
-    untrusted = any(_item_untrusted(i) for i in every_item)
-    data["untrusted_content"] = untrusted
     return Outcome(
-        data,
-        _lines(f"Related to {subject['uri']}:", lines, "Nothing related that you can read."),
-        untrusted,
+        data, _lines(f"Related to {subject['uri']}:", lines, "Nothing related that you can read.")
     )
 
 
@@ -987,17 +971,15 @@ async def recent_changes(call: Call, args: RecentChanges) -> Outcome:
                 {"type": "memory_item", "change": change, "at": at, **_item_summary(entry, names)}
             )
             lines.append(f"- {at.isoformat()} {change}: {_item_line(entry, names)}")
-    untrusted = any(c.get("untrusted") for c in changes)
     if more:
         lines.append("(More changes: call again with a later 'since' or a narrower scope.)")
     return Outcome(
-        {"changes": changes, "more": more, "untrusted_content": untrusted},
+        {"changes": changes, "more": more},
         _lines(
             f"Changes since {args.since.isoformat()}:",
             lines,
             "Nothing changed that you can read.",
         ),
-        untrusted,
     )
 
 
@@ -1020,6 +1002,7 @@ _ASK_HEADERS = {
     "not_covered": "The knowledge this token can read does not cover this question.",
     "no_model": "No chat model is configured: these are the most relevant passages.",
     "provider_error": "The model could not answer this time.",
+    "withheld": "The answer relied on content this token can no longer read: it is not shown.",
 }
 
 
@@ -1031,8 +1014,9 @@ _ASK_HEADERS = {
         "Ask a question and get a short answer written only from the knowledge this token can "
         "read, citing its sources by number like [1]; each source has its id, title, kind and "
         "link. When that knowledge does not cover the question, the outcome is not_covered: "
-        "there is no answer from general knowledge. Nothing is kept: the question is not saved "
-        "as a conversation and is not logged."
+        "there is no answer from general knowledge. When access changed while the answer was "
+        "written, the outcome is withheld and there is no answer. Nothing is kept: the question "
+        "is not saved as a conversation and is not logged."
     ),
 )
 async def ask(call: Call, args: Ask) -> Outcome:
@@ -1057,16 +1041,27 @@ async def ask(call: Call, args: Ask) -> Outcome:
         workspace_ids=[workspace_id] if workspace_id else None,
         project_ids=[project_id] if project_id else None,
     )
-    # The answer was written from every item it depended on, cited or not.
+    # The model took a while: the token and every item the answer was written from,
+    # cited or not, are read again, as they are now.
+    call.session.expire_all()
+    if not await still_valid(call.session, call.principal):
+        raise ToolError("auth.invalid_token", "This access token is no longer valid")
     depended = await _readable_items(
         call.session,
         call.principal,
         {*result.item_ids, *(source.passage.item_id for source in result.sources)},
     )
-    names = await Names.load(call.session, {s.passage.workspace_id for s in result.sources})
+    outcome = result.outcome
+    if outcome == "answered" and not set(result.item_ids) <= depended.keys():
+        outcome = "withheld"
+    shown = [source for source in result.sources if source.passage.item_id in depended]
+    names = await Names.load(
+        call.session, {depended[s.passage.item_id].workspace_id for s in shown}
+    )
     sources, lines = [], []
-    for source in result.sources:
-        passage = source.passage
+    for source in shown:
+        item = depended[source.passage.item_id]
+        passage = dataclasses.replace(source.passage, title=item.title, level_rank=item.level_rank)
         link = (
             content.page_link(passage.page_id)
             if passage.page_id
@@ -1084,23 +1079,18 @@ async def ask(call: Call, args: Ask) -> Outcome:
                 "level": names.level(passage.workspace_id, passage.level_rank),
                 "link": link,
                 "excerpt": passage.text,
-                "untrusted": content.is_untrusted(
-                    passage.kind, passage.source_type, passage.origin
-                ),
+                "untrusted": True,
             }
         )
         label = passage.kind.value if passage.kind is not MemoryKind.SOURCE else passage.item_type
         line = f"[{source.number}] {passage.title or '(untitled)'} ({label}) {link}"
-        if result.outcome == "no_model":
+        if outcome == "no_model":
             line += f"\n    {' '.join(passage.text.split())}"
         lines.append(line)
-    untrusted = any(source["untrusted"] for source in sources) or any(
-        _item_untrusted(item) for item in depended.values()
-    )
-    text = [_ASK_HEADERS[result.outcome] + (":" if result.outcome == "answered" else "")]
-    if result.answer and result.outcome == "answered":
+    text = [_ASK_HEADERS[outcome] + (":" if outcome == "answered" else "")]
+    if result.answer and outcome == "answered":
         text.append(result.answer)
-    if result.outcome == "provider_error":
+    if outcome == "provider_error":
         text.append("Try again later." if result.retryable else "Asking again will not help.")
     if result.ceiling_limited:
         text.append("(Some content you can read is not sent to the model and was left out.)")
@@ -1108,16 +1098,14 @@ async def ask(call: Call, args: Ask) -> Outcome:
         text += ["", "Sources:", *lines]
     return Outcome(
         {
-            "outcome": result.outcome,
-            "answer": result.answer if result.outcome == "answered" else None,
+            "outcome": outcome,
+            "answer": result.answer if outcome == "answered" else None,
             "sources": sources,
             "ceiling_limited": result.ceiling_limited,
             "retryable": result.retryable,
             "saved": False,
-            "untrusted_content": untrusted,
         },
         "\n".join(text),
-        untrusted,
     )
 
 

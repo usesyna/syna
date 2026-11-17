@@ -15,11 +15,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from syna import realtime
 from syna.errors import ApiError
 from syna.messaging import conversations
-from syna.messaging.access import ConversationAccess, readable_conversations
+from syna.messaging.access import ConversationAccess, to_readers
 from syna.messaging.conversations import IN_TIMELINE
 from syna.messaging.messages import serialize
 from syna.messaging.models import Conversation, ConversationMember, Message, Notification
 from syna.messaging.schemas import MessageOut, NotificationOut, NotificationPage, ReadStateOut
+from syna.notifications import service
 from syna.permissions import Principal
 
 
@@ -101,26 +102,38 @@ async def set_read_position(
     member.last_read_seq = seq
     await session.flush()
     await session.execute(change)
+    if unread_from is None:
+        # Opening the conversation also reads the notifications about it (being added).
+        await session.execute(
+            update(Notification)
+            .where(
+                Notification.user_id == member.user_id,
+                Notification.target_type == "conversation",
+                Notification.target_id == conversation.id,
+                Notification.read_at.is_(None),
+            )
+            .values(read_at=func.now())
+        )
     state = await read_state(session, member)
     # The other devices of the person follow.
-    await realtime.publish(session, "read.updated", state, realtime.to_users([access.user_id]))
+    await realtime.publish(
+        session, "read.updated", state, to_readers(conversation, [access.user_id])
+    )
     return state
 
 
-# --- The notifications list -------------------------------------------------
+# --- The notifications list (deprecated) ------------------------------------
+#
+# The first list of messaging, kept while the web app moves to the notification
+# centre: a view of the same store (``syna.notifications``) through the same
+# rules, limited to the notifications about messages.
 
 
 def _readable(principal: Principal, workspace_id: uuid.UUID | None):
-    """Condition: the notification is about a conversation the caller can still read."""
-    readable = (
-        readable_conversations(principal, workspace_id=workspace_id)
-        .with_only_columns(Conversation.id)
-        .subquery()
-    )
-    return (
-        Notification.user_id == principal.user_id,
-        Notification.conversation_id.in_(select(readable.c.id)),
-    )
+    """Condition: the notification is about a message of a conversation the caller may read
+    now, by the rules of the notification centre."""
+    [readable] = service.visible(principal, workspace_id, only="conversation")
+    return (readable, Notification.message_id.is_not(None))
 
 
 async def list_notifications(
@@ -198,7 +211,7 @@ async def set_notification_read(
     if (notification.read_at is not None) != read:
         notification.read_at = datetime.now(UTC) if read else None
         await session.flush()
-        await _publish_read(session, principal, [notification.conversation_id])
+        await service.publish_read(session, principal.user_id, [notification])
     return notification_out(notification)
 
 
@@ -211,38 +224,14 @@ async def mark_notifications_read(
     thread_root_id: uuid.UUID | None = None,
     message_id: uuid.UUID | None = None,
 ) -> int:
-    """Mark as read the caller's unread notifications matching the filters; all without any."""
-    stmt = (
-        update(Notification)
-        .where(Notification.user_id == principal.user_id, Notification.read_at.is_(None))
-        .values(read_at=func.now())
-        .returning(Notification.conversation_id)
-    )
-    if workspace_id is not None:
-        stmt = stmt.where(Notification.workspace_id == workspace_id)
-    if conversation_id is not None:
-        stmt = stmt.where(Notification.conversation_id == conversation_id)
-    if message_id is not None:
-        stmt = stmt.where(Notification.message_id == message_id)
-    if thread_root_id is not None:
-        in_thread = select(Message.id).where(
-            (Message.thread_root_id == thread_root_id) | (Message.id == thread_root_id)
-        )
-        stmt = stmt.where(Notification.message_id.in_(in_thread))
-    changed = list(await session.scalars(stmt))
-    if changed:
-        await _publish_read(session, principal, list(dict.fromkeys(changed)))
-    return len(changed)
-
-
-async def _publish_read(
-    session: AsyncSession, principal: Principal, conversation_ids: list[uuid.UUID]
-) -> None:
-    """Tell the other devices of the person that notifications of these conversations
-    changed: their lists and mention counts are loaded again."""
-    await realtime.publish(
+    """Mark as read the caller's unread notifications of conversations matching the
+    filters; all of them without any (``POST /notifications/read`` limited to messaging)."""
+    return await service.mark_read(
         session,
-        "notification.read",
-        {"conversation_ids": conversation_ids},
-        realtime.to_users([principal.user_id]),
+        principal,
+        workspace_id=workspace_id,
+        source_type="conversation",
+        source_id=conversation_id,
+        thread_id=thread_root_id,
+        target_id=message_id,
     )

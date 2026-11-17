@@ -37,6 +37,7 @@ from syna.messaging.access import (
 )
 from syna.messaging.conversations import IN_TIMELINE, ROW_LOCK
 from syna.messaging.models import (
+    AuthorKind,
     Conversation,
     Message,
     MessageAttachment,
@@ -48,6 +49,8 @@ from syna.messaging.models import (
 )
 from syna.messaging.references import mentioned_users, parse_mentions
 from syna.messaging.schemas import (
+    IntegrationOut,
+    LinkPreviewOut,
     MentionOut,
     MessageAttachmentOut,
     MessageOut,
@@ -86,6 +89,16 @@ def _require_live(message: Message) -> None:
         raise _not_found()
 
 
+async def _lock(session: AsyncSession, message: Message) -> None:
+    """Lock the message and read it again before checking or changing it.
+
+    A deletion committed meanwhile is seen, so nothing publishes the text it
+    removed. Taken before the lock of its thread root (``delete_message``), never
+    after the one of its conversation.
+    """
+    await session.refresh(message, with_for_update=ROW_LOCK)
+
+
 def _require_writable(conversation: Conversation) -> None:
     if conversation.archived_at is not None:
         raise ApiError(
@@ -99,10 +112,14 @@ def _require_writable(conversation: Conversation) -> None:
 async def _mentions(
     session: AsyncSession, conversation: Conversation, body: str
 ) -> list[dict[str, Any]]:
-    """Parse the references, keeping the people only when they are in the workspace."""
+    """Parse the references, keeping the people only when they are in the workspace. Links
+    to Syna's own pages, memories and conversations are references too."""
+    from syna.messaging.previews import internal_references
+
     mentions = parse_mentions(body)
+    mentions += [found for found in internal_references(body) if found not in mentions]
     people = await permissions.members_with_access(
-        session, conversation.workspace_id, mentioned_users(mentions)
+        session, conversation.workspace_id, mentioned_users(mentions), guests=True
     )
     return [
         mention
@@ -129,6 +146,7 @@ def message_out(
     message: Message,
     reactions: dict[str, list[uuid.UUID]] | None = None,
     attachments: Sequence[Attachment] = (),
+    custom: dict[str, uuid.UUID] | None = None,
 ) -> MessageOut:
     deleted = message.deleted_at is not None
     return MessageOut(
@@ -136,6 +154,12 @@ def message_out(
         conversation_id=message.conversation_id,
         seq=message.seq,
         author_id=message.author_id,
+        author_kind=message.author_kind,
+        integration=(
+            IntegrationOut(name=message.integration["name"], icon=message.integration["icon"])
+            if message.integration
+            else None
+        ),
         body=None if deleted else message.body,
         mentions=[MentionOut.model_validate(mention) for mention in message.mentions],
         thread_root_id=message.thread_root_id,
@@ -144,10 +168,25 @@ def message_out(
         reply_user_ids=message.reply_user_ids,
         last_reply_at=message.last_reply_at,
         reactions=[
-            ReactionOut(emoji=emoji, count=len(user_ids), user_ids=user_ids)
+            ReactionOut(
+                emoji=emoji,
+                count=len(user_ids),
+                user_ids=user_ids,
+                custom_emoji_id=(custom or {}).get(emoji),
+            )
             for emoji, user_ids in (reactions or {}).items()
         ],
         attachments=[MessageAttachmentOut.model_validate(item) for item in attachments],
+        link_previews=[
+            LinkPreviewOut(
+                url=entry["url"],
+                title=entry.get("title"),
+                description=entry.get("description"),
+                site_name=entry.get("site_name"),
+            )
+            for entry in ([] if deleted else message.link_previews)
+            if not entry.get("removed")
+        ],
         created_at=message.created_at,
         edited_at=message.edited_at,
         deleted_at=message.deleted_at,
@@ -160,14 +199,22 @@ async def serialize(session: AsyncSession, messages: Sequence[Message]) -> list[
     """The messages with their reactions and attachments, in the same order."""
     ids = [message.id for message in messages]
     reactions: dict[uuid.UUID, dict[str, list[uuid.UUID]]] = {}
+    custom: dict[uuid.UUID, dict[str, uuid.UUID]] = {}
     attachments: dict[uuid.UUID, list[Attachment]] = {}
     if ids:
-        for message_id, emoji, user_id in await session.execute(
-            select(MessageReaction.message_id, MessageReaction.emoji, MessageReaction.user_id)
+        for message_id, emoji, user_id, custom_id in await session.execute(
+            select(
+                MessageReaction.message_id,
+                MessageReaction.emoji,
+                MessageReaction.user_id,
+                MessageReaction.custom_emoji_id,
+            )
             .where(MessageReaction.message_id.in_(ids))
             .order_by(MessageReaction.created_at, MessageReaction.id)
         ):
             reactions.setdefault(message_id, {}).setdefault(emoji, []).append(user_id)
+            if custom_id is not None:
+                custom.setdefault(message_id, {})[emoji] = custom_id
         for message_id, attachment in await session.execute(
             select(MessageAttachment.message_id, Attachment)
             .join(Attachment, Attachment.id == MessageAttachment.attachment_id)
@@ -176,7 +223,12 @@ async def serialize(session: AsyncSession, messages: Sequence[Message]) -> list[
         ):
             attachments.setdefault(message_id, []).append(attachment)
     return [
-        message_out(message, reactions.get(message.id), attachments.get(message.id, ()))
+        message_out(
+            message,
+            reactions.get(message.id),
+            attachments.get(message.id, ()),
+            custom.get(message.id),
+        )
         for message in messages
     ]
 
@@ -360,6 +412,13 @@ async def _publish_message(
     await _publish(session, conversation, type, data, subject=_subject(message))
 
 
+async def publish_updated(
+    session: AsyncSession, conversation: Conversation, message: Message
+) -> None:
+    """Tell the readers that something derived from a message changed (its previews)."""
+    await _publish_message(session, conversation, "message.updated", message)
+
+
 async def _publish_thread(session: AsyncSession, conversation: Conversation, root: Message) -> None:
     await _publish(
         session,
@@ -444,16 +503,20 @@ async def _attach(
 async def create_message(
     session: AsyncSession,
     conversation: Conversation,
-    author_id: uuid.UUID,
+    author_id: uuid.UUID | None,
     *,
     body: str,
     thread_root_id: uuid.UUID | None = None,
     broadcast: bool = False,
     attachment_ids: Sequence[uuid.UUID] = (),
+    author_kind: AuthorKind = AuthorKind.PERSON,
+    integration: dict[str, Any] | None = None,
 ) -> Message:
     """Add a message to a conversation on behalf of ``author_id``.
 
     The caller has checked that the author can read the conversation.
+    ``author_kind`` says who wrote it; integrations and the assistant have no
+    ``author_id``.
     """
     _require_writable(conversation)
     body = body.strip()
@@ -469,6 +532,8 @@ async def create_message(
         conversation_id=conversation.id,
         seq=conversation.last_seq,
         author_id=author_id,
+        author_kind=author_kind,
+        integration=integration,
         body=body,
         mentions=await _mentions(session, conversation, body),
         thread_root_id=root.id if root is not None else None,
@@ -483,9 +548,11 @@ async def create_message(
     if root is not None:
         root.reply_count += 1
         root.last_reply_at = message.created_at
-        if author_id not in root.reply_user_ids:
+        if author_id is not None and author_id not in root.reply_user_ids:
             root.reply_user_ids = [*root.reply_user_ids, author_id]
-        followers = {author_id, *mentioned_users(message.mentions)}
+        followers = {*mentioned_users(message.mentions)}
+        if author_id is not None and author_kind is AuthorKind.PERSON:
+            followers.add(author_id)
         if root.author_id is not None:
             followers.add(root.author_id)
         await _follow(session, root.id, followers)
@@ -509,9 +576,20 @@ async def post_message(
     broadcast: bool = False,
     attachment_ids: Sequence[uuid.UUID] = (),
 ) -> Message:
-    """Post as the caller. Posting in a public channel joins it."""
+    """Post as the caller. Posting in a public channel joins it; a bot never joins."""
     _require_writable(access.conversation)
     throttle.admit(throttle.posts, access.user_id)
+    if access.is_bot:
+        return await create_message(
+            session,
+            access.conversation,
+            access.user_id,
+            body=body,
+            thread_root_id=thread_root_id,
+            broadcast=broadcast,
+            attachment_ids=attachment_ids,
+            author_kind=AuthorKind.BOT,
+        )
     joining = access.member is None
     # Announced after the message is written: nothing is published before the last write.
     access = await conversations.ensure_member(session, access, announce=False)
@@ -537,6 +615,7 @@ async def edit_message(
 ) -> None:
     """Replace the text of the caller's own message, keeping the previous one as history."""
     conversation = access.conversation
+    await _lock(session, message)
     _require_live(message)
     _require_writable(conversation)
     if message.author_id != access.user_id:
@@ -563,6 +642,12 @@ async def edit_message(
     message.body = body
     message.mentions = await _mentions(session, conversation, body)
     message.edited_at = datetime.now(UTC)
+    # Previews of links the text no longer has go with the earlier text; new links get
+    # theirs after the edit (``syna.messaging.previews``).
+    from syna.messaging.previews import external_links
+
+    kept = set(external_links(body))
+    message.link_previews = [entry for entry in message.link_previews if entry["url"] in kept]
     await session.flush()
     notified = await notifications.notify_mentions(
         session, conversation, message, mentioned_users(message.mentions) - already_mentioned
@@ -596,6 +681,7 @@ async def delete_message(
     a placeholder only while a thread hangs from it.
     """
     conversation = access.conversation
+    await _lock(session, message)
     _require_live(message)
     if message.author_id != access.user_id and not access.can_manage:
         raise ApiError(
@@ -609,6 +695,7 @@ async def delete_message(
     message.deleted_at = datetime.now(UTC)
     message.body = ""
     message.mentions = []
+    message.link_previews = []
     message.pinned_at = None
     message.pinned_by_id = None
     await session.flush()
@@ -666,7 +753,14 @@ async def set_reaction(
     _require_live(message)
     _require_writable(conversation)
     mine = (MessageReaction.message_id == message.id, MessageReaction.user_id == access.user_id)
+    custom_emoji_id = None
     if present:
+        from syna.messaging import emoji as custom_emoji
+
+        # A ``:name:`` must be a custom emoji of the workspace.
+        custom_emoji_id = await custom_emoji.reaction_emoji(
+            session, conversation.workspace_id, emoji
+        )
         used = set(
             await session.scalars(
                 select(MessageReaction.emoji)
@@ -683,7 +777,12 @@ async def set_reaction(
             )
         changed = await session.scalar(
             insert(MessageReaction)
-            .values(message_id=message.id, user_id=access.user_id, emoji=emoji)
+            .values(
+                message_id=message.id,
+                user_id=access.user_id,
+                emoji=emoji,
+                custom_emoji_id=custom_emoji_id,
+            )
             .on_conflict_do_nothing()
             .returning(MessageReaction.id)
         )
@@ -702,6 +801,7 @@ async def set_reaction(
                 "conversation_id": conversation.id,
                 "message_id": message.id,
                 "emoji": emoji,
+                "custom_emoji_id": custom_emoji_id,
                 "user_id": access.user_id,
             },
         )
@@ -714,6 +814,7 @@ async def set_pinned(
     session: AsyncSession, access: ConversationAccess, message: Message, pinned: bool
 ) -> None:
     conversation = access.conversation
+    await _lock(session, message)
     _require_live(message)
     _require_writable(conversation)
     if (message.pinned_at is not None) == pinned:

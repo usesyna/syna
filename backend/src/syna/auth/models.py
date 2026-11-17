@@ -23,11 +23,21 @@ from sqlalchemy.orm import Mapped, mapped_column
 from syna.db import Base, UpdatedAtMixin, string_enum
 
 
+class UserKind(enum.StrEnum):
+    PERSON = "person"
+    # A bot of a workspace (``syna.messaging.bots``): it signs in only with its tokens and
+    # reaches nothing but the messaging API of the conversations it was added to.
+    BOT = "bot"
+
+
 class User(UpdatedAtMixin, Base):
     __tablename__ = "users"
     __table_args__ = (CheckConstraint("email = lower(email)", name="email_lowercase"),)
 
     email: Mapped[str] = mapped_column(String(320), unique=True)
+    kind: Mapped[UserKind] = mapped_column(
+        string_enum(UserKind, "kind"), server_default=UserKind.PERSON.value
+    )
     name: Mapped[str] = mapped_column(String(120))
     # NULL for an account created through single sign-on until its owner sets a password.
     password_hash: Mapped[str | None] = mapped_column(String(255))

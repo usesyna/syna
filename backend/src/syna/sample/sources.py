@@ -207,13 +207,17 @@ async def import_github(context: SampleContext) -> None:
         },
         secrets={"access_token": f"sample-{secrets.token_hex(16)}"},
     )
-    await connections.activate(session, principal, created.id, transport=fake.transport())
+    # Nothing is queued or due: no worker syncs it against the real service.
+    await connections.activate(
+        session, principal, created.id, transport=fake.transport(), schedule=False
+    )
     await session.commit()
     await engine.run_sync(
         created.id, trigger=RunTrigger.ACTIVATE, force=True, transport=fake.transport()
     )
     connection = await session.get_one(Connection, created.id, populate_existing=True)
     await engine.pause(session, connection, SAMPLE_PAUSE_MESSAGE, reason="sample")
+    await session.commit()
     keys = {}
     for entry in spec["items"]:
         keys[f"{spec['repository_id']}#{entry['number']}"] = entry["key"]

@@ -20,6 +20,7 @@ from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from pathlib import Path
+from urllib.parse import quote
 
 import psycopg
 import pytest
@@ -66,6 +67,7 @@ from syna.auth.throttle import login_throttle  # noqa: E402
 from syna.db import Base, SessionLocal, engine  # noqa: E402
 from syna.llm import config as llm_config  # noqa: E402
 from syna.main import app  # noqa: E402
+from syna.realtime.hub import cursor_of  # noqa: E402
 
 # Model providers come from each test, never from the developer's environment.
 llm_config.get_environment = lambda: llm_config.ModelEnvironment.model_construct()
@@ -143,6 +145,13 @@ async def db() -> AsyncIterator[AsyncSession]:
         yield session
 
 
+# Only sessions of the test database: other suites may share the server.
+_LOCK_WAITS = text(
+    "SELECT count(*) FROM pg_locks l JOIN pg_stat_activity a ON a.pid = l.pid "
+    "WHERE NOT l.granted AND a.datname = current_database()"
+)
+
+
 async def wait_until_blocked(task: asyncio.Task) -> None:
     """Wait (up to 5 seconds) until ``task`` is done or some transaction waits for a lock.
 
@@ -152,17 +161,24 @@ async def wait_until_blocked(task: asyncio.Task) -> None:
     deadline = time.monotonic() + 5
     async with engine.connect() as conn:
         while not task.done() and time.monotonic() < deadline:
-            # Only sessions of the test database: other suites may share the server.
-            waiting = await conn.scalar(
-                text(
-                    "SELECT count(*) FROM pg_locks l JOIN pg_stat_activity a ON a.pid = l.pid "
-                    "WHERE NOT l.granted AND a.datname = current_database()"
-                )
-            )
+            waiting = await conn.scalar(_LOCK_WAITS)
             await conn.rollback()
             if waiting:
                 return
             await asyncio.sleep(0.01)
+
+
+async def wait_for_waiters(count: int) -> None:
+    """Wait (up to 5 seconds) until ``count`` locks of the test database are waited for."""
+    deadline = time.monotonic() + 5
+    async with engine.connect() as conn:
+        while time.monotonic() < deadline:
+            waiting = await conn.scalar(_LOCK_WAITS)
+            await conn.rollback()
+            if waiting >= count:
+                return
+            await asyncio.sleep(0.01)
+    raise AssertionError(f"{count} transactions never waited for a lock")
 
 
 @dataclass
@@ -417,9 +433,12 @@ class Streams:
         self.open: list[Stream] = []
 
     async def connect(
-        self, actor: Actor, *, cursor: int | None = None, url: str | None = None, **options
+        self, actor: Actor, *, cursor: str | int | None = None, url: str | None = None, **options
     ) -> Stream:
-        target = (url or self.url) + (f"?cursor={cursor}" if cursor is not None else "")
+        """``cursor``: one received from the stream, or a position of the log (a test)."""
+        if isinstance(cursor, int):
+            cursor = cursor_of(cursor)
+        target = (url or self.url) + (f"?cursor={quote(cursor)}" if cursor is not None else "")
         cookie = actor.client.cookies.get(SESSION_COOKIE)
         socket = await connect(
             target, additional_headers={"Cookie": f"{SESSION_COOKIE}={cookie}"}, **options

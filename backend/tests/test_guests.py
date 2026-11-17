@@ -1,0 +1,351 @@
+"""Guests: people invited to some conversations only, and nothing else.
+
+The route walk calls every route of the application as a guest and accepts a
+success only on an explicit allow-list: authentication and their own account,
+the conversations, the notifications and the instance description.
+"""
+
+import uuid
+
+import pytest
+
+from syna import permissions
+from syna.auth.principal import _guest_endpoints
+from syna.messaging import access as conversation_access
+from syna.messaging.models import Conversation
+
+from .bot_support import install_bot
+from .conftest import PASSWORD, Actor, Api, World
+from .messaging import add_member, create_channel, my_conversations, open_direct, post
+from .route_walk import api_routes
+
+
+async def invite_guest(
+    api: Api, inviter: Actor, workspace_id: str, email: str, *conversations: dict, **fields
+) -> Actor:
+    response = await inviter.client.post(
+        f"/workspaces/{workspace_id}/guests",
+        json={"emails": [email], "conversation_ids": [c["id"] for c in conversations], **fields},
+    )
+    assert response.status_code == 201, response.text
+    token = response.json()["invites"][0]["token"]
+    client = api.client()
+    accepted = await client.post(
+        f"/auth/invites/{token}/accept", json={"name": "Gina Guest", "password": PASSWORD}
+    )
+    assert accepted.status_code == 200, accepted.text
+    return Actor(client, uuid.UUID(accepted.json()["user"]["id"]), email)
+
+
+@pytest.fixture
+async def channel(world: World) -> dict:
+    return await create_channel(world.editor, world.general, "project-x")
+
+
+@pytest.fixture
+async def guest(api: Api, world: World, channel: dict) -> Actor:
+    return await invite_guest(api, world.owner, world.acme, "gina@partner.example.com", channel)
+
+
+# --- The route walk -------------------------------------------------------------
+
+# What a guest may call, by path template under /api/v1. Nothing else may succeed.
+ALLOWED_PREFIXES = (
+    "/auth/",
+    "/notifications",
+    "/conversations/",
+    "/messages/",
+    "/messaging/",
+    "/scheduled-messages/",
+)
+ALLOWED = {
+    ("GET", "/health"),
+    ("GET", "/instance"),
+    ("GET", "/workspaces"),
+    ("GET", "/workspaces/{workspace_id}"),
+    ("GET", "/workspaces/{workspace_id}/conversations"),
+    ("POST", "/workspaces/{workspace_id}/direct-conversations"),
+    ("GET", "/workspaces/{workspace_id}/saved-messages"),
+    ("GET", "/workspaces/{workspace_id}/contacts"),
+    ("GET", "/workspaces/{workspace_id}/scheduled-messages"),
+    ("GET", "/workspaces/{workspace_id}/emoji"),
+    ("GET", "/workspaces/{workspace_id}/emoji/{emoji_id}/image"),
+}
+
+
+# Under those prefixes, but what bots, webhooks and commands are managed with.
+NOT_FOR_GUESTS = {
+    ("PUT", "/conversations/{conversation_id}/bots/{bot_id}"),
+    ("DELETE", "/conversations/{conversation_id}/bots/{bot_id}"),
+    ("GET", "/conversations/{conversation_id}/webhooks"),
+    ("POST", "/conversations/{conversation_id}/webhooks"),
+}
+
+
+def _allowed(method: str, path: str) -> bool:
+    if (method, path) in NOT_FOR_GUESTS:
+        return False
+    return path.startswith(ALLOWED_PREFIXES) or (method, path) in ALLOWED
+
+
+def test_the_routes_open_to_guests_are_exactly_the_allow_list() -> None:
+    routes = [route for route in api_routes() if route.path != "/health"]
+    opened = {(r.method, r.path) for r in routes if r.endpoint in _guest_endpoints}
+    assert opened == {(r.method, r.path) for r in routes if _allowed(r.method, r.path)}
+
+
+async def test_a_guest_reaches_nothing_beyond_the_allow_list(
+    api: Api, world: World, channel: dict, guest: Actor
+) -> None:
+    page = await world.editor.client.post(f"/projects/{world.general}/pages", json={"title": "Q"})
+    assert page.status_code == 201, page.text
+    bot = await install_bot(world.admin, world.acme)
+    added = await world.editor.client.put(f"/conversations/{channel['id']}/bots/{bot['id']}")
+    assert added.status_code == 200, added.text
+    values = {
+        "workspace_id": world.acme,
+        "project_id": world.general,
+        "page_id": page.json()["id"],
+        "user_id": str(world.editor.id),
+        "conversation_id": channel["id"],
+        "bot_id": bot["id"],
+    }
+    refused: list[tuple[str, str, int]] = []
+    succeeded: list[tuple[str, str, int]] = []
+    for route in api_routes():
+        if _allowed(route.method, route.path):
+            continue
+        body = {"json": {}} if route.method in ("POST", "PUT", "PATCH") else {}
+        response = await guest.client.request(route.method, route.url(values), **body)
+        outcome = (route.method, route.path, response.status_code)
+        (succeeded if response.status_code < 400 else refused).append(outcome)
+        assert response.status_code < 500, outcome
+    assert not succeeded, succeeded
+    assert len(refused) > 100
+    # What bots, their tokens, events and commands and webhooks are managed with.
+    managing = {
+        (method, path)
+        for method, path, _ in refused
+        if path.startswith(("/bots", "/webhooks", "/commands/"))
+        or path.endswith(("/bots", "/bots/{bot_id}", "/webhooks"))
+    }
+    assert {
+        ("POST", "/workspaces/{workspace_id}/bots"),
+        ("POST", "/bots/{bot_id}/tokens"),
+        ("PUT", "/bots/{bot_id}/events"),
+        ("PUT", "/bots/me/commands"),
+        ("POST", "/commands/responses"),
+        ("PUT", "/conversations/{conversation_id}/bots/{bot_id}"),
+        ("POST", "/conversations/{conversation_id}/webhooks"),
+        ("PATCH", "/webhooks/{webhook_id}"),
+    } <= managing
+    for method, url in [
+        ("PUT", f"/conversations/{channel['id']}/bots/{bot['id']}"),
+        ("POST", f"/conversations/{channel['id']}/webhooks"),
+        ("GET", f"/bots/{bot['id']}/events"),
+    ]:
+        response = await guest.client.request(method, url, json={"name": "x"})
+        assert response.json()["code"] == "permission.guest_not_allowed", (method, url)
+
+
+async def test_an_account_that_is_only_a_guest_is_refused_with_a_reason(
+    world: World, guest: Actor
+) -> None:
+    response = await guest.client.get("/search", params={"q": "anything"})
+    assert response.status_code == 403
+    assert response.json()["code"] == "permission.guest_not_allowed"
+    created = await guest.client.post("/workspaces", json={"name": "Mine"})
+    assert created.status_code == 403
+    # A member somewhere is not a guest-only account: a project route answers 404.
+    pages = await world.editor.client.get(f"/projects/{world.other_general}/pages")
+    assert pages.status_code in (200, 404)
+
+
+# --- Invitations ------------------------------------------------------------------
+
+
+async def test_a_guest_joins_the_named_channel_without_a_personal_workspace(
+    world: World, channel: dict, guest: Actor
+) -> None:
+    workspaces = (await guest.client.get("/workspaces")).json()
+    assert [(w["id"], w["role"]) for w in workspaces] == [(world.acme, "guest")]
+    assert set(await my_conversations(guest, world.acme)) == {channel["id"]}
+    await post(world.editor, channel, "welcome")
+    message = await post(guest, channel, "thanks")
+    assert message["author_id"] == str(guest.id)
+    members = (await world.editor.client.get(f"/conversations/{channel['id']}/members")).json()
+    assert str(guest.id) in {member["user_id"] for member in members}
+    overview = (await world.owner.client.get(f"/workspaces/{world.acme}/access")).json()
+    assert overview["seats"] == {"members": 4, "guests": 1}
+
+
+async def test_a_guest_sees_neither_public_channels_nor_the_directory(
+    world: World, channel: dict, guest: Actor
+) -> None:
+    other = await create_channel(world.editor, world.general, "public-but-not-yours")
+    assert (await guest.client.get(f"/conversations/{other['id']}")).status_code == 404
+    assert (await guest.client.post(f"/conversations/{other['id']}/join")).status_code == 404
+    assert (await guest.client.get(f"/workspaces/{world.acme}/channels")).status_code == 403
+    assert (await guest.client.get(f"/workspaces/{world.acme}/members")).status_code == 403
+    contacts = (await guest.client.get(f"/workspaces/{world.acme}/contacts")).json()
+    assert {c["user_id"] for c in contacts} == {str(world.editor.id), str(guest.id)}
+    assert all(set(c) == {"user_id", "name", "is_guest", "presence", "status"} for c in contacts)
+
+
+async def test_who_invites_guests_follows_the_workspace_setting(
+    api: Api, world: World, channel: dict
+) -> None:
+    async def invite(actor: Actor, email: str) -> int:
+        response = await actor.client.post(
+            f"/workspaces/{world.acme}/guests",
+            json={"emails": [email], "conversation_ids": [channel["id"]]},
+        )
+        return response.status_code
+
+    # The editor manages the channel, but by default only admins bring guests in.
+    assert await invite(world.editor, "a@partner.example.com") == 403
+    assert await invite(world.admin, "b@partner.example.com") == 201
+    settings = f"/workspaces/{world.acme}/settings"
+    await world.owner.client.patch(settings, json={"guests": "managers"})
+    assert await invite(world.editor, "c@partner.example.com") == 201
+    await world.owner.client.patch(settings, json={"guests": "off"})
+    assert await invite(world.owner, "d@partner.example.com") == 403
+    # The general invitation does not take the guest role.
+    general = await world.owner.client.post(
+        f"/workspaces/{world.acme}/invites",
+        json={"email": "e@partner.example.com", "role": "guest", "clearance_rank": 0},
+    )
+    assert general.status_code == 422
+
+
+async def test_a_guest_is_added_to_channels_only_within_the_rules(
+    api: Api, world: World, channel: dict, guest: Actor
+) -> None:
+    second = await create_channel(world.editor, world.general, "second")
+    # A member of a public channel can add people who could join; a guest cannot join.
+    assert (await add_member(world.editor, second, guest)).status_code == 403
+    assert (await add_member(world.owner, second, guest, is_manager=True)).status_code == 422
+    assert (await add_member(world.owner, second, guest)).status_code == 200
+    restricted = await create_channel(world.admin, world.general, "restricted", level_rank=20)
+    # The guest's clearance (Internal, the level of their first channel) is below.
+    assert (await add_member(world.admin, restricted, guest)).status_code == 422
+
+
+async def test_guests_open_direct_conversations_only_with_people_they_know(
+    world: World, channel: dict, guest: Actor
+) -> None:
+    assert (await open_direct(guest, world.acme, world.editor))["kind"] == "direct"
+    stranger = await guest.client.post(
+        f"/workspaces/{world.acme}/direct-conversations", json={"user_ids": [str(world.viewer.id)]}
+    )
+    assert stranger.status_code == 404
+    # Members can still write to the guest.
+    assert (await open_direct(world.viewer, world.acme, guest))["kind"] == "direct"
+
+
+async def test_removing_the_last_channel_leaves_nothing_to_see(
+    world: World, channel: dict, guest: Actor
+) -> None:
+    removed = await world.editor.client.delete(f"/conversations/{channel['id']}/members/{guest.id}")
+    assert removed.status_code == 204
+    assert await my_conversations(guest, world.acme) == {}
+    assert (await guest.client.get(f"/conversations/{channel['id']}/messages")).status_code == 404
+    gone = await world.owner.client.delete(f"/workspaces/{world.acme}/members/{guest.id}")
+    assert gone.status_code == 204
+    assert (await guest.client.get("/workspaces")).json() == []
+
+
+async def test_the_two_step_requirement_applies_to_guests(
+    world: World, channel: dict, guest: Actor
+) -> None:
+    # Required by the setting: the guest has no second step.
+    from syna.db import SessionLocal
+    from syna.workspaces.models import Workspace
+
+    async with SessionLocal() as session:
+        workspace = await session.get(Workspace, uuid.UUID(world.acme))
+        workspace.settings = {**workspace.settings, "require_two_step": True}
+        await session.commit()
+    response = await guest.client.get(f"/workspaces/{world.acme}/conversations")
+    assert response.status_code == 403
+    assert response.json()["code"] == "workspace.two_step_required"
+    assert (await guest.client.get(f"/conversations/{channel['id']}")).status_code == 404
+
+
+# --- Memory and the assistant ----------------------------------------------------------
+
+
+async def test_guests_are_readers_of_their_conversation_with_no_content_access(
+    db, world: World, guest: Actor
+) -> None:
+    private = await create_channel(world.admin, world.general, "private", is_private=True)
+    assert (await add_member(world.admin, private, guest)).status_code == 200
+    conversation = await db.get(Conversation, uuid.UUID(private["id"]))
+    readers = await conversation_access.readers(db, conversation, [guest.id, world.viewer.id])
+    assert readers == {guest.id}
+    # Whatever is computed from the access of the readers is empty for a guest.
+    principal = await db.execute(permissions.access_scope(permissions.Principal(user_id=guest.id)))
+    assert principal.all() == []
+    # The audience of the channel in the memory leaves the guest out.
+    from syna.audiences import service as audiences
+
+    members = await audiences.list_audience_members(db, conversation.audience_id)
+    assert guest.id not in members
+    assert world.admin.id in members
+
+
+async def test_a_guest_never_becomes_the_manager_of_a_private_channel(
+    world: World, guest: Actor
+) -> None:
+    private = await create_channel(world.admin, world.general, "small", is_private=True)
+    assert (await add_member(world.admin, private, guest)).status_code == 200
+    left = await world.admin.client.post(f"/conversations/{private['id']}/leave")
+    assert left.status_code == 204
+    members = (await guest.client.get(f"/conversations/{private['id']}/members")).json()
+    assert [(m["user_id"], m["is_manager"]) for m in members] == [(str(guest.id), False)]
+
+
+# --- Becoming a member -------------------------------------------------------------------
+
+
+async def test_converting_a_guest_states_what_they_gain_and_needs_confirmation(
+    api: Api, world: World, channel: dict, guest: Actor
+) -> None:
+    url = f"/workspaces/{world.acme}/guests/{guest.id}/conversion"
+    preview = await world.owner.client.get(url, params={"role": "viewer", "clearance_rank": 0})
+    assert preview.status_code == 200, preview.text
+    assert [p["id"] for p in preview.json()["projects"]] == [world.general]
+    unconfirmed = await world.owner.client.post(url, json={"role": "viewer", "clearance_rank": 0})
+    assert unconfirmed.status_code == 409
+    assert (await world.editor.client.post(url, json={})).status_code in (403, 422)
+    done = await world.owner.client.post(
+        url, json={"role": "viewer", "clearance_rank": 0, "confirm": True}
+    )
+    assert done.status_code == 200, done.text
+    workspaces = (await guest.client.get("/workspaces")).json()
+    assert [(w["id"], w["role"]) for w in workspaces] == [(world.acme, "viewer")]
+    assert (await guest.client.get(f"/workspaces/{world.acme}/channels")).status_code == 200
+    events = await api.audit(world.owner, world.acme, action="member.convert_guest")
+    assert events[0]["metadata"]["to"] == "viewer"
+    # A member never becomes a guest through a role change.
+    demote = await world.owner.client.patch(
+        f"/workspaces/{world.acme}/members/{world.viewer.id}", json={"role": "guest"}
+    )
+    assert demote.status_code == 409
+
+
+async def test_the_audience_preview_counts_the_guests_of_the_channel(
+    world: World, channel: dict, guest: Actor
+) -> None:
+    url = f"/conversations/{channel['id']}/audience-preview"
+    same = (await world.editor.client.get(url)).json()
+    assert (same["gained_readers"], same["lost_readers"]) == (0, 0)
+    assert same["new_readers"] == same["current_readers"]
+    # Made private, the channel keeps its members, the guest among them.
+    private = (await world.editor.client.get(url, params={"is_private": True})).json()
+    assert private["new_readers"] == 2
+    # Above the guest's clearance, the guest is among those who lose it.
+    raised = (await world.admin.client.get(url, params={"level_rank": 20})).json()
+    lowered_for = raised["current_readers"] - raised["new_readers"]
+    assert raised["lost_readers"] == lowered_for
+    assert raised["lost_readers"] >= 1

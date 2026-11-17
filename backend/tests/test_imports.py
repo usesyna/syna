@@ -3,7 +3,6 @@
 import asyncio
 import io
 import os
-import time
 import uuid
 import zipfile
 from datetime import UTC, datetime, timedelta
@@ -15,7 +14,6 @@ from sqlalchemy import select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.config import get_settings
-from syna.db import engine
 from syna.imports import archive as archive_module
 from syna.imports import service, tasks
 from syna.imports.archive import ArchiveRejected, Limits, read_archive
@@ -24,7 +22,7 @@ from syna.pages.models import Page
 from syna.storage import tasks as storage_tasks
 from syna.storage.models import Attachment
 
-from .conftest import Actor, Api, World
+from .conftest import Actor, Api, World, wait_for_waiters
 from .database_support import create_database, create_row
 from .database_support import titles as row_titles
 from .documents import PNG, make_pdf, make_zip
@@ -799,18 +797,6 @@ async def test_unpacked_size_limit(world: World, monkeypatch: pytest.MonkeyPatch
 # --- Concurrent transitions -------------------------------------------------
 
 
-async def _wait_for_waiters(count: int) -> None:
-    """Wait (up to 5 seconds) until ``count`` transactions wait for a lock."""
-    deadline = time.monotonic() + 5
-    async with engine.connect() as conn:
-        while time.monotonic() < deadline:
-            waiting = await conn.scalar(text("SELECT count(*) FROM pg_locks WHERE NOT granted"))
-            await conn.rollback()
-            if waiting >= count:
-                return
-            await asyncio.sleep(0.01)
-
-
 async def _hold(db: AsyncSession, import_id: str) -> None:
     await db.execute(select(Import.id).where(Import.id == uuid.UUID(import_id)).with_for_update())
 
@@ -822,9 +808,9 @@ async def test_confirm_and_cancel_at_the_same_time_have_one_outcome(
     await _hold(db, import_id)
 
     confirming = asyncio.create_task(world.editor.client.post(f"/imports/{import_id}/confirm"))
-    await _wait_for_waiters(1)
+    await wait_for_waiters(1)
     cancelling = asyncio.create_task(world.editor.client.post(f"/imports/{import_id}/cancel"))
-    await _wait_for_waiters(2)
+    await wait_for_waiters(2)
     await db.commit()
 
     assert (await confirming).status_code == 200
@@ -843,11 +829,11 @@ async def test_a_target_change_waiting_for_a_confirmation_is_refused(
     await _hold(db, import_id)
 
     confirming = asyncio.create_task(world.admin.client.post(f"/imports/{import_id}/confirm"))
-    await _wait_for_waiters(1)
+    await wait_for_waiters(1)
     changing = asyncio.create_task(
         world.admin.client.patch(f"/imports/{import_id}", json={"level_rank": 20})
     )
-    await _wait_for_waiters(2)
+    await wait_for_waiters(2)
     await db.commit()
 
     confirmed = await confirming

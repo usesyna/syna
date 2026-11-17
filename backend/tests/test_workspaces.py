@@ -630,7 +630,15 @@ async def test_access_overview_is_for_owners_and_admins(world: World) -> None:
 
 # Public links are off by default in a company workspace.
 DEFAULT_SHARING = {"public_links": "off", "public_links_show_workspace": False}
-DEFAULT_MESSAGING = {"index_direct_messages": True}
+DEFAULT_MESSAGING = {
+    "link_previews": True,
+    "integration_link_previews": False,
+    "index_direct_messages": True,
+    "guests": "admins",
+    "notification_text": "summary",
+    "notification_text_limit": "full",
+    "custom_emoji": "everyone",
+}
 
 
 async def test_workspace_settings_start_without_an_external_processing_ceiling(
@@ -640,6 +648,7 @@ async def test_workspace_settings_start_without_an_external_processing_ceiling(
 
     assert (await world.owner.client.get(url)).json() == {
         "external_processing_max_rank": None,
+        "stale_page_days": 180,
         "require_two_step": False,
         "time_zone": "UTC",
         "models": {},
@@ -662,6 +671,7 @@ async def test_external_processing_ceiling_is_a_level_within_the_clearance_of_wh
     assert lowered.status_code == 200
     assert lowered.json() == {
         "external_processing_max_rank": 20,
+        "stale_page_days": 180,
         "require_two_step": False,
         "time_zone": "UTC",
         "models": {},
@@ -672,6 +682,7 @@ async def test_external_processing_ceiling_is_a_level_within_the_clearance_of_wh
     # An empty patch changes nothing.
     assert (await admin.patch(url, json={})).json() == {
         "external_processing_max_rank": 0,
+        "stale_page_days": 180,
         "require_two_step": False,
         "time_zone": "UTC",
         "models": {},
@@ -685,6 +696,7 @@ async def test_external_processing_ceiling_is_a_level_within_the_clearance_of_wh
     assert (await owner.patch(url, json={"external_processing_max_rank": -1})).status_code == 422
     assert (await owner.get(url)).json() == {
         "external_processing_max_rank": 0,
+        "stale_page_days": 180,
         "require_two_step": False,
         "time_zone": "UTC",
         "models": {},
@@ -696,6 +708,7 @@ async def test_external_processing_ceiling_is_a_level_within_the_clearance_of_wh
     removed = await owner.patch(url, json={"external_processing_max_rank": None})
     assert removed.json() == {
         "external_processing_max_rank": None,
+        "stale_page_days": 180,
         "require_two_step": False,
         "time_zone": "UTC",
         "models": {},
@@ -722,6 +735,7 @@ async def test_pending_invites_are_listed_and_revoked(
         "role": "viewer",
         "clearance_rank": 0,
         "projects": [],
+        "conversation_ids": [],
         "invited_by_name": "Admin",
         "created_at": pending["created_at"],
         "expires_at": pending["expires_at"],
