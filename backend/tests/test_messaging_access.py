@@ -20,6 +20,7 @@ from syna.messaging.models import Conversation
 
 from .conftest import Actor, Api, World
 from .messaging import add_member, create_channel, history, mention, open_direct, post
+from .test_two_step import enrol
 
 
 @pytest.fixture
@@ -438,6 +439,67 @@ async def test_a_read_only_token_reads_conversations_and_changes_nothing(
     assert {(await request).status_code for request in writes} == {403}
     read = await client.get(f"/conversations/{direct['id']}/messages")
     assert [item["body"] for item in read.json()["items"]] == ["hello"]
+
+
+async def test_a_workspace_requiring_two_step_closes_every_messaging_route_to_other_sessions(
+    world: World, peer: Actor
+) -> None:
+    """Conversations, messages, lists and search: all of the workspace, none without it."""
+    channel = await create_channel(world.editor, world.general, "Launch")
+    direct = await open_direct(world.editor, world.acme, peer)
+    said = await post(world.editor, channel, "the falcon flies")
+    told = await post(peer, direct, "the falcon between the two of us")
+    await enrol(world.owner)
+    required = await world.owner.client.patch(
+        f"/workspaces/{world.acme}/settings", json={"require_two_step": True}
+    )
+    assert required.status_code == 200, required.text
+    editor = world.editor.client
+
+    for conversation in (channel, direct):
+        assert set(await reachable(editor, conversation)) <= {403, 404}
+    for message in (said, told):
+        url = f"/messages/{message['id']}"
+        requests = [
+            editor.get(url),
+            editor.patch(url, json={"body": "x"}),
+            editor.delete(url),
+            editor.get(f"{url}/revisions"),
+            editor.get(f"{url}/thread"),
+            editor.put(f"{url}/reactions/👍"),
+            editor.put(f"{url}/pin"),
+            editor.put(f"{url}/saved"),
+            editor.put(f"{url}/follow"),
+        ]
+        assert {(await request).status_code for request in requests} <= {403, 404}
+    for path, params in (
+        (f"/workspaces/{world.acme}/conversations", {"include_archived": True}),
+        (f"/workspaces/{world.acme}/channels", {}),
+        (f"/workspaces/{world.acme}/messages/search", {"q": "falcon"}),
+        (f"/workspaces/{world.acme}/saved-messages", {}),
+    ):
+        response = await editor.get(path, params=params)
+        assert (response.status_code, response.json()["code"]) == (
+            403,
+            "workspace.two_step_required",
+        ), path
+    notifications = await editor.get("/messaging/notifications")
+    assert "falcon" not in notifications.text
+    assert channel["id"] not in notifications.text
+    created = [
+        await editor.post(f"/projects/{world.general}/channels", json={"name": "mine"}),
+        await editor.post(
+            f"/workspaces/{world.acme}/direct-conversations", json={"user_ids": [str(peer.id)]}
+        ),
+    ]
+    assert {response.status_code for response in created} <= {403, 404}
+
+    # With two-step verification on, the same session reads and writes again.
+    await enrol(world.editor)
+    assert [item["body"] for item in (await history(world.editor, channel))["items"]] == [
+        "the falcon flies"
+    ]
+    assert (await editor.post(f"/conversations/{channel['id']}/read", json={})).status_code < 300
 
 
 async def test_refusals_carry_stable_codes(world: World, peer: Actor) -> None:
