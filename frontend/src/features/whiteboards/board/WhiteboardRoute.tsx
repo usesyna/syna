@@ -366,6 +366,7 @@ function BoardView({
               key={trashed ? 'snapshot' : 'live'}
               whiteboardId={board.id}
               snapshot={trashed}
+              autoFocus={!created}
               user={{ id: me.user.id, name: me.user.name }}
               canEdit={canEdit}
               editable={editable}
