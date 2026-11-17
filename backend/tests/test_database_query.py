@@ -484,6 +484,26 @@ async def test_a_deleted_property_no_longer_filters(world: World, catalog: dict)
     assert await titles(world.editor, database, view_id=view["id"]) == ["Alien"]
 
 
+async def test_a_condition_saved_before_a_type_change_no_longer_filters(
+    world: World, catalog: dict
+) -> None:
+    database = catalog["database"]
+    code = await add_property(world.editor, database, "Code", "text")
+    condition = {"property": code["id"], "operator": "equals", "value": "abc"}
+    view = (
+        await world.editor.client.post(
+            f"/databases/{database['id']}/views",
+            json={"name": "Coded", "config": {"filter": condition}},
+        )
+    ).json()
+    converted = await world.editor.client.post(
+        f"/databases/{database['id']}/properties/{code['id']}/convert", json={"type": "number"}
+    )
+    assert converted.status_code == 200, converted.text
+
+    assert len(await titles(world.editor, database, view_id=view["id"])) == 4
+
+
 async def test_search_matches_titles(world: World, catalog: dict) -> None:
     assert await titles(world.editor, catalog["database"], search="DU") == ["Dune"]
     assert await titles(world.editor, catalog["database"], search="%") == []

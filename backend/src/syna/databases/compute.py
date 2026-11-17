@@ -44,6 +44,7 @@ from syna.databases.properties import (
     PropertyType,
     Schema,
     default_schema,
+    fits,
     format_date,
     render,
 )
@@ -142,6 +143,12 @@ def _uuids(values: Any) -> list[uuid.UUID]:
         except ValueError:
             continue
     return found
+
+
+def fitting_value(row: RowData, prop: Property) -> Any:
+    """The stored value of a cell, or None when it does not fit the type of the property."""
+    value = row.values.get(prop.id)
+    return value if fits(prop, value) else None
 
 
 def _date_value(value: Any) -> date | None:
@@ -352,7 +359,7 @@ class Computer:
         return {prop.id: await self.cell(row, schema, prop) for prop in props or schema.active}
 
     async def cell(self, row: RowData, schema: Schema, prop: Property) -> Any:
-        stored = row.values.get(prop.id)
+        stored = fitting_value(row, prop)
         kind = prop.type
         if kind is T.TITLE:
             return row.title
@@ -393,7 +400,7 @@ class Computer:
     async def text(self, row: RowData, schema: Schema, prop: Property) -> str:
         """A cell as plain text, for export and indexing."""
         kind = prop.type
-        stored = row.values.get(prop.id)
+        stored = fitting_value(row, prop)
         if kind is T.TITLE:
             return row.title
         if kind in COMPUTED:
@@ -529,7 +536,7 @@ class Computer:
         return aggregate(prop.config.get("function", "count"), values)
 
     async def _stored_value(self, row: RowData, prop: Property) -> formula.Value:
-        stored = row.values.get(prop.id)
+        stored = fitting_value(row, prop)
         kind = prop.type
         if kind is T.TITLE:
             return row.title

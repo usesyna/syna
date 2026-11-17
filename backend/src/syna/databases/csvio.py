@@ -34,6 +34,7 @@ from syna.databases.properties import (
     parse_text,
 )
 from syna.databases.query import QuerySpec, plan
+from syna.pages import service as pages
 from syna.pages.models import Page, PageKind
 from syna.permissions import Principal
 from syna.workspaces.models import Role
@@ -254,6 +255,8 @@ async def import_csv(
     if dry_run:
         return ImportOutcome(False, len(body), columns)
 
+    # Rows are pages: the tree is locked before the schema, as row creation does.
+    await pages.lock_tree(session, found.page.project_id)
     for column in columns:
         if column.action == "create":
             created = await service.add_property(

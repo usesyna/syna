@@ -485,6 +485,32 @@ def is_empty(value: Any) -> bool:
     return value is None or value == [] or value == ""
 
 
+def fits(prop: Property, value: Any) -> bool:
+    """Whether a stored value has the form of its property's type (see the table above).
+
+    One that does not (written by a bug, or before writes were serialised with
+    type changes) reads as empty everywhere instead of failing a read.
+    """
+    kind = prop.type
+    if value is None or kind not in STORED:
+        return True
+    if kind in (T.TEXT, T.URL, T.EMAIL, T.PHONE, T.SELECT, T.STATUS):
+        return isinstance(value, str)
+    if kind is T.NUMBER:
+        return isinstance(value, int | float) and not isinstance(value, bool)
+    if kind is T.CHECKBOX:
+        return isinstance(value, bool)
+    if kind is T.DATE:
+        if not isinstance(value, Mapping) or not isinstance(value.get("start"), str):
+            return False
+        try:
+            clean_date(value)
+        except HTTPException:
+            return False
+        return True
+    return isinstance(value, list) and all(isinstance(item, str) for item in value)
+
+
 # --- Text -------------------------------------------------------------------
 
 

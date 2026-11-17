@@ -1,8 +1,17 @@
 """Databases: creation, properties, value validation and type changes."""
 
-import pytest
+import asyncio
+import uuid
 
-from .conftest import World
+import pytest
+from sqlalchemy import update
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from syna.databases import access, rows, service
+from syna.databases.models import DatabaseRow
+from syna.databases.properties import PropertyType
+
+from .conftest import Actor, World, wait_until_blocked
 from .database_support import (
     add_property,
     create_database,
@@ -467,3 +476,134 @@ async def test_options_made_by_a_conversion_only_come_from_rows_at_the_database_
     schema = (await world.viewer.client.get(f"/databases/{database['id']}")).json()
     assert "Acquire Globex" not in str(schema)
     assert (await get_row(world.owner, secret))["values"][prop["id"]] == "Acquire Globex"
+
+
+# --- Type changes and concurrent writes -------------------------------------
+
+
+async def convert_without_committing(
+    db: AsyncSession, owner: Actor, database: dict, prop: dict, type_: str
+) -> None:
+    """Change a type in a transaction the test keeps open: it holds the lock of the schema."""
+    found = await access.get_database(db, owner.principal, uuid.UUID(database["id"]))
+    await service.convert_property(db, owner.principal, found, prop["id"], type=PropertyType(type_))
+
+
+async def test_a_row_created_during_a_type_change_is_checked_against_the_new_type(
+    world: World, db: AsyncSession
+) -> None:
+    database = await create_database(world.editor, world.general)
+    prop = await add_property(world.editor, database, "Estimate", "text")
+    await convert_without_committing(db, world.owner, database, prop, "number")
+
+    creating = asyncio.create_task(
+        world.editor.client.post(
+            f"/databases/{database['id']}/rows",
+            json={"title": "Late", "values": {prop["id"]: "not a number"}},
+        )
+    )
+    await wait_until_blocked(creating)
+    await db.commit()
+
+    assert (await creating).status_code == 422
+    result = await world.editor.client.post(f"/databases/{database['id']}/query", json={})
+    assert result.json()["rows"] == []
+
+
+async def test_a_bulk_update_during_a_type_change_is_checked_against_the_new_type(
+    world: World, db: AsyncSession
+) -> None:
+    database = await create_database(world.editor, world.general)
+    prop = await add_property(world.editor, database, "Estimate", "text")
+    row = await create_row(world.editor, database, "Early")
+    await convert_without_committing(db, world.owner, database, prop, "number")
+
+    writing = asyncio.create_task(
+        world.editor.client.post(
+            f"/databases/{database['id']}/rows/bulk-update",
+            json={"row_ids": [row["id"]], "values": {prop["id"]: "not a number"}},
+        )
+    )
+    await wait_until_blocked(writing)
+    await db.commit()
+
+    assert (await writing).status_code == 422
+    assert (await get_row(world.editor, row))["values"][prop["id"]] is None
+
+
+async def test_values_that_do_not_fit_their_type_read_as_empty(
+    world: World, db: AsyncSession
+) -> None:
+    database = await create_database(world.editor, world.general)
+    props = {
+        name: await add_property(world.editor, database, name, type_, **config)
+        for name, type_, config in (
+            ("Estimate", "number", {}),
+            ("Done", "checkbox", {}),
+            ("Due", "date", {}),
+            ("Tags", "multi_select", {"options": [{"name": "Core"}]}),
+            ("Stage", "select", {"options": [{"name": "Open"}]}),
+            ("Owner", "person", {}),
+            ("Link", "relation", {"database_id": database["id"]}),
+            ("Notes", "text", {}),
+        )
+    }
+    double = await add_property(
+        world.editor, database, "Double", "formula", expression='prop("Estimate") * 2'
+    )
+    row = await create_row(world.editor, database, "Odd")
+    await create_row(world.editor, database, "Fine", values={props["Estimate"]["id"]: 2})
+    wrong = {
+        "Estimate": "not a number",
+        "Done": "yes",
+        "Due": "tomorrow",
+        "Tags": "Core",
+        "Stage": ["Open"],
+        "Owner": 5,
+        "Link": "nowhere",
+        "Notes": {"start": "2026-11-17"},
+    }
+    await db.execute(
+        update(DatabaseRow)
+        .where(DatabaseRow.id == uuid.UUID(row["id"]))
+        .values(values={props[name]["id"]: value for name, value in wrong.items()})
+    )
+    await db.commit()
+
+    def leaf(name: str, operator: str, value: object = None) -> dict:
+        return {"property": props[name]["id"], "operator": operator, "value": value}
+
+    queries = [
+        {"filter": leaf("Estimate", "greater_than", 1)},
+        {"filter": leaf("Done", "equals", True)},
+        {"filter": leaf("Due", "before", "2030-01-01")},
+        {"filter": leaf("Tags", "is_empty")},
+        {"filter": leaf("Owner", "is_not_empty")},
+        {"filter": leaf("Link", "is_empty")},
+        {"filter": leaf("Notes", "contains", "2026")},
+        {"filter": {"property": double["id"], "operator": "greater_than", "value": 1}},
+        {"sorts": [{"property": props[name]["id"]} for name in ("Estimate", "Done", "Due")]},
+        {"sorts": [{"property": double["id"]}]},
+        {"group_by": props["Tags"]["id"]},
+        {"group_by": props["Owner"]["id"]},
+        {"group_by": props["Stage"]["id"]},
+    ]
+    for body in queries:
+        response = await world.editor.client.post(f"/databases/{database['id']}/query", json=body)
+        assert response.status_code == 200, (body, response.text)
+
+    cells = (await get_row(world.editor, row))["values"]
+    for name in ("Estimate", "Due", "Stage", "Notes"):
+        assert cells[props[name]["id"]] is None, name
+    for name in ("Tags", "Owner", "Link"):
+        assert cells[props[name]["id"]] == [], name
+    assert cells[props["Done"]["id"]] is False
+    assert cells[double["id"]] == {"type": "empty", "value": None}
+    export = await world.editor.client.get(f"/databases/{database['id']}/export")
+    assert export.status_code == 200
+    assert "not a number" not in export.text
+    assert await rows.row_text(db, uuid.UUID(row["id"])) == "Odd"
+    # A later write replaces what did not fit.
+    await update_row(world.editor, row, {props["Link"]["id"]: [row["id"]]})
+    linked = (await get_row(world.editor, row))["values"][props["Link"]["id"]]
+    assert [item["id"] for item in linked] == [row["id"]]

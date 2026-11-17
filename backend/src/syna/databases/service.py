@@ -47,6 +47,7 @@ from syna.databases.properties import (
     convert,
     converted_options,
     default_schema,
+    fits,
     invalid,
     new_id,
     render,
@@ -489,6 +490,7 @@ async def _clear_options(
                     WHERE NOT (item #>> '{{}}') = ANY(CAST(:removed AS text[]))
                 ), '[]'::jsonb))
             WHERE id IN ({rows}) AND values -> CAST(:pid AS text) ?| CAST(:removed AS text[])
+            AND jsonb_typeof(values -> CAST(:pid AS text)) = 'array'
         """
     else:
         statement = f"""
@@ -644,12 +646,17 @@ async def convert_property(
         and old.type not in OPTION_TYPES | REFERENCE_TYPES | COMPUTED | AUTOMATIC
         and "options" not in config
     )
+
+    def current(row: Any) -> Any:
+        value = row.values.get(old.id)
+        return value if fits(old, value) else None
+
     hidden_texts: set[str] = set()
     if makes_options:
         options: list[dict[str, Any]] = []
         seen: set[str] = set()
         for row in rows:
-            text_value = render(old, row.values.get(old.id), names_for_render)
+            text_value = render(old, current(row), names_for_render)
             parts = text_value.split(",") if type is T.MULTI_SELECT else [text_value]
             for part in (" ".join(p.split()) for p in parts):
                 if not part or "," in part or len(part) > 100:
@@ -667,7 +674,7 @@ async def convert_property(
     blocked = bool(hidden_texts - {o["name"].casefold() for o in new.options})
     updates = []
     for row in rows:
-        value, was_lost = convert(old, new, row.values.get(old.id), names_for_render, lookup)
+        value, was_lost = convert(old, new, current(row), names_for_render, lookup)
         if row.readable:
             lost += was_lost
             converted += not was_lost

@@ -20,6 +20,10 @@ Writing values
   again against the row as it is then: a level change, move or trash that
   committed while the request waited is seen, and none can start before the
   transaction ends.
+* Values are checked against the schema read under a share lock on the
+  database (``load_database(for_share=True)``), taken after that lock and
+  before the rows: a type change, which locks the database for update, never
+  runs between the check and the write.
 """
 
 import uuid
@@ -43,7 +47,7 @@ from syna.databases.access import (
     load_database,
     not_found,
 )
-from syna.databases.compute import Computer, row_from, rows_select
+from syna.databases.compute import Computer, _uuids, fitting_value, row_from, rows_select
 from syna.databases.models import DatabaseRow, DatabaseTemplate
 from syna.databases.properties import (
     AUTOMATIC,
@@ -54,6 +58,7 @@ from syna.databases.properties import (
     PropertyType,
     Schema,
     clean_value,
+    fits,
     invalid,
     is_empty,
 )
@@ -146,7 +151,7 @@ async def readable_references(
         for prop in schema.all:
             if prop.type in REFERENCE_TYPES:
                 target = files if prop.type is T.FILES else rows
-                target.update(uuid.UUID(item) for item in value.get(prop.id) or [])
+                target.update(uuid.UUID(item) for item in _ids(value.get(prop.id)))
     readable: set[str] = set()
     if rows:
         found = await session.scalars(
@@ -169,6 +174,11 @@ async def readable_references(
     return readable
 
 
+def _ids(value: Any) -> list[str]:
+    """The ids of a stored reference list; anything else reads as no ids."""
+    return [str(item) for item in _uuids(value)]
+
+
 def merge(
     schema: Schema, current: Mapping[str, Any], cleaned: Mapping[str, Any], readable: set[str]
 ) -> dict[str, Any]:
@@ -177,7 +187,7 @@ def merge(
     for property_id, value in cleaned.items():
         prop = schema.get(property_id)
         if prop is not None and prop.type in REFERENCE_TYPES:
-            kept = [item for item in current.get(property_id) or [] if item not in readable]
+            kept = [item for item in _ids(current.get(property_id)) if item not in readable]
             value = list(dict.fromkeys([*value, *kept]))
         if is_empty(value):
             result.pop(property_id, None)
@@ -198,7 +208,7 @@ async def _sync_two_way(
         partner = prop.config.get("related_property_id")
         if prop.type is not T.RELATION or not prop.config.get("two_way") or not partner:
             continue
-        old, new = set(before.get(prop.id) or []), set(after.get(prop.id) or [])
+        old, new = set(_ids(before.get(prop.id))), set(_ids(after.get(prop.id)))
         params = {"pid": partner, "row": str(row_id)}
         added, removed = sorted(new - old), sorted(old - new)
         if added:
@@ -425,20 +435,23 @@ async def create_row(
     permissions.ensure_role(found.access, Role.EDITOR)
     if found.page.trashed_at is not None:
         raise conflict("This database is in the trash")
-    schema = Schema(found.database.properties)
-    raw: dict[str, Any] = {}
+    template = None
     if template_id is not None:
         template = await get_template(session, found, template_id)
-        template_values, _ = clean_input(schema, template.values, skip_unknown=True)
-        raw.update(template_values)
         title = title or template.title
         icon = icon or template.icon
         body = body if body is not None else template.body
-    cleaned, value_title = clean_input(schema, values or {})
-    raw.update(cleaned)
-    title = clean_value(schema.require(TITLE_ID), title or value_title or "")
-    await check_references(session, principal, found.page.workspace_id, schema, raw)
-    _status_defaults(schema, raw)
+
+    def new_values(schema: Schema) -> tuple[dict[str, Any], str | None]:
+        raw: dict[str, Any] = {}
+        if template is not None:
+            raw.update(clean_input(schema, template.values, skip_unknown=True)[0])
+        cleaned, value_title = clean_input(schema, values or {})
+        return {**raw, **cleaned}, value_title
+
+    # The title is known before the page exists; the values are checked again below.
+    _, value_title = new_values(Schema(found.database.properties))
+    title = clean_value(Property(TITLE_ID, "Title", T.TITLE), title or value_title or "")
 
     # Placed before the page exists: placing fills in the positions of the other rows.
     position = await _position(
@@ -454,7 +467,12 @@ async def create_row(
         parent_id=found.id,
         level_rank=level_rank,
     )
+    # After the page (the lock of the tree), before the row: see the module notes.
     database = await load_database(session, found.id, for_update=True)
+    schema = Schema(database.properties)
+    raw, _ = new_values(schema)
+    await check_references(session, principal, found.page.workspace_id, schema, raw)
+    _status_defaults(schema, raw)
     number = database.next_number
     database.next_number = number + 1
     stored = {key: value for key, value in raw.items() if not is_empty(value)}
@@ -496,14 +514,14 @@ async def update_row(
     if found.page.trashed_at is not None:
         raise conflict("This row is in the trash")
     await _relock(session, found.page_access, "Row")
+    database = await load_database(session, found.database_id, for_share=True)
+    schema = Schema(database.properties)
     row = await _lock_row(session, found.id)
     if base_version is not None and base_version != row.version:
         raise conflict(
             f"The row changed since version {base_version}: it is now at version "
             f"{row.version}. Read it again before writing."
         )
-    database = await load_database(session, found.database_id)
-    schema = Schema(database.properties)
     cleaned, value_title = clean_input(schema, values or {})
     if title is None:
         title = value_title
@@ -600,7 +618,7 @@ async def duplicate_row(
     values: dict[str, Any] = {}
     for key, value in current.items():
         prop = schema.get(key)
-        if prop is None or prop.type in COMPUTED | AUTOMATIC:
+        if prop is None or prop.type in COMPUTED | AUTOMATIC or not fits(prop, value):
             continue
         if prop.type in REFERENCE_TYPES:
             value = [item for item in value if item in readable]
@@ -676,8 +694,8 @@ async def bulk_update(
     permissions.ensure_role(database.access, Role.EDITOR)
     # The rows are in the project of the database: its lock covers them all.
     await _relock(session, database.page_access, "Database")
+    schema = Schema((await load_database(session, database.id, for_share=True)).properties)
     rows_ = await _readable_rows(session, principal, database, row_ids)
-    schema = Schema(database.database.properties)
     cleaned, title = clean_input(schema, values)
     if title is not None:
         raise invalid("Titles are changed one row at a time")
@@ -834,7 +852,7 @@ async def row_text(
             continue
         value = await computer.text(row, schema, prop)
         # An unchecked box is the empty value of a checkbox.
-        if value and not (prop.type is T.CHECKBOX and not row.values.get(prop.id)):
+        if value and not (prop.type is T.CHECKBOX and not fitting_value(row, prop)):
             lines.append(f"{prop.name}: {value}")
     return "\n".join(lines)
 

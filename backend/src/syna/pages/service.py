@@ -234,6 +234,15 @@ async def _lock_tree(session: AsyncSession, page: Page | None, *project_ids: uui
             raise _conflict("The page was moved in the meantime: try again")
 
 
+async def lock_tree(session: AsyncSession, project_id: uuid.UUID) -> None:
+    """Serialize tree changes in a project until the transaction ends.
+
+    For a caller that locks other rows of the project's content before creating
+    pages: taking this lock first keeps one order (the project, then the rest).
+    """
+    await _lock_tree(session, None, project_id)
+
+
 async def _relock(
     session: AsyncSession,
     found: PageAccess,
