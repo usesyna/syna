@@ -25,7 +25,8 @@
     "hidePassword": "Hide password",
     "copy": "Copy",
     "copied": "Copied",
-    "copyFailed": "Couldn't copy. Select the text and copy it by hand."
+    "copyFailed": "Couldn't copy. Select the text and copy it by hand.",
+    "cancel": "Cancel"
   },
   "levels": {
     "label": "Confidentiality level",
@@ -196,7 +197,17 @@
     "clearanceAboveOwn": "You can't give someone a clearance above your own.",
     "ownerOnly": "Only an owner can make someone else an owner.",
     "expiryInPast": "The expiry date has to be in the future.",
-    "browserOnly": "This only works from the browser, not with an access token."
+    "browserOnly": "This only works from the browser, not with an access token.",
+    "lastOwner": "A workspace needs at least one active owner. Make someone else an owner first.",
+    "ownerOnlyModify": "Only an owner can change or remove another owner.",
+    "ownerAboveClearance": "You can't make someone an owner: owners see everything, which is above your own clearance.",
+    "levelRankTaken": "There is already a level in that position. Reload the page and pick the position again.",
+    "levelNameTaken": "Another level already has this name. Pick a different one.",
+    "alreadyProjectMember": "This person is already a member of the project.",
+    "notWorkspaceMember": "This person isn't a member of the workspace any more. Reload the page.",
+    "lastInstanceAdmin": "The instance needs at least one active instance admin. Make someone else an instance admin first.",
+    "embeddingProvider": "Search models only work with an OpenAI-compatible provider.",
+    "jobNotFailed": "This job is no longer failed: it was retried or removed in the meantime. Reload the page."
   },
   "load": {
     "title": "This couldn't be loaded",

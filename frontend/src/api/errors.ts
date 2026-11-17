@@ -27,6 +27,16 @@ const KNOWN_DETAILS: [prefix: string, key: ErrorKey][] = [
   ['Only an owner can grant the owner role', 'ownerOnly'],
   ['The expiry must be in the future', 'expiryInPast'],
   ['This endpoint requires a browser session', 'browserOnly'],
+  ['The last owner of a workspace cannot be', 'lastOwner'],
+  ['Only an owner can modify an owner', 'ownerOnlyModify'],
+  ['You cannot grant the owner role', 'ownerAboveClearance'],
+  ['A level with this rank already exists', 'levelRankTaken'],
+  ['A level with this name already exists', 'levelNameTaken'],
+  ['This user is already a member of the project', 'alreadyProjectMember'],
+  ['This user is not a member of the workspace', 'notWorkspaceMember'],
+  ['The instance must keep one active instance admin', 'lastInstanceAdmin'],
+  ['Embeddings come from an OpenAI-compatible provider', 'embeddingProvider'],
+  ['No failed job has this id', 'jobNotFailed'],
 ]
 
 type ErrorKey =
@@ -57,6 +67,16 @@ type ErrorKey =
   | 'ownerOnly'
   | 'expiryInPast'
   | 'browserOnly'
+  | 'lastOwner'
+  | 'ownerOnlyModify'
+  | 'ownerAboveClearance'
+  | 'levelRankTaken'
+  | 'levelNameTaken'
+  | 'alreadyProjectMember'
+  | 'notWorkspaceMember'
+  | 'lastInstanceAdmin'
+  | 'embeddingProvider'
+  | 'jobNotFailed'
 
 function keyForStatus(status: number): ErrorKey {
   if (status === 0) return 'network'
