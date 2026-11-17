@@ -18,7 +18,9 @@ import {
 import { Skeleton } from '@/components/ui/Skeleton'
 import { TypeIcon } from '../components/look'
 import { useDatabaseContext } from '../context'
-import type { Property, PropertyType } from '../model/types'
+import { OPTION_TYPES } from '../model/types'
+import type { Property, PropertyType, SelectOption } from '../model/types'
+import { cleanOptions, OptionsSettings } from './PropertyDialog'
 
 /**
  * Changing the type of a property: shows first how many values carry over
@@ -38,20 +40,27 @@ export function ConvertDialog({
   const [understood, setUnderstood] = useState(false)
   const [applying, setApplying] = useState(false)
   const [error, setError] = useState<unknown>(null)
+  // Options named here, when rows at a higher level hold values that would become options.
+  const [options, setOptions] = useState<SelectOption[]>([])
+  const toOptions = OPTION_TYPES.has(type) && !OPTION_TYPES.has(prop.type)
+  const named = cleanOptions(options)
+  const config = toOptions && named.length ? { options: named } : {}
   const preview = useQuery({
-    queryKey: ['databases', 'convert-preview', prop.id, type],
-    queryFn: () => actions.convertProperty(prop, type, {}, true),
+    queryKey: ['databases', 'convert-preview', prop.id, type, named],
+    queryFn: () => actions.convertProperty(prop, type, config, true),
     gcTime: 0,
     staleTime: 0,
+    placeholderData: (previous) => previous,
   })
   const outcome = preview.data
   const losing = (outcome?.lost ?? 0) > 0
+  const naming = toOptions && (Boolean(outcome?.blocked) || options.length > 0)
 
   async function apply() {
     setApplying(true)
     setError(null)
     try {
-      await actions.convertProperty(prop, type, {}, false)
+      await actions.convertProperty(prop, type, config, false)
       onClose()
     } catch (failure) {
       setError(failure)
@@ -62,9 +71,9 @@ export function ConvertDialog({
 
   return (
     <Dialog open onOpenChange={(open) => (open ? null : onClose())}>
-      <DialogContent className="w-120">
+      <DialogContent className="flex max-h-[calc(100dvh-2rem)] w-120 flex-col">
         <DialogHeader title={t('convert.title', { name: prop.name })} />
-        <DialogBody>
+        <DialogBody className="min-h-0 overflow-y-auto">
           <p className="flex items-center gap-2 font-medium text-fg">
             <span className="inline-flex items-center gap-1.5">
               <TypeIcon type={prop.type} />
@@ -86,6 +95,8 @@ export function ConvertDialog({
                 </div>
               ) : preview.isError ? (
                 <FormAlert>{errorMessage(preview.error)}</FormAlert>
+              ) : outcome?.blocked && toOptions && named.length === 0 ? (
+                <p>{t('convert.needsOptions')}</p>
               ) : outcome?.blocked ? (
                 <FormAlert>{t('convert.blocked')}</FormAlert>
               ) : (
@@ -102,6 +113,9 @@ export function ConvertDialog({
               )}
             </div>
           </DialogDescription>
+          {naming ? (
+            <OptionsSettings status={type === 'status'} options={options} onChange={setOptions} />
+          ) : null}
           {losing && !outcome?.blocked ? (
             <Checkbox
               checked={understood}
