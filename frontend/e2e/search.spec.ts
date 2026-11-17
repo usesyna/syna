@@ -244,7 +244,7 @@ test('cite a memory and link a page with @, and each reader sees what they may',
   const maePage = await maeContext.newPage()
   await maePage.goto(`/w/${WORKSPACE}/p/${projectSlug}/pages/${checklistId}`)
   const maeEditor = maePage.locator('.bn-editor')
-  await expect(maeEditor.getByText('Above your clearance')).toBeVisible()
+  await expect(maeEditor.getByText('Not available to you')).toBeVisible()
   await expect(maeEditor.getByRole('link', { name: 'Key rotation runbook' })).toBeVisible()
   await expect(maePage.getByText('Payroll export runbook')).toHaveCount(0)
   await maeContext.close()
