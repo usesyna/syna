@@ -492,3 +492,19 @@ async def test_pages_carry_comment_threads(
     assert (await clients["writer"].get(f"/comment-threads/{hidden.id}")).status_code == 200
     shown = (await clients["reader"].get(f"/comment-threads/{anchored.id}")).json()
     assert shown["thread"]["detached"] is False
+
+
+async def test_the_owner_has_saved_answers_that_cite_the_company(
+    seeded: demo.DemoResult, clients: dict[str, AsyncClient]
+) -> None:
+    admin = clients["admin"]
+    conversations = (await admin.get("/ask/conversations")).json()["items"]
+    assert len(conversations) == 2
+    for conversation in conversations:
+        shown = (await admin.get(f"/ask/conversations/{conversation['id']}")).json()
+        for turn in shown["turns"]:
+            assert (turn["outcome"], turn["withheld"]) == ("answered", False)
+            assert turn["model"] is None
+            assert {source["state"] for source in turn["sources"]} == {"available"}
+            assert "[1]" in turn["answer"]
+    assert (await clients["reader"].get("/ask/conversations")).json()["items"] == []

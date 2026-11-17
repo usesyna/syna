@@ -1,0 +1,21 @@
+# Questions the owner asked Syna, saved as conversations. The answers cite items of the
+# company by key, in the order of their numbers; nothing here comes from a model.
+
+conversations:
+  - turns:
+      - days_ago: 2
+        at: "10:05"
+        question: When is Dispatch 3.0 generally available?
+        sources: [fact-ga-date, chat-launch-date]
+        answer: General availability is planned for the Tuesday after the go/no-go meeting [1]. The meeting is next Thursday, and a new duplicate report on rc2 or a planner board still above 3 seconds for Harbourline would make it a no-go [2].
+      - days_ago: 2
+        at: "10:07"
+        question: Do route suggestions ship with it?
+        sources: [fact-routes-beta, chat-routes-feedback]
+        answer: Yes, as a beta that is switched off by default [1]. Planners switch them off when a job needs a specific skill, and skills matching will not be ready before 3.0 [2].
+  - turns:
+      - days_ago: 6
+        at: "15:40"
+        question: Why did technicians see the same job twice?
+        sources: [fact-duplicates-cause, fact-old-app]
+        answer: The technician app retried queued changes without an idempotency key, so the API created the work order twice; the fix is in 3.0.0-rc2 [1]. Duplicates reported after rc2 came from phones still on version 2.9, and updating the app fixes them [2].
