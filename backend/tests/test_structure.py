@@ -38,3 +38,10 @@ def test_migrations_have_a_single_head() -> None:
     script = ScriptDirectory.from_config(Config(BACKEND_DIR / "alembic.ini"))
 
     assert len(script.get_heads()) == 1, "run `alembic merge heads -m 'merge ...'`"
+
+
+def test_schema_names_are_unique_across_domains() -> None:
+    """Two models sharing a name get module-qualified names, which breaks generated clients."""
+    schemas = app.openapi()["components"]["schemas"]
+
+    assert [name for name in schemas if "__" in name] == []
