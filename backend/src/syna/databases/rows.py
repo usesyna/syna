@@ -1052,7 +1052,7 @@ async def bulk_update(
         workspace_id=database.page.workspace_id,
         target_type="database",
         target_id=database.id,
-        metadata={"count": len(changed), "property_ids": sorted(cleaned)},
+        metadata={"count": len(changed), "row_ids": changed, "property_ids": sorted(cleaned)},
         payload={"database_id": database.id, "row_ids": changed, "values": cleaned},
     )
     await _announce(session, "database_row.updated", changed)
@@ -1079,7 +1079,8 @@ async def bulk_trash(
         workspace_id=database.page.workspace_id,
         target_type="database",
         target_id=database.id,
-        metadata={"count": len(rows_)},
+        # The rows, so that the event is listed only to who can read every one of them.
+        metadata={"count": len(rows_), "row_ids": [page.id for page in rows_]},
         payload={"database_id": database.id, "row_ids": [page.id for page in rows_]},
     )
     await _announce(session, "database_row.trashed", [page.id for page in rows_])
@@ -1110,7 +1111,8 @@ async def bulk_restore(
         workspace_id=database.page.workspace_id,
         target_type="database",
         target_id=database.id,
-        metadata={"count": len(rows_)},
+        # The rows, so that the event is listed only to who can read every one of them.
+        metadata={"count": len(rows_), "row_ids": [page.id for page in rows_]},
         payload={"database_id": database.id, "row_ids": [page.id for page in rows_]},
     )
     await _announce(session, "database_row.restored", [page.id for page in rows_])

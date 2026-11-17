@@ -6,8 +6,8 @@ to its author only, through these functions: it is not a message, so nothing
 mirrors it into the memory, search does not find it and nobody is notified.
 
 At its time a job posts it through the normal path (``messages.post_message``)
-as the author, after checking again that they can still read the conversation
-(and so post in it). A message scheduled with an access token is posted with
+as the author, after checking again, under the lock of the conversation, that they
+can still read it (and so post in it). A message scheduled with an access token is posted with
 that token's access: when the token was revoked or expired since, it fails with
 ``no_access``. When they cannot, or posting is refused, the message stays
 in their list as ``failed`` with the reason, and they get a notification
@@ -26,6 +26,7 @@ from sqlalchemy import ColumnElement, Select, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import jobs, weblinks
+from syna.auth.models import PersonalAccessToken
 from syna.auth.principal import principal_of_token, principal_of_user
 from syna.db import SessionLocal
 from syna.errors import ApiError
@@ -37,6 +38,7 @@ from syna.messaging.access import (
     may_wake_assistant,
     readable_conversations,
 )
+from syna.messaging.conversations import ROW_LOCK
 from syna.messaging.models import (
     Conversation,
     Message,
@@ -302,9 +304,15 @@ async def cancel(session: AsyncSession, row: ScheduledMessage) -> None:
 
 async def _sender(session: AsyncSession, row: ScheduledMessage) -> Principal | None:
     """Who it is posted for: the author, or the token that scheduled it while it still
-    authenticates and reaches conversations."""
+    authenticates and reaches conversations. The token is locked until the commit: it
+    cannot be revoked while its message is posted."""
     if row.token_id is None:
         return await principal_of_user(session, row.author_id)
+    await session.execute(
+        select(PersonalAccessToken.id)
+        .where(PersonalAccessToken.id == row.token_id)
+        .with_for_update(read=True)
+    )
     principal = await principal_of_token(session, row.token_id)
     if (
         principal is None
@@ -331,6 +339,13 @@ async def send(session: AsyncSession, row: ScheduledMessage) -> ScheduledMessage
     """Post it now as its author, or record why it cannot be posted. The row is locked."""
     if row.state is not ScheduledState.PENDING:
         return row
+    # The conversation first, as posting locks it: a member removed or a token revoked
+    # while the send waited for it is seen below.
+    await session.execute(
+        select(Conversation.id)
+        .where(Conversation.id == row.conversation_id)
+        .with_for_update(**ROW_LOCK)
+    )
     principal = await _sender(session, row)
     access = None
     if principal is not None:
