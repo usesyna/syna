@@ -34,6 +34,7 @@ from syna.mcp.tools import (
     Arguments,
     Call,
     Id,
+    LevelRank,
     Names,
     Outcome,
     ToolError,
@@ -42,6 +43,7 @@ from syna.mcp.tools import (
     tool,
 )
 from syna.messaging import citations, messages, reads, scheduled
+from syna.messaging import conversations as channels
 from syna.messaging.access import (
     ConversationAccess,
     access_from_row,
@@ -57,9 +59,19 @@ from syna.messaging.models import (
     Message,
 )
 from syna.messaging.scheduled import ScheduledCreate, ScheduledOut, ScheduledUpdate
-from syna.messaging.schemas import Emoji, MessageOut, ReferenceOut
+from syna.messaging.schemas import (
+    ChannelCreate,
+    ChannelName,
+    ConversationUpdate,
+    Description,
+    Emoji,
+    MessageOut,
+    ReferenceOut,
+    Topic,
+)
 from syna.messaging.search import search_messages as search_conversations
 from syna.permissions import Role
+from syna.workspaces.models import Project
 
 type Json = dict
 
@@ -819,4 +831,296 @@ async def cancel_scheduled_message(call: Call, args: CancelScheduledMessage) -> 
     return Outcome(
         {"scheduled_id": scheduled_id, "cancelled": True},
         f"Cancelled the scheduled message {scheduled_id}.",
+    )
+
+
+# --- Conversations ------------------------------------------------------------
+#
+# Content and participation only. Who can read a conversation (members of private
+# channels and groups, visibility, level, memory, guests, bots, webhooks) changes
+# in Syna, with a person at a browser.
+
+
+async def _describe(call: Call, access: ConversationAccess) -> tuple[Json, str]:
+    """A conversation as the caller sees it, with a one-line label."""
+    shown = await channels.describe(call.session, access)
+    conversation = access.conversation
+    entry: Json = {
+        "id": conversation.id,
+        "kind": conversation.kind,
+        "workspace_id": conversation.workspace_id,
+        "archived": conversation.archived_at is not None,
+        "joined": shown.membership is not None,
+        "can_manage": shown.can_manage,
+        "untrusted": True,
+    }
+    if conversation.kind is ConversationKind.CHANNEL:
+        entry |= {
+            "name": conversation.name,
+            "topic": conversation.topic,
+            "description": conversation.description,
+            "is_private": conversation.is_private,
+            "project_id": conversation.project_id,
+            "level_rank": conversation.level_rank,
+        }
+        privacy = "private channel" if conversation.is_private else "channel"
+        label = f"#{conversation.name} [{privacy}, level {conversation.level_rank}]"
+    else:
+        people = await _people(call, set(conversation.participant_ids or ()))
+        entry["participants"] = [
+            {"id": user_id, "name": people.get(user_id)}
+            for user_id in conversation.participant_ids or ()
+        ]
+        label = "Direct: " + ", ".join(p["name"] or str(p["id"]) for p in entry["participants"])
+    return entry, f"{label} id={conversation.id}"
+
+
+class CreateChannel(Arguments):
+    project_id: Id
+    name: ChannelName
+    is_private: bool = Field(
+        default=False,
+        description=(
+            "A private channel starts with you as its only member; people are added to it in "
+            "Syna by a person."
+        ),
+    )
+    level_rank: LevelRank | None = Field(
+        default=None,
+        description=(
+            "Rank of its confidentiality level: never below the project's default, never "
+            "above your clearance. Omit it for the project's default."
+        ),
+    )
+    topic: Topic = ""
+    description: Description = ""
+
+
+@tool(
+    "create_channel",
+    CreateChannel,
+    target="project",
+    writes=True,
+    conversations=True,
+    description=(
+        "Create a channel in a project where you can write (editor role), public by default: "
+        "everyone who reads the project up to the channel's level can read and join it. You "
+        "become its manager. See list_projects for the project's default level."
+    ),
+)
+async def create_channel(call: Call, args: CreateChannel) -> Outcome:
+    access = await permissions.require_project_access(
+        call.session, call.principal, args.project_id, Role.EDITOR
+    )
+    default = await call.session.scalar(
+        select(Project.default_level_rank).where(Project.id == access.project_id)
+    )
+    if args.level_rank is not None and default is not None and args.level_rank < default:
+        raise ToolError(
+            "conversation.level_below_default",
+            "A channel created through the agent server is never below the project's default level",
+            default_level_rank=default,
+        )
+    await still_authorized(call, writes=True)
+    created = await channels.create_channel(
+        call.session,
+        call.principal,
+        access,
+        ChannelCreate(
+            name=args.name,
+            is_private=args.is_private,
+            level_rank=args.level_rank,
+            topic=args.topic,
+            description=args.description,
+        ),
+    )
+    await _audit(call, created.conversation)
+    entry, label = await _describe(call, created)
+    return Outcome({"conversation": entry}, f"Created: {label}")
+
+
+class UpdateChannel(Arguments):
+    conversation_id: Id
+    name: ChannelName | None = None
+    topic: Topic | None = None
+    description: Description | None = None
+
+
+@tool(
+    "update_channel",
+    UpdateChannel,
+    target="conversation",
+    writes=True,
+    conversations=True,
+    description=(
+        "Rename a channel you manage, or change its topic or description. Its level, "
+        "visibility and members are changed in Syna by a person."
+    ),
+)
+async def update_channel(call: Call, args: UpdateChannel) -> Outcome:
+    if args.name is None and args.topic is None and args.description is None:
+        raise ToolError("request.invalid", "Give a new name, topic or description")
+    access = await _locked_access(call, args.conversation_id)
+    await channels.update(
+        call.session,
+        call.principal,
+        access,
+        ConversationUpdate(name=args.name, topic=args.topic, description=args.description),
+    )
+    await _audit(call, access.conversation)
+    entry, label = await _describe(call, access)
+    return Outcome({"conversation": entry}, f"Changed: {label}")
+
+
+class ArchiveChannel(Arguments):
+    conversation_id: Id
+    archived: bool = Field(default=True, description="false brings it back.")
+
+
+@tool(
+    "archive_channel",
+    ArchiveChannel,
+    target="conversation",
+    writes=True,
+    conversations=True,
+    description=(
+        "Archive a channel you manage (it stays readable, nobody posts in it any more), or "
+        "unarchive it with archived=false."
+    ),
+)
+async def archive_channel(call: Call, args: ArchiveChannel) -> Outcome:
+    access = await _locked_access(call, args.conversation_id)
+    await channels.set_archived(call.session, access, args.archived)
+    await _audit(call, access.conversation)
+    entry, label = await _describe(call, access)
+    return Outcome(
+        {"conversation": entry}, f"{'Archived' if args.archived else 'Unarchived'}: {label}"
+    )
+
+
+class ConversationRef(Arguments):
+    conversation_id: Id
+
+
+@tool(
+    "join_channel",
+    ConversationRef,
+    target="conversation",
+    writes=True,
+    conversations=True,
+    description="Join a public channel you can read (list_conversations shows whether you did).",
+)
+async def join_channel(call: Call, args: ConversationRef) -> Outcome:
+    access = await _locked_access(call, args.conversation_id)
+    joining = access.member is None
+    access = await channels.ensure_member(call.session, access)
+    if joining:
+        await _audit(call, access.conversation)
+    entry, label = await _describe(call, access)
+    return Outcome({"conversation": entry}, f"Joined: {label}")
+
+
+@tool(
+    "leave_channel",
+    ConversationRef,
+    target="conversation",
+    writes=True,
+    conversations=True,
+    description=(
+        "Leave a public channel: you can join it again. A private channel or a group "
+        "conversation is left in Syna by the person, since only someone else can bring them "
+        "back."
+    ),
+)
+async def leave_channel(call: Call, args: ConversationRef) -> Outcome:
+    access = await _locked_access(call, args.conversation_id)
+    conversation = access.conversation
+    if conversation.kind is not ConversationKind.CHANNEL or conversation.is_private:
+        raise ToolError(
+            "conversation.leave_not_offered",
+            "Only a public channel is left through the agent server",
+        )
+    await channels.remove_member(call.session, access, access.user_id)
+    await _audit(call, conversation)
+    return Outcome(
+        {"conversation_id": conversation.id, "left": True}, f"Left #{conversation.name}."
+    )
+
+
+class OpenDirectConversation(Arguments):
+    workspace_id: Id
+    user_ids: list[uuid.UUID] = Field(
+        min_length=1,
+        max_length=channels.MAX_DIRECT_PARTICIPANTS - 1,
+        description=(
+            "The other people, members of the workspace (message authors and "
+            "list_conversation_members give their ids): one for a direct conversation, more "
+            "for a group."
+        ),
+    )
+
+
+@tool(
+    "open_direct_conversation",
+    OpenDirectConversation,
+    target="workspace",
+    writes=True,
+    conversations=True,
+    description=(
+        "Open the direct conversation with someone, or the group conversation with a few "
+        "people: the existing one with exactly these people, or a new one. Post in it with "
+        "post_message."
+    ),
+)
+async def open_direct_conversation(call: Call, args: OpenDirectConversation) -> Outcome:
+    workspace = await permissions.require_workspace_access(
+        call.session, call.principal, args.workspace_id, Role.GUEST
+    )
+    await still_authorized(call, writes=True)
+    opened, created = await channels.open_direct(
+        call.session, call.principal, workspace, args.user_ids
+    )
+    if created:
+        await _audit(call, opened.conversation)
+    entry, label = await _describe(call, opened)
+    return Outcome(
+        {"conversation": entry, "created": created}, f"{'Opened' if created else 'Found'}: {label}"
+    )
+
+
+class ListConversationMembers(Arguments):
+    conversation_id: Id
+    limit: int = Field(default=200, ge=1, le=500)
+
+
+@tool(
+    "list_conversation_members",
+    ListConversationMembers,
+    target="conversation",
+    conversations=True,
+    description="List the members of a conversation you can read, with who manages a channel.",
+)
+async def list_conversation_members(call: Call, args: ListConversationMembers) -> Outcome:
+    access = await require_access(call.session, call.principal, args.conversation_id)
+    found = await channels.list_members(call.session, access.conversation)
+    shown = found[: args.limit]
+    people = await _people(call, {member.user_id for member in shown})
+    await still_authorized(call)
+    members = [
+        {
+            "user_id": member.user_id,
+            "name": people.get(member.user_id),
+            "is_manager": member.is_manager,
+            "joined_at": member.joined_at,
+            "untrusted": True,
+        }
+        for member in shown
+    ]
+    lines = [
+        f"- {m['name'] or m['user_id']}{' (manager)' if m['is_manager'] else ''} id={m['user_id']}"
+        for m in members
+    ]
+    return Outcome(
+        {"members": members, "has_more": len(found) > args.limit},
+        "\n".join(["Members:", *lines]),
     )

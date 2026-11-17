@@ -285,6 +285,13 @@ INTERNAL_TOOLS = {
     "list_scheduled_messages",
     "update_scheduled_message",
     "cancel_scheduled_message",
+    "create_channel",
+    "update_channel",
+    "archive_channel",
+    "join_channel",
+    "leave_channel",
+    "open_direct_conversation",
+    "list_conversation_members",
 }
 
 
