@@ -251,11 +251,8 @@ async def update_page_content(
 
 @router.get("/pages/{page_id}/revisions")
 async def list_page_revisions(found: Readable, session: SessionDep) -> list[PageRevisionOut]:
-    """Past states of the page, newest first.
-
-    A revision kept while the page was more confidential than the caller's
-    clearance is left out without a trace.
-    """
+    """Past states of the page, newest first."""
+    # A revision kept while the page was above the caller's clearance is left out.
     return await service.list_revisions(session, found.principal, found.page.id)
 
 
@@ -297,11 +294,11 @@ async def restore_page_revision(
 ) -> PageRevisionOut:
     """Make the page equal to a revision. Returns the new revision that records it.
 
-    Nothing is lost: what the page held is kept as a revision first. A
-    revision kept while the page was more confidential brings the page back
-    to that level first (an ordinary, audited raise): restoring never shows
-    old content to more people than could read it.
+    Nothing is lost: what the page held is kept as a revision first.
     """
+    # A revision kept while the page was more confidential brings the page back to
+    # that level first (an ordinary, audited raise): restoring never shows old
+    # content to more people than could read it.
     _require_doc(found)
     revision, _, _ = await service.get_revision(
         session, found.principal, found.page.id, revision_id

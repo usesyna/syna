@@ -31,8 +31,9 @@ class ModelSlotUpdate(BaseModel):
     base_url: str | None = Field(
         default=None,
         max_length=500,
-        description="An https URL on a public address, unless the operator allows the host "
-        "(SYNA_LLM_ALLOWED_HOSTS). Null: the provider's public endpoint.",
+        # On a public address, unless the operator allows the host (SYNA_LLM_ALLOWED_HOSTS),
+        # which may then use http too: see update_slot.
+        description="Required to be https. Null: the provider's public endpoint.",
     )
     api_key: SecretStr | None = Field(
         default=None,

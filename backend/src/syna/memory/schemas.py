@@ -79,9 +79,8 @@ class MemoryItemOut(BaseModel):
     source_updated_at: datetime | None
     created_at: datetime
     updated_at: datetime
-    parent_id: uuid.UUID | None = Field(
-        description="The item this one replies to, only when the caller can read it."
-    )
+    # Only when the caller can read the parent: see ``of``.
+    parent_id: uuid.UUID | None
     provenance: ProvenanceOut
     origin: FactOrigin | None = Field(description="Facts only: auto-extracted or written by hand.")
     review_status: ReviewStatus | None = Field(description="Facts only.")
