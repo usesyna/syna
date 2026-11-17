@@ -37,6 +37,7 @@ from websockets.exceptions import ConnectionClosed, InvalidStatus
 from syna import events
 from syna.auth.principal import SESSION_COOKIE
 from syna.config import get_settings
+from syna.cross_site import origin_allowed
 from syna.events import Event
 from syna.main import app
 from syna.pages import document, realtime
@@ -429,6 +430,19 @@ async def test_a_page_of_another_site_cannot_use_the_session_cookie(
     client = await Collaborator.join(server, world.editor, page, origin="http://localhost:5180")
     await client.synced.wait()
     await client.leave()
+
+
+async def test_sockets_accept_the_origins_that_writes_accept(
+    world: World, server: Server, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The web application served under a path: its origin is the scheme and host.
+    monkeypatch.setattr(get_settings(), "public_base_url", "https://Syna.Example.com/app/")
+    page = await create(world.editor, world.general, "Shared")
+
+    client = await Collaborator.join(server, world.editor, page, origin="https://syna.example.com")
+    await client.synced.wait()
+    await client.leave()
+    assert origin_allowed("https://syna.example.com", "api.internal:8000")
 
 
 async def test_malformed_messages_close_the_connection_and_spare_the_document(

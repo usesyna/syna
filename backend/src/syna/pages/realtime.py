@@ -31,7 +31,6 @@ import time
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
 from typing import Any
-from urllib.parse import urlsplit
 
 from fastapi import WebSocket, status
 from pycrdt import (
@@ -59,6 +58,7 @@ from syna import events
 from syna.auth.models import User
 from syna.auth.principal import SESSION_COOKIE, principal_from_session_token
 from syna.config import get_settings
+from syna.cross_site import origin_allowed
 from syna.db import SessionLocal
 from syna.events import Event
 from syna.pages import document, service
@@ -641,11 +641,7 @@ events.subscribe(_on_access_change, actions=ACCESS_EVENTS)
 def _origin_allowed(websocket: WebSocket) -> bool:
     """Browsers send the session cookie to any site that opens a WebSocket: check who asks."""
     origin = websocket.headers.get("origin")
-    if origin is None:
-        return True
-    settings = get_settings()
-    allowed = {settings.public_base_url.rstrip("/"), *settings.cors_origins}
-    return origin in allowed or urlsplit(origin).netloc == websocket.headers.get("host")
+    return origin is None or origin_allowed(origin, websocket.headers.get("host"))
 
 
 type Authorize = Callable[[str | None, uuid.UUID], Awaitable[tuple[uuid.UUID, bool]]]
