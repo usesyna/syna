@@ -23,6 +23,7 @@
     "textHelp": "Pasted or selected text.",
     "note": "Note",
     "notePlaceholder": "Why you are keeping it",
+    "tooFast": "You are capturing too fast. Try again in a moment.",
     "shortcut": "to save",
     "save": "Save to inbox"
   },
@@ -36,7 +37,7 @@
     "bookmarklet": "Get the bookmarklet"
   },
   "reading": "Reading the page…",
-  "readFailed": "The page couldn't be read.",
+  "readFailed": "Could not read this page. You can still file it with your note and link.",
   "retry": "Try again",
   "via": {
     "bookmarklet": "From the bookmarklet",

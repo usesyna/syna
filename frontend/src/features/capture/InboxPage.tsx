@@ -176,7 +176,7 @@ function CaptureRow({
           </p>
         ) : failed ? (
           <p className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-warning-text">
-            <span>{capture.fetch.error ?? t('readFailed')}</span>
+            <span title={capture.fetch.error ?? undefined}>{t('readFailed')}</span>
             <Button
               size="xs"
               variant="ghost"

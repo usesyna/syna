@@ -23,6 +23,7 @@
     "textHelp": "Testo incollato o selezionato.",
     "note": "Nota",
     "notePlaceholder": "Perché lo stai tenendo",
+    "tooFast": "Stai catturando troppo in fretta. Riprova tra un momento.",
     "shortcut": "per salvare",
     "save": "Salva nella casella"
   },
@@ -36,7 +37,7 @@
     "bookmarklet": "Ottieni il bookmarklet"
   },
   "reading": "Lettura della pagina…",
-  "readFailed": "Non è stato possibile leggere la pagina.",
+  "readFailed": "Non è stato possibile leggere questa pagina. Puoi comunque archiviarla con la tua nota e il link.",
   "retry": "Riprova",
   "via": {
     "bookmarklet": "Dal bookmarklet",

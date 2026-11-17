@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import type { FormEvent, KeyboardEvent, ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
+import { isApiError } from '@/api/client'
 import { errorMessage } from '@/api/errors'
 import { FormAlert } from '@/components/FormAlert'
 import { Button } from '@/components/ui/Button'
@@ -51,7 +52,11 @@ export function CaptureForm({ initial = {}, onSaved, secondary, client }: Captur
   return (
     <form onSubmit={submit} onKeyDown={onKeyDown} noValidate className="flex min-h-0 flex-col">
       <div className="min-h-0 space-y-4 overflow-y-auto px-5 pt-4 pb-5">
-        {create.isError ? <FormAlert>{errorMessage(create.error)}</FormAlert> : null}
+        {create.isError ? (
+          <FormAlert>
+            {isApiError(create.error, 429) ? t('form.tooFast') : errorMessage(create.error)}
+          </FormAlert>
+        ) : null}
         <FormField label={t('form.url')} help={t('form.urlHelp')}>
           <Input
             autoFocus={!initial.url}
