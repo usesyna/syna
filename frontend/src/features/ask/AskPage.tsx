@@ -167,12 +167,17 @@ export function AskPage() {
   const handed = params.get('q')
   const handledHanded = useRef<string | null>(null)
   useEffect(() => {
-    if (!handed || handledHanded.current === handed || (params.get('project') && !projects)) return
-    handledHanded.current = handed
-    const next = new URLSearchParams(params)
-    next.delete('q')
-    setParams(next, { replace: true })
-    ask(handed, { fresh: true })
+    if (!handed || (params.get('project') && !projects)) return
+    // After mounting has settled, so that a remount does not stop the question.
+    const timer = window.setTimeout(() => {
+      if (handledHanded.current === handed) return
+      handledHanded.current = handed
+      const next = new URLSearchParams(params)
+      next.delete('q')
+      setParams(next, { replace: true })
+      ask(handed, { fresh: true })
+    })
+    return () => window.clearTimeout(timer)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [handed, projects])
 
