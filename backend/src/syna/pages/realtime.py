@@ -562,11 +562,15 @@ ACCESS_EVENTS = frozenset(
         "member.change_status",
         "member.remove",
         "project_member.add",
+        "project_member.change_role",
         "project_member.remove",
         "project.change_visibility",
         "user.deactivate",
         "user.reset_password",
+        "user.change_password",
         "auth.sign_out",
+        "session.end",
+        "session.end_others",
     }
 )
 _RECHECK_PENDING = "realtime_recheck_pending"

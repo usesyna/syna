@@ -43,7 +43,7 @@ from syna.pages import document, realtime
 from syna.pages.models import Page
 from syna.pages.realtime import rooms
 
-from .conftest import Actor, World
+from .conftest import PASSWORD, Actor, Api, World
 from .test_pages import create, write
 
 QUERY_AWARENESS = 3
@@ -614,6 +614,76 @@ async def test_a_demotion_to_viewer_makes_the_connection_read_only_at_once(
     assert await stored_text(world.owner, page) == "As an editor"
     await editor.leave()
     await admin.leave()
+
+
+async def test_a_project_role_downgrade_makes_the_connection_read_only_at_once(
+    world: World, server: Server, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(realtime, "ACCESS_RECHECK_SECONDS", 3600)
+    members = f"/projects/{world.general}/members"
+    added = await world.owner.client.post(
+        members, json={"user_id": str(world.editor.id), "role": "editor"}
+    )
+    assert added.status_code == 201, added.text
+    page = await create(world.owner, world.general, "Shared", level_rank=0)
+    editor = await Collaborator.join(server, world.editor, page)
+    admin = await Collaborator.join(server, world.admin, page)
+    await editor.type("As an editor")
+    await eventually(lambda: admin.text == "As an editor")
+
+    changed = await world.owner.client.patch(
+        f"{members}/{world.editor.id}", json={"role": "viewer"}
+    )
+    assert changed.status_code == 200, changed.text
+    await send_line(editor, "As a project viewer")
+    await admin.delivered()
+    await editor.delivered()
+
+    assert admin.text == "As an editor"
+    assert await stored_text(world.owner, page) == "As an editor"
+    await editor.leave()
+    await admin.leave()
+
+
+async def end_other_session(actor: Actor, how: str) -> None:
+    """End the sessions of ``actor`` other than the one of its client, in one of the ways."""
+    if how == "one":
+        listed = (await actor.client.get("/auth/sessions")).json()
+        other = next(entry["id"] for entry in listed if not entry["current"])
+        response = await actor.client.delete(f"/auth/sessions/{other}")
+    elif how == "others":
+        response = await actor.client.delete("/auth/sessions")
+    else:
+        response = await actor.client.post(
+            "/auth/me/password",
+            json={"current_password": PASSWORD, "new_password": "another-horse-battery"},
+        )
+    assert response.status_code == 204, response.text
+
+
+@pytest.mark.parametrize("how", ["one", "others", "password"])
+async def test_ending_a_session_closes_its_connections_at_once(
+    world: World, server: Server, api: Api, monkeypatch: pytest.MonkeyPatch, how: str
+) -> None:
+    monkeypatch.setattr(realtime, "ACCESS_RECHECK_SECONDS", 3600)
+    page = await create(world.editor, world.general, "Shared")
+    phone = Actor(api.client(), world.editor.id, world.editor.email)
+    signed_in = await phone.client.post(
+        "/auth/login", json={"email": world.editor.email, "password": PASSWORD}
+    )
+    assert signed_in.status_code == 200, signed_in.text
+    lost = await Collaborator.join(server, phone, page)
+    kept = await Collaborator.join(server, world.editor, page)
+    await lost.synced.wait()
+    await kept.synced.wait()
+
+    await end_other_session(world.editor, how)
+    await send_line(lost, "From the lost device")
+
+    assert await lost.closed() == 4401
+    await kept.type("From the laptop")
+    assert await stored_text(world.owner, page) == "From the laptop"
+    await kept.leave()
 
 
 async def test_a_lower_clearance_and_a_private_project_close_the_connection_at_once(
