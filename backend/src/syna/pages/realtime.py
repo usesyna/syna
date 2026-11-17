@@ -614,6 +614,7 @@ class RoomManager:
         store_context: Callable[
             [], contextlib.AbstractContextManager[Any]
         ] = contextlib.nullcontext,
+        authorize: Callable[[], Awaitable[None]] | None = None,
     ) -> int:
         """Change the document of a page from the server while people may be editing it.
 
@@ -632,6 +633,9 @@ class RoomManager:
         connected editors and of other processes, `DocumentTooLarge` when the
         change would make the document exceed ``SYNA_REALTIME_MAX_DOCUMENT_BYTES``,
         and `PageGone` when the page no longer exists.
+
+        ``authorize`` runs under the room's lock, after every wait and right before the
+        change is made: whatever it raises leaves the document as it was.
         """
         async with self.open(page_id) as room, room.lock:
             # Until nothing is pending: an edit can arrive while the previous ones are stored.
@@ -643,6 +647,8 @@ class RoomManager:
                 await room.merge_stored(session)
                 if base_version is not None and room.version != base_version:
                     raise VersionConflict(room.version)
+                if authorize is not None:
+                    await authorize()
                 # The change is made on a copy and measured, so that the document of
                 # connected editors stays within the limit their own updates are held to.
                 draft = document.load(room.doc.get_update())

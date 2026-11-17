@@ -204,12 +204,18 @@ def _valid_token() -> Select:
     )
 
 
-async def principal_of_token(session: AsyncSession, token_id: uuid.UUID) -> Principal | None:
+async def principal_of_token(
+    session: AsyncSession, token_id: uuid.UUID, *, lock: bool = False
+) -> Principal | None:
     """The principal of a token for work done later on its behalf (a scheduled message), or
-    None when it no longer authenticates: revoked, expired or its owner deactivated."""
-    row = (
-        await session.execute(_valid_token().where(PersonalAccessToken.id == token_id))
-    ).one_or_none()
+    None when it no longer authenticates: revoked, expired or its owner deactivated.
+
+    With ``lock`` the token's row stays share-locked until the transaction ends: a
+    revocation either came first and is seen here, or waits for the transaction."""
+    stmt = _valid_token().where(PersonalAccessToken.id == token_id)
+    if lock:
+        stmt = stmt.with_for_update(key_share=True, of=PersonalAccessToken)
+    row = (await session.execute(stmt)).one_or_none()
     return None if row is None else _token_principal(*row)
 
 

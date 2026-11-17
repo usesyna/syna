@@ -205,10 +205,11 @@ async def call_tool(ctx: ServerRequestContext, params: CallToolRequestParams) ->
     async with SessionLocal() as session:
         call = tools.Call(session, principal, _client_name(ctx), spec.name)
         try:
+            await tools.start(call)
             outcome = await spec.handler(call, arguments)
             if not spec.writes and principal.token_id is not None:
-                # A write read the token again under its lock; what a read returns leaves
-                # only if the token still authenticates now.
+                # A write was checked again under its locks; what a read returns leaves
+                # only if the call is still allowed it now.
                 await tools.still_authorized(call)
             result = _result(outcome)
         except tools.ToolError as exc:
