@@ -26,7 +26,8 @@ from syna.sharing.limits import public_limiter
 from syna.sharing.models import PublicLink
 from syna.sharing.router import RedactShareTokens
 
-from .conftest import Actor, Api, World
+from .conftest import PASSWORD, Actor, Api, World
+from .test_two_step import enrol
 
 
 @pytest.fixture(autouse=True)
@@ -726,6 +727,36 @@ async def test_a_link_stops_when_who_confirmed_it_can_no_longer_publish(
     await assert_gone(anonymous, token)
     link = (await state(world.owner, target["id"]))["link"]
     assert (link["status"], link["suspended_reason"]) == ("suspended", "cannot_publish")
+
+
+async def test_a_link_stops_while_its_confirmer_misses_the_required_second_step(
+    world: World, anonymous: AsyncClient
+) -> None:
+    await enrol(world.owner)
+    await enrol(world.editor)
+    await allow(world, require_two_step=True)
+    target = await page(world.owner, world.general, level_rank=0)
+    token = (await publish(world.editor, target["id"]))["link"]["token"]
+    assert (await read(anonymous, token)).status_code == 200
+
+    # The instance admin turns the editor's two-step verification off: the
+    # workspace no longer lets them in, so their link stops too.
+    reset = await world.owner.client.post(
+        f"/instance/users/{world.editor.id}/two-step/reset", json={"password": PASSWORD}
+    )
+    assert reset.status_code == 204, reset.text
+    await assert_gone(anonymous, token)
+    link = (await state(world.owner, target["id"]))["link"]
+    assert (link["status"], link["suspended_reason"]) == ("suspended", "cannot_publish")
+
+    # Once they could publish again, the link serves what was confirmed.
+    signed_in = await world.editor.client.post(
+        "/auth/login", json={"email": world.editor.email, "password": PASSWORD}
+    )
+    assert signed_in.status_code == 200, signed_in.text
+    await enrol(world.editor)
+    assert (await read(anonymous, token)).status_code == 200
+    assert (await state(world.owner, target["id"]))["link"]["status"] == "active"
 
 
 async def test_links_follow_the_current_publishing_rule_and_can_be_taken_over(

@@ -30,11 +30,15 @@ publish again silently:
 * the workspace setting turned ``off``: every link of the workspace is suspended.
 
 A link is also suspended, decided at every request, while the person who
-confirmed it could not create it now: their current role in the project
-against the workspace's current rule, their membership and their clearance
-for the confirmed level (reason ``cannot_publish``). Someone else who may
-publish takes it over by confirming it again. A link stops serving, without
-being suspended, when it expires and when the instance forbids public links.
+confirmed it could not create it now: their access to the project as a request
+of theirs would get it (``principal_of_user``: an active account and membership,
+and the workspace's two-step requirement), their current role there against the
+workspace's current rule and their clearance for the confirmed level (reason
+``cannot_publish``). Being computed, it ends by itself once the person could
+publish again (two-step verification turned back on, say), with the scope that
+was confirmed. Someone else who may publish takes it over by confirming it
+again. A link stops serving, without being suspended, when it expires and when
+the instance forbids public links.
 
 For other domains: :func:`share_state` (is a page public, and through which
 link) and :func:`has_public_link`, for the level-change preview of pages.
@@ -47,12 +51,13 @@ from datetime import UTC, datetime
 from typing import Any
 
 from fastapi import status
-from sqlalchemy import CTE, Select, exists, literal, select, update
+from sqlalchemy import CTE, Select, literal, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from syna import crypto, events, permissions
 from syna.auth.models import User
+from syna.auth.principal import principal_of_user
 from syna.config import get_settings
 from syna.errors import ApiError, raise_on_unique
 from syna.pages.models import Page
@@ -144,27 +149,26 @@ async def can_manage(session: AsyncSession, found: PageAccess) -> bool:
 async def _could_publish(
     session: AsyncSession, link: PublicLink | None, workspace: Workspace | None
 ) -> bool:
-    """Whether who confirmed the link could create it now: a member reaching its project
-    with the role the workspace requires today and a clearance covering its level.
+    """Whether who confirmed the link could create it now: their project access evaluated
+    as a request of theirs would be now (account, membership, the workspace's two-step
+    requirement), with the role the workspace requires today and a clearance covering
+    its level.
 
     Run for unknown tokens too, so that every refusal costs about the same.
     """
+    nobody = uuid.UUID(int=0)
     required = publish_role(workspace) if workspace is not None else None
-    roles = [role for role in Role if required is not None and role.at_least(required)]
-    user_id = link.confirmed_by_id if link else None
-    workspace_id = workspace.id if workspace is not None else uuid.UUID(int=0)
-    overview = permissions.workspace_access_overview(workspace_id).subquery()
-    return bool(
-        await session.scalar(
-            select(
-                exists().where(
-                    overview.c.user_id == (user_id or uuid.UUID(int=0)),
-                    overview.c.project_id == (link.project_id if link else uuid.UUID(int=0)),
-                    overview.c.role.in_(roles),
-                    overview.c.clearance_rank >= (link.level_rank if link else 0),
-                )
-            )
-        )
+    confirmer = await principal_of_user(session, (link.confirmed_by_id if link else None) or nobody)
+    access = await permissions.get_project_access(
+        session, confirmer, link.project_id if link else nobody
+    )
+    return (
+        link is not None
+        and access is not None
+        and required is not None
+        and access.workspace_id == link.workspace_id
+        and access.role.at_least(required)
+        and access.clearance_rank >= link.level_rank
     )
 
 
