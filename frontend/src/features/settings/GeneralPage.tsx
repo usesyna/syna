@@ -9,6 +9,7 @@ import { FormAlert } from '@/components/FormAlert'
 import { Button } from '@/components/ui/Button'
 import { FormField } from '@/components/ui/FormField'
 import { Input } from '@/components/ui/Input'
+import { DirectMessagesSetting } from '@/features/conversations/DirectMessagesSetting'
 import { useCurrentWorkspace } from '@/features/shell/WorkspaceContext'
 import { useToast } from '@/lib/toast'
 import { SettingsPage } from './SettingsPage'
@@ -24,6 +25,7 @@ export function GeneralPage() {
     >
       {/* A new key per workspace starts the form from its current name. */}
       <NameForm key={workspace.id} />
+      {isPersonal ? null : <DirectMessagesSetting />}
     </SettingsPage>
   )
 }
