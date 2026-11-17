@@ -36,9 +36,6 @@ class ExportOut(BaseModel):
     status: ExportStatus
     stage: str | None = Field(description="While running: pages, memory, attachments, packing.")
     progress: int = Field(description="Percent done.")
-    partial: bool = Field(
-        description="Some content was beyond your access and is not in the export."
-    )
     counts: dict[str, int] = Field(description="pages, memory_items, facts, attachments.")
     size_bytes: int | None
     error: ExportError | None
@@ -60,7 +57,6 @@ class ExportOut(BaseModel):
             status=export.status,
             stage=export.stage,
             progress=export.progress,
-            partial=export.partial,
             counts=export.counts,
             size_bytes=export.size_bytes,
             error=ExportError(code=export.error_code, message=export.error_message or "")

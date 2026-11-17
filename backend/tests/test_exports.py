@@ -136,7 +136,8 @@ async def test_an_export_holds_what_the_requester_can_read(
     export = await build(await request(world.admin, world.acme))
 
     state = await status_of(world.admin, export)
-    assert (state["status"], state["progress"], state["partial"]) == ("ready", 100, True)
+    assert (state["status"], state["progress"]) == ("ready", 100)
+    assert "partial" not in state
     assert state["counts"] == {"pages": 4, "memory_items": 2, "facts": 1, "attachments": 1}
     archive = await download(world.admin, export)
     names = archive.namelist()
@@ -171,8 +172,9 @@ async def test_an_export_holds_what_the_requester_can_read(
 
     manifest = json.loads(archive.read("manifest.json"))
     assert manifest["format_version"] == 1
-    assert manifest["partial"] is True
-    assert "beyond your access" in manifest["partial_note"]
+    # Whether anything was left out is not said: it would reveal that it exists.
+    assert manifest["access_note"] == service.ACCESS_NOTE
+    assert "partial" not in manifest
     assert {project["name"] for project in manifest["projects"]} == {"General", "Secret"}
     assert [level["name"] for level in manifest["levels"]] == [
         "Public",
@@ -204,7 +206,7 @@ async def test_the_owner_in_the_audience_gets_everything(db: AsyncSession, world
         "Derived fact",
     }
     assert records["Direct conversation"]["restricted_to_audience"] is True
-    assert json.loads(archive.read("manifest.json"))["partial"] is False
+    assert json.loads(archive.read("manifest.json"))["access_note"] == service.ACCESS_NOTE
     assert "pages/general/Restricted page.md" in archive.namelist()
 
 
@@ -294,7 +296,6 @@ async def test_a_project_admin_exports_their_project(
     manifest = json.loads(archive.read("manifest.json"))
     assert manifest["project_id"] == world.general
     assert {project["name"] for project in manifest["projects"]} == {"General"}
-    assert manifest["partial"] is False
     assert "viewer@example.com" in {member["email"] for member in manifest["members"]}
 
 

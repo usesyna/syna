@@ -16,8 +16,9 @@ project. The ``exports.build`` job writes one zip into the blob store:
 
 Trust: the export holds what the requester can read at their clearance,
 computed with the same functions as every read. Content of a private audience
-is only there for a member of that audience. When anything of the workspace
-(or project) is left out, ``manifest.partial`` says so without saying what.
+is only there for a member of that audience. Whether anything was left out is
+never said, since that would reveal that it exists: the manifest carries the
+same ``access_note`` for everyone.
 The file is downloaded only by the requester, through a browser session, while
 they may still export, until it expires (``SYNA_EXPORT_RETENTION_HOURS``);
 then the file is removed. Requests and downloads are in the audit log.

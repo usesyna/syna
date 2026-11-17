@@ -44,9 +44,12 @@ BUILD_TASK = "exports.build"
 STALE_BUILD = timedelta(minutes=30)
 _BATCH = 200
 _NAME_LENGTH = 100
-PARTIAL_NOTE = (
-    "Some content of this workspace is not in this export because it is beyond your access "
-    "(confidentiality level, private project or private conversation)."
+# Always the same, whatever the workspace holds: whether anything was left out is
+# itself something the requester may not know.
+ACCESS_NOTE = (
+    "This export holds what the person who requested it could read when it was prepared: "
+    "content above their confidentiality level, in private projects they are not part of "
+    "or in private conversations they are not in is never included."
 )
 
 
@@ -608,29 +611,8 @@ async def _write_attachments(
 
 async def _manifest(
     session: AsyncSession, content: _Content, export: Export, counts: dict[str, int]
-) -> tuple[dict[str, Any], bool]:
+) -> dict[str, Any]:
     workspace_id, project_id = content.workspace.id, content.project_id
-
-    def within(model):
-        conditions = [model.workspace_id == workspace_id]
-        if project_id is not None:
-            conditions.append(model.project_id == project_id)
-        return conditions
-
-    totals = {
-        "pages": await session.scalar(
-            select(func.count()).where(*within(Page), Page.trashed_at.is_(None))
-        ),
-        "memory_items": await session.scalar(
-            select(func.count()).where(
-                *within(MemoryItem), MemoryItem.kind != MemoryKind.PAGE, access.shown()
-            )
-        ),
-        "attachments": await session.scalar(
-            select(func.count()).where(*within(Attachment), Attachment.trashed_at.is_(None))
-        ),
-    }
-    partial = any(totals[name] > counts[name] for name in totals)
     if project_id is None:
         members = await workspaces.list_members(session, workspace_id)
         people = [
@@ -667,8 +649,7 @@ async def _manifest(
         },
         "project_id": str(project_id) if project_id else None,
         "requested_by": {"id": str(requester.id), "name": requester.name},
-        "partial": partial,
-        "partial_note": PARTIAL_NOTE if partial else None,
+        "access_note": ACCESS_NOTE,
         "counts": counts,
         "levels": [{"rank": rank, "name": name} for rank, name in sorted(content.levels.items())],
         "projects": [
@@ -689,7 +670,7 @@ async def _manifest(
             "attachments": "attachments/<id>/<file name>, described in attachments/index.jsonl.",
         },
     }
-    return manifest, partial
+    return manifest
 
 
 # --- The build --------------------------------------------------------------
@@ -754,7 +735,7 @@ async def build(session: AsyncSession, export_id: uuid.UUID) -> ExportStatus | N
             counts.update(await _write_items(session, content, archive, files, progress))
             await _write_attachments(archive, attachments, progress)
             counts["attachments"] = len(attachments)
-            manifest, partial = await _manifest(session, content, export, counts)
+            manifest = await _manifest(session, content, export, counts)
             archive.text("manifest.json", json.dumps(manifest, ensure_ascii=False, indent=2))
             await progress("packing", 99)
             size = archive.finish()
@@ -784,7 +765,6 @@ async def build(session: AsyncSession, export_id: uuid.UUID) -> ExportStatus | N
         status=ExportStatus.READY,
         stage=None,
         progress=100,
-        partial=partial,
         counts=counts,
         size_bytes=size,
         storage_key=storage_key,

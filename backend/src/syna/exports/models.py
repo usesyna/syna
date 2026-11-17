@@ -7,7 +7,6 @@ from typing import Any
 
 from sqlalchemy import (
     BigInteger,
-    Boolean,
     DateTime,
     ForeignKey,
     ForeignKeyConstraint,
@@ -63,8 +62,6 @@ class Export(UpdatedAtMixin, Base):
     # pages, memory, attachments, packing.
     stage: Mapped[str | None] = mapped_column(String(32))
     progress: Mapped[int] = mapped_column(Integer, server_default=text("0"))
-    # Some content of the workspace was beyond the requester's access.
-    partial: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
     counts: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
     size_bytes: Mapped[int | None] = mapped_column(BigInteger)
     storage_key: Mapped[str | None] = mapped_column(String(255))
