@@ -81,7 +81,6 @@ from syna.messaging.schemas import (
 from syna.messaging.search import search_messages as search_conversations
 from syna.notifications import service as notification_service
 from syna.permissions import Role
-from syna.workspaces.models import Project
 
 type Json = dict
 
@@ -938,15 +937,6 @@ async def create_channel(call: Call, args: CreateChannel) -> Outcome:
     access = await permissions.require_project_access(
         call.session, call.principal, args.project_id, Role.EDITOR
     )
-    default = await call.session.scalar(
-        select(Project.default_level_rank).where(Project.id == access.project_id)
-    )
-    if args.level_rank is not None and default is not None and args.level_rank < default:
-        raise ToolError(
-            "conversation.level_below_default",
-            "A channel created through the agent server is never below the project's default level",
-            default_level_rank=default,
-        )
     await still_authorized(call, writes=True)
     created = await channels.create_channel(
         call.session,
