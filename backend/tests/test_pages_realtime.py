@@ -526,6 +526,82 @@ async def test_a_connection_sending_too_many_messages_is_disconnected(
     await other.leave()
 
 
+def awareness_message(client_id: int, clock: int, body: bytes) -> bytes:
+    update = (
+        write_var_uint(1)
+        + write_var_uint(client_id)
+        + write_var_uint(clock)
+        + write_var_uint(len(body))
+        + body
+    )
+    return create_awareness_message(update)
+
+
+async def test_an_awareness_message_over_the_size_limit_is_refused(
+    world: World, server: Server, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(get_settings(), "realtime_max_update_bytes", 2000)
+    page = await create(world.editor, world.general, "Shared", level_rank=0)
+    editor = await Collaborator.join(server, world.editor, page)
+    viewer = await Collaborator.join(server, world.viewer, page)
+    await viewer.synced.wait()
+
+    await viewer.announce({"cursor": "x" * 5000})
+
+    assert await viewer.closed() == 4413
+    assert viewer.socket.close_reason == "Update too large: the limit is 2000 bytes"
+    await editor.delivered()
+    assert editor.others == {}
+    await editor.leave()
+
+
+async def test_one_awareness_state_over_its_limit_is_refused(
+    world: World, server: Server, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(get_settings(), "realtime_max_awareness_bytes", 1000)
+    page = await create(world.editor, world.general, "Shared", level_rank=0)
+    editor = await Collaborator.join(server, world.editor, page)
+    viewer = await Collaborator.join(server, world.viewer, page)
+    await viewer.synced.wait()
+    await viewer.announce({"cursor": "small"})
+    await eventually(lambda: viewer.doc.client_id in editor.others)
+
+    await viewer.announce({"cursor": "x" * 1500})
+
+    assert await viewer.closed() == 4413
+    assert viewer.socket.close_reason == "Awareness state too large: the limit is 1000 bytes"
+    # Its earlier state goes with the connection.
+    await eventually(lambda: editor.others == {})
+    await editor.leave()
+
+
+async def test_a_connection_announces_a_bounded_number_of_awareness_clients(
+    world: World, server: Server, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(get_settings(), "realtime_max_awareness_clients", 2)
+    page = await create(world.editor, world.general, "Shared", level_rank=0)
+    editor = await Collaborator.join(server, world.editor, page)
+    viewer = await Collaborator.join(server, world.viewer, page)
+    await viewer.synced.wait()
+    room = next(iter(rooms._rooms.values()))
+
+    # Announcing a client and removing it again does not free its place.
+    with contextlib.suppress(ConnectionClosed):
+        for client_id in (101, 102, 103):
+            await viewer.socket.send(awareness_message(client_id, 1, b'{"cursor":1}'))
+            await viewer.socket.send(awareness_message(client_id, 2, b"null"))
+
+    assert await viewer.closed() == 4429
+    assert viewer.socket.close_reason == "Too many awareness clients: the limit is 2"
+    await editor.delivered()
+    assert editor.others == {}
+    # Nothing the connection announced stays in the room.
+    kept = {editor.doc.client_id, room.awareness.client_id}
+    await eventually(lambda: set(room.awareness.meta) <= kept)
+    assert set(room.awareness.states) == {editor.doc.client_id}
+    await editor.leave()
+
+
 # --- Revocation -------------------------------------------------------------
 
 
