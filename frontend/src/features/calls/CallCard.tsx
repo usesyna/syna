@@ -36,9 +36,12 @@ export function CallCard({
         compact && 'max-w-full',
       )}
     >
-      <span className="grid size-9 shrink-0 place-items-center rounded-md bg-secondary-soft text-secondary-text">
-        <Video aria-hidden className="size-4.5" />
-      </span>
+      {/* The narrow thread panel keeps its width for the title, on one line. */}
+      {compact ? null : (
+        <span className="grid size-9 shrink-0 place-items-center rounded-md bg-secondary-soft text-secondary-text">
+          <Video aria-hidden className="size-4.5" />
+        </span>
+      )}
       <div className="min-w-0 flex-1 leading-snug">
         <p className="text-sm font-semibold text-pretty break-words text-fg">
           {t('message.started', { name })}
