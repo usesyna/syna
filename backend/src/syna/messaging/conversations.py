@@ -16,6 +16,7 @@ from sqlalchemy import ScalarSelect, func, literal, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, permissions, realtime
+from syna.audiences import service as audiences
 from syna.errors import ApiError
 from syna.messaging.access import (
     ConversationAccess,
@@ -365,7 +366,24 @@ async def _add_member(
     )
     session.add(member)
     await session.flush()
+    if conversation.audience_id is not None:
+        await audiences.add_audience_members(session, conversation.audience_id, [user_id])
     return member
+
+
+async def _ensure_audience(session: AsyncSession, conversation: Conversation) -> None:
+    """Give a private conversation its audience (``syna.audiences``).
+
+    The audience is exactly the members, from now on in the transaction of
+    every membership change: it decides who reads what the conversation has in
+    the memory (``syna.messaging.mirror``).
+    """
+    if conversation.audience_id is None:
+        audience = await audiences.create_audience(
+            session, conversation.workspace_id, await member_ids(session, conversation.id)
+        )
+        conversation.audience_id = audience.id
+        await session.flush()
 
 
 async def _ensure_name_free(
@@ -423,6 +441,8 @@ async def create_channel(
     session.add(conversation)
     await session.flush()
     member = await _add_member(session, conversation, access.user_id, manager=True)
+    if conversation.is_private:
+        await _ensure_audience(session, conversation)
     # The name of a private channel is content of its members: it stays out of the audit log.
     name = {} if conversation.is_private else {"name": conversation.name}
     await _emit(
@@ -501,6 +521,7 @@ async def open_direct(
     for user_id in participants:
         if user_id not in members:
             await _add_member(session, conversation, user_id)
+    await _ensure_audience(session, conversation)
     member = await session.scalar(
         select(ConversationMember).where(
             ConversationMember.conversation_id == conversation.id,
@@ -590,6 +611,9 @@ async def update(
     """Change the settings of a channel. Widening its audience must be confirmed."""
     _require_manager(access)
     conversation = access.conversation
+    # Who reads its content may change: nothing of it is mirrored into the memory
+    # meanwhile (``syna.messaging.mirror``).
+    await session.refresh(conversation, with_for_update=True)
     changed: list[str] = []
     renamed: dict[str, Any] = {}
     readers_changed = False
@@ -648,6 +672,8 @@ async def update(
         else:
             _require_confirmation(payload, "visibility", "Making the channel public")
         conversation.is_private = private
+        if private:
+            await _ensure_audience(session, conversation)
         await _emit(
             session,
             conversation,
@@ -878,6 +904,9 @@ async def remove_member(
         )
     await session.delete(member)
     await session.flush()
+    if conversation.audience_id is not None:
+        # Out of what the conversation has in the memory in the same transaction.
+        await audiences.remove_audience_members(session, conversation.audience_id, [user_id])
     successor = await _after_departure(session, conversation)
     await _emit(
         session,

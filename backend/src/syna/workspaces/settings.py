@@ -63,6 +63,13 @@ class WorkspaceSettings(BaseModel):
     public_links_show_workspace: bool = Field(
         default=False, description="Whether public pages show the name of the workspace."
     )
+    index_direct_messages: bool = Field(
+        default=True,
+        description=(
+            "Whether direct and group conversations are mirrored into the memory, where only "
+            "their participants find them. Turning it off removes what was mirrored."
+        ),
+    )
 
 
 def get_settings(workspace: Workspace) -> WorkspaceSettings:

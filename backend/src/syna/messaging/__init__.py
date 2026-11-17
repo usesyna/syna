@@ -24,6 +24,10 @@ Modules
   notified of a message; read positions, unread counts, the notifications list.
 * :mod:`~syna.messaging.presence`: custom status and typing indicators.
 * :mod:`~syna.messaging.search`: full-text search of messages.
+* :mod:`~syna.messaging.mirror`: conversations in the memory (``syna.memory``),
+  where search and answers find them: who reads an item is who reads the
+  conversation, with ``exclude_from_memory`` and the workspace setting
+  ``index_direct_messages``.
 * :mod:`~syna.messaging.throttle`: how many messages and typing signals a
   person sends per minute (429 ``messaging.rate_limited``); it does not apply
   to ``messages.create_message``.
@@ -99,3 +103,6 @@ from the REST API. A client sends ``{"type": "typing", "conversation_id": ...,
 """
 
 CAPABILITIES = ("messaging",)
+
+# The subscribers that keep the memory in step are registered on import.
+from syna.messaging import mirror as _mirror  # noqa: E402, F401

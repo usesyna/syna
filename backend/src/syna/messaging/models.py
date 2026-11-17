@@ -73,6 +73,12 @@ class Conversation(UpdatedAtMixin, Base):
             ["confidentiality_levels.workspace_id", "confidentiality_levels.rank"],
             name="fk_conversations_level",
         ),
+        # No ON DELETE action, like the content an audience restricts.
+        ForeignKeyConstraint(
+            ["workspace_id", "audience_id"],
+            ["audiences.workspace_id", "audiences.id"],
+            name="fk_conversations_audience",
+        ),
         CheckConstraint(
             "kind <> 'channel' OR (project_id IS NOT NULL AND level_rank IS NOT NULL "
             "AND name IS NOT NULL AND direct_key IS NULL AND participant_ids IS NULL)",
@@ -92,6 +98,11 @@ class Conversation(UpdatedAtMixin, Base):
             postgresql_where=text("direct_key IS NOT NULL"),
         ),
         Index(None, "project_id"),
+        Index(
+            "ix_conversations_memory_rebuild",
+            "memory_rebuild_requested_at",
+            postgresql_where=text("memory_rebuild_requested_at IS NOT NULL"),
+        ),
     )
 
     workspace_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("workspaces.id", ondelete="CASCADE"))
@@ -106,6 +117,11 @@ class Conversation(UpdatedAtMixin, Base):
     description: Mapped[str] = mapped_column(Text, server_default="")
     # Messages of an excluded conversation are not mirrored into memory.
     exclude_from_memory: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    # The people who read what the conversation has in the memory (syna.audiences):
+    # exactly its members. Given when it becomes private and kept from then on.
+    audience_id: Mapped[uuid.UUID | None] = mapped_column()
+    # Set when every memory item of the conversation has to be written again.
+    memory_rebuild_requested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     direct_key: Mapped[str | None] = mapped_column(String(64))
     participant_ids: Mapped[list[uuid.UUID] | None] = mapped_column(ARRAY(Uuid))
     created_by_id: Mapped[uuid.UUID | None] = mapped_column(
@@ -181,6 +197,12 @@ class Message(Base):
             postgresql_where=text("pinned_at IS NOT NULL"),
         ),
         Index("ix_messages_search", "search", postgresql_using="gin"),
+        Index(
+            "ix_messages_memory_sync",
+            "conversation_id",
+            "memory_sync_requested_at",
+            postgresql_where=text("memory_sync_requested_at IS NOT NULL"),
+        ),
     )
 
     conversation_id: Mapped[uuid.UUID] = mapped_column(
@@ -209,6 +231,9 @@ class Message(Base):
     last_reply_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     edited_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Set when the message was posted, edited or deleted and the memory has not
+    # followed yet (syna.messaging.mirror).
+    memory_sync_requested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     pinned_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     pinned_by_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL")
