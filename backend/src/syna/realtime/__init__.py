@@ -23,7 +23,8 @@ Publishing, with the session of the change:
 
 * :func:`publish`: a durable event. It is stored for :data:`EVENT_RETENTION`
   and gets a sequence number, so a client that reconnects receives what it
-  missed. Call it after the writes of the change, right before the commit.
+  missed. Call it after the last write of the change, right before the
+  commit (the reason is in its documentation).
 * :func:`publish_ephemeral`: an event for whoever is connected (typing,
   presence): small, not stored, without a sequence.
 

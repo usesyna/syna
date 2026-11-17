@@ -60,11 +60,13 @@ async def notify(session: AsyncSession, message: dict[str, Any]) -> None:
 async def publish(session: AsyncSession, type: str, data: Any, audience: Audience) -> int:
     """Publish a durable event in the transaction of the change; returns its sequence.
 
-    Call it after the writes of the change, right before the commit: it takes a
-    lock held until the transaction ends, so that sequences are assigned in
-    commit order. A client that has seen sequence ``n`` has then seen every
-    earlier event addressed to it, which is what makes resuming from a cursor
-    lossless.
+    Call it after the last write of the change, right before the commit: it
+    takes a lock held until the transaction ends, so that sequences are
+    assigned in commit order. A client that has seen sequence ``n`` has then
+    seen every earlier event addressed to it, which is what makes resuming from
+    a cursor lossless. A transaction that has published only reads, publishes
+    again and commits: waiting for a row lock while holding this one could
+    deadlock with a transaction that holds the row and is about to publish.
     """
     await session.execute(select(func.pg_advisory_xact_lock(_PUBLISH_LOCK)))
     seq = await session.scalar(
