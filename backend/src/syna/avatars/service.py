@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, jobs, permissions, realtime
 from syna.auth.models import User
+from syna.db import SessionLocal
 from syna.errors import ApiError
 from syna.limits import AVATAR_MAX_BYTES, AVATAR_MAX_PIXELS, AVATAR_UPLOADS_PER_MINUTE
 from syna.messaging.emoji import image_type
@@ -134,18 +135,32 @@ async def set_photo(session: AsyncSession, user_id: uuid.UUID, upload: UploadFil
         yield data
 
     await get_storage().write(key, chunks())
+    committing = False
     try:
         await _forget(session, user)
         user.avatar_key = key
         await session.flush()
         await events.emit(session, "user.set_avatar", target_type="user", target_id=user.id)
         await _announce(session, user)
+        committing = True
         await session.commit()
     except BaseException:
-        # Nothing records the new file once the change is rolled back.
-        await get_storage().delete(key)
+        # Nothing records the new file once the change is rolled back; a commit that
+        # failed may still have taken effect, so the database is asked first.
+        if not committing or not await _recorded(user_id, key):
+            await get_storage().delete(key)
         raise
     return user
+
+
+async def _recorded(user_id: uuid.UUID, key: str) -> bool:
+    """Whether ``key`` is the person's photo, read in a transaction of its own. When that
+    cannot be told it counts as recorded: an unused file is better than a lost photo."""
+    try:
+        async with SessionLocal() as fresh:
+            return await fresh.scalar(select(User.avatar_key).where(User.id == user_id)) == key
+    except Exception:
+        return True
 
 
 async def remove_photo(session: AsyncSession, user_id: uuid.UUID) -> User:
@@ -190,6 +205,13 @@ async def sees(session: AsyncSession, viewer: Principal, person_id: uuid.UUID) -
     return False
 
 
+def _matches(if_none_match: str | None, etag: str) -> bool:
+    """``If-None-Match`` compared weakly (RFC 9110): ``*``, or a tag equal once a ``W/``
+    prefix is set aside, as a proxy may have weakened it."""
+    tags = {tag.strip().removeprefix("W/") for tag in (if_none_match or "").split(",")}
+    return "*" in tags or etag.removeprefix("W/") in tags
+
+
 async def photo_response(
     session: AsyncSession, viewer: Principal, person_id: uuid.UUID, if_none_match: str | None
 ) -> Response:
@@ -207,7 +229,7 @@ async def photo_response(
         "Cache-Control": "private, no-cache",
         "ETag": f'"{version}"',
     }
-    if headers["ETag"] in {tag.strip() for tag in (if_none_match or "").split(",")}:
+    if _matches(if_none_match, headers["ETag"]):
         return Response(status_code=status.HTTP_304_NOT_MODIFIED, headers=headers)
     try:
         chunks = await get_storage().open(key)

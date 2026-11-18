@@ -182,6 +182,26 @@ async def test_replacing_or_removing_deletes_the_old_file(
     assert (await world.editor.client.delete("/auth/me/avatar")).status_code == 200
 
 
+async def test_a_conditional_request_compares_tags_weakly(world: World) -> None:
+    url = await set_photo(world.editor)
+    version = url.rpartition("v=")[2]
+    for tags in (f'W/"{version}"', "*", f'"0", W/"1", "{version}"', f' "0" ,W/"{version}" '):
+        kept = await world.viewer.client.get(url, headers={"If-None-Match": tags})
+        assert (kept.status_code, kept.content) == (304, b""), tags
+    for tags in ('"0"', f'W/"{version}x"', f"{version}", ""):
+        sent = await world.viewer.client.get(url, headers={"If-None-Match": tags})
+        assert (sent.status_code, sent.content) == (200, webp()), tags
+    # Whoever does not see the person gets the same 404, whatever the tag.
+    for tags in ("*", f'W/"{version}"'):
+        hidden = await world.outsider.client.get(
+            f"/users/{world.viewer.id}/avatar", headers={"If-None-Match": tags}
+        )
+        assert (hidden.status_code, hidden.json()["code"]) == (404, "avatar.not_found")
+    viewer = await set_photo(world.viewer)
+    hidden = await world.outsider.client.get(viewer, headers={"If-None-Match": "*"})
+    assert (hidden.status_code, hidden.json()["code"]) == (404, "avatar.not_found")
+
+
 async def test_an_upload_that_fails_leaves_no_file(
     world: World, storage_dir: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -202,6 +222,28 @@ async def test_an_upload_that_fails_leaves_no_file(
         assert not stored(storage_dir), announce.__name__
     me = (await world.editor.client.get("/auth/me")).json()["user"]
     assert me["avatar_url"] is None
+
+
+async def test_an_upload_committed_before_its_commit_failed_keeps_its_file(
+    world: World, storage_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def lost_acknowledgement(session: AsyncSession, user: User) -> None:
+        commit = session.commit
+
+        async def committed_then_failing() -> None:
+            await commit()
+            raise RuntimeError("the connection dropped after the commit")
+
+        monkeypatch.setattr(session, "commit", committed_then_failing)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(service, "_announce", lost_acknowledgement)
+        with pytest.raises(RuntimeError):
+            await upload(world.editor, webp())
+    assert len(stored(storage_dir)) == 1
+    url = (await world.editor.client.get("/auth/me")).json()["user"]["avatar_url"]
+    image = await world.viewer.client.get(url.removeprefix("/api/v1"))
+    assert (image.status_code, image.content) == (200, webp())
 
 
 async def test_a_deactivated_account_leaves_no_photo(
