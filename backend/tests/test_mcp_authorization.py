@@ -836,3 +836,63 @@ async def test_a_file_named_in_a_row_is_checked_before_the_row_leaves(
 
     assert late.error["code"] == "database_row.not_found"
     assert SECRET not in late.dump()
+
+
+@pytest.mark.parametrize("name", ["query_database", "get_row"])
+async def test_a_file_a_rollup_names_is_checked_before_the_answer_leaves(
+    api: Api,
+    world: World,
+    monkeypatch: pytest.MonkeyPatch,
+    storage_dir: Path,  # noqa: F811
+    name: str,
+) -> None:
+    """A rollup can show the names of the files of related rows: one trashed before the
+    answer leaves makes the call answer ``server.busy``, and the same call made again
+    computes without it."""
+    response = await world.owner.client.post(
+        f"/projects/{world.general}/attachments",
+        files={"file": (f"{SECRET}.txt", b"data", "text/plain")},
+        data={"level_rank": "10"},
+    )
+    assert response.status_code == 201, response.text
+    attachment = response.json()["id"]
+    contracts = await create_database(world.owner, world.general, "Contracts", level_rank=10)
+    files = await add_property(world.owner, contracts, "Files", "files")
+    signed = await create_row(world.owner, contracts, "Signed", values={files["id"]: [attachment]})
+    plans = await create_database(world.owner, world.general, "Plans", level_rank=10)
+    relation = await add_property(
+        world.owner, plans, "Contracts", "relation", database_id=contracts["id"]
+    )
+    await add_property(
+        world.owner,
+        plans,
+        "Documents",
+        "rollup",
+        relation_property_id=relation["id"],
+        target_property_id=files["id"],
+        function="show_original",
+    )
+    plan = await create_row(world.owner, plans, "Plan", values={relation["id"]: [signed["id"]]})
+    arguments = {
+        "query_database": {"database_id": plans["id"]},
+        "get_row": {"row_id": plan["id"]},
+    }[name]
+    _, created = await api.token(world.editor)
+    spec = tools.TOOLS[name]
+
+    async def then_trashed(call, args):
+        outcome = await spec.handler(call, args)
+        assert SECRET in outcome.text, outcome.text
+        await _set(Attachment, Attachment.id == uuid.UUID(attachment), trashed_at=func.now())
+        return outcome
+
+    monkeypatch.setitem(tools.TOOLS, name, dataclasses.replace(spec, handler=then_trashed))
+    async with connect(created["token"]) as client:
+        late = await call(client, name, **arguments)
+    assert late.error["code"] == "server.busy", late.text
+    assert SECRET not in late.dump()
+
+    monkeypatch.setitem(tools.TOOLS, name, spec)
+    async with connect(created["token"]) as client:
+        again = await ok(client, name, **arguments)
+    assert SECRET not in again.dump()

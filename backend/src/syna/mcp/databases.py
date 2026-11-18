@@ -16,7 +16,7 @@ name. Results that list rows or groups are bounded and paged.
 
 import contextlib
 import uuid
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from typing import Annotated, Any, Literal
 
 from fastapi import HTTPException
@@ -33,6 +33,7 @@ from syna.databases.properties import OPTION_TYPES, Property, PropertyType, Sche
 from syna.databases.query import MAX_FILTER_DEPTH, MAX_SORTS, QuerySpec, query
 from syna.db import after_outer_commit
 from syna.mcp import content
+from syna.mcp.authorization import Refusal
 from syna.mcp.tools import (
     Arguments,
     Call,
@@ -358,10 +359,14 @@ async def _fingerprint_rows(call: Call, database_id: uuid.UUID) -> None:
         )
 
 
-def _recheck_files(call: Call, schema: Schema, shown: list[Json]) -> None:
+def _recheck_files(
+    call: Call, schema: Schema, shown: list[Json], computed: Iterable[uuid.UUID] = ()
+) -> None:
     """The files the values of these rows name (their names, types and sizes) are
     attachments with an access of their own: each must still be readable when the final
-    check runs."""
+    check runs. So must the ones the computation read elsewhere (a rollup of the files of
+    related rows), ``computed``: one changed answers ``server.busy``, and the same call
+    made again computes without it."""
     file_ids = {
         uuid.UUID(str(file["id"]))
         for row in shown
@@ -370,26 +375,33 @@ def _recheck_files(call: Call, schema: Schema, shown: list[Json]) -> None:
         for file in row["values"].get(prop.id) or []
         if isinstance(file, dict) and file.get("id")
     }
-    if file_ids:
-        call.authorization.recheck(
-            select(Attachment.id).where(
-                Attachment.id.in_(file_ids),
-                Attachment.trashed_at.is_(None),
-                Reader(call.principal).can_read(Attachment.project_id, Attachment.level_rank),
-            ),
-            [(file_id,) for file_id in file_ids],
-        )
+    refusals: tuple[tuple[set[uuid.UUID], Refusal], ...] = (
+        (file_ids, "changed"),
+        (set(computed) - file_ids, "busy"),
+    )
+    for ids, refusal in refusals:
+        if ids:
+            call.authorization.recheck(
+                select(Attachment.id).where(
+                    Attachment.id.in_(ids),
+                    Attachment.trashed_at.is_(None),
+                    Reader(call.principal).can_read(Attachment.project_id, Attachment.level_rank),
+                ),
+                [(file_id,) for file_id in ids],
+                refusal,
+            )
 
 
 async def _read_row(call: Call, row_id: uuid.UUID) -> Json:
     """A row as the API returns it after reading or changing it, for an agent."""
     found = await get_row_access(call.session, call.principal, row_id, in_trash=None)
     await _fingerprint_rows(call, found.database_id)
-    row, users = await rows.read_row(call.session, call.principal, found)
+    computed: set[uuid.UUID] = set()
+    row, users = await rows.read_row(call.session, call.principal, found, files=computed)
     schema = Schema((await load_database(call.session, found.database_id)).properties)
     workspace_id = found.page.workspace_id
     names = await Names.load(call.session, [workspace_id])
-    _recheck_files(call, schema, [row])
+    _recheck_files(call, schema, [row], computed)
     return _row(row, schema, users, names, workspace_id)
 
 
@@ -603,7 +615,7 @@ async def query_database(call: Call, args: QueryDatabase) -> Outcome:
         call.authorization.follow(
             Page, row["id"], project_id=row["project_id"], level_rank=row["level_rank"]
         )
-    _recheck_files(call, schema, result.rows)
+    _recheck_files(call, schema, result.rows, result.files)
     found_rows = [
         _row(row, schema, result.users, names, workspace_id, clip=True) for row in result.rows
     ]

@@ -352,6 +352,10 @@ class Computer:
             if isinstance(found, RowData) and str(found.database_id) == str(target)
         ]
 
+    def files_read(self) -> frozenset[uuid.UUID]:
+        """The attachments whose names, types or sizes this computer handed out so far."""
+        return frozenset(file_id for file_id, file in self.files.items() if file)
+
     async def readable_files(self, value: Any) -> list[dict[str, Any]]:
         ids = _uuids(value)
         await self.load_files(ids)
