@@ -33,3 +33,11 @@ updates:
     groups:
       images:
         patterns: ["*"]
+    # The interpreter is pinned to 3.12 (backend/pyproject.toml) and the app is built
+    # and tested on Node 26 (NODE_VERSION in ci.yml): moving either is a change of its
+    # own, never a routine update. Patch releases still come.
+    ignore:
+      - dependency-name: "python"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+      - dependency-name: "node"
+        update-types: ["version-update:semver-major"]
