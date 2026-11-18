@@ -224,6 +224,28 @@ async def test_an_upload_that_fails_leaves_no_file(
     assert me["avatar_url"] is None
 
 
+async def test_an_upload_committed_before_its_commit_failed_keeps_its_file(
+    world: World, storage_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def lost_acknowledgement(session: AsyncSession, user: User) -> None:
+        commit = session.commit
+
+        async def committed_then_failing() -> None:
+            await commit()
+            raise RuntimeError("the connection dropped after the commit")
+
+        monkeypatch.setattr(session, "commit", committed_then_failing)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(service, "_announce", lost_acknowledgement)
+        with pytest.raises(RuntimeError):
+            await upload(world.editor, webp())
+    assert len(stored(storage_dir)) == 1
+    url = (await world.editor.client.get("/auth/me")).json()["user"]["avatar_url"]
+    image = await world.viewer.client.get(url.removeprefix("/api/v1"))
+    assert (image.status_code, image.content) == (200, webp())
+
+
 async def test_a_deactivated_account_leaves_no_photo(
     world: World, db: AsyncSession, storage_dir: Path
 ) -> None:
