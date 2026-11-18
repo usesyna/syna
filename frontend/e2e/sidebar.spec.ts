@@ -72,7 +72,7 @@ test.beforeAll(async ({ browser, request }) => {
 })
 
 test.afterAll(async () => {
-  await adaContext.close()
+  await adaContext?.close()
 })
 
 test('a person sees three entries at the top, All projects first, and no Favourites', async () => {
@@ -179,10 +179,13 @@ test('a hidden project and channel go only from this person’s sidebar', async 
   await page.goto(`/w/${workspace.slug}`)
   const sidebar = page.getByRole('complementary', { name: 'Workspace' })
   await expect(sidebar.getByRole('link', { name: 'Product' })).toBeVisible()
+  // Each hide is saved before the next, so that the answer awaited is the second one's.
+  const first = saved(page)
   await rightClickMenu(page, sidebar.getByRole('link', { name: 'Product' }), 'Hide')
   await expect(sidebar.getByRole('link', { name: 'Product' })).toHaveCount(0)
   // The first time, the toast says it is only this sidebar.
   await expect(page.getByText(/Hidden from your sidebar only/).first()).toBeVisible()
+  await first
 
   const save = saved(page)
   await rowMenu(page, sidebar.getByRole('link', { name: /^releases/ }), 'releases', 'Hide')

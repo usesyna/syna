@@ -82,9 +82,9 @@ test.beforeAll(async ({ browser }) => {
 })
 
 test.afterAll(async () => {
-  await adaContext.close()
-  await graceContext.close()
-  await katherineContext.close()
+  await adaContext?.close()
+  await graceContext?.close()
+  await katherineContext?.close()
 })
 
 test('calls are off until an admin turns them on with a link template', async () => {

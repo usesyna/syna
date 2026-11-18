@@ -40,7 +40,7 @@ test.beforeAll(async ({ browser }) => {
 
 test.afterAll(async () => {
   expect(problems).toEqual([])
-  await context.close()
+  await context?.close()
 })
 
 const sidebarOf = (target: Page) => target.getByRole('complementary', { name: 'Workspace' })

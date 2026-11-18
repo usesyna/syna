@@ -22,7 +22,7 @@ test.beforeAll(async ({ browser }) => {
 
 test.afterAll(async () => {
   expect(problems).toEqual([])
-  await context.close()
+  await context?.close()
 })
 
 test('a fresh workspace says what Syna is and offers three ways to begin', async () => {

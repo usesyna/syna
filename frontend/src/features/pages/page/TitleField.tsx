@@ -1,9 +1,11 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { errorMessage } from '@/api/errors'
 import { useToast } from '@/lib/toast'
 import { useUpdatePage } from '../api'
 import type { PageOut } from '../api'
+import { TypingHistory } from './typingHistory'
+import type { FieldState } from './typingHistory'
 
 const SAVE_AFTER_MS = 600
 const titleClasses =
@@ -32,6 +34,7 @@ export function TitleField({
   const update = useUpdatePage()
   const field = useRef<HTMLTextAreaElement>(null)
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const history = useRef(new TypingHistory())
   const [draft, setDraft] = useState(page.title)
   const [focused, setFocused] = useState(false)
   // Someone else renamed the page: follow, unless this person is typing.
@@ -45,12 +48,15 @@ export function TitleField({
   useEffect(() => onPendingChange(pending), [pending, onPendingChange])
 
   // The field grows with the title, like the heading it stands for. It is not controlled: React
-  // rewrites a controlled textarea's text at every key, and the browser's undo then takes the
-  // title back one letter at a time. So the text is only written when it differs.
+  // would rewrite its text at every key. The text is only written when it differs: a line break
+  // pasted in, or a rename from elsewhere, which the undo history cannot go back across.
   useLayoutEffect(() => {
     const element = field.current
     if (!element) return
-    if (element.value !== draft) element.value = draft
+    if (element.value !== draft) {
+      if (element.value.replace(/\n/g, ' ') !== draft) history.current.clear()
+      element.value = draft
+    }
     element.style.height = 'auto'
     element.style.height = `${element.scrollHeight}px`
   }, [draft, editable])
@@ -61,6 +67,60 @@ export function TitleField({
     },
     [],
   )
+
+  function change(value: string) {
+    setDraft(value)
+    if (timer.current) clearTimeout(timer.current)
+    timer.current = setTimeout(() => save(value), SAVE_AFTER_MS)
+  }
+
+  /** Undo and redo from the title's own history; the browser's is left alone. */
+  function step(direction: 'undo' | 'redo') {
+    const element = field.current
+    if (!element) return
+    const current: FieldState = {
+      value: element.value,
+      start: element.selectionStart,
+      end: element.selectionEnd,
+    }
+    const state = history.current[direction](current)
+    if (!state) return
+    element.value = state.value
+    element.setSelectionRange(state.start, state.end)
+    change(state.value)
+  }
+  // The browser's Edit menu asks through the field's events.
+  const stepFromMenu = useEffectEvent(step)
+
+  // Every edit of the title goes into its own history (./typingHistory), so that undo takes
+  // back what was typed in one run whatever else the page changed meanwhile.
+  useEffect(() => {
+    const element = field.current
+    if (!element) return
+    const before = (event: InputEvent) => {
+      if (event.inputType === 'historyUndo' || event.inputType === 'historyRedo') {
+        event.preventDefault()
+        stepFromMenu(event.inputType === 'historyUndo' ? 'undo' : 'redo')
+        return
+      }
+      history.current.before(event.inputType, {
+        value: element.value,
+        start: element.selectionStart,
+        end: element.selectionEnd,
+      })
+    }
+    const after = (event: Event) => {
+      if (event instanceof InputEvent && !event.inputType.startsWith('history')) {
+        history.current.after(event.inputType, element.selectionEnd)
+      }
+    }
+    element.addEventListener('beforeinput', before)
+    element.addEventListener('input', after)
+    return () => {
+      element.removeEventListener('beforeinput', before)
+      element.removeEventListener('input', after)
+    }
+  }, [editable])
 
   function save(value: string) {
     if (timer.current) clearTimeout(timer.current)
@@ -96,17 +156,20 @@ export function TitleField({
         aria-label={t('page.titleLabel')}
         placeholder={t('untitled')}
         onFocus={() => setFocused(true)}
-        onChange={(event) => {
-          const value = event.target.value.replace(/\n/g, ' ')
-          setDraft(value)
-          if (timer.current) clearTimeout(timer.current)
-          timer.current = setTimeout(() => save(value), SAVE_AFTER_MS)
-        }}
+        onChange={(event) => change(event.target.value.replace(/\n/g, ' '))}
         onBlur={() => {
           setFocused(false)
+          history.current.pause()
           save(draft)
         }}
         onKeyDown={(event) => {
+          const mod = event.metaKey || event.ctrlKey
+          const key = event.key.toLowerCase()
+          if (mod && !event.altKey && (key === 'z' || (key === 'y' && event.ctrlKey))) {
+            event.preventDefault()
+            step(key === 'z' && !event.shiftKey ? 'undo' : 'redo')
+            return
+          }
           if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
             event.preventDefault()
             save(draft)

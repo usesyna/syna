@@ -219,7 +219,7 @@ test.beforeAll(async ({ browser }) => {
 })
 
 test.afterAll(async () => {
-  await adaContext.close()
+  await adaContext?.close()
 })
 
 test('comment on selected text, and a collaborator sees the highlight live', async ({
@@ -413,10 +413,11 @@ test('share a page with its preview, read it without signing in, then stop shari
   await caretBefore(page, 'Publish the notes')
   await page.keyboard.press('ControlOrMeta+ArrowDown')
   await page.keyboard.press('End')
+  // Waiting for the picker from before the menu, so that the browser reports it in time.
+  const chooser = page.waitForEvent('filechooser')
   await page.keyboard.press('Enter')
   await page.keyboard.type('/image')
   await page.keyboard.press('Enter')
-  const chooser = page.waitForEvent('filechooser')
   await page.getByRole('button', { name: /Upload image/i }).click()
   await (
     await chooser

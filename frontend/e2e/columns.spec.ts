@@ -128,7 +128,7 @@ test.beforeAll(async ({ browser }) => {
 })
 
 test.afterAll(async () => {
-  await adaContext.close()
+  await adaContext?.close()
 })
 
 test('two columns come from the "/" menu and take text side by side', async () => {

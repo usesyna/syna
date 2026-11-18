@@ -44,7 +44,7 @@ test.beforeAll(async ({ browser }) => {
 })
 
 test.afterAll(async () => {
-  await context.close()
+  await context?.close()
 })
 
 const canvas = () => page.getByRole('application')

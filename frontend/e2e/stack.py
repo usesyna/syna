@@ -8,6 +8,8 @@ Run it from the backend environment, after syncing its dependencies
 (playwright.config.ts does both):
 
     uv sync && uv run --directory ../backend python ../frontend/e2e/stack.py
+
+With ``SYNA_E2E_KEEP_DATABASE`` set, the database of an earlier run is kept.
 """
 
 import os
@@ -30,10 +32,24 @@ SETUP_TOKEN = "e2e-setup-token"
 def main() -> None:
     server = make_url(Settings().database_url)
     maintenance = server.set(drivername="postgresql", database="postgres")
-    with psycopg.connect(maintenance.render_as_string(hide_password=False), autocommit=True) as db:
-        name = sql.Identifier(DATABASE)
-        db.execute(sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(name))
-        db.execute(sql.SQL("CREATE DATABASE {}").format(name))
+    # SYNA_E2E_KEEP_DATABASE keeps what an earlier run left, to check that the suite
+    # copes with it the way a retry must (playwright.config.ts). Only the heartbeat of
+    # the earlier stack's worker goes: that worker is gone.
+    if os.environ.get("SYNA_E2E_KEEP_DATABASE"):
+        with psycopg.connect(
+            server.set(drivername="postgresql", database=DATABASE).render_as_string(
+                hide_password=False
+            ),
+            autocommit=True,
+        ) as db:
+            db.execute("DELETE FROM procrastinate_workers")
+    else:
+        with psycopg.connect(
+            maintenance.render_as_string(hide_password=False), autocommit=True
+        ) as db:
+            name = sql.Identifier(DATABASE)
+            db.execute(sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(name))
+            db.execute(sql.SQL("CREATE DATABASE {}").format(name))
 
     env = os.environ | {
         "SYNA_DATABASE_URL": server.set(database=DATABASE).render_as_string(hide_password=False),

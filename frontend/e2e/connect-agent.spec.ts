@@ -27,7 +27,7 @@ test.beforeAll(async ({ browser }) => {
 
 test.afterAll(async () => {
   expect(problems).toEqual([])
-  await context.close()
+  await context?.close()
 })
 
 test('a read-only token limited to one project is described in one sentence', async () => {

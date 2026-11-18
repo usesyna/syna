@@ -45,8 +45,8 @@ test.beforeAll(async ({ browser }) => {
 })
 
 test.afterAll(async () => {
-  await olgaContext.close()
-  await bobContext.close()
+  await olgaContext?.close()
+  await bobContext?.close()
 })
 
 test('an admin without two-step herself is asked to turn it on first', async ({ browser }) => {

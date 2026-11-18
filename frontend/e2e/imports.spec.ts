@@ -63,7 +63,7 @@ test.beforeAll(async ({ browser }, testInfo) => {
 })
 
 test.afterAll(async () => {
-  await context.close()
+  await context?.close()
 })
 
 const dock = () => page.getByRole('region', { name: 'Uploads and imports' })
@@ -161,12 +161,27 @@ test('review: what is left out and why, who will read it, and where it goes', as
 })
 
 test('confirming starts it, and leaving does not stop it: the dock keeps it in sight', async () => {
+  // The import is left while it runs. A small archive can be done before the screen changes,
+  // and an import page that has shown the end rightly lets the dock go: so the news of the
+  // import waits, as from a slow server, until the person is elsewhere.
+  let arrived!: () => void
+  const elsewhere = new Promise<void>((resolve) => (arrived = resolve))
+  const news = /\/api\/v1\/imports\/[0-9a-f-]+$/
+  await page.route(news, async (route) => {
+    if (route.request().method() === 'GET') await elsewhere
+    await route.fallback()
+  })
   await page.getByRole('button', { name: /^Import \d+ pages$/ }).click()
+  await expect(
+    page.getByRole('heading', { name: 'Importing obsidian-vault.zip', level: 1 }),
+  ).toBeVisible()
   // Straight to another screen, whatever step the import is at.
   await goTo(page, 'Memories')
   await expect(page).toHaveURL(/\/memories/)
   await expect(dock()).toBeVisible()
   await expect(dock().getByText('Import from Obsidian')).toBeVisible()
+  arrived()
+  await page.unroute(news)
   await expect(dock().getByText(/pages created/)).toBeVisible({ timeout: 20_000 })
   await expect(page.getByRole('status').filter({ hasText: 'Import finished' })).toBeVisible()
 

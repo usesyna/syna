@@ -49,7 +49,7 @@ test.beforeAll(async ({ browser }) => {
 })
 
 test.afterAll(async () => {
-  await context.close()
+  await context?.close()
 })
 
 test('with no source, the page explains them and offers the catalogue', async () => {

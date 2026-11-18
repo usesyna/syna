@@ -136,7 +136,7 @@ test.beforeAll(async ({ browser }) => {
 })
 
 test.afterAll(async () => {
-  await adaContext.close()
+  await adaContext?.close()
 })
 
 test('create a page, write in it, and find the text after a reload', async () => {
@@ -300,10 +300,11 @@ test('blocks: the slash menu, the block menu and an uploaded image', async () =>
 
   // An image goes to the project's attachments and shows in the page.
   await caretAtEnd(editor(page).locator('.bn-inline-content').last())
+  // Waiting for the picker from before the menu, so that the browser reports it in time.
+  const chooser = page.waitForEvent('filechooser')
   await page.keyboard.press('Enter')
   await page.keyboard.type('/image')
   await page.keyboard.press('Enter')
-  const chooser = page.waitForEvent('filechooser')
   await page.getByRole('button', { name: /Upload image/i }).click()
   await (
     await chooser

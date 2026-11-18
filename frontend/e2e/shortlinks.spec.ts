@@ -48,7 +48,7 @@ test.beforeAll(async ({ browser }) => {
 })
 
 test.afterAll(async () => {
-  await admin.close()
+  await admin?.close()
 })
 
 test('a page link asks for sign-in first, then opens the page under its workspace and project', async ({

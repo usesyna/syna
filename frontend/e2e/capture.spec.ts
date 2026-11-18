@@ -24,7 +24,7 @@ test.beforeAll(async ({ browser }) => {
 })
 
 test.afterAll(async () => {
-  await context.close()
+  await context?.close()
 })
 
 test('a note is captured from the keyboard and filed into a project', async () => {

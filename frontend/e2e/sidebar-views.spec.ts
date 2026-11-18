@@ -69,7 +69,7 @@ test.beforeAll(async ({ browser, request }) => {
 })
 
 test.afterAll(async () => {
-  await adaContext.close()
+  await adaContext?.close()
 })
 
 test('Saved dragged above Threads stays there, after a reload and on another device', async ({
@@ -165,11 +165,14 @@ test('Scheduled shows while something is scheduled, with its count, and hides li
 test('a view hidden from a right click comes back with the reset, in the usual order', async () => {
   await page.goto(`/w/${workspace.slug}`)
   await expect.poll(() => viewNames(page)).toEqual(['Threads', 'Saved'])
-  // Saved first again, then Threads hidden.
+  // Saved first again, then Threads hidden. Each change is saved before the next: the move
+  // is sent a moment after it is made, and its answer must not pass for the hide's.
+  const moved = saved(page)
   await viewRows(page)
     .filter({ hasText: 'Saved' })
     .dragTo(viewRows(page).filter({ hasText: 'Threads' }), { targetPosition: { x: 20, y: 2 } })
   await expect.poll(() => viewNames(page)).toEqual(['Saved', 'Threads'])
+  await moved
   const save = saved(page)
   await sidebarOf(page)
     .getByRole('link', { name: 'Threads', exact: true })

@@ -38,7 +38,7 @@ test.beforeAll(async ({ browser, request }) => {
 })
 
 test.afterAll(async () => {
-  await context.close()
+  await context?.close()
 })
 
 test('a new page shows Add icon until it has a title, then only on hover', async () => {

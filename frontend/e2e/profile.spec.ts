@@ -26,8 +26,8 @@ test.beforeAll(async ({ browser }) => {
 })
 
 test.afterAll(async () => {
-  await context.close()
-  await admin.close()
+  await context?.close()
+  await admin?.close()
 })
 
 test('the name is changed from the profile', async () => {

@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process'
 import { defineConfig } from '@playwright/test'
 
 // An isolated stack: its own database (syna_e2e), API and web server, on ports
@@ -14,6 +15,19 @@ const CI = Boolean(process.env.CI)
 // vite build`, which keeps the development-only hooks the tests use), served by
 // `vite preview` with the same proxy to the API: faster and lighter than the dev server.
 const BUNDLE = Boolean(process.env.SYNA_E2E_BUNDLE)
+
+// Every test worker starts on an empty instance (e2e/empty_database.py). Playwright starts
+// a worker at the beginning of a run and a new one after every failure, so the retry of a
+// spec runs its `beforeAll` where the first attempt ran it, not among the workspaces, people
+// and instance settings the failed attempt left behind. The config is loaded again in each
+// worker; TEST_WORKER_INDEX is only set there.
+if (process.env.TEST_WORKER_INDEX !== undefined) {
+  execFileSync(
+    'uv',
+    ['run', '--directory', '../backend', 'python', '../frontend/e2e/empty_database.py'],
+    { env: { ...process.env, SYNA_E2E_DATABASE: DATABASE } },
+  )
+}
 
 export default defineConfig({
   testDir: './e2e',

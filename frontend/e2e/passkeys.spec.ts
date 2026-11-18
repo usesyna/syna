@@ -55,7 +55,7 @@ test.beforeAll(async ({ browser }) => {
 })
 
 test.afterAll(async () => {
-  await context.close()
+  await context?.close()
 })
 
 test('the address of the app is the site the passkeys belong to', async ({ baseURL }) => {
