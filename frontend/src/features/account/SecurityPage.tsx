@@ -3,12 +3,13 @@ import { useSearchParams } from 'react-router'
 import { usePageTitle } from '@/features/shell/WorkspaceContext'
 import { safeNext } from '@/lib/paths'
 import { AccountSection } from './Section'
+import { PasskeysSection } from './PasskeysSection'
 import { PasswordSection } from './PasswordSection'
 import { SessionsSection } from './SessionsSection'
 import { TwoStepSection } from './TwoStepSection'
 
 /**
- * Password, two-step verification and sessions. `?setup=1` opens the two-step enrolment, and
+ * Password, passkeys, two-step verification and sessions. `?setup=1` opens the two-step enrolment, and
  * `next` is where to go afterwards: this is where a workspace that requires it sends people.
  */
 export function SecurityPage() {
@@ -22,6 +23,9 @@ export function SecurityPage() {
           startEnrolling={params.get('setup') === '1'}
           returnTo={safeNext(params.get('next'))}
         />
+      </AccountSection>
+      <AccountSection title={t('passkeys.title')} lead={t('passkeys.lead')}>
+        <PasskeysSection />
       </AccountSection>
       <AccountSection title={t('password.title')} lead={t('password.lead')}>
         <PasswordSection />

@@ -102,6 +102,7 @@ function SessionRow({
         <p className="flex flex-wrap items-center gap-2 font-medium text-fg">
           {t('sessions.signedIn', { when: formatRelative(session.created_at, i18n.language) })}
           {session.current ? <Badge tone="info">{t('sessions.current')}</Badge> : null}
+          {session.method === 'passkey' ? <Badge>{t('sessions.passkey')}</Badge> : null}
         </p>
         <p className="text-fg-subtle">
           {t('sessions.detail', {

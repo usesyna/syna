@@ -881,6 +881,7 @@ ACCESS_EVENTS = frozenset(
         "user.deactivate",
         "user.reset_password",
         "user.change_password",
+        "user.remove_passkeys",
         "auth.sign_out",
         "session.end",
         "session.end_others",

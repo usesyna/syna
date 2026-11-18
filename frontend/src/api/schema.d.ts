@@ -246,6 +246,58 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/auth/login/passkey/begin': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Begin Passkey Sign In
+     * @description Start a sign-in with a passkey: the options for ``navigator.credentials.get()``.
+     *
+     *     No account is named: the authenticator offers the passkeys it holds for this
+     *     site. The challenge lasts five minutes and belongs to this browser: send the
+     *     answer to ``POST /auth/login/passkey/finish``.
+     */
+    post: operations['begin_passkey_sign_in']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/auth/login/passkey/finish': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Finish Passkey Sign In
+     * @description Sign in with the answer of a passkey. The session records a second step.
+     *
+     *     Every refusal answers 401 ``auth.passkey_refused``: a challenge that is
+     *     missing, used, expired or of another browser, an unknown passkey, an answer
+     *     that does not verify or without the person verified by the device, a
+     *     signature counter that did not move forward, an account that cannot sign
+     *     in. Failures are throttled per account and per address like those of the
+     *     password (429 ``auth.throttled``). A workspace that requires two-step
+     *     verification still asks for the authenticator app.
+     */
+    post: operations['finish_passkey_sign_in']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/auth/login/two-step': {
     parameters: {
       query?: never
@@ -473,6 +525,122 @@ export interface paths {
     get: operations['start_single_sign_on']
     put?: never
     post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/auth/passkeys': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * List Passkeys
+     * @description The passkeys of the caller, oldest first.
+     */
+    get: operations['list_passkeys']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/auth/passkeys/registration/begin': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Begin Passkey Registration
+     * @description Start adding a passkey: the options for ``navigator.credentials.create()``.
+     *
+     *     Needs the password (422 ``auth.wrong_password``) and, with two-step
+     *     verification on, a code (403 ``passkey.code_required``, 422
+     *     ``auth.invalid_code``); both are throttled like a sign-in. The challenge
+     *     lasts five minutes and belongs to this browser and this session: send the
+     *     answer to ``POST /auth/passkeys/registration/finish``.
+     */
+    post: operations['begin_passkey_registration']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/auth/passkeys/registration/finish': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Finish Passkey Registration
+     * @description Add the passkey the authenticator just made.
+     *
+     *     The challenge is used up by this request, whatever comes of it. It must be
+     *     the one this browser and this session started less than five minutes ago
+     *     (409 ``passkey.registration_expired``); the answer must verify against it,
+     *     come from this site and say that the device verified the person (422
+     *     ``passkey.registration_refused``).
+     */
+    post: operations['finish_passkey_registration']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/auth/passkeys/{passkey_id}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    /**
+     * Rename Passkey
+     * @description Give a passkey of the caller another name.
+     */
+    patch: operations['rename_passkey']
+    trace?: never
+  }
+  '/api/v1/auth/passkeys/{passkey_id}/remove': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Remove Passkey
+     * @description Remove a passkey of the caller: it no longer signs in.
+     *
+     *     Needs the password and, with two-step verification on, a code, as adding
+     *     one does. The sessions it opened stay open: end them with
+     *     ``DELETE /auth/sessions/{session_id}``.
+     */
+    post: operations['remove_passkey']
     delete?: never
     options?: never
     head?: never
@@ -14186,6 +14354,118 @@ export interface components {
        */
       whiteboard_id: string
     }
+    /**
+     * PasskeyAssertion
+     * @description What `navigator.credentials.get()` answered; byte values are base64url.
+     */
+    PasskeyAssertion: {
+      /**
+       * Authenticator Data
+       * @description `response.authenticatorData`.
+       */
+      authenticator_data: string
+      /**
+       * Client Data
+       * @description `response.clientDataJSON`.
+       */
+      client_data: string
+      /**
+       * Credential Id
+       * @description `rawId`.
+       */
+      credential_id: string
+      /**
+       * Signature
+       * @description `response.signature`.
+       */
+      signature: string
+      /**
+       * User Handle
+       * @description `response.userHandle`.
+       */
+      user_handle?: string | null
+    }
+    /** PasskeyConfirmation */
+    PasskeyConfirmation: {
+      /**
+       * Code
+       * @description A code from the authenticator app, or a recovery code. Required when two-step verification is on.
+       */
+      code?: string | null
+      /** Password */
+      password: string
+    }
+    /** PasskeyOptions */
+    PasskeyOptions: {
+      /**
+       * Options
+       * @description The `publicKey` options for `navigator.credentials.create()` or `.get()`, as JSON: byte values are base64url without padding.
+       */
+      options: {
+        [key: string]: unknown
+      }
+    }
+    /** PasskeyOut */
+    PasskeyOut: {
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      /**
+       * Last Used At
+       * @description The last sign-in with it.
+       */
+      last_used_at: string | null
+      /** Name */
+      name: string
+      /**
+       * Synced
+       * @description The authenticator says the passkey is backed up, so on several devices.
+       */
+      synced: boolean
+    }
+    /**
+     * PasskeyRegistration
+     * @description What `navigator.credentials.create()` answered; byte values are base64url.
+     */
+    PasskeyRegistration: {
+      /**
+       * Attestation Object
+       * @description `response.attestationObject`.
+       */
+      attestation_object: string
+      /**
+       * Client Data
+       * @description `response.clientDataJSON`.
+       */
+      client_data: string
+      /**
+       * Credential Id
+       * @description `rawId`.
+       */
+      credential_id: string
+      /**
+       * Name
+       * @description What the person calls it.
+       */
+      name?: string | null
+      /**
+       * Transports
+       * @description `response.getTransports()`.
+       */
+      transports?: string[]
+    }
+    /** PasskeyRename */
+    PasskeyRename: {
+      /** Name */
+      name: string
+    }
     /** PasswordChange */
     PasswordChange: {
       /**
@@ -15990,6 +16270,11 @@ export interface components {
        */
       members: number
     }
+    /**
+     * SessionMethod
+     * @enum {string}
+     */
+    SessionMethod: 'password' | 'oidc' | 'passkey'
     /** SessionOut */
     SessionOut: {
       /**
@@ -16013,6 +16298,8 @@ export interface components {
        * Format: uuid
        */
       id: string
+      /** @description How the person signed in. */
+      method: components['schemas']['SessionMethod']
     }
     /** SetupRequest */
     SetupRequest: {
@@ -18554,6 +18841,86 @@ export interface operations {
       }
     }
   }
+  begin_passkey_sign_in: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['PasskeyOptions']
+        }
+      }
+      /** @description Too many attempts: retry after `params.retry_after` seconds. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  finish_passkey_sign_in: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['PasskeyAssertion']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['Me']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Too many attempts: retry after `params.retry_after` seconds. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
   login_two_step: {
     parameters: {
       query?: never
@@ -19260,6 +19627,313 @@ export interface operations {
       }
       /** @description The request is not valid. */
       422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  list_passkeys: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['PasskeyOut'][]
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  begin_passkey_registration: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['PasskeyConfirmation']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['PasskeyOptions']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Too many attempts: retry after `params.retry_after` seconds. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  finish_passkey_registration: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['PasskeyRegistration']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['PasskeyOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  rename_passkey: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        passkey_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['PasskeyRename']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['PasskeyOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  remove_passkey: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        passkey_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['PasskeyConfirmation']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Too many attempts: retry after `params.retry_after` seconds. */
+      429: {
         headers: {
           [name: string]: unknown
         }

@@ -27,7 +27,7 @@ test.afterAll(async () => {
 async function signIn(target: Page, person: { email: string; password: string }) {
   await target.getByRole('textbox', { name: 'Email' }).fill(person.email)
   await target.getByLabel('Password', { exact: true }).fill(person.password)
-  await target.getByRole('button', { name: 'Sign in' }).click()
+  await target.getByRole('button', { name: 'Sign in', exact: true }).click()
 }
 
 async function openUserMenu(target: Page) {

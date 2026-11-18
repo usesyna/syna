@@ -1,4 +1,5 @@
-"""Accounts, browser sessions, two-step verification, identity providers and access tokens."""
+"""Accounts, browser sessions, two-step verification, passkeys, identity providers and access
+tokens."""
 
 import enum
 import uuid
@@ -11,6 +12,7 @@ from sqlalchemy import (
     DateTime,
     ForeignKey,
     Integer,
+    LargeBinary,
     String,
     Text,
     UniqueConstraint,
@@ -41,6 +43,9 @@ class User(UpdatedAtMixin, Base):
     name: Mapped[str] = mapped_column(String(120))
     # NULL for an account created through single sign-on until its owner sets a password.
     password_hash: Mapped[str | None] = mapped_column(String(255))
+    # What authenticators keep with the passkeys of this account (``syna.auth.passkeys``):
+    # random bytes set with the first passkey, never the e-mail or the id.
+    passkey_handle: Mapped[bytes | None] = mapped_column(LargeBinary, unique=True)
     is_instance_admin: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
     # A deactivated account cannot sign in and is left out of every access scope.
     is_active: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
@@ -85,6 +90,8 @@ class SessionMethod(enum.StrEnum):
     PASSWORD = "password"
     # Single sign-on: the identity provider is responsible for the second factor.
     OIDC = "oidc"
+    # A passkey, with the person verified by the device (``syna.auth.passkeys``).
+    PASSKEY = "passkey"
 
 
 class UserSession(Base):
@@ -181,3 +188,51 @@ class PersonalAccessToken(Base):
     last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # Tool calls made through the MCP server with this token.
     mcp_calls: Mapped[int] = mapped_column(Integer, server_default=text("0"))
+
+
+class Passkey(Base):
+    """A WebAuthn credential that signs a person in to their local account."""
+
+    __tablename__ = "passkeys"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
+    credential_id: Mapped[bytes] = mapped_column(LargeBinary, unique=True)
+    # The COSE public key, as the authenticator gave it at registration.
+    public_key: Mapped[bytes] = mapped_column(LargeBinary)
+    # The signature counter of the last accepted sign-in; 0 for authenticators without one.
+    sign_count: Mapped[int] = mapped_column(BigInteger, server_default=text("0"))
+    transports: Mapped[list[str]] = mapped_column(ARRAY(String(32)), server_default=text("'{}'"))
+    # Given by the person, to tell their passkeys apart.
+    name: Mapped[str] = mapped_column(String(120))
+    last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # The model of the authenticator, when it says so.
+    aaguid: Mapped[str | None] = mapped_column(String(36))
+    # The backup flags: whether the passkey may be synced between devices, and whether it is.
+    backup_eligible: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    backed_up: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+
+
+class PasskeyPurpose(enum.StrEnum):
+    REGISTRATION = "registration"
+    SIGN_IN = "sign_in"
+
+
+class PasskeyChallenge(Base):
+    """A challenge waiting for the answer of an authenticator: single use and short-lived.
+
+    The browser that asked holds the token in a cookie; only its hash is stored.
+    """
+
+    __tablename__ = "passkey_challenges"
+
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    purpose: Mapped[PasskeyPurpose] = mapped_column(string_enum(PasskeyPurpose, "purpose"))
+    challenge: Mapped[bytes] = mapped_column(LargeBinary)
+    # Registration only: the account adding a passkey and the session it confirmed from.
+    user_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    session_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("sessions.id", ondelete="CASCADE")
+    )
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
