@@ -94,7 +94,7 @@ test.beforeAll(async ({ browser }) => {
 })
 
 test.afterAll(async () => {
-  await adaContext.close()
+  await adaContext?.close()
 })
 
 test('typing is undone and redone in runs, not letter by letter nor all at once', async () => {

@@ -141,8 +141,8 @@ test.afterAll(async () => {
   // Nothing the app reported in either browser, across the whole story.
   expect(adaConsole).toEqual([])
   expect(graceConsole).toEqual([])
-  await adaContext.close()
-  await graceContext.close()
+  await adaContext?.close()
+  await graceContext?.close()
 })
 
 test('first run explains conversations, then a channel is created and a post arrives live', async () => {

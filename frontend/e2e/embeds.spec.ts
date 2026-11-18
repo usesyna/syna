@@ -90,7 +90,7 @@ test.beforeAll(async ({ browser }) => {
 })
 
 test.afterAll(async () => {
-  await adaContext.close()
+  await adaContext?.close()
 })
 
 test('a whiteboard made under a page sits in the tree and moves by drag and drop', async () => {
