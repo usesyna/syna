@@ -38,6 +38,7 @@ dependencies = [
     "syna-connector-transcripts",
     "syna-connector-webhook",
     "uvicorn[standard]",
+    "webauthn>=3.0.1",
 ]
 
 [project.scripts]
