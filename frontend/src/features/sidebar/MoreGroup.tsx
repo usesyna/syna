@@ -1,6 +1,7 @@
 import {
   ChevronDown,
   ChevronRight,
+  Eye,
   Folder,
   Hash,
   Lock,
@@ -17,6 +18,7 @@ import { Link } from 'react-router'
 import { Avatar } from '@/components/ui/Avatar'
 import { Count } from '@/components/ui/Badge'
 import { iconSm } from '@/components/ui/icon'
+import { Tooltip } from '@/components/ui/Tooltip'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import type { Conversation } from '@/features/conversations/api'
 import { conversationTitle } from '@/features/conversations/names'
@@ -287,18 +289,21 @@ function HiddenRow({
       ) : (
         <span className={body}>{label}</span>
       )}
-      <button
-        type="button"
-        aria-label={t('more.showAgainName', { name })}
-        onClick={onShow}
-        className={cn(
-          'mr-1 h-6 shrink-0 cursor-pointer rounded-xs px-1.5 text-xs font-semibold text-secondary-text',
-          'transition-colors duration-(--duration-fast) ease-out hover:bg-glass-active',
-          'focus-visible:shadow-focus focus-visible:outline-none',
-        )}
-      >
-        {t('more.showAgain')}
-      </button>
+      {/* An icon, so that the name keeps the room in every language. */}
+      <Tooltip content={t('more.showAgain')}>
+        <button
+          type="button"
+          aria-label={t('more.showAgainName', { name })}
+          onClick={onShow}
+          className={cn(
+            'mr-1 grid size-6 shrink-0 cursor-pointer place-items-center rounded-xs text-secondary-text',
+            'transition-colors duration-(--duration-fast) ease-out hover:bg-glass-active',
+            'focus-visible:shadow-focus focus-visible:outline-none',
+          )}
+        >
+          <Eye aria-hidden className="size-3.5" />
+        </button>
+      </Tooltip>
     </div>
   )
 }
