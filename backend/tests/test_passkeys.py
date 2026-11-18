@@ -1092,3 +1092,48 @@ async def test_a_passkey_sign_in_counts_as_a_recent_second_step(
         "/auth/login", json={"email": owner.email, "password": PASSWORD}
     )
     assert (password.status_code, password.json()["code"]) == (401, "auth.two_step_required")
+
+
+# --- The operator -----------------------------------------------------------
+
+
+async def test_command_line_removes_the_passkeys_of_a_person(
+    api: Api, db: AsyncSession, world: World
+) -> None:
+    device, other_device = Authenticator(), Authenticator()
+    await add_passkey(world.editor, device)
+    await add_passkey(world.editor, other_device)
+    await add_passkey(world.viewer, Authenticator())
+    browser = api.client()
+    assert (await sign_in(browser, device)).status_code == 200
+
+    message = await cli.remove_passkeys(db, world.editor.email.upper())
+    await db.commit()
+
+    assert "removed: 2" in message
+    assert "ended: 1" in message
+    assert (await world.editor.client.get("/auth/passkeys")).json() == []
+    # The session opened with a passkey ended; the one opened with the password did not.
+    assert (await browser.get("/auth/me")).status_code == 401
+    assert (await world.editor.client.get("/auth/me")).status_code == 200
+    for lost in (device, other_device):
+        assert_refused(await sign_in(api.client(), lost))
+    assert len((await world.viewer.client.get("/auth/passkeys")).json()) == 1
+    login = await api.client().post(
+        "/auth/login", json={"email": world.editor.email, "password": PASSWORD}
+    )
+    assert login.status_code == 200
+    [event] = await api.audit(world.owner, action="user.remove_passkeys")
+    assert event["actor"] is None
+    assert (event["target_type"], event["target_id"]) == ("user", str(world.editor.id))
+    assert event["metadata"] == {
+        "email": world.editor.email,
+        "removed": 2,
+        "ended_sessions": 1,
+        "via": "cli",
+    }
+    assert "no passkeys" in await cli.remove_passkeys(db, world.editor.email)
+    with pytest.raises(cli.CommandError, match="No account"):
+        await cli.remove_passkeys(db, "nobody@example.com")
+    args = cli._parser().parse_args(["admin", "remove-passkeys", "a@example.com"])
+    assert (args.command, args.email) == ("remove-passkeys", "a@example.com")
