@@ -414,7 +414,7 @@ export function PersonEditor({ prop, value, initial, onChange, onClose }: Editor
             key={id}
             className="inline-flex h-6 items-center gap-1 rounded-xs bg-muted pr-1 pl-0.5 text-xs font-medium"
           >
-            <Avatar name={name} size="xs" decorative />
+            <Avatar name={name} userId={id} size="xs" decorative />
             {name}
             <button
               type="button"
@@ -442,7 +442,7 @@ export function PersonEditor({ prop, value, initial, onChange, onClose }: Editor
           }}
           className={itemClasses}
         >
-          <Avatar name={person.name} size="xs" decorative />
+          <Avatar name={person.name} userId={person.id} size="xs" decorative />
           <span className="min-w-0 flex-1 truncate">
             {person.name}
             {person.id === me.id ? (

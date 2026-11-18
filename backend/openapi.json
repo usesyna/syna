@@ -2988,6 +2988,27 @@
         "title": "AutomationRunQueued",
         "type": "object"
       },
+      "AvatarOut": {
+        "properties": {
+          "avatar_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where the caller's photo is served, with its version; null for initials.",
+            "title": "Avatar Url"
+          }
+        },
+        "required": [
+          "avatar_url"
+        ],
+        "title": "AvatarOut",
+        "type": "object"
+      },
       "AwayUpdate": {
         "properties": {
           "away": {
@@ -3073,6 +3094,21 @@
           "file"
         ],
         "title": "Body_create_import",
+        "type": "object"
+      },
+      "Body_set_my_avatar": {
+        "properties": {
+          "image": {
+            "contentMediaType": "application/octet-stream",
+            "description": "A PNG, JPEG or WebP image.",
+            "title": "Image",
+            "type": "string"
+          }
+        },
+        "required": [
+          "image"
+        ],
+        "title": "Body_set_my_avatar",
         "type": "object"
       },
       "Body_upload_attachment": {
@@ -6555,6 +6591,18 @@
       },
       "Contact": {
         "properties": {
+          "avatar_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The person's profile photo, or null for their initials.",
+            "title": "Avatar Url"
+          },
           "is_guest": {
             "title": "Is Guest",
             "type": "boolean"
@@ -6603,6 +6651,7 @@
         "required": [
           "user_id",
           "name",
+          "avatar_url",
           "is_guest",
           "presence",
           "status",
@@ -13250,6 +13299,18 @@
             "title": "Account Active",
             "type": "boolean"
           },
+          "avatar_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The person's profile photo, or null for their initials.",
+            "title": "Avatar Url"
+          },
           "clearance_rank": {
             "description": "2147483647 for owners, whose clearance is unlimited.",
             "title": "Clearance Rank",
@@ -13285,6 +13346,7 @@
           "user_id",
           "email",
           "name",
+          "avatar_url",
           "role",
           "clearance_rank",
           "status",
@@ -23331,6 +23393,18 @@
       },
       "UserOut": {
         "properties": {
+          "avatar_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The person's profile photo, or null for their initials.",
+            "title": "Avatar Url"
+          },
           "email": {
             "title": "Email",
             "type": "string"
@@ -23378,6 +23452,7 @@
           "id",
           "email",
           "name",
+          "avatar_url",
           "is_instance_admin",
           "language",
           "two_step_enabled",
@@ -26559,6 +26634,144 @@
           }
         ],
         "summary": "Update Profile",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/me/avatar": {
+      "delete": {
+        "description": "Remove the caller's profile photo: their initials are drawn again.",
+        "operationId": "remove_my_avatar",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AvatarOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Remove My Avatar",
+        "tags": [
+          "auth"
+        ]
+      },
+      "put": {
+        "description": "Set the caller's profile photo: PNG, JPEG or WebP, recognized from its content, at\nmost 512 KB and 1024 pixels on each side. The web app sends a square 512 x 512 crop.",
+        "operationId": "set_my_avatar",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_set_my_avatar"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AvatarOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The content is too large."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many attempts: retry after `params.retry_after` seconds."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Set My Avatar",
         "tags": [
           "auth"
         ]
@@ -51945,6 +52158,105 @@
         "summary": "Suggest Memory",
         "tags": [
           "search"
+        ]
+      }
+    },
+    "/api/v1/users/{user_id}/avatar": {
+      "get": {
+        "description": "The person's profile photo, for whoever sees them: the members of a workspace they\nshare, and a guest only the people of conversations the guest can read now. Anyone else,\nand a person without a photo, gets the same 404.",
+        "operationId": "get_user_avatar",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "User Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The photo's version.",
+            "in": "query",
+            "name": "v",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The photo's version.",
+              "title": "V"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "image/jpeg": {},
+              "image/png": {},
+              "image/webp": {}
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Get User Avatar",
+        "tags": [
+          "auth"
         ]
       }
     },

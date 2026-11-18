@@ -292,7 +292,7 @@ function BoardView({
       {people.length > 0 ? (
         <TopBarSlot slot="presence">
           <Presence
-            people={people.map((person) => ({ name: person.name }))}
+            people={people.map((person) => ({ name: person.name, userId: person.id }))}
             label={presenceLabel}
             labelClassName="hidden min-[1240px]:inline"
           />

@@ -74,6 +74,9 @@ class MemberOut(BaseModel):
     user_id: uuid.UUID
     email: str
     name: str
+    avatar_url: str | None = Field(
+        default=None, description="The person's profile photo, or null for their initials."
+    )
     role: Role
     clearance_rank: ClearanceRank
     status: MembershipStatus = Field(description="A suspended member has no access.")

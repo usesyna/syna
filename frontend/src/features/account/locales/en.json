@@ -20,6 +20,33 @@
     "admin": "You look after this Syna instance: its people, settings and backups.",
     "adminBadge": "Instance admin"
   },
+  "photo": {
+    "title": "Photo",
+    "lead": "A face makes a busy thread easier to follow. Everyone who sees you in Syna sees it.",
+    "upload": "Upload a photo",
+    "change": "Change",
+    "remove": "Remove",
+    "help": "PNG, JPEG or WebP, chosen or dropped here. You frame it next.",
+    "drop": "Drop the image to use it",
+    "saved": "Photo saved",
+    "removed": "Photo removed",
+    "undo": "Undo",
+    "crop": {
+      "title": "Frame your photo",
+      "hint": "Drag to move it. Zoom with the slider, or pinch on a phone.",
+      "area": "Photo position. Arrow keys move it, plus and minus zoom.",
+      "zoom": "Zoom",
+      "preview": "How others see it",
+      "save": "Save photo"
+    },
+    "errors": {
+      "invalidImage": "This file is not an image Syna can read. Use a PNG, JPEG or WebP.",
+      "sourceTooLarge": "This file is too large to open: at most {{mb}} MB.",
+      "tooLarge": "The photo is too large: at most {{kb}} KB.",
+      "tooManyPixels": "The photo is too big: at most {{pixels}} by {{pixels}} pixels.",
+      "throttled": "Too many photos in a short time. Try again in {{seconds}} seconds."
+    }
+  },
   "language": {
     "title": "Language",
     "lead": "The language Syna speaks to you. It follows you to every browser you sign in from.",

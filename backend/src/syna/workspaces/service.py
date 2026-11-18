@@ -406,6 +406,10 @@ def _member_out(member: WorkspaceMember, user: User) -> MemberOut:
         user_id=user.id,
         email=user.email,
         name=user.name,
+        # Who has no access shows initials, as the photo is served only to who sees them.
+        avatar_url=user.avatar_url
+        if user.is_active and member.status is MembershipStatus.ACTIVE
+        else None,
         role=member.role,
         clearance_rank=_effective_clearance(member),
         status=member.status,

@@ -484,6 +484,7 @@ function Intro({
             <Avatar
               key={id}
               name={people.name(id) ?? '?'}
+              userId={id}
               size="lg"
               className={cn('size-12 text-base', index > 0 && '-ml-2 ring-2 ring-surface')}
               decorative

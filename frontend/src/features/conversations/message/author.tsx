@@ -94,7 +94,9 @@ const iconSizes: Record<AvatarSize, string> = {
  * and the assistant are quiet squares, so that a glance tells them apart.
  */
 export function AuthorAvatar({ author, size = 'lg' }: { author: Author; size?: AvatarSize }) {
-  if (author.kind === 'person') return <Avatar name={author.name} size={size} decorative />
+  if (author.kind === 'person') {
+    return <Avatar name={author.name} userId={author.userId} size={size} decorative />
+  }
   if (author.kind === 'assistant' || author.kind === 'system') {
     return (
       <span aria-hidden className={cn(tile, tileSizes[size], 'bg-mark-tile text-on-mark-tile')}>

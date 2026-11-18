@@ -86,6 +86,7 @@ export function ConversationHeader({
 
   const memberPeople = (members ?? []).slice(0, 3).map((member) => ({
     name: people.name(member.user_id) ?? t('people.someone'),
+    userId: member.user_id,
   }))
 
   const setPreference = (body: { notify?: NotifyLevel; muted?: boolean }) =>

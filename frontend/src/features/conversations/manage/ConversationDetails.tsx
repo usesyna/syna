@@ -436,7 +436,7 @@ function Members({
           return (
             <li key={member.user_id} className="flex min-h-12 items-center gap-3 px-3 py-1.5">
               <span className="relative">
-                <Avatar name={name} decorative />
+                <Avatar name={name} userId={member.user_id} decorative />
                 <PresenceDot
                   presence={people.presence(member.user_id)}
                   paused={Boolean(people.paused(member.user_id))}

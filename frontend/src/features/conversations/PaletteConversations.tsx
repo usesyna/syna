@@ -13,7 +13,7 @@ import type {
 import { useCurrentWorkspace } from '@/features/shell/WorkspaceContext'
 import { paths } from '@/lib/paths'
 import { useConversations, usePeople } from './api'
-import { conversationTitle } from './names'
+import { conversationTitle, peerOf } from './names'
 
 const MAX_CONVERSATIONS = 6
 const MAX_PEOPLE = 4
@@ -58,7 +58,7 @@ function useConversationResults(query: string): PaletteCommand[] {
         group: t('palette.goTo'),
         icon:
           conversation.kind !== 'channel' ? (
-            <Avatar name={title} size="xs" decorative />
+            <Avatar name={title} userId={peerOf(conversation, me.id)} size="xs" decorative />
           ) : conversation.is_private ? (
             <Lock aria-hidden />
           ) : (
@@ -94,7 +94,7 @@ function useConversationResults(query: string): PaletteCommand[] {
         id: `write-${person.user_id}`,
         label: t('palette.messagePerson', { name: person.name }),
         group: t('palette.writeTo'),
-        icon: <Avatar name={person.name} size="xs" decorative />,
+        icon: <Avatar name={person.name} userId={person.user_id} size="xs" decorative />,
         href: existing ? href : undefined,
         onSelect: () => void navigate(href),
       }

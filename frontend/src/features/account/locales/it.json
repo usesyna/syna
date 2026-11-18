@@ -20,6 +20,33 @@
     "admin": "Ti occupi di questa istanza di Syna: persone, impostazioni e backup.",
     "adminBadge": "Amministratore dell'istanza"
   },
+  "photo": {
+    "title": "Foto",
+    "lead": "Un volto rende più facile seguire una conversazione affollata. La vede chiunque ti veda in Syna.",
+    "upload": "Carica una foto",
+    "change": "Cambia",
+    "remove": "Rimuovi",
+    "help": "PNG, JPEG o WebP, scelta o trascinata qui. Subito dopo la inquadri.",
+    "drop": "Rilascia l'immagine per usarla",
+    "saved": "Foto salvata",
+    "removed": "Foto rimossa",
+    "undo": "Annulla",
+    "crop": {
+      "title": "Inquadra la foto",
+      "hint": "Trascinala per spostarla. Ingrandisci con il cursore, o con due dita sul telefono.",
+      "area": "Posizione della foto. Le frecce la spostano, più e meno cambiano lo zoom.",
+      "zoom": "Zoom",
+      "preview": "Come la vedono gli altri",
+      "save": "Salva la foto"
+    },
+    "errors": {
+      "invalidImage": "Questo file non è un'immagine che Syna sa leggere. Usa un PNG, un JPEG o un WebP.",
+      "sourceTooLarge": "Il file è troppo grande da aprire: al massimo {{mb}} MB.",
+      "tooLarge": "La foto è troppo pesante: al massimo {{kb}} KB.",
+      "tooManyPixels": "La foto è troppo grande: al massimo {{pixels}} per {{pixels}} pixel.",
+      "throttled": "Troppe foto in poco tempo. Riprova tra {{seconds}} secondi."
+    }
+  },
   "language": {
     "title": "Lingua",
     "lead": "La lingua in cui Syna ti parla. Ti segue in ogni browser da cui accedi.",

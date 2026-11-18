@@ -51,6 +51,8 @@ class User(UpdatedAtMixin, Base):
     # The person's own meeting link (a Zoom personal room), posted when they start a call
     # (``syna.messaging.calls``). Https, without credentials.
     meeting_link: Mapped[str | None] = mapped_column(String(1000))
+    # The storage key of the person's profile photo (``syna.avatars``), or NULL for initials.
+    avatar_key: Mapped[str | None] = mapped_column(String(200))
     # Two-step verification (``syna.auth.two_step``). The secret is encrypted with
     # ``syna.crypto``; it is set and inactive while the person is setting it up.
     totp_secret: Mapped[str | None] = mapped_column(Text)
@@ -65,6 +67,18 @@ class User(UpdatedAtMixin, Base):
     @property
     def has_password(self) -> bool:
         return self.password_hash is not None
+
+    @property
+    def avatar_url(self) -> str | None:
+        return avatar_url(self.id, self.avatar_key)
+
+
+def avatar_url(user_id: uuid.UUID, avatar_key: str | None) -> str | None:
+    """Where the person's photo is served, with its version: a new photo, a new address."""
+    if avatar_key is None:
+        return None
+    version = avatar_key.rpartition("/")[2].partition("-")[0]
+    return f"/api/v1/users/{user_id}/avatar?v={version}"
 
 
 class SessionMethod(enum.StrEnum):

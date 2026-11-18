@@ -60,7 +60,7 @@ import { browserTimeZone, PAUSE_FOR, pauseUntil } from './time'
 import type { PauseFor } from './time'
 
 export interface UserMenuProps {
-  user: { name: string; role: string; identity?: Identity }
+  user: { name: string; role: string; identity?: Identity; userId?: string }
   onOpenSettings?: () => void
   /** For a member who manages nothing: the people of the workspace and connecting an agent. */
   onOpenPeople?: () => void
@@ -222,7 +222,13 @@ function OwnAvatar({
 }) {
   return (
     <span className="relative inline-flex shrink-0">
-      <Avatar name={menu.user.name} identity={menu.user.identity} size={size} decorative />
+      <Avatar
+        name={menu.user.name}
+        userId={menu.user.userId}
+        identity={menu.user.identity}
+        size={size}
+        decorative
+      />
       <PresenceDot
         presence={menu.state.presence === 'away' ? 'away' : 'online'}
         paused={Boolean(menu.state.pausedUntil)}
