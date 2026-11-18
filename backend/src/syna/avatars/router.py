@@ -33,7 +33,6 @@ async def set_my_avatar(
     """Set the caller's profile photo: PNG, JPEG or WebP, recognized from its content, at
     most 512 KB and 1024 pixels on each side. The web app sends a square 512 x 512 crop."""
     user = await service.set_photo(session, principal.user_id, image)
-    await session.commit()
     return AvatarOut(avatar_url=user.avatar_url)
 
 

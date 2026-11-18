@@ -8,6 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.auth.models import User
+from syna.avatars import service
 from syna.avatars.service import jpeg_size, photo_type
 from syna.config import get_settings
 
@@ -179,6 +180,28 @@ async def test_replacing_or_removing_deletes_the_old_file(
     assert (await world.viewer.client.get(second)).status_code == 404
     # Removing again changes nothing.
     assert (await world.editor.client.delete("/auth/me/avatar")).status_code == 200
+
+
+async def test_an_upload_that_fails_leaves_no_file(
+    world: World, storage_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def failing(session: AsyncSession, user: User) -> None:
+        raise RuntimeError("the change failed after the file was written")
+
+    async def failing_commit(session: AsyncSession, user: User) -> None:
+        async def commit() -> None:
+            raise RuntimeError("the commit failed")
+
+        monkeypatch.setattr(session, "commit", commit)
+
+    for announce in (failing, failing_commit):
+        with monkeypatch.context() as patch:
+            patch.setattr(service, "_announce", announce)
+            with pytest.raises(RuntimeError):
+                await upload(world.editor, webp())
+        assert not stored(storage_dir), announce.__name__
+    me = (await world.editor.client.get("/auth/me")).json()["user"]
+    assert me["avatar_url"] is None
 
 
 async def test_a_deactivated_account_leaves_no_photo(

@@ -99,6 +99,7 @@ async def _forget(session: AsyncSession, user: User) -> None:
 
 
 async def set_photo(session: AsyncSession, user_id: uuid.UUID, upload: UploadFile) -> User:
+    """Store the photo and commit; the file is deleted again when the change fails."""
     wait = uploads.hit(str(user_id))
     if wait is not None:
         raise ApiError(
@@ -133,11 +134,17 @@ async def set_photo(session: AsyncSession, user_id: uuid.UUID, upload: UploadFil
         yield data
 
     await get_storage().write(key, chunks())
-    await _forget(session, user)
-    user.avatar_key = key
-    await session.flush()
-    await events.emit(session, "user.set_avatar", target_type="user", target_id=user.id)
-    await _announce(session, user)
+    try:
+        await _forget(session, user)
+        user.avatar_key = key
+        await session.flush()
+        await events.emit(session, "user.set_avatar", target_type="user", target_id=user.id)
+        await _announce(session, user)
+        await session.commit()
+    except BaseException:
+        # Nothing records the new file once the change is rolled back.
+        await get_storage().delete(key)
+        raise
     return user
 
 
