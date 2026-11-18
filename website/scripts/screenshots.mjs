@@ -136,14 +136,15 @@ async function shootAround(page, target, slot, margin = 32) {
 const slots = {
   // The hero: a page as a reader with Internal clearance sees it, a citation's preview open.
   async 'page-citation'() {
-    const s = await signIn(PRIYA, { width: 1440, height: 860 });
+    const s = await signIn(PRIYA, { width: 1440, height: 590 });
     await open(s.page, await s.pageUrl('Dispatch 3.0 launch plan'));
     const citation = s.page.getByText('Call with Harbourline ops: rollout order').first();
     await citation.scrollIntoViewIfNeeded();
     // The citation low in the window, so that its preview opens above it and the restricted
-    // link on the next line stays in view.
+    // link on the next line stays in view; the window is short enough that the wide dates
+    // table above is scrolled away.
     const top = await citation.evaluate((node) => node.getBoundingClientRect().top);
-    await s.page.locator('main').evaluate((main, by) => main.scrollBy(0, by), top - 740);
+    await s.page.locator('main').evaluate((main, by) => main.scrollBy(0, by), top - 400);
     await settle(s.page);
     await quiet(s.page);
     await citation.hover();
@@ -160,6 +161,9 @@ const slots = {
     const saved = items.find((c) => c.title === 'When is Dispatch 3.0 generally available?');
     if (!saved) throw new Error('The saved conversation of the sample is missing.');
     await open(s.page, `${s.ws}/ask/${saved.id}`);
+    // The sample has no model provider: hide the notice that says so, as a person may.
+    const hide = s.page.getByRole('button', { name: 'Hide this notice' });
+    if (await hide.isVisible()) await hide.click();
     // The conversation opens on its latest turn: show it from the first question.
     await s.page.locator('main').evaluate((main) => main.scrollTo(0, 0));
     await settle(s.page);
@@ -209,6 +213,44 @@ const slots = {
     await open(s.page, `${s.ws}/sources`);
     await quiet(s.page);
     await shoot(sheet(s.page), 'connection-health');
+    await s.context.close();
+  },
+
+  // The Sources tab of one project: its own connection, "Connect a source" above it.
+  async 'project-sources'() {
+    const s = await signIn(MAYA, { width: 1020, height: 560 });
+    await open(s.page, `${s.ws}/p/${s.project('Engineering').slug}/sources`);
+    await quiet(s.page);
+    await shoot(sheet(s.page), 'project-sources');
+    await s.context.close();
+  },
+
+  // Account, Security, the Passkeys section with one passkey. When the person has none yet,
+  // one is added with a virtual authenticator of the browser and named after the device.
+  async passkeys() {
+    const s = await signIn(MAYA, { width: 1020, height: 900 });
+    const cdp = await s.context.newCDPSession(s.page);
+    await cdp.send('WebAuthn.enable');
+    await cdp.send('WebAuthn.addVirtualAuthenticator', {
+      options: { protocol: 'ctap2', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true },
+    });
+    await open(s.page, '/account/security');
+    const section = s.page.locator('section').filter({ has: s.page.getByRole('heading', { name: 'Passkeys' }) });
+    if (await section.getByText('No passkeys yet.').isVisible()) {
+      await section.getByRole('button', { name: 'Add a passkey' }).click();
+      const dialog = s.page.getByRole('dialog');
+      await dialog.getByLabel('Your password').fill(password(MAYA));
+      await dialog.getByRole('button', { name: 'Continue' }).click();
+      const name = dialog.getByLabel('Name');
+      await name.waitFor();
+      await name.fill('Work laptop');
+      await dialog.getByRole('button', { name: 'Done' }).click();
+      await dialog.waitFor({ state: 'hidden' });
+      await open(s.page, '/account/security');
+    }
+    await section.scrollIntoViewIfNeeded();
+    await quiet(s.page);
+    await shootAround(s.page, section, 'passkeys');
     await s.context.close();
   },
 
