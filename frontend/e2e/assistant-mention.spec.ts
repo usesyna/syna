@@ -147,9 +147,9 @@ test.beforeAll(async ({ browser }) => {
 
 test.afterAll(async () => {
   letGo()
-  await adaContext.close()
-  await new Promise((resolve) => gate.close(resolve))
-  await fake.close()
+  await adaContext?.close()
+  if (gate) await new Promise((resolve) => gate.close(resolve))
+  await fake?.close()
 })
 
 test('the @ menu offers Syna first; the thread shows it answering, then the answer with sources', async () => {

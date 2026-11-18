@@ -100,9 +100,9 @@ test.beforeAll(async ({ browser }) => {
 })
 
 test.afterAll(async () => {
-  await irisContext.close()
-  await ottoContext.close()
-  await admin.close()
+  await irisContext?.close()
+  await ottoContext?.close()
+  await admin?.close()
 })
 
 test('a person frames a photo and everyone who sees her sees it at once', async () => {

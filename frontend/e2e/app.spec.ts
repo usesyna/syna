@@ -21,7 +21,7 @@ test.beforeAll(async ({ browser }) => {
 })
 
 test.afterAll(async () => {
-  await context.close()
+  await context?.close()
 })
 
 async function signIn(target: Page, person: { email: string; password: string }) {

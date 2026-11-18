@@ -155,9 +155,9 @@ test.beforeAll(async ({ browser }) => {
 })
 
 test.afterAll(async () => {
-  await adaContext.close()
-  await maryContext.close()
-  await fake.close()
+  await adaContext?.close()
+  await maryContext?.close()
+  await fake?.close()
 })
 
 test('the screen opens ready to type, says what it does and that it only uses what you can read', async () => {

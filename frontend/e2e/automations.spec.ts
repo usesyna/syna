@@ -101,8 +101,8 @@ test.beforeAll(async ({ browser }) => {
 })
 
 test.afterAll(async () => {
-  await context.close()
-  model.kill()
+  await context?.close()
+  model?.kill()
 })
 
 async function setUpModel() {
