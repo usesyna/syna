@@ -21211,6 +21211,18 @@
             "title": "Chunk Id",
             "type": "string"
           },
+          "icon": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The emoji of the page the item mirrors, when it has one.",
+            "title": "Icon"
+          },
           "item_id": {
             "format": "uuid",
             "title": "Item Id",
@@ -21357,7 +21369,8 @@
           "origin",
           "verified",
           "snippet",
-          "score"
+          "score",
+          "icon"
         ],
         "title": "SearchHitOut",
         "type": "object"
@@ -22257,6 +22270,18 @@
       },
       "SuggestionOut": {
         "properties": {
+          "icon": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The emoji of the page the item mirrors, when it has one.",
+            "title": "Icon"
+          },
           "item_id": {
             "format": "uuid",
             "title": "Item Id",
@@ -22371,7 +22396,8 @@
           "level_rank",
           "private",
           "origin",
-          "verified"
+          "verified",
+          "icon"
         ],
         "title": "SuggestionOut",
         "type": "object"

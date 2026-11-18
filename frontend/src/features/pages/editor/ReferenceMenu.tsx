@@ -13,7 +13,7 @@ import { ItemIcon, ItemLevel, useTypeName } from '@/features/memories/marks'
 import { suggest, suggestionPlace } from '@/features/search/api'
 import type { MemoryKind } from '@/features/search/api'
 import { cn } from '@/lib/cn'
-import { knownPageIcon, pageKeys } from '../api'
+import { pageKeys } from '../api'
 import { PageIcon } from '../PageIcon'
 import { recentPageIds } from '../recent'
 import { useReferences } from './references'
@@ -127,7 +127,7 @@ export function ReferenceMenu() {
                   target: 'page',
                   id: item.page_id,
                   title: item.title,
-                  pageIcon: knownPageIcon(queryClient, item.page_id),
+                  pageIcon: item.icon,
                   group: t('references.pages'),
                   projectId: item.project_id,
                   place: suggestionPlace(item, workspace.id),

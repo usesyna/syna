@@ -99,17 +99,6 @@ function updateLists(
 }
 
 /** Renames and icon changes show in the tree and the page before the server confirms. */
-/**
- * The icon of a page as far as this tab already knows it, from the page or the tree, for
- * lists whose answer does not carry it (search suggestions).
- */
-export function knownPageIcon(queryClient: QueryClient, pageId: string): string | null {
-  const page = queryClient.getQueryData<PageOut>(pageKeys.page(pageId))
-  if (page) return page.icon
-  const node = findNode(queryClient, pageId)
-  return node && isPageNode(node) ? node.icon : null
-}
-
 function patchNode(queryClient: QueryClient, pageId: string, patch: Partial<PageNode>): void {
   updateLists(queryClient, (list) =>
     list.map((node) => (node.id === pageId && isPageNode(node) ? { ...node, ...patch } : node)),

@@ -1,11 +1,9 @@
-import { useQueryClient } from '@tanstack/react-query'
 import { History, Search } from 'lucide-react'
 import { useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'
 import { iconSm } from '@/components/ui/icon'
 import { ItemIcon, useTypeName } from '@/features/memories/marks'
-import { knownPageIcon } from '@/features/pages/api'
 import { PageIcon } from '@/features/pages/PageIcon'
 import type { PaletteCommand, PaletteSearchProps } from '@/features/shell/CommandPalette'
 import { useCurrentWorkspace } from '@/features/shell/WorkspaceContext'
@@ -25,7 +23,6 @@ export function PaletteSearch({ query, onResults }: PaletteSearchProps) {
   const workspace = useCurrentWorkspace()
   const navigate = useNavigate()
   const typeName = useTypeName()
-  const queryClient = useQueryClient()
   const linkTo = useTargetLinks([workspace.id])
   const typed = query.trim()
   const settled = useDebouncedValue(typed, TYPING_MS)
@@ -77,11 +74,7 @@ export function PaletteSearch({ query, onResults }: PaletteSearchProps) {
         icon: board ? (
           <BoardIcon className={iconSm} />
         ) : page ? (
-          <PageIcon
-            kind="doc"
-            icon={item.page_id ? knownPageIcon(queryClient, item.page_id) : null}
-            className={iconSm}
-          />
+          <PageIcon kind="doc" icon={item.icon} className={iconSm} />
         ) : (
           <ItemIcon item={item} className={iconSm} />
         ),

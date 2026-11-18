@@ -77,6 +77,7 @@ from syna.extensions import registry
 from syna.llm import settings as llm_settings
 from syna.memory import access
 from syna.memory.models import FactOrigin, MemoryItem, MemoryKind, mirrored
+from syna.pages.models import Page
 from syna.permissions import Principal, Role
 from syna.search.models import MemoryChunk, Vector
 from syna.search.text import (
@@ -204,6 +205,8 @@ class SearchHit:
     verified: bool
     snippet: list[SnippetPart]
     score: float
+    # The emoji of the page the hit mirrors.
+    icon: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -834,10 +837,31 @@ async def search(
         workspaces=_counted(Counter(row.workspace_id for row in shown), workspace_names),
     )
     terms = _highlighted(query, match)
+    icons = await _page_icons(session, page)
     hits = [
-        _hit(row, ranked[row.position].score, terms, project_names, workspace_names) for row in page
+        _hit(row, ranked[row.position].score, terms, project_names, workspace_names, icons)
+        for row in page
     ]
     return SearchResults(hits, mode, notice, next_cursor, facets)
+
+
+async def _page_icons(session: AsyncSession, rows: Sequence) -> dict[uuid.UUID, str]:
+    """The icons of the pages that these readable hits mirror and already name.
+
+    Only a page the hit names, in the hit's own project and not in the trash: the
+    item was read through the caller's visibility, so its page is one they read.
+    """
+    named = {(mirrored(row).page_id, row.project_id) for row in rows if mirrored(row).page_id}
+    if not named:
+        return {}
+    found = await session.execute(
+        select(Page.id, Page.project_id, Page.icon).where(
+            Page.id.in_({page_id for page_id, _ in named}),
+            Page.icon.is_not(None),
+            Page.trashed_at.is_(None),
+        )
+    )
+    return {page_id: icon for page_id, project_id, icon in found if (page_id, project_id) in named}
 
 
 _HIT_COLUMNS = (
@@ -915,6 +939,7 @@ def _hit(
     terms: list[str],
     project_names: dict[uuid.UUID, str],
     workspace_names: dict[uuid.UUID, str],
+    icons: dict[uuid.UUID, str],
 ) -> SearchHit:
     return SearchHit(
         item_id=row.item_id,
@@ -938,6 +963,7 @@ def _hit(
         verified=row.verified,
         snippet=snippet(row.body, terms),
         score=score,
+        icon=icons.get(mirrored(row).page_id) if mirrored(row).page_id else None,
     )
 
 
@@ -1250,6 +1276,8 @@ class Suggestion:
     private: bool
     origin: FactOrigin | None
     verified: bool
+    # The emoji of the page the item mirrors.
+    icon: str | None = None
 
 
 async def suggest(
@@ -1294,6 +1322,7 @@ async def suggest(
         .limit(min(limit, MAX_SUGGESTIONS))
     )
     items = list(rows)
+    icons = await _page_icons(session, items)
     workspace_names = {workspace.id: workspace.name for workspace in workspaces}
     project_names = dict(
         (
@@ -1322,6 +1351,7 @@ async def suggest(
             private=item.audience_id is not None,
             origin=item.origin,
             verified=item.verified,
+            icon=icons.get(mirrored(item).page_id) if mirrored(item).page_id else None,
         )
         for item in items
     ]
