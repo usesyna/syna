@@ -40,7 +40,7 @@ Point at the space above the title and choose **Add icon**, or choose **Add icon
 
 ## Write together
 
-Everyone who opens a page joins the same live session and sees the others' changes as they type, with their cursors. A page holds up to 16 MB of content, and a single change is limited to 4 MB. An operator can change both limits (`SYNA_REALTIME_MAX_DOCUMENT_BYTES` and `SYNA_REALTIME_MAX_UPDATE_BYTES`).
+Everyone who opens a page joins the same live session and sees the others' changes as they type, with their cursors. Undo and redo take back your own changes of this session, never another person's: ⌘Z and ⇧⌘Z on a Mac, Ctrl+Z and Ctrl+Shift+Z or Ctrl+Y elsewhere. A page holds up to 16 MB of content, and a single change is limited to 4 MB. An operator can change both limits (`SYNA_REALTIME_MAX_DOCUMENT_BYTES` and `SYNA_REALTIME_MAX_UPDATE_BYTES`).
 
 The text of a page reaches the memory a few seconds after an edit. A change of level, project or trash state reaches it at once, so search never shows a page to someone who no longer has access to it.
 
