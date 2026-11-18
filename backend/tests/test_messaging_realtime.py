@@ -693,6 +693,38 @@ async def test_away_by_hand_is_announced_as_presence(
         assert seen == expected, name
 
 
+async def test_presence_reaches_a_workspace_that_requires_two_step(
+    world: World, streams: Streams, db: AsyncSession
+) -> None:
+    # The owner and the admin share only Acme; the viewer has not set two-step up.
+    await enrol(world.owner)
+    await enrol(world.admin)
+    required = await world.owner.client.patch(
+        f"/workspaces/{world.acme}/settings", json={"require_two_step": True}
+    )
+    assert required.status_code == 200, required.text
+    watchers = {"owner": world.owner, "viewer": world.viewer}
+    connected = {name: await streams.connect(actor) for name, actor in watchers.items()}
+    await streams.connect(world.admin)
+
+    await world.admin.client.put("/auth/me/away", json={"away": True})
+    await world.admin.client.put("/auth/me/away", json={"away": False})
+
+    await realtime.publish(
+        db, "test.end", {}, realtime.to_users(actor.id for actor in watchers.values())
+    )
+    await db.commit()
+    for name, stream in connected.items():
+        seen = [
+            frame["data"]["presence"]
+            for frame in await stream.until("test.end")
+            if frame["type"] == "presence.changed"
+            and frame["data"]["user_id"] == str(world.admin.id)
+        ]
+        expected = [] if name == "viewer" else ["online", "away", "online"]
+        assert seen == expected, name
+
+
 async def test_a_session_without_two_step_gets_nothing_of_a_workspace_that_requires_it(
     world: World, streams: Streams, db: AsyncSession
 ) -> None:

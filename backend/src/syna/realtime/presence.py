@@ -76,7 +76,10 @@ async def _announce_change(session: AsyncSession, user_id: uuid.UUID, before: Pr
     after = (await presence_of(session, [user_id]))[user_id]
     if after == before:
         return
-    workspaces = permissions.workspace_scope(Principal(user_id=user_id), guests=True).subquery()
+    # Every workspace where the membership gives access, whatever the person signed in with:
+    # a stream whose session does not satisfy a workspace's two-step requirement gets none.
+    person = Principal(user_id=user_id, two_step_verified=True)
+    workspaces = permissions.workspace_scope(person, guests=True).subquery()
     for workspace_id in await session.scalars(select(workspaces.c.workspace_id)):
         await publish_ephemeral(
             session,
