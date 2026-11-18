@@ -136,6 +136,9 @@ function DatabaseView({
   const [scroller, setScroller] = useState<HTMLDivElement | null>(null)
   const [moving, setMoving] = useState(false)
   const [importing, setImporting] = useState(false)
+  // The icon entry of the menu opens the picker once the menu has closed.
+  const [iconOpen, setIconOpen] = useState(false)
+  const iconFromMenu = useRef(false)
 
   // --- People ------------------------------------------------------------------
 
@@ -339,7 +342,15 @@ function DatabaseView({
               <DropdownMenuTrigger asChild>
                 <IconButton label={t('database.actions')} icon={<Ellipsis aria-hidden />} />
               </DropdownMenuTrigger>
-              <DropdownMenuContent align="end">
+              <DropdownMenuContent
+                align="end"
+                onCloseAutoFocus={(event) => {
+                  if (!iconFromMenu.current) return
+                  iconFromMenu.current = false
+                  event.preventDefault()
+                  setIconOpen(true)
+                }}
+              >
                 {canEdit && !phoneScreen ? (
                   <>
                     <FullWidthItem
@@ -351,12 +362,22 @@ function DatabaseView({
                   </>
                 ) : null}
                 {canEdit ? (
-                  <DropdownMenuItem
-                    icon={<Upload aria-hidden />}
-                    onSelect={() => setImporting(true)}
-                  >
-                    {t('csv.import')}
-                  </DropdownMenuItem>
+                  <>
+                    <DropdownMenuItem
+                      icon={<SmilePlus aria-hidden />}
+                      onSelect={() => {
+                        iconFromMenu.current = true
+                      }}
+                    >
+                      {database.icon ? t('database.changeIcon') : t('database.addIcon')}
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      icon={<Upload aria-hidden />}
+                      onSelect={() => setImporting(true)}
+                    >
+                      {t('csv.import')}
+                    </DropdownMenuItem>
+                  </>
                 ) : null}
                 <DropdownMenuItem
                   icon={<Download aria-hidden />}
@@ -394,7 +415,12 @@ function DatabaseView({
             data-database-scroller=""
           >
             <div className={cn('sticky left-0 mx-auto w-full', column)}>
-              <Header database={database} canEdit={canEdit} />
+              <Header
+                database={database}
+                canEdit={canEdit}
+                iconOpen={iconOpen}
+                onIconOpenChange={setIconOpen}
+              />
               <div className="px-4 sm:px-12">
                 <ViewTabs view={view} onSelect={selectView} />
                 <Toolbar />
@@ -434,7 +460,18 @@ function DatabaseView({
 }
 
 /** The title, icon and description of the database, edited in place. */
-function Header({ database, canEdit }: { database: Database; canEdit: boolean }) {
+function Header({
+  database,
+  canEdit,
+  iconOpen,
+  onIconOpenChange,
+}: {
+  database: Database
+  canEdit: boolean
+  /** The icon picker, also opened from the menu of the database. */
+  iconOpen: boolean
+  onIconOpenChange: (open: boolean) => void
+}) {
   const { t } = useTranslation('databases')
   const { actions } = useDatabaseContext()
   const location = useLocation()
@@ -468,7 +505,12 @@ function Header({ database, canEdit }: { database: Database; canEdit: boolean })
     <header className="group/header px-4 pt-8 pb-2 sm:px-12 sm:pt-10">
       {database.icon ? (
         canEdit ? (
-          <IconPicker value={database.icon} onChange={(icon) => void actions.update({ icon })}>
+          <IconPicker
+            value={database.icon}
+            onChange={(icon) => void actions.update({ icon })}
+            open={iconOpen}
+            onOpenChange={onIconOpenChange}
+          >
             <button
               type="button"
               aria-label={t('database.changeIcon')}
@@ -484,7 +526,12 @@ function Header({ database, canEdit }: { database: Database; canEdit: boolean })
         )
       ) : canEdit ? (
         <div className="-mt-6 mb-1 h-6">
-          <IconPicker value={null} onChange={(icon) => void actions.update({ icon })}>
+          <IconPicker
+            value={null}
+            onChange={(icon) => void actions.update({ icon })}
+            open={iconOpen}
+            onOpenChange={onIconOpenChange}
+          >
             <Button
               size="xs"
               variant="ghost"

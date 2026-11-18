@@ -122,6 +122,17 @@ test('a database gets the same picker', async () => {
   await page.keyboard.press('Enter')
   await expect(page.getByRole('button', { name: 'Change icon' })).toHaveText('🎯')
   await expect(treeRow(page, 'Tasks')).toContainText('🎯')
+
+  // Its menu has the same entry as a page's.
+  await page.getByRole('button', { name: 'Database actions' }).click()
+  await page.getByRole('menuitem', { name: 'Change icon' }).click()
+  await expect(picker(page)).toBeVisible()
+  await page.keyboard.type('rocket')
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('button', { name: 'Change icon' })).toHaveText('🚀')
+  await page.getByRole('button', { name: 'Database actions' }).click()
+  await expect(page.getByRole('menuitem', { name: 'Change icon' })).toBeVisible()
+  await page.keyboard.press('Escape')
   expect(problems).toEqual([])
 })
 
