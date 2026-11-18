@@ -20,12 +20,12 @@ import {
   useConnectorName,
 } from './parts'
 import { sourcePaths } from './paths'
-import { useSourceProject, useSourcesCrumbs } from './scope'
+import { useSourceTarget, useSourcesCrumbs } from './scope'
 
 export function CatalogPage() {
   const { t } = useTranslation('sources')
   const workspace = useCurrentWorkspace()
-  const project = useSourceProject()
+  const project = useSourceTarget()
   usePageTitle(...useSourcesCrumbs(), t('catalogue.title'))
   if (creatableScopes(workspace).length === 0) {
     return (
@@ -57,7 +57,7 @@ export function CatalogPage() {
 export function Catalogue({ compact = false }: { compact?: boolean }) {
   const { t } = useTranslation('sources')
   const workspace = useCurrentWorkspace()
-  const project = useSourceProject()?.slug
+  const project = useSourceTarget()?.slug
   const navigate = useNavigate()
   const connectors = useConnectors()
   const name = useConnectorName()

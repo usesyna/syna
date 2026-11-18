@@ -90,6 +90,15 @@ export function useSourceProject(): Project | null {
 }
 
 /**
+ * The project a source connected from here imports into to start with: the project of the
+ * page, when the person may import into it; otherwise none, and the setup asks.
+ */
+export function useSourceTarget(): Project | null {
+  const project = useSourceProject()
+  return project && targetProjects([project]).length > 0 ? project : null
+}
+
+/**
  * The first crumbs of a sources page of its own: the project it is about (or
  * "All projects"), then its Sources tab, which is the way back.
  */
