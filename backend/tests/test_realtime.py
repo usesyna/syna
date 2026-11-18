@@ -3,6 +3,7 @@
 import asyncio
 import base64
 import contextlib
+import importlib
 import json
 import uuid
 from collections.abc import Iterator
@@ -864,6 +865,44 @@ async def test_a_replay_checks_access_again_once_it_changes_during_the_replay(
     socket = Socket()
     await _greet(socket, connection, cursor)
     assert socket.types == ["hello", "test.first"]
+
+
+async def test_a_replay_checks_access_again_when_it_changes_while_being_checked(
+    world: World, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An answer about access that arrives after a revocation is not used: the event
+    waits for an answer given after it."""
+    from syna.realtime.hub import _greet
+
+    hub_module = importlib.import_module("syna.realtime.hub")
+
+    cursor = await publish(db, "test.start", realtime.to_users([world.editor.id]))
+    await publish(db, "test.acme", realtime.to_workspace(uuid.UUID(world.acme)))
+    connection = Connection(Principal(user_id=world.editor.id), "hash")
+    resolve = hub_module.resolve
+    revoked = []
+
+    async def resolving(session: AsyncSession, recipients: Recipients, user_ids: list) -> list:
+        found = await resolve(session, recipients, user_ids)
+        if not revoked:
+            # Suspended while this answer was on its way.
+            revoked.append(True)
+            await suspend_editor(db, world)
+            connection.revoke()
+        return found
+
+    monkeypatch.setattr(hub_module, "resolve", resolving)
+
+    class Socket:
+        def __init__(self) -> None:
+            self.types: list[str] = []
+
+        async def send_text(self, text: str) -> None:
+            self.types.append(json.loads(text)["type"])
+
+    socket = Socket()
+    await _greet(socket, connection, cursor)
+    assert (revoked, socket.types) == ([True], ["hello"])
 
 
 def test_every_change_that_can_end_access_to_an_event_rechecks_the_streams() -> None:

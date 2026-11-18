@@ -561,18 +561,10 @@ async def _greet(websocket: WebSocket, connection: Connection, cursor: int | Non
         position = cursor if resumed and cursor is not None else newest
         await websocket.send_text(frame("hello", hello, seq=cursor_of(position)))
         if resumed:
-            member_of: dict[Recipients, bool] = {}
-            epoch = connection.epoch
             for event in replay:
-                if epoch != connection.epoch:
-                    # Access may have been revoked while replaying: resolve again from now on.
-                    member_of, epoch = {}, connection.epoch
-                recipients = Recipients.from_json(event.recipients)
-                if recipients not in member_of:
-                    member_of[recipients] = bool(
-                        await resolve(session, recipients, [connection.user_id])
-                    ) and not await TwoStepHold(recipients).holds_out(session, connection)
-                if member_of[recipients]:
+                # As for a waiting frame: an answer given before a revocation that arrives
+                # meanwhile (also while it is awaited) is asked again.
+                if await _still_allowed(connection, Recipients.from_json(event.recipients)):
                     await websocket.send_text(event_frame(event))
     connection.last_seq = newest
 
