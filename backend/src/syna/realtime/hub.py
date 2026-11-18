@@ -46,7 +46,8 @@ logger = logging.getLogger("syna.realtime")
 
 # Close codes a client must tell apart.
 CLOSE_UNAUTHENTICATED = 4401  # no session, or the session has ended: sign in again
-CLOSE_SLOW_CONSUMER = 4408  # the client fell behind: reconnect with its cursor
+# The client fell behind, or a waiting frame could not be checked: reconnect with its cursor.
+CLOSE_SLOW_CONSUMER = 4408
 CLOSE_TRY_AGAIN = 1013  # the server cannot serve the stream right now
 CLOSE_TOO_MANY = 4429  # too many streams or frames from the person: do not reconnect at once
 
@@ -134,19 +135,29 @@ class Connection:
         self.rechecked = {}
 
 
-async def _still_allowed(connection: Connection, recipients: Recipients) -> bool:
-    """Whether a frame queued before the last revocation may still go to the connection."""
-    if recipients not in connection.rechecked:
-        epoch = connection.epoch
-        async with SessionLocal() as session:
-            allowed = bool(
-                await resolve(session, recipients, [connection.user_id])
-            ) and not await TwoStepHold(recipients).holds_out(session, connection)
-        if epoch != connection.epoch:
-            # Revoked again meanwhile: check with the access of now.
-            return await _still_allowed(connection, recipients)
+async def _still_allowed(
+    connection: Connection, recipients: Recipients, *, cached: bool = False
+) -> bool:
+    """Whether a frame for ``recipients`` may go to the connection by the access of now.
+
+    A frame waiting since a revocation is checked on its own when it is written: a
+    revocation committed meanwhile may not have been heard yet. ``cached`` (the replay of
+    a resuming client) uses again the answer given for the same audience since the last
+    revocation.
+    """
+    if cached and recipients in connection.rechecked:
+        return connection.rechecked[recipients]
+    epoch = connection.epoch
+    async with SessionLocal() as session:
+        allowed = bool(
+            await resolve(session, recipients, [connection.user_id])
+        ) and not await TwoStepHold(recipients).holds_out(session, connection)
+    if epoch != connection.epoch:
+        # Revoked again meanwhile: check with the access of now.
+        return await _still_allowed(connection, recipients, cached=cached)
+    if cached:
         connection.rechecked[recipients] = allowed
-    return connection.rechecked[recipients]
+    return allowed
 
 
 class TooManyConnections(Exception):
@@ -535,7 +546,11 @@ async def serve(websocket: WebSocket, hub: Hub) -> None:
 
 
 async def _greet(websocket: WebSocket, connection: Connection, cursor: int | None) -> None:
-    """Say hello and, when the client resumes from a cursor, replay what it missed."""
+    """Say hello and, when the client resumes from a cursor, replay what it missed.
+
+    The events are read first and their session left: checking access takes a session of
+    its own, and one held meanwhile by each resuming client could leave none in the pool.
+    """
     replay: list[RealtimeEvent] = []
     async with SessionLocal() as session:
         newest = await session.scalar(select(func.max(RealtimeEvent.seq))) or 0
@@ -553,19 +568,20 @@ async def _greet(websocket: WebSocket, connection: Connection, cursor: int | Non
                     )
                 )
                 resumed = len(replay) <= REPLAY_LIMIT
-        hello = {
-            "user_id": str(connection.user_id),
-            "resumed": resumed,
-            "heartbeat_interval": presence.HEARTBEAT_INTERVAL,
-        }
-        position = cursor if resumed and cursor is not None else newest
-        await websocket.send_text(frame("hello", hello, seq=cursor_of(position)))
-        if resumed:
-            for event in replay:
-                # As for a waiting frame: an answer given before a revocation that arrives
-                # meanwhile (also while it is awaited) is asked again.
-                if await _still_allowed(connection, Recipients.from_json(event.recipients)):
-                    await websocket.send_text(event_frame(event))
+    hello = {
+        "user_id": str(connection.user_id),
+        "resumed": resumed,
+        "heartbeat_interval": presence.HEARTBEAT_INTERVAL,
+    }
+    position = cursor if resumed and cursor is not None else newest
+    await websocket.send_text(frame("hello", hello, seq=cursor_of(position)))
+    if resumed:
+        for event in replay:
+            # As for a waiting frame: an answer given before a revocation that arrives
+            # meanwhile (also while it is awaited) is asked again.
+            recipients = Recipients.from_json(event.recipients)
+            if await _still_allowed(connection, recipients, cached=True):
+                await websocket.send_text(event_frame(event))
     connection.last_seq = newest
 
 
@@ -577,12 +593,17 @@ async def _write(websocket: WebSocket, connection: Connection) -> None:
             await websocket.close(code, reason)
             return
         seq, text, recipients, epoch = item
-        if (
-            recipients is not None
-            and epoch < connection.epoch
-            and not await _still_allowed(connection, recipients)
-        ):
-            continue
+        if recipients is not None and epoch < connection.epoch:
+            try:
+                allowed = await _still_allowed(connection, recipients)
+            except Exception:
+                # Never sent unchecked: the client reconnects and is replayed the frame from
+                # its cursor, checked then.
+                logger.exception("Could not check access to a waiting realtime frame")
+                connection.close(CLOSE_SLOW_CONSUMER, "Reconnect")
+                continue
+            if not allowed:
+                continue
         if seq is None or seq > connection.last_seq:
             await websocket.send_text(text)
 

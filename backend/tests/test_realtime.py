@@ -359,6 +359,71 @@ async def test_frames_waiting_while_a_delivery_is_tried_again_are_checked_again(
         assert '{"type":"test.acme"}' not in await written(waiting)
 
 
+async def test_each_frame_waiting_since_a_revocation_is_checked_when_it_is_written(
+    world: World, db: AsyncSession
+) -> None:
+    """A revocation committed while a frame is written may be heard only later: the next
+    frame for the same audience does not take the answer given for the first one."""
+    from syna.realtime.hub import _write
+
+    acme = realtime.to_workspace(uuid.UUID(world.acme))
+    connection = Connection(Principal(user_id=world.editor.id), "hash")
+    connection.send('{"type":"test.first"}', None, acme)
+    connection.send('{"type":"test.second"}', None, acme)
+    connection.revoke()
+    connection.queue.put_nowait(None)
+
+    class Socket:
+        def __init__(self) -> None:
+            self.types: list[str] = []
+
+        async def send_text(self, text: str) -> None:
+            self.types.append(json.loads(text)["type"])
+            await suspend_editor(db, world)
+
+        async def close(self, code: int, reason: str) -> None:
+            pass
+
+    socket = Socket()
+    await _write(socket, connection)
+    assert socket.types == ["test.first"]
+
+
+async def test_a_stream_whose_waiting_frame_cannot_be_checked_resumes_from_its_cursor(
+    world: World, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The frame is not sent unchecked: the stream ends with the code after which the
+    client reconnects at once and is replayed what it missed."""
+    from syna.realtime.hub import CLOSE_SLOW_CONSUMER, _write
+
+    hub_module = importlib.import_module("syna.realtime.hub")
+
+    async def unreachable(*args: object) -> set:
+        raise OperationalError("SELECT", {}, Exception("the server closed the connection"))
+
+    monkeypatch.setattr(hub_module, "resolve", unreachable)
+    connection = Connection(Principal(user_id=world.editor.id), "hash")
+    connection.send('{"type":"test.acme"}', None, realtime.to_workspace(uuid.UUID(world.acme)))
+    connection.revoke()
+    connection.send('{"type":"test.after"}')
+
+    class Socket:
+        def __init__(self) -> None:
+            self.sent: list[object] = []
+
+        async def send_text(self, text: str) -> None:
+            self.sent.append(json.loads(text)["type"])
+
+        async def close(self, code: int, reason: str) -> None:
+            self.sent.append(code)
+
+    socket = Socket()
+    with caplog.at_level("ERROR", logger="syna.realtime"):
+        await asyncio.wait_for(_write(socket, connection), 5)
+    assert socket.sent == [CLOSE_SLOW_CONSUMER]
+    assert len(caplog.records) == 1
+
+
 async def test_concurrent_publishers_are_delivered_in_sequence_order(
     streams: Streams, world: World
 ) -> None:
@@ -903,6 +968,45 @@ async def test_a_replay_checks_access_again_when_it_changes_while_being_checked(
     socket = Socket()
     await _greet(socket, connection, cursor)
     assert (revoked, socket.types) == ([True], ["hello"])
+
+
+async def test_a_replay_holds_one_database_session_at_a_time(
+    world: World, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Resuming clients that each held a session while asking for another could take the
+    whole pool and wait for each other."""
+    from syna.realtime.hub import _greet
+
+    hub_module = importlib.import_module("syna.realtime.hub")
+
+    cursor = await publish(db, "test.start", realtime.to_users([world.editor.id]))
+    await publish(db, "test.acme", realtime.to_workspace(uuid.UUID(world.acme)))
+    connection = Connection(Principal(user_id=world.editor.id), "hash")
+    open_now = most = 0
+
+    @contextlib.asynccontextmanager
+    async def counted():
+        nonlocal open_now, most
+        open_now += 1
+        most = max(most, open_now)
+        try:
+            async with SessionLocal() as session:
+                yield session
+        finally:
+            open_now -= 1
+
+    monkeypatch.setattr(hub_module, "SessionLocal", counted)
+
+    class Socket:
+        def __init__(self) -> None:
+            self.types: list[str] = []
+
+        async def send_text(self, text: str) -> None:
+            self.types.append(json.loads(text)["type"])
+
+    socket = Socket()
+    await _greet(socket, connection, cursor)
+    assert (socket.types, most) == (["hello", "test.acme"], 1)
 
 
 def test_every_change_that_can_end_access_to_an_event_rechecks_the_streams() -> None:
