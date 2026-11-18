@@ -70,6 +70,8 @@ ALLOWED = {
     ("GET", "/workspaces/{workspace_id}/scheduled-messages"),
     ("GET", "/workspaces/{workspace_id}/emoji"),
     ("GET", "/workspaces/{workspace_id}/emoji/{emoji_id}/image"),
+    # The photo of a person, served only to who sees them.
+    ("GET", "/users/{user_id}/avatar"),
     ("GET", "/workspaces/{workspace_id}/sidebar"),
     ("PUT", "/workspaces/{workspace_id}/sidebar"),
     ("DELETE", "/workspaces/{workspace_id}/sidebar"),
@@ -199,7 +201,15 @@ async def test_a_guest_sees_neither_public_channels_nor_the_directory(
     assert (await guest.client.get(f"/workspaces/{world.acme}/members")).status_code == 403
     contacts = (await guest.client.get(f"/workspaces/{world.acme}/contacts")).json()
     assert {c["user_id"] for c in contacts} == {str(world.editor.id), str(guest.id)}
-    shape = {"user_id", "name", "is_guest", "presence", "status", "notifications_paused_until"}
+    shape = {
+        "user_id",
+        "name",
+        "avatar_url",
+        "is_guest",
+        "presence",
+        "status",
+        "notifications_paused_until",
+    }
     assert all(set(c) == shape for c in contacts)
 
 

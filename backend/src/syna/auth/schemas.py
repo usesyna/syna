@@ -54,6 +54,9 @@ class UserOut(BaseModel):
     id: uuid.UUID
     email: str
     name: str
+    avatar_url: str | None = Field(
+        default=None, description="The person's profile photo, or null for their initials."
+    )
     is_instance_admin: bool
     language: Language | None = Field(description="Null: the language of the browser.")
     two_step_enabled: bool

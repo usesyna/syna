@@ -29,7 +29,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, permissions, realtime
 from syna.audiences import service as audiences
-from syna.auth.models import User
+from syna.auth.models import User, avatar_url
 from syna.auth.principal import principal_of_user
 from syna.errors import ApiError
 from syna.messaging import conversations, presence
@@ -103,6 +103,9 @@ class GuestConversionPreview(BaseModel):
 class Contact(BaseModel):
     user_id: uuid.UUID
     name: str
+    avatar_url: str | None = Field(
+        default=None, description="The person's profile photo, or null for their initials."
+    )
     is_guest: bool
     presence: Presence
     status: StatusOut | None
@@ -332,7 +335,7 @@ async def contacts(
     people = await permissions.members_with_access(session, workspace_id, people, guests=True)
     rows = (
         await session.execute(
-            select(User.id, User.name, WorkspaceMember.role)
+            select(User.id, User.name, User.avatar_key, WorkspaceMember.role)
             .join(WorkspaceMember, WorkspaceMember.user_id == User.id)
             .where(WorkspaceMember.workspace_id == workspace_id, User.id.in_(people))
             .order_by(User.name, User.id)
@@ -343,6 +346,7 @@ async def contacts(
         Contact(
             user_id=row.id,
             name=row.name,
+            avatar_url=avatar_url(row.id, row.avatar_key),
             is_guest=row.role is Role.GUEST,
             presence=shown[row.id].presence,
             status=shown[row.id].status,
