@@ -189,7 +189,7 @@ function CommentItem({
       aria-label={t('comment.by', { name })}
       className="group/comment relative grid grid-cols-[1.5rem_minmax(0,1fr)] gap-x-2"
     >
-      <Avatar name={name} size="md" decorative className="mt-px" />
+      <Avatar name={name} userId={comment.author?.id} size="md" decorative className="mt-px" />
       <div className="min-w-0">
         <header
           className={cn(

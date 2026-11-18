@@ -514,6 +514,7 @@ function ThreadLink({ message, context }: { message: Message; context: RowContex
   const { t, i18n } = useTranslation('conversations')
   const people = message.reply_user_ids.slice(0, 3).map((id) => ({
     name: context.people.name(id) ?? t('people.someone'),
+    userId: id,
   }))
   return (
     <button

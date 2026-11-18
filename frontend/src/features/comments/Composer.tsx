@@ -398,7 +398,7 @@ export function Composer({
               )}
             >
               {item.kind === 'userMention' ? (
-                <Avatar name={item.label} size="xs" decorative />
+                <Avatar name={item.label} userId={item.id} size="xs" decorative />
               ) : item.kind === 'pageMention' ? (
                 <FileText aria-hidden className={cn(iconSm, 'text-fg-subtle')} />
               ) : (

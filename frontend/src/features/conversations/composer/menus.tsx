@@ -212,7 +212,7 @@ export function ComposerMenus({
           group,
           icon: (
             <span className="relative">
-              <Avatar name={person.name} size="sm" decorative />
+              <Avatar name={person.name} userId={person.user_id} size="sm" decorative />
               <PresenceDot
                 presence={people.presence(person.user_id)}
                 paused={Boolean(people.paused(person.user_id))}
