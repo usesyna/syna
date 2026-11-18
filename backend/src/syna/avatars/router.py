@@ -3,7 +3,7 @@
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, File, Query, UploadFile
+from fastapi import APIRouter, File, Query, Request, UploadFile
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
@@ -56,14 +56,18 @@ async def remove_my_avatar(principal: SessionPrincipalDep, session: SessionDep) 
 )
 async def get_user_avatar(
     user_id: uuid.UUID,
+    request: Request,
     principal: SessionPrincipalDep,
     session: SessionDep,
+    # Only part of the address: a new photo has a new one.
     v: Annotated[str | None, Query(max_length=64, description="The photo's version.")] = None,
 ) -> Response:
     """The person's profile photo, for whoever sees them: the members of a workspace they
     share, and a guest only the people of conversations the guest can read now. Anyone else,
     and a person without a photo, gets the same 404."""
-    return await service.photo_response(session, principal, user_id, v)
+    return await service.photo_response(
+        session, principal, user_id, request.headers.get("if-none-match")
+    )
 
 
 allow_guests(set_my_avatar, remove_my_avatar, get_user_avatar)

@@ -184,28 +184,31 @@ async def sees(session: AsyncSession, viewer: Principal, person_id: uuid.UUID) -
 
 
 async def photo_response(
-    session: AsyncSession, viewer: Principal, person_id: uuid.UUID, version: str | None
+    session: AsyncSession, viewer: Principal, person_id: uuid.UUID, if_none_match: str | None
 ) -> Response:
+    """The photo, or 304 when the browser holds this version: only once the viewer is known
+    to see the person, so a kept copy is never confirmed to someone who lost access."""
     user = await session.get(User, person_id)
     if user is None or user.avatar_key is None or not await sees(session, viewer, person_id):
         raise _not_found()
     key = user.avatar_key
+    version, _, extension = key.rpartition("/")[2].partition("-")
+    headers = {
+        "X-Content-Type-Options": "nosniff",
+        "Content-Security-Policy": "default-src 'none'; sandbox",
+        # Kept privately but asked again at every use, so the check above runs each time.
+        "Cache-Control": "private, no-cache",
+        "ETag": f'"{version}"',
+    }
+    if headers["ETag"] in {tag.strip() for tag in (if_none_match or "").split(",")}:
+        return Response(status_code=status.HTTP_304_NOT_MODIFIED, headers=headers)
     try:
         chunks = await get_storage().open(key)
     except BlobNotFound as exc:
         raise _not_found() from exc
     data = b"".join([chunk async for chunk in chunks])
-    current = key.rpartition("/")[2].partition("-")
     return Response(
         data,
-        media_type=CONTENT_TYPES[current[2]],
-        headers={
-            "Content-Disposition": "inline",
-            "X-Content-Type-Options": "nosniff",
-            "Content-Security-Policy": "default-src 'none'; sandbox",
-            # The address with the current version names one image that never changes.
-            "Cache-Control": "private, max-age=31536000, immutable"
-            if version == current[0]
-            else "private, no-cache",
-        },
+        media_type=CONTENT_TYPES[extension],
+        headers={"Content-Disposition": "inline", **headers},
     )

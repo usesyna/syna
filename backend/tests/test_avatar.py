@@ -86,10 +86,39 @@ async def test_a_person_sets_a_photo_that_colleagues_see(world: World) -> None:
     assert image.headers["x-content-type-options"] == "nosniff"
     assert image.headers["content-disposition"] == "inline"
     assert image.headers["content-security-policy"].startswith("default-src 'none'")
-    assert image.headers["cache-control"] == "private, max-age=31536000, immutable"
-    # Without the version, or with an old one, the browser asks again.
+    # The browser keeps it privately and asks again at every use, so access is checked.
+    assert image.headers["cache-control"] == "private, no-cache"
+    version = url.rpartition("v=")[2]
+    assert image.headers["etag"] == f'"{version}"'
     unversioned = await world.viewer.client.get(f"/users/{world.editor.id}/avatar")
     assert unversioned.headers["cache-control"] == "private, no-cache"
+    assert unversioned.headers["etag"] == image.headers["etag"]
+
+
+async def test_a_kept_photo_is_confirmed_only_to_who_still_sees_the_person(
+    api: Api, world: World
+) -> None:
+    channel = await create_channel(world.editor, world.general, "project-x")
+    guest = await invite_guest(api, world.owner, world.acme, "gina@partner.example.com", channel)
+    url = await set_photo(world.editor)
+    etag = (await guest.client.get(url)).headers["etag"]
+    kept = await guest.client.get(url, headers={"If-None-Match": etag})
+    assert kept.status_code == 304
+    assert kept.content == b""
+    assert kept.headers["etag"] == etag
+    assert kept.headers["cache-control"] == "private, no-cache"
+    # Another version is sent in full.
+    other = await guest.client.get(url, headers={"If-None-Match": '"0"'})
+    assert (other.status_code, other.content) == (200, webp())
+    # Out of the channel: the same answer as no photo, never a 304.
+    removed = await world.editor.client.delete(f"/conversations/{channel['id']}/members/{guest.id}")
+    assert removed.status_code == 204, removed.text
+    lost = await guest.client.get(url, headers={"If-None-Match": etag})
+    assert (lost.status_code, lost.json()["code"]) == (404, "avatar.not_found")
+    # Removed: the same 404 for everyone, whatever the browser kept.
+    await world.editor.client.delete("/auth/me/avatar")
+    gone = await world.viewer.client.get(url, headers={"If-None-Match": etag})
+    assert (gone.status_code, gone.json()["code"]) == (404, "avatar.not_found")
 
 
 async def test_only_the_people_who_see_the_person_fetch_the_photo(world: World) -> None:
