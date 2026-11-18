@@ -182,6 +182,26 @@ async def test_replacing_or_removing_deletes_the_old_file(
     assert (await world.editor.client.delete("/auth/me/avatar")).status_code == 200
 
 
+async def test_a_conditional_request_compares_tags_weakly(world: World) -> None:
+    url = await set_photo(world.editor)
+    version = url.rpartition("v=")[2]
+    for tags in (f'W/"{version}"', "*", f'"0", W/"1", "{version}"', f' "0" ,W/"{version}" '):
+        kept = await world.viewer.client.get(url, headers={"If-None-Match": tags})
+        assert (kept.status_code, kept.content) == (304, b""), tags
+    for tags in ('"0"', f'W/"{version}x"', f"{version}", ""):
+        sent = await world.viewer.client.get(url, headers={"If-None-Match": tags})
+        assert (sent.status_code, sent.content) == (200, webp()), tags
+    # Whoever does not see the person gets the same 404, whatever the tag.
+    for tags in ("*", f'W/"{version}"'):
+        hidden = await world.outsider.client.get(
+            f"/users/{world.viewer.id}/avatar", headers={"If-None-Match": tags}
+        )
+        assert (hidden.status_code, hidden.json()["code"]) == (404, "avatar.not_found")
+    viewer = await set_photo(world.viewer)
+    hidden = await world.outsider.client.get(viewer, headers={"If-None-Match": "*"})
+    assert (hidden.status_code, hidden.json()["code"]) == (404, "avatar.not_found")
+
+
 async def test_an_upload_that_fails_leaves_no_file(
     world: World, storage_dir: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
