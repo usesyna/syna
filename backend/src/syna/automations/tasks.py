@@ -1,10 +1,14 @@
 """Runs of rules, the schedule and the default rules of older workspaces."""
 
+import logging
 import uuid
 
 from syna import jobs
 from syna.automations import engine, triggers
+from syna.automations.models import AutomationRule
 from syna.db import SessionLocal
+
+logger = logging.getLogger(__name__)
 
 
 @jobs.task(engine.RUN_TASK, retries=4)
@@ -16,14 +20,26 @@ async def run_rule(
     page_id: str | None = None,
     key: str | None = None,
 ) -> None:
-    """Run a rule once. Retried with backoff only after a provider error that may pass."""
-    await engine.run_rule(
-        rule_id=uuid.UUID(rule_id),
-        trigger=trigger,
-        item_id=uuid.UUID(item_id) if item_id else None,
-        page_id=uuid.UUID(page_id) if page_id else None,
-        key=key,
-    )
+    """Run a rule once. Retried with backoff only after a provider error that may pass.
+
+    A run spans several transactions and locks nothing in between: its rule may be
+    deleted meanwhile (with its workspace). What fails then (a row written that is
+    gone) ends the run as for a rule that no longer exists; with the rule still there,
+    any failure is raised.
+    """
+    try:
+        await engine.run_rule(
+            rule_id=uuid.UUID(rule_id),
+            trigger=trigger,
+            item_id=uuid.UUID(item_id) if item_id else None,
+            page_id=uuid.UUID(page_id) if page_id else None,
+            key=key,
+        )
+    except Exception:
+        async with SessionLocal() as session:
+            if await session.get(AutomationRule, uuid.UUID(rule_id)) is not None:
+                raise
+        logger.info("Rule %s was deleted while it ran", rule_id)
 
 
 @jobs.periodic("automations.tick", cron="* * * * *")

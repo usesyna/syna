@@ -9,6 +9,9 @@ from sqlalchemy import func, select, text, update
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from syna.automations import engine as rule_engine
+from syna.automations import tasks as rule_tasks
+from syna.automations.models import AutomationRule
 from syna.db import SessionLocal
 from syna.memory import service as memory
 from syna.messaging import mirror as message_mirror
@@ -178,6 +181,48 @@ async def test_a_conversation_mirrored_while_its_sample_is_removed_does_not_dead
         module, name = message_mirror, "_placement"
 
     await removed_while_held(workspace_id, monkeypatch, module, name, job)
+    assert await db.get(Workspace, uuid.UUID(workspace_id)) is None
+
+
+async def test_a_rule_run_while_its_sample_is_removed_ends_quietly(
+    api: Api, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The run is between its transactions (claimed, about to act) when the removal
+    commits: the removal does not wait for it, and it ends as for a rule that no longer
+    exists instead of failing."""
+    _, workspace_id = await loaded(api, db)
+    rule_id = await db.scalar(
+        select(AutomationRule.id).where(
+            AutomationRule.workspace_id == uuid.UUID(workspace_id),
+            AutomationRule.name == "Weekly launch digest",
+        )
+    )
+    assert rule_id is not None
+    enabled = update(AutomationRule).where(AutomationRule.id == rule_id).values(enabled=True)
+    await db.execute(enabled)
+    await db.commit()
+    holding, go_on = asyncio.Event(), asyncio.Event()
+    context = rule_engine._context
+
+    async def held(*args, **kwargs):
+        holding.set()
+        await go_on.wait()
+        return await context(*args, **kwargs)
+
+    monkeypatch.setattr(rule_engine, "_context", held)
+    job = asyncio.create_task(
+        rule_tasks.run_rule.func(rule_id=str(rule_id), trigger="schedule", key="race")
+    )
+    await asyncio.wait_for(holding.wait(), 5)
+
+    async def remove() -> None:
+        async with SessionLocal() as session:
+            await service.remove_sample_workspace(session, uuid.UUID(workspace_id))
+            await session.commit()
+
+    await asyncio.wait_for(remove(), 5)
+    go_on.set()
+    await job
     assert await db.get(Workspace, uuid.UUID(workspace_id)) is None
 
 
