@@ -136,7 +136,7 @@ test.beforeAll(async ({ browser }) => {
 })
 
 test.afterAll(async () => {
-  await adaContext.close()
+  await adaContext?.close()
 })
 
 test('create a page, write in it, and find the text after a reload', async () => {

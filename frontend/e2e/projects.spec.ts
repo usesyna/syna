@@ -49,7 +49,7 @@ test.beforeAll(async ({ browser }) => {
 
 test.afterAll(async () => {
   expect(problems).toEqual([])
-  await context.close()
+  await context?.close()
 })
 
 const tabs = (target: Page, name: string) => target.getByRole('navigation', { name })
