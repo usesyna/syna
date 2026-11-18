@@ -1458,7 +1458,8 @@ async def _audited_content(
     of the workspace whose id is somewhere in its metadata. A memory item is read as the
     memory reads it (project, level, audience, and a fact under review only by editors).
     Content that no longer exists is known only to a reader of every level of every
-    project: to anyone else an event about it says nothing.
+    project, and a memory item only if the log shows it had no audience: to anyone else
+    an event about it says nothing.
     """
     scope = permissions.access_scope_cte(principal, workspace_id=workspace_id)
     readable = union_all(
@@ -1518,21 +1519,51 @@ async def _audited_content(
         and (highest is None or clearance >= highest)
     )
 
-    def unknown(value: ColumnElement[str]) -> ColumnElement[bool]:
-        if reads_everything:
-            return value.in_(select(hidden.c.id))
-        return value.not_in(select(readable.c.id))
+    # No clearance reaches an audience: a memory item that no longer exists is known to
+    # who reads everything only when every event about it that says its audience says
+    # it had none. An item the log never placed (an unaudited import) is not.
+    logged = aliased(AuditEvent)
+    open_memory = (
+        select(logged.target_id)
+        .where(
+            logged.workspace_id == workspace_id,
+            logged.target_type == "memory_item",
+            logged.details.has_key("audience_id"),
+        )
+        .group_by(logged.target_id)
+        .having(func.bool_and(logged.details["audience_id"].astext.is_(None)))
+    )
 
+    def unknown(value: ColumnElement[str], *, memory: bool = False) -> ColumnElement[bool]:
+        if not reads_everything:
+            return value.not_in(select(readable.c.id))
+        if memory:
+            return or_(
+                value.in_(select(hidden.c.id)),
+                and_(value.not_in(select(readable.c.id)), value.not_in(open_memory)),
+            )
+        return value.in_(select(hidden.c.id))
+
+    is_memory = AuditEvent.target_type == "memory_item"
     conditions = [
         or_(
             AuditEvent.target_type.is_(None),
             AuditEvent.target_type.not_in(_AUDITED_CONTENT),
-            ~unknown(AuditEvent.target_id),
+            and_(~is_memory, ~unknown(AuditEvent.target_id)),
+            and_(is_memory, ~unknown(AuditEvent.target_id, memory=True)),
         )
     ]
     for index, key in enumerate(_AUDITED_REFERENCES):
         values, value = _metadata_values(f"lax $.**.{key}[*]", f"audit_reference_{index}")
-        conditions.append(~exists(select(1).select_from(values).where(unknown(value))))
+        memory = key == "item_id"
+        conditions.append(
+            ~exists(select(1).select_from(values).where(unknown(value, memory=memory)))
+        )
+    # What a comment is on, when that is a memory item.
+    values, value = _metadata_values(
+        'lax $.** ? (@.target_type == "memory_item").target_id', "audit_memory_reference"
+    )
+    conditions.append(~exists(select(1).select_from(values).where(unknown(value, memory=True))))
     values, value = _metadata_values("strict $.**", "audit_value")
     conditions.append(~exists(select(1).select_from(values).where(value.in_(select(hidden.c.id)))))
     return and_(*conditions)
