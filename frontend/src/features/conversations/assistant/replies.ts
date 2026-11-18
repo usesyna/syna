@@ -76,16 +76,35 @@ export function readReply(body: string): Reply {
   return { outcome: null }
 }
 
-const CITED = /\[\[memory:([0-9a-fA-F-]{36})\]\]/g
+// A citation as the server writes it, `[[memory:<id>]]`, or a group of numbers it left as
+// the model wrote them, `[1, 2]`; with the space before it.
+const CITED =
+  /(!?)([ \t]*)(?:\[\[memory:([0-9a-fA-F-]{36})\]\]|\[(\d{1,3}(?:\s*[,;]\s*\d{1,3})*)\])/g
 
 /**
  * The answer with each citation as its number, a link `[n](syna:source/<id>)` that the
- * message body draws as a small chip; a citation without a number keeps its own chip.
+ * message body draws as a small chip set against the word before it, as in "March 3[1].";
+ * a citation without a number keeps its own chip, and numbers without a source stay text.
  */
 export function numberCitations(text: string, sources: Source[]): string {
   const numbers = new Map(sources.map((source) => [source.itemId, source.number]))
-  return text.replace(CITED, (whole, id: string) => {
-    const number = numbers.get(id.toLowerCase())
-    return number === undefined ? whole : `[${number}](syna:source/${id.toLowerCase()})`
-  })
+  const items = new Map(sources.map((source) => [source.number, source.itemId]))
+  const chip = (number: number, id: string) => `[${number}](syna:source/${id})`
+  return text.replace(
+    CITED,
+    (whole, bang: string, space: string, id: string | undefined, group: string | undefined) => {
+      let chips: string
+      if (id !== undefined) {
+        const number = numbers.get(id.toLowerCase())
+        if (number === undefined) return whole
+        chips = chip(number, id.toLowerCase())
+      } else {
+        const cited = group!.split(/[,;]/).map((value) => Number(value.trim()))
+        if (!cited.every((number) => items.has(number))) return whole
+        chips = cited.map((number) => chip(number, items.get(number)!)).join('')
+      }
+      // "Now![1]" would read as an image: the mark is escaped instead.
+      return `${bang ? '\\!' : ''}${chips}`
+    },
+  )
 }

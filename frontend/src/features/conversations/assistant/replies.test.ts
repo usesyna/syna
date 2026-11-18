@@ -61,6 +61,22 @@ describe('numberCitations', () => {
       numberCitations(`Ships March 3 [[memory:${A}]] or later [[memory:${other}]].`, [
         { number: 1, itemId: A },
       ]),
-    ).toBe(`Ships March 3 [1](syna:source/${A}) or later [[memory:${other}]].`)
+    ).toBe(`Ships March 3[1](syna:source/${A}) or later [[memory:${other}]].`)
+  })
+
+  it('sets several citations in a row against the word, with the full stop right after', () => {
+    const sources = [
+      { number: 1, itemId: A },
+      { number: 2, itemId: B },
+    ]
+    const both = `[1](syna:source/${A})[2](syna:source/${B})`
+    expect(numberCitations(`Ships March 3 [1, 2].`, sources)).toBe(`Ships March 3${both}.`)
+    expect(numberCitations(`Ships March 3 [[memory:${A}]] [[memory:${B}]].`, sources)).toBe(
+      `Ships March 3${both}.`,
+    )
+    expect(numberCitations(`Ships March 3 [1, 4].`, sources)).toBe(`Ships March 3 [1, 4].`)
+    expect(numberCitations(`Ships now! [[memory:${A}]]`, sources)).toBe(
+      `Ships now\\![1](syna:source/${A})`,
+    )
   })
 })

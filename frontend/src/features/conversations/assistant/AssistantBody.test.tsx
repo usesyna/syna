@@ -62,6 +62,10 @@ describe('AssistantBody', () => {
     const marker = screen.getByRole('link', { name: 'Source 1: Release plan' })
     expect(marker).toHaveTextContent('1')
     expect(marker).toHaveAttribute('href', `/w/acme/memories/${ITEM}`)
+    // Against the word, the full stop right after; copied, the number keeps its brackets.
+    expect(screen.getByText(/Version 3.0 ships/).textContent).toBe(
+      'Version 3.0 ships on March 3[1].',
+    )
     expect(screen.getByText('Sources')).toBeInTheDocument()
     expect(screen.getByText('Release plan')).toBeInTheDocument()
     expect(screen.queryByText(/Sources:/)).not.toBeInTheDocument()
