@@ -18,7 +18,11 @@ import type { Person } from './support'
 // The device is Chromium's virtual authenticator: it holds the passkey and verifies the person.
 test.describe.configure({ mode: 'serial' })
 
-const pia: Person = { name: 'Pia Keller', email: 'pia@example.com', password: 'pia-password-1' }
+const petra: Person = {
+  name: 'Petra Keller',
+  email: 'petra@example.com',
+  password: 'petra-password-1',
+}
 
 let context: BrowserContext
 let page: Page
@@ -31,9 +35,9 @@ test.beforeAll(async ({ browser }) => {
   const adminContext = await browser.newContext()
   await signInAdmin(adminContext.request)
   const workspace = await createWorkspace(adminContext.request, 'Passkey Lab', 'passkey-lab')
-  await addMember(adminContext.request, browser, workspace.id, pia)
+  await addMember(adminContext.request, browser, workspace.id, petra)
   await adminContext.close()
-  context = await signedIn(browser, pia)
+  context = await signedIn(browser, petra)
   page = await context.newPage()
   device = await context.newCDPSession(page)
   await device.send('WebAuthn.enable')
@@ -79,7 +83,7 @@ test('add a passkey: confirm, the prompt of the browser, a name', async () => {
   await dialog.getByLabel('Your password').fill('not-my-password')
   await dialog.getByRole('button', { name: 'Continue' }).click()
   await expect(dialog.getByRole('alert')).toContainText("password isn't right")
-  await dialog.getByLabel('Your password').fill(pia.password)
+  await dialog.getByLabel('Your password').fill(petra.password)
   await dialog.getByRole('button', { name: 'Continue' }).click()
 
   // The virtual authenticator answers the prompt by itself; the passkey then gets its name.
@@ -103,7 +107,7 @@ test('add a passkey: confirm, the prompt of the browser, a name', async () => {
 test('the device already holding a passkey is told so', async () => {
   await page.getByRole('button', { name: 'Add a passkey' }).click()
   const dialog = page.getByRole('dialog', { name: 'Add a passkey' })
-  await dialog.getByLabel('Your password').fill(pia.password)
+  await dialog.getByLabel('Your password').fill(petra.password)
   await dialog.getByRole('button', { name: 'Continue' }).click()
 
   await expect(dialog.getByRole('alert')).toContainText('already holds a passkey')
@@ -119,10 +123,10 @@ test('rename a passkey', async () => {
   await field.fill('')
   await page.getByRole('button', { name: 'Save' }).click()
   await expect(page.getByText('Give the passkey a name.')).toBeVisible()
-  await field.fill("Pia's MacBook")
+  await field.fill("Petra's MacBook")
   await field.press('Enter')
   await expect(page.getByText('Passkey renamed', { exact: true })).toBeVisible()
-  await expect(passkeyRows()).toContainText("Pia's MacBook")
+  await expect(passkeyRows()).toContainText("Petra's MacBook")
 })
 
 test('sign in with the passkey, and see it in the sessions', async () => {
@@ -138,7 +142,7 @@ test('sign in with the passkey, and see it in the sessions', async () => {
   await expect(current).toContainText('Passkey')
   await expect(passkeyRows()).toContainText('Last used')
   const me = await page.request.get('/api/v1/auth/me')
-  expect(((await me.json()) as { user: { email: string } }).user.email).toBe(pia.email)
+  expect(((await me.json()) as { user: { email: string } }).user.email).toBe(petra.email)
 })
 
 test('a prompt that is dismissed says so and signs nobody in', async () => {
@@ -153,13 +157,13 @@ test('a prompt that is dismissed says so and signs nobody in', async () => {
 })
 
 test('remove the passkey: it asks for the password, and the passkey no longer signs in', async () => {
-  await fillSignIn(page, pia)
+  await fillSignIn(page, petra)
   await expect(page).not.toHaveURL(/\/login/)
   await page.goto('/account/security')
-  await page.getByRole('button', { name: "Remove Pia's MacBook" }).click()
+  await page.getByRole('button', { name: "Remove Petra's MacBook" }).click()
   const dialog = page.getByRole('dialog', { name: 'Remove this passkey?' })
   await expect(dialog).toContainText('will stop signing you in')
-  await dialog.getByLabel('Your password').fill(pia.password)
+  await dialog.getByLabel('Your password').fill(petra.password)
   await dialog.getByRole('button', { name: 'Remove passkey' }).click()
   await expect(page.getByText('Passkey removed', { exact: true })).toBeVisible()
   await expect(page.getByText('No passkeys yet.')).toBeVisible()
@@ -173,16 +177,16 @@ test('remove the passkey: it asks for the password, and the passkey no longer si
 })
 
 test('with two-step verification on, adding a passkey asks for a code too', async () => {
-  await fillSignIn(page, pia)
+  await fillSignIn(page, petra)
   await expect(page).not.toHaveURL(/\/login/)
-  const { secret } = await enrolThroughApi(page.request, pia.password)
+  const { secret } = await enrolThroughApi(page.request, petra.password)
   await device.send('WebAuthn.clearCredentials', { authenticatorId })
   await page.goto('/account/security')
 
   await page.getByRole('button', { name: 'Add a passkey' }).click()
   const dialog = page.getByRole('dialog', { name: 'Add a passkey' })
   await expect(dialog).toContainText('your password and a code')
-  await dialog.getByLabel('Current password').fill(pia.password)
+  await dialog.getByLabel('Current password').fill(petra.password)
   await codeField(dialog).pressSequentially(nextCode(secret))
 
   const naming = page.getByRole('dialog', { name: 'Name your passkey' })
