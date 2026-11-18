@@ -837,7 +837,7 @@ async def search(
         workspaces=_counted(Counter(row.workspace_id for row in shown), workspace_names),
     )
     terms = _highlighted(query, match)
-    icons = await _page_icons(session, page)
+    icons = await _page_icons(session, principal, page)
     hits = [
         _hit(row, ranked[row.position].score, terms, project_names, workspace_names, icons)
         for row in page
@@ -845,17 +845,25 @@ async def search(
     return SearchResults(hits, mode, notice, next_cursor, facets)
 
 
-async def _page_icons(session: AsyncSession, rows: Sequence) -> dict[uuid.UUID, str]:
+async def _page_icons(
+    session: AsyncSession, principal: Principal, rows: Sequence
+) -> dict[uuid.UUID, str]:
     """The icons of the pages that these readable hits mirror and already name.
 
-    Only a page the hit names, in the hit's own project and not in the trash: the
-    item was read through the caller's visibility, so its page is one they read.
+    Only a page the hit names, in the hit's own project, not in the trash, and that
+    the caller opens now: the page may have been raised or moved since its item was
+    read, and its icon then says nothing.
     """
     named = {(mirrored(row).page_id, row.project_id) for row in rows if mirrored(row).page_id}
     if not named:
         return {}
+    scope = permissions.access_scope_cte(principal)
     found = await session.execute(
-        select(Page.id, Page.project_id, Page.icon).where(
+        select(Page.id, Page.project_id, Page.icon)
+        .join(
+            scope, permissions.content_visible(principal, scope, Page.project_id, Page.level_rank)
+        )
+        .where(
             Page.id.in_({page_id for page_id, _ in named}),
             Page.icon.is_not(None),
             Page.trashed_at.is_(None),
@@ -1322,7 +1330,7 @@ async def suggest(
         .limit(min(limit, MAX_SUGGESTIONS))
     )
     items = list(rows)
-    icons = await _page_icons(session, items)
+    icons = await _page_icons(session, principal, items)
     workspace_names = {workspace.id: workspace.name for workspace in workspaces}
     project_names = dict(
         (
