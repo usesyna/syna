@@ -71,7 +71,7 @@ Everyone who reads the conversation can open the link, and so can bots added to 
 
 ## Ask Syna in a conversation
 
-Mention **@Syna** in a channel, a thread or a direct conversation and the assistant answers in the thread of your question, citing its sources. It uses only memory that every person who can read the conversation can read, so its answer never shows one of them something they could not open. When a guest is in the conversation, or nothing all of them can read covers the question, it says so in one sentence instead of answering.
+Mention **@Syna** in a channel, a thread or a direct conversation and the assistant answers in the thread of your question, citing its sources. Choose **Syna** in the composer's **@** menu, or type `@Syna` in full: it becomes a mention when you send. Guests are not offered it, and a mention sent with an access token, through the API or an agent, stays plain text. The sources under the answer are ones everybody in the conversation can read. It uses only memory that every person who can read the conversation can read, so its answer never shows one of them something they could not open. When a guest is in the conversation, or nothing all of them can read covers the question, it says so in one sentence instead of answering.
 
 Only the person who asked is notified. A reader who joins later and cannot read every source of an answer sees the message without its text. The assistant answers up to 500 questions per workspace per day, and a few per person and per conversation every ten minutes.
 
