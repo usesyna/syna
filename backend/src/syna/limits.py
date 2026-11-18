@@ -69,6 +69,10 @@ DATABASE_ROWS_EVENT_MAX = 500
 # Entries of a review inbox counted for its badge (``GET /memory/review/count``); past
 # it the count stops, so counting stays cheap and a badge shows "999+".
 REVIEW_COUNT_MAX = 1000
+# Passkeys one person may have (``syna.auth.passkeys``), and sign-ins with a passkey one
+# address may start per minute: each one stores a challenge for five minutes.
+MAX_PASSKEYS_PER_PERSON = 20
+PASSKEY_SIGN_IN_STARTS_PER_MINUTE = 30
 
 
 class BodyTooLarge(HTTPException):
