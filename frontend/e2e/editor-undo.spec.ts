@@ -235,4 +235,14 @@ test("undo in the title undoes the title and leaves the page's text", async () =
   await page.keyboard.press(UNDO)
   await expect(line(page, 'Gamma')).toHaveText('Gamma line.')
   await expect(title).toHaveValue('Quarterly plan')
+
+  // Typed once all is saved: the first key turns the page to "Saving", and the word is still
+  // one step (the browser's own history of the field would cut it where the page changed).
+  await expect(page.getByRole('status').filter({ hasText: /^Saved$/ })).toBeVisible()
+  await title.click()
+  await page.keyboard.press('End')
+  await page.keyboard.type(' final')
+  await expect(title).toHaveValue('Quarterly plan final')
+  await page.keyboard.press(UNDO)
+  await expect(title).toHaveValue('Quarterly plan')
 })
