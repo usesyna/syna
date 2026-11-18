@@ -905,6 +905,45 @@ async def test_a_replay_checks_access_again_when_it_changes_while_being_checked(
     assert (revoked, socket.types) == ([True], ["hello"])
 
 
+async def test_a_replay_holds_one_database_session_at_a_time(
+    world: World, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Resuming clients that each held a session while asking for another could take the
+    whole pool and wait for each other."""
+    from syna.realtime.hub import _greet
+
+    hub_module = importlib.import_module("syna.realtime.hub")
+
+    cursor = await publish(db, "test.start", realtime.to_users([world.editor.id]))
+    await publish(db, "test.acme", realtime.to_workspace(uuid.UUID(world.acme)))
+    connection = Connection(Principal(user_id=world.editor.id), "hash")
+    open_now = most = 0
+
+    @contextlib.asynccontextmanager
+    async def counted():
+        nonlocal open_now, most
+        open_now += 1
+        most = max(most, open_now)
+        try:
+            async with SessionLocal() as session:
+                yield session
+        finally:
+            open_now -= 1
+
+    monkeypatch.setattr(hub_module, "SessionLocal", counted)
+
+    class Socket:
+        def __init__(self) -> None:
+            self.types: list[str] = []
+
+        async def send_text(self, text: str) -> None:
+            self.types.append(json.loads(text)["type"])
+
+    socket = Socket()
+    await _greet(socket, connection, cursor)
+    assert (socket.types, most) == (["hello", "test.acme"], 1)
+
+
 def test_every_change_that_can_end_access_to_an_event_rechecks_the_streams() -> None:
     from syna.realtime.hub import _REVOKING
 

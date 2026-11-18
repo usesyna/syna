@@ -535,7 +535,11 @@ async def serve(websocket: WebSocket, hub: Hub) -> None:
 
 
 async def _greet(websocket: WebSocket, connection: Connection, cursor: int | None) -> None:
-    """Say hello and, when the client resumes from a cursor, replay what it missed."""
+    """Say hello and, when the client resumes from a cursor, replay what it missed.
+
+    The events are read first and their session left: checking access takes a session of
+    its own, and one held meanwhile by each resuming client could leave none in the pool.
+    """
     replay: list[RealtimeEvent] = []
     async with SessionLocal() as session:
         newest = await session.scalar(select(func.max(RealtimeEvent.seq))) or 0
@@ -553,19 +557,19 @@ async def _greet(websocket: WebSocket, connection: Connection, cursor: int | Non
                     )
                 )
                 resumed = len(replay) <= REPLAY_LIMIT
-        hello = {
-            "user_id": str(connection.user_id),
-            "resumed": resumed,
-            "heartbeat_interval": presence.HEARTBEAT_INTERVAL,
-        }
-        position = cursor if resumed and cursor is not None else newest
-        await websocket.send_text(frame("hello", hello, seq=cursor_of(position)))
-        if resumed:
-            for event in replay:
-                # As for a waiting frame: an answer given before a revocation that arrives
-                # meanwhile (also while it is awaited) is asked again.
-                if await _still_allowed(connection, Recipients.from_json(event.recipients)):
-                    await websocket.send_text(event_frame(event))
+    hello = {
+        "user_id": str(connection.user_id),
+        "resumed": resumed,
+        "heartbeat_interval": presence.HEARTBEAT_INTERVAL,
+    }
+    position = cursor if resumed and cursor is not None else newest
+    await websocket.send_text(frame("hello", hello, seq=cursor_of(position)))
+    if resumed:
+        for event in replay:
+            # As for a waiting frame: an answer given before a revocation that arrives
+            # meanwhile (also while it is awaited) is asked again.
+            if await _still_allowed(connection, Recipients.from_json(event.recipients)):
+                await websocket.send_text(event_frame(event))
     connection.last_seq = newest
 
 
