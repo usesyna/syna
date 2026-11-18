@@ -31,6 +31,8 @@
     "revokeAdmin": "{{actor}} removed the instance admin role from {{email}}",
     "deactivate": "{{actor}} deactivated the account of {{email}}",
     "reactivate": "{{actor}} reactivated the account of {{email}}",
+    "setAvatar": "{{actor}} changed their profile photo",
+    "removeAvatar": "{{actor}} removed a profile photo",
     "jobRetry": "{{actor}} retried a failed background job",
     "workspaceCreate": "{{actor}} created the workspace {{name}}",
     "workspaceRename": "{{actor}} renamed the workspace from {{from}} to {{to}}",

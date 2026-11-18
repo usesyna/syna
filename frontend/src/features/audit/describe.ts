@@ -107,6 +107,11 @@ export function describeEvent(
       return t('events.deactivate', { actor, email })
     case 'user.reactivate':
       return t('events.reactivate', { actor, email })
+    case 'user.set_avatar':
+      return t('events.setAvatar', { actor })
+    // Also when an account is deactivated, by whoever deactivated it.
+    case 'user.remove_avatar':
+      return t('events.removeAvatar', { actor })
     case 'job.retry':
       return t('events.jobRetry', { actor })
     case 'workspace.create':

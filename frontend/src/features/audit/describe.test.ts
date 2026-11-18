@@ -57,6 +57,13 @@ describe('describeEvent', () => {
     ).toBe('Ada Lovelace ha sospeso bob@x.com')
   })
 
+  it('says when a profile photo changed or went', () => {
+    expect(sentence(event('user.set_avatar', {}))).toBe('Ada Lovelace changed their profile photo')
+    expect(sentence(event('user.remove_avatar', {}), 'it')).toBe(
+      'Ada Lovelace ha tolto una foto del profilo',
+    )
+  })
+
   it('tells suspension from reactivation', () => {
     expect(sentence(event('member.change_status', { email: 'b@x.com', to: 'suspended' }))).toBe(
       'Ada Lovelace suspended b@x.com',

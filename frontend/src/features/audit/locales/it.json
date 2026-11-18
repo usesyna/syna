@@ -31,6 +31,8 @@
     "revokeAdmin": "{{actor}} ha tolto il ruolo di amministratore dell'istanza a {{email}}",
     "deactivate": "{{actor}} ha disattivato l'account di {{email}}",
     "reactivate": "{{actor}} ha riattivato l'account di {{email}}",
+    "setAvatar": "{{actor}} ha cambiato la propria foto del profilo",
+    "removeAvatar": "{{actor}} ha tolto una foto del profilo",
     "jobRetry": "{{actor}} ha rimesso in coda un'attività in background non riuscita",
     "workspaceCreate": "{{actor}} ha creato lo spazio di lavoro {{name}}",
     "workspaceRename": "{{actor}} ha rinominato lo spazio di lavoro {{from}} in {{to}}",
