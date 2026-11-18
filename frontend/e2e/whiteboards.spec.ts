@@ -163,7 +163,7 @@ test.beforeAll(async ({ browser }) => {
 })
 
 test.afterAll(async () => {
-  await adaContext.close()
+  await adaContext?.close()
 })
 
 test('create a whiteboard from the project, name it, and find it in the tree', async () => {

@@ -89,8 +89,8 @@ test.beforeAll(async ({ browser }) => {
 })
 
 test.afterAll(async () => {
-  await adaContext.close()
-  await kateContext.close()
+  await adaContext?.close()
+  await kateContext?.close()
 })
 
 test('a status set from a suggestion shows next to the name for others, live', async () => {

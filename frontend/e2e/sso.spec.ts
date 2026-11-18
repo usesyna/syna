@@ -31,7 +31,7 @@ test.beforeAll(async ({ browser }) => {
 })
 
 test.afterAll(async () => {
-  await admin.close()
+  await admin?.close()
 })
 
 test('a first provider is added with a guide and the address to register', async () => {
