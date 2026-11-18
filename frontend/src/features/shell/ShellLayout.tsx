@@ -23,6 +23,7 @@ import { Kbd, modKeyLabel } from '@/components/ui/Kbd'
 import { useAskShortcut } from '@/features/ask/shortcut'
 import { useCaptureShell } from '@/features/capture/useCaptureShell'
 import { ConversationsRuntime } from '@/features/conversations/ConversationsRuntime'
+import { PhotoDirectory } from '@/features/account/avatar/PhotoDirectory'
 import { withConversations } from '@/features/conversations/PaletteConversations'
 import { ConversationsSection } from '@/features/conversations/sidebar/ConversationsSection'
 import { useConversationCommands } from '@/features/conversations/useConversationCommands'
@@ -346,6 +347,7 @@ export function ShellLayout() {
   const account = {
     user: {
       name: me.user.name,
+      userId: me.user.id,
       role: isPersonal ? me.user.email : t(`roles.${workspace.role}`),
     },
     onOpenAccount: () => void navigate(paths.account),
@@ -449,6 +451,7 @@ export function ShellLayout() {
       />
       {captureShell.dialog}
       {isPersonal ? null : <ConversationsRuntime workspace={workspace} />}
+      <PhotoDirectory workspace={isPersonal ? undefined : workspace} />
     </ShellPageContext.Provider>
   )
 }

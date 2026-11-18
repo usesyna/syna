@@ -6,6 +6,7 @@ function member(id: string, role: Member['role'], extra: Partial<Member> = {}): 
   return {
     user_id: id,
     name: id,
+    avatar_url: null,
     email: `${id}@x.com`,
     role,
     clearance_rank: 10,

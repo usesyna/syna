@@ -1,6 +1,8 @@
+import { useState } from 'react'
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { cn } from '@/lib/cn'
+import { usePhoto } from './photos'
 
 export type Identity = 1 | 2 | 3 | 4 | 5 | 6
 
@@ -22,6 +24,8 @@ const sizeClasses = {
 
 export type AvatarSize = keyof typeof sizeClasses
 
+const sizePixels: Record<AvatarSize, number> = { xs: 18, sm: 20, md: 24, lg: 32 }
+
 /** A stable identity colour for a name, used when none is stored. */
 export function identityFor(name: string): Identity {
   let hash = 0
@@ -42,6 +46,10 @@ const avatarBase =
 
 interface AvatarProps {
   name: string
+  /** The person's account: their photo is drawn over the initials when they have one. */
+  userId?: string | null
+  /** A photo to draw instead of the one known for `userId`; null for initials. */
+  photo?: string | null
   /** Defaults to the first letters of the name. */
   initials?: string
   identity?: Identity
@@ -57,6 +65,8 @@ interface AvatarProps {
 
 export function Avatar({
   name,
+  userId,
+  photo,
   initials,
   identity,
   size = 'md',
@@ -65,6 +75,13 @@ export function Avatar({
   decorative = false,
   idle = false,
 }: AvatarProps) {
+  const known = usePhoto(shape === 'circle' ? userId : null)
+  const wanted = photo !== undefined ? photo : known
+  // Initials stay while the photo loads and when it cannot be loaded.
+  const [loaded, setLoaded] = useState<string | null>(null)
+  const [failed, setFailed] = useState<string | null>(null)
+  const src = wanted && wanted !== failed ? wanted : null
+  const showing = src !== null && loaded === src
   return (
     <span
       role={decorative ? undefined : 'img'}
@@ -82,13 +99,41 @@ export function Avatar({
         className,
       )}
     >
-      {initials ?? initialsOf(name, shape === 'square' ? 1 : 2)}
+      {showing ? null : (
+        <span className="[grid-area:1/1]">
+          {initials ?? initialsOf(name, shape === 'square' ? 1 : 2)}
+        </span>
+      )}
+      {src ? (
+        <img
+          key={src}
+          src={src}
+          alt=""
+          width={sizePixels[size]}
+          height={sizePixels[size]}
+          loading="lazy"
+          decoding="async"
+          draggable={false}
+          ref={(image) => {
+            // Already in the cache: no load event may come.
+            if (loaded !== src && image?.complete && image.naturalWidth > 0) setLoaded(src)
+          }}
+          onLoad={() => setLoaded(src)}
+          onError={() => setFailed(src)}
+          className={cn(
+            'size-full rounded-[inherit] object-cover [grid-area:1/1]',
+            showing ? (idle ? 'opacity-55 grayscale' : 'opacity-100') : 'opacity-0',
+          )}
+        />
+      ) : null}
     </span>
   )
 }
 
 export interface Person {
   name: string
+  /** The person's account, for their photo. */
+  userId?: string | null
   initials?: string
   identity?: Identity
   /** Only watching: drawn dimmed. */
