@@ -1,13 +1,17 @@
 """The realtime stream: recipients, ordering, resume, revocation, presence and fan-out."""
 
 import asyncio
+import base64
+import contextlib
+import importlib
 import json
 import uuid
+from collections.abc import Iterator
 from datetime import timedelta
 
 import pytest
 from fastapi import FastAPI, WebSocket
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import delete, func, select, text, update
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.ext.asyncio import AsyncSession
 from websockets.asyncio.client import connect
@@ -182,24 +186,177 @@ async def test_an_event_is_sent_when_its_transaction_commits(
     assert frame["at"]
 
 
+def failing_dispatch(
+    monkeypatch: pytest.MonkeyPatch, times: int, *, bounded: bool = True
+) -> tuple[list[int | None], asyncio.Event]:
+    """The first ``times`` deliveries of stored events (of a notification, or with
+    ``bounded`` false of a catch-up) fail as on a database that went away; the event is
+    set once they all have."""
+    dispatch = realtime.hub._dispatch_stored
+    failures: list[int | None] = []
+    failed = asyncio.Event()
+
+    async def failing(until: int | None = None) -> None:
+        if (until is not None) == bounded and len(failures) < times:
+            failures.append(until)
+            if len(failures) == times:
+                failed.set()
+            raise OperationalError("SELECT", {}, Exception("the server closed the connection"))
+        await dispatch(until)
+
+    monkeypatch.setattr(realtime.hub, "_dispatch_stored", failing)
+    return failures, failed
+
+
+_LISTENERS = "FROM pg_stat_activity WHERE datname = current_database() AND query LIKE 'LISTEN %'"
+
+
+async def listeners(db: AsyncSession) -> set[int]:
+    """The database sessions the hubs listen on."""
+    pids = set(await db.scalars(text(f"SELECT pid {_LISTENERS}")))
+    await db.rollback()
+    return pids
+
+
+async def cut_off(db: AsyncSession) -> None:
+    """End the sessions the hubs listen on, as a lost connection does."""
+    await db.execute(text(f"SELECT pg_terminate_backend(pid, 5000) {_LISTENERS}"))
+    await db.commit()
+
+
 async def test_an_event_whose_delivery_failed_once_is_sent_without_waiting_for_another(
     streams: Streams, world: World, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     stream = await streams.connect(world.editor)
-    dispatch = realtime.hub._dispatch_stored
-    failures = []
-
-    async def failing_once(until: int | None = None) -> None:
-        if until is not None and not failures:
-            failures.append(until)
-            raise OperationalError("SELECT", {}, Exception("the server closed the connection"))
-        await dispatch(until)
-
-    monkeypatch.setattr(realtime.hub, "_dispatch_stored", failing_once)
+    listening = await listeners(db)
+    failures, _ = failing_dispatch(monkeypatch, 1)
     seq = await publish(db, "test.after_a_failure", realtime.to_users([world.editor.id]))
 
     frame = await stream.expect("test.after_a_failure")
     assert (failures, seq_of(frame["seq"])) == ([seq], seq)
+    # Tried again where it was: the listener kept its connection.
+    assert await listeners(db) == listening
+
+
+async def test_notifications_sent_while_a_delivery_fails_follow_it_in_order(
+    streams: Streams, world: World, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stream = await streams.connect(world.editor)
+    me = realtime.to_users([world.editor.id])
+    _, failed = failing_dispatch(monkeypatch, 1)
+    await publish(db, "test.stored", me)
+    await asyncio.wait_for(failed.wait(), 5)
+
+    await realtime.publish_ephemeral(db, "test.typing", {}, me)
+    await db.commit()
+    await publish(db, "test.end", me)
+
+    assert await types_until_end(stream) == ["test.stored", "test.typing"]
+
+
+async def test_events_whose_delivery_keeps_failing_wait_for_the_next_notification(
+    streams: Streams, world: World, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stream = await streams.connect(world.editor)
+    me = realtime.to_users([world.editor.id])
+    failures, failed = failing_dispatch(monkeypatch, 3)
+    seq = await publish(db, "test.first", me)
+    await asyncio.wait_for(failed.wait(), 5)
+
+    await publish(db, "test.end", me)
+
+    assert await types_until_end(stream) == ["test.first"]
+    assert failures == [seq, seq, seq]
+
+
+async def test_a_listener_whose_catch_up_fails_keeps_listening(
+    streams: Streams, world: World, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stream = await streams.connect(world.editor)
+    failures, _ = failing_dispatch(monkeypatch, 1, bounded=False)
+
+    await cut_off(db)
+    await publish(db, "test.after_the_gap", realtime.to_users([world.editor.id]))
+
+    await stream.expect("test.after_the_gap")
+    assert failures == [None]
+
+
+@contextlib.contextmanager
+def slow_stream(world: World) -> Iterator[Connection]:
+    """A stream of the editor that nobody writes yet, with a frame of Acme waiting."""
+    waiting = Connection(Principal(user_id=world.editor.id), "hash")
+    waiting.send('{"type":"test.acme"}', None, realtime.to_workspace(uuid.UUID(world.acme)))
+    realtime.hub._connections[world.editor.id] = {waiting}
+    try:
+        yield waiting
+    finally:
+        realtime.hub._connections.pop(world.editor.id)
+
+
+async def suspend_editor(db: AsyncSession, world: World) -> None:
+    """Remove the editor's access to Acme without telling the streams."""
+    from syna.workspaces.models import MembershipStatus, WorkspaceMember
+
+    await db.execute(
+        update(WorkspaceMember)
+        .where(
+            WorkspaceMember.workspace_id == uuid.UUID(world.acme),
+            WorkspaceMember.user_id == world.editor.id,
+        )
+        .values(status=MembershipStatus.SUSPENDED)
+    )
+    await db.commit()
+
+
+async def written(connection: Connection) -> list[str]:
+    """What the stream's writer sends of the frames waiting now."""
+    from syna.realtime.hub import _write
+
+    class Socket:
+        def __init__(self) -> None:
+            self.sent: list[str] = []
+
+        async def send_text(self, text: str) -> None:
+            self.sent.append(text)
+
+        async def close(self, code: int, reason: str) -> None:
+            pass
+
+    socket = Socket()
+    connection.queue.put_nowait(None)
+    await _write(socket, connection)
+    return socket.sent
+
+
+async def test_frames_waiting_when_the_listener_comes_back_are_checked_again(
+    streams: Streams, world: World, db: AsyncSession
+) -> None:
+    """A revocation while the listener was away is not heard: what waits for a stream is
+    checked again as after one."""
+    owner = await streams.connect(world.owner)
+    with slow_stream(world) as waiting:
+        await cut_off(db)
+        await suspend_editor(db, world)
+        await publish(db, "test.back", realtime.to_users([world.owner.id]))
+        await owner.expect("test.back")
+
+    assert '{"type":"test.acme"}' not in await written(waiting)
+
+
+async def test_frames_waiting_while_a_delivery_is_tried_again_are_checked_again(
+    streams: Streams, world: World, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A revocation committed during the pause is heard only after the retry: what waits
+    for a stream meanwhile is checked again when it is written."""
+    await streams.connect(world.owner)
+    _, failed = failing_dispatch(monkeypatch, 1)
+    with slow_stream(world) as waiting:
+        await publish(db, "test.stored", realtime.to_users([world.owner.id]))
+        await asyncio.wait_for(failed.wait(), 5)
+        await suspend_editor(db, world)
+
+        assert '{"type":"test.acme"}' not in await written(waiting)
 
 
 async def test_concurrent_publishers_are_delivered_in_sequence_order(
@@ -284,10 +441,18 @@ async def test_the_cursor_tells_nothing_about_the_events_of_others(
     cursors = [stream.hello["seq"], received, *heartbeats]
     assert all(isinstance(cursor, str) and not cursor.isdigit() for cursor in cursors)
     assert len(set(cursors)) == len(cursors)
-    assert str(mine) not in received
-    # A number is not a cursor; a cursor still resumes, exactly once.
-    by_number = await streams.connect(world.editor, cursor=str(mine))
-    assert by_number.hello["data"]["resumed"] is False
+    # Encrypted (the position padded to a fixed width): the same length before and after
+    # the events of others, and no plain form of the position once decoded.
+    assert len({len(cursor) for cursor in cursors}) == 1
+    assert seq_of(received) == mine
+    plain = f"stream:{mine:020d}"
+    assert b"stream:" not in base64.urlsafe_b64decode(received)
+    # Neither a number, nor a position encoded without the key, nor a cursor changed is
+    # accepted; a cursor resumes.
+    changed = received[:20] + ("B" if received[20] != "B" else "C") + received[21:]
+    for forged in (str(mine), base64.urlsafe_b64encode(plain.encode()).decode(), changed):
+        attempt = await streams.connect(world.editor, cursor=forged)
+        assert attempt.hello["data"]["resumed"] is False
     resumed = await streams.connect(world.editor, cursor=received)
     await publish(db, "test.end", me)
     assert resumed.hello["data"]["resumed"] is True
@@ -700,6 +865,44 @@ async def test_a_replay_checks_access_again_once_it_changes_during_the_replay(
     socket = Socket()
     await _greet(socket, connection, cursor)
     assert socket.types == ["hello", "test.first"]
+
+
+async def test_a_replay_checks_access_again_when_it_changes_while_being_checked(
+    world: World, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An answer about access that arrives after a revocation is not used: the event
+    waits for an answer given after it."""
+    from syna.realtime.hub import _greet
+
+    hub_module = importlib.import_module("syna.realtime.hub")
+
+    cursor = await publish(db, "test.start", realtime.to_users([world.editor.id]))
+    await publish(db, "test.acme", realtime.to_workspace(uuid.UUID(world.acme)))
+    connection = Connection(Principal(user_id=world.editor.id), "hash")
+    resolve = hub_module.resolve
+    revoked = []
+
+    async def resolving(session: AsyncSession, recipients: Recipients, user_ids: list) -> list:
+        found = await resolve(session, recipients, user_ids)
+        if not revoked:
+            # Suspended while this answer was on its way.
+            revoked.append(True)
+            await suspend_editor(db, world)
+            connection.revoke()
+        return found
+
+    monkeypatch.setattr(hub_module, "resolve", resolving)
+
+    class Socket:
+        def __init__(self) -> None:
+            self.types: list[str] = []
+
+        async def send_text(self, text: str) -> None:
+            self.types.append(json.loads(text)["type"])
+
+    socket = Socket()
+    await _greet(socket, connection, cursor)
+    assert (revoked, socket.types) == ([True], ["hello"])
 
 
 def test_every_change_that_can_end_access_to_an_event_rechecks_the_streams() -> None:
