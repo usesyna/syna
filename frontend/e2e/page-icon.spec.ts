@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import type { BrowserContext, Page } from '@playwright/test'
-import { ada, createWorkspace, signedIn, signInAdmin, watchConsole } from './support'
+import { ada, backend, createWorkspace, signedIn, signInAdmin, watchConsole } from './support'
 
 // A page's icon: every emoji, found on a new page, in its menu, and drawn where the page is named.
 test.describe.configure({ mode: 'serial' })
@@ -122,5 +122,22 @@ test('a database gets the same picker', async () => {
   await page.keyboard.press('Enter')
   await expect(page.getByRole('button', { name: 'Change icon' })).toHaveText('🎯')
   await expect(treeRow(page, 'Tasks')).toContainText('🎯')
+  expect(problems).toEqual([])
+})
+
+test('the palette suggests a page it has not opened with its icon', async () => {
+  const made = await page.request.post(`/api/v1/projects/${project.id}/pages`, {
+    data: { title: 'Quarterly budget', icon: '📊' },
+  })
+  expect(made.ok()).toBe(true)
+  // The stack has no worker: mirror the page into the memory the palette searches.
+  await expect.poll(() => Number(backend('sync_pages.py')), { timeout: 15_000 }).toBeGreaterThan(0)
+  await page.goto(`/w/${workspace.slug}`)
+  await expect(page.getByRole('button', { name: /Search or jump to/ })).toBeVisible()
+  await page.keyboard.press('Control+k')
+  const palette = page.getByRole('dialog', { name: 'Search or jump to' })
+  await palette.getByRole('combobox').pressSequentially('quarterly', { delay: 30 })
+  await expect(palette.getByRole('option', { name: /Quarterly budget/ })).toContainText('📊')
+  await page.keyboard.press('Escape')
   expect(problems).toEqual([])
 })
