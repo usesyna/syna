@@ -359,6 +359,36 @@ async def test_frames_waiting_while_a_delivery_is_tried_again_are_checked_again(
         assert '{"type":"test.acme"}' not in await written(waiting)
 
 
+async def test_each_frame_waiting_since_a_revocation_is_checked_when_it_is_written(
+    world: World, db: AsyncSession
+) -> None:
+    """A revocation committed while a frame is written may be heard only later: the next
+    frame for the same audience does not take the answer given for the first one."""
+    from syna.realtime.hub import _write
+
+    acme = realtime.to_workspace(uuid.UUID(world.acme))
+    connection = Connection(Principal(user_id=world.editor.id), "hash")
+    connection.send('{"type":"test.first"}', None, acme)
+    connection.send('{"type":"test.second"}', None, acme)
+    connection.revoke()
+    connection.queue.put_nowait(None)
+
+    class Socket:
+        def __init__(self) -> None:
+            self.types: list[str] = []
+
+        async def send_text(self, text: str) -> None:
+            self.types.append(json.loads(text)["type"])
+            await suspend_editor(db, world)
+
+        async def close(self, code: int, reason: str) -> None:
+            pass
+
+    socket = Socket()
+    await _write(socket, connection)
+    assert socket.types == ["test.first"]
+
+
 async def test_concurrent_publishers_are_delivered_in_sequence_order(
     streams: Streams, world: World
 ) -> None:

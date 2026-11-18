@@ -134,19 +134,29 @@ class Connection:
         self.rechecked = {}
 
 
-async def _still_allowed(connection: Connection, recipients: Recipients) -> bool:
-    """Whether a frame queued before the last revocation may still go to the connection."""
-    if recipients not in connection.rechecked:
-        epoch = connection.epoch
-        async with SessionLocal() as session:
-            allowed = bool(
-                await resolve(session, recipients, [connection.user_id])
-            ) and not await TwoStepHold(recipients).holds_out(session, connection)
-        if epoch != connection.epoch:
-            # Revoked again meanwhile: check with the access of now.
-            return await _still_allowed(connection, recipients)
+async def _still_allowed(
+    connection: Connection, recipients: Recipients, *, cached: bool = False
+) -> bool:
+    """Whether a frame for ``recipients`` may go to the connection by the access of now.
+
+    A frame waiting since a revocation is checked on its own when it is written: a
+    revocation committed meanwhile may not have been heard yet. ``cached`` (the replay of
+    a resuming client) uses again the answer given for the same audience since the last
+    revocation.
+    """
+    if cached and recipients in connection.rechecked:
+        return connection.rechecked[recipients]
+    epoch = connection.epoch
+    async with SessionLocal() as session:
+        allowed = bool(
+            await resolve(session, recipients, [connection.user_id])
+        ) and not await TwoStepHold(recipients).holds_out(session, connection)
+    if epoch != connection.epoch:
+        # Revoked again meanwhile: check with the access of now.
+        return await _still_allowed(connection, recipients, cached=cached)
+    if cached:
         connection.rechecked[recipients] = allowed
-    return connection.rechecked[recipients]
+    return allowed
 
 
 class TooManyConnections(Exception):
@@ -568,7 +578,8 @@ async def _greet(websocket: WebSocket, connection: Connection, cursor: int | Non
         for event in replay:
             # As for a waiting frame: an answer given before a revocation that arrives
             # meanwhile (also while it is awaited) is asked again.
-            if await _still_allowed(connection, Recipients.from_json(event.recipients)):
+            recipients = Recipients.from_json(event.recipients)
+            if await _still_allowed(connection, recipients, cached=True):
                 await websocket.send_text(event_frame(event))
     connection.last_seq = newest
 
