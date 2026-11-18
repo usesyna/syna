@@ -56,6 +56,10 @@ QUEUE_SIZE = 1000
 REPLAY_LIMIT = 1000
 _BATCH = 500
 _ATTACH_TIMEOUT = 10.0
+# The pause of the listener after a failure, and the attempts at delivering the stored
+# events of one notification before they are left to the next one.
+_PAUSE = 1.0
+_DISPATCH_ATTEMPTS = 3
 
 # (session, principal, message): a message sent by a client over its stream.
 ClientHandler = Callable[[AsyncSession, Principal, dict[str, Any]], Awaitable[None]]
@@ -189,10 +193,6 @@ def _conninfo() -> str:
     return url.render_as_string(hide_password=False)
 
 
-class _CatchUp(Exception):
-    """Stored events could not be delivered: the listener catches up as after a reconnect."""
-
-
 class Hub:
     def __init__(self) -> None:
         self.id = uuid.uuid4()
@@ -294,24 +294,19 @@ class Hub:
                     async for notification in connection.notifies():
                         try:
                             await self._on_notification(json.loads(notification.payload))
-                        except _CatchUp:
-                            raise
                         except Exception:
                             logger.exception("Could not handle a realtime notification")
             except Exception:
+                # Also a failed catch-up (a database error, not one of this connection):
+                # the listener is never left ended.
                 logger.exception("The realtime listener lost its connection: retrying")
-                await asyncio.sleep(1)
+                await asyncio.sleep(_PAUSE)
 
     async def _on_notification(self, message: dict[str, Any]) -> None:
         kind = message.get("k")
         if kind == "event":
             if message["seq"] > self.last_seq:
-                try:
-                    await self._dispatch_stored(until=message["seq"])
-                except Exception as exc:
-                    # No later notification is sure to come for these events: the listener
-                    # starts again, after its pause, and catches up from ``last_seq``.
-                    raise _CatchUp from exc
+                await self._dispatch_retrying(message["seq"])
         elif kind == "ephemeral":
             recipients = Recipients.from_json(message["recipients"])
             text = frame(message["type"], message["data"], workspace_id=recipients.workspace_id)
@@ -328,6 +323,21 @@ class Hub:
             # resolved again.
             for connection in self.connections(uuid.UUID(message["user_id"])):
                 connection.close(CLOSE_TRY_AGAIN, "Reconnect")
+
+    async def _dispatch_retrying(self, until: int) -> None:
+        """Deliver the stored events up to ``until``, trying again after a pause when that
+        fails: no later notification is sure to come for them. The notifications that
+        follow wait on the connection meanwhile, so their order is kept; after the last
+        attempt the events are left to the next notification or a reconnect."""
+        for attempt in range(1, _DISPATCH_ATTEMPTS + 1):
+            try:
+                await self._dispatch_stored(until=until)
+                return
+            except Exception:
+                if attempt == _DISPATCH_ATTEMPTS:
+                    raise
+                logger.exception("Could not deliver the stored realtime events: trying again")
+                await asyncio.sleep(_PAUSE)
 
     async def _dispatch_stored(self, until: int | None = None) -> None:
         """Deliver the durable events committed after the last one this process handled.

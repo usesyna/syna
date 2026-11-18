@@ -7,7 +7,7 @@ from datetime import timedelta
 
 import pytest
 from fastapi import FastAPI, WebSocket
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import delete, func, select, text, update
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.ext.asyncio import AsyncSession
 from websockets.asyncio.client import connect
@@ -182,24 +182,102 @@ async def test_an_event_is_sent_when_its_transaction_commits(
     assert frame["at"]
 
 
+def failing_dispatch(
+    monkeypatch: pytest.MonkeyPatch, times: int, *, bounded: bool = True
+) -> tuple[list[int | None], asyncio.Event]:
+    """The first ``times`` deliveries of stored events (of a notification, or with
+    ``bounded`` false of a catch-up) fail as on a database that went away; the event is
+    set once they all have."""
+    dispatch = realtime.hub._dispatch_stored
+    failures: list[int | None] = []
+    failed = asyncio.Event()
+
+    async def failing(until: int | None = None) -> None:
+        if (until is not None) == bounded and len(failures) < times:
+            failures.append(until)
+            if len(failures) == times:
+                failed.set()
+            raise OperationalError("SELECT", {}, Exception("the server closed the connection"))
+        await dispatch(until)
+
+    monkeypatch.setattr(realtime.hub, "_dispatch_stored", failing)
+    return failures, failed
+
+
+async def listener(db: AsyncSession) -> int | None:
+    """The database session the hub listens on."""
+    pid = await db.scalar(
+        text(
+            "SELECT pid FROM pg_stat_activity "
+            "WHERE datname = current_database() AND query LIKE 'LISTEN %'"
+        )
+    )
+    await db.rollback()
+    return pid
+
+
+async def cut_off(db: AsyncSession) -> None:
+    """End the session the hub listens on, as a lost connection does."""
+    await db.execute(text("SELECT pg_terminate_backend(:pid, 5000)"), {"pid": await listener(db)})
+    await db.commit()
+
+
 async def test_an_event_whose_delivery_failed_once_is_sent_without_waiting_for_another(
     streams: Streams, world: World, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     stream = await streams.connect(world.editor)
-    dispatch = realtime.hub._dispatch_stored
-    failures = []
-
-    async def failing_once(until: int | None = None) -> None:
-        if until is not None and not failures:
-            failures.append(until)
-            raise OperationalError("SELECT", {}, Exception("the server closed the connection"))
-        await dispatch(until)
-
-    monkeypatch.setattr(realtime.hub, "_dispatch_stored", failing_once)
+    listening = await listener(db)
+    failures, _ = failing_dispatch(monkeypatch, 1)
     seq = await publish(db, "test.after_a_failure", realtime.to_users([world.editor.id]))
 
     frame = await stream.expect("test.after_a_failure")
     assert (failures, seq_of(frame["seq"])) == ([seq], seq)
+    # Tried again where it was: the listener kept its connection.
+    assert await listener(db) == listening
+
+
+async def test_notifications_sent_while_a_delivery_fails_follow_it_in_order(
+    streams: Streams, world: World, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stream = await streams.connect(world.editor)
+    me = realtime.to_users([world.editor.id])
+    _, failed = failing_dispatch(monkeypatch, 1)
+    await publish(db, "test.stored", me)
+    await asyncio.wait_for(failed.wait(), 5)
+
+    await realtime.publish_ephemeral(db, "test.typing", {}, me)
+    await db.commit()
+    await publish(db, "test.end", me)
+
+    assert await types_until_end(stream) == ["test.stored", "test.typing"]
+
+
+async def test_events_whose_delivery_keeps_failing_wait_for_the_next_notification(
+    streams: Streams, world: World, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stream = await streams.connect(world.editor)
+    me = realtime.to_users([world.editor.id])
+    failures, failed = failing_dispatch(monkeypatch, 3)
+    seq = await publish(db, "test.first", me)
+    await asyncio.wait_for(failed.wait(), 5)
+
+    await publish(db, "test.end", me)
+
+    assert await types_until_end(stream) == ["test.first"]
+    assert failures == [seq, seq, seq]
+
+
+async def test_a_listener_whose_catch_up_fails_keeps_listening(
+    streams: Streams, world: World, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stream = await streams.connect(world.editor)
+    failures, _ = failing_dispatch(monkeypatch, 1, bounded=False)
+
+    await cut_off(db)
+    await publish(db, "test.after_the_gap", realtime.to_users([world.editor.id]))
+
+    await stream.expect("test.after_the_gap")
+    assert failures == [None]
 
 
 async def test_concurrent_publishers_are_delivered_in_sequence_order(
