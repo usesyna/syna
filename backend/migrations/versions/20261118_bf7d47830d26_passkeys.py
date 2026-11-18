@@ -1,7 +1,7 @@
 """passkeys
 
 Revision ID: bf7d47830d26
-Revises: c9271534e750
+Revises: 5b7d2e91a4c3
 Create Date: 2026-11-18 23:00:00.000000
 
 """
@@ -13,7 +13,7 @@ from alembic import op
 from sqlalchemy.dialects import postgresql
 
 revision: str = "bf7d47830d26"
-down_revision: str | Sequence[str] | None = "c9271534e750"
+down_revision: str | Sequence[str] | None = "5b7d2e91a4c3"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
