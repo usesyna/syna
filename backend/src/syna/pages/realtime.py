@@ -28,11 +28,13 @@ reaches a client only once its access is checked again.
 
 import asyncio
 import contextlib
+import contextvars
 import json
 import logging
 import time
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
+from dataclasses import dataclass
 from typing import Any, NoReturn
 
 import psycopg
@@ -149,6 +151,17 @@ Denied = _Denied
 type Record = Callable[[AsyncSession, int], Awaitable[None]]
 
 
+@dataclass(eq=False)
+class _Unrecorded:
+    """What must be written with a change applied to a room but not stored yet: with the
+    context of the caller that made it, and the transaction of the last store that wrote it
+    and reported a failure (it may have committed all the same)."""
+
+    record: Record
+    context: contextvars.Context
+    xid: int | None = None
+
+
 class Connection:
     """A client of a room."""
 
@@ -234,6 +247,8 @@ class Room:
         # Connections plus callers working on the document through the manager.
         self.users = 0
         self.dirty = False
+        # What must be stored with the pending changes (see `store`).
+        self.unrecorded: list[_Unrecorded] = []
         self.last_editor_id: uuid.UUID | None = None
         self.lock = asyncio.Lock()
         self._origin: Connection | None = None
@@ -457,17 +472,45 @@ class Room:
         """
         if not self.dirty and restored_from_id is None:
             return self.version
+        if record is not None:
+            self.unrecorded.append(_Unrecorded(record, contextvars.copy_context()))
+        pending = list(self.unrecorded)
+        attempt: list[int] = []
+
+        async def record_pending(session: AsyncSession, version: int) -> None:
+            for entry in pending:
+                if entry.xid is not None and (
+                    await session.scalar(select(func.txid_status(entry.xid))) == "committed"
+                ):
+                    # The transaction that failed did commit, with this record.
+                    self.unrecorded.remove(entry)
+                    continue
+                if entry.record is record:
+                    await entry.record(session, version)
+                else:
+                    # Kept from an earlier store: as the caller that made the change.
+                    await asyncio.create_task(entry.record(session, version), context=entry.context)
+            attempt.append(await session.scalar(select(func.txid_current())))
+
         self.dirty = False
         try:
             version = await self.persist(
-                self.doc.get_update(), restored_from_id, session, record=record
+                self.doc.get_update(),
+                restored_from_id,
+                session,
+                record=record_pending if pending else None,
             )
         except DocumentTooLarge:
             # What could not be stored is dropped with the room (see `_overflow`).
             raise
         except BaseException:
+            # The changes stay in the room, and so does what must be written with them:
+            # the next store writes it, unless this transaction did commit after all.
             self.dirty = True
+            for entry in self.unrecorded:
+                entry.xid = attempt[0] if attempt else entry.xid
             raise
+        self.unrecorded = []
         if version is None:
             self.disconnect(CLOSE_FORBIDDEN)
             raise PageGone(self.page_id)
@@ -723,7 +766,9 @@ class RoomManager:
         change is made: whatever it raises leaves the document as it was. ``record`` runs in
         the transaction that stores the change, once it is stored and before it commits:
         what must be committed with the change or not at all (the audit entry of an
-        agent's write). It does not run when ``change`` changed nothing.
+        agent's write). It does not run when ``change`` changed nothing. When that
+        transaction fails, the change stays in the room and ``record`` with it: whatever
+        stores the room next writes it, once.
         """
         async with self.open(page_id) as room, room.lock:
             # Until nothing is pending: an edit can arrive while the previous ones are stored.

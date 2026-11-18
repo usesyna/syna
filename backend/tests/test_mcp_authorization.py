@@ -14,7 +14,8 @@ from pathlib import Path
 
 import pytest
 from mcp.shared.exceptions import MCPError
-from sqlalchemy import delete, func, select, text, update
+from sqlalchemy import delete, event, func, select, text, update
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.audit.models import AuditEvent
@@ -430,6 +431,71 @@ async def test_a_room_edit_whose_announcement_fails_is_still_reported_as_made(
             )
         )
     ).all()
+    assert audited == [target["id"]]
+
+
+@pytest.mark.parametrize("kind", ["page", "whiteboard"])
+@pytest.mark.parametrize("failure", ["audit", "commit", "after_commit"])
+async def test_a_room_edit_whose_transaction_fails_once_is_stored_with_its_entry_once(
+    api: Api,
+    world: World,
+    db: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+    kind: str,
+    failure: str,
+) -> None:
+    """The transaction that stores an agent's edit with its ``mcp.write`` entry fails once:
+    at the entry, at the commit, or after a commit that did happen. The edit is still in
+    the room and is stored later: with its entry, exactly once."""
+    from syna.whiteboards.models import Whiteboard
+
+    if kind == "page":
+        target = await _page(api, world, level_rank=0)
+        model: type = Page
+        tool, arguments = "update_page", {"id": target["id"], "markdown": "Late", "mode": "append"}
+    else:
+        target = await board(world.editor, world.general, "Plans")
+        model = Whiteboard
+        tool = "add_whiteboard_elements"
+        arguments = {
+            "whiteboard_id": target["id"],
+            "elements": [{"kind": "rectangle", "x": 0, "y": 0, "text": "Late"}],
+        }
+    _, created = await api.token(world.editor)
+    entry = tools._audit_entry
+    failed: list[bool] = []
+
+    async def failing_once(call, session, **fields):
+        if failed:
+            return await entry(call, session, **fields)
+        failed.append(True)
+        lost = OperationalError("COMMIT", {}, Exception("connection lost"))
+        if failure == "audit":
+            raise lost
+        await entry(call, session, **fields)
+
+        def fail(_: object) -> None:
+            raise lost
+
+        moment = "before_commit" if failure == "commit" else "after_commit"
+        event.listen(session.sync_session, moment, fail, once=True)
+
+    monkeypatch.setattr(tools, "_audit_entry", failing_once)
+    async with connect(created["token"]) as client:
+        await client.list_tools()
+        await call(client, tool, **arguments)
+
+    assert failed
+    stored = await db.scalar(select(model.content_text).where(model.id == uuid.UUID(target["id"])))
+    audited = (
+        await db.scalars(
+            select(AuditEvent.target_id).where(
+                AuditEvent.action == "mcp.write",
+                AuditEvent.details["token_id"].astext == created["id"],
+            )
+        )
+    ).all()
+    assert "Late" in stored
     assert audited == [target["id"]]
 
 
