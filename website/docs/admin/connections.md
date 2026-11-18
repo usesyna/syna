@@ -5,7 +5,11 @@ description: Connect a source, choose who can read what it imports, keep it heal
 
 A connection is a connector configured for one source. This page is the administrator's view: who can create and manage connections, how to connect a source safely, how to keep connections healthy, and how to change or remove them. How connections and connectors work in general, with the full setup sequence, is in [connectors and connections](../connectors/index.md). Each source has its own page there, with its credentials and limits.
 
-In the app, connections are the **Sources** section of the sidebar: its page lists the shared sources with their health, and **Connect a source** opens a guided setup in steps (**Basics**, **Connect**, **Choose**, **Review and start**) that runs the same checks as the routes below, including the audience preview, before the first import. All routes are under `/api/v1`.
+In the app, sources live in their projects. Each project has a **Sources** tab, after **Automations**, that lists that project's sources with their health; **All projects** has the same tab with every source you may see, each with its project. The tab shows when you can see one of the sources or may connect one there. A small red dot after the project's name in the sidebar, and on the tab, means one of its sources is failing or stopped. Addresses of sources from before, such as links in old messages, still lead to the source under its project.
+
+![The Sources tab of the Engineering project: the paused Dispatch repository connection, and Connect a source in the top bar](/assets/screens/project-sources.png)
+
+**Connect a source**, at the top of the tab, opens a guided setup in steps (**Basics**, **Connect**, **Choose**, **Review and start**) that runs the same checks as the routes below, including the audience preview, before the first import. All routes are under `/api/v1`.
 
 ## Who can do what
 
