@@ -250,6 +250,14 @@ def _limit_reached() -> ApiError:
     )
 
 
+def _registration_expired() -> ApiError:
+    return ApiError(
+        status.HTTP_409_CONFLICT,
+        "passkey.registration_expired",
+        "Adding this passkey took too long or was started elsewhere: start again",
+    )
+
+
 def _registration_refused() -> ApiError:
     return ApiError(
         status.HTTP_422_UNPROCESSABLE_CONTENT,
@@ -289,12 +297,14 @@ async def finish_passkey_registration(
         or challenge.user_id != principal.user_id
         or challenge.session_id != session_id
     ):
-        raise ApiError(
-            status.HTTP_409_CONFLICT,
-            "passkey.registration_expired",
-            "Adding this passkey took too long or was started elsewhere: start again",
-        )
-    user = await two_step.lock_user(session, principal.user_id)
+        raise _registration_expired()
+    # The caller was signed in when the request arrived. Since then the session may have
+    # been ended, the password replaced or the account deactivated: a passkey added now
+    # would outlive all three. The account and the session are read again and stay locked
+    # until the passkey is stored; a challenge whose session is gone answers as an expired one.
+    user = await passkeys.lock_registrant(session, principal.user_id, session_id)
+    if user is None:
+        raise _registration_expired()
     if not user.has_password:
         raise _password_required()
     if await passkeys.count_passkeys(session, user.id) >= limits.MAX_PASSKEYS_PER_PERSON:

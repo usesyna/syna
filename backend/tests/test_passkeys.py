@@ -5,6 +5,7 @@ authenticator data and a "none" attestation built by hand, signed assertions.
 The server side under test verifies them with the ``webauthn`` package.
 """
 
+import asyncio
 import hashlib
 import json
 import secrets
@@ -22,6 +23,7 @@ from webauthn.helpers import base64url_to_bytes, bytes_to_base64url, encode_cbor
 
 from syna import cli, limits
 from syna.auth import passkey_routes, passkeys, throttle, totp
+from syna.auth import service as auth_service
 from syna.auth.models import (
     Passkey,
     PasskeyChallenge,
@@ -30,8 +32,9 @@ from syna.auth.models import (
     UserSession,
 )
 from syna.config import get_settings
+from syna.instance import users as instance_users
 
-from .conftest import PASSWORD, Actor, Api, World
+from .conftest import PASSWORD, Actor, Api, World, wait_until_blocked
 
 ORIGIN = "http://localhost:5180"
 RP_ID = "localhost"
@@ -574,6 +577,89 @@ async def test_a_registration_challenge_is_of_the_person_who_confirmed(
 
     assert (taken.status_code, taken.json()["code"]) == (409, "passkey.registration_expired")
     assert await db.scalar(select(func.count()).select_from(Passkey)) == 0
+
+
+@pytest.mark.parametrize("meanwhile", ["nothing", "session_ended", "new_password", "deactivated"])
+async def test_a_passkey_is_added_only_while_the_account_and_its_session_still_stand(
+    meanwhile: str, api: Api, db: AsyncSession, world: World
+) -> None:
+    """The challenge is used up, then the session ends, the password is replaced or the
+    account is deactivated, and only then is the answer looked at: no passkey is kept,
+    or it would outlive what was done to shut its owner out."""
+    editor = world.editor
+    begun = await editor.client.post(
+        "/auth/passkeys/registration/begin", json={"password": PASSWORD}
+    )
+    assert begun.status_code == 200, begun.text
+    answer = Authenticator().create(begun.json()["options"])
+    elsewhere = api.client()
+    login = await elsewhere.post("/auth/login", json={"email": editor.email, "password": PASSWORD})
+    assert login.status_code == 200
+
+    # The account is held here: the request uses its challenge up, then waits for the account.
+    user = await db.scalar(select(User).where(User.id == editor.id).with_for_update())
+    finishing = asyncio.create_task(
+        editor.client.post("/auth/passkeys/registration/finish", json=answer)
+    )
+    await wait_until_blocked(finishing)
+    assert not finishing.done()
+    assert await db.scalar(select(func.count()).select_from(PasskeyChallenge)) == 0
+
+    if meanwhile == "session_ended":
+        # "Sign out everywhere else", from another browser of the same person.
+        assert (await elsewhere.delete("/auth/sessions")).status_code == 204
+    elif meanwhile == "new_password":
+        await auth_service.set_password(db, user, "a-brand-new-password")
+    elif meanwhile == "deactivated":
+        await instance_users.update_user(db, editor.id, is_active=False, is_instance_admin=None)
+    await db.commit()
+
+    finished = await finishing
+    kept = await db.scalar(select(func.count()).select_from(Passkey))
+    if meanwhile == "nothing":
+        assert (finished.status_code, kept) == (201, 1), finished.text
+    else:
+        # The answer of a challenge that expired or was started elsewhere, and nothing else.
+        assert (finished.status_code, finished.json()["code"]) == (
+            409,
+            "passkey.registration_expired",
+        )
+        assert kept == 0
+
+
+async def test_the_session_that_adds_a_passkey_does_not_end_unseen(
+    api: Api, db: AsyncSession, world: World
+) -> None:
+    """Once the session was found open, ending it waits until the passkey is added."""
+    editor = world.editor
+    session_id = await db.scalar(select(UserSession.id).where(UserSession.user_id == editor.id))
+    await db.rollback()
+    elsewhere = api.client()
+    login = await elsewhere.post("/auth/login", json={"email": editor.email, "password": PASSWORD})
+    assert login.status_code == 200
+
+    # Not the session of someone else.
+    assert await passkeys.lock_registrant(db, world.viewer.id, session_id) is None
+    await db.rollback()
+    registrant = await passkeys.lock_registrant(db, editor.id, session_id)
+    assert registrant is not None
+    assert registrant.id == editor.id
+    ending = asyncio.create_task(elsewhere.delete(f"/auth/sessions/{session_id}"))
+    await wait_until_blocked(ending)
+    assert not ending.done()
+    await db.commit()
+    assert (await ending).status_code == 204
+
+    # Ended: it adds nothing any more. Nor does one that ran out.
+    assert await passkeys.lock_registrant(db, editor.id, session_id) is None
+    await db.rollback()
+    await db.execute(
+        update(UserSession).values(expires_at=datetime.now(UTC) - timedelta(seconds=1))
+    )
+    await db.commit()
+    other_session = await db.scalar(select(UserSession.id).where(UserSession.user_id == editor.id))
+    assert await passkeys.lock_registrant(db, editor.id, other_session) is None
+    await db.rollback()
 
 
 async def test_a_person_has_at_most_twenty_passkeys_and_none_twice(

@@ -241,6 +241,42 @@ async def lock_passkey(
     )
 
 
+async def lock_registrant(
+    session: AsyncSession, user_id: uuid.UUID, session_id: uuid.UUID
+) -> User | None:
+    """The account that adds a passkey, locked with the session that confirmed it; None
+    when the account is no longer active or that session has ended or run out.
+
+    A passkey outlives the session that added it and a new password, so it is added only
+    while both still stand, as read under locks kept until the caller commits. The account
+    comes first and the session second: the order of everything that ends sessions with the
+    account locked (a new password, a deactivation, an operator's reset). Signing out locks
+    sessions only. Whatever ended the session first is seen here; what comes later waits
+    and finds the passkey added.
+
+    The session is locked as a row that refers to it would lock it: against being deleted,
+    not against the changes other requests of the same browser make to it.
+    """
+    user = await session.scalar(
+        select(User)
+        .where(User.id == user_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if user is None or not user.is_active:
+        return None
+    still_open = await session.scalar(
+        select(UserSession.id)
+        .where(
+            UserSession.id == session_id,
+            UserSession.user_id == user_id,
+            UserSession.expires_at > func.clock_timestamp(),
+        )
+        .with_for_update(read=True, key_share=True)
+    )
+    return user if still_open is not None else None
+
+
 async def remove_all(session: AsyncSession, user: User, **metadata: object) -> tuple[int, int]:
     """The operator's path for a lost or stolen device: remove every passkey of a person
     and end the sessions that were opened with one.
