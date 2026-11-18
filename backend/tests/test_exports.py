@@ -4,6 +4,7 @@ Acme's General project has the default level 10: owner (everything), admin
 (20), editor (10), viewer (0). Secret is private to the owner and the admin.
 """
 
+import asyncio
 import io
 import json
 import uuid
@@ -12,7 +13,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
-from sqlalchemy import update
+from sqlalchemy import delete, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.audiences import service as audiences
@@ -21,9 +22,12 @@ from syna.config import get_settings
 from syna.exports import service, tasks
 from syna.exports.models import Export
 from syna.memory import service as memory
+from syna.memory.models import MemoryItem
 from syna.messaging import tasks as messaging_tasks
+from syna.pages import mirror as page_mirror
+from syna.pages import tasks as page_tasks
 
-from .conftest import Actor, Api, World
+from .conftest import Actor, Api, World, wait_until_blocked
 from .database_support import add_property, create_database, create_row
 from .messaging import add_member, create_channel, post
 from .test_database_view_block import view_block
@@ -393,6 +397,37 @@ async def test_exports_kept_for_download_are_limited(
     await request(world.admin, world.acme)
     full = await request(world.admin, world.acme, 409, project_id=world.general)
     assert (full["code"], full["params"]) == ("export.workspace_too_many_ready", {"limit": 3})
+
+
+async def test_an_export_requested_while_a_page_of_the_requester_is_mirrored(
+    db: AsyncSession, world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The job holds the workspace and the page and is about to create the missing mirror,
+    whose author is the requester: the request does not wait for the job while it holds
+    the requester, so neither waits for the other."""
+    page = await create(world.owner, world.general, "Plan")
+    await db.execute(
+        delete(MemoryItem).where(MemoryItem.id == (await mirror_of(db, page["id"])).id)
+    )
+    await db.commit()
+    holding, go_on = asyncio.Event(), asyncio.Event()
+    mirror_now = page_mirror._mirror
+
+    async def held(session: AsyncSession, row) -> None:
+        holding.set()
+        await go_on.wait()
+        await mirror_now(session, row)
+
+    monkeypatch.setattr(page_mirror, "_mirror", held)
+    job = asyncio.create_task(page_tasks.sync_memory.func(page_id=page["id"]))
+    await asyncio.wait_for(holding.wait(), 5)
+
+    requested = asyncio.create_task(request(world.owner, world.acme))
+    await wait_until_blocked(requested)
+    go_on.set()
+    await job
+    await requested
+    assert await mirror_of(db, page["id"]) is not None
 
 
 async def test_files_in_the_exports_folder_without_an_export_are_removed(

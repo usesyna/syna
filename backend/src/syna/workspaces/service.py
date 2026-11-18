@@ -13,7 +13,7 @@ from collections import Counter
 from collections.abc import Collection
 
 from fastapi import status
-from sqlalchemy import ColumnElement, delete, func, or_, select
+from sqlalchemy import ColumnElement, Select, delete, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import InstrumentedAttribute
@@ -83,6 +83,23 @@ def _level_rank_taken() -> ApiError:
 
 def _level_name_taken() -> ApiError:
     return _conflict("level.name_taken", "A level with this name already exists")
+
+
+async def lock_workspace_of(session: AsyncSession, content: Select[tuple[uuid.UUID]]) -> bool:
+    """Lock ``FOR KEY SHARE`` the workspace that ``content`` (a select of one workspace id)
+    belongs to; False when the content or the workspace is gone.
+
+    The first step of a job that writes the memory items of some content (a mirror), before
+    it locks that content: the removal of a workspace locks it ``FOR UPDATE`` before it
+    deletes the content and its items, so one waits for the other instead of each holding a
+    row the other needs next.
+    """
+    locked = await session.scalar(
+        select(Workspace.id)
+        .where(Workspace.id == content.scalar_subquery())
+        .with_for_update(read=True, key_share=True)
+    )
+    return locked is not None
 
 
 def slugify(value: str, fallback: str) -> str:

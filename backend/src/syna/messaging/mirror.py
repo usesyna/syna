@@ -83,6 +83,7 @@ from syna.messaging.models import (
     Message,
 )
 from syna.messaging.references import mentioned_users, with_names
+from syna.workspaces import service as workspaces
 from syna.workspaces.models import Project, Workspace, WorkspaceMember
 from syna.workspaces.settings import get_settings
 
@@ -556,8 +557,12 @@ async def sync_step(session: AsyncSession, conversation_id: uuid.UUID) -> bool:
 
     Returns whether more is left. Safe to run twice and by two workers: the
     messages of a batch are locked, so an edit stored meanwhile waits and marks
-    its message again.
+    its message again. The workspace is locked before the conversation, in both
+    branches, as the removal of a workspace does (``lock_workspace_of``).
     """
+    of_conversation = select(Conversation.workspace_id).where(Conversation.id == conversation_id)
+    if not await workspaces.lock_workspace_of(session, of_conversation):
+        return False
     rebuild = await session.scalar(
         select(Conversation.memory_rebuild_requested_at).where(Conversation.id == conversation_id)
     )

@@ -8,6 +8,7 @@ from datetime import timedelta
 import pytest
 from fastapi import FastAPI, WebSocket
 from sqlalchemy import delete, func, select, update
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.ext.asyncio import AsyncSession
 from websockets.asyncio.client import connect
 from websockets.exceptions import ConnectionClosed, InvalidStatus
@@ -179,6 +180,26 @@ async def test_an_event_is_sent_when_its_transaction_commits(
         None,
     )
     assert frame["at"]
+
+
+async def test_an_event_whose_delivery_failed_once_is_sent_without_waiting_for_another(
+    streams: Streams, world: World, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stream = await streams.connect(world.editor)
+    dispatch = realtime.hub._dispatch_stored
+    failures = []
+
+    async def failing_once(until: int | None = None) -> None:
+        if until is not None and not failures:
+            failures.append(until)
+            raise OperationalError("SELECT", {}, Exception("the server closed the connection"))
+        await dispatch(until)
+
+    monkeypatch.setattr(realtime.hub, "_dispatch_stored", failing_once)
+    seq = await publish(db, "test.after_a_failure", realtime.to_users([world.editor.id]))
+
+    frame = await stream.expect("test.after_a_failure")
+    assert (failures, seq_of(frame["seq"])) == ([seq], seq)
 
 
 async def test_concurrent_publishers_are_delivered_in_sequence_order(

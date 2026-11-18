@@ -44,7 +44,12 @@ from syna.whiteboards.schemas import (
 )
 from syna.workspaces.models import Project, Role
 from syna.workspaces.schemas import ContentMoveChange
-from syna.workspaces.service import ensure_level_exists, ensure_widening_confirmed, move_change
+from syna.workspaces.service import (
+    ensure_level_exists,
+    ensure_widening_confirmed,
+    lock_workspace_of,
+    move_change,
+)
 
 # How long after a change of the text the memory mirror is refreshed: edits keep arriving
 # while people draw, and the mirror follows once they pause.
@@ -252,8 +257,12 @@ async def _mirror(session: AsyncSession, board: Whiteboard, text: str) -> None:
 async def refresh_mirror(session: AsyncSession, whiteboard_id: uuid.UUID) -> bool:
     """Copy the stored text into the memory when it changed since: what the job does.
 
-    Returns whether it did. Running it twice is harmless.
+    Returns whether it did. Running it twice is harmless. The workspace is locked first,
+    as the removal of a workspace does (``lock_workspace_of``).
     """
+    of_board = select(Whiteboard.workspace_id).where(Whiteboard.id == whiteboard_id)
+    if not await lock_workspace_of(session, of_board):
+        return False
     board = (
         await session.execute(
             select(Whiteboard).where(Whiteboard.id == whiteboard_id).with_for_update()
