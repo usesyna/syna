@@ -486,12 +486,16 @@ function Header({
       setDescription(database.description)
   }
   const descriptionRef = useRef<HTMLTextAreaElement>(null)
+  // The description is not controlled: React rewrites a controlled textarea's text at every key,
+  // and the browser's undo then takes it back one letter at a time. So the text is only written
+  // when it differs.
   useLayoutEffect(() => {
     const element = descriptionRef.current
     if (!element) return
+    if (element.value !== description) element.value = description
     element.style.height = 'auto'
     element.style.height = `${element.scrollHeight}px`
-  }, [description])
+  }, [description, canEdit])
 
   const saveTitle = () => {
     const next = title.trim()
@@ -573,7 +577,6 @@ function Header({
           data-field="description"
           rows={1}
           aria-label={t('database.description')}
-          value={description}
           maxLength={10_000}
           placeholder={t('database.descriptionPlaceholder')}
           onChange={(event) => setDescription(event.target.value)}
