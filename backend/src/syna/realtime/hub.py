@@ -189,6 +189,10 @@ def _conninfo() -> str:
     return url.render_as_string(hide_password=False)
 
 
+class _CatchUp(Exception):
+    """Stored events could not be delivered: the listener catches up as after a reconnect."""
+
+
 class Hub:
     def __init__(self) -> None:
         self.id = uuid.uuid4()
@@ -290,9 +294,11 @@ class Hub:
                     async for notification in connection.notifies():
                         try:
                             await self._on_notification(json.loads(notification.payload))
+                        except _CatchUp:
+                            raise
                         except Exception:
                             logger.exception("Could not handle a realtime notification")
-            except (psycopg.Error, OSError):
+            except Exception:
                 logger.exception("The realtime listener lost its connection: retrying")
                 await asyncio.sleep(1)
 
@@ -300,7 +306,12 @@ class Hub:
         kind = message.get("k")
         if kind == "event":
             if message["seq"] > self.last_seq:
-                await self._dispatch_stored(until=message["seq"])
+                try:
+                    await self._dispatch_stored(until=message["seq"])
+                except Exception as exc:
+                    # No later notification is sure to come for these events: the listener
+                    # starts again, after its pause, and catches up from ``last_seq``.
+                    raise _CatchUp from exc
         elif kind == "ephemeral":
             recipients = Recipients.from_json(message["recipients"])
             text = frame(message["type"], message["data"], workspace_id=recipients.workspace_id)
