@@ -63,7 +63,7 @@ async def get_user_avatar(
     """The person's profile photo, for whoever sees them: the members of a workspace they
     share, and a guest only the people of conversations the guest can read now. Anyone else,
     and a person without a photo, gets the same 404."""
-    return await service.photo_response(session, principal.user_id, user_id, v)
+    return await service.photo_response(session, principal, user_id, v)
 
 
 allow_guests(set_my_avatar, remove_my_avatar, get_user_avatar)

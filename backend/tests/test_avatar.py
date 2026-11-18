@@ -17,6 +17,7 @@ from .search_support import run_jobs
 from .test_emoji import png
 from .test_guests import invite_guest
 from .test_messaging_realtime import connect, received
+from .test_two_step import enrol
 
 
 @pytest.fixture(autouse=True)
@@ -208,3 +209,31 @@ async def test_a_new_photo_reaches_the_people_who_see_the_person_at_once(
         {"user_id": str(world.admin.id), "avatar_url": None},
     ]
     assert not [f for f in frames["outsider"] if f["type"] == "avatar.changed"]
+
+
+async def test_photos_travel_in_a_workspace_that_requires_two_step(
+    world: World, streams: Streams, db: AsyncSession
+) -> None:
+    # The owner and the admin share only Acme, which requires two-step verification.
+    await enrol(world.owner)
+    await enrol(world.admin)
+    required = await world.owner.client.patch(
+        f"/workspaces/{world.acme}/settings", json={"require_two_step": True}
+    )
+    assert required.status_code == 200, required.text
+    connected = await connect(streams, world.owner, world.admin, world.viewer)
+    admin = await set_photo(world.admin)
+    owner = await set_photo(world.owner)
+    assert (await world.owner.client.get(admin)).status_code == 200
+    assert (await world.admin.client.get(owner)).status_code == 200
+    # The viewer has not set it up, so cannot enter Acme: the same answer as no photo.
+    held = await world.viewer.client.get(admin)
+    assert (held.status_code, held.json()["code"]) == (404, "avatar.not_found")
+    frames = await received(db, connected)
+
+    def changed(name: str) -> list[str]:
+        return [f["data"]["user_id"] for f in frames[name] if f["type"] == "avatar.changed"]
+
+    assert str(world.admin.id) in changed("owner")
+    assert str(world.owner.id) in changed("admin")
+    assert changed("viewer") == []

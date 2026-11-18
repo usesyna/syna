@@ -5,7 +5,7 @@ import uuid
 
 from fastapi import UploadFile, status
 from fastapi.responses import Response
-from sqlalchemy import select
+from sqlalchemy import Select, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, jobs, permissions, realtime
@@ -72,10 +72,20 @@ def _not_found() -> ApiError:
     return ApiError(status.HTTP_404_NOT_FOUND, "avatar.not_found", "Photo not found")
 
 
+def _workspaces_of(person_id: uuid.UUID) -> Select:
+    """``SELECT workspace_id, ...`` for every workspace where the person's membership gives
+    access, whatever they signed in with: who sees them there is decided by the credential
+    of each viewer, not by the person's own session."""
+    return permissions.workspace_scope(
+        Principal(user_id=person_id, two_step_verified=True), guests=True
+    )
+
+
 async def _announce(session: AsyncSession, user: User) -> None:
-    """Tell the people who see the person, the person included, about the photo."""
+    """Tell the people who see the person, the person included, about the photo; a stream
+    whose session does not satisfy a workspace's two-step requirement gets none of it."""
     data = {"user_id": user.id, "avatar_url": user.avatar_url}
-    workspaces = permissions.workspace_scope(Principal(user_id=user.id), guests=True).subquery()
+    workspaces = _workspaces_of(user.id).subquery()
     for workspace_id in await session.scalars(select(workspaces.c.workspace_id)):
         await realtime.publish_ephemeral(
             session, "avatar.changed", data, realtime.to_person(workspace_id, user.id)
@@ -152,13 +162,15 @@ async def _on_deactivate(session: AsyncSession, event: events.Event) -> None:
 events.subscribe(_on_deactivate, actions=("user.deactivate",))
 
 
-async def sees(session: AsyncSession, viewer_id: uuid.UUID, person_id: uuid.UUID) -> bool:
+async def sees(session: AsyncSession, viewer: Principal, person_id: uuid.UUID) -> bool:
     """Whether the viewer sees the person: the rule of presence and status, in one of the
-    person's workspaces (a deactivated account or a suspended member is in none)."""
+    person's workspaces (a deactivated account or a suspended member is in none) that the
+    viewer's own credential reaches."""
+    viewer_id = viewer.user_id
     if viewer_id == person_id:
         return True
-    theirs = permissions.workspace_scope(Principal(user_id=person_id), guests=True).subquery()
-    mine = permissions.workspace_scope(Principal(user_id=viewer_id), guests=True).subquery()
+    theirs = _workspaces_of(person_id).subquery()
+    mine = permissions.workspace_scope(viewer, guests=True).subquery()
     shared = await session.scalars(
         select(theirs.c.workspace_id).where(theirs.c.workspace_id.in_(select(mine.c.workspace_id)))
     )
@@ -172,10 +184,10 @@ async def sees(session: AsyncSession, viewer_id: uuid.UUID, person_id: uuid.UUID
 
 
 async def photo_response(
-    session: AsyncSession, viewer_id: uuid.UUID, person_id: uuid.UUID, version: str | None
+    session: AsyncSession, viewer: Principal, person_id: uuid.UUID, version: str | None
 ) -> Response:
     user = await session.get(User, person_id)
-    if user is None or user.avatar_key is None or not await sees(session, viewer_id, person_id):
+    if user is None or user.avatar_key is None or not await sees(session, viewer, person_id):
         raise _not_found()
     key = user.avatar_key
     try:
