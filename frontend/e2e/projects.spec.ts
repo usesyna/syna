@@ -54,7 +54,7 @@ test.afterAll(async () => {
 
 const tabs = (target: Page, name: string) => target.getByRole('navigation', { name })
 
-test('an admin walks the seven tabs of a project while its header stays', async () => {
+test('an admin walks the eight tabs of a project while its header stays', async () => {
   const base = `/w/${WORKSPACE}/p/${launch.slug}`
   await page.goto(base)
   const header = page.getByRole('heading', { name: 'Launch', level: 1 })
@@ -67,6 +67,7 @@ test('an admin walks the seven tabs of a project while its header stays', async 
     /^Review inbox/,
     'Memories',
     'Automations',
+    'Sources',
     'Health',
     'Graph',
     'Settings',
@@ -77,6 +78,7 @@ test('an admin walks the seven tabs of a project while its header stays', async 
     ['Review inbox', 'review'],
     ['Memories', 'memories'],
     ['Automations', 'automations'],
+    ['Sources', 'sources'],
     ['Health', 'health'],
     ['Graph', 'graph'],
     ['Settings', 'settings'],

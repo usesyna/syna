@@ -18,6 +18,8 @@ interface ScopeFrameProps {
   meta?: ReactNode
   actions?: ReactNode
   tabs: ScopeTab[]
+  /** One of the sources here is failing: the Sources tab carries a quiet dot. */
+  sourcesAttention?: boolean
   /** The project the tabs belong to; none for "All projects". */
   project?: { id: string; slug: string }
   /** The tool fills the sheet below the tabs (the graph) instead of scrolling with them. */
@@ -35,6 +37,7 @@ export function ScopeFrame({
   meta,
   actions,
   tabs,
+  sourcesAttention = false,
   project,
   fill = false,
   children,
@@ -46,12 +49,13 @@ export function ScopeFrame({
   const counted = tabs.includes('review')
   const reviewCount = useReviewCount(workspace.id, project?.id, counted).data
 
-  // On a phone the seven tabs scroll sideways: the current one stays in view.
+  // On a phone the eight tabs scroll sideways: the current one stays in view, also once
+  // the marks that arrive later (what waits for review, a source in trouble) widen the row.
   useEffect(() => {
     bar.current
       ?.querySelector('[aria-current=page]')
       ?.scrollIntoView({ inline: 'nearest', block: 'nearest' })
-  }, [pathname])
+  }, [pathname, reviewCount, sourcesAttention, tabs.length])
 
   return (
     <div className={cn('flex flex-col', fill ? 'h-full min-h-0' : 'min-h-full')}>
@@ -75,7 +79,7 @@ export function ScopeFrame({
         <nav
           ref={bar}
           aria-label={project ? t('tabs.projectLabel', { name: title }) : t('tabs.allLabel')}
-          className="mt-4 flex max-w-200 gap-5 overflow-x-auto border-b border-border [scrollbar-width:none] max-sm:-mx-4 max-sm:px-4 [&::-webkit-scrollbar]:hidden"
+          className="mt-4 flex max-w-200 gap-5 overflow-x-auto border-b border-border [scrollbar-width:none] max-sm:-mx-4 max-sm:scroll-px-4 max-sm:px-4 [&::-webkit-scrollbar]:hidden"
         >
           {tabs.map((tab) => (
             <NavLink
@@ -89,6 +93,12 @@ export function ScopeFrame({
                 <>
                   <Count aria-hidden value={reviewCount} />
                   <span className="sr-only">{t('tabs.reviewWaiting', { count: reviewCount })}</span>
+                </>
+              ) : null}
+              {tab === 'sources' && sourcesAttention ? (
+                <>
+                  <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-danger" />
+                  <span className="sr-only">{t('tabs.sourcesAttention')}</span>
                 </>
               ) : null}
             </NavLink>

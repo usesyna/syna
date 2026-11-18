@@ -4,8 +4,9 @@ import { graphTool } from '@/features/graph/routes'
 import { healthTool } from '@/features/health/routes'
 import { memoriesTool } from '@/features/memories/routes'
 import { reviewTool } from '@/features/review/routes'
+import { sourcesTool } from '@/features/sources/routes'
 
-const tools = [reviewTool, memoriesTool, automationsTool, healthTool, graphTool]
+const tools = [reviewTool, memoriesTool, automationsTool, sourcesTool, healthTool, graphTool]
 
 export default {
   workspace: [

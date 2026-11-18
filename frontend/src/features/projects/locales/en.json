@@ -37,11 +37,13 @@
     "review": "Review inbox",
     "memories": "Memories",
     "automations": "Automations",
+    "sources": "Sources",
     "health": "Health",
     "graph": "Graph",
     "settings": "Settings",
     "reviewWaiting_one": "{{count}} waiting",
-    "reviewWaiting_other": "{{count}} waiting"
+    "reviewWaiting_other": "{{count}} waiting",
+    "sourcesAttention": "A source needs attention"
   },
   "all": {
     "title": "All projects",

@@ -9,7 +9,6 @@ import { SearchField } from '@/components/ui/Input'
 import { Skeleton } from '@/components/ui/Skeleton'
 import { useShortcuts } from '@/features/memories/keys'
 import { useCurrentWorkspace, usePageTitle } from '@/features/shell/WorkspaceContext'
-import { paths } from '@/lib/paths'
 import { hasCapability, useConnectors } from './api'
 import type { Connector } from './api'
 import { creatableScopes } from './access'
@@ -21,11 +20,13 @@ import {
   useConnectorName,
 } from './parts'
 import { sourcePaths } from './paths'
+import { useSourceProject, useSourcesCrumbs } from './scope'
 
 export function CatalogPage() {
   const { t } = useTranslation('sources')
   const workspace = useCurrentWorkspace()
-  usePageTitle({ label: t('title'), href: paths.sources(workspace.slug) }, t('catalogue.title'))
+  const project = useSourceProject()
+  usePageTitle(...useSourcesCrumbs(), t('catalogue.title'))
   if (creatableScopes(workspace).length === 0) {
     return (
       <SourcesFrame title={t('catalogue.title')}>
@@ -41,7 +42,10 @@ export function CatalogPage() {
     )
   }
   return (
-    <SourcesFrame title={t('catalogue.title')} lead={t('catalogue.lead')}>
+    <SourcesFrame
+      title={t('catalogue.title')}
+      lead={project ? t('catalogue.leadProject', { name: project.name }) : t('catalogue.lead')}
+    >
       <div className={gutter}>
         <Catalogue />
       </div>
@@ -53,6 +57,7 @@ export function CatalogPage() {
 export function Catalogue({ compact = false }: { compact?: boolean }) {
   const { t } = useTranslation('sources')
   const workspace = useCurrentWorkspace()
+  const project = useSourceProject()?.slug
   const navigate = useNavigate()
   const connectors = useConnectors()
   const name = useConnectorName()
@@ -108,7 +113,7 @@ export function Catalogue({ compact = false }: { compact?: boolean }) {
           className="w-full sm:w-72"
           onKeyDown={(event) => {
             if (event.key === 'Enter' && shown.length === 1) {
-              void navigate(sourcePaths.setup(workspace.slug, shown[0]!.key))
+              void navigate(sourcePaths.setup(workspace.slug, shown[0]!.key, project))
             }
           }}
         />
@@ -118,7 +123,7 @@ export function Catalogue({ compact = false }: { compact?: boolean }) {
       ) : (
         <ul className="-mx-3 grid gap-x-2 gap-y-1 sm:grid-cols-2">
           {shown.map((connector) => (
-            <ConnectorCard key={connector.key} connector={connector} />
+            <ConnectorCard key={connector.key} connector={connector} project={project} />
           ))}
         </ul>
       )}
@@ -126,7 +131,7 @@ export function Catalogue({ compact = false }: { compact?: boolean }) {
   )
 }
 
-function ConnectorCard({ connector }: { connector: Connector }) {
+function ConnectorCard({ connector, project }: { connector: Connector; project?: string }) {
   const { t } = useTranslation('sources')
   const workspace = useCurrentWorkspace()
   const name = useConnectorName()(connector.key, connector.name)
@@ -135,7 +140,7 @@ function ConnectorCard({ connector }: { connector: Connector }) {
   return (
     <li>
       <Link
-        to={sourcePaths.setup(workspace.slug, connector.key)}
+        to={sourcePaths.setup(workspace.slug, connector.key, project)}
         className="group/card flex h-full gap-3 rounded-md px-3 py-2.5 transition-colors duration-(--duration-fast) ease-out hover:bg-subtle focus-visible:bg-subtle focus-visible:shadow-focus focus-visible:outline-none"
       >
         <ConnectorGlyph connector={connector.key} className="mt-0.5" />
