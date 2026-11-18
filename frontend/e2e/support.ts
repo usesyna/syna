@@ -120,7 +120,7 @@ export function backend(script: string, ...args: string[]): string {
 export async function fillSignIn(page: Page, person: { email: string; password: string }) {
   await page.getByRole('textbox', { name: 'Email' }).fill(person.email)
   await page.getByLabel('Password', { exact: true }).fill(person.password)
-  await page.getByRole('button', { name: 'Sign in' }).click()
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click()
 }
 
 export async function signOut(page: Page) {
