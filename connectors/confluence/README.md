@@ -37,7 +37,7 @@ Pages with view restrictions are handled according to the setting "Restricted co
 - `skip` (default): restricted pages and their comments are not imported. When a page becomes restricted, it is removed from Syna.
 - `import`: they are imported and marked as restricted, so that Syna stores them at the highest confidentiality level of the workspace. When a page becomes restricted or stops being so, it is updated with the matching mark.
 
-Changing the setting starts a full sync at once, so it applies to content already read as well.
+Changing the setting makes the next sync a full one, so it applies to content already read as well; while the connection is active that sync starts at once.
 
 Restrictions are noticed when a page is read again, which happens when it is edited. A restriction added to a page, or to a page above it, without editing the page is applied by the next full sync, or by the real-time updates when they report it. Restrictions set on a folder are not detected.
 
