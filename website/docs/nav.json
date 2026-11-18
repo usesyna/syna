@@ -56,6 +56,7 @@
       "admin/two-step",
       "admin/guests",
       "admin/bots-and-webhooks",
+      "admin/calls",
       "admin/connections",
       "admin/public-links",
       "admin/models-and-usage",

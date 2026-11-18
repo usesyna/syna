@@ -61,6 +61,14 @@ Write a message, then use the arrow beside **Send** and choose **Send later**: i
 
 The search button at the top of a conversation searches that conversation, or all the conversations you can read. Type a few words; it shows the 50 newest matches. Messages also appear in the workspace search and in Ask Syna, for the people who can read them, when the conversation keeps its messages as knowledge (see below).
 
+## Start a call
+
+When your workspace has calls turned on, the top bar of a conversation has a **Start a call** button, and a thread has **Start a call in this thread**. It posts a message that says you started a call, with a **Join** button that opens your company's own video service in a new tab and the name of that service next to it. There is no audio or video inside Syna: the call happens in Meet, Zoom, Jitsi or whichever service your workspace uses.
+
+Depending on how an admin set calls up, the link is a new room on the company's server, or your own meeting link. If your workspace uses people's own links and you have not saved yours, Syna asks for it the first time; you can change or remove it later in **Account**, **Profile**, **Meeting link**. A call message notifies like any message and can be replied to and deleted, but not edited. Syna does not know when a call ends.
+
+Everyone who reads the conversation can open the link, and so can bots added to it, which receive it like any message. Anyone who gets the link can try to join, as the video service allows. Search, notification e-mails and push notifications only say that someone started a call. How an admin turns calls on is in [Calls](../admin/calls.md).
+
 ## Ask Syna in a conversation
 
 Mention **@Syna** in a channel, a thread or a direct conversation and the assistant answers in the thread of your question, citing its sources. It uses only memory that every person who can read the conversation can read, so its answer never shows one of them something they could not open. When a guest is in the conversation, or nothing all of them can read covers the question, it says so in one sentence instead of answering.
