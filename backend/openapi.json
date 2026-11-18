@@ -21964,9 +21964,13 @@
             "type": "array"
           },
           "conversation_views": {
-            "description": "The views at the top of the conversations section (threads, saved, scheduled) in their order.",
+            "description": "The views at the top of the conversations section in their order.",
             "items": {
-              "pattern": "^[a-z0-9][a-z0-9_.-]{0,59}$",
+              "enum": [
+                "threads",
+                "saved",
+                "scheduled"
+              ],
               "type": "string"
             },
             "maxItems": 500,
@@ -21986,7 +21990,11 @@
           "hidden_conversation_views": {
             "description": "Hidden conversation views.",
             "items": {
-              "pattern": "^[a-z0-9][a-z0-9_.-]{0,59}$",
+              "enum": [
+                "threads",
+                "saved",
+                "scheduled"
+              ],
               "type": "string"
             },
             "maxItems": 500,
@@ -22107,9 +22115,13 @@
             "type": "array"
           },
           "conversation_views": {
-            "description": "The views at the top of the conversations section (threads, saved, scheduled) in their order.",
+            "description": "The views at the top of the conversations section in their order.",
             "items": {
-              "pattern": "^[a-z0-9][a-z0-9_.-]{0,59}$",
+              "enum": [
+                "threads",
+                "saved",
+                "scheduled"
+              ],
               "type": "string"
             },
             "maxItems": 500,
@@ -22129,7 +22141,11 @@
           "hidden_conversation_views": {
             "description": "Hidden conversation views.",
             "items": {
-              "pattern": "^[a-z0-9][a-z0-9_.-]{0,59}$",
+              "enum": [
+                "threads",
+                "saved",
+                "scheduled"
+              ],
               "type": "string"
             },
             "maxItems": 500,

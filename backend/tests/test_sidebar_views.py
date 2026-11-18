@@ -1,5 +1,5 @@
 """The views at the top of the conversations section (threads, saved, scheduled) in a
-person's sidebar layout: their order and the hidden ones, kept like the tool entries."""
+person's sidebar layout: their order and the hidden ones, those three words only."""
 
 import uuid
 
@@ -32,15 +32,43 @@ async def test_the_views_are_saved_and_read_back(world: World) -> None:
     assert (await get(world.viewer, world.acme))["layout"] == EMPTY
 
 
-async def test_a_view_the_server_does_not_know_is_kept_like_a_tool_entry(world: World) -> None:
-    # The web app names its views; a later one needs no change here.
-    saved = await put(
-        world.editor,
-        world.acme,
-        {"conversation_views": ["mentions", "saved"], "hidden_conversation_views": ["mentions"]},
+async def test_only_the_three_views_are_accepted(world: World) -> None:
+    for field in ("conversation_views", "hidden_conversation_views"):
+        for value in (["invented"], ["saved", "mentions"]):
+            response = await world.editor.client.put(
+                url(world.acme), json={"layout": {field: value}}
+            )
+            assert response.status_code == 422, (field, value)
+            assert response.json()["code"] == "request.invalid", (field, value)
+    assert (await get(world.editor, world.acme))["updated_at"] is None
+
+
+async def test_a_stored_layout_with_an_unknown_view_still_loads_without_it(
+    db: AsyncSession, world: World
+) -> None:
+    await put(world.editor, world.acme, {"tools": ["search"]})
+    await db.execute(
+        update(SidebarLayout)
+        .where(
+            SidebarLayout.user_id == world.editor.id,
+            SidebarLayout.workspace_id == uuid.UUID(world.acme),
+        )
+        .values(
+            layout={
+                **EMPTY,
+                "tools": ["search"],
+                "conversation_views": ["mentions", "saved", "threads"],
+                "hidden_conversation_views": ["mentions"],
+            }
+        )
     )
-    assert saved["layout"]["conversation_views"] == ["mentions", "saved"]
-    assert saved["layout"]["hidden_conversation_views"] == ["mentions"]
+    await db.commit()
+    read = await get(world.editor, world.acme)
+    assert read["layout"] == {
+        **EMPTY,
+        "tools": ["search"],
+        "conversation_views": ["saved", "threads"],
+    }
 
 
 async def test_a_layout_saved_before_the_views_existed_reads_with_empty_lists(
@@ -69,7 +97,7 @@ async def test_malformed_views_are_refused(world: World) -> None:
             )
             assert response.status_code == 422, (field, value)
             assert response.json()["code"] == "request.invalid", (field, value)
-        too_many = [f"view{n}" for n in range(SIDEBAR_LIST_MAX + 1)]
+        too_many = ["saved"] * (SIDEBAR_LIST_MAX + 1)
         response = await world.editor.client.put(
             url(world.acme), json={"layout": {field: too_many}}
         )

@@ -3,7 +3,7 @@
 import json
 import uuid
 from datetime import datetime
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, get_args
 
 from fastapi import APIRouter, Depends, status
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
@@ -26,6 +26,7 @@ AsMember = Annotated[WorkspaceAccess, Depends(require_workspace_role(Role.GUEST)
 SectionKey = Literal["tools", "favourites", "conversations", "projects", "sources"]
 # The key of a tool entry or of a group of conversations, chosen by the web app.
 EntryKey = Annotated[str, StringConstraints(pattern=r"^[a-z0-9][a-z0-9_.-]{0,59}$")]
+ConversationView = Literal["threads", "saved", "scheduled"]
 
 
 def _list(description: str) -> Any:
@@ -48,11 +49,18 @@ class SidebarLayoutData(BaseModel):
     conversation_groups: list[EntryKey] = _list(
         "The groups inside the conversations section in their order."
     )
-    conversation_views: list[EntryKey] = _list(
-        "The views at the top of the conversations section (threads, saved, scheduled)"
-        " in their order."
+    conversation_views: list[ConversationView] = _list(
+        "The views at the top of the conversations section in their order."
     )
-    hidden_conversation_views: list[EntryKey] = _list("Hidden conversation views.")
+    hidden_conversation_views: list[ConversationView] = _list("Hidden conversation views.")
+
+
+def _stored(layout: dict[str, Any]) -> SidebarLayoutData:
+    """A layout as saved; a view saved before only the known ones were accepted is dropped."""
+    for name in ("conversation_views", "hidden_conversation_views"):
+        if isinstance(layout.get(name), list):
+            layout[name] = [view for view in layout[name] if view in get_args(ConversationView)]
+    return SidebarLayoutData.model_validate(layout)
 
 
 class SidebarLayoutUpdate(BaseModel):
@@ -79,9 +87,7 @@ async def get_sidebar_layout(access: AsMember, session: SessionDep) -> SidebarLa
     ).one_or_none()
     if found is None:
         return SidebarLayoutOut(layout=SidebarLayoutData(), updated_at=None)
-    return SidebarLayoutOut(
-        layout=SidebarLayoutData.model_validate(found.layout), updated_at=found.updated_at
-    )
+    return SidebarLayoutOut(layout=_stored(dict(found.layout)), updated_at=found.updated_at)
 
 
 @router.put("", responses=responses(422))

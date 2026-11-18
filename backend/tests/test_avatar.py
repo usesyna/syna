@@ -8,6 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.auth.models import User
+from syna.avatars import service
 from syna.avatars.service import jpeg_size, photo_type
 from syna.config import get_settings
 
@@ -17,6 +18,7 @@ from .search_support import run_jobs
 from .test_emoji import png
 from .test_guests import invite_guest
 from .test_messaging_realtime import connect, received
+from .test_two_step import enrol
 
 
 @pytest.fixture(autouse=True)
@@ -85,10 +87,39 @@ async def test_a_person_sets_a_photo_that_colleagues_see(world: World) -> None:
     assert image.headers["x-content-type-options"] == "nosniff"
     assert image.headers["content-disposition"] == "inline"
     assert image.headers["content-security-policy"].startswith("default-src 'none'")
-    assert image.headers["cache-control"] == "private, max-age=31536000, immutable"
-    # Without the version, or with an old one, the browser asks again.
+    # The browser keeps it privately and asks again at every use, so access is checked.
+    assert image.headers["cache-control"] == "private, no-cache"
+    version = url.rpartition("v=")[2]
+    assert image.headers["etag"] == f'"{version}"'
     unversioned = await world.viewer.client.get(f"/users/{world.editor.id}/avatar")
     assert unversioned.headers["cache-control"] == "private, no-cache"
+    assert unversioned.headers["etag"] == image.headers["etag"]
+
+
+async def test_a_kept_photo_is_confirmed_only_to_who_still_sees_the_person(
+    api: Api, world: World
+) -> None:
+    channel = await create_channel(world.editor, world.general, "project-x")
+    guest = await invite_guest(api, world.owner, world.acme, "gina@partner.example.com", channel)
+    url = await set_photo(world.editor)
+    etag = (await guest.client.get(url)).headers["etag"]
+    kept = await guest.client.get(url, headers={"If-None-Match": etag})
+    assert kept.status_code == 304
+    assert kept.content == b""
+    assert kept.headers["etag"] == etag
+    assert kept.headers["cache-control"] == "private, no-cache"
+    # Another version is sent in full.
+    other = await guest.client.get(url, headers={"If-None-Match": '"0"'})
+    assert (other.status_code, other.content) == (200, webp())
+    # Out of the channel: the same answer as no photo, never a 304.
+    removed = await world.editor.client.delete(f"/conversations/{channel['id']}/members/{guest.id}")
+    assert removed.status_code == 204, removed.text
+    lost = await guest.client.get(url, headers={"If-None-Match": etag})
+    assert (lost.status_code, lost.json()["code"]) == (404, "avatar.not_found")
+    # Removed: the same 404 for everyone, whatever the browser kept.
+    await world.editor.client.delete("/auth/me/avatar")
+    gone = await world.viewer.client.get(url, headers={"If-None-Match": etag})
+    assert (gone.status_code, gone.json()["code"]) == (404, "avatar.not_found")
 
 
 async def test_only_the_people_who_see_the_person_fetch_the_photo(world: World) -> None:
@@ -151,6 +182,28 @@ async def test_replacing_or_removing_deletes_the_old_file(
     assert (await world.editor.client.delete("/auth/me/avatar")).status_code == 200
 
 
+async def test_an_upload_that_fails_leaves_no_file(
+    world: World, storage_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def failing(session: AsyncSession, user: User) -> None:
+        raise RuntimeError("the change failed after the file was written")
+
+    async def failing_commit(session: AsyncSession, user: User) -> None:
+        async def commit() -> None:
+            raise RuntimeError("the commit failed")
+
+        monkeypatch.setattr(session, "commit", commit)
+
+    for announce in (failing, failing_commit):
+        with monkeypatch.context() as patch:
+            patch.setattr(service, "_announce", announce)
+            with pytest.raises(RuntimeError):
+                await upload(world.editor, webp())
+        assert not stored(storage_dir), announce.__name__
+    me = (await world.editor.client.get("/auth/me")).json()["user"]
+    assert me["avatar_url"] is None
+
+
 async def test_a_deactivated_account_leaves_no_photo(
     world: World, db: AsyncSession, storage_dir: Path
 ) -> None:
@@ -208,3 +261,31 @@ async def test_a_new_photo_reaches_the_people_who_see_the_person_at_once(
         {"user_id": str(world.admin.id), "avatar_url": None},
     ]
     assert not [f for f in frames["outsider"] if f["type"] == "avatar.changed"]
+
+
+async def test_photos_travel_in_a_workspace_that_requires_two_step(
+    world: World, streams: Streams, db: AsyncSession
+) -> None:
+    # The owner and the admin share only Acme, which requires two-step verification.
+    await enrol(world.owner)
+    await enrol(world.admin)
+    required = await world.owner.client.patch(
+        f"/workspaces/{world.acme}/settings", json={"require_two_step": True}
+    )
+    assert required.status_code == 200, required.text
+    connected = await connect(streams, world.owner, world.admin, world.viewer)
+    admin = await set_photo(world.admin)
+    owner = await set_photo(world.owner)
+    assert (await world.owner.client.get(admin)).status_code == 200
+    assert (await world.admin.client.get(owner)).status_code == 200
+    # The viewer has not set it up, so cannot enter Acme: the same answer as no photo.
+    held = await world.viewer.client.get(admin)
+    assert (held.status_code, held.json()["code"]) == (404, "avatar.not_found")
+    frames = await received(db, connected)
+
+    def changed(name: str) -> list[str]:
+        return [f["data"]["user_id"] for f in frames[name] if f["type"] == "avatar.changed"]
+
+    assert str(world.admin.id) in changed("owner")
+    assert str(world.owner.id) in changed("admin")
+    assert changed("viewer") == []

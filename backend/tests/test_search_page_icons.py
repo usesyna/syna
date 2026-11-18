@@ -5,8 +5,13 @@ only looked up for pages that readable hits already name.
 """
 
 import json
+import uuid
 
 import pytest
+from sqlalchemy import update
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from syna.pages.models import Page
 
 from .conftest import World
 from .search_support import FakeEmbeddings, install_embeddings, run_jobs, search
@@ -63,3 +68,22 @@ async def test_a_reader_without_access_gets_neither_title_nor_icon(
         text = json.dumps(body, ensure_ascii=False)
         assert "payroll" not in text
         assert "💰" not in text
+
+
+async def test_an_icon_set_after_the_page_was_raised_is_not_shown(
+    world: World, pages: dict, db: AsyncSession
+) -> None:
+    # Between the read of the hits and the read of the icons: the page is raised above the
+    # viewer's clearance and given a new icon, while its hit is still the old one.
+    await db.execute(
+        update(Page)
+        .where(Page.id == uuid.UUID(pages["handbook"]["id"]))
+        .values(level_rank=30, icon="🔐")
+    )
+    await db.commit()
+    page = await search(world.viewer.client, "falcon")
+    response = await world.viewer.client.get("/search/suggest", params={"q": "Falcon"})
+    for entries in (page["hits"], response.json()["items"]):
+        icons = _icons(entries)
+        assert icons.get(pages["handbook"]["id"]) is None
+        assert "🔐" not in json.dumps(entries, ensure_ascii=False)

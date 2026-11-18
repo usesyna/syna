@@ -7,7 +7,9 @@
   sends a 512 x 512 WebP or JPEG drawn on a canvas, without camera metadata.
 * It is stored through ``syna.storage`` under ``avatars/<user id>/``; the key
   is kept on the user (``User.avatar_key``) and names a version, so a new photo
-  has a new address (``avatar_url``) and an old one can be cached for good.
+  has a new address (``avatar_url``). The browser keeps it privately and asks
+  again at every use (``ETag`` of the version, 304 when unchanged), so who lost
+  access is not shown it from the cache.
   Replacing or removing it deletes the old file once the change is committed;
   deactivating the account removes it too.
 * It is served only to the people who see the person: the rule of presence and
