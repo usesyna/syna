@@ -1,14 +1,11 @@
 import { useQueryClient } from '@tanstack/react-query'
 import {
-  Bookmark,
-  CalendarClock,
   ChevronDown,
   ChevronRight,
   Compass,
   Hash,
   Lock,
   MessageSquarePlus,
-  MessagesSquare,
   PenLine,
   Plus,
   SquarePen,
@@ -51,7 +48,6 @@ import { useBrowseChannels, useConversations } from '../api'
 import type { Conversation } from '../api'
 import { draftKey, useDrafts } from '../composer/drafts'
 import { isGuest } from '@/features/guests/access'
-import { openCount, useScheduled } from '../scheduled/api'
 import { useConversationDialogs } from '../manage/dialogs'
 import { conversationTitle, othersOf } from '../names'
 import { usePeopleDirectory } from '../people'
@@ -59,6 +55,7 @@ import { PresenceDot } from '../presence/PresenceDot'
 import { StatusEmoji } from '@/features/account/status/PersonStatus'
 import { useCollapsedSections } from '../recent'
 import { prefetchTimeline } from '../view/useTimeline'
+import { ConversationViews } from './ConversationViews'
 import { LOOSE_GROUP, conversationGroups, unreadOf } from './groups'
 import type { ConversationGroup } from './groups'
 
@@ -216,9 +213,6 @@ export function ConversationsSection({ workspace }: { workspace: Workspace }) {
     )
   }
 
-  const viewHref = (view: 'threads' | 'saved' | 'scheduled') => paths.conversations(ws, view)
-  const scheduledCount = openCount(useScheduled(workspace.id).data)
-
   return (
     <>
       <div
@@ -290,33 +284,7 @@ export function ConversationsSection({ workspace }: { workspace: Workspace }) {
         aria-label={t('nav.title')}
         className="grid gap-px"
       >
-        <Link
-          to={viewHref('threads')}
-          aria-current={pathname === viewHref('threads') ? 'page' : undefined}
-          className={rowClasses}
-        >
-          <MessagesSquare aria-hidden />
-          <span className="min-w-0 flex-1 truncate">{t('threads.title')}</span>
-        </Link>
-        <Link
-          to={viewHref('saved')}
-          aria-current={pathname === viewHref('saved') ? 'page' : undefined}
-          className={rowClasses}
-        >
-          <Bookmark aria-hidden />
-          <span className="min-w-0 flex-1 truncate">{t('saved.title')}</span>
-        </Link>
-        {scheduledCount > 0 || pathname === viewHref('scheduled') ? (
-          <Link
-            to={viewHref('scheduled')}
-            aria-current={pathname === viewHref('scheduled') ? 'page' : undefined}
-            className={rowClasses}
-          >
-            <CalendarClock aria-hidden />
-            <span className="min-w-0 flex-1 truncate">{t('scheduled.title')}</span>
-            {scheduledCount > 0 ? <Count value={scheduledCount} /> : null}
-          </Link>
-        ) : null}
+        <ConversationViews workspace={workspace} />
         {conversations.isPending ? (
           <div aria-busy className="grid gap-3 px-2 py-2">
             <span className="sr-only">{t('sidebar.loading')}</span>

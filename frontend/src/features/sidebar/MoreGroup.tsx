@@ -22,11 +22,16 @@ import type { Conversation } from '@/features/conversations/api'
 import { conversationTitle } from '@/features/conversations/names'
 import { usePeopleDirectory } from '@/features/conversations/people'
 import { waitingIn } from '@/features/conversations/sidebar/groups'
+import {
+  CONVERSATION_VIEW_ICONS,
+  useScheduledCount,
+} from '@/features/conversations/sidebar/ConversationViews'
+import { useCurrentWorkspace } from '@/features/shell/WorkspaceContext'
 import { cn } from '@/lib/cn'
 import { paths } from '@/lib/paths'
 import { useSidebarArrangement } from './context'
 import type { SidebarArrangementValue } from './context'
-import type { HideableKind, SectionKey } from './layout'
+import type { ConversationViewKey, HideableKind, SectionKey } from './layout'
 
 const SECTION_ICONS: Record<SectionKey, ReactNode> = {
   tools: <Wrench aria-hidden />,
@@ -89,6 +94,7 @@ export function MoreGroup({ workspaceSlug }: { workspaceSlug: string }) {
     arrangement.sections.hidden.length +
     arrangement.tools.hidden.length +
     arrangement.projects.hidden.length +
+    arrangement.conversationViews.hidden.length +
     waiting.hiddenConversations.length
   if (!hidden && !value.customised) return null
 
@@ -177,8 +183,15 @@ export function MoreGroup({ workspaceSlug }: { workspaceSlug: string }) {
               })}
             </Group>
           ) : null}
-          {waiting.hiddenConversations.length ? (
+          {waiting.hiddenConversations.length || arrangement.conversationViews.hidden.length ? (
             <Group title={t('more.conversations')}>
+              {arrangement.conversationViews.hidden.length ? (
+                <HiddenConversationViews
+                  views={arrangement.conversationViews.hidden as ConversationViewKey[]}
+                  value={value}
+                  workspaceSlug={workspaceSlug}
+                />
+              ) : null}
               <HiddenConversations
                 ids={waiting.hiddenConversations}
                 value={value}
@@ -239,6 +252,7 @@ function HiddenRow({
   href,
   count,
   countLabel,
+  countTone = 'accent',
   onShow,
 }: {
   icon: ReactNode
@@ -246,6 +260,8 @@ function HiddenRow({
   href?: string
   count?: number
   countLabel?: string
+  /** Accent for what waits to be read; neutral for a plain tally (scheduled messages). */
+  countTone?: 'accent' | 'neutral'
   onShow: () => void
 }) {
   const { t } = useTranslation('sidebar')
@@ -256,7 +272,7 @@ function HiddenRow({
       </span>
       <span className="min-w-0 flex-1 truncate">{name}</span>
       {count ? (
-        <Count value={count} tone="accent" aria-label={countLabel ?? String(count)} />
+        <Count value={count} tone={countTone} aria-label={countLabel ?? String(count)} />
       ) : null}
     </>
   )
@@ -323,6 +339,34 @@ function HiddenConversations({
         count={count}
         countLabel={count ? t('sidebar.unreadCount', { count }) : undefined}
         onShow={() => value.show('conversation', id, name)}
+      />
+    )
+  })
+}
+
+/** Threads, Saved and Scheduled when hidden: still a click away, Scheduled with its count. */
+function HiddenConversationViews({
+  views,
+  value,
+  workspaceSlug,
+}: {
+  views: ConversationViewKey[]
+  value: SidebarArrangementValue
+  workspaceSlug: string
+}) {
+  const { t } = useTranslation('conversations')
+  const scheduled = useScheduledCount(useCurrentWorkspace().id)
+  return views.map((view) => {
+    const name = t(`${view}.title`)
+    return (
+      <HiddenRow
+        key={view}
+        icon={CONVERSATION_VIEW_ICONS[view]}
+        name={name}
+        href={paths.conversations(workspaceSlug, view)}
+        count={view === 'scheduled' ? scheduled : undefined}
+        countTone="neutral"
+        onShow={() => value.show('conversationView', view, name)}
       />
     )
   })

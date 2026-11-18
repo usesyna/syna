@@ -48,6 +48,11 @@ class SidebarLayoutData(BaseModel):
     conversation_groups: list[EntryKey] = _list(
         "The groups inside the conversations section in their order."
     )
+    conversation_views: list[EntryKey] = _list(
+        "The views at the top of the conversations section (threads, saved, scheduled)"
+        " in their order."
+    )
+    hidden_conversation_views: list[EntryKey] = _list("Hidden conversation views.")
 
 
 class SidebarLayoutUpdate(BaseModel):
