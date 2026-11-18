@@ -311,13 +311,21 @@ async def finish_passkey_registration(
         raise _limit_reached()
 
     async def refuse(reason: str, **details: object) -> ApiError:
+        metadata: dict[str, object] = {"reason": reason}
+        # Each key of a refusal is named, so that the keys of the log stay known.
+        if "detail" in details:
+            metadata["detail"] = details["detail"]
+        if "stored_sign_count" in details:
+            metadata["stored_sign_count"] = details["stored_sign_count"]
+        if "presented_sign_count" in details:
+            metadata["presented_sign_count"] = details["presented_sign_count"]
         await events.emit(
             session,
             "passkey.add",
             outcome="failure",
             target_type="user",
             target_id=principal.user_id,
-            metadata={"reason": reason, **details},
+            metadata=metadata,
         )
         await session.commit()
         return _registration_refused()
@@ -505,7 +513,14 @@ async def finish_passkey_sign_in(
         raise shared._throttled(retry_after)
 
     async def refuse(reason: str, **details: object) -> ApiError:
-        metadata: dict[str, object] = {"method": "passkey", "reason": reason, **details}
+        metadata: dict[str, object] = {"method": "passkey", "reason": reason}
+        # Each key of a refusal is named, so that the keys of the log stay known.
+        if "detail" in details:
+            metadata["detail"] = details["detail"]
+        if "stored_sign_count" in details:
+            metadata["stored_sign_count"] = details["stored_sign_count"]
+        if "presented_sign_count" in details:
+            metadata["presented_sign_count"] = details["presented_sign_count"]
         if user is not None:
             metadata["email"] = user.email
         if passkey is not None:
