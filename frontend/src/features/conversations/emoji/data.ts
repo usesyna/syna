@@ -141,19 +141,20 @@ export function searchEmoji(sections: EmojiSection[], query: string, limit = 40)
 const RECENT_KEY = 'syna.emoji.recent'
 const RECENT_MAX = 18
 
-export function recentEmoji(): string[] {
+/** `key`: another list of its own, such as the icons given to pages. */
+export function recentEmoji(key = RECENT_KEY): string[] {
   try {
-    const value = JSON.parse(localStorage.getItem(RECENT_KEY) ?? '[]') as unknown
+    const value = JSON.parse(localStorage.getItem(key) ?? '[]') as unknown
     return Array.isArray(value) ? value.filter((item) => typeof item === 'string') : []
   } catch {
     return []
   }
 }
 
-export function rememberEmoji(value: string): void {
+export function rememberEmoji(value: string, key = RECENT_KEY): void {
   try {
-    const next = [value, ...recentEmoji().filter((item) => item !== value)].slice(0, RECENT_MAX)
-    localStorage.setItem(RECENT_KEY, JSON.stringify(next))
+    const next = [value, ...recentEmoji(key).filter((item) => item !== value)].slice(0, RECENT_MAX)
+    localStorage.setItem(key, JSON.stringify(next))
   } catch {
     // storage unavailable
   }

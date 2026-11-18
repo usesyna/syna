@@ -1,14 +1,11 @@
 import { useQueryClient } from '@tanstack/react-query'
 import {
-  Bookmark,
-  CalendarClock,
   ChevronDown,
   ChevronRight,
   Compass,
   Hash,
   Lock,
   MessageSquarePlus,
-  MessagesSquare,
   PenLine,
   Plus,
   SquarePen,
@@ -46,12 +43,11 @@ import { FavouriteMenuItem } from '@/features/sidebar/FavouriteControls'
 import { useArrangeSlot } from '@/features/sidebar/slot'
 import { useSortable } from '@/features/sidebar/sortable'
 import { useSectionCollapsed } from '@/features/sidebar/collapsed'
-import { SectionChevron } from '@/features/sidebar/SectionToggle'
+import { SectionToggle } from '@/features/sidebar/SectionToggle'
 import { useBrowseChannels, useConversations } from '../api'
 import type { Conversation } from '../api'
 import { draftKey, useDrafts } from '../composer/drafts'
 import { isGuest } from '@/features/guests/access'
-import { openCount, useScheduled } from '../scheduled/api'
 import { useConversationDialogs } from '../manage/dialogs'
 import { conversationTitle, othersOf } from '../names'
 import { usePeopleDirectory } from '../people'
@@ -59,6 +55,7 @@ import { PresenceDot } from '../presence/PresenceDot'
 import { StatusEmoji } from '@/features/account/status/PersonStatus'
 import { useCollapsedSections } from '../recent'
 import { prefetchTimeline } from '../view/useTimeline'
+import { ConversationViews } from './ConversationViews'
 import { LOOSE_GROUP, conversationGroups, unreadOf } from './groups'
 import type { ConversationGroup } from './groups'
 
@@ -192,7 +189,7 @@ export function ConversationsSection({ workspace }: { workspace: Workspace }) {
     const icon =
       others.length === 1 ? (
         <span className="relative inline-flex">
-          <Avatar name={title} size="xs" decorative />
+          <Avatar name={title} userId={others[0]} size="xs" decorative />
           <PresenceDot
             presence={people.presence(others[0]!)}
             paused={Boolean(people.paused(others[0]!))}
@@ -216,9 +213,6 @@ export function ConversationsSection({ workspace }: { workspace: Workspace }) {
     )
   }
 
-  const viewHref = (view: 'threads' | 'saved' | 'scheduled') => paths.conversations(ws, view)
-  const scheduledCount = openCount(useScheduled(workspace.id).data)
-
   return (
     <>
       <div
@@ -226,16 +220,15 @@ export function ConversationsSection({ workspace }: { workspace: Workspace }) {
         {...slot?.handle}
         className="group/row flex h-6.5 items-center justify-between gap-1 pr-1 pl-2 text-xs font-semibold text-fg-subtle"
       >
-        <h2 className="flex min-w-0 flex-1 items-center gap-0.5">
-          <Link to={paths.conversations(ws)} draggable={false} className="truncate hover:text-fg">
-            {t('nav.title')}
-          </Link>
-          <SectionChevron
+        {/* The whole title folds the section, like the others; browsing is in the "+" menu. */}
+        <h2 className="flex min-w-0 flex-1">
+          <SectionToggle
             collapsed={collapsed}
             onToggle={toggleCollapsed}
             controls="sidebar-section-conversations"
-            name={t('nav.title')}
-          />
+          >
+            {t('nav.title')}
+          </SectionToggle>
         </h2>
         {collapsed && waiting > 0 ? (
           <Count
@@ -291,33 +284,7 @@ export function ConversationsSection({ workspace }: { workspace: Workspace }) {
         aria-label={t('nav.title')}
         className="grid gap-px"
       >
-        <Link
-          to={viewHref('threads')}
-          aria-current={pathname === viewHref('threads') ? 'page' : undefined}
-          className={rowClasses}
-        >
-          <MessagesSquare aria-hidden />
-          <span className="min-w-0 flex-1 truncate">{t('threads.title')}</span>
-        </Link>
-        <Link
-          to={viewHref('saved')}
-          aria-current={pathname === viewHref('saved') ? 'page' : undefined}
-          className={rowClasses}
-        >
-          <Bookmark aria-hidden />
-          <span className="min-w-0 flex-1 truncate">{t('saved.title')}</span>
-        </Link>
-        {scheduledCount > 0 || pathname === viewHref('scheduled') ? (
-          <Link
-            to={viewHref('scheduled')}
-            aria-current={pathname === viewHref('scheduled') ? 'page' : undefined}
-            className={rowClasses}
-          >
-            <CalendarClock aria-hidden />
-            <span className="min-w-0 flex-1 truncate">{t('scheduled.title')}</span>
-            {scheduledCount > 0 ? <Count value={scheduledCount} /> : null}
-          </Link>
-        ) : null}
+        <ConversationViews workspace={workspace} />
         {conversations.isPending ? (
           <div aria-busy className="grid gap-3 px-2 py-2">
             <span className="sr-only">{t('sidebar.loading')}</span>

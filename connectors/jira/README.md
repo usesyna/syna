@@ -29,7 +29,7 @@ Content Jira shows only to some people is handled according to the setting "Rest
 - `skip` (default): this content is not imported. When an issue or a comment becomes restricted, it is removed from Syna.
 - `import`: this content is imported and marked as restricted, so that Syna stores it at the highest confidentiality level of the workspace. When an item becomes restricted or stops being so, it is updated with the matching mark instead of being removed.
 
-Changing the setting applies to what is read from then on; run a full sync to apply it to content already read.
+Changing the setting makes the next sync a full one, so it applies to content already read as well; while the connection is active that sync starts at once.
 
 A sync reads the issues updated since the previous one, project by project, together with their comments, and saves its position after every page, so an interruption or a rate limit never restarts it from the beginning. A project the account can no longer read is reported without blocking the others. The "Import from" date bounds the first sync to what was updated on or after it.
 

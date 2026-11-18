@@ -253,7 +253,7 @@ function MemberName({
   return (
     <span className="flex min-w-0 items-center gap-2.5">
       <span className="relative inline-flex shrink-0">
-        <Avatar name={member.name} decorative />
+        <Avatar name={member.name} userId={member.user_id} decorative />
         {shown ? (
           <PresenceDot
             presence={shown.presence}

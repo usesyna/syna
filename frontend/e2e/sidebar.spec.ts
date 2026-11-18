@@ -165,14 +165,14 @@ test('whole sections move, and come back from the reset', async () => {
   const save = saved(page)
   await rowMenu(
     page,
-    sidebarOf(page).getByRole('link', { name: 'Conversations', exact: true }),
+    sidebarOf(page).getByRole('button', { name: 'Conversations', exact: true }),
     'the Conversations section',
     'Move up',
   )
-  await expect.poll(() => sectionOrder(page)).toEqual(['Conversations', 'Projects', 'Sources'])
+  await expect.poll(() => sectionOrder(page)).toEqual(['Conversations', 'Projects'])
   await save
   await page.reload()
-  await expect.poll(() => sectionOrder(page)).toEqual(['Conversations', 'Projects', 'Sources'])
+  await expect.poll(() => sectionOrder(page)).toEqual(['Conversations', 'Projects'])
 })
 
 test('a hidden project and channel go only from this person’s sidebar', async ({ browser }) => {
@@ -201,7 +201,7 @@ test('a hidden project and channel go only from this person’s sidebar', async 
   await beas.goto(`/w/${workspace.slug}`)
   const beaSidebar = beas.getByRole('complementary', { name: 'Workspace' })
   await expect(beaSidebar.getByRole('link', { name: 'Product' })).toBeVisible()
-  await expect.poll(() => sectionOrder(beas)).toEqual(['Projects', 'Conversations', 'Sources'])
+  await expect.poll(() => sectionOrder(beas)).toEqual(['Projects', 'Conversations'])
   expect(await toolNames(beas)).toEqual(['Home', 'Ask Syna', 'Captures'])
   await expect(beas.getByRole('button', { name: /^More/ })).toHaveCount(0)
   await beaContext.close()
@@ -219,7 +219,7 @@ test('the reset puts the usual sidebar back', async () => {
   await reset
   const sidebar = page.getByRole('complementary', { name: 'Workspace' })
   await expect(sidebar.getByRole('link', { name: 'Product' })).toBeVisible()
-  await expect.poll(() => sectionOrder(page)).toEqual(['Projects', 'Conversations', 'Sources'])
+  await expect.poll(() => sectionOrder(page)).toEqual(['Projects', 'Conversations'])
   expect(await toolNames(page)).toEqual(['Home', 'Ask Syna', 'Captures'])
   await expect(page.getByRole('button', { name: /^More/ })).toHaveCount(0)
   await page.reload()
@@ -302,14 +302,18 @@ test('a folded section stays folded after a reload and still counts what waits',
 
   await page.goto(`/w/${workspace.slug}`)
   const sidebar = sidebarOf(page)
-  const fold = sidebar.getByRole('button', { name: 'Fold Conversations' })
+  // The whole title folds it, the name as much as the arrow, as for the other sections.
+  const conversations = sidebar.getByRole('button', { name: 'Conversations', exact: true })
   await expect(sidebar.getByRole('link', { name: 'Threads' })).toBeVisible()
-  await fold.click()
+  await conversations.getByText('Conversations', { exact: true }).click()
+  await expect(conversations).toHaveAttribute('aria-expanded', 'false')
+  // Folding never opens a conversation.
+  expect(new URL(page.url()).pathname).not.toMatch(/\/c(\/|$)/)
   await expect(sidebar.getByRole('link', { name: 'Threads' })).toBeHidden()
   await expect(sidebar.getByLabel('1 waiting for you', { exact: true })).toBeVisible()
 
   await page.reload()
-  const unfold = sidebar.getByRole('button', { name: 'Unfold Conversations' })
+  const unfold = sidebar.getByRole('button', { name: 'Conversations', exact: true })
   await expect(unfold).toHaveAttribute('aria-expanded', 'false')
   await expect(sidebar.getByRole('link', { name: 'Threads' })).toBeHidden()
   await expect(sidebar.getByLabel('1 waiting for you', { exact: true })).toBeVisible()

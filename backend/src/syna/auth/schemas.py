@@ -12,6 +12,7 @@ from pydantic import (
     StringConstraints,
 )
 
+from syna.auth.models import SessionMethod
 from syna.workspaces.models import Role
 from syna.workspaces.schemas import Email, Name, WorkspaceOut
 
@@ -54,6 +55,9 @@ class UserOut(BaseModel):
     id: uuid.UUID
     email: str
     name: str
+    avatar_url: str | None = Field(
+        default=None, description="The person's profile photo, or null for their initials."
+    )
     is_instance_admin: bool
     language: Language | None = Field(description="Null: the language of the browser.")
     two_step_enabled: bool
@@ -84,6 +88,7 @@ class SessionOut(BaseModel):
     id: uuid.UUID
     created_at: datetime = Field(description="When the person signed in.")
     expires_at: datetime
+    method: SessionMethod = Field(description="How the person signed in.")
     current: bool = Field(description="The session making this request.")
 
 

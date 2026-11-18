@@ -282,6 +282,7 @@ async def test_invited_person_creates_an_account_and_joins(
         "id": body["user"]["id"],
         "email": "new.person@example.com",
         "name": "Nia New",
+        "avatar_url": None,
         "is_instance_admin": False,
         "language": None,
         "two_step_enabled": False,

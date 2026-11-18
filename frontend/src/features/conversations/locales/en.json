@@ -40,6 +40,7 @@
   "audience": {
     "public": "Everyone in {{project}} up to {{level}}",
     "privateProject": "The members of {{project}} up to {{level}}",
+    "channelUnnamed": "Everyone in the workspace who can open this channel",
     "private_one": "Only its {{count}} member",
     "private_other": "Only its {{count}} members",
     "privateUnknown": "Only its members",
@@ -225,7 +226,9 @@
     "noChannel": "No channel by that name",
     "searching": "Searching",
     "insert": "to insert",
-    "pausedHint": "{{name}} has paused notifications. They'll see your message when they're back."
+    "pausedHint": "{{name}} has paused notifications. They'll see your message when they're back.",
+    "synaHelp": "Answers from what everyone here can read",
+    "placeholderSyna": "{{placeholder}}, or ask @Syna"
   },
   "references": {
     "privateChannel": "private channel"
@@ -622,5 +625,29 @@
     "integrationPreviews": "Also for links posted by bots and webhooks",
     "integrationPreviewsHelp": "Off, an integration cannot make the server fetch the addresses it chooses.",
     "saved": "Settings saved"
+  },
+  "assistant": {
+    "answering": "Syna is answering…",
+    "late": "No answer came from Syna.",
+    "limited_one": "Syna has had a lot of questions here just now. Ask again in a minute.",
+    "limited_other": "Syna has had a lot of questions here just now. Ask again in {{count}} minutes.",
+    "askAgain": "Ask again",
+    "dismiss": "Dismiss",
+    "sources": "Sources",
+    "source": "Source {{number}}",
+    "sourceNamed": "Source {{number}}: {{title}}",
+    "askPrivately": "Ask Syna on your own to search everything you can read.",
+    "openModels": "Open Models",
+    "reply": {
+      "not_covered": "Nothing that everyone here can read answers this, so I won't guess.",
+      "sources_only": "I couldn't write an answer, but these sources look relevant:",
+      "no_model": "I can't answer yet: no language model is set up for this workspace. A workspace admin can add one in Settings, under Models.",
+      "provider_error": "I couldn't reach the language model just now. Ask again in a moment.",
+      "over_budget": "I've answered as many questions as this workspace allows today. Ask again tomorrow.",
+      "no_responder": "Answers are not available on this server yet.",
+      "empty": "What would you like to know? Mention me together with your question.",
+      "above_ceiling": "I can't answer in this conversation: its confidentiality level is above what this workspace allows to send to a language model.",
+      "sources_changed": "I can't answer in this conversation: who reads it, or what they can read, changed while I was answering. Ask again."
+    }
   }
 }

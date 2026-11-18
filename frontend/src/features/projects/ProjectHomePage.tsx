@@ -8,6 +8,8 @@ import { ProjectPages } from '@/features/pages/ProjectPages'
 import { canEditIn } from '@/features/pages/roles'
 import { ProjectBoards } from '@/features/whiteboards/ProjectBoards'
 import { TopBarSlot, useCurrentWorkspace, usePageTitle } from '@/features/shell/WorkspaceContext'
+import { creatableScopes } from '@/features/sources/access'
+import { sourcePaths } from '@/features/sources/paths'
 import { paths } from '@/lib/paths'
 import { useProjectScope } from './scope'
 
@@ -56,9 +58,13 @@ export function ProjectHomePage() {
                       </Link>
                     </Button>
                   ) : null}
-                  <Button asChild>
-                    <Link to={paths.sources(workspace.slug)}>{t('home.source')}</Link>
-                  </Button>
+                  {canEditIn(project) && creatableScopes(workspace).length > 0 ? (
+                    <Button asChild>
+                      <Link to={sourcePaths.catalogue(workspace.slug, project.slug)}>
+                        {t('home.source')}
+                      </Link>
+                    </Button>
+                  ) : null}
                   <Button asChild>
                     <Link to={paths.ask(workspace.slug)}>{t('home.ask')}</Link>
                   </Button>

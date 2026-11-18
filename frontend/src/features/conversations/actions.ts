@@ -31,6 +31,7 @@ import {
   withReaction,
 } from './timeline'
 import type { ThreadState, Timeline, TimelineMessage } from './timeline'
+import { expectAnswer } from './assistant/answering'
 
 const REFERENCE =
   /\[\[(?:(user|channel|page|whiteboard|memory):([0-9a-fA-F-]{36})|(everyone|here))\]\]/g
@@ -134,6 +135,7 @@ export function useMessageActions(conversation: Conversation, me: string) {
             )
           }
           applyMessage(queryClient, message)
+          expectAnswer(message)
           if (!conversation.membership) {
             // Posting in a public channel joins it.
             void queryClient.invalidateQueries({ queryKey: conversationKeys.list(workspaceId) })
@@ -170,6 +172,7 @@ export function useMessageActions(conversation: Conversation, me: string) {
         author_id: me,
         author_kind: 'person',
         integration: null,
+        call: null,
         link_previews: [],
         body,
         mentions: mentionsOf(body),

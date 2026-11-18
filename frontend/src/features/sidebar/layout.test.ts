@@ -302,6 +302,22 @@ describe('the sidebar with three entries at the top', () => {
     ])
   })
 
+  it('loads a layout that still names Sources, a section of old, and drops it on the next save', () => {
+    // Sources live in their projects: the shell no longer offers the section.
+    const sections = today.sections.filter((key) => key !== 'sources')
+    const saved = layout({
+      sections: ['sources', 'projects', 'tools'],
+      hidden_sections: ['sources'],
+    })
+    const result = arrange({ ...today, sections }, saved)
+    // What it never mentioned takes its default place: right after what precedes it.
+    expect(result.sections.visible).toEqual(['projects', 'conversations', 'tools', 'favourites'])
+    expect(result.sections.hidden).toEqual([])
+    expect(hiddenCount(result)).toBe(0)
+    expect(result.layout.sections).toEqual(['projects', 'tools'])
+    expect(result.layout.hidden_sections).toEqual([])
+  })
+
   it('hides Favourites like any section, into More', () => {
     const result = arrange(today, layout({ hidden_sections: ['favourites'] }))
     expect(result.sections.visible).not.toContain('favourites')

@@ -46,6 +46,7 @@ import { formatTime } from '../time'
 import { othersOf } from '../names'
 import { PresenceDot } from '../presence/PresenceDot'
 import { StatusEmoji, untilText } from '@/features/account/status/PersonStatus'
+import { CallIconButton, StartCallMenuItem, useStartCall } from '@/features/calls/StartCall'
 
 interface HeaderProps {
   conversation: Conversation
@@ -77,6 +78,7 @@ export function ConversationHeader({
   const [details, setDetails] = useState<DetailsTab | null>(null)
   const preferences = useSetPreferences(conversation.id)
   const leave = useLeaveConversation(conversation)
+  const call = useStartCall(conversation)
   const membership = conversation.membership
   const showLevel = conversation.kind === 'channel' && level
   const others = othersOf(conversation, people.me)
@@ -84,6 +86,7 @@ export function ConversationHeader({
 
   const memberPeople = (members ?? []).slice(0, 3).map((member) => ({
     name: people.name(member.user_id) ?? t('people.someone'),
+    userId: member.user_id,
   }))
 
   const setPreference = (body: { notify?: NotifyLevel; muted?: boolean }) =>
@@ -140,6 +143,7 @@ export function ConversationHeader({
         ) : null}
       </TopBarSlot>
       <TopBarSlot slot="actions">
+        <CallIconButton call={call} className="hidden sm:inline-flex" />
         <IconButton label={t('header.search')} icon={<Search aria-hidden />} onClick={onSearch} />
         <PinsButton conversation={conversation} people={people} onJump={onJump} />
         <IconButton
@@ -154,6 +158,7 @@ export function ConversationHeader({
               <IconButton label={t('header.more')} icon={<MoreHorizontal aria-hidden />} />
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-64">
+              <StartCallMenuItem call={call} className="sm:hidden" />
               <DropdownMenuItem icon={<Info aria-hidden />} onSelect={() => setDetails('about')}>
                 {t('header.details')}
               </DropdownMenuItem>
@@ -210,6 +215,7 @@ export function ConversationHeader({
           </DropdownMenu>
         ) : null}
       </TopBarSlot>
+      {call.dialog}
       {details ? (
         <ConversationDetails
           conversation={conversation}

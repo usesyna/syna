@@ -14,6 +14,12 @@
     "continueWith": "Continua con {{name}}",
     "group": "Accesso unico"
   },
+  "passkey": {
+    "button": "Accedi con una passkey",
+    "cancelled": "L'accesso è stato annullato. Riprova quando vuoi.",
+    "unknown": "Syna non riconosce questa passkey. Usane una che hai aggiunto al tuo account Syna, oppure accedi con email e password.",
+    "unavailable": "Il browser non è riuscito a usare una passkey qui. Accedi con email e password."
+  },
   "ssoError": {
     "title": "L'accesso unico non è andato a buon fine",
     "providerUnavailable": "Questa opzione di accesso al momento non è disponibile. Usa email e password, oppure chiedi a chi gestisce Syna.",

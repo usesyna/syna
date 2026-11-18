@@ -39,6 +39,7 @@ pages:
     project: general
     by: admin
     title: Progetti in corso
+    icon: "📁"
     body: |
       | Progetto | Cliente | Prossimo passo | Scadenza |
       | --- | --- | --- | --- |
@@ -50,6 +51,7 @@ pages:
     project: general
     by: admin
     title: Revisione settimanale
+    icon: "🗓️"
     body: |
       Ogni venerdì pomeriggio, mezz'ora.
 
@@ -61,6 +63,7 @@ pages:
     project: general
     by: admin
     title: Da leggere
+    icon: "📚"
     body: |
       ## In lettura
 

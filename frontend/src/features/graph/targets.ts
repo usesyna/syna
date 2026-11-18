@@ -19,7 +19,7 @@ export function targetOf(workspace: string, node: GraphNode, projects: Project[]
     case 'item':
       return paths.memory(workspace, node.ref_id)
     case 'connection':
-      return sourcePaths.connection(workspace, node.ref_id)
+      return sourcePaths.connection(workspace, node.ref_id, slug)
     case 'project':
       return slug ? paths.project(workspace, slug) : null
     case 'person':

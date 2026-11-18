@@ -2988,6 +2988,27 @@
         "title": "AutomationRunQueued",
         "type": "object"
       },
+      "AvatarOut": {
+        "properties": {
+          "avatar_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where the caller's photo is served, with its version; null for initials.",
+            "title": "Avatar Url"
+          }
+        },
+        "required": [
+          "avatar_url"
+        ],
+        "title": "AvatarOut",
+        "type": "object"
+      },
       "AwayUpdate": {
         "properties": {
           "away": {
@@ -3073,6 +3094,21 @@
           "file"
         ],
         "title": "Body_create_import",
+        "type": "object"
+      },
+      "Body_set_my_avatar": {
+        "properties": {
+          "image": {
+            "contentMediaType": "application/octet-stream",
+            "description": "A PNG, JPEG or WebP image.",
+            "title": "Image",
+            "type": "string"
+          }
+        },
+        "required": [
+          "image"
+        ],
+        "title": "Body_set_my_avatar",
         "type": "object"
       },
       "Body_upload_attachment": {
@@ -3808,6 +3844,46 @@
           "name"
         ],
         "title": "BotUserName",
+        "type": "object"
+      },
+      "CallCreate": {
+        "properties": {
+          "thread_root_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Start the call in this thread of the conversation.",
+            "title": "Thread Root Id"
+          }
+        },
+        "title": "CallCreate",
+        "type": "object"
+      },
+      "CallOut": {
+        "description": "A call started in the conversation: the link of the service it happens in.",
+        "properties": {
+          "host": {
+            "description": "Where the link leads, to show next to it (`meet.jit.si`).",
+            "title": "Host",
+            "type": "string"
+          },
+          "url": {
+            "description": "An https link, opened as it is and never as markup.",
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url",
+          "host"
+        ],
+        "title": "CallOut",
         "type": "object"
       },
       "CaptureCreate": {
@@ -6515,6 +6591,18 @@
       },
       "Contact": {
         "properties": {
+          "avatar_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The person's profile photo, or null for their initials.",
+            "title": "Avatar Url"
+          },
           "is_guest": {
             "title": "Is Guest",
             "type": "boolean"
@@ -6563,6 +6651,7 @@
         "required": [
           "user_id",
           "name",
+          "avatar_url",
           "is_guest",
           "presence",
           "status",
@@ -13125,6 +13214,68 @@
         "title": "Me",
         "type": "object"
       },
+      "MeetingLinkOut": {
+        "properties": {
+          "host": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where it leads (`zoom.us`).",
+            "title": "Host"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The caller's own meeting link, or null.",
+            "title": "Url"
+          }
+        },
+        "required": [
+          "url",
+          "host"
+        ],
+        "title": "MeetingLinkOut",
+        "type": "object"
+      },
+      "MeetingLinkUpdate": {
+        "properties": {
+          "url": {
+            "maxLength": 1000,
+            "minLength": 1,
+            "title": "Url",
+            "type": "string"
+          },
+          "workspace_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The workspace where the link is about to be used: it is also checked against the hosts that workspace allows.",
+            "title": "Workspace Id"
+          }
+        },
+        "required": [
+          "url"
+        ],
+        "title": "MeetingLinkUpdate",
+        "type": "object"
+      },
       "MemberAdd": {
         "properties": {
           "confirm_widening": {
@@ -13147,6 +13298,18 @@
             "description": "False when an instance admin deactivated the user.",
             "title": "Account Active",
             "type": "boolean"
+          },
+          "avatar_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The person's profile photo, or null for their initials.",
+            "title": "Avatar Url"
           },
           "clearance_rank": {
             "description": "2147483647 for owners, whose clearance is unlimited.",
@@ -13183,6 +13346,7 @@
           "user_id",
           "email",
           "name",
+          "avatar_url",
           "role",
           "clearance_rank",
           "status",
@@ -14370,6 +14534,17 @@
             "title": "Broadcast",
             "type": "boolean"
           },
+          "call": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CallOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set on a call message (`body` is then the fixed text `started a call`): the link to open in a new tab and its host. Null once the message is deleted."
+          },
           "conversation_id": {
             "format": "uuid",
             "title": "Conversation Id",
@@ -14548,6 +14723,7 @@
           "author_kind",
           "integration",
           "system",
+          "call",
           "body",
           "mentions",
           "withheld",
@@ -17226,6 +17402,219 @@
           "has_preview"
         ],
         "title": "PageWhiteboard",
+        "type": "object"
+      },
+      "PasskeyAssertion": {
+        "description": "What `navigator.credentials.get()` answered; byte values are base64url.",
+        "properties": {
+          "authenticator_data": {
+            "description": "`response.authenticatorData`.",
+            "maxLength": 4096,
+            "pattern": "^[A-Za-z0-9_-]+$",
+            "title": "Authenticator Data",
+            "type": "string"
+          },
+          "client_data": {
+            "description": "`response.clientDataJSON`.",
+            "maxLength": 8192,
+            "pattern": "^[A-Za-z0-9_-]+$",
+            "title": "Client Data",
+            "type": "string"
+          },
+          "credential_id": {
+            "description": "`rawId`.",
+            "maxLength": 1400,
+            "pattern": "^[A-Za-z0-9_-]+$",
+            "title": "Credential Id",
+            "type": "string"
+          },
+          "signature": {
+            "description": "`response.signature`.",
+            "maxLength": 2048,
+            "pattern": "^[A-Za-z0-9_-]+$",
+            "title": "Signature",
+            "type": "string"
+          },
+          "user_handle": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "pattern": "^[A-Za-z0-9_-]+$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`response.userHandle`.",
+            "title": "User Handle"
+          }
+        },
+        "required": [
+          "credential_id",
+          "client_data",
+          "authenticator_data",
+          "signature"
+        ],
+        "title": "PasskeyAssertion",
+        "type": "object"
+      },
+      "PasskeyConfirmation": {
+        "properties": {
+          "code": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A code from the authenticator app, or a recovery code. Required when two-step verification is on.",
+            "title": "Code"
+          },
+          "password": {
+            "title": "Password",
+            "type": "string"
+          }
+        },
+        "required": [
+          "password"
+        ],
+        "title": "PasskeyConfirmation",
+        "type": "object"
+      },
+      "PasskeyOptions": {
+        "properties": {
+          "options": {
+            "additionalProperties": true,
+            "description": "The `publicKey` options for `navigator.credentials.create()` or `.get()`, as JSON: byte values are base64url without padding.",
+            "title": "Options",
+            "type": "object"
+          }
+        },
+        "required": [
+          "options"
+        ],
+        "title": "PasskeyOptions",
+        "type": "object"
+      },
+      "PasskeyOut": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "last_used_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The last sign-in with it.",
+            "title": "Last Used At"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "synced": {
+            "description": "The authenticator says the passkey is backed up, so on several devices.",
+            "title": "Synced",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "created_at",
+          "last_used_at",
+          "synced"
+        ],
+        "title": "PasskeyOut",
+        "type": "object"
+      },
+      "PasskeyRegistration": {
+        "description": "What `navigator.credentials.create()` answered; byte values are base64url.",
+        "properties": {
+          "attestation_object": {
+            "description": "`response.attestationObject`.",
+            "maxLength": 65536,
+            "pattern": "^[A-Za-z0-9_-]+$",
+            "title": "Attestation Object",
+            "type": "string"
+          },
+          "client_data": {
+            "description": "`response.clientDataJSON`.",
+            "maxLength": 8192,
+            "pattern": "^[A-Za-z0-9_-]+$",
+            "title": "Client Data",
+            "type": "string"
+          },
+          "credential_id": {
+            "description": "`rawId`.",
+            "maxLength": 1400,
+            "pattern": "^[A-Za-z0-9_-]+$",
+            "title": "Credential Id",
+            "type": "string"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the person calls it.",
+            "title": "Name"
+          },
+          "transports": {
+            "description": "`response.getTransports()`.",
+            "items": {
+              "maxLength": 32,
+              "type": "string"
+            },
+            "maxItems": 8,
+            "title": "Transports",
+            "type": "array"
+          }
+        },
+        "required": [
+          "credential_id",
+          "client_data",
+          "attestation_object"
+        ],
+        "title": "PasskeyRegistration",
+        "type": "object"
+      },
+      "PasskeyRename": {
+        "properties": {
+          "name": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "PasskeyRename",
         "type": "object"
       },
       "PasswordChange": {
@@ -21097,6 +21486,18 @@
             "title": "Chunk Id",
             "type": "string"
           },
+          "icon": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The emoji of the page the item mirrors, when it has one.",
+            "title": "Icon"
+          },
           "item_id": {
             "format": "uuid",
             "title": "Item Id",
@@ -21243,7 +21644,8 @@
           "origin",
           "verified",
           "snippet",
-          "score"
+          "score",
+          "icon"
         ],
         "title": "SearchHitOut",
         "type": "object"
@@ -21397,6 +21799,15 @@
         "title": "Seats",
         "type": "object"
       },
+      "SessionMethod": {
+        "enum": [
+          "password",
+          "oidc",
+          "passkey"
+        ],
+        "title": "SessionMethod",
+        "type": "string"
+      },
       "SessionOut": {
         "properties": {
           "created_at": {
@@ -21419,12 +21830,17 @@
             "format": "uuid",
             "title": "Id",
             "type": "string"
+          },
+          "method": {
+            "$ref": "#/components/schemas/SessionMethod",
+            "description": "How the person signed in."
           }
         },
         "required": [
           "id",
           "created_at",
           "expires_at",
+          "method",
           "current"
         ],
         "title": "SessionOut",
@@ -21547,6 +21963,20 @@
             "title": "Conversation Groups",
             "type": "array"
           },
+          "conversation_views": {
+            "description": "The views at the top of the conversations section in their order.",
+            "items": {
+              "enum": [
+                "threads",
+                "saved",
+                "scheduled"
+              ],
+              "type": "string"
+            },
+            "maxItems": 500,
+            "title": "Conversation Views",
+            "type": "array"
+          },
           "conversations": {
             "description": "Conversations in their order.",
             "items": {
@@ -21555,6 +21985,20 @@
             },
             "maxItems": 500,
             "title": "Conversations",
+            "type": "array"
+          },
+          "hidden_conversation_views": {
+            "description": "Hidden conversation views.",
+            "items": {
+              "enum": [
+                "threads",
+                "saved",
+                "scheduled"
+              ],
+              "type": "string"
+            },
+            "maxItems": 500,
+            "title": "Hidden Conversation Views",
             "type": "array"
           },
           "hidden_conversations": {
@@ -21649,7 +22093,9 @@
           "hidden_projects",
           "conversations",
           "hidden_conversations",
-          "conversation_groups"
+          "conversation_groups",
+          "conversation_views",
+          "hidden_conversation_views"
         ],
         "title": "SidebarLayoutData",
         "type": "object"
@@ -21668,6 +22114,20 @@
             "title": "Conversation Groups",
             "type": "array"
           },
+          "conversation_views": {
+            "description": "The views at the top of the conversations section in their order.",
+            "items": {
+              "enum": [
+                "threads",
+                "saved",
+                "scheduled"
+              ],
+              "type": "string"
+            },
+            "maxItems": 500,
+            "title": "Conversation Views",
+            "type": "array"
+          },
           "conversations": {
             "description": "Conversations in their order.",
             "items": {
@@ -21676,6 +22136,20 @@
             },
             "maxItems": 500,
             "title": "Conversations",
+            "type": "array"
+          },
+          "hidden_conversation_views": {
+            "description": "Hidden conversation views.",
+            "items": {
+              "enum": [
+                "threads",
+                "saved",
+                "scheduled"
+              ],
+              "type": "string"
+            },
+            "maxItems": 500,
+            "title": "Hidden Conversation Views",
             "type": "array"
           },
           "hidden_conversations": {
@@ -22143,6 +22617,18 @@
       },
       "SuggestionOut": {
         "properties": {
+          "icon": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The emoji of the page the item mirrors, when it has one.",
+            "title": "Icon"
+          },
           "item_id": {
             "format": "uuid",
             "title": "Item Id",
@@ -22257,7 +22743,8 @@
           "level_rank",
           "private",
           "origin",
-          "verified"
+          "verified",
+          "icon"
         ],
         "title": "SuggestionOut",
         "type": "object"
@@ -23149,6 +23636,18 @@
       },
       "UserOut": {
         "properties": {
+          "avatar_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The person's profile photo, or null for their initials.",
+            "title": "Avatar Url"
+          },
           "email": {
             "title": "Email",
             "type": "string"
@@ -23196,6 +23695,7 @@
           "id",
           "email",
           "name",
+          "avatar_url",
           "is_instance_admin",
           "language",
           "two_step_enabled",
@@ -24339,6 +24839,30 @@
       },
       "WorkspaceOut": {
         "properties": {
+          "call_room_host": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The host of the rooms a call opens with `rooms` or `both` (the template itself stays with the admins).",
+            "title": "Call Room Host"
+          },
+          "calls": {
+            "default": "off",
+            "description": "How calls are started in conversations (the workspace setting `calls`), so that the conversation screens offer them, guests included.",
+            "enum": [
+              "off",
+              "rooms",
+              "personal",
+              "both"
+            ],
+            "title": "Calls",
+            "type": "string"
+          },
           "clearance_rank": {
             "description": "2147483647 for owners, whose clearance is unlimited.",
             "title": "Clearance Rank",
@@ -24414,7 +24938,9 @@
           "is_sample",
           "time_zone",
           "index_direct_messages",
-          "guests"
+          "guests",
+          "calls",
+          "call_room_host"
         ],
         "title": "WorkspaceOut",
         "type": "object"
@@ -24552,6 +25078,40 @@
       },
       "WorkspaceSettings": {
         "properties": {
+          "call_link_hosts": {
+            "description": "Hosts people's own meeting links may use (`zoom.us` also allows its subdomains). Empty: any https host.",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 20,
+            "title": "Call Link Hosts",
+            "type": "array"
+          },
+          "call_link_template": {
+            "anyOf": [
+              {
+                "maxLength": 300,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "An https address with `{room}` once in its path or query, such as `https://meet.jit.si/{room}`: the room name and the participants' traffic go there.",
+            "title": "Call Link Template"
+          },
+          "calls": {
+            "default": "off",
+            "description": "Calls in conversations, held by the service the company already uses (``syna.messaging.calls``): off; `rooms`, a fresh random room on the server of `call_link_template`; `personal`, the meeting link each person saved; `both`, the person's own link when they saved one, a fresh room otherwise.",
+            "enum": [
+              "off",
+              "rooms",
+              "personal",
+              "both"
+            ],
+            "title": "Calls",
+            "type": "string"
+          },
           "custom_emoji": {
             "default": "everyone",
             "description": "Who adds custom emoji: every member (guests never), or admins only.",
@@ -24692,13 +25252,49 @@
           "custom_emoji",
           "link_previews",
           "integration_link_previews",
-          "index_direct_messages"
+          "index_direct_messages",
+          "calls",
+          "call_link_template",
+          "call_link_hosts"
         ],
         "title": "WorkspaceSettings",
         "type": "object"
       },
       "WorkspaceSettingsInput": {
         "properties": {
+          "call_link_hosts": {
+            "description": "Hosts people's own meeting links may use (`zoom.us` also allows its subdomains). Empty: any https host.",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 20,
+            "title": "Call Link Hosts",
+            "type": "array"
+          },
+          "call_link_template": {
+            "anyOf": [
+              {
+                "maxLength": 300,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "An https address with `{room}` once in its path or query, such as `https://meet.jit.si/{room}`: the room name and the participants' traffic go there.",
+            "title": "Call Link Template"
+          },
+          "calls": {
+            "description": "Calls in conversations, held by the service the company already uses (``syna.messaging.calls``): off; `rooms`, a fresh random room on the server of `call_link_template`; `personal`, the meeting link each person saved; `both`, the person's own link when they saved one, a fresh room otherwise.",
+            "enum": [
+              "off",
+              "rooms",
+              "personal",
+              "both"
+            ],
+            "title": "Calls",
+            "type": "string"
+          },
           "custom_emoji": {
             "description": "Who adds custom emoji: every member (guests never), or admins only.",
             "enum": [
@@ -26093,6 +26689,100 @@
         ]
       }
     },
+    "/api/v1/auth/login/passkey/begin": {
+      "post": {
+        "description": "Start a sign-in with a passkey: the options for ``navigator.credentials.get()``.\n\nNo account is named: the authenticator offers the passkeys it holds for this\nsite. The challenge lasts five minutes and belongs to this browser: send the\nanswer to ``POST /auth/login/passkey/finish``.",
+        "operationId": "begin_passkey_sign_in",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PasskeyOptions"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many attempts: retry after `params.retry_after` seconds."
+          }
+        },
+        "summary": "Begin Passkey Sign In",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/login/passkey/finish": {
+      "post": {
+        "description": "Sign in with the answer of a passkey. The session records a second step.\n\nEvery refusal answers 401 ``auth.passkey_refused``: a challenge that is\nmissing, used, expired or of another browser, an unknown passkey, an answer\nthat does not verify or without the person verified by the device, a\nsignature counter that did not move forward, an account that cannot sign\nin. Failures are throttled per account and per address like those of the\npassword (429 ``auth.throttled``). A workspace that requires two-step\nverification still asks for the authenticator app.",
+        "operationId": "finish_passkey_sign_in",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasskeyAssertion"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Me"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many attempts: retry after `params.retry_after` seconds."
+          }
+        },
+        "summary": "Finish Passkey Sign In",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
     "/api/v1/auth/login/two-step": {
       "post": {
         "description": "Second step of a sign-in: the challenge and a code (or a recovery code) open the session.\n\nA wrong code answers 401 ``auth.invalid_code`` and the same challenge can be\ntried again; failures are throttled per account and per address (429). An\nexpired or used challenge answers 401 ``auth.two_step_challenge_invalid``:\nsign in again with the password.",
@@ -26286,6 +26976,144 @@
         ]
       }
     },
+    "/api/v1/auth/me/avatar": {
+      "delete": {
+        "description": "Remove the caller's profile photo: their initials are drawn again.",
+        "operationId": "remove_my_avatar",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AvatarOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Remove My Avatar",
+        "tags": [
+          "auth"
+        ]
+      },
+      "put": {
+        "description": "Set the caller's profile photo: PNG, JPEG or WebP, recognized from its content, at\nmost 512 KB and 1024 pixels on each side. The web app sends a square 512 x 512 crop.",
+        "operationId": "set_my_avatar",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_set_my_avatar"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AvatarOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The content is too large."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many attempts: retry after `params.retry_after` seconds."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Set My Avatar",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
     "/api/v1/auth/me/away": {
       "put": {
         "description": "Show the caller as away even while connected, or as active again.",
@@ -26361,6 +27189,177 @@
           }
         ],
         "summary": "Set My Away",
+        "tags": [
+          "messaging",
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/me/meeting-link": {
+      "delete": {
+        "operationId": "clear_meeting_link",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Clear Meeting Link",
+        "tags": [
+          "messaging",
+          "auth"
+        ]
+      },
+      "get": {
+        "description": "The caller's own meeting link, which starting a call posts where calls use it.",
+        "operationId": "get_meeting_link",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MeetingLinkOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Get Meeting Link",
+        "tags": [
+          "messaging",
+          "auth"
+        ]
+      },
+      "put": {
+        "description": "Save the caller's own meeting link: https only, stored without credentials.",
+        "operationId": "set_meeting_link",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MeetingLinkUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MeetingLinkOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Set Meeting Link",
         "tags": [
           "messaging",
           "auth"
@@ -26742,6 +27741,427 @@
           }
         },
         "summary": "Start Single Sign On",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/passkeys": {
+      "get": {
+        "description": "The passkeys of the caller, oldest first.",
+        "operationId": "list_passkeys",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/PasskeyOut"
+                  },
+                  "title": "Response List Passkeys",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "List Passkeys",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/passkeys/registration/begin": {
+      "post": {
+        "description": "Start adding a passkey: the options for ``navigator.credentials.create()``.\n\nNeeds the password (422 ``auth.wrong_password``) and, with two-step\nverification on, a code (403 ``passkey.code_required``, 422\n``auth.invalid_code``); both are throttled like a sign-in. The challenge\nlasts five minutes and belongs to this browser and this session: send the\nanswer to ``POST /auth/passkeys/registration/finish``.",
+        "operationId": "begin_passkey_registration",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasskeyConfirmation"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PasskeyOptions"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many attempts: retry after `params.retry_after` seconds."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Begin Passkey Registration",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/passkeys/registration/finish": {
+      "post": {
+        "description": "Add the passkey the authenticator just made.\n\nThe challenge is used up by this request, whatever comes of it. It must be\nthe one this browser and this session started less than five minutes ago\n(409 ``passkey.registration_expired``); the answer must verify against it,\ncome from this site and say that the device verified the person (422\n``passkey.registration_refused``).",
+        "operationId": "finish_passkey_registration",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasskeyRegistration"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PasskeyOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Finish Passkey Registration",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/passkeys/{passkey_id}": {
+      "patch": {
+        "description": "Give a passkey of the caller another name.",
+        "operationId": "rename_passkey",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "passkey_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Passkey Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasskeyRename"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PasskeyOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Rename Passkey",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/passkeys/{passkey_id}/remove": {
+      "post": {
+        "description": "Remove a passkey of the caller: it no longer signs in.\n\nNeeds the password and, with two-step verification on, a code, as adding\none does. The sessions it opened stay open: end them with\n``DELETE /auth/sessions/{session_id}``.",
+        "operationId": "remove_passkey",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "passkey_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Passkey Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasskeyConfirmation"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many attempts: retry after `params.retry_after` seconds."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Remove Passkey",
         "tags": [
           "auth"
         ]
@@ -35085,6 +36505,118 @@
           }
         ],
         "summary": "Add Conversation Bot",
+        "tags": [
+          "messaging"
+        ]
+      }
+    },
+    "/api/v1/conversations/{conversation_id}/calls": {
+      "post": {
+        "description": "Post a call message: its \"Join\" opens the service the workspace uses for calls\n(setting `calls`) in a new tab. A browser session only; the rules of posting a\nmessage apply. 409 `call.off` when calls are off, `call.link_required` when the\ncaller must save their own meeting link first; 422 `call.host_not_allowed` when the\nworkspace does not allow the host of that link.",
+        "operationId": "start_call",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Conversation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CallCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MessageOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many attempts: retry after `params.retry_after` seconds."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Start Call",
         "tags": [
           "messaging"
         ]
@@ -51384,6 +52916,105 @@
         "summary": "Suggest Memory",
         "tags": [
           "search"
+        ]
+      }
+    },
+    "/api/v1/users/{user_id}/avatar": {
+      "get": {
+        "description": "The person's profile photo, for whoever sees them: the members of a workspace they\nshare, and a guest only the people of conversations the guest can read now. Anyone else,\nand a person without a photo, gets the same 404.",
+        "operationId": "get_user_avatar",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "User Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The photo's version.",
+            "in": "query",
+            "name": "v",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The photo's version.",
+              "title": "V"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "image/jpeg": {},
+              "image/png": {},
+              "image/webp": {}
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Get User Avatar",
+        "tags": [
+          "auth"
         ]
       }
     },

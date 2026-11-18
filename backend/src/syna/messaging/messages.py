@@ -68,6 +68,7 @@ from syna.messaging.models import (
 )
 from syna.messaging.references import mentioned_users, parse_mentions, without_broadcasts
 from syna.messaging.schemas import (
+    CallOut,
     IntegrationOut,
     LinkPreviewOut,
     MentionOut,
@@ -293,7 +294,10 @@ def message_out(
             else None
         ),
         system=SystemEventOut.model_validate(message.system_event)
-        if message.system_event
+        if message.system_event and message.author_kind is AuthorKind.SYSTEM
+        else None,
+        call=CallOut(url=message.system_event["url"], host=message.system_event["host"])
+        if message.system_event and message.author_kind is not AuthorKind.SYSTEM and not deleted
         else None,
         body=None if deleted else "" if hidden else message.body,
         mentions=[]
@@ -781,6 +785,7 @@ async def create_message(
     integration: dict[str, Any] | None = None,
     wakes_assistant: bool = False,
     readers: Collection[uuid.UUID] | None = None,
+    call: dict[str, str] | None = None,
 ) -> Message:
     """Add a message to a conversation on behalf of ``author_id``.
 
@@ -790,7 +795,8 @@ async def create_message(
     ``wakes_assistant`` (``access.may_wake_assistant``). An answer of the
     assistant is posted by a caller who has just checked its sources for the
     current ``readers`` of the conversation, under the lock of the
-    conversation: only they receive it over the stream.
+    conversation: only they receive it over the stream. ``call``: the link of a call
+    message (``syna.messaging.calls``), kept as data and never in the text.
     """
     _require_writable(conversation)
     body = body.strip()
@@ -811,6 +817,7 @@ async def create_message(
         author_id=author_id,
         author_kind=author_kind,
         integration=integration,
+        system_event={"event": "call.started", **call} if call else None,
         body=body,
         mentions=await _mentions(session, conversation, body),
         thread_root_id=root.id if root is not None else None,
@@ -857,6 +864,7 @@ async def post_message(
     broadcast: bool = False,
     attachment_ids: Sequence[uuid.UUID] = (),
     wakes_assistant: bool = False,
+    call: dict[str, str] | None = None,
 ) -> Message:
     """Post as the caller. Posting in a public channel joins it; a bot never joins.
 
@@ -888,6 +896,7 @@ async def post_message(
         broadcast=broadcast,
         attachment_ids=attachment_ids,
         wakes_assistant=wakes_assistant,
+        call=call,
     )
     if joining and access.member is not None:
         await conversations.publish_member_added(session, access.conversation, access.member)
@@ -908,6 +917,10 @@ async def edit_message(
     if message.author_id != access.user_id:
         raise ApiError(
             status.HTTP_403_FORBIDDEN, "message.not_author", "Only its author can edit a message"
+        )
+    if message.system_event is not None:
+        raise ApiError(
+            status.HTTP_409_CONFLICT, "message.not_editable", "A call message can't be edited"
         )
     body = body.strip()
     if message.author_kind is AuthorKind.BOT:
@@ -985,6 +998,9 @@ async def delete_message(
     message.body = ""
     message.mentions = []
     message.link_previews = []
+    if message.author_kind is not AuthorKind.SYSTEM:
+        # The link of a call goes with the text.
+        message.system_event = None
     message.pinned_at = None
     message.pinned_by_id = None
     await session.flush()

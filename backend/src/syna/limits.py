@@ -36,6 +36,11 @@ EMOJI_MAX_PIXELS = 128
 # Custom emoji one person may add per minute (the ceiling per workspace is a setting,
 # ``SYNA_CUSTOM_EMOJI_MAX_PER_WORKSPACE``).
 EMOJI_UPLOADS_PER_MINUTE = 30
+# A profile photo (``syna.avatars``): the bytes of its image, its width and height in
+# pixels, and the photos one person sets per minute.
+AVATAR_MAX_BYTES = 512 * 1024
+AVATAR_MAX_PIXELS = 1024
+AVATAR_UPLOADS_PER_MINUTE = 10
 # Room for the multipart envelope and the form fields around an uploaded file.
 MULTIPART_ENVELOPE = 64 * 1024
 # Distinct targets of the cards of a whiteboard resolved in one read of its cards
@@ -56,6 +61,10 @@ ASSISTANT_ANSWERS_PER_DAY = 500
 AUTOMATION_PREVIEWS_PER_WORKSPACE_PER_MINUTE = 30
 AUTOMATION_PREVIEWS_PER_RULE_PER_HOUR = 60
 AUTOMATION_PREVIEWS_PER_CALLER_PER_HOUR = 60
+# Calls one person starts, and calls started in one conversation, per minute
+# (``syna.messaging.calls``).
+CALLS_PER_PERSON_PER_MINUTE = 5
+CALLS_PER_CONVERSATION_PER_MINUTE = 10
 # Changes of status, away and pause of notifications one person makes per minute, together
 # (``syna.messaging.presence``): each one is announced to everyone who sees the person.
 STATUS_CHANGES_PER_MINUTE = 20
@@ -65,6 +74,10 @@ DATABASE_ROWS_EVENT_MAX = 500
 # Entries of a review inbox counted for its badge (``GET /memory/review/count``); past
 # it the count stops, so counting stays cheap and a badge shows "999+".
 REVIEW_COUNT_MAX = 1000
+# Passkeys one person may have (``syna.auth.passkeys``), and sign-ins with a passkey one
+# address may start per minute: each one stores a challenge for five minutes.
+MAX_PASSKEYS_PER_PERSON = 20
+PASSKEY_SIGN_IN_STARTS_PER_MINUTE = 30
 
 
 class BodyTooLarge(HTTPException):

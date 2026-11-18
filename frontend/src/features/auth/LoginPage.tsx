@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Fingerprint } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -17,6 +18,7 @@ import { FormField } from '@/components/ui/FormField'
 import { Input } from '@/components/ui/Input'
 import { paths, safeNext } from '@/lib/paths'
 import { isEmail } from '@/lib/validation'
+import { getPasskey, passkeyFailure, passkeysSupported } from '@/lib/webauthn'
 import { AuthLayout, AuthLoading } from './AuthLayout'
 import { formatWait, recallSsoNext, rememberSsoNext, ssoErrorKey, ssoStartUrl } from './sso'
 import { useCountdown } from './useCountdown'
@@ -98,6 +100,27 @@ export function LoginPage() {
     },
   })
 
+  // A passkey names the account itself: nothing is typed. The browser shows its own prompt.
+  const passkey = useMutation({
+    mutationFn: async () => {
+      const { options } = await unwrap(api.POST('/api/v1/auth/login/passkey/begin'))
+      const answer = await getPasskey(options)
+      return unwrap(api.POST('/api/v1/auth/login/passkey/finish', { body: answer }))
+    },
+    onMutate: () => login.reset(),
+    onSuccess: finish,
+    onError: (error) => {
+      if (isApiError(error) && error.retryAfter) wait.start(error.retryAfter)
+    },
+  })
+
+  function passkeyError(error: unknown): string {
+    const failure = passkeyFailure(error)
+    if (failure) return t(failure === 'cancelled' ? 'passkey.cancelled' : 'passkey.unavailable')
+    if (isApiError(error, 401) && error.code === 'auth.passkey_refused') return t('passkey.unknown')
+    return errorMessage(error)
+  }
+
   function backToPassword(withNotice: boolean) {
     setChallenge(null)
     setExpired(withNotice)
@@ -167,6 +190,9 @@ export function LoginPage() {
   const passwordError = showErrors && !password ? t('passwordRequired') : undefined
   const waiting = wait.remaining > 0
   const providers = status.data?.identity_providers ?? []
+  // Offered where the browser can use one and the instance signs people in with a password.
+  const offersPasskey =
+    passkeysSupported() && instance.data.auth_providers.some((item) => item.kind === 'password')
 
   function submit(event: FormEvent) {
     event.preventDefault()
@@ -190,6 +216,13 @@ export function LoginPage() {
       <form onSubmit={submit} noValidate className="grid gap-4">
         {expired ? <FormAlert>{t('twoStep.expired')}</FormAlert> : null}
         {ssoError ? <FormAlert>{t(`ssoError.${ssoErrorKey(ssoError)}`)}</FormAlert> : null}
+        {passkey.isError ? (
+          <FormAlert>
+            {waiting
+              ? t('throttledWait', { time: formatWait(wait.remaining) })
+              : passkeyError(passkey.error)}
+          </FormAlert>
+        ) : null}
         {login.isError && !challengeOf(login.error, '') ? (
           <FormAlert>
             {waiting
@@ -224,6 +257,18 @@ export function LoginPage() {
           {t('submit')}
         </Button>
       </form>
+      {offersPasskey ? (
+        <Button
+          size="lg"
+          loading={passkey.isPending}
+          disabled={waiting}
+          onClick={() => passkey.mutate()}
+          className="mt-3 w-full"
+        >
+          <Fingerprint aria-hidden />
+          {t('passkey.button')}
+        </Button>
+      ) : null}
       {providers.length > 0 ? (
         <div role="group" aria-label={t('sso.group')} className="mt-6 grid gap-3">
           <div aria-hidden className="flex items-center gap-3 text-xs text-fg-subtle">

@@ -80,9 +80,13 @@ export function selectedPassage(editor: AnyEditor): (TextRange & { quote: string
   return { from: selection.from, to: selection.to, quote }
 }
 
+// Anchors follow their threads, which have their own Undo: the editor's undo never takes a
+// highlight away from a thread or gives one back to a deleted thread.
+
 /** Marks a passage as the anchor of a thread. */
 export function addAnchor(editor: AnyEditor, range: TextRange, threadId: string): void {
   editor.transact((tr) => {
+    tr.setMeta('addToHistory', false)
     const type = tr.doc.type.schema.marks[ANCHOR_MARK]
     if (!type) return
     tr.addMark(range.from, range.to, type.create({ threadId }))
@@ -92,6 +96,7 @@ export function addAnchor(editor: AnyEditor, range: TextRange, threadId: string)
 /** Removes the anchor of a thread wherever it is in the document. */
 export function removeAnchor(editor: AnyEditor, threadId: string): void {
   editor.transact((tr) => {
+    tr.setMeta('addToHistory', false)
     tr.doc.descendants((node, pos) => {
       for (const mark of node.marks) {
         if (mark.type.name === ANCHOR_MARK && mark.attrs.threadId === threadId) {

@@ -11,7 +11,7 @@ import { veilClasses } from '@/components/ui/Dialog'
 import { cn } from '@/lib/cn'
 import { paths } from '@/lib/paths'
 import { useConversations } from '../api'
-import { conversationTitle } from '../names'
+import { conversationTitle, peerOf } from '../names'
 import { usePeopleDirectory } from '../people'
 import { unreadOf } from '../sidebar/ConversationsSection'
 
@@ -77,7 +77,12 @@ export function SwitcherDialog({
                     className="flex h-9 cursor-pointer items-center gap-2.5 rounded-md px-2.5 text-sm data-[selected=true]:bg-glass-accent"
                   >
                     {conversation.kind !== 'channel' ? (
-                      <Avatar name={title} size="xs" decorative />
+                      <Avatar
+                        name={title}
+                        userId={peerOf(conversation, people.me)}
+                        size="xs"
+                        decorative
+                      />
                     ) : conversation.is_private ? (
                       <Lock aria-hidden className="text-fg-subtle" />
                     ) : (

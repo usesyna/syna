@@ -4,6 +4,8 @@
     syna admin reset-password <email>    set a new password and end the user's sessions
     syna admin promote <email>           make a user an instance admin
     syna admin reset-two-step <email>    turn off the two-step verification of a locked-out user
+    syna admin remove-passkeys <email>   remove the passkeys of a user who lost a device, and
+                                         end the sessions opened with them
     syna pages backfill-memory           mirror the pages that are not in the memory yet
     syna worker [--concurrency N] [--queue NAME ...]
                                          run background jobs until stopped
@@ -40,8 +42,8 @@ from pathlib import Path
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import backup, events
+from syna.auth import passkeys, two_step
 from syna.auth import service as auth
-from syna.auth import two_step
 from syna.auth.models import User
 from syna.config import get_settings
 from syna.crypto import SecretKeyMismatch
@@ -105,6 +107,19 @@ async def reset_two_step(session: AsyncSession, email: str) -> str:
     if not await two_step.reset(session, await two_step.lock_user(session, user.id), via="cli"):
         return f"Two-step verification of {user.email} is already off."
     return f"Two-step verification of {user.email} is off: they can set it up again."
+
+
+async def remove_passkeys(session: AsyncSession, email: str) -> str:
+    user = await _user(session, email)
+    removed, ended = await passkeys.remove_all(
+        session, await two_step.lock_user(session, user.id), via="cli"
+    )
+    if not removed and not ended:
+        return f"{user.email} has no passkeys."
+    return (
+        f"Passkeys of {user.email} removed: {removed}; sessions opened with a passkey "
+        f"ended: {ended}. Their password and two-step verification are unchanged."
+    )
 
 
 async def backfill_page_memory(session: AsyncSession) -> str:
@@ -321,6 +336,11 @@ def _parser() -> argparse.ArgumentParser:
     )
     reset_two_step_parser.add_argument("email")
 
+    remove_passkeys_parser = commands.add_parser(
+        "remove-passkeys", help="remove the passkeys of a user who lost a device"
+    )
+    remove_passkeys_parser.add_argument("email")
+
     pages = groups.add_parser("pages", help="maintenance of pages")
     page_commands = pages.add_subparsers(dest="command", required=True)
     page_commands.add_parser(
@@ -446,6 +466,8 @@ def _command(args: argparse.Namespace) -> Callable[[AsyncSession], Awaitable[str
         return lambda session: reset_password(session, args.email, password)
     if args.command == "reset-two-step":
         return lambda session: reset_two_step(session, args.email)
+    if args.command == "remove-passkeys":
+        return lambda session: remove_passkeys(session, args.email)
     return lambda session: promote(session, args.email)
 
 

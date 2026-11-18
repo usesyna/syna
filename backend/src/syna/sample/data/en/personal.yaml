@@ -39,6 +39,7 @@ pages:
     project: general
     by: admin
     title: Current projects
+    icon: "📁"
     body: |
       | Project | Client | Next step | Due |
       | --- | --- | --- | --- |
@@ -50,6 +51,7 @@ pages:
     project: general
     by: admin
     title: Weekly review
+    icon: "🗓️"
     body: |
       Every Friday afternoon, thirty minutes.
 
@@ -61,6 +63,7 @@ pages:
     project: general
     by: admin
     title: Reading list
+    icon: "📚"
     body: |
       ## Reading now
 

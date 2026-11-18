@@ -45,6 +45,16 @@ class WorkspaceOut(BaseModel):
         description="Who may invite guests and add them to channels (the workspace setting "
         "`guests`), so that the conversation screens offer it only to them. Null for a guest."
     )
+    calls: Literal["off", "rooms", "personal", "both"] = Field(
+        default="off",
+        description="How calls are started in conversations (the workspace setting `calls`), "
+        "so that the conversation screens offer them, guests included.",
+    )
+    call_room_host: str | None = Field(
+        default=None,
+        description="The host of the rooms a call opens with `rooms` or `both` (the template "
+        "itself stays with the admins).",
+    )
 
 
 class WorkspaceCreate(BaseModel):
@@ -64,6 +74,9 @@ class MemberOut(BaseModel):
     user_id: uuid.UUID
     email: str
     name: str
+    avatar_url: str | None = Field(
+        default=None, description="The person's profile photo, or null for their initials."
+    )
     role: Role
     clearance_rank: ClearanceRank
     status: MembershipStatus = Field(description="A suspended member has no access.")

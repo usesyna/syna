@@ -16,6 +16,7 @@ import { paths } from '@/lib/paths'
 import { PHONE, useMediaQuery } from '@/lib/useMediaQuery'
 import { useToast } from '@/lib/toast'
 import { useMessageActions } from '../actions'
+import { useOpenAnswerThread } from '../assistant/answering'
 import { useConversationAction, useConversations, useMembers, useSavedMessages } from '../api'
 import type { Conversation, Message } from '../api'
 import { audienceSentence, useReadable } from '../audience'
@@ -137,6 +138,8 @@ export function ConversationView({ conversation, threadId, target }: Conversatio
     (rootId: string) => void navigate(paths.conversationThread(ws, conversation.id, rootId)),
     [navigate, ws, conversation.id],
   )
+  // A question to Syna: its thread opens, where "Syna is answering…" and then the answer show.
+  useOpenAnswerThread(conversation.id, openThread)
   const say = useCallback((text: string) => notify({ title: text }), [notify])
   const linkTo = useCallback(
     (message: Message) =>
@@ -481,6 +484,7 @@ function Intro({
             <Avatar
               key={id}
               name={people.name(id) ?? '?'}
+              userId={id}
               size="lg"
               className={cn('size-12 text-base', index > 0 && '-ml-2 ring-2 ring-surface')}
               decorative

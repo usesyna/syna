@@ -100,7 +100,7 @@ export function PeoplePicker({
               )}
             >
               <span className="relative">
-                <Avatar name={person.name} decorative />
+                <Avatar name={person.name} userId={person.user_id} decorative />
                 <PresenceDot
                   presence={people.presence(person.user_id)}
                   paused={Boolean(people.paused(person.user_id))}

@@ -14,7 +14,6 @@ import { Input } from '@/components/ui/Input'
 import { Skeleton } from '@/components/ui/Skeleton'
 import { useCurrentWorkspace, usePageTitle } from '@/features/shell/WorkspaceContext'
 import { cn } from '@/lib/cn'
-import { paths } from '@/lib/paths'
 import { hasCapability, useConnection, useConnectors } from './api'
 import type { Connection, ConnectionScope, Connector } from './api'
 import { creatableScopes, targetProjects } from './access'
@@ -27,6 +26,7 @@ import {
   useConnectorName,
 } from './parts'
 import { sourcePaths } from './paths'
+import { connectionPath, useSourceProject, useSourcesCrumbs } from './scope'
 import { initialValues, fieldsOf } from './formModel'
 import type { FormValues } from './formModel'
 import { ChooseStep, ConnectStep, DoneStep, ReviewStep } from './SetupSteps'
@@ -68,11 +68,13 @@ export function SetupPage() {
   const projects = useProjects(workspace.id)
   const levels = useLevels(workspace.id)
   const name = useConnectorName()(key, connector?.name)
+  // Opened from a project: it is the destination chosen to start with.
+  const place = useSourceProject()
   // The draft as it was when this setup opened: it decides where to start.
   const [opened] = useState(() => draftId)
   usePageTitle(
-    { label: t('title'), href: paths.sources(workspace.slug) },
-    { label: t('catalogue.title'), href: sourcePaths.catalogue(workspace.slug) },
+    ...useSourcesCrumbs(),
+    { label: t('catalogue.title'), href: sourcePaths.catalogue(workspace.slug, place?.slug) },
     connector ? name : t('setup.title'),
   )
 
@@ -124,7 +126,9 @@ export function SetupPage() {
             description={t('setup.unknownBody', { key })}
             actions={
               <Button asChild variant="primary">
-                <Link to={sourcePaths.catalogue(workspace.slug)}>{t('setup.backToCatalogue')}</Link>
+                <Link to={sourcePaths.catalogue(workspace.slug, place?.slug)}>
+                  {t('setup.backToCatalogue')}
+                </Link>
               </Button>
             }
           />
@@ -134,7 +138,7 @@ export function SetupPage() {
   }
   // An old link to a setup finished since: the connection itself is more useful.
   if (opened && draft.data && draft.data.state !== 'draft') {
-    return <Navigate replace to={sourcePaths.connection(workspace.slug, draft.data.id)} />
+    return <Navigate replace to={connectionPath(workspace.slug, draft.data, projects.data ?? [])} />
   }
   return (
     <Wizard
@@ -143,6 +147,7 @@ export function SetupPage() {
       initialDraft={opened ? draft.data : undefined}
       projects={targetProjects(projects.data ?? [])}
       levels={assignableLevels(levels.data ?? [], workspace)}
+      preferred={place?.id}
     />
   )
 }
@@ -172,6 +177,8 @@ interface WizardProps {
   initialDraft: Connection | undefined
   projects: Project[]
   levels: Level[]
+  /** The project the setup was opened from, when the person may import into it. */
+  preferred?: string
 }
 
 function initialBasics(
@@ -181,6 +188,7 @@ function initialBasics(
   projects: Project[],
   levels: Level[],
   draft: Connection | undefined,
+  preferred?: string,
 ): Basics {
   if (draft) {
     return {
@@ -189,7 +197,10 @@ function initialBasics(
       target: { projectId: draft.project_id, levelRank: draft.level_rank, private: draft.private },
     }
   }
-  const project = projects.find((item) => item.is_default) ?? projects[0]
+  const project =
+    projects.find((item) => item.id === preferred) ??
+    projects.find((item) => item.is_default) ??
+    projects[0]
   const scope = creatableScopes(workspace)[0] ?? 'personal'
   return {
     name,
@@ -202,7 +213,7 @@ function initialBasics(
   }
 }
 
-function Wizard({ workspace, connector, initialDraft, projects, levels }: WizardProps) {
+function Wizard({ workspace, connector, initialDraft, projects, levels, preferred }: WizardProps) {
   const { t } = useTranslation('sources')
   const [, setSearch] = useSearchParams()
   const connectorName = useConnectorName()(connector.key, connector.name)
@@ -215,11 +226,25 @@ function Wizard({ workspace, connector, initialDraft, projects, levels }: Wizard
     setupKey(workspace.id, connector.key, initialDraft?.id),
   )
   const [stored] = useState(() => readSetup<Stored>(storageKey))
-  const [basics, setBasics] = useState<Basics>(
-    () =>
-      (!initialDraft && stored?.basics) ||
-      initialBasics(workspace, connector, connectorName, projects, levels, initialDraft),
-  )
+  const [basics, setBasics] = useState<Basics>(() => {
+    const fresh = initialBasics(
+      workspace,
+      connector,
+      connectorName,
+      projects,
+      levels,
+      initialDraft,
+      preferred,
+    )
+    const saved = initialDraft ? undefined : stored?.basics
+    if (!saved) return fresh
+    // A setup left halfway, started again from another project: that project is the destination.
+    return preferred &&
+      projects.some((item) => item.id === preferred) &&
+      saved.target.projectId !== preferred
+      ? { ...saved, target: { ...fresh.target, private: saved.target.private } }
+      : saved
+  })
   const [config, setConfig] = useState<FormValues>(() =>
     initialValues(fields, initialDraft?.config ?? stored?.config ?? {}),
   )
@@ -480,6 +505,7 @@ function BasicsStep({
   onDone: () => void
 }) {
   const { t } = useTranslation('sources')
+  const place = useSourceProject()
   const scopes = creatableScopes(workspace)
   const [error, setError] = useState(false)
   const sensitive = guideOf(connector.key)?.sensitive
@@ -503,7 +529,7 @@ function BasicsStep({
             {t('setup.continue')}
           </Button>
           <Button asChild variant="ghost">
-            <Link to={sourcePaths.catalogue(workspace.slug)}>{t('setup.cancel')}</Link>
+            <Link to={sourcePaths.catalogue(workspace.slug, place?.slug)}>{t('setup.cancel')}</Link>
           </Button>
           {draft ? <span className="text-xs text-fg-subtle">{t('basics.draftNote')}</span> : null}
         </>

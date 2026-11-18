@@ -31,6 +31,8 @@ interface CitationChipProps extends Omit<ComponentProps<'a'>, 'title'> {
   title?: string
   /** In place of the glyph of the source, such as the one of a fact or a page. */
   icon?: LucideIcon
+  /** Drawn in place of any icon: the emoji a person gave the page. */
+  glyph?: ReactNode
   /** Draws the open state with its connector, for a preview shown below. */
   open?: boolean
   /** Length of the connector in pixels when open. */
@@ -43,6 +45,7 @@ export function CitationChip({
   citeKey,
   title,
   icon,
+  glyph,
   open,
   linkLength,
   className,
@@ -74,7 +77,7 @@ export function CitationChip({
       )}
       {...props}
     >
-      <Icon aria-hidden className="text-(--source)" />
+      {glyph ?? <Icon aria-hidden className="text-(--source)" />}
       <span className="font-semibold text-fg">{citeKey}</span>
       {title ? <span className="max-w-[26ch] truncate">{title}</span> : null}
     </a>

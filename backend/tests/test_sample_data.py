@@ -8,6 +8,17 @@ from syna.sample import content
 def _shape(language: str) -> dict:
     data = content.load(language)
     return {
+        "icons": {
+            spec["key"]: spec.get("icon")
+            for source, name in (
+                ("pages", "pages"),
+                ("embeds", "pages"),
+                ("personal", "pages"),
+                ("databases", "databases"),
+                ("tracking", "databases"),
+            )
+            for spec in data[source][name]
+        },
         "channels": [
             (
                 channel["key"],

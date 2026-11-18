@@ -9,6 +9,7 @@ databases:
     parent: launch-plan
     by: writer
     title: Attività del lancio
+    icon: "🎯"
     title_name: Attività
     description: Tutto quello che resta da fare per portare Squadra 3.0 a tutti i clienti, con chi se ne occupa e per quando.
     properties:
@@ -72,6 +73,7 @@ databases:
     level: 20
     needs: [launch-tasks]
     title: Clienti e rinnovi
+    icon: "🏢"
     title_name: Cliente
     description: I clienti di Squadra con il piano, il valore mensile e la data del rinnovo, e le attività del lancio che li riguardano.
     properties:

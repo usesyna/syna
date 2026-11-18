@@ -27,6 +27,8 @@ EMPTY = {
     "conversations": [],
     "hidden_conversations": [],
     "conversation_groups": [],
+    "conversation_views": [],
+    "hidden_conversation_views": [],
 }
 
 

@@ -50,7 +50,7 @@ async def add_pages(context: SampleContext) -> None:
             await context.access(spec["by"], spec["project"]),
             title=spec["title"],
             kind=PageKind.DOC,
-            icon=None,
+            icon=spec.get("icon"),
             parent_id=context.pages[spec["parent"]] if spec.get("parent") else None,
             level_rank=spec.get("level"),
         )

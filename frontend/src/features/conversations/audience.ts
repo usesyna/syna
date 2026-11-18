@@ -36,10 +36,12 @@ export function audienceSentence(
       ? t('audience.privateUnknown')
       : t('audience.private', { count: context.memberCount })
   }
-  const level = context.level ? levelName(context.level, tCommon) : ''
-  return context.project?.visibility === 'private'
+  // A guest is never told the project or the levels: say who reads it without naming them.
+  if (!context.project || !context.level) return t('audience.channelUnnamed')
+  const level = levelName(context.level, tCommon)
+  return context.project.visibility === 'private'
     ? t('audience.privateProject', { project: context.project.name, level })
-    : t('audience.public', { project: context.project?.name ?? '', level })
+    : t('audience.public', { project: context.project.name, level })
 }
 
 /** Who can read the conversation, as far as the client knows: undefined when unknown. */

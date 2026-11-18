@@ -8,7 +8,7 @@ import {
   Lock,
   Square,
 } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useEffect, useLayoutEffect, useState } from 'react'
 import type { ReactNode, RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
 import { errorMessage } from '@/api/errors'
@@ -68,6 +68,12 @@ export function Composer({
   const waiting = useRateWait(notice, onNoticeDone)
   const blocked = waiting !== null
   const empty = value.trim() === ''
+  // Not controlled: React rewrites a controlled textarea's text at every key, and the browser's
+  // undo then takes the question back one letter at a time. The text is written when it differs.
+  useLayoutEffect(() => {
+    const element = inputRef.current
+    if (element && element.value !== value) element.value = value
+  }, [inputRef, value])
 
   return (
     <div>
@@ -100,7 +106,6 @@ export function Composer({
           ref={inputRef}
           rows={1}
           autoFocus
-          value={value}
           placeholder={placeholder}
           aria-describedby="ask-composer-help"
           maxLength={2000}

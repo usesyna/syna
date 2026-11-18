@@ -123,7 +123,10 @@ async def announce(session: AsyncSession, user_id: uuid.UUID) -> None:
         "status": shown.status,
         "notifications_paused_until": shown.notifications_paused_until,
     }
-    workspaces = permissions.workspace_scope(Principal(user_id=user_id), guests=True).subquery()
+    # Every workspace where the membership gives access, whatever the person signed in with:
+    # a stream whose session does not satisfy a workspace's two-step requirement gets none.
+    person = Principal(user_id=user_id, two_step_verified=True)
+    workspaces = permissions.workspace_scope(person, guests=True).subquery()
     for workspace_id in await session.scalars(select(workspaces.c.workspace_id)):
         await realtime.publish_ephemeral(
             session, "status.changed", data, realtime.to_person(workspace_id, user_id)

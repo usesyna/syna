@@ -106,8 +106,6 @@ export function ShellPage() {
           nav={nav}
           projects={projects}
           onCreateProject={() => {}}
-          sources={sources}
-          onAddSource={() => {}}
           user={{ ...user, role: t('roles.admin') }}
           onOpenSettings={() => {}}
         />

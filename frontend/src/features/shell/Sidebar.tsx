@@ -6,7 +6,6 @@ import {
   FolderTree,
   PanelLeftClose,
   PanelLeftOpen,
-  Plug,
   Plus,
   Presentation,
   Search,
@@ -34,8 +33,6 @@ import { iconSm } from '@/components/ui/icon'
 import { Kbd, modKeyLabel } from '@/components/ui/Kbd'
 import { MarkTile } from '@/components/ui/Mark'
 import { Skeleton } from '@/components/ui/Skeleton'
-import { SOURCE_STYLES } from '@/components/ui/sources'
-import type { SourceKind } from '@/components/ui/sources'
 import {
   ArrangeMenu,
   roomForActions,
@@ -92,18 +89,6 @@ export interface SidebarProject {
   node?: ReactNode
 }
 
-export type SourceSyncState =
-  { state: 'synced'; minutesAgo: number } | { state: 'live' } | { state: 'error' }
-
-export interface SidebarSource {
-  id: string
-  name: string
-  kind: SourceKind
-  href: string
-  sync: SourceSyncState
-  current?: boolean
-}
-
 export interface SidebarWorkspace {
   id: string
   name: string
@@ -132,11 +117,6 @@ interface SidebarProps {
   onCreateProject?: () => void
   /** Shows placeholder rows while the projects load. */
   projectsLoading?: boolean
-  sources: SidebarSource[]
-  onAddSource?: () => void
-  /** Where to connect the first source, linked while there is none. */
-  sourcesHref?: string
-  sourcesCurrent?: boolean
   user: SidebarUser
   onOpenSettings?: () => void
   onOpenPeople?: () => void
@@ -184,10 +164,6 @@ export function Sidebar({
   projects,
   onCreateProject,
   projectsLoading = false,
-  sources,
-  onAddSource,
-  sourcesHref,
-  sourcesCurrent,
   user,
   onOpenSettings,
   onOpenPeople,
@@ -210,8 +186,8 @@ export function Sidebar({
         (key) =>
           (key !== 'conversations' || conversations) &&
           (key !== 'favourites' || favourites) &&
-          // Nothing to show and nothing they may connect: no Sources at all.
-          (key !== 'sources' || sources.length > 0 || onAddSource),
+          // Sources live in their projects, as a tab of each.
+          key !== 'sources',
       )
   const sections = arranging
     ? arranging.arrangement.sections.visible.filter((key) => available.includes(key))
@@ -299,9 +275,9 @@ export function Sidebar({
                 <ReviewWaiting count={allProjects.count} />
               ) : null
             }
-            title={key === 'projects' ? t('shell.projects') : t('shell.sources')}
-            actionLabel={key === 'projects' ? t('shell.newProject') : t('shell.addSource')}
-            onAction={key === 'projects' ? onCreateProject : onAddSource}
+            title={t('shell.projects')}
+            actionLabel={t('shell.newProject')}
+            onAction={key === 'projects' ? onCreateProject : undefined}
           >
             {key === 'tools' ? (
               <nav aria-label={t('shell.nav')} className="grid gap-px">
@@ -338,23 +314,7 @@ export function Sidebar({
                   shownProjects.map((project) => <ProjectSlot key={project.id} project={project} />)
                 )}
               </div>
-            ) : (
-              <div className="grid gap-px">
-                {sources.map((source) => (
-                  <SourceRow key={source.id} source={source} />
-                ))}
-                {sources.length === 0 && sourcesHref ? (
-                  <Link
-                    to={sourcesHref}
-                    aria-current={sourcesCurrent ? 'page' : undefined}
-                    className={rowClasses}
-                  >
-                    <Plug aria-hidden />
-                    <span className="min-w-0 flex-1 truncate">{t('shell.connectSource')}</span>
-                  </Link>
-                ) : null}
-              </div>
-            )}
+            ) : null}
           </SectionBlock>
         ))}
         {conversationsOnly || arranging?.status === 'pending' ? null : more}
@@ -754,46 +714,5 @@ function ProjectTree({ project }: { project: SidebarProject }) {
         </div>
       ) : null}
     </>
-  )
-}
-
-function SourceRow({ source }: { source: SidebarSource }) {
-  const { t } = useTranslation()
-  const { icon: Icon, vars } = SOURCE_STYLES[source.kind]
-  const { sync } = source
-  const label =
-    sync.state === 'synced'
-      ? t('shell.syncedAgo', { count: sync.minutesAgo })
-      : sync.state === 'live'
-        ? t('shell.live')
-        : t('shell.syncFailed')
-  return (
-    <Link
-      to={source.href}
-      aria-current={source.current ? 'page' : undefined}
-      className={cn(rowClasses, vars)}
-    >
-      <Icon aria-hidden className="text-(--source)" />
-      <span className="min-w-0 flex-1 truncate">{source.name}</span>
-      <span
-        className={cn(
-          'inline-flex items-center gap-1.5 text-xs tabular-nums',
-          sync.state === 'synced' && 'font-regular text-fg-subtle',
-          sync.state === 'live' && 'font-medium text-fg-muted',
-          sync.state === 'error' && 'font-medium text-danger-text',
-        )}
-      >
-        <i
-          aria-hidden
-          className={cn(
-            'size-1.5 rounded-full',
-            sync.state === 'synced' && 'bg-success',
-            sync.state === 'live' && 'bg-accent',
-            sync.state === 'error' && 'bg-danger',
-          )}
-        />
-        {label}
-      </span>
-    </Link>
   )
 }

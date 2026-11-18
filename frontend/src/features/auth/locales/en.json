@@ -14,6 +14,12 @@
     "continueWith": "Continue with {{name}}",
     "group": "Single sign-on"
   },
+  "passkey": {
+    "button": "Sign in with a passkey",
+    "cancelled": "Sign-in was cancelled. Try again when you're ready.",
+    "unknown": "That passkey is not known here. Use one you added to your Syna account, or sign in with your email and password.",
+    "unavailable": "Your browser couldn't use a passkey here. Sign in with your email and password."
+  },
   "ssoError": {
     "title": "Single sign-on didn't work",
     "providerUnavailable": "This sign-in option isn't available at the moment. Use your email and password, or ask whoever runs Syna.",

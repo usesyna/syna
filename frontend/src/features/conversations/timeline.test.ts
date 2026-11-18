@@ -21,6 +21,7 @@ function message(seq: number, overrides: Partial<Message> = {}): Message {
     author_id: 'ada',
     author_kind: 'person',
     integration: null,
+    call: null,
     link_previews: [],
     body: `message ${seq}`,
     mentions: [],

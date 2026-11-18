@@ -1,7 +1,7 @@
 import { SearchX } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Link, Navigate, useParams, useSearchParams } from 'react-router'
+import { Link, Navigate, useLocation, useParams, useSearchParams } from 'react-router'
 import { isApiError } from '@/api/client'
 import { useLevels, useMe, useProjects } from '@/api/hooks'
 import { LoadError } from '@/components/LoadError'
@@ -15,7 +15,6 @@ import { useShortcuts } from '@/features/memories/keys'
 import { TopBarSlot, useCurrentWorkspace, usePageTitle } from '@/features/shell/WorkspaceContext'
 import { cn } from '@/lib/cn'
 import { formatNumber } from '@/lib/format'
-import { paths } from '@/lib/paths'
 import { hasCapability, useConnection, useConnector, useUnrestricted } from './api'
 import type { Connection, Connector } from './api'
 import { canManage } from './access'
@@ -41,22 +40,28 @@ import {
   useNow,
 } from './parts'
 import { sourcePaths } from './paths'
+import { connectionPath, useSourcesCrumbs } from './scope'
 import { useConnectionOps } from './useOps'
 
 type Tab = 'runs' | 'deliveries' | 'settings' | 'review' | 'actions'
 
+/**
+ * A connection, under the project it imports into (`p/<project>/sources/<id>`).
+ * Reached by another address (the workspace one of older links, or a project it
+ * no longer imports into) it moves to its own, keeping the tab asked for.
+ */
 export function ConnectionPage() {
   const { t } = useTranslation('sources')
-  const { connectionId = '' } = useParams()
+  const { connectionId = '', project: slug } = useParams()
+  const { search } = useLocation()
   const workspace = useCurrentWorkspace()
   const connection = useConnection(connectionId)
   const connector = useConnector(connection.data?.connector)
-  usePageTitle(
-    { label: t('title'), href: paths.sources(workspace.slug) },
-    connection.data?.name ?? t('detail.loading'),
-  )
+  const projects = useProjects(workspace.id)
+  const own = projects.data?.find((project) => project.id === connection.data?.project_id)
+  usePageTitle(...useSourcesCrumbs(own), connection.data?.name ?? t('detail.loading'))
 
-  if (connection.isPending) return <DetailLoading />
+  if (connection.isPending || (connection.isSuccess && projects.isPending)) return <DetailLoading />
   if (connection.isError) {
     if (isApiError(connection.error, 404)) {
       return (
@@ -68,7 +73,7 @@ export function ConnectionPage() {
             description={t('detail.notFoundBody')}
             actions={
               <Button asChild variant="primary">
-                <Link to={paths.sources(workspace.slug)}>{t('done.back')}</Link>
+                <Link to={sourcePaths.list(workspace.slug, slug)}>{t('done.back')}</Link>
               </Button>
             }
           />
@@ -81,7 +86,15 @@ export function ConnectionPage() {
     return (
       <Navigate
         replace
-        to={sourcePaths.draft(workspace.slug, connection.data.connector, connection.data.id)}
+        to={connectionPath(workspace.slug, connection.data, projects.data ?? [], { draft: true })}
+      />
+    )
+  }
+  if (own && own.slug !== slug) {
+    return (
+      <Navigate
+        replace
+        to={`${sourcePaths.connection(workspace.slug, connection.data.id, own.slug)}${search}`}
       />
     )
   }

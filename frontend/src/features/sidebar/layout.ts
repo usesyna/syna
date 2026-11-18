@@ -11,6 +11,10 @@
 export const SECTION_KEYS = ['tools', 'favourites', 'projects', 'conversations', 'sources'] as const
 export type SectionKey = (typeof SECTION_KEYS)[number]
 
+/** The views at the top of Conversations, in their default order. */
+export const CONVERSATION_VIEW_KEYS = ['threads', 'saved', 'scheduled'] as const
+export type ConversationViewKey = (typeof CONVERSATION_VIEW_KEYS)[number]
+
 /** What the server stores for a person in a workspace. Empty lists keep the default. */
 export interface SidebarLayout {
   sections: SectionKey[]
@@ -22,6 +26,8 @@ export interface SidebarLayout {
   conversations: string[]
   hidden_conversations: string[]
   conversation_groups: string[]
+  conversation_views: ConversationViewKey[]
+  hidden_conversation_views: ConversationViewKey[]
 }
 
 export const EMPTY_LAYOUT: SidebarLayout = {
@@ -34,12 +40,15 @@ export const EMPTY_LAYOUT: SidebarLayout = {
   conversations: [],
   hidden_conversations: [],
   conversation_groups: [],
+  conversation_views: [],
+  hidden_conversation_views: [],
 }
 
 /** The kinds of things that can be hidden, with the field each is kept in. */
-export type HideableKind = 'tool' | 'section' | 'project' | 'conversation'
+export type HideableKind = 'tool' | 'section' | 'project' | 'conversation' | 'conversationView'
 /** The kinds of lists that can be reordered. */
-export type OrderKind = 'section' | 'tool' | 'project' | 'conversation' | 'conversationGroup'
+export type OrderKind =
+  'section' | 'tool' | 'project' | 'conversation' | 'conversationGroup' | 'conversationView'
 
 const ORDER_FIELD = {
   section: 'sections',
@@ -47,6 +56,7 @@ const ORDER_FIELD = {
   project: 'projects',
   conversation: 'conversations',
   conversationGroup: 'conversation_groups',
+  conversationView: 'conversation_views',
 } as const satisfies Record<OrderKind, keyof SidebarLayout>
 
 const HIDDEN_FIELD = {
@@ -54,6 +64,7 @@ const HIDDEN_FIELD = {
   tool: 'hidden_tools',
   project: 'hidden_projects',
   conversation: 'hidden_conversations',
+  conversationView: 'hidden_conversation_views',
 } as const satisfies Record<HideableKind, keyof SidebarLayout>
 
 /**
@@ -73,6 +84,8 @@ export interface SidebarDefaults {
   projects: string[] | undefined
   /** The groups inside Conversations, with their conversations in default order. */
   conversationGroups: { key: string; ids: string[] }[] | undefined
+  /** The views at the top of Conversations (none without that section); unknown when left out. */
+  conversationViews?: string[]
 }
 
 export interface Arranged<K extends string = string> {
@@ -91,6 +104,8 @@ export interface Arrangement {
   tools: Arranged
   projects: Arranged
   conversationGroups: { order: string[] }
+  /** Threads, Saved and Scheduled: the first block of Conversations. */
+  conversationViews: Arranged
   /** Per group key, its conversations. */
   conversations: Record<string, Arranged>
   /** The layout without what no longer exists: the base of the next save. */
@@ -153,6 +168,11 @@ export function arrange(defaults: SidebarDefaults, layout: SidebarLayout): Arran
   const sections = arrangeList(defaults.sections, layout.sections, layout.hidden_sections)
   const tools = arrangeList(defaults.tools ?? [], layout.tools, layout.hidden_tools)
   const projects = arrangeList(defaults.projects ?? [], layout.projects, layout.hidden_projects)
+  const conversationViews = arrangeList(
+    defaults.conversationViews ?? [],
+    layout.conversation_views,
+    layout.hidden_conversation_views,
+  )
   const conversations: Record<string, Arranged> = {}
   for (const group of groups ?? []) {
     conversations[group.key] = arrangeList(
@@ -167,6 +187,7 @@ export function arrange(defaults: SidebarDefaults, layout: SidebarLayout): Arran
     tools,
     projects,
     conversationGroups: { order: mergeOrder(groupKeys ?? [], layout.conversation_groups) },
+    conversationViews,
     conversations,
     layout: {
       sections: prune(layout.sections, defaults.sections) as SectionKey[],
@@ -178,6 +199,14 @@ export function arrange(defaults: SidebarDefaults, layout: SidebarLayout): Arran
       conversations: prune(layout.conversations, conversationIds),
       hidden_conversations: prune(layout.hidden_conversations, conversationIds),
       conversation_groups: prune(layout.conversation_groups, groupKeys),
+      conversation_views: prune(
+        layout.conversation_views,
+        defaults.conversationViews,
+      ) as ConversationViewKey[],
+      hidden_conversation_views: prune(
+        layout.hidden_conversation_views,
+        defaults.conversationViews,
+      ) as ConversationViewKey[],
     },
   }
 }
@@ -270,6 +299,7 @@ export function hiddenCount(arrangement: Arrangement): number {
     arrangement.sections.hidden.length +
     arrangement.tools.hidden.length +
     arrangement.projects.hidden.length +
+    arrangement.conversationViews.hidden.length +
     conversations
   )
 }

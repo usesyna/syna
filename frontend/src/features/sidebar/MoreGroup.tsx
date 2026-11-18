@@ -1,6 +1,7 @@
 import {
   ChevronDown,
   ChevronRight,
+  Eye,
   Folder,
   Hash,
   Lock,
@@ -17,16 +18,22 @@ import { Link } from 'react-router'
 import { Avatar } from '@/components/ui/Avatar'
 import { Count } from '@/components/ui/Badge'
 import { iconSm } from '@/components/ui/icon'
+import { Tooltip } from '@/components/ui/Tooltip'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import type { Conversation } from '@/features/conversations/api'
-import { conversationTitle } from '@/features/conversations/names'
+import { conversationTitle, peerOf } from '@/features/conversations/names'
 import { usePeopleDirectory } from '@/features/conversations/people'
 import { waitingIn } from '@/features/conversations/sidebar/groups'
+import {
+  CONVERSATION_VIEW_ICONS,
+  useScheduledCount,
+} from '@/features/conversations/sidebar/ConversationViews'
+import { useCurrentWorkspace } from '@/features/shell/WorkspaceContext'
 import { cn } from '@/lib/cn'
 import { paths } from '@/lib/paths'
 import { useSidebarArrangement } from './context'
 import type { SidebarArrangementValue } from './context'
-import type { HideableKind, SectionKey } from './layout'
+import type { ConversationViewKey, HideableKind, SectionKey } from './layout'
 
 const SECTION_ICONS: Record<SectionKey, ReactNode> = {
   tools: <Wrench aria-hidden />,
@@ -89,6 +96,7 @@ export function MoreGroup({ workspaceSlug }: { workspaceSlug: string }) {
     arrangement.sections.hidden.length +
     arrangement.tools.hidden.length +
     arrangement.projects.hidden.length +
+    arrangement.conversationViews.hidden.length +
     waiting.hiddenConversations.length
   if (!hidden && !value.customised) return null
 
@@ -177,8 +185,15 @@ export function MoreGroup({ workspaceSlug }: { workspaceSlug: string }) {
               })}
             </Group>
           ) : null}
-          {waiting.hiddenConversations.length ? (
+          {waiting.hiddenConversations.length || arrangement.conversationViews.hidden.length ? (
             <Group title={t('more.conversations')}>
+              {arrangement.conversationViews.hidden.length ? (
+                <HiddenConversationViews
+                  views={arrangement.conversationViews.hidden as ConversationViewKey[]}
+                  value={value}
+                  workspaceSlug={workspaceSlug}
+                />
+              ) : null}
               <HiddenConversations
                 ids={waiting.hiddenConversations}
                 value={value}
@@ -239,6 +254,7 @@ function HiddenRow({
   href,
   count,
   countLabel,
+  countTone = 'accent',
   onShow,
 }: {
   icon: ReactNode
@@ -246,6 +262,8 @@ function HiddenRow({
   href?: string
   count?: number
   countLabel?: string
+  /** Accent for what waits to be read; neutral for a plain tally (scheduled messages). */
+  countTone?: 'accent' | 'neutral'
   onShow: () => void
 }) {
   const { t } = useTranslation('sidebar')
@@ -256,7 +274,7 @@ function HiddenRow({
       </span>
       <span className="min-w-0 flex-1 truncate">{name}</span>
       {count ? (
-        <Count value={count} tone="accent" aria-label={countLabel ?? String(count)} />
+        <Count value={count} tone={countTone} aria-label={countLabel ?? String(count)} />
       ) : null}
     </>
   )
@@ -271,18 +289,21 @@ function HiddenRow({
       ) : (
         <span className={body}>{label}</span>
       )}
-      <button
-        type="button"
-        aria-label={t('more.showAgainName', { name })}
-        onClick={onShow}
-        className={cn(
-          'mr-1 h-6 shrink-0 cursor-pointer rounded-xs px-1.5 text-xs font-semibold text-secondary-text',
-          'transition-colors duration-(--duration-fast) ease-out hover:bg-glass-active',
-          'focus-visible:shadow-focus focus-visible:outline-none',
-        )}
-      >
-        {t('more.showAgain')}
-      </button>
+      {/* An icon, so that the name keeps the room in every language. */}
+      <Tooltip content={t('more.showAgain')}>
+        <button
+          type="button"
+          aria-label={t('more.showAgainName', { name })}
+          onClick={onShow}
+          className={cn(
+            'mr-1 grid size-6 shrink-0 cursor-pointer place-items-center rounded-xs text-secondary-text',
+            'transition-colors duration-(--duration-fast) ease-out hover:bg-glass-active',
+            'focus-visible:shadow-focus focus-visible:outline-none',
+          )}
+        >
+          <Eye aria-hidden className="size-3.5" />
+        </button>
+      </Tooltip>
     </div>
   )
 }
@@ -315,7 +336,7 @@ function HiddenConversations({
               <Hash aria-hidden className={iconSm} />
             )
           ) : (
-            <Avatar name={name} size="xs" decorative />
+            <Avatar name={name} userId={peerOf(conversation, people.me)} size="xs" decorative />
           )
         }
         name={name}
@@ -323,6 +344,34 @@ function HiddenConversations({
         count={count}
         countLabel={count ? t('sidebar.unreadCount', { count }) : undefined}
         onShow={() => value.show('conversation', id, name)}
+      />
+    )
+  })
+}
+
+/** Threads, Saved and Scheduled when hidden: still a click away, Scheduled with its count. */
+function HiddenConversationViews({
+  views,
+  value,
+  workspaceSlug,
+}: {
+  views: ConversationViewKey[]
+  value: SidebarArrangementValue
+  workspaceSlug: string
+}) {
+  const { t } = useTranslation('conversations')
+  const scheduled = useScheduledCount(useCurrentWorkspace().id)
+  return views.map((view) => {
+    const name = t(`${view}.title`)
+    return (
+      <HiddenRow
+        key={view}
+        icon={CONVERSATION_VIEW_ICONS[view]}
+        name={name}
+        href={paths.conversations(workspaceSlug, view)}
+        count={view === 'scheduled' ? scheduled : undefined}
+        countTone="neutral"
+        onShow={() => value.show('conversationView', view, name)}
       />
     )
   })

@@ -9,6 +9,12 @@ export function othersOf(conversation: Conversation, me: string): string[] {
   return (conversation.participant_ids ?? []).filter((id) => id !== me)
 }
 
+/** The one other person of a direct conversation, whose face stands for it. */
+export function peerOf(conversation: Conversation, me: string): string | undefined {
+  const others = othersOf(conversation, me)
+  return others.length === 1 ? others[0] : undefined
+}
+
 /**
  * What a conversation is called: a channel by its name, a direct conversation
  * by the people in it, the person's own one as their notes.
