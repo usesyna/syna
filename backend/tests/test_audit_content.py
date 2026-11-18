@@ -4,10 +4,13 @@ import ast
 import json
 import pathlib
 import uuid
+from datetime import UTC, datetime, timedelta
 
 import pytest
+from sqlalchemy.ext.asyncio import AsyncSession
 
 import syna
+from syna.audiences import service as audiences
 from syna.db import SessionLocal
 from syna.mcp.server import rate_limit
 from syna.memory import service as memory_service
@@ -16,6 +19,7 @@ from syna.pages.service import _AUDITED_REFERENCES
 from .conftest import Api, World
 from .database_support import create_database, create_row
 from .mcp_support import connect, ok
+from .search_support import imported
 from .test_whiteboards_nesting import page
 
 
@@ -214,6 +218,34 @@ async def test_entries_about_memory_items_follow_what_the_reader_can_read(
         await session.commit()
     assert [e for e in await api.audit(world.admin, world.acme) if mentions(e, {plain_id})] == []
     assert [e for e in await api.audit(world.owner, world.acme) if mentions(e, {plain_id})]
+
+
+async def test_entries_about_a_private_item_purged_since_say_nothing_outside_its_audience(
+    api: Api, world: World, db: AsyncSession
+) -> None:
+    """The owner reads every level of every project but is not in the audience of a fact
+    an agent recorded: once the fact is purged, the log still says nothing about it."""
+    dm = await audiences.create_audience(
+        db, uuid.UUID(world.acme), [world.editor.id, world.admin.id]
+    )
+    await db.commit()
+    evidence = await imported(db, world.general, "Standup", "Private notes.", audience_id=dm.id)
+    _, created = await api.token(world.editor, include_conversations=True)
+    async with connect(created["token"]) as client:
+        fact = await ok(client, "add_fact", text="Private.", evidence_ids=[str(evidence.id)])
+    fact_id = fact.data["item"]["id"]
+    trashed = await world.editor.client.delete(f"/memory/items/{fact_id}")
+    assert trashed.status_code == 204, trashed.text
+    owner = await api.audit(world.owner, world.acme)
+    assert [e for e in owner if mentions(e, {fact_id})] == []
+
+    async with SessionLocal() as session:
+        assert await memory_service.purge_expired(
+            session, now=datetime.now(UTC) + timedelta(days=3650)
+        )
+        await session.commit()
+    for reader in (world.owner, world.admin):
+        assert [e for e in await api.audit(reader, world.acme) if mentions(e, {fact_id})] == []
 
 
 async def test_entries_naming_a_page_purged_since_say_nothing_to_who_could_not_read_it(

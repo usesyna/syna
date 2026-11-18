@@ -883,6 +883,8 @@ class QueryResult:
     total: int
     next_cursor: str | None
     groups: list[dict[str, Any]] | None
+    # The attachments the cells and groups name, the related rows' ones included.
+    files: frozenset[uuid.UUID] = frozenset()
 
 
 def row_json(row: RowData, cells: dict[str, Any]) -> dict[str, Any]:
@@ -1046,4 +1048,5 @@ async def query(
         total=total or 0,
         next_cursor=next_cursor,
         groups=groups,
+        files=computer.files_read(),
     )
