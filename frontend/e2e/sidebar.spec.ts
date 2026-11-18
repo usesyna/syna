@@ -169,10 +169,10 @@ test('whole sections move, and come back from the reset', async () => {
     'the Conversations section',
     'Move up',
   )
-  await expect.poll(() => sectionOrder(page)).toEqual(['Conversations', 'Projects', 'Sources'])
+  await expect.poll(() => sectionOrder(page)).toEqual(['Conversations', 'Projects'])
   await save
   await page.reload()
-  await expect.poll(() => sectionOrder(page)).toEqual(['Conversations', 'Projects', 'Sources'])
+  await expect.poll(() => sectionOrder(page)).toEqual(['Conversations', 'Projects'])
 })
 
 test('a hidden project and channel go only from this person’s sidebar', async ({ browser }) => {
@@ -201,7 +201,7 @@ test('a hidden project and channel go only from this person’s sidebar', async 
   await beas.goto(`/w/${workspace.slug}`)
   const beaSidebar = beas.getByRole('complementary', { name: 'Workspace' })
   await expect(beaSidebar.getByRole('link', { name: 'Product' })).toBeVisible()
-  await expect.poll(() => sectionOrder(beas)).toEqual(['Projects', 'Conversations', 'Sources'])
+  await expect.poll(() => sectionOrder(beas)).toEqual(['Projects', 'Conversations'])
   expect(await toolNames(beas)).toEqual(['Home', 'Ask Syna', 'Captures'])
   await expect(beas.getByRole('button', { name: /^More/ })).toHaveCount(0)
   await beaContext.close()
@@ -219,7 +219,7 @@ test('the reset puts the usual sidebar back', async () => {
   await reset
   const sidebar = page.getByRole('complementary', { name: 'Workspace' })
   await expect(sidebar.getByRole('link', { name: 'Product' })).toBeVisible()
-  await expect.poll(() => sectionOrder(page)).toEqual(['Projects', 'Conversations', 'Sources'])
+  await expect.poll(() => sectionOrder(page)).toEqual(['Projects', 'Conversations'])
   expect(await toolNames(page)).toEqual(['Home', 'Ask Syna', 'Captures'])
   await expect(page.getByRole('button', { name: /^More/ })).toHaveCount(0)
   await page.reload()
