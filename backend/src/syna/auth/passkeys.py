@@ -193,6 +193,23 @@ async def use_challenge(
     )
 
 
+async def forget_registrations(session: AsyncSession, user_id: uuid.UUID) -> None:
+    """Drop the registrations of passkeys this account began and did not finish.
+
+    Each was confirmed with the password, and the second step, the account had then.
+    Once either is replaced or turned off, that confirmation stands for nothing: the
+    person starts again, and an answer that comes later is one to a challenge that
+    is gone. Sessions that end take their registrations with them; this is for the
+    ones that stay open. The caller holds the account.
+    """
+    await session.execute(
+        delete(PasskeyChallenge).where(
+            PasskeyChallenge.user_id == user_id,
+            PasskeyChallenge.purpose == PasskeyPurpose.REGISTRATION,
+        )
+    )
+
+
 # --- The passkeys of a person -----------------------------------------------
 
 

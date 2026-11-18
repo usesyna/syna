@@ -34,7 +34,7 @@ from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import crypto, events
-from syna.auth import totp
+from syna.auth import passkeys, totp
 from syna.auth.models import RecoveryCode, TwoStepChallenge, User, UserSession
 from syna.auth.principal import Principal
 from syna.errors import ApiError
@@ -102,6 +102,9 @@ async def enable(session: AsyncSession, user: User, code: str) -> list[str] | No
     user.totp_last_step = step
     user.two_step_enabled_at = datetime.now(UTC)
     await session.flush()
+    # A passkey being added was confirmed with the password alone: from now on that
+    # takes a code as well, so it starts again.
+    await passkeys.forget_registrations(session, user.id)
     return await _new_recovery_codes(session, user)
 
 
@@ -111,12 +114,17 @@ async def regenerate_recovery_codes(session: AsyncSession, user: User) -> list[s
 
 
 async def disable(session: AsyncSession, user: User) -> None:
-    """Remove the secret and the recovery codes, and drop the challenges in progress."""
+    """Remove the secret and the recovery codes, and drop the challenges in progress.
+
+    The passkeys being added go too: their confirmation carried a code of the second
+    step that is turned off here, and the sessions of the person may stay open.
+    """
     user.totp_secret = None
     user.two_step_enabled_at = None
     user.totp_last_step = None
     await session.execute(delete(RecoveryCode).where(RecoveryCode.user_id == user.id))
     await session.execute(delete(TwoStepChallenge).where(TwoStepChallenge.user_id == user.id))
+    await passkeys.forget_registrations(session, user.id)
     await session.flush()
 
 

@@ -662,6 +662,103 @@ async def test_the_session_that_adds_a_passkey_does_not_end_unseen(
     await db.rollback()
 
 
+async def begin_adding(actor: Actor, **confirmation: str) -> dict:
+    begun = await actor.client.post("/auth/passkeys/registration/begin", json=confirmation)
+    assert begun.status_code == 200, begun.text
+    return begun.json()["options"]
+
+
+async def finish_adding(actor: Actor, options: dict) -> Response:
+    return await actor.client.post(
+        "/auth/passkeys/registration/finish", json=Authenticator().create(options)
+    )
+
+
+def start_again(response: Response) -> bool:
+    """The answer of a registration whose challenge expired, was used or was started elsewhere."""
+    return response.status_code == 409 and response.json()["code"] == "passkey.registration_expired"
+
+
+async def test_a_new_password_drops_the_registrations_the_old_one_confirmed(
+    api: Api, db: AsyncSession
+) -> None:
+    """The session that changes the password stays open: what it began before, it began
+    with a password that is no longer the one of the account."""
+    owner = await api.setup()
+    options = await begin_adding(owner, password=PASSWORD)
+
+    changed = await owner.client.post(
+        "/auth/me/password",
+        json={"current_password": PASSWORD, "new_password": "a-brand-new-password"},
+    )
+    assert changed.status_code == 204, changed.text
+    assert (await owner.client.get("/auth/me")).status_code == 200
+
+    assert start_again(await finish_adding(owner, options))
+    assert await db.scalar(select(func.count()).select_from(Passkey)) == 0
+    # One begun with the new password is added.
+    options = await begin_adding(owner, password="a-brand-new-password")
+    assert (await finish_adding(owner, options)).status_code == 201
+
+
+@pytest.mark.parametrize("how", ["own_account", "command_line", "admin"])
+async def test_two_step_turned_off_drops_the_registrations_its_code_confirmed(
+    how: str, db: AsyncSession, world: World, clock: Clock
+) -> None:
+    """A registration confirmed with a code does not outlive the second step it came from."""
+    editor = world.editor
+    secret = await enrol(editor, clock)
+    options = await begin_adding(editor, password=PASSWORD, code=clock.code(secret))
+
+    if how == "own_account":
+        off = await editor.client.post(
+            "/auth/two-step/disable", json={"password": PASSWORD, "code": clock.code(secret)}
+        )
+        assert off.status_code == 204, off.text
+    elif how == "command_line":
+        await cli.reset_two_step(db, editor.email)
+        await db.commit()
+    else:
+        reset = await world.owner.client.post(
+            f"/instance/users/{editor.id}/two-step/reset", json={"password": PASSWORD}
+        )
+        assert reset.status_code == 204, reset.text
+
+    late = await finish_adding(editor, options)
+    if how == "admin":
+        # An admin's reset ends the sessions of the person, and what they began goes with them.
+        assert late.status_code == 401
+        login = await editor.client.post(
+            "/auth/login", json={"email": editor.email, "password": PASSWORD}
+        )
+        assert login.status_code == 200, login.text
+        late = await finish_adding(editor, options)
+    else:
+        # The session stays open.
+        assert (await editor.client.get("/auth/me")).status_code == 200
+    assert start_again(late)
+    assert await db.scalar(select(func.count()).select_from(Passkey)) == 0
+    # One begun afterwards, with what the account asks for now, is added.
+    options = await begin_adding(editor, password=PASSWORD)
+    assert (await finish_adding(editor, options)).status_code == 201
+
+
+async def test_two_step_turned_on_drops_the_registrations_a_password_alone_confirmed(
+    api: Api, db: AsyncSession, clock: Clock
+) -> None:
+    """Begun when the password was enough, answered when a code is asked for as well."""
+    owner = await api.setup()
+    options = await begin_adding(owner, password=PASSWORD)
+
+    secret = await enrol(owner, clock)
+
+    assert start_again(await finish_adding(owner, options))
+    assert await db.scalar(select(func.count()).select_from(Passkey)) == 0
+    # One begun afterwards, with the code the account now asks for, is added.
+    options = await begin_adding(owner, password=PASSWORD, code=clock.code(secret))
+    assert (await finish_adding(owner, options)).status_code == 201
+
+
 async def test_a_person_has_at_most_twenty_passkeys_and_none_twice(
     api: Api, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:

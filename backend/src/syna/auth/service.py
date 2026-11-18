@@ -15,6 +15,7 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, permissions
+from syna.auth import passkeys
 from syna.auth.models import (
     PersonalAccessToken,
     SessionMethod,
@@ -65,13 +66,15 @@ async def set_password(
     """Replace the password and end the browser sessions of the user.
 
     The session of ``keep_token`` (the cookie of the caller) stays open; sign-ins
-    waiting for their second step must start again. Returns how many sessions ended.
+    waiting for their second step must start again, and so must the passkeys being
+    added with the old password. Returns how many sessions ended.
     """
     user.password_hash = await asyncio.to_thread(hash_password, password)
     # Update (and lock) the account first, so a sign-in in progress either sees the
     # new password or opens its session before the sessions are ended.
     await session.flush()
     await session.execute(delete(TwoStepChallenge).where(TwoStepChallenge.user_id == user.id))
+    await passkeys.forget_registrations(session, user.id)
     ended = await end_sessions(session, user.id, keep_token=keep_token)
     await session.flush()
     return ended
