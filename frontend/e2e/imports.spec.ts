@@ -2,11 +2,12 @@ import { expect, test } from '@playwright/test'
 import type { APIRequestContext, BrowserContext, Page } from '@playwright/test'
 import { notionExport, obsidianVault } from './documents'
 import { goTo } from './palette'
+import { attemptSuffix, createWorkspace } from './support'
 
 // Must match e2e/stack.py and the first account of app.spec.ts.
 const SETUP_TOKEN = 'e2e-setup-token'
 const ada = { name: 'Ada Lovelace', email: 'ada@example.com', password: 'analytical-engine' }
-const WORKSPACE = 'import-lab'
+let WORKSPACE = 'import-lab'
 const RESTRICTED = 20
 
 // One story, told in order, in a workspace of its own.
@@ -40,15 +41,12 @@ async function signIn(request: APIRequestContext) {
   }
 }
 
-test.beforeAll(async ({ browser }) => {
+test.beforeAll(async ({ browser }, testInfo) => {
+  WORKSPACE = `import-lab${attemptSuffix(testInfo)}`
   context = await browser.newContext()
   page = await context.newPage()
   await signIn(context.request)
-  const workspace = (await (
-    await context.request.post('/api/v1/workspaces', {
-      data: { name: 'Import Lab', slug: WORKSPACE },
-    })
-  ).json()) as { id: string }
+  const workspace = await createWorkspace(context.request, 'Import Lab', WORKSPACE)
   const project = (await (
     await context.request.post(`/api/v1/workspaces/${workspace.id}/projects`, {
       data: { name: 'Atlas', default_level_rank: 10 },
@@ -91,10 +89,13 @@ test('the project page leads to the import, and each source explains how to expo
   await expect(page.getByText('Zip the whole folder')).toBeVisible()
   await expect(page.getByText('How to export from Obsidian')).toBeVisible()
 
-  // The drop zone is a button: it opens the file picker from the keyboard.
+  // The drop zone is a button: it opens the file picker from the keyboard. The browser
+  // reports the picker only once it is told to, which the waiting starts: before the
+  // round trips that put the focus on the zone, not right before the key.
+  const chooser = page.waitForEvent('filechooser')
   const zone = page.getByRole('button', { name: /Drop the \.zip here/ })
   await zone.focus()
-  const chooser = page.waitForEvent('filechooser')
+  await expect(zone).toBeFocused()
   await page.keyboard.press('Enter')
   expect((await chooser).isMultiple()).toBe(false)
   await expect(page.getByRole('list', { name: 'Steps of the import' })).toBeVisible()
