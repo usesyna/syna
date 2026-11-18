@@ -300,7 +300,7 @@ class Hub:
         kind = message.get("k")
         if kind == "event":
             if message["seq"] > self.last_seq:
-                await self._dispatch_stored()
+                await self._dispatch_stored(until=message["seq"])
         elif kind == "ephemeral":
             recipients = Recipients.from_json(message["recipients"])
             text = frame(message["type"], message["data"], workspace_id=recipients.workspace_id)
@@ -318,17 +318,20 @@ class Hub:
             for connection in self.connections(uuid.UUID(message["user_id"])):
                 connection.close(CLOSE_TRY_AGAIN, "Reconnect")
 
-    async def _dispatch_stored(self) -> None:
-        """Deliver the durable events committed after the last one this process handled."""
+    async def _dispatch_stored(self, until: int | None = None) -> None:
+        """Deliver the durable events committed after the last one this process handled.
+
+        A notification delivers the events up to its own (``until``): the ones committed
+        after it wait for their notifications, behind the ephemeral events sent before
+        them, so that a stream receives both in commit order.
+        """
         async with SessionLocal() as session:
             while True:
+                query = select(RealtimeEvent).where(RealtimeEvent.seq > self.last_seq)
+                if until is not None:
+                    query = query.where(RealtimeEvent.seq <= until)
                 rows = (
-                    await session.scalars(
-                        select(RealtimeEvent)
-                        .where(RealtimeEvent.seq > self.last_seq)
-                        .order_by(RealtimeEvent.seq)
-                        .limit(_BATCH)
-                    )
+                    await session.scalars(query.order_by(RealtimeEvent.seq).limit(_BATCH))
                 ).all()
                 for event in rows:
                     try:
