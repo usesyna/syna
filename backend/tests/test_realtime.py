@@ -389,6 +389,41 @@ async def test_each_frame_waiting_since_a_revocation_is_checked_when_it_is_writt
     assert socket.types == ["test.first"]
 
 
+async def test_a_stream_whose_waiting_frame_cannot_be_checked_resumes_from_its_cursor(
+    world: World, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The frame is not sent unchecked: the stream ends with the code after which the
+    client reconnects at once and is replayed what it missed."""
+    from syna.realtime.hub import CLOSE_SLOW_CONSUMER, _write
+
+    hub_module = importlib.import_module("syna.realtime.hub")
+
+    async def unreachable(*args: object) -> set:
+        raise OperationalError("SELECT", {}, Exception("the server closed the connection"))
+
+    monkeypatch.setattr(hub_module, "resolve", unreachable)
+    connection = Connection(Principal(user_id=world.editor.id), "hash")
+    connection.send('{"type":"test.acme"}', None, realtime.to_workspace(uuid.UUID(world.acme)))
+    connection.revoke()
+    connection.send('{"type":"test.after"}')
+
+    class Socket:
+        def __init__(self) -> None:
+            self.sent: list[object] = []
+
+        async def send_text(self, text: str) -> None:
+            self.sent.append(json.loads(text)["type"])
+
+        async def close(self, code: int, reason: str) -> None:
+            self.sent.append(code)
+
+    socket = Socket()
+    with caplog.at_level("ERROR", logger="syna.realtime"):
+        await asyncio.wait_for(_write(socket, connection), 5)
+    assert socket.sent == [CLOSE_SLOW_CONSUMER]
+    assert len(caplog.records) == 1
+
+
 async def test_concurrent_publishers_are_delivered_in_sequence_order(
     streams: Streams, world: World
 ) -> None:

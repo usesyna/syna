@@ -46,7 +46,8 @@ logger = logging.getLogger("syna.realtime")
 
 # Close codes a client must tell apart.
 CLOSE_UNAUTHENTICATED = 4401  # no session, or the session has ended: sign in again
-CLOSE_SLOW_CONSUMER = 4408  # the client fell behind: reconnect with its cursor
+# The client fell behind, or a waiting frame could not be checked: reconnect with its cursor.
+CLOSE_SLOW_CONSUMER = 4408
 CLOSE_TRY_AGAIN = 1013  # the server cannot serve the stream right now
 CLOSE_TOO_MANY = 4429  # too many streams or frames from the person: do not reconnect at once
 
@@ -592,12 +593,17 @@ async def _write(websocket: WebSocket, connection: Connection) -> None:
             await websocket.close(code, reason)
             return
         seq, text, recipients, epoch = item
-        if (
-            recipients is not None
-            and epoch < connection.epoch
-            and not await _still_allowed(connection, recipients)
-        ):
-            continue
+        if recipients is not None and epoch < connection.epoch:
+            try:
+                allowed = await _still_allowed(connection, recipients)
+            except Exception:
+                # Never sent unchecked: the client reconnects and is replayed the frame from
+                # its cursor, checked then.
+                logger.exception("Could not check access to a waiting realtime frame")
+                connection.close(CLOSE_SLOW_CONSUMER, "Reconnect")
+                continue
+            if not allowed:
+                continue
         if seq is None or seq > connection.last_seq:
             await websocket.send_text(text)
 
