@@ -37,11 +37,13 @@
     "review": "Da revisionare",
     "memories": "Ricordi",
     "automations": "Automazioni",
+    "sources": "Fonti",
     "health": "Salute",
     "graph": "Grafo",
     "settings": "Impostazioni",
     "reviewWaiting_one": "{{count}} in attesa",
-    "reviewWaiting_other": "{{count}} in attesa"
+    "reviewWaiting_other": "{{count}} in attesa",
+    "sourcesAttention": "Una fonte richiede attenzione"
   },
   "all": {
     "title": "Tutti i progetti",

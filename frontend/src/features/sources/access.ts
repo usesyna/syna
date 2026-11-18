@@ -29,6 +29,6 @@ export function creatableScopes(viewer: Pick<Viewer, 'role' | 'kind'>): Connecti
 }
 
 /** Projects a connection may import into: those the person edits. */
-export function targetProjects(projects: Project[]): Project[] {
+export function targetProjects<T extends Pick<Project, 'role'>>(projects: T[]): T[] {
   return projects.filter((project) => ['owner', 'admin', 'editor'].includes(project.role))
 }

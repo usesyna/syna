@@ -36,15 +36,6 @@ function renderSidebar(extra: Partial<ComponentProps<typeof Sidebar>> = {}) {
                   ],
                 },
               ]}
-              sources={[
-                {
-                  id: 'gh',
-                  name: 'GitHub',
-                  kind: 'github',
-                  href: '/',
-                  sync: { state: 'synced', minutesAgo: 2 },
-                },
-              ]}
               user={{ name: 'Gabriele', role: 'Admin' }}
               {...extra}
             />

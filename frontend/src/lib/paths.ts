@@ -12,6 +12,7 @@ export const paths = {
   review: (workspace: string) => `/w/${workspace}/review`,
   search: (workspace: string, query?: string) =>
     query ? `/w/${workspace}/search?q=${encodeURIComponent(query)}` : `/w/${workspace}/search`,
+  /** The Sources tab of "All projects"; a project's own is `projectTab(…, 'sources')`. */
   sources: (workspace: string) => `/w/${workspace}/sources`,
   people: (workspace: string) => `/w/${workspace}/people`,
   conversations: (workspace: string, view?: 'threads' | 'saved' | 'unread' | 'scheduled') =>
@@ -27,7 +28,7 @@ export const paths = {
   /** "All projects": the projects the person can reach, above the workspace-wide tools. */
   projects: (workspace: string) => `/w/${workspace}/projects`,
   project: (workspace: string, project: string) => `/w/${workspace}/p/${project}`,
-  /** A tab of a project's page: its review inbox, memories, automations, health, graph or settings. */
+  /** A tab of a project's page: its review inbox, memories, automations, sources, health, graph or settings. */
   projectTab: (workspace: string, project: string, tab: ProjectTab) =>
     `/w/${workspace}/p/${project}/${tab}`,
   settings: (workspace: string, section?: SettingsSection) =>
@@ -59,7 +60,8 @@ export type SettingsSection =
   | 'calls'
   | 'emoji'
   | 'bots'
-export type ProjectTab = 'review' | 'memories' | 'automations' | 'health' | 'graph' | 'settings'
+export type ProjectTab =
+  'review' | 'memories' | 'automations' | 'sources' | 'health' | 'graph' | 'settings'
 export type AdminSection = 'sign-in' | 'status' | 'usage' | 'activity'
 
 /**

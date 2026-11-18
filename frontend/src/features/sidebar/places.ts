@@ -7,10 +7,18 @@ import { paths } from '@/lib/paths'
  */
 
 /** The workspace-wide pages that are tabs of "All projects". */
-const ALL_PROJECTS_TABS = ['projects', 'review', 'memories', 'automations', 'health', 'graph']
+const ALL_PROJECTS_TABS = [
+  'projects',
+  'review',
+  'memories',
+  'automations',
+  'sources',
+  'health',
+  'graph',
+]
 
 /** The tabs of a project page, after its overview. */
-const PROJECT_TABS = ['review', 'memories', 'automations', 'health', 'graph', 'settings']
+const PROJECT_TABS = ['review', 'memories', 'automations', 'sources', 'health', 'graph', 'settings']
 
 export const placePaths = {
   allProjects: paths.projects,

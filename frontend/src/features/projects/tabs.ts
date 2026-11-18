@@ -5,7 +5,7 @@ import { paths } from '@/lib/paths'
 
 /** The tabs of a project's page and of "All projects", in the order they are shown. */
 export type ScopeTab =
-  'overview' | 'review' | 'memories' | 'automations' | 'health' | 'graph' | 'settings'
+  'overview' | 'review' | 'memories' | 'automations' | 'sources' | 'health' | 'graph' | 'settings'
 
 type WorkspaceRole = Pick<Workspace, 'kind' | 'role'>
 type ProjectRole = Pick<Project, 'role'>
@@ -14,15 +14,23 @@ type ProjectRole = Pick<Project, 'role'>
  * The tabs of a project's page this person may use, following the rule each tool
  * page already has: the review inbox, automations and health for the people who
  * edit the project, its settings for the people who manage it (a personal
- * workspace has nothing to manage), memories and the graph for everyone.
+ * workspace has nothing to manage), memories and the graph for everyone. Sources
+ * when `sources` says so: for whoever sees one of the project's sources or may
+ * add one (see `sourcesTab`).
  */
-export function projectTabs(workspace: WorkspaceRole, project: ProjectRole): ScopeTab[] {
+export function projectTabs(
+  workspace: WorkspaceRole,
+  project: ProjectRole,
+  sources = false,
+): ScopeTab[] {
   const writer = canEditIn(project)
   return [
     'overview',
     ...(writer ? (['review'] as const) : []),
     'memories',
-    ...(writer ? (['automations', 'health'] as const) : []),
+    ...(writer ? (['automations'] as const) : []),
+    ...(sources ? (['sources'] as const) : []),
+    ...(writer ? (['health'] as const) : []),
     'graph',
     ...(workspace.kind !== 'personal' && isAdminRole(project.role) ? (['settings'] as const) : []),
   ]
@@ -31,16 +39,21 @@ export function projectTabs(workspace: WorkspaceRole, project: ProjectRole): Sco
 /**
  * The tabs of "All projects": the same tools across the workspace. The review
  * inbox for whoever edits some project; automations for whoever may write a rule
- * somewhere (an admin for the whole workspace, an editor in a project); health
- * for the workspace's editors.
+ * somewhere (an admin for the whole workspace, an editor in a project); sources
+ * when `sources` says so; health for the workspace's editors.
  */
-export function workspaceTabs(workspace: WorkspaceRole, projects: ProjectRole[]): ScopeTab[] {
+export function workspaceTabs(
+  workspace: WorkspaceRole,
+  projects: ProjectRole[],
+  sources = false,
+): ScopeTab[] {
   const writer = projects.some(canEditIn)
   return [
     'overview',
     ...(writer ? (['review'] as const) : []),
     'memories',
     ...(writer || isAdminRole(workspace.role) ? (['automations'] as const) : []),
+    ...(sources ? (['sources'] as const) : []),
     ...(canEdit(workspace.role) ? (['health'] as const) : []),
     'graph',
   ]

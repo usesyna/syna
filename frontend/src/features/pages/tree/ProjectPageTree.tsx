@@ -158,10 +158,13 @@ export function ProjectPageTree({
   newItems = [],
   children,
   hasOtherRows = false,
+  marker,
 }: {
   workspace: Workspace
   project: Project
   pathname: string
+  /** A quiet mark after the project's name, such as a source that needs attention. */
+  marker?: ReactNode
   /** More things to create in the project: the "+" then opens a menu. */
   newItems?: NewItem[]
   /** More rows of the project, under its pages, while it is open. */
@@ -291,6 +294,7 @@ export function ProjectPageTree({
           <Avatar name={project.name} size="xs" shape="square" decorative />
           <span className="min-w-0 flex-1 truncate">{project.name}</span>
         </Link>
+        {marker}
         {canEdit || arrange?.menu ? (
           // On touch screens the project's actions stay in view: nothing hovers there.
           <span className={cn(hoverActions, arrange && '[@media(hover:none)]:flex')}>
