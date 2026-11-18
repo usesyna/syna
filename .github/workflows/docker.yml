@@ -2,6 +2,7 @@
 #   main:          edge and sha-<short>
 #   tag v1.2.3:    1.2.3, 1.2, 1 (from 1.0.0 on) and latest, then the GitHub release
 #   pull request:  built for amd64 and not pushed, when the paths the images depend on change
+#   by hand:       Actions, docker, "Run workflow" on main: the same images as a push to main
 # The backend builds each platform on a native runner. The web image only copies files
 # into its final stage (no RUN), so one amd64 runner builds both of its platforms
 # without emulation. One job then tags both images.
@@ -37,6 +38,8 @@ on:
       - "frontend/package.json"
       - "frontend/pnpm-lock.yaml"
       - "frontend/vite.config.ts"
+  # For the cases a push does not cover: a rewritten history, a rebuilt base image.
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -93,7 +96,7 @@ jobs:
 
   build:
     name: build ${{ matrix.image }} (${{ matrix.arch }})
-    if: github.event_name == 'push'
+    if: github.event_name != 'pull_request'
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     permissions:
