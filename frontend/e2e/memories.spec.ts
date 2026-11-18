@@ -58,7 +58,7 @@ test.beforeAll(async ({ browser }) => {
 })
 
 test.afterAll(async () => {
-  await context.close()
+  await context?.close()
 })
 
 test('the list shows imported items, filters by source and opens one from the keyboard', async () => {

@@ -41,7 +41,7 @@ test.beforeAll(async ({ browser }) => {
 })
 
 test.afterAll(async () => {
-  await context.close()
+  await context?.close()
 })
 
 test('a page nobody touched is listed, and confirming it takes it off the list', async () => {

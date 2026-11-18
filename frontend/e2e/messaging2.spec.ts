@@ -68,8 +68,8 @@ test.beforeAll(async ({ browser }) => {
 })
 
 test.afterAll(async () => {
-  await adaContext.close()
-  await idaContext.close()
+  await adaContext?.close()
+  await idaContext?.close()
 })
 
 test('a mention rings the bell and the notification opens the message', async () => {

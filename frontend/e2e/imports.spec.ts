@@ -63,7 +63,7 @@ test.beforeAll(async ({ browser }, testInfo) => {
 })
 
 test.afterAll(async () => {
-  await context.close()
+  await context?.close()
 })
 
 const dock = () => page.getByRole('region', { name: 'Uploads and imports' })
