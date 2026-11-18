@@ -343,7 +343,7 @@ Raise one of these and Syna knows what to do and what to tell the admin. Every e
 
 | Error                       | When                                               | What Syna does                         |
 | --------------------------- | -------------------------------------------------- | -------------------------------------- |
-| `AuthenticationError`       | The credentials are rejected.                      | Pauses the connection, asks for new credentials. |
+| `AuthenticationError`       | The credentials are rejected.                      | Stops the connection in the `error` state, asks for new credentials. |
 | `PermissionLostError`       | The credentials work but cannot reach a resource.  | Shows which resource and the fix.      |
 | `InvalidConfigurationError` | A setting is missing or wrong.                     | Points the admin at the settings.      |
 | `RateLimitedError`          | The source asks to slow down (`retry_after`).      | Resumes after the delay.               |
