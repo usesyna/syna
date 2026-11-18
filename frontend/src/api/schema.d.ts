@@ -309,6 +309,31 @@ export interface paths {
     patch: operations['update_profile']
     trace?: never
   }
+  '/api/v1/auth/me/avatar': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    /**
+     * Set My Avatar
+     * @description Set the caller's profile photo: PNG, JPEG or WebP, recognized from its content, at
+     *     most 512 KB and 1024 pixels on each side. The web app sends a square 512 x 512 crop.
+     */
+    put: operations['set_my_avatar']
+    post?: never
+    /**
+     * Remove My Avatar
+     * @description Remove the caller's profile photo: their initials are drawn again.
+     */
+    delete: operations['remove_my_avatar']
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/auth/me/away': {
     parameters: {
       query?: never
@@ -5358,6 +5383,28 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/users/{user_id}/avatar': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Get User Avatar
+     * @description The person's profile photo, for whoever sees them: the members of a workspace they
+     *     share, and a guest only the people of conversations the guest can read now. Anyone else,
+     *     and a person without a photo, gets the same 404.
+     */
+    get: operations['get_user_avatar']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/webhooks/{webhook_id}': {
     parameters: {
       query?: never
@@ -8082,6 +8129,14 @@ export interface components {
        */
       rule_id: string
     }
+    /** AvatarOut */
+    AvatarOut: {
+      /**
+       * Avatar Url
+       * @description Where the caller's photo is served, with its version; null for initials.
+       */
+      avatar_url: string | null
+    }
     /** AwayUpdate */
     AwayUpdate: {
       /**
@@ -8119,6 +8174,14 @@ export interface components {
        * @description A doc page of the project; the root when left out.
        */
       parent_page_id?: string | null
+    }
+    /** Body_set_my_avatar */
+    Body_set_my_avatar: {
+      /**
+       * Image
+       * @description A PNG, JPEG or WebP image.
+       */
+      image: string
     }
     /** Body_upload_attachment */
     Body_upload_attachment: {
@@ -9630,6 +9693,11 @@ export interface components {
     }
     /** Contact */
     Contact: {
+      /**
+       * Avatar Url
+       * @description The person's profile photo, or null for their initials.
+       */
+      avatar_url: string | null
       /** Is Guest */
       is_guest: boolean
       /** Name */
@@ -12431,6 +12499,11 @@ export interface components {
        * @description False when an instance admin deactivated the user.
        */
       account_active: boolean
+      /**
+       * Avatar Url
+       * @description The person's profile photo, or null for their initials.
+       */
+      avatar_url: string | null
       /**
        * Clearance Rank
        * @description 2147483647 for owners, whose clearance is unlimited.
@@ -16672,6 +16745,11 @@ export interface components {
     }
     /** UserOut */
     UserOut: {
+      /**
+       * Avatar Url
+       * @description The person's profile photo, or null for their initials.
+       */
+      avatar_url: string | null
       /** Email */
       email: string
       /**
@@ -18595,6 +18673,113 @@ export interface operations {
       }
       /** @description The request is not valid. */
       422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  set_my_avatar: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'multipart/form-data': components['schemas']['Body_set_my_avatar']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['AvatarOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The content is too large. */
+      413: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Too many attempts: retry after `params.retry_after` seconds. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  remove_my_avatar: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['AvatarOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
         headers: {
           [name: string]: unknown
         }
@@ -35353,6 +35538,69 @@ export interface operations {
       }
       /** @description Not signed in, or the credential is invalid or expired. */
       401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  get_user_avatar: {
+    parameters: {
+      query?: {
+        /** @description The photo's version. */
+        v?: string | null
+      }
+      header?: never
+      path: {
+        user_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'image/jpeg': unknown
+          'image/png': unknown
+          'image/webp': unknown
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
         headers: {
           [name: string]: unknown
         }
