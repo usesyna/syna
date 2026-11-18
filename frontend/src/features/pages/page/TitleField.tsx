@@ -44,10 +44,13 @@ export function TitleField({
   const pending = draft.trim() !== page.title || update.isPending
   useEffect(() => onPendingChange(pending), [pending, onPendingChange])
 
-  // The field grows with the title, like the heading it stands for.
+  // The field grows with the title, like the heading it stands for. It is not controlled: React
+  // rewrites a controlled textarea's text at every key, and the browser's undo then takes the
+  // title back one letter at a time. So the text is only written when it differs.
   useLayoutEffect(() => {
     const element = field.current
     if (!element) return
+    if (element.value !== draft) element.value = draft
     element.style.height = 'auto'
     element.style.height = `${element.scrollHeight}px`
   }, [draft, editable])
@@ -83,11 +86,11 @@ export function TitleField({
 
   return (
     <>
-      <h1 className="sr-only">{draft.trim() || t('untitled')}</h1>
+      {/* The stored title: a heading changing at every key would break the runs of undo too. */}
+      <h1 className="sr-only">{page.title || t('untitled')}</h1>
       <textarea
         ref={field}
         rows={1}
-        value={draft}
         autoFocus={autoFocus}
         maxLength={255}
         aria-label={t('page.titleLabel')}

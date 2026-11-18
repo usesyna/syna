@@ -97,6 +97,17 @@ export function InlineEditor({ prop, value, initial, onChange, onClose }: Editor
   const field = useRef<HTMLTextAreaElement & HTMLInputElement>(null)
   const done = useRef(false)
 
+  // A multi-line field is not controlled: React rewrites a controlled textarea's text at every
+  // key, and the browser's undo then takes it back one letter at a time. So the text is only
+  // written when it differs, before the field takes the focus.
+  useLayoutEffect(() => {
+    const element = field.current
+    if (!element || !multiline) return
+    if (element.value !== draft) element.value = draft
+    element.style.height = 'auto'
+    element.style.height = `${Math.min(element.scrollHeight, 240)}px`
+  }, [draft, multiline])
+
   useLayoutEffect(() => {
     const element = field.current
     if (!element) return
@@ -104,13 +115,6 @@ export function InlineEditor({ prop, value, initial, onChange, onClose }: Editor
     const end = element.value.length
     element.setSelectionRange(end, end)
   }, [])
-
-  useLayoutEffect(() => {
-    const element = field.current
-    if (!element || !multiline) return
-    element.style.height = 'auto'
-    element.style.height = `${Math.min(element.scrollHeight, 240)}px`
-  }, [draft, multiline])
 
   function parsed(): { ok: boolean; value: unknown } {
     if (prop.type === 'number') {
@@ -181,7 +185,7 @@ export function InlineEditor({ prop, value, initial, onChange, onClose }: Editor
       )}
     >
       {multiline ? (
-        <textarea rows={1} {...common} />
+        <textarea rows={1} {...common} value={undefined} />
       ) : (
         <input {...common} inputMode={prop.type === 'number' ? 'decimal' : undefined} />
       )}
