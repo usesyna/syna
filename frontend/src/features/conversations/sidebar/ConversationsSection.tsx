@@ -46,7 +46,7 @@ import { FavouriteMenuItem } from '@/features/sidebar/FavouriteControls'
 import { useArrangeSlot } from '@/features/sidebar/slot'
 import { useSortable } from '@/features/sidebar/sortable'
 import { useSectionCollapsed } from '@/features/sidebar/collapsed'
-import { SectionChevron } from '@/features/sidebar/SectionToggle'
+import { SectionToggle } from '@/features/sidebar/SectionToggle'
 import { useBrowseChannels, useConversations } from '../api'
 import type { Conversation } from '../api'
 import { draftKey, useDrafts } from '../composer/drafts'
@@ -226,16 +226,15 @@ export function ConversationsSection({ workspace }: { workspace: Workspace }) {
         {...slot?.handle}
         className="group/row flex h-6.5 items-center justify-between gap-1 pr-1 pl-2 text-xs font-semibold text-fg-subtle"
       >
-        <h2 className="flex min-w-0 flex-1 items-center gap-0.5">
-          <Link to={paths.conversations(ws)} draggable={false} className="truncate hover:text-fg">
-            {t('nav.title')}
-          </Link>
-          <SectionChevron
+        {/* The whole title folds the section, like the others; browsing is in the "+" menu. */}
+        <h2 className="flex min-w-0 flex-1">
+          <SectionToggle
             collapsed={collapsed}
             onToggle={toggleCollapsed}
             controls="sidebar-section-conversations"
-            name={t('nav.title')}
-          />
+          >
+            {t('nav.title')}
+          </SectionToggle>
         </h2>
         {collapsed && waiting > 0 ? (
           <Count

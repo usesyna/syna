@@ -165,7 +165,7 @@ test('whole sections move, and come back from the reset', async () => {
   const save = saved(page)
   await rowMenu(
     page,
-    sidebarOf(page).getByRole('link', { name: 'Conversations', exact: true }),
+    sidebarOf(page).getByRole('button', { name: 'Conversations', exact: true }),
     'the Conversations section',
     'Move up',
   )
@@ -302,14 +302,18 @@ test('a folded section stays folded after a reload and still counts what waits',
 
   await page.goto(`/w/${workspace.slug}`)
   const sidebar = sidebarOf(page)
-  const fold = sidebar.getByRole('button', { name: 'Fold Conversations' })
+  // The whole title folds it, the name as much as the arrow, as for the other sections.
+  const conversations = sidebar.getByRole('button', { name: 'Conversations', exact: true })
   await expect(sidebar.getByRole('link', { name: 'Threads' })).toBeVisible()
-  await fold.click()
+  await conversations.getByText('Conversations', { exact: true }).click()
+  await expect(conversations).toHaveAttribute('aria-expanded', 'false')
+  // Folding never opens a conversation.
+  expect(new URL(page.url()).pathname).not.toMatch(/\/c(\/|$)/)
   await expect(sidebar.getByRole('link', { name: 'Threads' })).toBeHidden()
   await expect(sidebar.getByLabel('1 waiting for you', { exact: true })).toBeVisible()
 
   await page.reload()
-  const unfold = sidebar.getByRole('button', { name: 'Unfold Conversations' })
+  const unfold = sidebar.getByRole('button', { name: 'Conversations', exact: true })
   await expect(unfold).toHaveAttribute('aria-expanded', 'false')
   await expect(sidebar.getByRole('link', { name: 'Threads' })).toBeHidden()
   await expect(sidebar.getByLabel('1 waiting for you', { exact: true })).toBeVisible()

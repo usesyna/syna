@@ -16,9 +16,7 @@
     "favourites": "Favourites",
     "projects": "Projects",
     "conversations": "Conversations",
-    "sources": "Sources",
-    "collapse": "Fold {{name}}",
-    "expand": "Unfold {{name}}"
+    "sources": "Sources"
   },
   "allHidden": "Everything here is hidden",
   "allProjects": "All projects",
