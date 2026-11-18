@@ -144,7 +144,7 @@
     "remove": "Remove",
     "removeLabel": "Remove {{name}}",
     "defaultName": "Passkey",
-    "needsPassword": "This account has no password, because you sign in with single sign-on. Passkeys are for accounts that sign in with a password: set one in the Password section below first.",
+    "needsPassword": "Passkeys are for accounts that sign in with a password, and yours signs in with single sign-on. To add a passkey, set a password in the Password section below first.",
     "unsupported": "This browser can't make or use passkeys. Open Syna in an up-to-date browser to add one.",
     "full": "You have {{limit}} passkeys, the most an account can have. Remove one to add another.",
     "password": "Your password",

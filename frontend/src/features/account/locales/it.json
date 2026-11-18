@@ -144,7 +144,7 @@
     "remove": "Rimuovi",
     "removeLabel": "Rimuovi {{name}}",
     "defaultName": "Passkey",
-    "needsPassword": "Questo account non ha una password, perché accedi con l'accesso unico. Le passkey sono per gli account che accedono con una password: impostane prima una nella sezione Password qui sotto.",
+    "needsPassword": "Le passkey sono per gli account che accedono con una password, e il tuo accede con l'accesso unico. Per aggiungere una passkey, imposta prima una password nella sezione Password qui sotto.",
     "unsupported": "Questo browser non può creare né usare passkey. Apri Syna in un browser aggiornato per aggiungerne una.",
     "full": "Hai {{limit}} passkey, il massimo per un account. Rimuovine una per aggiungerne un'altra.",
     "password": "La tua password",
