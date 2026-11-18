@@ -31,6 +31,7 @@
     "title": "Use Syna",
     "pages": [
       "use/sidebar",
+      "use/account",
       "use/conversations",
       "use/notifications",
       "use/pages",
