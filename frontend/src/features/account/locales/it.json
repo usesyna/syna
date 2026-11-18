@@ -167,7 +167,6 @@
     "nameRequired": "Dai un nome alla passkey.",
     "save": "Salva",
     "cancel": "Annulla",
-    "close": "Chiudi",
     "remove": "Rimuovi",
     "removeLabel": "Rimuovi {{name}}",
     "defaultName": "Passkey",

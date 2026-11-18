@@ -233,7 +233,7 @@ export function AddPasskeyDialog({ withCode, onClose }: AddPasskeyDialogProps) {
                     </Button>
                   )}
                   <Button onClick={onClose}>
-                    {t(failure === 'alreadyAdded' ? 'passkeys.close' : 'passkeys.cancel')}
+                    {t(failure === 'alreadyAdded' ? 'passkeys.addDialog.done' : 'passkeys.cancel')}
                   </Button>
                 </div>
               </>

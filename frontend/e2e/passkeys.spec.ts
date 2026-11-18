@@ -113,7 +113,10 @@ test('the device already holding a passkey is told so', async () => {
   await expect(dialog.getByRole('alert')).toContainText('already holds a passkey')
   // Asking the same device again would only say the same.
   await expect(dialog.getByRole('button', { name: 'Try again' })).toHaveCount(0)
-  await dialog.getByRole('button', { name: 'Close', exact: true }).first().click()
+  // One way out with its own name, next to the dialog's cross.
+  await expect(dialog.getByRole('button', { name: 'Close', exact: true })).toHaveCount(1)
+  await dialog.getByRole('button', { name: 'Done', exact: true }).click()
+  await expect(dialog).toBeHidden()
   await expect(passkeyRows()).toHaveCount(1)
 })
 
