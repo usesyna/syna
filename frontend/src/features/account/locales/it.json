@@ -208,7 +208,8 @@
     "detail": "Iniziata il {{started}}. Termina il {{expires}}.",
     "signOut": "Esci",
     "signOutThis": "Esci da questo browser",
-    "signOutLabel": "Termina la sessione iniziata il {{when}}"
+    "signOutLabel": "Termina la sessione iniziata il {{when}}",
+    "passkey": "Passkey"
   },
   "tokens": {
     "title": "Token di accesso",
