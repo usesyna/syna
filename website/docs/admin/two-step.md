@@ -28,6 +28,8 @@ What satisfies the requirement:
 - A session opened through single sign-on.
 - An access token of a person whose account has no password.
 
+A passkey does not count: a member who signs in with one still needs two-step verification turned on with an authenticator app. See [Your account](../use/account.md#passkeys).
+
 Nothing is lost while they are held out. When they turn it on, access returns with the same role and clearance.
 
 Background work follows the same rule. When you turn the requirement on, Syna checks the owner of every personal connection in the workspace, and pauses the connections of owners who no longer qualify. See [connections](connections.md).
@@ -54,6 +56,8 @@ A person who has lost their device and their recovery codes cannot sign in. A wo
 
 - An instance admin resets it from the users of the instance, with `POST /api/v1/instance/users/{user_id}/two-step/reset`. The admin confirms with their own password, and their own code if they use two-step verification. The person's sessions end, nothing is revealed, and they set it up again. The reset is audited at the instance level as `user.reset_two_step`.
 - The operator of the server can do the same from the command line with `syna admin reset-two-step <email>`.
+
+A person who lost a device that held a passkey can still sign in with their password; the operator removes the lost passkeys with `syna admin remove-passkeys <email>`, which also ends the sessions opened with them.
 
 An instance admin cannot reset their own two-step verification this way. See [the instance admin](../operate/instance-admin.md) and [the command line](../reference/cli.md).
 

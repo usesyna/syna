@@ -32,6 +32,10 @@ Sets a new password, at least 8 characters, prompted twice in a terminal or read
 
 Turns off the two-step verification of a person who lost their device. They can set it up again after signing in.
 
+### syna admin remove-passkeys &lt;email&gt;
+
+Removes every passkey of a person who lost a device and ends the sessions opened with one. Their password and two-step verification stay as they are.
+
 ### syna admin promote &lt;email&gt;
 
 Makes an account an instance admin.

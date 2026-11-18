@@ -53,6 +53,8 @@ Plain http is accepted only for listed hosts, except for identity providers and 
 ## Accounts and tokens
 
 - **Two-step verification**: authenticator codes plus recovery codes for local accounts. A workspace can require it from its members; see [Two-step verification](../admin/two-step.md).
+- **Passkeys**: an additional way to sign in to a local account that has a password; the person's device keeps the passkey and checks them at every use. A passkey does not turn two-step verification on and does not satisfy a workspace that requires it. Accounts that only use single sign-on cannot add one. Passkeys belong to the host name of `SYNA_PUBLIC_BASE_URL`: if that host name changes, every passkey stops working (passwords keep working, and people add new passkeys after signing in), and outside `localhost` they need `https`. `syna admin remove-passkeys <email>` removes a person's passkeys and ends the sessions opened with them. See [Your account](../use/account.md#passkeys).
+- **Profile photos**: Syna stores one small square picture per person who adds one (PNG, JPEG or WebP, never SVG or GIF, at most 512 KB), shown only to the people who can see that person, and deletes it when the photo is replaced or removed or the account is deactivated.
 - **Personal access tokens** act as their owner and can be narrowed to a workspace, some projects, a maximum level and read-only, with an expiry date. They are shown once and stored as a hash. Creating one needs a browser session and, with two-step verification on, a recent second step.
 - **Revocation** is immediate: suspending or removing a member revokes their tokens for that workspace, and deactivating an account ends its sessions and revokes all its tokens.
 
