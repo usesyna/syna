@@ -43,7 +43,7 @@ test.beforeAll(async ({ browser }) => {
 })
 
 test.afterAll(async () => {
-  await adaContext.close()
+  await adaContext?.close()
 })
 
 test('moving a page to a wider project shows who gains access, then asks to confirm', async () => {

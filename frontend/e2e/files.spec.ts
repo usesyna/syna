@@ -63,7 +63,7 @@ test.beforeAll(async ({ browser }) => {
 })
 
 test.afterAll(async () => {
-  await context.close()
+  await context?.close()
 })
 
 /** Starts dragging files over the window, as the operating system does. */
