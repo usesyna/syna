@@ -34,6 +34,10 @@ A page can never be less confidential than its parent. Moving a page under a mor
 
 You can move a page with everything under it to another place in the same project, or to another project of the same workspace if you are an editor there too. Syna refuses to move, delete or restore a page when something under it is a page you cannot open, and the refusal does not say what or how many.
 
+## Give a page an icon
+
+Point at the space above the title and choose **Add icon**, or choose **Add icon** (**Change icon** once there is one) in the page's **…** menu. The picker has every standard emoji, with a search, categories, the icons you used recently, a few suggestions and **Random**; **Remove** takes the icon away. A database gets one from its **…** menu. The icon is shown wherever the page is named: in the sidebar, tabs, links, mentions, search and the palette.
+
 ## Write together
 
 Everyone who opens a page joins the same live session and sees the others' changes as they type, with their cursors. A page holds up to 16 MB of content, and a single change is limited to 4 MB. An operator can change both limits (`SYNA_REALTIME_MAX_DOCUMENT_BYTES` and `SYNA_REALTIME_MAX_UPDATE_BYTES`).
