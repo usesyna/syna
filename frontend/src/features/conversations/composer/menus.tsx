@@ -1,6 +1,6 @@
 import { SuggestionMenuController } from '@blocknote/react'
 import type { DefaultReactSuggestionItem, SuggestionMenuProps } from '@blocknote/react'
-import { Bot, FileText, Hash, Lock, Megaphone } from 'lucide-react'
+import { Bot, Hash, Lock, Megaphone } from 'lucide-react'
 import { useCallback, useEffect, useMemo } from 'react'
 import type { ReactElement, ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -10,6 +10,7 @@ import { Kbd } from '@/components/ui/Kbd'
 import { Spinner } from '@/components/ui/Spinner'
 import { iconSm } from '@/components/ui/icon'
 import { ItemIcon, ItemLevel, useTypeName } from '@/features/memories/marks'
+import { PageIcon } from '@/features/pages/PageIcon'
 import { useReferences } from '@/features/pages/editor/references'
 import { BoardIcon } from '@/features/whiteboards/BoardIcon'
 import { suggest, suggestionPlace } from '@/features/search/api'
@@ -258,7 +259,7 @@ export function ComposerMenus({
             icon: board ? (
               <BoardIcon className={cn(iconSm, 'text-fg-subtle')} />
             ) : page ? (
-              <FileText aria-hidden className={cn(iconSm, 'text-fg-subtle')} />
+              <PageIcon kind="doc" icon={item.icon} className={cn(iconSm, 'text-fg-subtle')} />
             ) : (
               <ItemIcon
                 item={{ kind: item.kind, source_type: item.source_type }}
