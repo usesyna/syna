@@ -204,21 +204,19 @@ def failing_dispatch(
     return failures, failed
 
 
-async def listener(db: AsyncSession) -> int | None:
-    """The database session the hub listens on."""
-    pid = await db.scalar(
-        text(
-            "SELECT pid FROM pg_stat_activity "
-            "WHERE datname = current_database() AND query LIKE 'LISTEN %'"
-        )
-    )
+_LISTENERS = "FROM pg_stat_activity WHERE datname = current_database() AND query LIKE 'LISTEN %'"
+
+
+async def listeners(db: AsyncSession) -> set[int]:
+    """The database sessions the hubs listen on."""
+    pids = set(await db.scalars(text(f"SELECT pid {_LISTENERS}")))
     await db.rollback()
-    return pid
+    return pids
 
 
 async def cut_off(db: AsyncSession) -> None:
-    """End the session the hub listens on, as a lost connection does."""
-    await db.execute(text("SELECT pg_terminate_backend(:pid, 5000)"), {"pid": await listener(db)})
+    """End the sessions the hubs listen on, as a lost connection does."""
+    await db.execute(text(f"SELECT pg_terminate_backend(pid, 5000) {_LISTENERS}"))
     await db.commit()
 
 
@@ -226,14 +224,14 @@ async def test_an_event_whose_delivery_failed_once_is_sent_without_waiting_for_a
     streams: Streams, world: World, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     stream = await streams.connect(world.editor)
-    listening = await listener(db)
+    listening = await listeners(db)
     failures, _ = failing_dispatch(monkeypatch, 1)
     seq = await publish(db, "test.after_a_failure", realtime.to_users([world.editor.id]))
 
     frame = await stream.expect("test.after_a_failure")
     assert (failures, seq_of(frame["seq"])) == ([seq], seq)
     # Tried again where it was: the listener kept its connection.
-    assert await listener(db) == listening
+    assert await listeners(db) == listening
 
 
 async def test_notifications_sent_while_a_delivery_fails_follow_it_in_order(
@@ -278,6 +276,51 @@ async def test_a_listener_whose_catch_up_fails_keeps_listening(
 
     await stream.expect("test.after_the_gap")
     assert failures == [None]
+
+
+async def test_frames_waiting_when_the_listener_comes_back_are_checked_again(
+    streams: Streams, world: World, db: AsyncSession
+) -> None:
+    """A revocation while the listener was away is not heard: what waits for a stream is
+    checked again as after one."""
+    from syna.realtime.hub import _write
+    from syna.workspaces.models import MembershipStatus, WorkspaceMember
+
+    owner = await streams.connect(world.owner)
+    # A slow stream of the editor, with a frame of Acme still waiting.
+    waiting = Connection(Principal(user_id=world.editor.id), "hash")
+    realtime.hub._connections[world.editor.id] = {waiting}
+    try:
+        waiting.send('{"type":"test.acme"}', None, realtime.to_workspace(uuid.UUID(world.acme)))
+        await cut_off(db)
+        await db.execute(
+            update(WorkspaceMember)
+            .where(
+                WorkspaceMember.workspace_id == uuid.UUID(world.acme),
+                WorkspaceMember.user_id == world.editor.id,
+            )
+            .values(status=MembershipStatus.SUSPENDED)
+        )
+        await db.commit()
+        await publish(db, "test.back", realtime.to_users([world.owner.id]))
+        await owner.expect("test.back")
+    finally:
+        realtime.hub._connections.pop(world.editor.id)
+
+    class Socket:
+        def __init__(self) -> None:
+            self.sent: list[str] = []
+
+        async def send_text(self, text: str) -> None:
+            self.sent.append(text)
+
+        async def close(self, code: int, reason: str) -> None:
+            pass
+
+    socket = Socket()
+    waiting.queue.put_nowait(None)
+    await _write(socket, waiting)
+    assert '{"type":"test.acme"}' not in socket.sent
 
 
 async def test_concurrent_publishers_are_delivered_in_sequence_order(

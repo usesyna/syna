@@ -284,7 +284,11 @@ class Hub:
                 ) as connection:
                     await connection.execute(f"LISTEN {CHANNEL}")
                     if listening.is_set():
-                        # Back after a lost connection: catch up with what was missed.
+                        # Back after a lost connection: a revocation sent meanwhile was not
+                        # heard, so what waits for every stream is checked again, then the
+                        # stored events missed are caught up with.
+                        for waiting in self.connections():
+                            waiting.revoke()
                         await self._dispatch_stored()
                     else:
                         async with SessionLocal() as session:
