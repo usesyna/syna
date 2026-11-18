@@ -1,6 +1,7 @@
 """The realtime stream: recipients, ordering, resume, revocation, presence and fan-out."""
 
 import asyncio
+import base64
 import json
 import uuid
 from datetime import timedelta
@@ -405,10 +406,18 @@ async def test_the_cursor_tells_nothing_about_the_events_of_others(
     cursors = [stream.hello["seq"], received, *heartbeats]
     assert all(isinstance(cursor, str) and not cursor.isdigit() for cursor in cursors)
     assert len(set(cursors)) == len(cursors)
-    assert str(mine) not in received
-    # A number is not a cursor; a cursor still resumes, exactly once.
-    by_number = await streams.connect(world.editor, cursor=str(mine))
-    assert by_number.hello["data"]["resumed"] is False
+    # Encrypted (the position padded to a fixed width): the same length before and after
+    # the events of others, and no plain form of the position once decoded.
+    assert len({len(cursor) for cursor in cursors}) == 1
+    assert seq_of(received) == mine
+    plain = f"stream:{mine:020d}"
+    assert b"stream:" not in base64.urlsafe_b64decode(received)
+    # Neither a number, nor a position encoded without the key, nor a cursor changed is
+    # accepted; a cursor resumes.
+    changed = received[:20] + ("B" if received[20] != "B" else "C") + received[21:]
+    for forged in (str(mine), base64.urlsafe_b64encode(plain.encode()).decode(), changed):
+        attempt = await streams.connect(world.editor, cursor=forged)
+        assert attempt.hello["data"]["resumed"] is False
     resumed = await streams.connect(world.editor, cursor=received)
     await publish(db, "test.end", me)
     assert resumed.hello["data"]["resumed"] is True
