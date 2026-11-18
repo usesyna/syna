@@ -5,6 +5,7 @@ import type { FormEvent, ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import { errorMessage } from '@/api/errors'
+import { useProjects } from '@/api/hooks'
 import type { Level, Project, Workspace } from '@/api/hooks'
 import { FormAlert } from '@/components/FormAlert'
 import { Button } from '@/components/ui/Button'
@@ -15,7 +16,6 @@ import { SearchField, Select } from '@/components/ui/Input'
 import { Skeleton } from '@/components/ui/Skeleton'
 import { cn } from '@/lib/cn'
 import { formatNumber } from '@/lib/format'
-import { paths } from '@/lib/paths'
 import {
   checkConnection,
   connectionCall,
@@ -36,6 +36,7 @@ import { Guide, WebhookHelper } from './Guide'
 import { useSay } from './codes'
 import { HealthLabel, ProblemNote, TargetLine, useConnectorName } from './parts'
 import { sourcePaths } from './paths'
+import { connectionPath } from './scope'
 import { SchemaForm, SecretForm, missingSecrets, secretPayload } from './SchemaForm'
 import { fieldsOf, toPayload, validate } from './formModel'
 import type { FieldError, FieldSpec, FormValues } from './formModel'
@@ -761,6 +762,7 @@ export function DoneStep({
 }) {
   const { t, i18n } = useTranslation('sources')
   const connection = useConnection(connectionId).data
+  const projects = useProjects(workspace.id).data ?? []
   const name = useConnectorName()(connector.key, connector.name)
   const heading = useRef<HTMLHeadingElement>(null)
   useEffect(() => heading.current?.focus(), [])
@@ -805,10 +807,18 @@ export function DoneStep({
       ) : null}
       <div className="flex flex-wrap gap-2 border-t border-border pt-5">
         <Button asChild variant="primary">
-          <Link to={sourcePaths.connection(workspace.slug, connection.id)}>{t('done.open')}</Link>
+          <Link to={connectionPath(workspace.slug, connection, projects)}>{t('done.open')}</Link>
         </Button>
         <Button asChild variant="ghost">
-          <Link to={paths.sources(workspace.slug)}>{t('done.back')}</Link>
+          {/* Back to the Sources tab of the project it now feeds. */}
+          <Link
+            to={sourcePaths.list(
+              workspace.slug,
+              projects.find((project) => project.id === connection.project_id)?.slug,
+            )}
+          >
+            {t('done.back')}
+          </Link>
         </Button>
       </div>
     </div>

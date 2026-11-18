@@ -87,7 +87,7 @@ async def _page(context: SampleContext, spec: Json) -> uuid.UUID:
         await context.access(persona, spec["project"]),
         title=spec["title"],
         kind=PageKind.DOC,
-        icon=None,
+        icon=spec.get("icon"),
         parent_id=context.pages[spec["parent"]] if spec.get("parent") else None,
         level_rank=spec.get("level"),
     )

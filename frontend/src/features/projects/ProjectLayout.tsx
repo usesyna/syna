@@ -11,6 +11,7 @@ import { iconSm } from '@/components/ui/icon'
 import { Skeleton } from '@/components/ui/Skeleton'
 import { NotFoundPage } from '@/features/shell/NotFoundPage'
 import { TopBarSlot, useCurrentWorkspace } from '@/features/shell/WorkspaceContext'
+import { useSourcesTab } from '@/features/sources/scope'
 import { paths } from '@/lib/paths'
 import { ProjectScopeContext } from './scope'
 import { ScopeFrame } from './ScopeFrame'
@@ -26,6 +27,7 @@ export function ProjectLayout() {
   const levels = useLevels(isPersonal ? undefined : workspace.id)
   const onGraph = Boolean(useMatch('/w/:workspace/p/:project/graph'))
   const project = projects.data?.find((item) => item.slug === slug)
+  const sources = useSourcesTab(workspace, project)
 
   if (projects.isPending) return <HeaderSkeleton />
   if (projects.isError) return <LoadError error={projects.error} onRetry={projects.refetch} />
@@ -75,7 +77,8 @@ export function ProjectLayout() {
         leading={<Avatar name={project.name} shape="square" size="lg" decorative />}
         title={project.name}
         meta={meta}
-        tabs={projectTabs(workspace, project)}
+        tabs={projectTabs(workspace, project, sources.shown)}
+        sourcesAttention={sources.attention}
         project={project}
         fill={onGraph}
       >

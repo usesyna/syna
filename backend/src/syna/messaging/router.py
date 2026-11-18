@@ -6,6 +6,7 @@ from syna.messaging.routes import (
     assistant,
     bot_events,
     bots,
+    calls,
     commands,
     conversations,
     emoji,
@@ -34,3 +35,4 @@ router.include_router(commands.router)
 router.include_router(hooks.router)
 router.include_router(assistant.router)
 router.include_router(previews.router)
+router.include_router(calls.router)

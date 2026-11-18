@@ -264,7 +264,7 @@ function PersonName({ member }: { member: AccessMember }) {
   const { t } = useTranslation('settings')
   return (
     <span className="flex items-center gap-2.5">
-      <Avatar name={member.name} size="sm" decorative />
+      <Avatar name={member.name} userId={member.user_id} size="sm" decorative />
       <span className="font-medium text-fg">{member.name}</span>
       {member.status === 'suspended' ? <Badge tone="warning">{t('access.suspended')}</Badge> : null}
       {!member.account_active ? <Badge tone="warning">{t('access.deactivated')}</Badge> : null}

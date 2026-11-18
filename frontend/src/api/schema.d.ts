@@ -246,6 +246,58 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/auth/login/passkey/begin': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Begin Passkey Sign In
+     * @description Start a sign-in with a passkey: the options for ``navigator.credentials.get()``.
+     *
+     *     No account is named: the authenticator offers the passkeys it holds for this
+     *     site. The challenge lasts five minutes and belongs to this browser: send the
+     *     answer to ``POST /auth/login/passkey/finish``.
+     */
+    post: operations['begin_passkey_sign_in']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/auth/login/passkey/finish': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Finish Passkey Sign In
+     * @description Sign in with the answer of a passkey. The session records a second step.
+     *
+     *     Every refusal answers 401 ``auth.passkey_refused``: a challenge that is
+     *     missing, used, expired or of another browser, an unknown passkey, an answer
+     *     that does not verify or without the person verified by the device, a
+     *     signature counter that did not move forward, an account that cannot sign
+     *     in. Failures are throttled per account and per address like those of the
+     *     password (429 ``auth.throttled``). A workspace that requires two-step
+     *     verification still asks for the authenticator app.
+     */
+    post: operations['finish_passkey_sign_in']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/auth/login/two-step': {
     parameters: {
       query?: never
@@ -309,6 +361,31 @@ export interface paths {
     patch: operations['update_profile']
     trace?: never
   }
+  '/api/v1/auth/me/avatar': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    /**
+     * Set My Avatar
+     * @description Set the caller's profile photo: PNG, JPEG or WebP, recognized from its content, at
+     *     most 512 KB and 1024 pixels on each side. The web app sends a square 512 x 512 crop.
+     */
+    put: operations['set_my_avatar']
+    post?: never
+    /**
+     * Remove My Avatar
+     * @description Remove the caller's profile photo: their initials are drawn again.
+     */
+    delete: operations['remove_my_avatar']
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/auth/me/away': {
     parameters: {
       query?: never
@@ -324,6 +401,31 @@ export interface paths {
     put: operations['set_my_away']
     post?: never
     delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/auth/me/meeting-link': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Get Meeting Link
+     * @description The caller's own meeting link, which starting a call posts where calls use it.
+     */
+    get: operations['get_meeting_link']
+    /**
+     * Set Meeting Link
+     * @description Save the caller's own meeting link: https only, stored without credentials.
+     */
+    put: operations['set_meeting_link']
+    post?: never
+    /** Clear Meeting Link */
+    delete: operations['clear_meeting_link']
     options?: never
     head?: never
     patch?: never
@@ -423,6 +525,122 @@ export interface paths {
     get: operations['start_single_sign_on']
     put?: never
     post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/auth/passkeys': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * List Passkeys
+     * @description The passkeys of the caller, oldest first.
+     */
+    get: operations['list_passkeys']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/auth/passkeys/registration/begin': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Begin Passkey Registration
+     * @description Start adding a passkey: the options for ``navigator.credentials.create()``.
+     *
+     *     Needs the password (422 ``auth.wrong_password``) and, with two-step
+     *     verification on, a code (403 ``passkey.code_required``, 422
+     *     ``auth.invalid_code``); both are throttled like a sign-in. The challenge
+     *     lasts five minutes and belongs to this browser and this session: send the
+     *     answer to ``POST /auth/passkeys/registration/finish``.
+     */
+    post: operations['begin_passkey_registration']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/auth/passkeys/registration/finish': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Finish Passkey Registration
+     * @description Add the passkey the authenticator just made.
+     *
+     *     The challenge is used up by this request, whatever comes of it. It must be
+     *     the one this browser and this session started less than five minutes ago
+     *     (409 ``passkey.registration_expired``); the answer must verify against it,
+     *     come from this site and say that the device verified the person (422
+     *     ``passkey.registration_refused``).
+     */
+    post: operations['finish_passkey_registration']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/auth/passkeys/{passkey_id}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    /**
+     * Rename Passkey
+     * @description Give a passkey of the caller another name.
+     */
+    patch: operations['rename_passkey']
+    trace?: never
+  }
+  '/api/v1/auth/passkeys/{passkey_id}/remove': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Remove Passkey
+     * @description Remove a passkey of the caller: it no longer signs in.
+     *
+     *     Needs the password and, with two-step verification on, a code, as adding
+     *     one does. The sessions it opened stay open: end them with
+     *     ``DELETE /auth/sessions/{session_id}``.
+     */
+    post: operations['remove_passkey']
     delete?: never
     options?: never
     head?: never
@@ -2142,6 +2360,30 @@ export interface paths {
     post?: never
     /** Remove Conversation Bot */
     delete: operations['remove_conversation_bot']
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/conversations/{conversation_id}/calls': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Start Call
+     * @description Post a call message: its "Join" opens the service the workspace uses for calls
+     *     (setting `calls`) in a new tab. A browser session only; the rules of posting a
+     *     message apply. 409 `call.off` when calls are off, `call.link_required` when the
+     *     caller must save their own meeting link first; 422 `call.host_not_allowed` when the
+     *     workspace does not allow the host of that link.
+     */
+    post: operations['start_call']
+    delete?: never
     options?: never
     head?: never
     patch?: never
@@ -5309,6 +5551,28 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/users/{user_id}/avatar': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Get User Avatar
+     * @description The person's profile photo, for whoever sees them: the members of a workspace they
+     *     share, and a guest only the people of conversations the guest can read now. Anyone else,
+     *     and a person without a photo, gets the same 404.
+     */
+    get: operations['get_user_avatar']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/webhooks/{webhook_id}': {
     parameters: {
       query?: never
@@ -8033,6 +8297,14 @@ export interface components {
        */
       rule_id: string
     }
+    /** AvatarOut */
+    AvatarOut: {
+      /**
+       * Avatar Url
+       * @description Where the caller's photo is served, with its version; null for initials.
+       */
+      avatar_url: string | null
+    }
     /** AwayUpdate */
     AwayUpdate: {
       /**
@@ -8070,6 +8342,14 @@ export interface components {
        * @description A doc page of the project; the root when left out.
        */
       parent_page_id?: string | null
+    }
+    /** Body_set_my_avatar */
+    Body_set_my_avatar: {
+      /**
+       * Image
+       * @description A PNG, JPEG or WebP image.
+       */
+      image: string
     }
     /** Body_upload_attachment */
     Body_upload_attachment: {
@@ -8405,6 +8685,30 @@ export interface components {
       id: string
       /** Name */
       name: string
+    }
+    /** CallCreate */
+    CallCreate: {
+      /**
+       * Thread Root Id
+       * @description Start the call in this thread of the conversation.
+       */
+      thread_root_id?: string | null
+    }
+    /**
+     * CallOut
+     * @description A call started in the conversation: the link of the service it happens in.
+     */
+    CallOut: {
+      /**
+       * Host
+       * @description Where the link leads, to show next to it (`meet.jit.si`).
+       */
+      host: string
+      /**
+       * Url
+       * @description An https link, opened as it is and never as markup.
+       */
+      url: string
     }
     /** CaptureCreate */
     CaptureCreate: {
@@ -9557,6 +9861,11 @@ export interface components {
     }
     /** Contact */
     Contact: {
+      /**
+       * Avatar Url
+       * @description The person's profile photo, or null for their initials.
+       */
+      avatar_url: string | null
       /** Is Guest */
       is_guest: boolean
       /** Name */
@@ -12315,6 +12624,29 @@ export interface components {
        */
       workspaces_requiring_two_step: components['schemas']['TwoStepRequiredWorkspace'][]
     }
+    /** MeetingLinkOut */
+    MeetingLinkOut: {
+      /**
+       * Host
+       * @description Where it leads (`zoom.us`).
+       */
+      host: string | null
+      /**
+       * Url
+       * @description The caller's own meeting link, or null.
+       */
+      url: string | null
+    }
+    /** MeetingLinkUpdate */
+    MeetingLinkUpdate: {
+      /** Url */
+      url: string
+      /**
+       * Workspace Id
+       * @description The workspace where the link is about to be used: it is also checked against the hosts that workspace allows.
+       */
+      workspace_id?: string | null
+    }
     /** MemberAdd */
     MemberAdd: {
       /**
@@ -12335,6 +12667,11 @@ export interface components {
        * @description False when an instance admin deactivated the user.
        */
       account_active: boolean
+      /**
+       * Avatar Url
+       * @description The person's profile photo, or null for their initials.
+       */
+      avatar_url: string | null
       /**
        * Clearance Rank
        * @description 2147483647 for owners, whose clearance is unlimited.
@@ -12817,6 +13154,8 @@ export interface components {
        * @description A reply also sent to the conversation.
        */
       broadcast: boolean
+      /** @description Set on a call message (`body` is then the fixed text `started a call`): the link to open in a new tab and its host. Null once the message is deleted. */
+      call: components['schemas']['CallOut'] | null
       /**
        * Conversation Id
        * Format: uuid
@@ -14014,6 +14353,118 @@ export interface components {
        * @description The id written in the document.
        */
       whiteboard_id: string
+    }
+    /**
+     * PasskeyAssertion
+     * @description What `navigator.credentials.get()` answered; byte values are base64url.
+     */
+    PasskeyAssertion: {
+      /**
+       * Authenticator Data
+       * @description `response.authenticatorData`.
+       */
+      authenticator_data: string
+      /**
+       * Client Data
+       * @description `response.clientDataJSON`.
+       */
+      client_data: string
+      /**
+       * Credential Id
+       * @description `rawId`.
+       */
+      credential_id: string
+      /**
+       * Signature
+       * @description `response.signature`.
+       */
+      signature: string
+      /**
+       * User Handle
+       * @description `response.userHandle`.
+       */
+      user_handle?: string | null
+    }
+    /** PasskeyConfirmation */
+    PasskeyConfirmation: {
+      /**
+       * Code
+       * @description A code from the authenticator app, or a recovery code. Required when two-step verification is on.
+       */
+      code?: string | null
+      /** Password */
+      password: string
+    }
+    /** PasskeyOptions */
+    PasskeyOptions: {
+      /**
+       * Options
+       * @description The `publicKey` options for `navigator.credentials.create()` or `.get()`, as JSON: byte values are base64url without padding.
+       */
+      options: {
+        [key: string]: unknown
+      }
+    }
+    /** PasskeyOut */
+    PasskeyOut: {
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      /**
+       * Last Used At
+       * @description The last sign-in with it.
+       */
+      last_used_at: string | null
+      /** Name */
+      name: string
+      /**
+       * Synced
+       * @description The authenticator says the passkey is backed up, so on several devices.
+       */
+      synced: boolean
+    }
+    /**
+     * PasskeyRegistration
+     * @description What `navigator.credentials.create()` answered; byte values are base64url.
+     */
+    PasskeyRegistration: {
+      /**
+       * Attestation Object
+       * @description `response.attestationObject`.
+       */
+      attestation_object: string
+      /**
+       * Client Data
+       * @description `response.clientDataJSON`.
+       */
+      client_data: string
+      /**
+       * Credential Id
+       * @description `rawId`.
+       */
+      credential_id: string
+      /**
+       * Name
+       * @description What the person calls it.
+       */
+      name?: string | null
+      /**
+       * Transports
+       * @description `response.getTransports()`.
+       */
+      transports?: string[]
+    }
+    /** PasskeyRename */
+    PasskeyRename: {
+      /** Name */
+      name: string
     }
     /** PasswordChange */
     PasswordChange: {
@@ -15686,6 +16137,11 @@ export interface components {
        */
       chunk_id: string
       /**
+       * Icon
+       * @description The emoji of the page the item mirrors, when it has one.
+       */
+      icon: string | null
+      /**
        * Item Id
        * Format: uuid
        */
@@ -15814,6 +16270,11 @@ export interface components {
        */
       members: number
     }
+    /**
+     * SessionMethod
+     * @enum {string}
+     */
+    SessionMethod: 'password' | 'oidc' | 'passkey'
     /** SessionOut */
     SessionOut: {
       /**
@@ -15837,6 +16298,8 @@ export interface components {
        * Format: uuid
        */
       id: string
+      /** @description How the person signed in. */
+      method: components['schemas']['SessionMethod']
     }
     /** SetupRequest */
     SetupRequest: {
@@ -15897,10 +16360,20 @@ export interface components {
        */
       conversation_groups: string[]
       /**
+       * Conversation Views
+       * @description The views at the top of the conversations section (threads, saved, scheduled) in their order.
+       */
+      conversation_views: string[]
+      /**
        * Conversations
        * @description Conversations in their order.
        */
       conversations: string[]
+      /**
+       * Hidden Conversation Views
+       * @description Hidden conversation views.
+       */
+      hidden_conversation_views: string[]
       /**
        * Hidden Conversations
        * @description Hidden conversations.
@@ -15948,10 +16421,20 @@ export interface components {
        */
       conversation_groups?: string[]
       /**
+       * Conversation Views
+       * @description The views at the top of the conversations section (threads, saved, scheduled) in their order.
+       */
+      conversation_views?: string[]
+      /**
        * Conversations
        * @description Conversations in their order.
        */
       conversations?: string[]
+      /**
+       * Hidden Conversation Views
+       * @description Hidden conversation views.
+       */
+      hidden_conversation_views?: string[]
       /**
        * Hidden Conversations
        * @description Hidden conversations.
@@ -16145,6 +16628,11 @@ export interface components {
     }
     /** SuggestionOut */
     SuggestionOut: {
+      /**
+       * Icon
+       * @description The emoji of the page the item mirrors, when it has one.
+       */
+      icon: string | null
       /**
        * Item Id
        * Format: uuid
@@ -16574,6 +17062,11 @@ export interface components {
     }
     /** UserOut */
     UserOut: {
+      /**
+       * Avatar Url
+       * @description The person's profile photo, or null for their initials.
+       */
+      avatar_url: string | null
       /** Email */
       email: string
       /**
@@ -17189,6 +17682,18 @@ export interface components {
     /** WorkspaceOut */
     WorkspaceOut: {
       /**
+       * Call Room Host
+       * @description The host of the rooms a call opens with `rooms` or `both` (the template itself stays with the admins).
+       */
+      call_room_host: string | null
+      /**
+       * Calls
+       * @description How calls are started in conversations (the workspace setting `calls`), so that the conversation screens offer them, guests included.
+       * @default off
+       * @enum {string}
+       */
+      calls: 'off' | 'rooms' | 'personal' | 'both'
+      /**
        * Clearance Rank
        * @description 2147483647 for owners, whose clearance is unlimited.
        */
@@ -17275,6 +17780,23 @@ export interface components {
     }
     /** WorkspaceSettings */
     WorkspaceSettings: {
+      /**
+       * Call Link Hosts
+       * @description Hosts people's own meeting links may use (`zoom.us` also allows its subdomains). Empty: any https host.
+       */
+      call_link_hosts: string[]
+      /**
+       * Call Link Template
+       * @description An https address with `{room}` once in its path or query, such as `https://meet.jit.si/{room}`: the room name and the participants' traffic go there.
+       */
+      call_link_template: string | null
+      /**
+       * Calls
+       * @description Calls in conversations, held by the service the company already uses (``syna.messaging.calls``): off; `rooms`, a fresh random room on the server of `call_link_template`; `personal`, the meeting link each person saved; `both`, the person's own link when they saved one, a fresh room otherwise.
+       * @default off
+       * @enum {string}
+       */
+      calls: 'off' | 'rooms' | 'personal' | 'both'
       /**
        * Custom Emoji
        * @description Who adds custom emoji: every member (guests never), or admins only.
@@ -17367,6 +17889,22 @@ export interface components {
     }
     /** WorkspaceSettings */
     WorkspaceSettingsInput: {
+      /**
+       * Call Link Hosts
+       * @description Hosts people's own meeting links may use (`zoom.us` also allows its subdomains). Empty: any https host.
+       */
+      call_link_hosts?: string[]
+      /**
+       * Call Link Template
+       * @description An https address with `{room}` once in its path or query, such as `https://meet.jit.si/{room}`: the room name and the participants' traffic go there.
+       */
+      call_link_template?: string | null
+      /**
+       * Calls
+       * @description Calls in conversations, held by the service the company already uses (``syna.messaging.calls``): off; `rooms`, a fresh random room on the server of `call_link_template`; `personal`, the meeting link each person saved; `both`, the person's own link when they saved one, a fresh room otherwise.
+       * @enum {string}
+       */
+      calls?: 'off' | 'rooms' | 'personal' | 'both'
       /**
        * Custom Emoji
        * @description Who adds custom emoji: every member (guests never), or admins only.
@@ -18303,6 +18841,86 @@ export interface operations {
       }
     }
   }
+  begin_passkey_sign_in: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['PasskeyOptions']
+        }
+      }
+      /** @description Too many attempts: retry after `params.retry_after` seconds. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  finish_passkey_sign_in: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['PasskeyAssertion']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['Me']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Too many attempts: retry after `params.retry_after` seconds. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
   login_two_step: {
     parameters: {
       query?: never
@@ -18461,6 +19079,113 @@ export interface operations {
       }
     }
   }
+  set_my_avatar: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'multipart/form-data': components['schemas']['Body_set_my_avatar']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['AvatarOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The content is too large. */
+      413: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Too many attempts: retry after `params.retry_after` seconds. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  remove_my_avatar: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['AvatarOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
   set_my_away: {
     parameters: {
       query?: never
@@ -18512,6 +19237,140 @@ export interface operations {
       }
       /** @description Too many attempts: retry after `params.retry_after` seconds. */
       429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  get_meeting_link: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['MeetingLinkOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  set_meeting_link: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['MeetingLinkUpdate']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['MeetingLinkOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  clear_meeting_link: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
         headers: {
           [name: string]: unknown
         }
@@ -18768,6 +19627,313 @@ export interface operations {
       }
       /** @description The request is not valid. */
       422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  list_passkeys: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['PasskeyOut'][]
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  begin_passkey_registration: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['PasskeyConfirmation']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['PasskeyOptions']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Too many attempts: retry after `params.retry_after` seconds. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  finish_passkey_registration: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['PasskeyRegistration']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['PasskeyOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  rename_passkey: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        passkey_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['PasskeyRename']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['PasskeyOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  remove_passkey: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        passkey_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['PasskeyConfirmation']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Too many attempts: retry after `params.retry_after` seconds. */
+      429: {
         headers: {
           [name: string]: unknown
         }
@@ -24452,6 +25618,86 @@ export interface operations {
       }
       /** @description The request is not valid. */
       422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  start_call: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        conversation_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['CallCreate']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['MessageOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Too many attempts: retry after `params.retry_after` seconds. */
+      429: {
         headers: {
           [name: string]: unknown
         }
@@ -34996,6 +36242,69 @@ export interface operations {
       }
       /** @description Not signed in, or the credential is invalid or expired. */
       401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  get_user_avatar: {
+    parameters: {
+      query?: {
+        /** @description The photo's version. */
+        v?: string | null
+      }
+      header?: never
+      path: {
+        user_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'image/jpeg': unknown
+          'image/png': unknown
+          'image/webp': unknown
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
         headers: {
           [name: string]: unknown
         }

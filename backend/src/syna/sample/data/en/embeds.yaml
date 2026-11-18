@@ -42,6 +42,7 @@ pages:
     parent: engineering-handbook
     by: writer
     title: A release in short
+    icon: "🚢"
     needs: [board-release]
     body: |
       Every change to Dispatch reaches customers through the same steps: review, a release candidate on staging, the pilot accounts, every account. The full process, with the commands, is in the {{page:release-process}}.
@@ -54,6 +55,7 @@ pages:
     parent: launch-plan
     by: writer
     title: Work status
+    icon: "📈"
     needs: [launch-tasks]
     body: |
       A snapshot of the launch tasks, read straight from the {{page:launch-tasks}} database: when a task changes status, it changes here too.

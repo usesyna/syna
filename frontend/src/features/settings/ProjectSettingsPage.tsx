@@ -408,7 +408,7 @@ function ProjectMembers({ project }: { project: Project }) {
                   key={member.user_id}
                   title={
                     <span className="flex items-center gap-2.5">
-                      <Avatar name={member.name} decorative />
+                      <Avatar name={member.name} userId={member.user_id} decorative />
                       <span className="grid leading-snug">
                         <span className="font-medium text-fg">{member.name}</span>
                         <span className="text-xs text-fg-subtle">{member.email}</span>

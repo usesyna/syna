@@ -1,6 +1,5 @@
 import { ChevronRight } from 'lucide-react'
 import type { ReactNode } from 'react'
-import { useTranslation } from 'react-i18next'
 import { cn } from '@/lib/cn'
 
 const chevronClasses = (collapsed: boolean) =>
@@ -39,34 +38,6 @@ export function SectionToggle({
       className={buttonClasses}
     >
       <span className="min-w-0 truncate">{children}</span>
-      <ChevronRight aria-hidden className={chevronClasses(collapsed)} />
-    </button>
-  )
-}
-
-/** The chevron alone, for a section whose title is a link of its own. */
-export function SectionChevron({
-  collapsed,
-  onToggle,
-  controls,
-  name,
-}: {
-  collapsed: boolean
-  onToggle: () => void
-  controls: string
-  name: string
-}) {
-  const { t } = useTranslation('sidebar')
-  return (
-    <button
-      type="button"
-      aria-expanded={!collapsed}
-      aria-controls={controls}
-      aria-label={t(collapsed ? 'sections.expand' : 'sections.collapse', { name })}
-      onClick={onToggle}
-      draggable={false}
-      className={cn(buttonClasses, 'p-0.5')}
-    >
       <ChevronRight aria-hidden className={chevronClasses(collapsed)} />
     </button>
   )

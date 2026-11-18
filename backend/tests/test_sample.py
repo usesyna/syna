@@ -207,6 +207,8 @@ async def test_the_sample_company_is_complete(seeded: demo.DemoResult, db: Async
     assert [page.title for page in pages if page.trashed_at] == [PAGE_TITLES["launch-date-options"]]
     assert all(page.content_text for page in docs)
     launch_plan = await _page(db, workspace_id, "launch-plan")
+    assert launch_plan.icon == "🚀"
+    assert all(page.icon for page in live if page.parent_id is None)
     labels = await db.scalars(
         select(PageRevision.label).where(
             PageRevision.page_id == launch_plan.id, PageRevision.kind == PageRevisionKind.MANUAL

@@ -1,12 +1,8 @@
 import type { Person } from '@/components/ui/Avatar'
 import type { Level, Status } from '@/components/ui/Badge'
 import type { CitationMemory } from '@/components/ui/Citation'
-import type {
-  SidebarProject,
-  SidebarSource,
-  SidebarUser,
-  SidebarWorkspace,
-} from '@/features/shell/Sidebar'
+import type { SourceKind } from '@/components/ui/sources'
+import type { SidebarProject, SidebarUser, SidebarWorkspace } from '@/features/shell/Sidebar'
 
 // Static data reproducing design/reference/app.html. Page and chat text is
 // user content, so it stays in the language it was written in.
@@ -70,28 +66,11 @@ export const projects: SidebarProject[] = [
   },
 ]
 
-export const sources: SidebarSource[] = [
-  {
-    id: 'github',
-    name: 'GitHub',
-    kind: 'github',
-    href: at('github'),
-    sync: { state: 'synced', minutesAgo: 2 },
-  },
-  {
-    id: 'jira',
-    name: 'Jira',
-    kind: 'jira',
-    href: at('jira'),
-    sync: { state: 'synced', minutesAgo: 5 },
-  },
-  {
-    id: 'webhooks',
-    name: 'Webhooks',
-    kind: 'webhook',
-    href: at('webhooks'),
-    sync: { state: 'live' },
-  },
+/** The sources of the palette. */
+export const sources: { id: string; name: string; kind: SourceKind; href: string }[] = [
+  { id: 'github', name: 'GitHub', kind: 'github', href: at('github') },
+  { id: 'jira', name: 'Jira', kind: 'jira', href: at('jira') },
+  { id: 'webhooks', name: 'Webhooks', kind: 'webhook', href: at('webhooks') },
 ]
 
 export const user: Omit<SidebarUser, 'role'> = { name: 'Gabriele', identity: 5 }

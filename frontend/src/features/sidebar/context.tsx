@@ -10,7 +10,15 @@ import { conversationGroups } from '@/features/conversations/sidebar/groups'
 import type { ConversationGroup } from '@/features/conversations/sidebar/groups'
 import { useToast } from '@/lib/toast'
 import { useSidebarLayout } from './api'
-import { EMPTY_LAYOUT, arrange, hide, moveEntry, show, stepPlacement } from './layout'
+import {
+  CONVERSATION_VIEW_KEYS,
+  EMPTY_LAYOUT,
+  arrange,
+  hide,
+  moveEntry,
+  show,
+  stepPlacement,
+} from './layout'
 import type {
   Arrangement,
   HideableKind,
@@ -161,6 +169,7 @@ export function SidebarArrangementProvider({
                 ids: group.conversations.map((item) => item.id),
               }))
             : undefined,
+        conversationViews: hasConversations ? [...CONVERSATION_VIEW_KEYS] : [],
       },
       layout,
     )

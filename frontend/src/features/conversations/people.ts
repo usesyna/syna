@@ -37,6 +37,7 @@ function asPeople(query: { data?: Contact[]; isPending: boolean }) {
     data: query.data?.map((contact): WorkspaceMember => ({
       user_id: contact.user_id,
       name: contact.name,
+      avatar_url: contact.avatar_url,
       email: '',
       role: contact.is_guest ? 'guest' : 'viewer',
       status: 'active',

@@ -9,6 +9,7 @@ pages:
     by: admin
     level: 0
     title: Start here
+    icon: "🏠"
     body: |
       # Welcome to the Larchwood workspace
 
@@ -46,6 +47,7 @@ pages:
     project: general
     by: admin
     title: Onboarding guide
+    icon: "👋"
     body: |
       Welcome aboard. Your manager has a copy of this list too; go through it together on your first Friday.
 
@@ -71,6 +73,7 @@ pages:
     by: admin
     parent: onboarding
     title: Your first week
+    icon: "🌱"
     body: |
       - [ ] Sign in to the workspace and set your profile picture
       - [ ] Read {{page:welcome}} and {{page:writing-guide}}
@@ -89,6 +92,7 @@ pages:
     project: general
     by: admin
     title: How we write things down
+    icon: "✍️"
     body: |
       We are a small team spread over three cities. If something is only in someone's head or in a chat thread, it is lost the day that person is on holiday.
 
@@ -121,6 +125,7 @@ pages:
     project: launch
     by: writer
     title: Dispatch 3.0 launch plan
+    icon: "🚀"
     versions:
       - label: First draft
         body: |
@@ -183,6 +188,7 @@ pages:
     by: writer
     parent: launch-plan
     title: Launch checklist
+    icon: "✅"
     body: |
       ## Product
 
@@ -212,6 +218,7 @@ pages:
     parent: launch-plan
     level: 20
     title: Pricing and packaging
+    icon: "💶"
     body: |
       Not to be shared outside Larchwood until general availability.
 
@@ -232,6 +239,7 @@ pages:
     by: writer
     parent: launch-plan
     title: Launch FAQ for sales and success
+    icon: "❓"
     body: |
       **Does offline mode cost extra?**
       No. It is in every plan.
@@ -252,6 +260,7 @@ pages:
     by: writer
     level: 0
     title: "Release notes: Dispatch 3.0 (draft)"
+    icon: "📝"
     body: |
       # Dispatch 3.0
 
@@ -278,6 +287,7 @@ pages:
     project: launch
     by: writer
     title: Decision records
+    icon: "🧭"
     body: |
       Every decision that changes what we build or how we sell it. The format is in {{page:writing-guide}}.
 
@@ -331,6 +341,7 @@ pages:
     project: launch
     by: writer
     title: Weekly updates
+    icon: "🗓️"
     body: |
       Every Friday, five minutes to read. Newest first:
 
@@ -369,6 +380,7 @@ pages:
     project: launch
     by: writer
     title: "Retrospective: Harbourline pilot"
+    icon: "🔁"
     body: |
       Six weeks, 140 technicians, 6 planners. Plan and success criteria: {{cite:doc-pilot-plan}}. Recording of the review with the customer: {{cite:transcript-pilot-review}}.
 
@@ -393,6 +405,7 @@ pages:
     project: launch
     by: writer
     title: Launch date options (old)
+    icon: "📆"
     trash: true
     body: |
       # Launch date options
@@ -404,6 +417,7 @@ pages:
     project: support
     by: support
     title: Support handbook
+    icon: "📘"
     body: |
       How we answer customers. Coverage and response targets are in {{cite:doc-support-hours}}.
 
@@ -420,6 +434,7 @@ pages:
     by: support
     parent: support-handbook
     title: Triage and priorities
+    icon: "🗂️"
     body: |
       | Priority | When | Example |
       | --- | --- | --- |
@@ -434,6 +449,7 @@ pages:
     by: support
     parent: support-handbook
     title: Escalation runbook
+    icon: "🚨"
     versions:
       - label: Before the export link incident
         body: |
@@ -460,6 +476,7 @@ pages:
     by: support
     parent: support-handbook
     title: Credits and refunds
+    icon: "💳"
     body: |
       Support can offer, without asking:
 
@@ -472,6 +489,7 @@ pages:
     by: support
     parent: support-handbook
     title: Known issues in the 3.0 release candidates
+    icon: "🐞"
     body: |
       ## Photos cannot be attached offline
 
@@ -489,6 +507,7 @@ pages:
     by: support
     level: 0
     title: "Help centre: offline mode"
+    icon: "🛟"
     body: |
       # Offline mode: questions and answers
 
@@ -508,6 +527,7 @@ pages:
     by: writer
     level: 20
     title: "Contract summary: Harbourline Facilities"
+    icon: "📄"
     body: |
       | | |
       | --- | --- |
@@ -530,6 +550,7 @@ pages:
     project: support
     by: support
     title: "Support review: last month"
+    icon: "📊"
     body: |
       **Tickets:** 214 received, 198 solved. Median first response 52 minutes.
 
@@ -549,6 +570,7 @@ pages:
     project: engineering
     by: writer
     title: Engineering handbook
+    icon: "⚙️"
     body: |
       - {{page:architecture}}: how a change travels from the phone to the planner
       - {{page:release-process}}: from pull request to the app stores
@@ -561,6 +583,7 @@ pages:
     by: writer
     parent: engineering-handbook
     title: "Architecture: offline sync"
+    icon: "🏗️"
     body: |
       The diagram is on the whiteboard {{cite:board-sync}}.
 
@@ -580,6 +603,7 @@ pages:
     by: writer
     parent: engineering-handbook
     title: Release process
+    icon: "📦"
     body: |
       1. Every pull request needs one review and green tests. Offline changes also need the reconnect test with a long offline period, added after the pilot.
       2. Release candidates go to pilot accounts first, then to everyone a week later.
@@ -595,6 +619,7 @@ pages:
     by: writer
     parent: engineering-handbook
     title: "Runbook: sync falls behind"
+    icon: "🛠️"
     versions:
       - label: First version
         body: |
@@ -614,6 +639,7 @@ pages:
     by: writer
     parent: engineering-handbook
     title: On-call handover notes
+    icon: "📟"
     body: |
       ## Jonas to Felix
 
@@ -629,6 +655,7 @@ pages:
     by: writer
     level: 20
     title: "Incident review: export links without login"
+    icon: "⚠️"
     body: |
       Severity: high. Status: closed.
 
@@ -662,6 +689,7 @@ pages:
     by: admin
     level: 30
     title: Salary bands
+    icon: "💼"
     body: |
       Gross yearly salary, before the annual review. Principles: {{cite:doc-comp-philosophy}}.
 
@@ -678,6 +706,7 @@ pages:
     by: admin
     level: 20
     title: Hiring plan for the next two quarters
+    icon: "👥"
     body: |
       | Role | Team | When | Why |
       | --- | --- | --- | --- |

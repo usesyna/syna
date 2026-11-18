@@ -98,6 +98,7 @@ async def _build(context: SampleContext, spec: Json) -> uuid.UUID:
         principal,
         await context.access(persona, spec["project"]),
         title=spec["title"],
+        icon=spec.get("icon"),
         description=spec.get("description", ""),
         parent_id=context.pages[spec["parent"]] if spec.get("parent") else None,
         level_rank=spec.get("level"),

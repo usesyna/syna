@@ -133,7 +133,7 @@ export function CommentRail() {
   const draftCard = draft ? (
     <div className="grid gap-2">
       <div className="flex items-center gap-2 text-sm font-semibold">
-        <Avatar name={comments.me.name} size="md" decorative />
+        <Avatar name={comments.me.name} userId={comments.me.id} size="md" decorative />
         {comments.me.name}
       </div>
       <Composer

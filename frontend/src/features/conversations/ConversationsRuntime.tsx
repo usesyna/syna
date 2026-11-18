@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router'
 import { useMe } from '@/api/hooks'
 import type { Workspace } from '@/api/hooks'
 import { paths } from '@/lib/paths'
+import { useAssistantEvents } from './assistant/answering'
 import { useMessagingEvents } from './events'
 import { ChannelBrowser } from './manage/ChannelBrowser'
 import { CreateChannelDialog } from './manage/CreateChannelDialog'
@@ -20,6 +21,7 @@ export function ConversationsRuntime({ workspace }: { workspace: Workspace }) {
   const me = useMe().data!.user.id
   const navigate = useNavigate()
   useMessagingEvents(workspace.id, me)
+  useAssistantEvents()
   const { current, close } = useConversationDialogs()
 
   useEffect(() => {

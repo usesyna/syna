@@ -195,10 +195,13 @@
     "failed": "Non è stato possibile caricare «{{name}}»"
   },
   "icon": {
-    "label": "Icona della pagina",
+    "label": "Icona",
     "add": "Aggiungi icona",
     "change": "Cambia icona",
-    "remove": "Rimuovi icona"
+    "remove": "Rimuovi",
+    "suggested": "Suggerite",
+    "recent": "Recenti",
+    "random": "A caso"
   },
   "width": {
     "full": "Larghezza intera",

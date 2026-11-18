@@ -23,6 +23,7 @@ import { Kbd, modKeyLabel } from '@/components/ui/Kbd'
 import { useAskShortcut } from '@/features/ask/shortcut'
 import { useCaptureShell } from '@/features/capture/useCaptureShell'
 import { ConversationsRuntime } from '@/features/conversations/ConversationsRuntime'
+import { PhotoDirectory } from '@/features/account/avatar/PhotoDirectory'
 import { withConversations } from '@/features/conversations/PaletteConversations'
 import { ConversationsSection } from '@/features/conversations/sidebar/ConversationsSection'
 import { useConversationCommands } from '@/features/conversations/useConversationCommands'
@@ -50,6 +51,7 @@ import { FavouritesSection } from '@/features/sidebar/FavouritesSection'
 import { MoreGroup } from '@/features/sidebar/MoreGroup'
 import { isAllProjectsCurrent, placePaths } from '@/features/sidebar/places'
 import { isCurrentTool, usePlaceEntries, useToolEntries } from '@/features/sidebar/registry'
+import { SourceAttention } from '@/features/sources/SourceAttention'
 import { useSourceShell } from '@/features/sources/useSourceShell'
 import { BoardIcon } from '@/features/whiteboards/BoardIcon'
 import { useWhiteboards } from '@/features/whiteboards/api'
@@ -79,7 +81,10 @@ import { ShellPageContext } from './WorkspaceContext'
 import type { ShellPageValue, TopBarSlots } from './WorkspaceContext'
 import { useWorkspaceLabel } from './workspaceLabel'
 
-const PERSONAL_SECTIONS: SectionKey[] = SECTION_KEYS.filter((key) => key !== 'conversations')
+// Sources live in their projects: a layout saved before may still name the section, and it is
+// left out with everything else that no longer exists.
+const SECTIONS: SectionKey[] = SECTION_KEYS.filter((key) => key !== 'sources')
+const PERSONAL_SECTIONS: SectionKey[] = SECTIONS.filter((key) => key !== 'conversations')
 
 // ⌘K finds conversations and people too, before pages and memories.
 const ShellPaletteSearch = withConversations(PaletteSearch)
@@ -211,6 +216,11 @@ export function ShellLayout() {
           workspace={workspace}
           project={project}
           pathname={pathname}
+          marker={
+            sourceShell.attention.has(project.id) ? (
+              <SourceAttention workspace={ws} project={project} />
+            ) : null
+          }
           newItems={[
             {
               id: 'whiteboard',
@@ -262,7 +272,7 @@ export function ShellLayout() {
     ...importCommands,
     ...captureShell.commands,
     ...(favouriteCommand ? [favouriteCommand] : []),
-    ...[...nav, ...placeEntries].map((item) => ({
+    ...[...nav, ...placeEntries, ...(sourceShell.place ? [sourceShell.place] : [])].map((item) => ({
       id: `nav-${item.id}`,
       label: item.label,
       group: t('palette.goTo'),
@@ -339,13 +349,13 @@ export function ShellLayout() {
     },
   ]
 
-  const sourcesHref = paths.sources(ws)
   // The account row in the sidebar, and its sheet on a phone.
   const manager = isAdminRole(workspace.role)
   const member = !guest && !manager
   const account = {
     user: {
       name: me.user.name,
+      userId: me.user.id,
       role: isPersonal ? me.user.email : t(`roles.${workspace.role}`),
     },
     onOpenAccount: () => void navigate(paths.account),
@@ -365,7 +375,7 @@ export function ShellLayout() {
       <FavouritesProvider value={favourites}>
         <SidebarArrangementProvider
           workspace={workspace}
-          sections={isPersonal ? PERSONAL_SECTIONS : [...SECTION_KEYS]}
+          sections={isPersonal ? PERSONAL_SECTIONS : SECTIONS}
           tools={toolEntries}
           toolsSettled={instance.isSuccess && projects.isSuccess}
           canDrag={!phone}
@@ -404,10 +414,6 @@ export function ShellLayout() {
                   isAdminRole(workspace.role) ? () => setCreatingProject(true) : undefined
                 }
                 projectsLoading={projects.isPending}
-                sources={sourceShell.sources}
-                onAddSource={sourceShell.onAdd}
-                sourcesHref={sourcesHref}
-                sourcesCurrent={pathname.startsWith(sourcesHref)}
                 conversationsOnly={guest}
                 {...account}
                 more={<MoreGroup workspaceSlug={ws} />}
@@ -449,6 +455,7 @@ export function ShellLayout() {
       />
       {captureShell.dialog}
       {isPersonal ? null : <ConversationsRuntime workspace={workspace} />}
+      <PhotoDirectory workspace={isPersonal ? undefined : workspace} />
     </ShellPageContext.Provider>
   )
 }

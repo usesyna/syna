@@ -131,17 +131,23 @@ interface PasswordAndCodeProps {
   destructive?: boolean
   pending: boolean
   error: unknown
+  /** Replaces the sentence derived from `error`. */
+  errorText?: ReactNode
   onSubmit: (values: { password: string; code: string }) => void
   onCancel: () => void
 }
 
-/** The password and a code, asked together for the changes that weaken or reset two-step. */
-function PasswordAndCode({
+/**
+ * The password and a code, asked together for the changes that weaken or reset two-step, or
+ * add a way to sign in.
+ */
+export function PasswordAndCode({
   lead,
   submitLabel,
   destructive,
   pending,
   error,
+  errorText,
   onSubmit,
   onCancel,
 }: PasswordAndCodeProps) {
@@ -157,6 +163,7 @@ function PasswordAndCode({
         submitLabel={submitLabel}
         pending={pending}
         error={error}
+        errorText={errorText}
         before={
           <FormField
             label={t('password.current')}

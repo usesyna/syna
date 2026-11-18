@@ -114,7 +114,6 @@ import {
   people,
   projects,
   pullRequest,
-  sources,
   user,
   workspace,
 } from './shell/fixture'
@@ -1314,11 +1313,6 @@ function ShellPieces() {
           ]}
           projects={projects}
           onCreateProject={() => {}}
-          sources={[
-            ...sources,
-            { id: 'mail', name: 'Mail', kind: 'mail', href: '#', sync: { state: 'error' } },
-          ]}
-          onAddSource={() => {}}
           user={{ ...user, role: t('roles.admin') }}
         />
       </div>

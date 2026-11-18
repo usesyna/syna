@@ -234,6 +234,7 @@ async def list_workspaces(session: AsyncSession, principal: Principal) -> list[W
 
 
 def workspace_out(workspace: Workspace, role: Role, clearance_rank: int) -> WorkspaceOut:
+    from syna.messaging import calls
     from syna.workspaces import settings
 
     return WorkspaceOut(
@@ -249,6 +250,8 @@ def workspace_out(workspace: Workspace, role: Role, clearance_rank: int) -> Work
             None if role is Role.GUEST else settings.get_settings(workspace).index_direct_messages
         ),
         guests=None if role is Role.GUEST else settings.get_settings(workspace).guests,
+        calls=settings.get_settings(workspace).calls,
+        call_room_host=calls.template_host(settings.get_settings(workspace)),
     )
 
 
@@ -403,6 +406,10 @@ def _member_out(member: WorkspaceMember, user: User) -> MemberOut:
         user_id=user.id,
         email=user.email,
         name=user.name,
+        # Who has no access shows initials, as the photo is served only to who sees them.
+        avatar_url=user.avatar_url
+        if user.is_active and member.status is MembershipStatus.ACTIVE
+        else None,
         role=member.role,
         clearance_rank=_effective_clearance(member),
         status=member.status,

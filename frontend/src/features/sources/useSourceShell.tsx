@@ -1,64 +1,50 @@
 import { Plug, Plus, RefreshCw } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
-import { useNavigate } from 'react-router'
-import { useMe } from '@/api/hooks'
+import { matchPath, useNavigate } from 'react-router'
+import { useMe, useProjects } from '@/api/hooks'
 import type { Workspace } from '@/api/hooks'
 import type { PaletteCommand } from '@/features/shell/CommandPalette'
-import type { SidebarSource } from '@/features/shell/Sidebar'
+import type { PlaceEntry } from '@/features/sidebar/registry'
 import { useConnections } from './api'
-import type { Connection } from './api'
-import { canManage, creatableScopes } from './access'
-import { connectorLook } from './connectors'
-import { abilities, healthKind, sortConnections } from './health'
+import { canManage, creatableScopes, targetProjects } from './access'
+import { abilities, sortConnections } from './health'
 import { sourcePaths } from './paths'
+import { connectionPath, isFailing, sourcesTab } from './scope'
 import { useConnectionOps } from './useOps'
 
-const SIDEBAR_LIMIT = 6
-
-function sidebarSync(connection: Connection): SidebarSource['sync'] | null {
-  const kind = healthKind(connection)
-  if (kind === 'stopped' || kind === 'failing') return { state: 'error' }
-  if (kind === 'live' || kind === 'running') return { state: 'live' }
-  const last = connection.health.last_success_at
-  if (!last || kind === 'paused' || kind === 'draft' || kind === 'removing') return null
-  return {
-    state: 'synced',
-    minutesAgo: Math.max(0, Math.round((Date.now() - new Date(last).getTime()) / 60_000)),
-  }
-}
-
 /**
- * What the shell shows of the sources: the working ones in the sidebar, and
- * palette commands to connect, open and sync them.
+ * What the shell shows of the sources, which live in their projects: the
+ * projects with a source that needs attention (a quiet dot on their row in the
+ * sidebar), "Sources" for the palette's "Go to", and palette commands to
+ * connect, open and sync them.
  */
 export function useSourceShell(workspace: Workspace | undefined, pathname: string) {
   const { t } = useTranslation('sources')
   const navigate = useNavigate()
   const userId = useMe().data?.user.id
   const connections = useConnections(workspace?.id).data ?? []
+  const projects = useProjects(workspace?.id).data ?? []
   const ops = useConnectionOps()
-  if (!workspace) return { sources: [], commands: [], onAdd: undefined }
+  if (!workspace) return { attention: new Set<string>(), commands: [], place: undefined }
 
   const slug = workspace.slug
   const viewer = { role: workspace.role, kind: workspace.kind, userId }
   const canCreate = creatableScopes(workspace).length > 0
   const sorted = sortConnections(connections)
+  const attention = new Set(connections.filter(isFailing).map((item) => item.project_id))
+  // Inside a project the person may import into, a new source starts there.
+  const here = matchPath('/w/:workspace/p/:project/*', pathname)?.params.project
+  const startIn = targetProjects(projects).find((project) => project.slug === here)?.slug
 
-  const sources: SidebarSource[] = sorted.flatMap((connection) => {
-    const sync = sidebarSync(connection)
-    if (!sync) return []
-    const href = sourcePaths.connection(slug, connection.id)
-    return [
-      {
-        id: connection.id,
-        name: connection.name,
-        kind: connectorLook(connection.connector).hue,
-        href,
-        sync,
-        current: pathname === href.split('?')[0],
-      },
-    ]
-  })
+  const place: PlaceEntry | undefined = sourcesTab(workspace, connections, projects).shown
+    ? {
+        id: 'sources',
+        label: t('title'),
+        icon: <Plug aria-hidden />,
+        href: sourcePaths.list(slug),
+        keywords: ['sources', 'connections', 'connectors', 'fonti', 'connessioni'],
+      }
+    : undefined
 
   const group = t('palette.group')
   const commands: PaletteCommand[] = [
@@ -69,8 +55,8 @@ export function useSourceShell(workspace: Workspace | undefined, pathname: strin
             label: t('palette.connect'),
             group,
             icon: <Plus aria-hidden />,
-            keywords: ['connect', 'source', 'add', 'collega', 'fonte'],
-            onSelect: () => void navigate(sourcePaths.catalogue(slug)),
+            keywords: ['connect', 'source', 'add', 'collega', 'fonte', 'aggiungi'],
+            onSelect: () => void navigate(sourcePaths.catalogue(slug, startIn)),
           },
         ]
       : []),
@@ -80,7 +66,7 @@ export function useSourceShell(workspace: Workspace | undefined, pathname: strin
       group,
       icon: <Plug aria-hidden />,
       keywords: [connection.connector, connection.connector_name ?? ''],
-      onSelect: () => void navigate(sourcePaths.connection(slug, connection.id)),
+      onSelect: () => void navigate(connectionPath(slug, connection, projects)),
     })),
     ...sorted
       .filter((connection) => canManage(connection, viewer) && abilities(connection).sync)
@@ -94,9 +80,5 @@ export function useSourceShell(workspace: Workspace | undefined, pathname: strin
       })),
   ]
 
-  return {
-    sources: sources.slice(0, SIDEBAR_LIMIT),
-    commands,
-    onAdd: canCreate ? () => void navigate(sourcePaths.catalogue(slug)) : undefined,
-  }
+  return { attention, commands, place }
 }

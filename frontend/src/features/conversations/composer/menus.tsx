@@ -1,6 +1,6 @@
 import { SuggestionMenuController } from '@blocknote/react'
 import type { DefaultReactSuggestionItem, SuggestionMenuProps } from '@blocknote/react'
-import { Bot, FileText, Hash, Lock, Megaphone } from 'lucide-react'
+import { Bot, Hash, Lock, Megaphone } from 'lucide-react'
 import { useCallback, useEffect, useMemo } from 'react'
 import type { ReactElement, ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -10,6 +10,7 @@ import { Kbd } from '@/components/ui/Kbd'
 import { Spinner } from '@/components/ui/Spinner'
 import { iconSm } from '@/components/ui/icon'
 import { ItemIcon, ItemLevel, useTypeName } from '@/features/memories/marks'
+import { PageIcon } from '@/features/pages/PageIcon'
 import { useReferences } from '@/features/pages/editor/references'
 import { BoardIcon } from '@/features/whiteboards/BoardIcon'
 import { suggest, suggestionPlace } from '@/features/search/api'
@@ -20,6 +21,7 @@ import type { CommandInfo } from '../commands/parse'
 import { Glyph } from '../emoji/Glyph'
 import { searchEmoji, useEmojiSections } from '../emoji/data'
 import type { EmojiEntry } from '../emoji/data'
+import { AuthorAvatar } from '../message/author'
 import { PresenceDot } from '../presence/PresenceDot'
 import type { PeopleDirectory } from '../people'
 import { blocksToMarkdown } from './markdown'
@@ -142,6 +144,8 @@ interface MenusProps {
   channels: Conversation[]
   /** What can be typed after "/" at the start: built-in commands and those of the bots. */
   commands: CommandInfo[]
+  /** Syna can be asked here (composer/syna.ts): it comes first after "@". */
+  assistant: boolean
   onCount: MenuCount
 }
 
@@ -152,6 +156,7 @@ export function ComposerMenus({
   conversation,
   channels,
   commands,
+  assistant,
   onCount,
 }: MenusProps) {
   const { t } = useTranslation('conversations')
@@ -172,8 +177,29 @@ export function ComposerMenus({
 
   const getPeople = useCallback(
     async (query: string): Promise<MenuItem[]> => {
+      // "@Syna" typed in full and a question after it: nothing to pick, Enter sends (and the
+      // composer turns the words into the mention). Answered at once, so that a quick Enter
+      // never inserts what the menu showed a moment before.
+      if (assistant && /^syna\s/i.test(query)) return []
       const group = t('composer.people')
-      const found: MenuItem[] = people.people
+      const found: MenuItem[] = []
+      if (assistant && matches('Syna', query)) {
+        found.push({
+          key: 'syna',
+          title: 'Syna',
+          group: '',
+          icon: (
+            <AuthorAvatar
+              author={{ kind: 'assistant', name: 'Syna', icon: '', userId: null }}
+              size="sm"
+            />
+          ),
+          subtitle: t('composer.synaHelp'),
+          onItemClick: () => {},
+          insert: () => insert([{ type: 'synaMention', props: {} }]),
+        })
+      }
+      const named: MenuItem[] = people.people
         .filter((person) => person.status === 'active' && matches(person.name, query))
         .slice(0, 8)
         .map((person) => ({
@@ -187,7 +213,7 @@ export function ComposerMenus({
           group,
           icon: (
             <span className="relative">
-              <Avatar name={person.name} size="sm" decorative />
+              <Avatar name={person.name} userId={person.user_id} size="sm" decorative />
               <PresenceDot
                 presence={people.presence(person.user_id)}
                 paused={Boolean(people.paused(person.user_id))}
@@ -199,6 +225,7 @@ export function ComposerMenus({
           onItemClick: () => {},
           insert: () => insert([{ type: 'userMention', props: { userId: person.user_id } }]),
         }))
+      found.push(...named)
       if (conversation.kind !== 'direct') {
         for (const kind of ['here', 'everyone'] as const) {
           if (!matches(kind, query)) continue
@@ -232,7 +259,7 @@ export function ComposerMenus({
             icon: board ? (
               <BoardIcon className={cn(iconSm, 'text-fg-subtle')} />
             ) : page ? (
-              <FileText aria-hidden className={cn(iconSm, 'text-fg-subtle')} />
+              <PageIcon kind="doc" icon={item.icon} className={cn(iconSm, 'text-fg-subtle')} />
             ) : (
               <ItemIcon
                 item={{ kind: item.kind, source_type: item.source_type }}
@@ -271,7 +298,7 @@ export function ComposerMenus({
       }
       return found
     },
-    [people, conversation.kind, references, insert, t, typeName],
+    [people, conversation.kind, references, insert, t, typeName, assistant],
   )
 
   const getChannels = useCallback(

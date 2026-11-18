@@ -43,6 +43,9 @@ import { PersonName } from '@/features/account/status/PersonStatus'
 import { formatTime, fullMoment } from '../time'
 import type { TimelineMessage } from '../timeline'
 import { GuestTag } from '@/features/guests/GuestTag'
+import { AssistantBody } from '../assistant/AssistantBody'
+import { QuestionLine } from '../assistant/AnsweringRow'
+import { CallCard } from '@/features/calls/CallCard'
 import { Attachments } from './Attachments'
 import { AuthorAvatar, AuthorTag, authorOf } from './author'
 import { LinkPreviews } from './LinkPreviews'
@@ -115,12 +118,14 @@ export const MessageRow = memo(function MessageRow({
   )
   const time = formatTime(message.created_at, i18n.language)
   const canAct = !outgoing && !deleted
+  // A call message has no text of its own to edit or copy.
+  const editable = mine && !message.call
 
   function onKeyDown(event: React.KeyboardEvent) {
     if (event.target !== event.currentTarget || !canAct || event.metaKey || event.ctrlKey) return
     const keys: Record<string, (() => void) | undefined> = {
       r: !compact && context.openThread ? () => context.openThread!(message.id) : undefined,
-      e: mine && !archived ? () => onEditingChange(true) : undefined,
+      e: editable && !archived ? () => onEditingChange(true) : undefined,
       Delete: mine ? () => setConfirmDelete(true) : undefined,
       Backspace: mine ? () => setConfirmDelete(true) : undefined,
       p: () => actions.pin(message),
@@ -204,7 +209,7 @@ export const MessageRow = memo(function MessageRow({
             <IconButton label={t('actions.more')} icon={<MoreHorizontal aria-hidden />} />
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-56">
-            {mine ? (
+            {editable ? (
               <DropdownMenuItem
                 icon={<Pencil aria-hidden />}
                 shortcut="E"
@@ -216,7 +221,7 @@ export const MessageRow = memo(function MessageRow({
             <DropdownMenuItem icon={<Link2 aria-hidden />} shortcut="L" onSelect={copyLink}>
               {t('actions.copyLink')}
             </DropdownMenuItem>
-            {message.body ? (
+            {message.body && !message.call ? (
               <DropdownMenuItem
                 icon={<Copy aria-hidden />}
                 onSelect={() =>
@@ -344,14 +349,31 @@ export const MessageRow = memo(function MessageRow({
           <p className="mt-0.5 text-sm text-fg-subtle italic">{t('message.deleted')}</p>
         ) : (
           <>
-            {message.body ? (
+            {message.call ? (
+              <CallCard
+                call={message.call}
+                name={author}
+                createdAt={message.created_at}
+                showTime={grouped}
+                compact={compact}
+              />
+            ) : message.body ? (
               <div className="flex flex-wrap items-baseline gap-x-1.5">
-                <MessageBody
-                  body={message.body}
-                  withheld={message.withheld}
-                  me={people.me}
-                  className={cn('max-w-[68ch] min-w-0', compact && 'text-md')}
-                />
+                {writer.kind === 'assistant' ? (
+                  <AssistantBody
+                    body={message.body}
+                    withheld={message.withheld}
+                    me={people.me}
+                    className={cn('max-w-[68ch] min-w-0', compact && 'text-md')}
+                  />
+                ) : (
+                  <MessageBody
+                    body={message.body}
+                    withheld={message.withheld}
+                    me={people.me}
+                    className={cn('max-w-[68ch] min-w-0', compact && 'text-md')}
+                  />
+                )}
                 {message.edited_at ? <EditedMark message={message} /> : null}
               </div>
             ) : null}
@@ -383,6 +405,15 @@ export const MessageRow = memo(function MessageRow({
         ) : null}
         {!compact && message.reply_count > 0 && context.openThread ? (
           <ThreadLink message={message} context={context} />
+        ) : null}
+        {!compact && !message.thread_root_id && context.openThread ? (
+          <QuestionLine
+            messageId={message.id}
+            openThread={context.openThread}
+            onAskAgain={(body) =>
+              actions.send({ body, attachments: [], broadcast: false, previews: {} }, message.id)
+            }
+          />
         ) : null}
       </div>
       {tools}
@@ -483,6 +514,7 @@ function ThreadLink({ message, context }: { message: Message; context: RowContex
   const { t, i18n } = useTranslation('conversations')
   const people = message.reply_user_ids.slice(0, 3).map((id) => ({
     name: context.people.name(id) ?? t('people.someone'),
+    userId: id,
   }))
   return (
     <button

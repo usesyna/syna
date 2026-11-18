@@ -16,7 +16,7 @@ export function GroupLabel({ prop, groupKey }: { prop: Property; groupKey: Group
     const name = cells.userName(groupKey) ?? t('cell.someone')
     return (
       <span className="inline-flex items-center gap-1.5">
-        <Avatar name={name} size="xs" decorative />
+        <Avatar name={name} userId={groupKey} size="xs" decorative />
         {name}
       </span>
     )

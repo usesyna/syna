@@ -19,6 +19,8 @@ import type { Language } from '@/i18n'
 import { useTheme } from '@/lib/theme'
 import type { ThemePreference } from '@/lib/theme'
 import { useToast } from '@/lib/toast'
+import { MeetingLinkSection } from '@/features/calls/MeetingLinkSection'
+import { PhotoSection } from './avatar/PhotoSection'
 import { useChooseLanguage } from './language'
 import { AccountSection } from './Section'
 
@@ -34,12 +36,14 @@ export function ProfilePage() {
         {/* A new key starts the form from the saved name after it changes elsewhere. */}
         <ProfileForm key={user.name} user={user} />
       </AccountSection>
+      <PhotoSection user={user} />
       <AccountSection title={t('language.title')} lead={t('language.lead')}>
         <LanguageChoice user={user} />
       </AccountSection>
       <AccountSection title={t('appearance.title')} lead={t('appearance.lead')}>
         <ThemeChoice />
       </AccountSection>
+      <MeetingLinkSection />
     </div>
   )
 }
@@ -69,7 +73,7 @@ function ProfileForm({ user }: { user: User }) {
   return (
     <div className="grid max-w-96 gap-5">
       <div className="flex items-center gap-3">
-        <Avatar name={user.name} size="lg" decorative />
+        <Avatar name={user.name} photo={user.avatar_url ?? null} size="lg" decorative />
         <p className="min-w-0 text-sm">
           <span className="block font-medium break-all text-fg">{user.email}</span>
           <span className="text-fg-subtle">{t('profile.emailHelp')}</span>

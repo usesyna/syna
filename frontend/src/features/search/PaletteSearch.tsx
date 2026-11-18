@@ -1,9 +1,10 @@
-import { FileText, History, Search } from 'lucide-react'
+import { History, Search } from 'lucide-react'
 import { useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'
 import { iconSm } from '@/components/ui/icon'
 import { ItemIcon, useTypeName } from '@/features/memories/marks'
+import { PageIcon } from '@/features/pages/PageIcon'
 import type { PaletteCommand, PaletteSearchProps } from '@/features/shell/CommandPalette'
 import { useCurrentWorkspace } from '@/features/shell/WorkspaceContext'
 import { BoardIcon } from '@/features/whiteboards/BoardIcon'
@@ -73,7 +74,7 @@ export function PaletteSearch({ query, onResults }: PaletteSearchProps) {
         icon: board ? (
           <BoardIcon className={iconSm} />
         ) : page ? (
-          <FileText aria-hidden className={iconSm} />
+          <PageIcon kind="doc" icon={item.icon} className={iconSm} />
         ) : (
           <ItemIcon item={item} className={iconSm} />
         ),

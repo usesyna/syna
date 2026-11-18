@@ -76,6 +76,12 @@ export function describeEvent(
 
   switch (event.action) {
     case 'auth.sign_in': {
+      if (meta.method === 'passkey') {
+        if (!failed) return t('events.signInPasskey', { actor })
+        return email
+          ? t('events.signInPasskeyFailedAs', { email })
+          : t('events.signInPasskeyFailed')
+      }
       if (!failed) return t('events.signIn', { actor })
       const reason = text(meta.reason)
       return reason === 'deactivated'
@@ -107,6 +113,22 @@ export function describeEvent(
       return t('events.deactivate', { actor, email })
     case 'user.reactivate':
       return t('events.reactivate', { actor, email })
+    case 'user.set_avatar':
+      return t('events.setAvatar', { actor })
+    // Also when an account is deactivated, by whoever deactivated it.
+    case 'user.remove_avatar':
+      return t('events.removeAvatar', { actor })
+    case 'passkey.add':
+      return failed
+        ? t('events.passkeyAddFailed', { actor })
+        : t('events.passkeyAdd', { actor, name: text(meta.name) })
+    case 'passkey.rename':
+      return t('events.passkeyRename', { actor, from: text(meta.from), to: text(meta.to) })
+    case 'passkey.remove':
+      return t('events.passkeyRemove', { actor, name: text(meta.name) })
+    // Only from the command line, for a lost or stolen device.
+    case 'user.remove_passkeys':
+      return t('events.removePasskeys', { email })
     case 'job.retry':
       return t('events.jobRetry', { actor })
     case 'workspace.create':
@@ -210,6 +232,8 @@ export function describeEvent(
         : t('events.conversationArchiveAuto', { name: conversation })
     case 'conversation.unarchive':
       return t('events.conversationUnarchive', { actor, name: conversation })
+    case 'conversation.start_call':
+      return t('events.conversationCall', { actor, name: conversation, host: text(meta.host) })
     case 'conversation.change_level':
       return t('events.conversationLevel', {
         actor,

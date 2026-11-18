@@ -195,10 +195,13 @@
     "failed": "“{{name}}” couldn't be uploaded"
   },
   "icon": {
-    "label": "Page icon",
+    "label": "Icon",
     "add": "Add icon",
     "change": "Change icon",
-    "remove": "Remove icon"
+    "remove": "Remove",
+    "suggested": "Suggested",
+    "recent": "Recent",
+    "random": "Random"
   },
   "width": {
     "full": "Full width",

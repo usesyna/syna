@@ -1,13 +1,15 @@
 {
   "title": "Sources",
   "lead": "The tools your team already uses, connected to Syna and kept in sync. Each source imports into one project at one confidentiality level.",
+  "leadProject": "What feeds {{name}}: the tools connected to Syna that import into this project, kept in sync.",
   "home": {
     "connect": "Connect a source"
   },
   "empty": {
     "title": "Bring in what your team already writes",
     "body": "A source connects a tool like GitHub, Jira or Slack to Syna and keeps what it holds up to date, so answers can cite it. You choose what comes in, where it goes and who can read it.",
-    "askAdmin": "Sources are connected by workspace admins and editors. Ask one of them to connect the tools your team uses."
+    "askAdmin": "Sources are connected by workspace admins and editors. Ask one of them to connect the tools your team uses.",
+    "titleProject": "Nothing feeds {{name}} yet"
   },
   "overview": {
     "label": "Overview of the workspace sources",
@@ -104,6 +106,7 @@
   "catalogue": {
     "title": "Connect a source",
     "lead": "Pick the tool to connect. A few guided steps follow, and nothing is imported until you say so.",
+    "leadProject": "Pick the tool to connect to {{name}}. A few guided steps follow, and nothing is imported until you say so.",
     "pick": "Pick a tool to start",
     "search": "Search sources",
     "noMatch": "Nothing matches “{{query}}”.",
@@ -713,5 +716,9 @@
         "item_not_stored": "Nothing to do: it is tried again automatically. If it keeps failing, an operator finds the details in the server log."
       }
     }
+  },
+  "attention": {
+    "tooltip": "A source needs attention",
+    "label": "{{name}}: a source needs attention"
   }
 }

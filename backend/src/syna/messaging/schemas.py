@@ -180,6 +180,13 @@ class MentionOut(BaseModel):
     id: uuid.UUID | None = None
 
 
+class CallOut(BaseModel):
+    """A call started in the conversation: the link of the service it happens in."""
+
+    url: str = Field(description="An https link, opened as it is and never as markup.")
+    host: str = Field(description="Where the link leads, to show next to it (`meet.jit.si`).")
+
+
 class SystemEventOut(BaseModel):
     """What happened to the conversation, as data to translate. It carries no text: names
     of channels are never kept in a history."""
@@ -264,6 +271,11 @@ class MessageOut(BaseModel):
         description="Set when `author_kind` is `system`: what happened, for the client to "
         "translate. Such a message has no text, no author, no thread and no reactions that "
         "matter; it never notifies anyone and does not count as unread.",
+    )
+    call: CallOut | None = Field(
+        default=None,
+        description="Set on a call message (`body` is then the fixed text `started a call`): "
+        "the link to open in a new tab and its host. Null once the message is deleted.",
     )
     body: str | None = Field(
         description="Markdown. References are written `[[user:<id>]]`, `[[everyone]]`, "

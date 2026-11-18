@@ -29,9 +29,12 @@ import { SlashMenu } from './SlashMenu'
 import { slashMenuItems, suggestionMenus } from './suggestionMenus'
 import { editorTheme } from './theme'
 import type { CollaborativeEditorProps, PagePerson } from './types'
+import { collaborativeUndo } from './undo'
 
 // The XML fragment of the Yjs document the server reads (backend pages/document.py).
 const FRAGMENT = 'document-store'
+
+const EXTENSIONS = [...pageExtensions, collaborativeUndo()]
 
 interface AwarenessUser {
   id?: string
@@ -129,7 +132,7 @@ function BoundEditor({
   const editor = useCreateBlockNote(
     withCollaboration({
       schema: pageSchema,
-      extensions: pageExtensions,
+      extensions: EXTENSIONS,
       dictionary: dictionaryFor(language, t),
       dropCursor: pageDropCursor,
       uploadFile,

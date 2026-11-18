@@ -57,6 +57,31 @@ describe('describeEvent', () => {
     ).toBe('Ada Lovelace ha sospeso bob@x.com')
   })
 
+  it('says when a profile photo changed or went', () => {
+    expect(sentence(event('user.set_avatar', {}))).toBe('Ada Lovelace changed their profile photo')
+    expect(sentence(event('user.remove_avatar', {}), 'it')).toBe(
+      'Ada Lovelace ha tolto una foto del profilo',
+    )
+  })
+
+  it('tells a sign-in with a passkey and what happened to passkeys', () => {
+    expect(sentence(event('auth.sign_in', { method: 'passkey' }))).toBe(
+      'Ada Lovelace signed in with a passkey',
+    )
+    expect(sentence({ ...event('auth.sign_in', { method: 'passkey' }), outcome: 'failure' })).toBe(
+      'A sign-in with a passkey was refused',
+    )
+    expect(sentence(event('passkey.add', { name: 'MacBook' }))).toBe(
+      'Ada Lovelace added the passkey MacBook',
+    )
+    expect(sentence(event('passkey.rename', { from: 'Passkey', to: 'Phone' }), 'it')).toBe(
+      'Ada Lovelace ha rinominato una passkey da Passkey a Phone',
+    )
+    expect(sentence(event('user.remove_passkeys', { email: 'bob@x.com' }))).toBe(
+      'The passkeys of bob@x.com were removed from the command line',
+    )
+  })
+
   it('tells suspension from reactivation', () => {
     expect(sentence(event('member.change_status', { email: 'b@x.com', to: 'suspended' }))).toBe(
       'Ada Lovelace suspended b@x.com',

@@ -20,6 +20,7 @@ import { useProjectScope, useScopedTitle } from '@/features/projects/scope'
 import { TopBarSlot, useCurrentWorkspace } from '@/features/shell/WorkspaceContext'
 import { cn } from '@/lib/cn'
 import { formatNumber } from '@/lib/format'
+import { sourcePaths } from '@/features/sources/paths'
 import { paths } from '@/lib/paths'
 import { useInvalidateMemory, useMemoryItems, useWritableProjects } from './api'
 import type { MemoryItem } from './api'
@@ -375,7 +376,7 @@ function FirstRun({
                 </Button>
               ) : null}
               <Button asChild variant="secondary">
-                <Link to={paths.sources(workspace.slug)}>
+                <Link to={sourcePaths.list(workspace.slug, scope?.slug)}>
                   <Plug aria-hidden />
                   {t('empty.connect')}
                 </Link>

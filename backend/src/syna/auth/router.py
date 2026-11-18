@@ -8,7 +8,7 @@ from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, permissions
-from syna.auth import service, sso, two_step
+from syna.auth import passkey_routes, service, sso, two_step
 from syna.auth.models import SessionMethod, User
 from syna.auth.principal import (
     SESSION_COOKIE,
@@ -111,10 +111,15 @@ def _account_exists() -> ApiError:
 
 
 async def _log_in(
-    session: AsyncSession, response: Response, user_id: uuid.UUID, *, two_step: bool = False
+    session: AsyncSession,
+    response: Response,
+    user_id: uuid.UUID,
+    *,
+    two_step: bool = False,
+    method: SessionMethod = SessionMethod.PASSWORD,
 ) -> Me:
     """Open a browser session, commit, and return the profile of the user."""
-    token = await service.create_session(session, user_id, two_step=two_step)
+    token = await service.create_session(session, user_id, two_step=two_step, method=method)
     await session.commit()
     _set_session_cookie(response, token)
     principal = await principal_from_session_token(session, token)
@@ -553,6 +558,7 @@ async def list_sessions(
             id=row.id,
             created_at=row.created_at,
             expires_at=row.expires_at,
+            method=row.method,
             current=row.token_hash == current,
         )
         for row in await service.list_sessions(session, principal.user_id)
@@ -852,3 +858,8 @@ async def revoke_token(
 ) -> None:
     await service.delete_access_token(session, principal.user_id, token_id)
     await session.commit()
+
+
+# --- Passkeys ---------------------------------------------------------------
+
+router.include_router(passkey_routes.router)

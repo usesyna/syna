@@ -1,13 +1,15 @@
 {
   "title": "Fonti",
   "lead": "Gli strumenti che il tuo team usa già, collegati a Syna e tenuti sincronizzati. Ogni fonte importa in un solo progetto, a un solo livello di riservatezza.",
+  "leadProject": "Ciò che alimenta {{name}}: gli strumenti collegati a Syna che importano in questo progetto, tenuti sincronizzati.",
   "home": {
     "connect": "Collega una fonte"
   },
   "empty": {
     "title": "Porta dentro quello che il tuo team già scrive",
     "body": "Una fonte collega a Syna uno strumento come GitHub, Jira o Slack e ne tiene aggiornato il contenuto, così le risposte possono citarlo. Tu scegli cosa entra, dove va e chi può leggerlo.",
-    "askAdmin": "Le fonti vengono collegate dagli admin e dagli editor del workspace. Chiedi a uno di loro di collegare gli strumenti che usa il tuo team."
+    "askAdmin": "Le fonti vengono collegate dagli admin e dagli editor del workspace. Chiedi a uno di loro di collegare gli strumenti che usa il tuo team.",
+    "titleProject": "Ancora nessuna fonte alimenta {{name}}"
   },
   "overview": {
     "label": "Panoramica delle fonti del workspace",
@@ -104,6 +106,7 @@
   "catalogue": {
     "title": "Collega una fonte",
     "lead": "Scegli lo strumento da collegare. Seguono pochi passaggi guidati e non viene importato nulla finché non lo decidi tu.",
+    "leadProject": "Scegli lo strumento da collegare a {{name}}. Seguono pochi passaggi guidati e non viene importato nulla finché non lo decidi tu.",
     "pick": "Scegli uno strumento per iniziare",
     "search": "Cerca fonti",
     "noMatch": "Nessun risultato per «{{query}}».",
@@ -713,5 +716,9 @@
         "item_not_stored": "Non devi fare nulla: viene ritentato in automatico. Se continua a fallire, chi gestisce il server trova i dettagli nel log."
       }
     }
+  },
+  "attention": {
+    "tooltip": "Una fonte richiede attenzione",
+    "label": "{{name}}: una fonte richiede attenzione"
   }
 }

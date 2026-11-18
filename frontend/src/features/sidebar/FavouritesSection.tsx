@@ -255,7 +255,7 @@ function useDrawn(item: Favourite, workspace: Workspace): Drawn {
     icon:
       others.length === 1 ? (
         <span className="relative inline-flex">
-          <Avatar name={name} size="xs" decorative />
+          <Avatar name={name} userId={others[0]} size="xs" decorative />
           <PresenceDot
             presence={people.presence(others[0]!)}
             className="absolute -right-0.5 -bottom-0.5 size-1.75"

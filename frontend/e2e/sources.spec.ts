@@ -220,7 +220,8 @@ test('removing a source asks what happens to what it imported', async () => {
   const dialog = page.getByRole('dialog', { name: 'Remove “Deploys”?' })
   await expect(dialog.getByText('Keep them')).toBeVisible()
   await dialog.getByRole('button', { name: 'Remove source' }).click()
-  await expect(page).toHaveURL(new RegExp(`/w/${WORKSPACE}/sources$`))
+  // Back to the Sources tab of the project it fed.
+  await expect(page).toHaveURL(new RegExp(`/w/${WORKSPACE}/p/[^/]+/sources$`))
   await expect(page.getByText('“Deploys” removed', { exact: true })).toBeVisible()
 })
 

@@ -11,12 +11,13 @@ import { DotSeparator } from '@/components/ui/Citation'
 import { Skeleton } from '@/components/ui/Skeleton'
 import { Tooltip } from '@/components/ui/Tooltip'
 import { useShortcuts } from '@/features/memories/keys'
-import { TopBarSlot, useCurrentWorkspace, usePageTitle } from '@/features/shell/WorkspaceContext'
+import { useProjectScope, useScopedTitle } from '@/features/projects/scope'
+import { TopBarSlot, useCurrentWorkspace } from '@/features/shell/WorkspaceContext'
 import { cn } from '@/lib/cn'
 import { formatNumber } from '@/lib/format'
 import { useConnections, useOverview } from './api'
 import type { Connection, Overview } from './api'
-import { canManage, creatableScopes } from './access'
+import { canManage } from './access'
 import { Catalogue } from './CatalogPage'
 import { ConnectionActions } from './ConnectionActions'
 import { sortConnections } from './health'
@@ -24,7 +25,6 @@ import {
   ConnectorGlyph,
   HealthLabel,
   ProblemNote,
-  SourcesFrame,
   When,
   gutter,
   useConnectorName,
@@ -32,28 +32,46 @@ import {
   useNow,
 } from './parts'
 import { sourcePaths } from './paths'
+import { connectionPath, sourcesTab } from './scope'
 
+/**
+ * The Sources tab: on a project's page the sources that import into it, on "All
+ * projects" every source the person may see, each named with its project.
+ */
 export function SourcesPage() {
   const { t } = useTranslation('sources')
   const workspace = useCurrentWorkspace()
   const navigate = useNavigate()
+  const scope = useProjectScope()
   const connections = useConnections(workspace.id)
+  const projects = useProjects(workspace.id).data ?? []
   const isAdmin = workspace.kind === 'company' && isAdminRole(workspace.role)
-  const overview = useOverview(workspace.id, isAdmin)
-  const canCreate = creatableScopes(workspace).length > 0
-  usePageTitle(t('title'))
-  useShortcuts({ c: () => void navigate(sourcePaths.catalogue(workspace.slug)) }, canCreate)
+  const overview = useOverview(workspace.id, isAdmin && !scope)
+  const canCreate = sourcesTab(workspace, [], projects, scope ?? undefined).canAdd
+  const createPath = sourcePaths.catalogue(workspace.slug, scope?.slug)
+  useScopedTitle(t('title'))
+  useShortcuts({ c: () => void navigate(createPath) }, canCreate)
 
-  const list = connections.data ?? []
+  const list = (connections.data ?? []).filter(
+    (connection) => !scope || connection.project_id === scope.id,
+  )
   const empty = connections.isSuccess && list.length === 0
 
   return (
-    <SourcesFrame title={t('title')} lead={empty ? undefined : t('lead')}>
+    <div className="pb-16">
+      <header className={cn(gutter, 'pt-6')}>
+        <h2 className="sr-only">{t('title')}</h2>
+        {empty ? null : (
+          <p className="max-w-[62ch] text-sm text-fg-muted">
+            {scope ? t('leadProject', { name: scope.name }) : t('lead')}
+          </p>
+        )}
+      </header>
       {canCreate && !empty ? (
         <TopBarSlot slot="actions">
           <Tooltip content={t('home.connect')} shortcut="c">
             <Button asChild variant="primary" size="sm">
-              <Link to={sourcePaths.catalogue(workspace.slug)}>
+              <Link to={createPath}>
                 <Plus aria-hidden />
                 {t('home.connect')}
               </Link>
@@ -61,25 +79,27 @@ export function SourcesPage() {
           </Tooltip>
         </TopBarSlot>
       ) : null}
-      {connections.isPending ? (
-        <RowsLoading />
-      ) : connections.isError ? (
-        <div className={gutter}>
-          <LoadError
-            error={connections.error}
-            onRetry={connections.refetch}
-            className="p-0 sm:p-0"
-          />
-        </div>
-      ) : empty ? (
-        <EmptySources canCreate={canCreate} />
-      ) : (
-        <>
-          {isAdmin && overview.data ? <AdminOverview overview={overview.data} /> : null}
-          <ConnectionGroups connections={list} />
-        </>
-      )}
-    </SourcesFrame>
+      <div className={empty ? undefined : 'mt-6'}>
+        {connections.isPending ? (
+          <RowsLoading />
+        ) : connections.isError ? (
+          <div className={gutter}>
+            <LoadError
+              error={connections.error}
+              onRetry={connections.refetch}
+              className="p-0 sm:p-0"
+            />
+          </div>
+        ) : empty ? (
+          <EmptySources canCreate={canCreate} project={scope} />
+        ) : (
+          <>
+            {isAdmin && !scope && overview.data ? <AdminOverview overview={overview.data} /> : null}
+            <ConnectionGroups connections={list} scoped={Boolean(scope)} />
+          </>
+        )}
+      </div>
+    </div>
   )
 }
 
@@ -106,12 +126,14 @@ function RowsLoading() {
 }
 
 /** No connection yet: what a source is, and the catalogue right there. */
-function EmptySources({ canCreate }: { canCreate: boolean }) {
+function EmptySources({ canCreate, project }: { canCreate: boolean; project: Project | null }) {
   const { t } = useTranslation('sources')
   return (
     <div className={cn(gutter, 'grid gap-8')}>
       <div className="max-w-(--measure)">
-        <h2 className="font-display text-xl font-semibold tracking-heading">{t('empty.title')}</h2>
+        <h3 className="font-display text-xl font-semibold tracking-heading">
+          {project ? t('empty.titleProject', { name: project.name }) : t('empty.title')}
+        </h3>
         <p className="mt-1 text-fg-muted">{t('empty.body')}</p>
         {canCreate ? null : <p className="mt-3 text-sm text-fg-subtle">{t('empty.askAdmin')}</p>}
       </div>
@@ -167,7 +189,7 @@ const columns =
   'grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 @3xl:grid-cols-[minmax(0,1fr)_7.5rem_10rem_7.5rem_auto]'
 const row = 'col-span-full grid grid-cols-subgrid'
 
-function ConnectionGroups({ connections }: { connections: Connection[] }) {
+function ConnectionGroups({ connections, scoped }: { connections: Connection[]; scoped: boolean }) {
   const { t } = useTranslation('sources')
   const workspace = useCurrentWorkspace()
   const userId = useMe().data?.user.id
@@ -205,6 +227,7 @@ function ConnectionGroups({ connections }: { connections: Connection[] }) {
             levels={levels}
             now={now}
             manage={canManage(connection, viewer)}
+            scoped={scoped}
           />
         ))}
       </ul>
@@ -267,9 +290,11 @@ interface ConnectionRowProps {
   levels: Level[]
   now: number
   manage: boolean
+  /** On a project's tab: the project goes without saying. */
+  scoped: boolean
 }
 
-function ConnectionRow({ connection, projects, levels, now, manage }: ConnectionRowProps) {
+function ConnectionRow({ connection, projects, levels, now, manage, scoped }: ConnectionRowProps) {
   const { t, i18n } = useTranslation('sources')
   const workspace = useCurrentWorkspace()
   const connectorName = useConnectorName()
@@ -277,10 +302,9 @@ function ConnectionRow({ connection, projects, levels, now, manage }: Connection
   const { health } = connection
   const project = projects.find((item) => item.id === connection.project_id)
   const level = levels.find((item) => item.rank === connection.level_rank)
-  const href =
-    connection.state === 'draft' && manage
-      ? sourcePaths.draft(workspace.slug, connection.connector, connection.id)
-      : sourcePaths.connection(workspace.slug, connection.id)
+  const href = connectionPath(workspace.slug, connection, projects, {
+    draft: connection.state === 'draft' && manage,
+  })
   const items =
     connection.state !== 'draft'
       ? t('meta.items', {
@@ -318,7 +342,7 @@ function ConnectionRow({ connection, projects, levels, now, manage }: Connection
           <span className="flex min-w-0 items-center gap-1.5 text-xs text-fg-subtle">
             {[
               connectorName(connection.connector, connection.connector_name),
-              project?.name ?? t('target.unknownProject'),
+              scoped ? null : (project?.name ?? t('target.unknownProject')),
               connection.private ? t('target.onlyYou') : null,
             ]
               .filter(Boolean)

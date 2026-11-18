@@ -17,17 +17,18 @@ import { paths } from '@/lib/paths'
 import { useCustomEmoji, withCustomEmoji } from '../emoji/custom'
 import { usePeopleDirectory } from '../people'
 import { useChannelName } from '../names'
+import { SourceMarker } from '../assistant/SourceMarker'
 
 /*
  * The text of a message: Markdown, with references written `[[user:<id>]]`,
- * `[[channel:<id>]]`, `[[page:<id>]]`, `[[whiteboard:<id>]]`, `[[memory:<id>]]`, `[[everyone]]` and
- * `[[here]]` (backend messaging/references.py). References become links with
+ * `[[channel:<id>]]`, `[[page:<id>]]`, `[[whiteboard:<id>]]`, `[[memory:<id>]]`, `[[everyone]]`,
+ * `[[here]]` and `[[syna]]` (backend messaging/references.py). References become links with
  * a `syna:` address before the Markdown is read, and are drawn as chips.
  * Raw HTML is dropped and images are not loaded from the text.
  */
 
 const REFERENCE =
-  /\[\[(?:(user|channel|page|whiteboard|memory):([0-9a-fA-F-]{36})|(everyone|here))\]\]/g
+  /\[\[(?:(user|channel|page|whiteboard|memory):([0-9a-fA-F-]{36})|(everyone|here|syna))\]\]/g
 
 export function withReferenceLinks(body: string): string {
   return body.replace(REFERENCE, (_, kind: string | undefined, id: string, broadcast) =>
@@ -106,6 +107,9 @@ function makeComponents(me: string, emojiById: Map<string, { url: string }>): Co
         if (kind === 'whiteboard' && id) return <WhiteboardMentionView whiteboardId={id} />
         if (kind === 'memory' && id) return <MemoryCitationView itemId={id} />
         if (kind === 'everyone' || kind === 'here') return <Mention>@{kind}</Mention>
+        if (kind === 'syna') return <Mention>@Syna</Mention>
+        // A numbered citation of an answer of Syna (assistant/replies.ts).
+        if (kind === 'source' && id) return <SourceMarker itemId={id} number={children} />
         if (kind === 'emoji' && id) {
           const emoji = emojiById.get(id)
           return emoji ? (

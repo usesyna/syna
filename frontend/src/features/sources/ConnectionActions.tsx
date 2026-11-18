@@ -11,6 +11,7 @@ import {
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'
+import { useProjects } from '@/api/hooks'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { Button, IconButton } from '@/components/ui/Button'
 import type { ButtonProps } from '@/components/ui/Button'
@@ -24,8 +25,8 @@ import { useCurrentWorkspace } from '@/features/shell/WorkspaceContext'
 import { cn } from '@/lib/cn'
 import type { Connection } from './api'
 import { abilities } from './health'
-import { sourcePaths } from './paths'
 import { useConnectorName } from './parts'
+import { connectionPath } from './scope'
 import { useConnectionOps } from './useOps'
 import type { Op } from './useOps'
 
@@ -64,6 +65,7 @@ export function ConnectionActions({
   const { t } = useTranslation('sources')
   const navigate = useNavigate()
   const workspace = useCurrentWorkspace()
+  const projects = useProjects(workspace.id).data ?? []
   const ops = useConnectionOps()
   const [confirmFull, setConfirmFull] = useState(false)
   const can = abilities(connection)
@@ -78,7 +80,7 @@ export function ConnectionActions({
         size={size}
         className={primaryClassName}
         onClick={() =>
-          void navigate(sourcePaths.draft(workspace.slug, connection.connector, connection.id))
+          void navigate(connectionPath(workspace.slug, connection, projects, { draft: true }))
         }
       >
         {t('ops.continueSetup')}
@@ -166,9 +168,7 @@ export function ConnectionActions({
             {showOpen ? (
               <DropdownMenuItem
                 icon={<SquareArrowOutUpRight aria-hidden />}
-                onSelect={() =>
-                  void navigate(sourcePaths.connection(workspace.slug, connection.id))
-                }
+                onSelect={() => void navigate(connectionPath(workspace.slug, connection, projects))}
               >
                 {t('ops.open')}
               </DropdownMenuItem>

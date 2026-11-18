@@ -5,6 +5,7 @@ import type { FormEvent, ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'
 import { errorMessage } from '@/api/errors'
+import { useProjects } from '@/api/hooks'
 import type { Level, Project } from '@/api/hooks'
 import { ChoiceList } from '@/components/ChoiceList'
 import { FormAlert } from '@/components/FormAlert'
@@ -27,7 +28,6 @@ import { Input } from '@/components/ui/Input'
 import { useCurrentWorkspace } from '@/features/shell/WorkspaceContext'
 import { cn } from '@/lib/cn'
 import { formatNumber } from '@/lib/format'
-import { paths } from '@/lib/paths'
 import { useToast } from '@/lib/toast'
 import {
   decideUnrestricted,
@@ -50,6 +50,7 @@ import { actionText } from './fieldText'
 import { useSay } from './codes'
 import { WebhookHelper } from './Guide'
 import { When, useConnectorName, useNow } from './parts'
+import { sourcePaths } from './paths'
 import { SchemaForm, SecretForm, secretPayload } from './SchemaForm'
 import { fieldsOf, initialValues, stableJson, toPayload, validate } from './formModel'
 import type { FieldError, FormValues } from './formModel'
@@ -773,6 +774,7 @@ function RetargetDialog({
 function DangerZone({ connection }: { connection: Connection }) {
   const { t, i18n } = useTranslation('sources')
   const workspace = useCurrentWorkspace()
+  const projects = useProjects(workspace.id).data ?? []
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const invalidate = useInvalidateConnections()
@@ -785,7 +787,13 @@ function DangerZone({ connection }: { connection: Connection }) {
       forgetConnection(queryClient, connection)
       void invalidate(connection.workspace_id)
       notify({ title: t('delete.done', { name: connection.name }) })
-      void navigate(paths.sources(workspace.slug))
+      // Back to the Sources tab of the project it fed.
+      void navigate(
+        sourcePaths.list(
+          workspace.slug,
+          projects.find((project) => project.id === connection.project_id)?.slug,
+        ),
+      )
     },
   })
   const count = formatNumber(connection.health.item_count, i18n.language)

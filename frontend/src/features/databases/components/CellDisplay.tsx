@@ -157,7 +157,7 @@ export const CellDisplay = memo(function CellDisplay({
             const name = ctx.userName(id) ?? t('cell.someone')
             return (
               <span key={id} className="inline-flex min-w-0 items-center gap-1.5 text-fg-muted">
-                <Avatar name={name} size="xs" decorative />
+                <Avatar name={name} userId={id} size="xs" decorative />
                 <span className="truncate">{name}</span>
               </span>
             )

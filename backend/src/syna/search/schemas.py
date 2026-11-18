@@ -82,6 +82,10 @@ class SearchHitOut(BaseModel):
     snippet: list[SnippetPartOut] = Field(description="The best matching passage.")
     score: float
 
+    icon: str | None = Field(
+        default=None, description="The emoji of the page the item mirrors, when it has one."
+    )
+
     @classmethod
     def of(cls, hit: service.SearchHit) -> Self:
         fields = {name: getattr(hit, name) for name in cls.model_fields if name != "snippet"}
@@ -178,6 +182,10 @@ class SuggestionOut(BaseModel):
     private: bool
     origin: FactOrigin | None
     verified: bool
+
+    icon: str | None = Field(
+        default=None, description="The emoji of the page the item mirrors, when it has one."
+    )
 
     @classmethod
     def of(cls, suggestion: service.Suggestion) -> Self:

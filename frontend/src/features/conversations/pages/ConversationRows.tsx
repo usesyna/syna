@@ -50,7 +50,12 @@ export function ConversationRows({
               <span className="relative grid size-8 shrink-0 place-items-center rounded-md bg-muted text-fg-muted">
                 {conversation.kind !== 'channel' ? (
                   <>
-                    <Avatar name={title} size="lg" decorative />
+                    <Avatar
+                      name={title}
+                      userId={others.length === 1 ? others[0] : undefined}
+                      size="lg"
+                      decorative
+                    />
                     {others.length === 1 ? (
                       <PresenceDot
                         presence={people.presence(others[0]!)}
