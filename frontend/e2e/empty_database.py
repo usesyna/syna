@@ -1,0 +1,47 @@
+"""Empties the database of the end-to-end suite, as e2e/stack.py leaves it after the migrations.
+
+playwright.config.ts runs it when a test worker starts: Playwright starts one at the
+beginning of a run and a new one after every failure, so the retry of a spec starts
+where its first attempt started instead of meeting the workspaces, people and instance
+settings the failed attempt left behind. The servers keep running; the job queue's own
+tables are kept, since the worker of the stack holds rows in them.
+
+    uv run --directory ../backend python ../frontend/e2e/empty_database.py
+
+The database is ``SYNA_E2E_DATABASE`` (default ``syna_e2e``) on the server of
+``SYNA_DATABASE_URL``.
+"""
+
+import os
+
+import psycopg
+from psycopg import sql
+from sqlalchemy import make_url
+
+from syna.config import Settings
+
+DATABASE = os.environ.get("SYNA_E2E_DATABASE", "syna_e2e")
+
+
+def main() -> None:
+    server = make_url(Settings().database_url).set(drivername="postgresql", database=DATABASE)
+    with psycopg.connect(server.render_as_string(hide_password=False), autocommit=True) as db:
+        tables = [
+            sql.Identifier(schema, name)
+            for schema, name in db.execute(
+                "SELECT schemaname, tablename FROM pg_tables"
+                " WHERE schemaname NOT IN ('pg_catalog', 'information_schema')"
+                " AND tablename <> 'alembic_version' AND tablename NOT LIKE 'procrastinate%'"
+            )
+        ]
+        # A request of the API that holds a table must not leave the suite waiting forever.
+        db.execute("SET lock_timeout = '20s'")
+        # Without the triggers that keep the audit log append-only (the suite's own server).
+        db.execute("SET session_replication_role = replica")
+        db.execute(
+            sql.SQL("TRUNCATE {} RESTART IDENTITY CASCADE").format(sql.SQL(", ").join(tables))
+        )
+
+
+if __name__ == "__main__":
+    main()
