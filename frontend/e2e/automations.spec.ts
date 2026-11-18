@@ -155,17 +155,33 @@ test('the default rules are listed, waiting for a model, with the way to set one
   await expect(page.getByRole('heading', { name: 'No rules of your own yet' })).toBeVisible()
 })
 
+/** The server's answer to turning a rule on or off. */
+function ruleSaved(enabled: boolean) {
+  return page.waitForResponse(
+    async (response) =>
+      /\/automation-rules\/[0-9a-f-]+$/.test(response.url()) &&
+      response.request().method() === 'PATCH' &&
+      response.ok() &&
+      ((await response.json()) as { enabled: boolean }).enabled === enabled,
+  )
+}
+
 test('turning a rule off and on responds at once, and can be undone', async () => {
   const toggle = page.getByRole('switch', { name: 'Run “Summarise long items”' })
   await expect(toggle).toBeChecked()
   await toggle.click()
   await expect(toggle).not.toBeChecked()
   await expect(page.getByText('“Summarise long items” is off', { exact: true })).toBeVisible()
+  const undone = ruleSaved(true)
   await page.getByRole('button', { name: 'Undo' }).click()
   await expect(toggle).toBeChecked()
+  await undone
 
+  // The switch answers at once; the reload waits for the server to have it.
+  const off = ruleSaved(false)
   await toggle.click()
   await expect(toggle).not.toBeChecked()
+  await off
   await page.reload()
   await expect(page.getByRole('switch', { name: 'Run “Summarise long items”' })).not.toBeChecked()
   await page.getByRole('switch', { name: 'Run “Summarise long items”' }).click()
