@@ -15995,10 +15995,20 @@ export interface components {
        */
       conversation_groups: string[]
       /**
+       * Conversation Views
+       * @description The views at the top of the conversations section (threads, saved, scheduled) in their order.
+       */
+      conversation_views: string[]
+      /**
        * Conversations
        * @description Conversations in their order.
        */
       conversations: string[]
+      /**
+       * Hidden Conversation Views
+       * @description Hidden conversation views.
+       */
+      hidden_conversation_views: string[]
       /**
        * Hidden Conversations
        * @description Hidden conversations.
@@ -16046,10 +16056,20 @@ export interface components {
        */
       conversation_groups?: string[]
       /**
+       * Conversation Views
+       * @description The views at the top of the conversations section (threads, saved, scheduled) in their order.
+       */
+      conversation_views?: string[]
+      /**
        * Conversations
        * @description Conversations in their order.
        */
       conversations?: string[]
+      /**
+       * Hidden Conversation Views
+       * @description Hidden conversation views.
+       */
+      hidden_conversation_views?: string[]
       /**
        * Hidden Conversations
        * @description Hidden conversations.

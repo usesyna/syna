@@ -21661,6 +21661,16 @@
             "title": "Conversation Groups",
             "type": "array"
           },
+          "conversation_views": {
+            "description": "The views at the top of the conversations section (threads, saved, scheduled) in their order.",
+            "items": {
+              "pattern": "^[a-z0-9][a-z0-9_.-]{0,59}$",
+              "type": "string"
+            },
+            "maxItems": 500,
+            "title": "Conversation Views",
+            "type": "array"
+          },
           "conversations": {
             "description": "Conversations in their order.",
             "items": {
@@ -21669,6 +21679,16 @@
             },
             "maxItems": 500,
             "title": "Conversations",
+            "type": "array"
+          },
+          "hidden_conversation_views": {
+            "description": "Hidden conversation views.",
+            "items": {
+              "pattern": "^[a-z0-9][a-z0-9_.-]{0,59}$",
+              "type": "string"
+            },
+            "maxItems": 500,
+            "title": "Hidden Conversation Views",
             "type": "array"
           },
           "hidden_conversations": {
@@ -21763,7 +21783,9 @@
           "hidden_projects",
           "conversations",
           "hidden_conversations",
-          "conversation_groups"
+          "conversation_groups",
+          "conversation_views",
+          "hidden_conversation_views"
         ],
         "title": "SidebarLayoutData",
         "type": "object"
@@ -21782,6 +21804,16 @@
             "title": "Conversation Groups",
             "type": "array"
           },
+          "conversation_views": {
+            "description": "The views at the top of the conversations section (threads, saved, scheduled) in their order.",
+            "items": {
+              "pattern": "^[a-z0-9][a-z0-9_.-]{0,59}$",
+              "type": "string"
+            },
+            "maxItems": 500,
+            "title": "Conversation Views",
+            "type": "array"
+          },
           "conversations": {
             "description": "Conversations in their order.",
             "items": {
@@ -21790,6 +21822,16 @@
             },
             "maxItems": 500,
             "title": "Conversations",
+            "type": "array"
+          },
+          "hidden_conversation_views": {
+            "description": "Hidden conversation views.",
+            "items": {
+              "pattern": "^[a-z0-9][a-z0-9_.-]{0,59}$",
+              "type": "string"
+            },
+            "maxItems": 500,
+            "title": "Hidden Conversation Views",
             "type": "array"
           },
           "hidden_conversations": {
