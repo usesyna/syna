@@ -17,7 +17,7 @@
   "passkey": {
     "button": "Accedi con una passkey",
     "cancelled": "L'accesso è stato annullato. Riprova quando vuoi.",
-    "unknown": "Questa passkey qui non è conosciuta. Usane una che hai aggiunto al tuo account Syna, oppure accedi con email e password.",
+    "unknown": "Syna non riconosce questa passkey. Usane una che hai aggiunto al tuo account Syna, oppure accedi con email e password.",
     "unavailable": "Il browser non è riuscito a usare una passkey qui. Accedi con email e password."
   },
   "ssoError": {
