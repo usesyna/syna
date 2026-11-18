@@ -5,20 +5,27 @@ import uuid
 
 import pytest
 from psycopg.errors import DeadlockDetected
-from sqlalchemy import select, text
+from sqlalchemy import func, select, text, update
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.db import SessionLocal
+from syna.memory import service as memory
+from syna.messaging import mirror as message_mirror
+from syna.messaging import tasks as messaging_tasks
 from syna.messaging import unread
 from syna.messaging.models import Conversation
 from syna.pages import mirror as page_mirror
 from syna.pages import tasks as page_tasks
 from syna.pages.models import Page
 from syna.sample import service, tasks
+from syna.whiteboards import service as whiteboards
+from syna.whiteboards import tasks as whiteboard_tasks
+from syna.whiteboards.models import MirrorState, Whiteboard
 from syna.workspaces.models import Project, Workspace
 
 from .conftest import Api, wait_until_blocked
+from .messaging import create_channel, post
 from .search_support import install_embeddings, run_jobs
 
 
@@ -89,6 +96,88 @@ async def test_a_page_mirrored_while_its_sample_is_removed_does_not_deadlock(
     go_on.set()
     await job
     await removal
+    assert await db.get(Workspace, uuid.UUID(workspace_id)) is None
+
+
+async def removed_while_held(
+    workspace_id: str, monkeypatch: pytest.MonkeyPatch, module: object, name: str, job
+) -> None:
+    """Run ``job`` until it calls ``module.name`` (it holds its content rows then), remove
+    the sample meanwhile, then let the job go on: both must finish."""
+    holding, go_on = asyncio.Event(), asyncio.Event()
+    original = getattr(module, name)
+
+    async def held(*args, **kwargs):
+        holding.set()
+        await go_on.wait()
+        return await original(*args, **kwargs)
+
+    monkeypatch.setattr(module, name, held)
+    running = asyncio.create_task(job)
+    await asyncio.wait_for(holding.wait(), 5)
+
+    async def remove() -> None:
+        async with SessionLocal() as session:
+            await service.remove_sample_workspace(session, uuid.UUID(workspace_id))
+            await session.commit()
+
+    removal = asyncio.create_task(remove())
+    await wait_until_blocked(removal)
+    go_on.set()
+    await running
+    await removal
+
+
+async def test_a_whiteboard_mirrored_while_its_sample_is_removed_does_not_deadlock(
+    api: Api, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _, workspace_id = await loaded(api, db)
+    board_id = await db.scalar(
+        select(Whiteboard.id).where(Whiteboard.workspace_id == uuid.UUID(workspace_id)).limit(1)
+    )
+    assert board_id is not None
+    await db.execute(
+        update(Whiteboard).where(Whiteboard.id == board_id).values(mirror_state=MirrorState.PENDING)
+    )
+    await db.commit()
+
+    job = whiteboard_tasks.mirror.func(whiteboard_id=str(board_id))
+    await removed_while_held(workspace_id, monkeypatch, whiteboards, "_mirror", job)
+    assert await db.get(Workspace, uuid.UUID(workspace_id)) is None
+
+
+@pytest.mark.parametrize("rebuild", [False, True])
+async def test_a_conversation_mirrored_while_its_sample_is_removed_does_not_deadlock(
+    api: Api, db: AsyncSession, monkeypatch: pytest.MonkeyPatch, rebuild: bool
+) -> None:
+    owner, workspace_id = await loaded(api, db)
+    project_id = await db.scalar(
+        select(Project.id).where(
+            Project.workspace_id == uuid.UUID(workspace_id), Project.is_default
+        )
+    )
+    await db.rollback()
+    # A channel and a message of the owner: nothing the removal changes before the content
+    # (the accounts of the sample's people) is held by the job.
+    channel = await create_channel(owner, str(project_id), "race")
+    await post(owner, channel, "Written just before the removal")
+    conversation_id = uuid.UUID(channel["id"])
+    job = messaging_tasks.sync_memory.func(conversation_id=str(conversation_id))
+    if rebuild:
+        # Items to remove: what the rebuild starts with.
+        await job
+        await db.execute(
+            update(Conversation)
+            .where(Conversation.id == conversation_id)
+            .values(memory_rebuild_requested_at=func.now())
+        )
+        await db.commit()
+        job = messaging_tasks.sync_memory.func(conversation_id=str(conversation_id))
+        module, name = memory, "purge_connection_items"
+    else:
+        module, name = message_mirror, "_placement"
+
+    await removed_while_held(workspace_id, monkeypatch, module, name, job)
     assert await db.get(Workspace, uuid.UUID(workspace_id)) is None
 
 

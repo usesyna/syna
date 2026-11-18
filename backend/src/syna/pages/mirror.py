@@ -39,7 +39,8 @@ from syna.memory.models import MemoryItem, MemoryKind
 from syna.pages import references
 from syna.pages.models import Page, PageKind
 from syna.pages.service import _subtree
-from syna.workspaces.models import Project, Workspace
+from syna.workspaces import service as workspaces
+from syna.workspaces.models import Project
 
 __all__ = ["MIRROR_DELAY", "backfill", "sync_page"]
 
@@ -114,22 +115,17 @@ async def sync_page(session: AsyncSession, page_id: uuid.UUID) -> bool:
     locked, so an edit stored meanwhile waits and marks the page again.
     Returns False when the page no longer exists.
 
-    The workspace row is locked first (``FOR KEY SHARE``), as the removal of a
-    workspace does (``FOR UPDATE``): one waits for the other, instead of the
-    removal deleting the mirror while this holds the page it cascades to next.
+    The workspace row is locked first, as the removal of a workspace does
+    (``lock_workspace_of``): one waits for the other, instead of the removal
+    deleting the mirror while this holds the page it cascades to next.
     """
-    workspace_id = await session.scalar(
+    of_page = (
         select(Project.workspace_id)
         .join(Page, Page.project_id == Project.id)
         .where(Page.id == page_id)
     )
-    if workspace_id is None:
+    if not await workspaces.lock_workspace_of(session, of_page):
         return False
-    await session.execute(
-        select(Workspace.id)
-        .where(Workspace.id == workspace_id)
-        .with_for_update(read=True, key_share=True)
-    )
     page = (
         await session.execute(select(*_COLUMNS).where(Page.id == page_id).with_for_update())
     ).one_or_none()
