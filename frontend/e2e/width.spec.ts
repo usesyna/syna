@@ -94,8 +94,8 @@ test.beforeAll(async ({ browser }: { browser: Browser }) => {
 })
 
 test.afterAll(async () => {
-  await adaContext.close()
-  await viewerContext.close()
+  await adaContext?.close()
+  await viewerContext?.close()
 })
 
 test('an editor turns full width on, and a viewer sees the wide page without the switch', async () => {
