@@ -17342,6 +17342,219 @@
         "title": "PageWhiteboard",
         "type": "object"
       },
+      "PasskeyAssertion": {
+        "description": "What `navigator.credentials.get()` answered; byte values are base64url.",
+        "properties": {
+          "authenticator_data": {
+            "description": "`response.authenticatorData`.",
+            "maxLength": 4096,
+            "pattern": "^[A-Za-z0-9_-]+$",
+            "title": "Authenticator Data",
+            "type": "string"
+          },
+          "client_data": {
+            "description": "`response.clientDataJSON`.",
+            "maxLength": 8192,
+            "pattern": "^[A-Za-z0-9_-]+$",
+            "title": "Client Data",
+            "type": "string"
+          },
+          "credential_id": {
+            "description": "`rawId`.",
+            "maxLength": 1400,
+            "pattern": "^[A-Za-z0-9_-]+$",
+            "title": "Credential Id",
+            "type": "string"
+          },
+          "signature": {
+            "description": "`response.signature`.",
+            "maxLength": 2048,
+            "pattern": "^[A-Za-z0-9_-]+$",
+            "title": "Signature",
+            "type": "string"
+          },
+          "user_handle": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "pattern": "^[A-Za-z0-9_-]+$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`response.userHandle`.",
+            "title": "User Handle"
+          }
+        },
+        "required": [
+          "credential_id",
+          "client_data",
+          "authenticator_data",
+          "signature"
+        ],
+        "title": "PasskeyAssertion",
+        "type": "object"
+      },
+      "PasskeyConfirmation": {
+        "properties": {
+          "code": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A code from the authenticator app, or a recovery code. Required when two-step verification is on.",
+            "title": "Code"
+          },
+          "password": {
+            "title": "Password",
+            "type": "string"
+          }
+        },
+        "required": [
+          "password"
+        ],
+        "title": "PasskeyConfirmation",
+        "type": "object"
+      },
+      "PasskeyOptions": {
+        "properties": {
+          "options": {
+            "additionalProperties": true,
+            "description": "The `publicKey` options for `navigator.credentials.create()` or `.get()`, as JSON: byte values are base64url without padding.",
+            "title": "Options",
+            "type": "object"
+          }
+        },
+        "required": [
+          "options"
+        ],
+        "title": "PasskeyOptions",
+        "type": "object"
+      },
+      "PasskeyOut": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "last_used_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The last sign-in with it.",
+            "title": "Last Used At"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "synced": {
+            "description": "The authenticator says the passkey is backed up, so on several devices.",
+            "title": "Synced",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "created_at",
+          "last_used_at",
+          "synced"
+        ],
+        "title": "PasskeyOut",
+        "type": "object"
+      },
+      "PasskeyRegistration": {
+        "description": "What `navigator.credentials.create()` answered; byte values are base64url.",
+        "properties": {
+          "attestation_object": {
+            "description": "`response.attestationObject`.",
+            "maxLength": 65536,
+            "pattern": "^[A-Za-z0-9_-]+$",
+            "title": "Attestation Object",
+            "type": "string"
+          },
+          "client_data": {
+            "description": "`response.clientDataJSON`.",
+            "maxLength": 8192,
+            "pattern": "^[A-Za-z0-9_-]+$",
+            "title": "Client Data",
+            "type": "string"
+          },
+          "credential_id": {
+            "description": "`rawId`.",
+            "maxLength": 1400,
+            "pattern": "^[A-Za-z0-9_-]+$",
+            "title": "Credential Id",
+            "type": "string"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the person calls it.",
+            "title": "Name"
+          },
+          "transports": {
+            "description": "`response.getTransports()`.",
+            "items": {
+              "maxLength": 32,
+              "type": "string"
+            },
+            "maxItems": 8,
+            "title": "Transports",
+            "type": "array"
+          }
+        },
+        "required": [
+          "credential_id",
+          "client_data",
+          "attestation_object"
+        ],
+        "title": "PasskeyRegistration",
+        "type": "object"
+      },
+      "PasskeyRename": {
+        "properties": {
+          "name": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "PasskeyRename",
+        "type": "object"
+      },
       "PasswordChange": {
         "properties": {
           "current_password": {
@@ -21511,6 +21724,15 @@
         "title": "Seats",
         "type": "object"
       },
+      "SessionMethod": {
+        "enum": [
+          "password",
+          "oidc",
+          "passkey"
+        ],
+        "title": "SessionMethod",
+        "type": "string"
+      },
       "SessionOut": {
         "properties": {
           "created_at": {
@@ -21533,12 +21755,17 @@
             "format": "uuid",
             "title": "Id",
             "type": "string"
+          },
+          "method": {
+            "$ref": "#/components/schemas/SessionMethod",
+            "description": "How the person signed in."
           }
         },
         "required": [
           "id",
           "created_at",
           "expires_at",
+          "method",
           "current"
         ],
         "title": "SessionOut",
@@ -26303,6 +26530,100 @@
         ]
       }
     },
+    "/api/v1/auth/login/passkey/begin": {
+      "post": {
+        "description": "Start a sign-in with a passkey: the options for ``navigator.credentials.get()``.\n\nNo account is named: the authenticator offers the passkeys it holds for this\nsite. The challenge lasts five minutes and belongs to this browser: send the\nanswer to ``POST /auth/login/passkey/finish``.",
+        "operationId": "begin_passkey_sign_in",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PasskeyOptions"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many attempts: retry after `params.retry_after` seconds."
+          }
+        },
+        "summary": "Begin Passkey Sign In",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/login/passkey/finish": {
+      "post": {
+        "description": "Sign in with the answer of a passkey. The session records a second step.\n\nEvery refusal answers 401 ``auth.passkey_refused``: a challenge that is\nmissing, used, expired or of another browser, an unknown passkey, an answer\nthat does not verify or without the person verified by the device, a\nsignature counter that did not move forward, an account that cannot sign\nin. Failures are throttled per account and per address like those of the\npassword (429 ``auth.throttled``). A workspace that requires two-step\nverification still asks for the authenticator app.",
+        "operationId": "finish_passkey_sign_in",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasskeyAssertion"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Me"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many attempts: retry after `params.retry_after` seconds."
+          }
+        },
+        "summary": "Finish Passkey Sign In",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
     "/api/v1/auth/login/two-step": {
       "post": {
         "description": "Second step of a sign-in: the challenge and a code (or a recovery code) open the session.\n\nA wrong code answers 401 ``auth.invalid_code`` and the same challenge can be\ntried again; failures are throttled per account and per address (429). An\nexpired or used challenge answers 401 ``auth.two_step_challenge_invalid``:\nsign in again with the password.",
@@ -27123,6 +27444,427 @@
           }
         },
         "summary": "Start Single Sign On",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/passkeys": {
+      "get": {
+        "description": "The passkeys of the caller, oldest first.",
+        "operationId": "list_passkeys",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/PasskeyOut"
+                  },
+                  "title": "Response List Passkeys",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "List Passkeys",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/passkeys/registration/begin": {
+      "post": {
+        "description": "Start adding a passkey: the options for ``navigator.credentials.create()``.\n\nNeeds the password (422 ``auth.wrong_password``) and, with two-step\nverification on, a code (403 ``passkey.code_required``, 422\n``auth.invalid_code``); both are throttled like a sign-in. The challenge\nlasts five minutes and belongs to this browser and this session: send the\nanswer to ``POST /auth/passkeys/registration/finish``.",
+        "operationId": "begin_passkey_registration",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasskeyConfirmation"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PasskeyOptions"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many attempts: retry after `params.retry_after` seconds."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Begin Passkey Registration",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/passkeys/registration/finish": {
+      "post": {
+        "description": "Add the passkey the authenticator just made.\n\nThe challenge is used up by this request, whatever comes of it. It must be\nthe one this browser and this session started less than five minutes ago\n(409 ``passkey.registration_expired``); the answer must verify against it,\ncome from this site and say that the device verified the person (422\n``passkey.registration_refused``).",
+        "operationId": "finish_passkey_registration",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasskeyRegistration"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PasskeyOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Finish Passkey Registration",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/passkeys/{passkey_id}": {
+      "patch": {
+        "description": "Give a passkey of the caller another name.",
+        "operationId": "rename_passkey",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "passkey_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Passkey Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasskeyRename"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PasskeyOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Rename Passkey",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/passkeys/{passkey_id}/remove": {
+      "post": {
+        "description": "Remove a passkey of the caller: it no longer signs in.\n\nNeeds the password and, with two-step verification on, a code, as adding\none does. The sessions it opened stay open: end them with\n``DELETE /auth/sessions/{session_id}``.",
+        "operationId": "remove_passkey",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "passkey_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Passkey Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasskeyConfirmation"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many attempts: retry after `params.retry_after` seconds."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Remove Passkey",
         "tags": [
           "auth"
         ]
