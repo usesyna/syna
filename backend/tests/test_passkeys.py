@@ -1009,6 +1009,45 @@ async def test_a_deactivated_account_does_not_sign_in_with_its_passkey(
     assert (await sign_in(api.client(), device)).status_code == 200
 
 
+@pytest.mark.parametrize("meanwhile", ["deactivated", "passkey_removed"])
+async def test_a_sign_in_racing_a_deactivation_or_a_removal_opens_no_session(
+    meanwhile: str, api: Api, db: AsyncSession, world: World
+) -> None:
+    """The answer arrives while the account is being deactivated or the passkey removed:
+    the sign-in waits for the account, then sees what was done to it."""
+    device = Authenticator()
+    await add_passkey(world.editor, device)
+    browser = api.client()
+    options = await begin(browser)
+
+    if meanwhile == "deactivated":
+        await instance_users.update_user(
+            db, world.editor.id, is_active=False, is_instance_admin=None
+        )
+    else:
+        await db.execute(select(User.id).where(User.id == world.editor.id).with_for_update())
+        await db.execute(delete(Passkey))
+    answering = asyncio.create_task(
+        browser.post("/auth/login/passkey/finish", json=device.get(options))
+    )
+    await wait_until_blocked(answering)
+    assert not answering.done()
+    await db.commit()
+
+    assert_refused(await answering)
+    assert (await browser.get("/auth/me")).status_code == 401
+    assert (
+        await db.scalar(
+            select(func.count())
+            .select_from(UserSession)
+            .where(UserSession.method == SessionMethod.PASSKEY)
+        )
+        == 0
+    )
+    reason = "deactivated" if meanwhile == "deactivated" else "unknown_credential"
+    assert (await refusals(api, world.owner))[0]["reason"] == reason
+
+
 async def test_an_account_removed_for_good_loses_its_passkeys(
     api: Api, db: AsyncSession, world: World
 ) -> None:
