@@ -1,0 +1,105 @@
+[
+  {
+    "title": "Start",
+    "pages": [
+      "index",
+      "quick-start"
+    ]
+  },
+  {
+    "title": "Concepts",
+    "pages": [
+      "concepts/workspaces",
+      "concepts/access",
+      "concepts/trust-rules",
+      "concepts/memory",
+      "concepts/what-leaves"
+    ]
+  },
+  {
+    "title": "Run a server",
+    "pages": [
+      "operate/install",
+      "operate/model-providers",
+      "operate/single-sign-on",
+      "operate/security",
+      "operate/instance-admin",
+      "operate/troubleshooting"
+    ]
+  },
+  {
+    "title": "Use Syna",
+    "pages": [
+      "use/sidebar",
+      "use/account",
+      "use/conversations",
+      "use/notifications",
+      "use/pages",
+      "use/databases",
+      "use/whiteboards",
+      "use/comments",
+      "use/memory",
+      "use/review-and-health",
+      "use/search",
+      "use/ask",
+      "use/graph",
+      "use/captures",
+      "use/capture-and-import",
+      "use/exports",
+      "use/rules"
+    ]
+  },
+  {
+    "title": "Administer a workspace",
+    "pages": [
+      "admin/people",
+      "admin/projects-and-levels",
+      "admin/two-step",
+      "admin/guests",
+      "admin/bots-and-webhooks",
+      "admin/calls",
+      "admin/connections",
+      "admin/public-links",
+      "admin/models-and-usage",
+      "admin/automation-limits",
+      "admin/audit"
+    ]
+  },
+  {
+    "title": "Connectors",
+    "pages": [
+      "connectors/index",
+      "connectors/github",
+      "connectors/git",
+      "connectors/jira",
+      "connectors/confluence",
+      "connectors/linear",
+      "connectors/slack",
+      "connectors/google-drive",
+      "connectors/gmail",
+      "connectors/transcripts",
+      "connectors/webhook"
+    ]
+  },
+  {
+    "title": "Build on Syna",
+    "pages": [
+      "develop/agent-server",
+      "develop/api",
+      "develop/connectors"
+    ]
+  },
+  {
+    "title": "Reference",
+    "pages": [
+      "reference/configuration",
+      "reference/cli"
+    ]
+  },
+  {
+    "title": "Project",
+    "pages": [
+      "editions"
+    ]
+  }
+]

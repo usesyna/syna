@@ -1,0 +1,48 @@
+---
+title: What leaves the instance
+description: Where your data lives, which requests leave your server and why, and how the external processing ceiling keeps the most sensitive content away from model providers.
+---
+
+Syna runs on your server. Its data stays in two places you control, and it only contacts other systems for reasons you configure. The code contains no telemetry and no analytics.
+
+## Where the data lives
+
+- **The database**, PostgreSQL with pgvector: accounts, workspaces, pages, memory, search indexes, settings, the audit log and the usage ledger. Provider keys and connection secrets are stored encrypted with `SYNA_SECRET_KEY`.
+- **The file store**, a local directory: uploaded files and attachments. In the production stack it is the Docker volume `storage`.
+
+Both are part of every [backup](../operate/install.md#back-up-and-restore), together with the secret key.
+
+## Requests that leave the instance
+
+| To | When | What is sent |
+| --- | --- | --- |
+| The model provider of the workspace | Embedding content for search, answering a question, rewriting a follow-up question, running a rule that needs a model, testing the model settings | Text within the workspace's ceiling, as described below |
+| The sources of connections | Every sync, every webhook that needs the full object, every write-back action | The credentials of the connection and the requests its connector makes |
+| Your identity provider | Single sign-on | The standard authorization code flow with PKCE |
+| Anyone with a public link | When a workspace allows public links and someone publishes a page | The published pages, read-only |
+| Your mail server | Invitations and notification e-mails, when the operator configured SMTP | The e-mail; whether it carries message text follows the person's and the workspace's choice |
+| The push services of browsers | Push notifications to devices that turned them on | An encrypted notification; whether it carries message text follows the same choice |
+| Public web pages | A link posted in a conversation (for its preview) or captured without its text | A request for the page; only its title, description and site name are kept for a preview |
+| The events address of a bot | Events of the conversations the bot is in, when an admin set an address | Signed events of those conversations |
+
+A request to a destination someone chose, such as a model endpoint or a source, must use https and a public address. An operator can allow named hosts or address ranges on a private network: `SYNA_LLM_ALLOWED_HOSTS` for model servers, `SYNA_CONNECTOR_ALLOWED_HOSTS` for sources such as an internal Jira, `SYNA_OIDC_ALLOWED_HOSTS` for an identity provider. Calls to model providers never follow redirects.
+
+## The model provider
+
+Each workspace uses Anthropic or any OpenAI-compatible endpoint for answers and rules, and an OpenAI-compatible endpoint for embeddings. Instance defaults come from the environment; a workspace admin can choose different ones. A model server on your own network keeps every prompt inside it. See [Model providers](../operate/model-providers.md).
+
+Every completion and embedding goes through one gateway. It applies the ceiling, then writes a usage ledger entry: workspace, person, feature, model, tokens and estimated cost. No other part of the code talks to a provider.
+
+## The external processing ceiling
+
+A workspace can set the highest level that may be sent to its model provider. Content above it:
+
+- is never embedded, so it is found by its words only;
+- is never put in a prompt: Ask Syna leaves it out and says that readable sources were left out, without saying which;
+- is skipped by rules, which record the reason.
+
+The ceiling applies whatever the endpoint is, hosted or local. Raising or removing it needs a signed-in browser session and is recorded in the audit log. See [Models and usage](../admin/models-and-usage.md).
+
+## Without any model
+
+Syna works with no model key at all. Pages, databases, imports, connections and full-text search keep working. A search says that it matched words only, Ask Syna returns the best passages instead of an answer, and the rules that need a model wait until one is configured.
