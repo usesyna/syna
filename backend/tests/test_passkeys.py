@@ -662,6 +662,45 @@ async def test_the_session_that_adds_a_passkey_does_not_end_unseen(
     await db.rollback()
 
 
+async def begin_adding(actor: Actor, **confirmation: str) -> dict:
+    begun = await actor.client.post("/auth/passkeys/registration/begin", json=confirmation)
+    assert begun.status_code == 200, begun.text
+    return begun.json()["options"]
+
+
+async def finish_adding(actor: Actor, options: dict) -> Response:
+    return await actor.client.post(
+        "/auth/passkeys/registration/finish", json=Authenticator().create(options)
+    )
+
+
+def start_again(response: Response) -> bool:
+    """The answer of a registration whose challenge expired, was used or was started elsewhere."""
+    return response.status_code == 409 and response.json()["code"] == "passkey.registration_expired"
+
+
+async def test_a_new_password_drops_the_registrations_the_old_one_confirmed(
+    api: Api, db: AsyncSession
+) -> None:
+    """The session that changes the password stays open: what it began before, it began
+    with a password that is no longer the one of the account."""
+    owner = await api.setup()
+    options = await begin_adding(owner, password=PASSWORD)
+
+    changed = await owner.client.post(
+        "/auth/me/password",
+        json={"current_password": PASSWORD, "new_password": "a-brand-new-password"},
+    )
+    assert changed.status_code == 204, changed.text
+    assert (await owner.client.get("/auth/me")).status_code == 200
+
+    assert start_again(await finish_adding(owner, options))
+    assert await db.scalar(select(func.count()).select_from(Passkey)) == 0
+    # One begun with the new password is added.
+    options = await begin_adding(owner, password="a-brand-new-password")
+    assert (await finish_adding(owner, options)).status_code == 201
+
+
 async def test_a_person_has_at_most_twenty_passkeys_and_none_twice(
     api: Api, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
