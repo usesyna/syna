@@ -193,8 +193,10 @@ async def _ensure_room_to_keep(
             params={"limit": limit},
         )
     # Requests of several people in one workspace: the count holds under concurrency.
+    # FOR NO KEY UPDATE still excludes another request, but not the jobs that hold the
+    # workspace FOR KEY SHARE (the mirrors) and may wait for the requester's row next.
     await session.execute(
-        select(Workspace.id).where(Workspace.id == workspace_id).with_for_update()
+        select(Workspace.id).where(Workspace.id == workspace_id).with_for_update(key_share=True)
     )
     held = await session.scalar(
         select(func.count()).where(Export.workspace_id == workspace_id, _kept())
