@@ -19,6 +19,7 @@ def test_every_domain_is_discovered() -> None:
         "audit",
         "auth",
         "automations",
+        "avatars",
         "capture",
         "comments",
         "connections",
