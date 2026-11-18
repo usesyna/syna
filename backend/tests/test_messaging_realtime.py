@@ -620,6 +620,26 @@ async def test_status_changes_reach_exactly_the_people_who_see_the_person(
     assert not {"status.changed", "presence.changed"} & set(stored.all())
 
 
+async def test_status_changes_reach_a_workspace_that_requires_two_step(
+    world: World, streams: Streams, db: AsyncSession
+) -> None:
+    # The owner and the admin share only Acme; the viewer has not set two-step up.
+    await enrol(world.owner)
+    await enrol(world.admin)
+    required = await world.owner.client.patch(
+        f"/workspaces/{world.acme}/settings", json={"require_two_step": True}
+    )
+    assert required.status_code == 200, required.text
+    connected = await connect(streams, world.owner, world.viewer)
+
+    await world.admin.client.put("/auth/me/status", json={"text": "Lunch"})
+
+    frames = await received(db, connected)
+    changed = [f["data"]["user_id"] for f in frames["owner"] if f["type"] == "status.changed"]
+    assert changed == [str(world.admin.id)]
+    assert "status.changed" not in types(frames["viewer"])
+
+
 async def test_a_guest_who_can_no_longer_read_the_channel_gets_nothing_of_its_people(
     api: Api, world: World, streams: Streams, db: AsyncSession
 ) -> None:
