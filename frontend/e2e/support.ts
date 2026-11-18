@@ -55,9 +55,9 @@ export async function signInAdmin(request: APIRequestContext) {
 }
 
 /**
- * What sets apart the names an attempt of a serial spec creates: a retry runs the whole
- * story again from its `beforeAll`, while the workspace and people of the failed attempt
- * are still in the database (so does each run of `--repeat-each`). Empty on the first.
+ * What sets apart the names an attempt of a serial spec creates. A retry starts on an empty
+ * database (playwright.config.ts), but each run of `--repeat-each` runs the whole story again
+ * in the same worker, among the workspace and people of the run before. Empty on the first.
  */
 export function attemptSuffix(testInfo: TestInfo): string {
   const { repeatEachIndex, retry } = testInfo
