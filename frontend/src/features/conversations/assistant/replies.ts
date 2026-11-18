@@ -78,8 +78,7 @@ export function readReply(body: string): Reply {
 
 // A citation as the server writes it, `[[memory:<id>]]`, or a group of numbers it left as
 // the model wrote them, `[1, 2]`; with the space before it.
-const CITED =
-  /(!?)([ \t]*)(?:\[\[memory:([0-9a-fA-F-]{36})\]\]|\[(\d{1,3}(?:\s*[,;]\s*\d{1,3})*)\])/g
+const CITED = /(!?)[ \t]*(?:\[\[memory:([0-9a-fA-F-]{36})\]\]|\[(\d{1,3}(?:\s*[,;]\s*\d{1,3})*)\])/g
 
 /**
  * The answer with each citation as its number, a link `[n](syna:source/<id>)` that the
@@ -92,7 +91,7 @@ export function numberCitations(text: string, sources: Source[]): string {
   const chip = (number: number, id: string) => `[${number}](syna:source/${id})`
   return text.replace(
     CITED,
-    (whole, bang: string, space: string, id: string | undefined, group: string | undefined) => {
+    (whole, bang: string, id: string | undefined, group: string | undefined) => {
       let chips: string
       if (id !== undefined) {
         const number = numbers.get(id.toLowerCase())
