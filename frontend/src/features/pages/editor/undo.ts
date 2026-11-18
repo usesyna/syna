@@ -20,10 +20,15 @@ function rearm(manager: UndoManager): void {
   manager.doc.on('destroy', manager.destroy)
 }
 
+const onMac =
+  typeof navigator !== 'undefined' && /Mac|iP(hone|[oa]d)/.test(navigator.platform ?? '')
+
 /**
  * Undo and redo in an editor bound to a shared document: what this person did,
  * never what others or the server wrote. Keeps the undo manager armed for as
- * long as the editor is mounted.
+ * long as the editor is mounted, and on a Mac lets Control+Z and
+ * Shift+Control+Z do what Command+Z and Shift+Command+Z do (elsewhere Control
+ * is the key already).
  */
 export const collaborativeUndo = createExtension(({ editor }) => ({
   key: 'collaborativeUndo',
@@ -31,5 +36,9 @@ export const collaborativeUndo = createExtension(({ editor }) => ({
     const state = yUndoPluginKey.getState(editor.prosemirrorState) as
       { undoManager?: UndoManager } | undefined
     if (state?.undoManager) rearm(state.undoManager)
+  },
+  keyboardShortcuts: {
+    'Ctrl-z': () => onMac && editor.undo(),
+    'Shift-Ctrl-z': () => onMac && editor.redo(),
   },
 }))
