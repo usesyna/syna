@@ -701,6 +701,48 @@ async def test_a_new_password_drops_the_registrations_the_old_one_confirmed(
     assert (await finish_adding(owner, options)).status_code == 201
 
 
+@pytest.mark.parametrize("how", ["own_account", "command_line", "admin"])
+async def test_two_step_turned_off_drops_the_registrations_its_code_confirmed(
+    how: str, db: AsyncSession, world: World, clock: Clock
+) -> None:
+    """A registration confirmed with a code does not outlive the second step it came from."""
+    editor = world.editor
+    secret = await enrol(editor, clock)
+    options = await begin_adding(editor, password=PASSWORD, code=clock.code(secret))
+
+    if how == "own_account":
+        off = await editor.client.post(
+            "/auth/two-step/disable", json={"password": PASSWORD, "code": clock.code(secret)}
+        )
+        assert off.status_code == 204, off.text
+    elif how == "command_line":
+        await cli.reset_two_step(db, editor.email)
+        await db.commit()
+    else:
+        reset = await world.owner.client.post(
+            f"/instance/users/{editor.id}/two-step/reset", json={"password": PASSWORD}
+        )
+        assert reset.status_code == 204, reset.text
+
+    late = await finish_adding(editor, options)
+    if how == "admin":
+        # An admin's reset ends the sessions of the person, and what they began goes with them.
+        assert late.status_code == 401
+        login = await editor.client.post(
+            "/auth/login", json={"email": editor.email, "password": PASSWORD}
+        )
+        assert login.status_code == 200, login.text
+        late = await finish_adding(editor, options)
+    else:
+        # The session stays open.
+        assert (await editor.client.get("/auth/me")).status_code == 200
+    assert start_again(late)
+    assert await db.scalar(select(func.count()).select_from(Passkey)) == 0
+    # One begun afterwards, with what the account asks for now, is added.
+    options = await begin_adding(editor, password=PASSWORD)
+    assert (await finish_adding(editor, options)).status_code == 201
+
+
 async def test_a_person_has_at_most_twenty_passkeys_and_none_twice(
     api: Api, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
