@@ -21,7 +21,7 @@ import { iconSm } from '@/components/ui/icon'
 import { Tooltip } from '@/components/ui/Tooltip'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import type { Conversation } from '@/features/conversations/api'
-import { conversationTitle } from '@/features/conversations/names'
+import { conversationTitle, peerOf } from '@/features/conversations/names'
 import { usePeopleDirectory } from '@/features/conversations/people'
 import { waitingIn } from '@/features/conversations/sidebar/groups'
 import {
@@ -336,7 +336,7 @@ function HiddenConversations({
               <Hash aria-hidden className={iconSm} />
             )
           ) : (
-            <Avatar name={name} size="xs" decorative />
+            <Avatar name={name} userId={peerOf(conversation, people.me)} size="xs" decorative />
           )
         }
         name={name}

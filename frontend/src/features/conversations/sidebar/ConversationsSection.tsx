@@ -189,7 +189,7 @@ export function ConversationsSection({ workspace }: { workspace: Workspace }) {
     const icon =
       others.length === 1 ? (
         <span className="relative inline-flex">
-          <Avatar name={title} size="xs" decorative />
+          <Avatar name={title} userId={others[0]} size="xs" decorative />
           <PresenceDot
             presence={people.presence(others[0]!)}
             paused={Boolean(people.paused(others[0]!))}
