@@ -185,7 +185,8 @@ test('the @ menu offers Syna first; the thread shows it answering, then the answ
   await expect(answer).toContainText('Syna')
   // Its sources: a number in the text that opens what it cites, and the list below.
   const marker = answer.getByRole('link', { name: 'Source 1: Release plan' })
-  await expect(marker).toHaveText('1')
+  // The number shows alone; its brackets have no size, so that copied text reads "March 3[1].".
+  await expect(marker).toHaveText('[1]')
   await expect(marker).toHaveAttribute('href', /\/memories\//)
   await expect(answer.getByText('Sources', { exact: true })).toBeVisible()
   await expect(answer.getByRole('link', { name: /Release plan/ }).last()).toBeVisible()
