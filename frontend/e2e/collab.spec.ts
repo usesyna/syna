@@ -219,7 +219,7 @@ test.beforeAll(async ({ browser }) => {
 })
 
 test.afterAll(async () => {
-  await adaContext.close()
+  await adaContext?.close()
 })
 
 test('comment on selected text, and a collaborator sees the highlight live', async ({
