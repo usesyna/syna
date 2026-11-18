@@ -72,7 +72,7 @@ test.beforeAll(async ({ browser, request }) => {
 })
 
 test.afterAll(async () => {
-  await adaContext.close()
+  await adaContext?.close()
 })
 
 test('a person sees three entries at the top, All projects first, and no Favourites', async () => {

@@ -69,7 +69,7 @@ test.beforeAll(async ({ browser, request }) => {
 })
 
 test.afterAll(async () => {
-  await adaContext.close()
+  await adaContext?.close()
 })
 
 test('Saved dragged above Threads stays there, after a reload and on another device', async ({

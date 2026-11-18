@@ -43,7 +43,7 @@ test.beforeAll(async ({ browser }) => {
 })
 
 test.afterAll(async () => {
-  await context.close()
+  await context?.close()
 })
 
 test('enrol: password, QR code, first code, recovery codes that cannot be skipped', async () => {

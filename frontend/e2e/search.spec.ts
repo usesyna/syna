@@ -106,7 +106,7 @@ test.beforeAll(async ({ browser }, testInfo) => {
 })
 
 test.afterAll(async () => {
-  await context.close()
+  await context?.close()
 })
 
 test('search finds words as they are typed, narrows by source and opens a memory', async () => {
