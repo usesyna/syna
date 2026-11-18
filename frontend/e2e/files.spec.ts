@@ -94,9 +94,11 @@ test('upload from the dialog: level first, then progress, then the state of ever
   await page.getByRole('button', { name: 'Upload files' }).first().click()
 
   const dialog = page.getByRole('dialog', { name: 'Upload files' })
-  // The drop zone is a button: Enter opens the file picker.
-  await expect(dialog.getByRole('button', { name: /Drop files here/ })).toBeFocused()
+  // The drop zone is a button: Enter opens the file picker. The browser reports the picker
+  // only once the waiting has told it to: the waiting starts before the round trips of the
+  // focus check, not right before the key.
   const chooser = page.waitForEvent('filechooser')
+  await expect(dialog.getByRole('button', { name: /Drop files here/ })).toBeFocused()
   await page.keyboard.press('Enter')
   await (await chooser).setFiles([policy, scan, notes, broken])
 
