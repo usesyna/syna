@@ -743,6 +743,22 @@ async def test_two_step_turned_off_drops_the_registrations_its_code_confirmed(
     assert (await finish_adding(editor, options)).status_code == 201
 
 
+async def test_two_step_turned_on_drops_the_registrations_a_password_alone_confirmed(
+    api: Api, db: AsyncSession, clock: Clock
+) -> None:
+    """Begun when the password was enough, answered when a code is asked for as well."""
+    owner = await api.setup()
+    options = await begin_adding(owner, password=PASSWORD)
+
+    secret = await enrol(owner, clock)
+
+    assert start_again(await finish_adding(owner, options))
+    assert await db.scalar(select(func.count()).select_from(Passkey)) == 0
+    # One begun afterwards, with the code the account now asks for, is added.
+    options = await begin_adding(owner, password=PASSWORD, code=clock.code(secret))
+    assert (await finish_adding(owner, options)).status_code == 201
+
+
 async def test_a_person_has_at_most_twenty_passkeys_and_none_twice(
     api: Api, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:

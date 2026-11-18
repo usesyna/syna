@@ -102,6 +102,9 @@ async def enable(session: AsyncSession, user: User, code: str) -> list[str] | No
     user.totp_last_step = step
     user.two_step_enabled_at = datetime.now(UTC)
     await session.flush()
+    # A passkey being added was confirmed with the password alone: from now on that
+    # takes a code as well, so it starts again.
+    await passkeys.forget_registrations(session, user.id)
     return await _new_recovery_codes(session, user)
 
 
