@@ -34,7 +34,8 @@ test('the name is changed from the profile', async () => {
   await page.goto('/account')
   await expect(page.getByRole('main').getByText(eva.email)).toBeVisible()
   await page.getByRole('textbox', { name: 'Name' }).fill('Eva Brown')
-  await page.getByRole('button', { name: 'Save' }).click()
+  // The meeting link below has its own Save.
+  await page.getByRole('region', { name: 'Profile' }).getByRole('button', { name: 'Save' }).click()
   await expect(page.getByText('Name saved', { exact: true })).toBeVisible()
   await expect(page.getByText('Eva Brown').first()).toBeVisible()
 })
