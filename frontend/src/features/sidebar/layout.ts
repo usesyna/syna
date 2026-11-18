@@ -26,8 +26,8 @@ export interface SidebarLayout {
   conversations: string[]
   hidden_conversations: string[]
   conversation_groups: string[]
-  conversation_views: string[]
-  hidden_conversation_views: string[]
+  conversation_views: ConversationViewKey[]
+  hidden_conversation_views: ConversationViewKey[]
 }
 
 export const EMPTY_LAYOUT: SidebarLayout = {
@@ -199,11 +199,14 @@ export function arrange(defaults: SidebarDefaults, layout: SidebarLayout): Arran
       conversations: prune(layout.conversations, conversationIds),
       hidden_conversations: prune(layout.hidden_conversations, conversationIds),
       conversation_groups: prune(layout.conversation_groups, groupKeys),
-      conversation_views: prune(layout.conversation_views, defaults.conversationViews),
+      conversation_views: prune(
+        layout.conversation_views,
+        defaults.conversationViews,
+      ) as ConversationViewKey[],
       hidden_conversation_views: prune(
         layout.hidden_conversation_views,
         defaults.conversationViews,
-      ),
+      ) as ConversationViewKey[],
     },
   }
 }

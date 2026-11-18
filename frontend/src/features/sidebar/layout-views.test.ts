@@ -47,7 +47,11 @@ describe('conversation views', () => {
   it('drop the keys this app does not know from the layout to save, like tool entries', () => {
     const result = arrange(
       defaults,
-      layout({ conversation_views: ['later', 'saved'], hidden_conversation_views: ['later'] }),
+      // A word of a newer app, stored before this one: the server keeps only the three it knows.
+      layout({
+        conversation_views: ['later', 'saved'] as string[] as SidebarLayout['conversation_views'],
+        hidden_conversation_views: ['later'] as string[] as SidebarLayout['conversation_views'],
+      }),
     )
     expect(result.conversationViews.visible).toEqual(['threads', 'saved', 'scheduled'])
     expect(result.layout.conversation_views).toEqual(['saved'])
