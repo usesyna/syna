@@ -1,6 +1,13 @@
 import { execFileSync } from 'node:child_process'
 import { expect } from '@playwright/test'
-import type { APIRequestContext, Browser, BrowserContext, Locator, Page } from '@playwright/test'
+import type {
+  APIRequestContext,
+  Browser,
+  BrowserContext,
+  Locator,
+  Page,
+  TestInfo,
+} from '@playwright/test'
 import { totp } from './totp'
 
 // Must match e2e/stack.py.
@@ -45,6 +52,16 @@ export async function signInAdmin(request: APIRequestContext) {
     })
     expect(login.ok()).toBe(true)
   }
+}
+
+/**
+ * What sets apart the names an attempt of a serial spec creates: a retry runs the whole
+ * story again from its `beforeAll`, while the workspace and people of the failed attempt
+ * are still in the database (so does each run of `--repeat-each`). Empty on the first.
+ */
+export function attemptSuffix(testInfo: TestInfo): string {
+  const { repeatEachIndex, retry } = testInfo
+  return repeatEachIndex || retry ? `-${repeatEachIndex}-${retry}` : ''
 }
 
 /** A company workspace owned by whoever `request` is signed in as. */

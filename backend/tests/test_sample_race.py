@@ -12,7 +12,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from syna.db import SessionLocal
 from syna.messaging import unread
 from syna.messaging.models import Conversation
+from syna.pages import mirror as page_mirror
+from syna.pages import tasks as page_tasks
+from syna.pages.models import Page
 from syna.sample import service, tasks
+from syna.workspaces.models import Project, Workspace
 
 from .conftest import Api, wait_until_blocked
 from .search_support import install_embeddings, run_jobs
@@ -47,6 +51,45 @@ async def test_a_sample_is_removed_while_its_jobs_are_running(
     assert removed.status_code == 204, removed.text
     await run_jobs()
     assert (await owner.client.get("/sample-workspace")).json()["sample"] is None
+
+
+async def test_a_page_mirrored_while_its_sample_is_removed_does_not_deadlock(
+    api: Api, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The job holds its page and is about to refresh the mirror when the removal starts:
+    the removal waits for the job instead of deleting the mirror under it."""
+    _, workspace_id = await loaded(api, db)
+    page_id = await db.scalar(
+        select(Page.id)
+        .join(Project, Project.id == Page.project_id)
+        .where(Project.workspace_id == uuid.UUID(workspace_id))
+        .limit(1)
+    )
+    await db.rollback()
+    assert page_id is not None
+    holding, go_on = asyncio.Event(), asyncio.Event()
+    mirror_now = page_mirror._mirror
+
+    async def held(session: AsyncSession, page) -> None:
+        holding.set()
+        await go_on.wait()
+        await mirror_now(session, page)
+
+    monkeypatch.setattr(page_mirror, "_mirror", held)
+    job = asyncio.create_task(page_tasks.sync_memory.func(page_id=str(page_id)))
+    await asyncio.wait_for(holding.wait(), 5)
+
+    async def remove() -> None:
+        async with SessionLocal() as session:
+            await service.remove_sample_workspace(session, uuid.UUID(workspace_id))
+            await session.commit()
+
+    removal = asyncio.create_task(remove())
+    await wait_until_blocked(removal)
+    go_on.set()
+    await job
+    await removal
+    assert await db.get(Workspace, uuid.UUID(workspace_id)) is None
 
 
 @pytest.mark.parametrize(("lost", "expected"), [(1, 204), (2, 204), (3, 409)])

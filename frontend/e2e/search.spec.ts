@@ -1,13 +1,14 @@
 import { execFileSync } from 'node:child_process'
 import { expect, test } from '@playwright/test'
 import type { APIRequestContext, Browser, BrowserContext, Page } from '@playwright/test'
+import { attemptSuffix, createWorkspace } from './support'
 
 // Must match e2e/stack.py.
 const SETUP_TOKEN = 'e2e-setup-token'
 const ada = { name: 'Ada Lovelace', email: 'ada@example.com', password: 'analytical-engine' }
 // Mae reads the workspace up to Public only.
 const mae = { name: 'Mae Jemison', email: 'mae@example.com', password: 'endeavour-1992' }
-const WORKSPACE = 'search-lab'
+let WORKSPACE = 'search-lab'
 const PUBLIC = 0
 const INTERNAL = 10
 
@@ -48,9 +49,7 @@ async function signIn(request: APIRequestContext) {
 }
 
 async function seed(browser: Browser, request: APIRequestContext) {
-  const workspace = await (
-    await request.post('/api/v1/workspaces', { data: { name: 'Search Lab', slug: WORKSPACE } })
-  ).json()
+  const workspace = await createWorkspace(request, 'Search Lab', WORKSPACE)
   workspaceId = workspace.id
   const project = await (
     await request.post(`/api/v1/workspaces/${workspace.id}/projects`, {
@@ -97,7 +96,9 @@ async function seed(browser: Browser, request: APIRequestContext) {
   await other.close()
 }
 
-test.beforeAll(async ({ browser }) => {
+test.beforeAll(async ({ browser }, testInfo) => {
+  WORKSPACE = `search-lab${attemptSuffix(testInfo)}`
+  mae.email = `mae${attemptSuffix(testInfo)}@example.com`
   context = await browser.newContext()
   page = await context.newPage()
   await signIn(context.request)
@@ -138,9 +139,14 @@ test('search finds words as they are typed, narrows by source and opens a memory
     results.getByRole('link', { name: 'Signing keys rotate every 90 days' }),
   ).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Source: Jira' })).toBeVisible()
+  // The menu gives the focus back to its button when it has finished closing, and the
+  // list shows the narrowed results: only then is the keyboard where the next steps say.
+  await expect(page.getByRole('menu')).toHaveCount(0)
+  await expect(results.getByRole('link').first()).toHaveAccessibleName(/ATL-142/)
 
   // The keyboard goes from the field to the results, and Enter opens one beside them.
   await field.focus()
+  await expect(field).toBeFocused()
   await page.keyboard.press('ArrowDown')
   await expect(results.getByRole('link', { name: /ATL-142/ })).toBeFocused()
   await page.keyboard.press('Enter')

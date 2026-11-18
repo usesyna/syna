@@ -423,7 +423,7 @@ def test_a_client_that_reads_too_slowly_is_disconnected() -> None:
 
 
 async def test_events_fan_out_to_the_connections_of_every_process(
-    streams: Streams, world: World, db: AsyncSession
+    streams: Streams, world: World, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     other_process = realtime.Hub()
     application = FastAPI()
@@ -437,12 +437,23 @@ async def test_events_fan_out_to_the_connections_of_every_process(
         there = await streams.connect(world.admin, url=f"{url}/realtime")
         elsewhere = await streams.connect(world.outsider, url=f"{url}/realtime")
         acme = realtime.to_workspace(uuid.UUID(world.acme))
+        # As on a busy machine: the hubs read their notifications only once all were sent.
+        sent = asyncio.Event()
+        for hub_ in (realtime.hub, other_process):
+            handle = hub_._on_notification
+
+            async def held(message: dict, handle=handle) -> None:
+                await sent.wait()
+                await handle(message)
+
+            monkeypatch.setattr(hub_, "_on_notification", held)
 
         first = await publish(db, "test.first", acme)
         await realtime.publish_ephemeral(db, "test.typing", {"n": 1}, acme)
         await db.commit()
         second = await publish(db, "test.second", acme)
         await publish(db, "test.end", everyone(world))
+        sent.set()
 
         for stream_ in (here, there):
             frames = await stream_.until("test.end")
