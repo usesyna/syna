@@ -16361,9 +16361,9 @@ export interface components {
       conversation_groups: string[]
       /**
        * Conversation Views
-       * @description The views at the top of the conversations section (threads, saved, scheduled) in their order.
+       * @description The views at the top of the conversations section in their order.
        */
-      conversation_views: string[]
+      conversation_views: ('threads' | 'saved' | 'scheduled')[]
       /**
        * Conversations
        * @description Conversations in their order.
@@ -16373,7 +16373,7 @@ export interface components {
        * Hidden Conversation Views
        * @description Hidden conversation views.
        */
-      hidden_conversation_views: string[]
+      hidden_conversation_views: ('threads' | 'saved' | 'scheduled')[]
       /**
        * Hidden Conversations
        * @description Hidden conversations.
@@ -16422,9 +16422,9 @@ export interface components {
       conversation_groups?: string[]
       /**
        * Conversation Views
-       * @description The views at the top of the conversations section (threads, saved, scheduled) in their order.
+       * @description The views at the top of the conversations section in their order.
        */
-      conversation_views?: string[]
+      conversation_views?: ('threads' | 'saved' | 'scheduled')[]
       /**
        * Conversations
        * @description Conversations in their order.
@@ -16434,7 +16434,7 @@ export interface components {
        * Hidden Conversation Views
        * @description Hidden conversation views.
        */
-      hidden_conversation_views?: string[]
+      hidden_conversation_views?: ('threads' | 'saved' | 'scheduled')[]
       /**
        * Hidden Conversations
        * @description Hidden conversations.
