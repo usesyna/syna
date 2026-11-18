@@ -285,10 +285,8 @@ class Hub:
                     await connection.execute(f"LISTEN {CHANNEL}")
                     if listening.is_set():
                         # Back after a lost connection: a revocation sent meanwhile was not
-                        # heard, so what waits for every stream is checked again, then the
-                        # stored events missed are caught up with.
-                        for waiting in self.connections():
-                            waiting.revoke()
+                        # heard. Then the stored events missed are caught up with.
+                        self._recheck_all()
                         await self._dispatch_stored()
                     else:
                         async with SessionLocal() as session:
@@ -328,6 +326,12 @@ class Hub:
             for connection in self.connections(uuid.UUID(message["user_id"])):
                 connection.close(CLOSE_TRY_AGAIN, "Reconnect")
 
+    def _recheck_all(self) -> None:
+        """Access may have changed without the listener hearing of it: what waits for every
+        stream is checked again against the access of now when it is written."""
+        for connection in self.connections():
+            connection.revoke()
+
     async def _dispatch_retrying(self, until: int) -> None:
         """Deliver the stored events up to ``until``, trying again after a pause when that
         fails: no later notification is sure to come for them. The notifications that
@@ -338,6 +342,8 @@ class Hub:
                 await self._dispatch_stored(until=until)
                 return
             except Exception:
+                # A revocation may be waiting behind this notification, unheard.
+                self._recheck_all()
                 if attempt == _DISPATCH_ATTEMPTS:
                     raise
                 logger.exception("Could not deliver the stored realtime events: trying again")

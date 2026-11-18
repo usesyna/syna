@@ -2,8 +2,10 @@
 
 import asyncio
 import base64
+import contextlib
 import json
 import uuid
+from collections.abc import Iterator
 from datetime import timedelta
 
 import pytest
@@ -279,34 +281,36 @@ async def test_a_listener_whose_catch_up_fails_keeps_listening(
     assert failures == [None]
 
 
-async def test_frames_waiting_when_the_listener_comes_back_are_checked_again(
-    streams: Streams, world: World, db: AsyncSession
-) -> None:
-    """A revocation while the listener was away is not heard: what waits for a stream is
-    checked again as after one."""
-    from syna.realtime.hub import _write
-    from syna.workspaces.models import MembershipStatus, WorkspaceMember
-
-    owner = await streams.connect(world.owner)
-    # A slow stream of the editor, with a frame of Acme still waiting.
+@contextlib.contextmanager
+def slow_stream(world: World) -> Iterator[Connection]:
+    """A stream of the editor that nobody writes yet, with a frame of Acme waiting."""
     waiting = Connection(Principal(user_id=world.editor.id), "hash")
+    waiting.send('{"type":"test.acme"}', None, realtime.to_workspace(uuid.UUID(world.acme)))
     realtime.hub._connections[world.editor.id] = {waiting}
     try:
-        waiting.send('{"type":"test.acme"}', None, realtime.to_workspace(uuid.UUID(world.acme)))
-        await cut_off(db)
-        await db.execute(
-            update(WorkspaceMember)
-            .where(
-                WorkspaceMember.workspace_id == uuid.UUID(world.acme),
-                WorkspaceMember.user_id == world.editor.id,
-            )
-            .values(status=MembershipStatus.SUSPENDED)
-        )
-        await db.commit()
-        await publish(db, "test.back", realtime.to_users([world.owner.id]))
-        await owner.expect("test.back")
+        yield waiting
     finally:
         realtime.hub._connections.pop(world.editor.id)
+
+
+async def suspend_editor(db: AsyncSession, world: World) -> None:
+    """Remove the editor's access to Acme without telling the streams."""
+    from syna.workspaces.models import MembershipStatus, WorkspaceMember
+
+    await db.execute(
+        update(WorkspaceMember)
+        .where(
+            WorkspaceMember.workspace_id == uuid.UUID(world.acme),
+            WorkspaceMember.user_id == world.editor.id,
+        )
+        .values(status=MembershipStatus.SUSPENDED)
+    )
+    await db.commit()
+
+
+async def written(connection: Connection) -> list[str]:
+    """What the stream's writer sends of the frames waiting now."""
+    from syna.realtime.hub import _write
 
     class Socket:
         def __init__(self) -> None:
@@ -319,9 +323,39 @@ async def test_frames_waiting_when_the_listener_comes_back_are_checked_again(
             pass
 
     socket = Socket()
-    waiting.queue.put_nowait(None)
-    await _write(socket, waiting)
-    assert '{"type":"test.acme"}' not in socket.sent
+    connection.queue.put_nowait(None)
+    await _write(socket, connection)
+    return socket.sent
+
+
+async def test_frames_waiting_when_the_listener_comes_back_are_checked_again(
+    streams: Streams, world: World, db: AsyncSession
+) -> None:
+    """A revocation while the listener was away is not heard: what waits for a stream is
+    checked again as after one."""
+    owner = await streams.connect(world.owner)
+    with slow_stream(world) as waiting:
+        await cut_off(db)
+        await suspend_editor(db, world)
+        await publish(db, "test.back", realtime.to_users([world.owner.id]))
+        await owner.expect("test.back")
+
+    assert '{"type":"test.acme"}' not in await written(waiting)
+
+
+async def test_frames_waiting_while_a_delivery_is_tried_again_are_checked_again(
+    streams: Streams, world: World, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A revocation committed during the pause is heard only after the retry: what waits
+    for a stream meanwhile is checked again when it is written."""
+    await streams.connect(world.owner)
+    _, failed = failing_dispatch(monkeypatch, 1)
+    with slow_stream(world) as waiting:
+        await publish(db, "test.stored", realtime.to_users([world.owner.id]))
+        await asyncio.wait_for(failed.wait(), 5)
+        await suspend_editor(db, world)
+
+        assert '{"type":"test.acme"}' not in await written(waiting)
 
 
 async def test_concurrent_publishers_are_delivered_in_sequence_order(
