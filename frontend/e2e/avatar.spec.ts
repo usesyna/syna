@@ -120,8 +120,13 @@ test('a person frames a photo and everyone who sees her sees it at once', async 
   const dialog = irisPage.getByRole('dialog', { name: 'Frame your photo' })
   await expect(dialog).toBeVisible()
   const area = dialog.getByRole('group', { name: /Photo position/ })
+  // The photo is drawn in the square, and the keys move it.
+  const framed = area.locator('img')
+  await expect(framed).toBeVisible()
+  const before = await framed.getAttribute('style')
   await area.focus()
   await irisPage.keyboard.press('ArrowLeft')
+  await expect(framed).not.toHaveAttribute('style', before!)
   await irisPage.keyboard.press('+')
   await expect(dialog.getByRole('slider', { name: 'Zoom' })).toHaveValue('1.25')
   await shot(irisPage, 'avatar-crop')

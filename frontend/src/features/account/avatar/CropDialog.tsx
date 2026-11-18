@@ -1,5 +1,5 @@
 import { ZoomIn, ZoomOut } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import type { KeyboardEvent, PointerEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { FormAlert } from '@/components/FormAlert'
@@ -24,13 +24,13 @@ interface CropDialogProps {
   onCancel: () => void
 }
 
-/** The width an element is drawn at, kept current as it changes. */
-function useWidth<T extends HTMLElement>() {
-  const ref = useRef<T>(null)
+/** The width an element is laid out at, kept current as it changes. */
+function useWidth() {
   const [width, setWidth] = useState(0)
-  useEffect(() => {
-    const element = ref.current
+  // A callback ref: the dialog's content mounts after the dialog itself.
+  const ref = useCallback((element: HTMLElement | null) => {
     if (!element) return
+    setWidth(element.clientWidth)
     const observer = new ResizeObserver(([entry]) => setWidth(entry?.contentRect.width ?? 0))
     observer.observe(element)
     return () => observer.disconnect()
@@ -67,7 +67,7 @@ export function CropDialog({ image, saving, problem, onSave, onCancel }: CropDia
   const { t: tCommon } = useTranslation()
   const size = { width: image.naturalWidth, height: image.naturalHeight }
   const [crop, setCrop] = useState(() => initialCrop(size))
-  const [areaRef, side] = useWidth<HTMLDivElement>()
+  const [areaRef, side] = useWidth()
   const pointers = useRef(new Map<number, { x: number; y: number }>())
   const pinch = useRef<{ distance: number; zoom: number } | null>(null)
 
@@ -127,7 +127,15 @@ export function CropDialog({ image, saving, problem, onSave, onCancel }: CropDia
 
   return (
     <Dialog open onOpenChange={(open) => (open || saving ? undefined : onCancel())}>
-      <DialogContent className="w-120">
+      <DialogContent
+        className="w-120"
+        onOpenAutoFocus={(event) => {
+          // The square first: the arrow keys move the photo at once.
+          event.preventDefault()
+          const content = event.currentTarget as HTMLElement | null
+          content?.querySelector<HTMLElement>('[role="group"]')?.focus()
+        }}
+      >
         <DialogHeader title={t('photo.crop.title')} />
         <DialogBody className="space-y-4">
           <DialogDescription className="text-sm text-fg-subtle">
