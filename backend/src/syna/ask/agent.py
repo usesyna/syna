@@ -255,13 +255,16 @@ def known(name: str) -> bool:
 
 
 def _as_read(row: ContentRow, loaded: Mapping[tuple[type, Any], Mapping[str, Any]]) -> Source:
-    """The source a row a call loaded stands for, where it was when the call read it (its
-    project, level and audience then): lowered or opened since, it still counts as read."""
+    """The source a row a call loaded or showed stands for, where it was when the call read
+    it (its workspace, project, level and audience then): lowered or opened since, it still
+    counts as read."""
     source = source_of(row)
     values = loaded.get((type(row), (row.id,)))
     if not values:
         return source
     changes: dict[str, Any] = {}
+    if "workspace_id" in values:
+        changes["workspace_id"] = values["workspace_id"]
     if "project_id" in values:
         changes["project_id"] = values["project_id"]
     if "level_rank" in values:
@@ -591,10 +594,12 @@ class AgentTurn:
         )
         error = invocation.error if invocation.outcome is None else None
         rows = await self._rows(set(invocation.loaded) | set(invocation.shown))
+        # Where each row was when the call read it: loaded, or shown by a search.
+        read = {**invocation.shown, **invocation.loaded}
         behind = self._behind(invocation.computed)
         result = Provenance()
         for row in rows or ():
-            result.note(_as_read(row, invocation.loaded))
+            result.note(_as_read(row, read))
         for source in behind:
             result.note(source)
         if rows is None or (await within_ceiling(self.session, result, self.workspace_id)).left_out:
@@ -606,7 +611,7 @@ class AgentTurn:
         if error is not None:
             # What a refusal may quote is held like a result, and cited by nothing.
             for row in rows:
-                self.held.note(_as_read(row, invocation.loaded))
+                self.held.note(_as_read(row, read))
             return (
                 error.code,
                 f"Error {error.code}: {error.message}",
@@ -618,7 +623,7 @@ class AgentTurn:
         new: list[AskSource] = []
         legend = []
         for row in rows:
-            source = _as_read(row, invocation.loaded)
+            source = _as_read(row, read)
             self.held.note(source)
             number = self.numbers.get(source.key)
             if number is None:

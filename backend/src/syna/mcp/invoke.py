@@ -48,8 +48,9 @@ class Invocation:
     error: tools.ToolError | None = None
     loaded: Loaded = field(default_factory=dict)
     # (class, primary key) of the content rows the outcome shows without loading them
-    # (search hits, the conversations of messages found), read again by the call's checks.
-    shown: frozenset[tuple[type, Any]] = frozenset()
+    # (search hits, the conversations of messages found), read again by the call's checks,
+    # with where they were when read when the tool noted it.
+    shown: Loaded = field(default_factory=dict)
     # The rows the outcome was computed from without showing them (the rows of a total, a
     # calculation, a relation or a rollup), with where they were when it was computed.
     computed: Loaded = field(default_factory=dict)
@@ -189,7 +190,9 @@ async def invoke(
             # failed after. The answer says so by id and version, nothing else.
             outcome, error = call.committed[-1], None
         loaded = dict(call.authorization.loaded)
-        shown = _shown(call) if error is None else frozenset()
+        shown: Loaded = {}
+        if error is None:
+            shown = {key: {} for key in _shown(call)} | call.authorization.seen
         computed = dict(call.authorization.depends)
         await session.commit()
         if principal.token_id is not None:

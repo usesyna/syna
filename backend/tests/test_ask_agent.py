@@ -842,6 +842,36 @@ async def test_mentions_and_threads_are_not_read_in_the_chat(
     assert outcomes == ["tool.not_available", "tool.not_available"]
 
 
+async def test_a_search_hit_counts_at_the_level_it_was_found_at(
+    db: AsyncSession, world: World, agent: ScriptedAgent, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A hit above the ceiling, lowered and rewritten right after the search, is still left
+    out: its snippet was read at its level then."""
+    memo = await note(
+        db, world.admin, world.general, "Deal memo", "Northwind acquisition planned", level_rank=20
+    )
+    await run_jobs()
+    await _ceiling(world)
+    original = mcp_invoke.invoke
+
+    async def then_lowered(*args, **kwargs):
+        invocation = await original(*args, **kwargs)
+        async with SessionLocal() as session:
+            await session.execute(
+                update(MemoryItem)
+                .where(MemoryItem.id == memo.id)
+                .values(level_rank=0, body="Nothing planned.")
+            )
+            await session.commit()
+        return invocation
+
+    monkeypatch.setattr(mcp_invoke, "invoke", then_lowered)
+
+    await _left_out(agent, world.admin, world.acme, ("search", {"query": "acquisition"}))
+
+    assert "Northwind" not in json.dumps(agent.requests)
+
+
 # --- When agent mode does not run ---------------------------------------------------------------
 
 

@@ -440,6 +440,26 @@ async def search_messages(call: Call, args: SearchMessages) -> Outcome:
         .where(Conversation.id.in_(conversation_ids)),
         [(conversation_id,) for conversation_id in conversation_ids],
     )
+    # Where they are as their messages are given, for what the assistant holds them at.
+    for found in await call.session.execute(
+        select(
+            Conversation.id,
+            Conversation.workspace_id,
+            Conversation.project_id,
+            Conversation.level_rank,
+            Conversation.audience_id,
+            Conversation.is_private,
+        ).where(Conversation.id.in_(conversation_ids))
+    ):
+        call.authorization.see(
+            Conversation,
+            found.id,
+            workspace_id=found.workspace_id,
+            project_id=found.project_id,
+            level_rank=found.level_rank,
+            audience_id=found.audience_id,
+            is_private=found.is_private,
+        )
     hits = await _messages(call, shown)
     await still_authorized(call)
     lines = [_message_line(hit) + f" conversation={hit['conversation_id']}" for hit in hits]

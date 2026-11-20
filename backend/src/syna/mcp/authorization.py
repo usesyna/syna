@@ -183,6 +183,10 @@ class Authorization:
     rechecks: list[tuple[Select[Any], frozenset[tuple[Any, ...]], Refusal]] = field(
         default_factory=list
     )
+    # (class, primary key) -> where a row an answer shows without loading it (a search hit,
+    # the conversation of a message found) was when it was read; its readability is checked
+    # again by its recheck, this is what the assistant holds it at.
+    seen: dict[_Key, _Values] = field(default_factory=dict)
     # (class, primary key) -> where a row an answer was computed from was when it was read
     # (a row counted, related or rolled up): what the answer depends on, never compared.
     depends: dict[_Key, _Values] = field(default_factory=dict)
@@ -259,6 +263,10 @@ class Authorization:
         ``query``, which applies the person's access as it is when it runs, reads exactly
         ``rows`` with the final check."""
         self.rechecks.append((query, frozenset(rows), refusal))
+
+    def see(self, cls: type, identity: Any, **access: Any) -> None:
+        """Note where a row an answer shows without loading it was when it was read."""
+        self.seen[(cls, (identity,))] = access
 
     def depend(self, cls: type, identity: Any, **access: Any) -> None:
         """Note a row an answer was computed from without showing it, with where it was

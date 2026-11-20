@@ -748,6 +748,15 @@ async def search(call: Call, args: Search) -> Outcome:
     # Hits are not loaded as objects: the person's access as it is right before the answer
     # leaves (project, level, audience, trash, review) is applied to them again then.
     _recheck_items(call, [hit.item_id for hit in results.hits])
+    for hit in results.hits:
+        call.authorization.see(
+            MemoryItem,
+            hit.item_id,
+            workspace_id=hit.workspace_id,
+            project_id=hit.project_id,
+            level_rank=hit.level_rank,
+            audience_id=hit.audience_id,
+        )
     names = await Names.load(call.session, {hit.workspace_id for hit in results.hits})
     hits, lines = [], []
     for number, hit in enumerate(results.hits, start=1):
