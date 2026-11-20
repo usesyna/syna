@@ -290,7 +290,7 @@ NAMES_NO_CONTENT = {
     "revoked", "revoked_tokens", "role", "rows", "run_id", "scope", "secrets",
     "session_id", "size_bytes",
     "skipped", "slot", "source_type", "status", "stored_sign_count", "subpages", "synced",
-    "target_type", "thread_deleted", "to",
+    "target_type", "thread_deleted", "to", "token",
     "token_id", "token_name", "tool", "trigger", "two_step", "type", "unsent_scheduled_messages",
     "user_id", "via", "visibility", "webhook_id", "widening", "written",
 }  # fmt: skip

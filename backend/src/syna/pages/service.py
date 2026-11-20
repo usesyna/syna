@@ -805,7 +805,15 @@ async def update_page(session: AsyncSession, found: PageAccess, changes: dict[st
     page.updated_by_id = found.access.user_id
     await session.flush()
     if cover is not None:
-        await _record_cover(session, page, cover)
+        await _record_cover(
+            session,
+            page,
+            {
+                "from": cover["from"],
+                "to": cover["to"],
+                **({"token": cover["token"]} if "token" in cover else {}),
+            },
+        )
     if renamed:
         await events.emit(
             session,
@@ -1643,6 +1651,7 @@ _AUDITED_REFERENCES = (
     "parent_id",
     "parent_page_id",
     "row_ids",
+    "source_id",
     "source_row_id",
     "target_id",
     "whiteboard_ids",
