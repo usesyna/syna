@@ -1,0 +1,676 @@
+"""Writes the assistant proposes in agent mode: nothing is written until the person
+confirms, and everything is checked again when they do (``syna.ask.proposals``)."""
+
+import dataclasses
+import uuid
+from datetime import UTC, datetime, timedelta
+
+import pytest
+from sqlalchemy import select, update
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from syna.ask import proposals
+from syna.ask.models import AskConversation, AskProposal
+from syna.ask.provenance import Provenance
+from syna.audit.models import AuditEvent
+from syna.auth.principal import SESSION_COOKIE, Principal, principal_from_session_token
+from syna.db import SessionLocal
+from syna.memory import service as memory
+from syna.memory.models import MemoryItem
+from syna.messaging.models import Message
+from syna.pages.models import Page, PageRevision, PageRevisionAgent
+from syna.whiteboards.models import Whiteboard
+
+from .conftest import Actor, Api, World
+from .database_support import create_database, create_row
+from .messaging import create_channel
+from .test_pages import create as create_page
+from .test_pages import write as write_page
+
+type Read = list[tuple[type, uuid.UUID]]
+
+
+async def _principal(actor: Actor, workspace_id: str) -> Principal:
+    """The actor's browser session, narrowed to the conversation's workspace."""
+    async with SessionLocal() as session:
+        principal = await principal_from_session_token(
+            session, actor.client.cookies[SESSION_COOKIE]
+        )
+    assert principal is not None
+    return dataclasses.replace(principal, workspace_id=uuid.UUID(workspace_id))
+
+
+async def _conversation(db: AsyncSession, actor: Actor, workspace_id: str) -> AskConversation:
+    conversation = AskConversation(
+        user_id=actor.id, title="Agent", workspace_id=uuid.UUID(workspace_id)
+    )
+    db.add(conversation)
+    await db.commit()
+    return conversation
+
+
+async def _propose(
+    actor: Actor,
+    conversation: AskConversation,
+    tool: str,
+    arguments: dict,
+    read: Read | None = None,
+    *,
+    turn_id: uuid.UUID | None = None,
+) -> proposals.Proposed:
+    principal = await _principal(actor, str(conversation.workspace_id))
+    async with SessionLocal() as session:
+        turn = Provenance()
+        for cls, row_id in read or []:
+            turn.add(await session.get_one(cls, row_id))
+        proposed = await proposals.propose(
+            session, principal, conversation, turn_id or uuid.uuid4(), tool, arguments, turn
+        )
+        await session.commit()
+    return proposed
+
+
+def _url(conversation: AskConversation, proposal_id: uuid.UUID, action: str = "apply") -> str:
+    return f"/ask/conversations/{conversation.id}/proposals/{proposal_id}/{action}"
+
+
+async def _apply(actor: Actor, conversation: AskConversation, proposal_id: uuid.UUID, **edits):
+    body = {"edits": edits} if edits else None
+    return await actor.client.post(_url(conversation, proposal_id), json=body)
+
+
+async def _stored(db: AsyncSession, proposal_id: uuid.UUID) -> AskProposal:
+    return await db.get_one(AskProposal, proposal_id, populate_existing=True)
+
+
+async def _page_ids(db: AsyncSession, title: str) -> list[uuid.UUID]:
+    return list(await db.scalars(select(Page.id).where(Page.title == title)))
+
+
+async def _note(db: AsyncSession, actor: Actor, project_id: str, level_rank: int) -> MemoryItem:
+
+    item = await memory.create_note(
+        db,
+        actor.principal,
+        project_id=uuid.UUID(project_id),
+        title="Source",
+        body="What the turn read.",
+        level_rank=level_rank,
+    )
+    await db.commit()
+    return item
+
+
+@pytest.fixture
+async def conversation(db: AsyncSession, world: World) -> AskConversation:
+    return await _conversation(db, world.editor, world.acme)
+
+
+# --- Proposing and applying ------------------------------------------------------------
+
+
+async def test_a_page_is_created_only_when_the_person_confirms(
+    db: AsyncSession, world: World, conversation: AskConversation
+) -> None:
+    source = await create_page(world.editor, world.general, "Source", level_rank=10)
+    proposed = await _propose(
+        world.editor,
+        conversation,
+        "create_page",
+        {"project_id": world.general, "title": "Summary", "markdown": "# Summary\n\nDone."},
+        [(Page, uuid.UUID(source["id"]))],
+    )
+
+    assert "NOT applied" in proposed.text
+    assert str(proposed.proposal.id) in proposed.text
+    assert await _page_ids(db, "Summary") == []
+    preview = proposed.proposal.preview
+    assert preview["action"] == "create"
+    assert preview["project"]["id"] == world.general
+    assert preview["level"]["rank"] == 10
+    assert preview["readers"]["total"] >= 1
+
+    listed = await world.editor.client.get(f"/ask/conversations/{conversation.id}/proposals")
+    assert listed.status_code == 200, listed.text
+    [shown] = listed.json()
+    assert (shown["status"], shown["restricted"]) == ("pending", False)
+    assert shown["arguments"]["markdown"] == "# Summary\n\nDone."
+    assert shown["editable"] == ["project", "level", "title"]
+    assert "reader_ids" not in shown["preview"]
+
+    response = await _apply(world.editor, conversation, proposed.proposal.id)
+
+    assert response.status_code == 200, response.text
+    applied = response.json()
+    assert applied["status"] == "applied"
+    [page_id] = await _page_ids(db, "Summary")
+    assert applied["result"]["page"]["id"] == str(page_id)
+    assert applied["result"]["page"]["version"] >= 1
+    assert "title" not in applied["result"]["page"]
+    page = await db.get_one(Page, page_id)
+    assert page.level_rank == 10
+    agents = set(
+        await db.scalars(
+            select(PageRevision.agent).where(
+                PageRevision.page_id == page_id, PageRevision.label.is_not(None)
+            )
+        )
+    )
+    assert agents == {PageRevisionAgent.ASSISTANT}
+    [entry] = await db.scalars(select(AuditEvent).where(AuditEvent.action == "assistant.write"))
+    assert entry.details["proposal_id"] == str(proposed.proposal.id)
+    assert entry.details["conversation_id"] == str(conversation.id)
+    assert entry.details["tool"] == "create_page"
+    assert entry.actor_user_id == world.editor.id
+
+    again = await _apply(world.editor, conversation, proposed.proposal.id)
+    assert again.status_code == 409
+    assert again.json()["code"] == "ask.proposal_not_pending"
+
+
+async def test_the_level_is_raised_to_the_highest_level_read(
+    db: AsyncSession, world: World
+) -> None:
+    conversation = await _conversation(db, world.admin, world.acme)
+    secret = await _note(db, world.admin, world.general, 20)
+    proposed = await _propose(
+        world.admin,
+        conversation,
+        "create_page",
+        {"project_id": world.general, "title": "Digest", "level_rank": 0},
+        [(MemoryItem, secret.id)],
+    )
+
+    assert proposed.proposal.level_floor == 20
+    assert proposed.proposal.arguments["level_rank"] == 20
+    assert proposed.proposal.preview["level"]["rank"] == 20
+
+    response = await _apply(world.admin, conversation, proposed.proposal.id)
+    assert response.status_code == 200, response.text
+    [page_id] = await _page_ids(db, "Digest")
+    assert (await db.get_one(Page, page_id)).level_rank == 20
+
+
+async def test_a_page_is_changed_from_the_version_shown(
+    db: AsyncSession, world: World, conversation: AskConversation
+) -> None:
+    page = await create_page(world.editor, world.general, "Plan", level_rank=10)
+    await write_page(world.editor, page, "First draft")
+    proposed = await _propose(
+        world.editor,
+        conversation,
+        "update_page",
+        {"id": page["id"], "markdown": "Second draft", "mode": "replace"},
+        [(Page, uuid.UUID(page["id"]))],
+    )
+    preview = proposed.proposal.preview
+    assert preview["action"] == "update"
+    assert preview["current_markdown"] == "First draft"
+    assert preview["target"] == {"kind": "page", "id": page["id"], "title": "Plan"}
+    assert proposed.proposal.arguments["base_version"] == preview["base_version"]
+
+    response = await _apply(world.editor, conversation, proposed.proposal.id)
+
+    assert response.status_code == 200, response.text
+    content = (await world.editor.client.get(f"/pages/{page['id']}/content")).json()
+    assert content["text"].strip() == "Second draft"
+
+
+async def test_a_page_changed_since_the_preview_makes_the_proposal_stale(
+    db: AsyncSession, world: World, conversation: AskConversation
+) -> None:
+    page = await create_page(world.editor, world.general, "Plan", level_rank=10)
+    await write_page(world.editor, page, "First draft")
+    proposed = await _propose(
+        world.editor,
+        conversation,
+        "update_page",
+        {"id": page["id"], "markdown": "Second draft", "mode": "replace"},
+        [(Page, uuid.UUID(page["id"]))],
+    )
+    await write_page(world.admin, page, "Someone else's draft")
+
+    response = await _apply(world.editor, conversation, proposed.proposal.id)
+
+    assert response.status_code == 409
+    assert response.json()["code"] == "ask.proposal_outdated"
+    assert response.json()["params"]["reason"] == "version"
+    assert (await _stored(db, proposed.proposal.id)).status == "stale"
+    content = (await world.editor.client.get(f"/pages/{page['id']}/content")).json()
+    assert content["text"].strip() == "Someone else's draft"
+
+
+async def test_rows_are_added_to_a_database(
+    db: AsyncSession, world: World, conversation: AskConversation
+) -> None:
+    database = await create_database(world.editor, world.general, "Tasks")
+    proposed = await _propose(
+        world.editor,
+        conversation,
+        "create_rows",
+        {"database_id": database["id"], "rows": [{"title": "Call Ada"}, {"title": "Ship"}]},
+    )
+    preview = proposed.proposal.preview
+    assert preview["target"]["kind"] == "database"
+    assert preview["title"] == "Tasks"
+    assert await _page_ids(db, "Call Ada") == []
+
+    response = await _apply(world.editor, conversation, proposed.proposal.id)
+
+    assert response.status_code == 200, response.text
+    assert len(response.json()["result"]["rows"]) == 2
+    [row_id] = await _page_ids(db, "Call Ada")
+    assert {"id": str(row_id), "uri": f"syna://page/{row_id}"} in response.json()["result"]["rows"]
+
+
+async def test_a_page_goes_to_the_trash_with_what_is_under_it(
+    db: AsyncSession, world: World, conversation: AskConversation
+) -> None:
+    page = await create_page(world.editor, world.general, "Old", level_rank=10)
+    await create_page(world.editor, world.general, "Older", parent_id=page["id"])
+    proposed = await _propose(world.editor, conversation, "trash_page", {"id": page["id"]})
+    preview = proposed.proposal.preview
+    assert preview["action"] == "trash"
+    assert preview["trashed"]["pages"] == 1
+    assert (await db.get_one(Page, uuid.UUID(page["id"]))).trashed_at is None
+
+    response = await _apply(world.editor, conversation, proposed.proposal.id)
+
+    assert response.status_code == 200, response.text
+    trashed = await db.scalars(
+        select(Page.trashed_at)
+        .where(Page.title.in_(["Old", "Older"]))
+        .execution_options(populate_existing=True)
+    )
+    assert all(at is not None for at in trashed)
+    # In the trash, the person still reads it: the proposal is shown.
+    [shown] = (
+        await world.editor.client.get(f"/ask/conversations/{conversation.id}/proposals")
+    ).json()
+    assert (shown["status"], shown["restricted"]) == ("applied", False)
+
+
+async def test_rows_and_whiteboards_go_to_the_trash(
+    db: AsyncSession, world: World, conversation: AskConversation
+) -> None:
+    database = await create_database(world.editor, world.general, "Tasks")
+    row = await create_row(world.editor, database, "Stale task")
+    board = (
+        await world.editor.client.post(
+            f"/projects/{world.general}/whiteboards", json={"title": "Sketch"}
+        )
+    ).json()
+    rows = await _propose(
+        world.editor,
+        conversation,
+        "trash_rows",
+        {"database_id": database["id"], "row_ids": [row["id"]]},
+    )
+    sketch = await _propose(
+        world.editor, conversation, "trash_whiteboard", {"whiteboard_id": board["id"]}
+    )
+    assert rows.proposal.preview["trashed"]["rows"] == [{"id": row["id"], "name": "Stale task"}]
+    assert sketch.proposal.preview["target"]["kind"] == "whiteboard"
+
+    for proposed in (rows, sketch):
+        response = await _apply(world.editor, conversation, proposed.proposal.id)
+        assert response.status_code == 200, response.text
+
+    assert (await db.get_one(Page, uuid.UUID(row["id"]))).trashed_at is not None
+    trashed = await db.scalar(
+        select(Whiteboard.trashed_at).where(Whiteboard.id == uuid.UUID(board["id"]))
+    )
+    assert trashed is not None
+
+
+async def test_a_message_is_posted_in_a_channel(
+    db: AsyncSession, world: World, conversation: AskConversation
+) -> None:
+    channel = await create_channel(world.editor, world.general, "launch")
+    proposed = await _propose(
+        world.editor,
+        conversation,
+        "post_message",
+        {"conversation_id": channel["id"], "text": "Launch moved to Friday."},
+    )
+    preview = proposed.proposal.preview
+    assert preview["action"] == "post"
+    assert preview["target"] == {"kind": "conversation", "id": channel["id"], "title": "launch"}
+    assert preview["readers"]["total"] >= 1
+
+    response = await _apply(world.editor, conversation, proposed.proposal.id)
+
+    assert response.status_code == 200, response.text
+    bodies = await db.scalars(
+        select(Message.body).where(Message.conversation_id == uuid.UUID(channel["id"]))
+    )
+    assert "Launch moved to Friday." in list(bodies)
+
+
+async def test_a_change_up_to_the_write_stops_it(
+    db: AsyncSession,
+    world: World,
+    conversation: AskConversation,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The inputs are checked once more inside the write's own call: a change between the
+    confirmation's checks and the write is seen there."""
+    source = await create_page(world.owner, world.general, "Source", level_rank=10)
+    proposed = await _propose(
+        world.editor,
+        conversation,
+        "create_page",
+        {"project_id": world.general, "title": "Summary"},
+        [(Page, uuid.UUID(source["id"]))],
+    )
+    checked = proposals._sources_changed
+    calls = []
+
+    def raised_after_first_check(stored, rechecked) -> bool:
+        calls.append(True)
+        return checked(stored, rechecked) if len(calls) > 1 else False
+
+    monkeypatch.setattr(proposals, "_sources_changed", raised_after_first_check)
+    await db.execute(update(Page).where(Page.id == uuid.UUID(source["id"])).values(level_rank=20))
+    await db.commit()
+
+    response = await _apply(world.editor, conversation, proposed.proposal.id)
+
+    assert len(calls) == 2
+    assert response.status_code == 409
+    assert response.json()["code"] == "ask.proposal_outdated"
+    assert (await _stored(db, proposed.proposal.id)).status == "stale"
+    assert await _page_ids(db, "Summary") == []
+    assert (
+        list(await db.scalars(select(AuditEvent).where(AuditEvent.action == "assistant.write")))
+        == []
+    )
+
+
+# --- What the person may change -----------------------------------------------------------
+
+
+async def test_the_person_may_raise_the_level_and_rename(db: AsyncSession, world: World) -> None:
+    conversation = await _conversation(db, world.admin, world.acme)
+    source = await _note(db, world.admin, world.general, 10)
+    proposed = await _propose(
+        world.admin,
+        conversation,
+        "create_page",
+        {"project_id": world.general, "title": "Digest"},
+        [(MemoryItem, source.id)],
+    )
+
+    response = await _apply(
+        world.admin, conversation, proposed.proposal.id, level_rank=20, title="Weekly digest"
+    )
+
+    assert response.status_code == 200, response.text
+    [page_id] = await _page_ids(db, "Weekly digest")
+    assert (await db.get_one(Page, page_id)).level_rank == 20
+
+
+async def test_a_fact_is_derived_from_its_evidence_too(db: AsyncSession, world: World) -> None:
+    conversation = await _conversation(db, world.admin, world.acme)
+    evidence = await _note(db, world.admin, world.general, 20)
+    proposed = await _propose(
+        world.admin, conversation, "add_fact", {"text": "It holds.", "evidence_ids": [evidence.id]}
+    )
+
+    stored = Provenance.load(proposed.proposal.provenance)
+    assert ("memory_item", evidence.id) in {(kind.value, id) for kind, id in stored.sources}
+    assert proposed.proposal.level_floor == 20
+
+    await db.execute(update(MemoryItem).where(MemoryItem.id == evidence.id).values(level_rank=30))
+    await db.commit()
+    response = await _apply(world.admin, conversation, proposed.proposal.id)
+    assert response.status_code == 409
+    assert response.json()["code"] == "ask.proposal_outdated"
+
+
+async def test_the_level_cannot_go_below_the_floor(db: AsyncSession, world: World) -> None:
+    conversation = await _conversation(db, world.admin, world.acme)
+    source = await _note(db, world.admin, world.general, 10)
+    proposed = await _propose(
+        world.admin,
+        conversation,
+        "create_page",
+        {"project_id": world.general, "title": "Digest"},
+        [(MemoryItem, source.id)],
+    )
+
+    response = await _apply(world.admin, conversation, proposed.proposal.id, level_rank=0)
+
+    assert response.status_code == 422
+    assert response.json()["code"] == "ask.proposal_level_below_floor"
+    assert response.json()["params"]["level_floor"] == 10
+    assert (await _stored(db, proposed.proposal.id)).status == "pending"
+    assert await _page_ids(db, "Digest") == []
+
+
+async def test_a_field_the_tool_does_not_take_cannot_be_changed(
+    db: AsyncSession, world: World, conversation: AskConversation
+) -> None:
+    page = await create_page(world.editor, world.general, "Old", level_rank=10)
+    proposed = await _propose(world.editor, conversation, "trash_page", {"id": page["id"]})
+
+    response = await _apply(world.editor, conversation, proposed.proposal.id, level_rank=20)
+
+    assert response.status_code == 422
+    assert response.json()["code"] == "ask.proposal_edit_invalid"
+
+
+async def test_a_wider_project_shows_the_new_preview_before_it_is_written(
+    db: AsyncSession, world: World
+) -> None:
+    conversation = await _conversation(db, world.owner, world.acme)
+    source = await _note(db, world.owner, world.general, 10)
+    proposed = await _propose(
+        world.owner,
+        conversation,
+        "create_page",
+        {"project_id": world.secret, "title": "Digest"},
+        [(MemoryItem, source.id)],
+    )
+    shown_total = proposed.proposal.preview["readers"]["total"]
+
+    response = await _apply(
+        world.owner, conversation, proposed.proposal.id, project_id=world.general
+    )
+
+    assert response.status_code == 409
+    body = response.json()
+    assert body["code"] == "ask.proposal_stale"
+    assert body["params"]["preview"]["project"]["id"] == world.general
+    assert body["params"]["preview"]["readers"]["total"] > shown_total
+    assert "reader_ids" not in body["params"]["preview"]
+    assert await _page_ids(db, "Digest") == []
+    assert (await _stored(db, proposed.proposal.id)).status == "pending"
+
+    confirmed = await _apply(
+        world.owner, conversation, proposed.proposal.id, project_id=world.general
+    )
+
+    assert confirmed.status_code == 200, confirmed.text
+    [page_id] = await _page_ids(db, "Digest")
+    assert (await db.get_one(Page, page_id)).project_id == uuid.UUID(world.general)
+
+
+# --- Checked again ----------------------------------------------------------------------------
+
+
+async def test_nothing_is_written_when_an_input_is_no_longer_readable(
+    db: AsyncSession, world: World, conversation: AskConversation
+) -> None:
+    source = await create_page(world.owner, world.general, "Source", level_rank=10)
+    proposed = await _propose(
+        world.editor,
+        conversation,
+        "create_page",
+        {"project_id": world.general, "title": "Summary"},
+        [(Page, uuid.UUID(source["id"]))],
+    )
+    # Raised above the editor's clearance.
+    await db.execute(update(Page).where(Page.id == uuid.UUID(source["id"])).values(level_rank=20))
+    await db.commit()
+
+    listed = (
+        await world.editor.client.get(f"/ask/conversations/{conversation.id}/proposals")
+    ).json()
+    [shown] = listed
+    assert shown["restricted"] is True
+    assert (shown["arguments"], shown["preview"], shown["result"]) == (None, None, None)
+
+    response = await _apply(world.editor, conversation, proposed.proposal.id)
+
+    assert response.status_code == 409
+    assert response.json()["code"] == "ask.proposal_outdated"
+    assert response.json()["params"]["reason"] == "sources"
+    assert (await _stored(db, proposed.proposal.id)).status == "stale"
+    assert await _page_ids(db, "Summary") == []
+
+
+async def test_a_target_below_what_was_read_cannot_be_proposed(
+    db: AsyncSession, world: World
+) -> None:
+    conversation = await _conversation(db, world.admin, world.acme)
+    secret = await _note(db, world.admin, world.general, 20)
+    page = await create_page(world.admin, world.general, "Public", level_rank=0)
+
+    with pytest.raises(proposals.ProposalRefused) as refused:
+        await _propose(
+            world.admin,
+            conversation,
+            "update_page",
+            {"id": page["id"], "markdown": "Secret things", "mode": "append"},
+            [(MemoryItem, secret.id)],
+        )
+
+    assert refused.value.code == "ask.target_refused"
+    assert refused.value.params["reason"] == "level"
+
+
+@pytest.mark.parametrize(
+    "tool", ["move_page", "restore_page", "delete_message", "create_database", "purge_page", "ask"]
+)
+async def test_writes_outside_the_proposable_set_are_refused(
+    world: World, conversation: AskConversation, tool: str
+) -> None:
+    with pytest.raises(proposals.ProposalRefused) as refused:
+        await _propose(world.editor, conversation, tool, {"id": str(uuid.uuid4())})
+
+    assert refused.value.code == "tool.not_proposable"
+
+
+async def test_invalid_arguments_are_refused(world: World, conversation: AskConversation) -> None:
+    with pytest.raises(proposals.ProposalRefused) as refused:
+        await _propose(world.editor, conversation, "create_page", {"title": "No project"})
+
+    assert refused.value.code == "request.invalid"
+
+
+# --- Who may confirm ------------------------------------------------------------------------
+
+
+async def test_a_token_cannot_confirm(
+    api: Api, world: World, conversation: AskConversation
+) -> None:
+    proposed = await _propose(
+        world.editor, conversation, "create_note", {"project_id": world.general, "text": "x"}
+    )
+    client, _ = await api.token(world.editor)
+
+    for action in ("apply", "discard"):
+        response = await client.post(_url(conversation, proposed.proposal.id, action))
+        assert response.status_code == 403
+        assert response.json()["code"] == "auth.session_required"
+    listed = await client.get(f"/ask/conversations/{conversation.id}/proposals")
+    assert listed.status_code == 403
+
+
+async def test_another_person_cannot_confirm(
+    db: AsyncSession, world: World, conversation: AskConversation
+) -> None:
+    proposed = await _propose(
+        world.editor, conversation, "create_note", {"project_id": world.general, "text": "x"}
+    )
+
+    response = await _apply(world.admin, conversation, proposed.proposal.id)
+
+    assert response.status_code == 404
+    assert (await _stored(db, proposed.proposal.id)).status == "pending"
+    listed = await world.admin.client.get(f"/ask/conversations/{conversation.id}/proposals")
+    assert listed.status_code == 404
+
+
+# --- Expiry and discarding --------------------------------------------------------------------
+
+
+async def test_an_expired_proposal_cannot_be_applied(
+    db: AsyncSession, world: World, conversation: AskConversation
+) -> None:
+    proposed = await _propose(
+        world.editor, conversation, "create_note", {"project_id": world.general, "text": "x"}
+    )
+    await db.execute(
+        update(AskProposal)
+        .where(AskProposal.id == proposed.proposal.id)
+        .values(expires_at=datetime.now(UTC) - timedelta(minutes=1))
+    )
+    await db.commit()
+
+    [shown] = (
+        await world.editor.client.get(f"/ask/conversations/{conversation.id}/proposals")
+    ).json()
+    assert shown["status"] == "expired"
+    assert shown["editable"] == []
+
+    response = await _apply(world.editor, conversation, proposed.proposal.id)
+
+    assert response.status_code == 409
+    assert response.json()["code"] == "ask.proposal_expired"
+    assert (await _stored(db, proposed.proposal.id)).status == "expired"
+
+
+async def test_a_discarded_proposal_is_never_applied(
+    db: AsyncSession, world: World, conversation: AskConversation
+) -> None:
+    proposed = await _propose(
+        world.editor, conversation, "create_note", {"project_id": world.general, "text": "x"}
+    )
+
+    discarded = await world.editor.client.post(_url(conversation, proposed.proposal.id, "discard"))
+
+    assert discarded.status_code == 200, discarded.text
+    assert discarded.json()["status"] == "discarded"
+    response = await _apply(world.editor, conversation, proposed.proposal.id)
+    assert response.status_code == 409
+    assert response.json()["code"] == "ask.proposal_not_pending"
+    assert response.json()["params"]["status"] == "discarded"
+
+
+async def test_a_stopped_turn_discards_what_it_proposed(
+    db: AsyncSession, world: World, conversation: AskConversation
+) -> None:
+    stopped, other = uuid.uuid4(), uuid.uuid4()
+    first = await _propose(
+        world.editor,
+        conversation,
+        "create_note",
+        {"project_id": world.general, "text": "x"},
+        turn_id=stopped,
+    )
+    kept = await _propose(
+        world.editor,
+        conversation,
+        "create_note",
+        {"project_id": world.general, "text": "y"},
+        turn_id=other,
+    )
+
+    discarded = await proposals.discard_pending_of_turn(db, world.editor.id, stopped)
+    await db.commit()
+
+    assert discarded == [first.proposal.id]
+    assert (await _stored(db, first.proposal.id)).status == "discarded"
+    assert (await _stored(db, kept.proposal.id)).status == "pending"

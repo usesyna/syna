@@ -14,6 +14,13 @@ access (``syna.memory.access.resolve_references``):
   given to the model and those of the earlier answers a follow-up was built
   on) is readable. Otherwise it is withheld: the question stays, with a notice.
 
+An agent turn (``syna.ask.agent``) depended on every content row its tools gave
+the model: memory items, pages, whiteboards and conversations, all in
+``item_ids`` and read again the same way (``syna.ask.provenance``). Its steps
+name the tools, never what they returned; their summaries are left out while
+the answer is withheld. The proposals of a turn are shown with it, each checked
+again (``syna.ask.proposals``).
+
 So a raised level, a trash, a project or workspace membership that ends, all
 apply at once to what was saved. A conversation asked in a workspace that
 requires two-step verification is out of reach of a credential that does not
@@ -26,7 +33,8 @@ that depended on it are blanked in storage (:func:`forget_item`).
 
 import itertools
 import uuid
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
+from dataclasses import dataclass
 from typing import Any
 
 from fastapi import status
@@ -35,14 +43,18 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, permissions
 from syna.ask.models import AskConversation, AskTurn
-from syna.ask.schemas import AskSourceOut, AskTurnOut
-from syna.ask.service import MAX_HISTORY_TURNS, AskResult, HistoryTurn, Mode
+from syna.ask.provenance import ContentRow, SourceKind, readable_rows
+from syna.ask.schemas import AskSourceOut, AskStepOut, AskTurnOut, TurnMode
+from syna.ask.service import MAX_HISTORY_TURNS, AskResult, HistoryTurn, ToolSource
 from syna.errors import ApiError
 from syna.memory import access
 from syna.memory.access import ReferenceState
-from syna.memory.models import MemoryItem, mirrored
+from syna.memory.models import MemoryItem, MemoryKind, mirrored
+from syna.messaging.models import Conversation
+from syna.pages.models import Page
 from syna.permissions import Principal
 from syna.search.text import fold
+from syna.whiteboards.models import Whiteboard
 
 TITLE_LENGTH = 120
 
@@ -150,37 +162,28 @@ async def record(
     conversation_id: uuid.UUID | None,
     workspace_id: uuid.UUID | None,
     project_id: uuid.UUID | None,
-    mode: Mode,
+    mode: TurnMode,
     result: AskResult,
+    turn_id: uuid.UUID | None = None,
 ) -> tuple[AskConversation, AskTurn]:
-    """Save a turn, in a new conversation or at the end of the given one."""
+    """Save a turn, in a new conversation or at the end of the given one; ``turn_id`` is
+    the id an agent turn's proposals were stored with."""
     if conversation_id is None:
-        conversation = AskConversation(
-            user_id=principal.user_id,
-            title=result.question[:TITLE_LENGTH],
-            workspace_id=workspace_id,
-            project_id=project_id,
+        conversation = await start(
+            session, principal, result.question, workspace_id=workspace_id, project_id=project_id
         )
-        session.add(conversation)
-        await session.flush()
     else:
         conversation = await get_conversation(session, principal, conversation_id, lock=True)
         conversation.updated_at = func.now()
     turn = AskTurn(
+        id=turn_id,
         conversation_id=conversation.id,
         question=result.question,
         mode=mode,
         outcome=result.outcome,
         answer=result.answer,
-        sources=[
-            {
-                "number": source.number,
-                "item_id": str(source.passage.item_id),
-                "chunk_id": str(source.passage.chunk_id),
-                "excerpt": source.passage.text,
-            }
-            for source in result.sources
-        ],
+        sources=[_stored_source(source.number, source.passage) for source in result.sources],
+        steps=list(result.steps),
         item_ids=list(result.item_ids),
         workspace_id=result.workspace_id,
         level_rank=result.level_rank,
@@ -197,6 +200,105 @@ async def record(
     return conversation, turn
 
 
+async def start(
+    session: AsyncSession,
+    principal: Principal,
+    question: str,
+    *,
+    workspace_id: uuid.UUID | None,
+    project_id: uuid.UUID | None,
+    conversation_id: uuid.UUID | None = None,
+) -> AskConversation:
+    """A new conversation, titled after its first question; the caller commits."""
+    conversation = AskConversation(
+        id=conversation_id,
+        user_id=principal.user_id,
+        title=question.strip()[:TITLE_LENGTH],
+        workspace_id=workspace_id,
+        project_id=project_id,
+    )
+    session.add(conversation)
+    await session.flush()
+    return conversation
+
+
+def _stored_source(number: int, passage: Any) -> dict[str, Any]:
+    if isinstance(passage, ToolSource):
+        return {
+            "number": number,
+            "kind": passage.kind,
+            "item_id": str(passage.item_id),
+            "chunk_id": None,
+            "excerpt": passage.text,
+        }
+    return {
+        "number": number,
+        "item_id": str(passage.item_id),
+        "chunk_id": str(passage.chunk_id),
+        "excerpt": passage.text,
+    }
+
+
+def tool_source(row: ContentRow, excerpt: str = "") -> ToolSource:
+    """A content row a tool gave the model, as an answer cites it."""
+    match row:
+        case MemoryItem():
+            shown = mirrored(row)
+            return ToolSource(
+                SourceKind.ITEM.value,
+                row.id,
+                row.workspace_id,
+                row.project_id,
+                row.level_rank,
+                row.title,
+                excerpt,
+                memory_kind=row.kind,
+                url=row.url,
+                page_id=shown.page_id,
+                whiteboard_id=shown.whiteboard_id,
+                source_type=row.source_type,
+                origin=row.origin,
+                verified=row.verified,
+                occurred_at=row.occurred_at,
+            )
+        case Page():
+            return ToolSource(
+                SourceKind.PAGE.value,
+                row.id,
+                row.workspace_id,
+                row.project_id,
+                row.level_rank,
+                row.title,
+                excerpt,
+                memory_kind=MemoryKind.PAGE,
+                page_id=row.id,
+            )
+        case Whiteboard():
+            return ToolSource(
+                SourceKind.WHITEBOARD.value,
+                row.id,
+                row.workspace_id,
+                row.project_id,
+                row.level_rank,
+                row.title,
+                excerpt,
+                memory_kind=MemoryKind.PAGE,
+                whiteboard_id=row.id,
+            )
+        case Conversation():
+            return ToolSource(
+                SourceKind.CONVERSATION.value,
+                row.id,
+                row.workspace_id,
+                row.project_id,
+                row.level_rank,
+                row.name,
+                excerpt,
+                conversation_id=row.id,
+            )
+    raise TypeError(f"Not a content row: {type(row).__name__}")
+
+
 async def turns_of(session: AsyncSession, conversation: AskConversation) -> list[AskTurn]:
     return list(
         await session.scalars(
@@ -211,13 +313,55 @@ def _item_ids(turn: AskTurn) -> set[uuid.UUID]:
     return {*turn.item_ids, *(uuid.UUID(source["item_id"]) for source in turn.sources)}
 
 
-def _sources(
-    stored: list[dict[str, Any]], references: dict[uuid.UUID, access.Reference]
-) -> list[AskSourceOut]:
+# The content rows an agent turn may depend on besides memory items.
+_ROW_KINDS = (SourceKind.PAGE, SourceKind.WHITEBOARD, SourceKind.CONVERSATION)
+
+
+@dataclass(frozen=True, slots=True)
+class _References:
+    """What the asker reads now of what turns depended on: memory items, and for agent
+    turns pages, whiteboards and conversations too."""
+
+    items: dict[uuid.UUID, access.Reference]
+    rows: dict[uuid.UUID, ContentRow]
+
+    def readable(self, item_id: uuid.UUID) -> bool:
+        return self.items[item_id].state is ReferenceState.AVAILABLE or item_id in self.rows
+
+
+async def _references(
+    session: AsyncSession, principal: Principal, turns: Collection[AskTurn]
+) -> _References:
+    items = await access.resolve_references(
+        session, principal, {item_id for turn in turns for item_id in _item_ids(turn)}
+    )
+    others = {
+        item_id
+        for turn in turns
+        if turn.mode == "agent"
+        for item_id in _item_ids(turn)
+        if items[item_id].state is not ReferenceState.AVAILABLE
+    }
+    rows = (
+        await readable_rows(session, principal, dict.fromkeys(_ROW_KINDS, others), in_trash=True)
+        if others
+        else []
+    )
+    return _References(items, {row.id: row for row in rows})
+
+
+def _sources(stored: list[dict[str, Any]], references: _References) -> list[AskSourceOut]:
     shown: list[AskSourceOut] = []
     hidden: set[ReferenceState] = set()
     for source in stored:
-        reference = references[uuid.UUID(source["item_id"])]
+        item_id = uuid.UUID(source["item_id"])
+        row = references.rows.get(item_id)
+        if row is not None and source.get("kind", SourceKind.ITEM.value) != SourceKind.ITEM:
+            shown.append(
+                AskSourceOut.of_tool(tool_source(row), source["number"], source["excerpt"])
+            )
+            continue
+        reference = references.items[item_id]
         if reference.state is not ReferenceState.AVAILABLE:
             hidden.add(reference.state)
             continue
@@ -225,7 +369,7 @@ def _sources(
             AskSourceOut.of_item(
                 reference.item,
                 number=source["number"],
-                chunk_id=uuid.UUID(source["chunk_id"]),
+                chunk_id=uuid.UUID(source["chunk_id"]) if source["chunk_id"] else None,
                 excerpt=source["excerpt"],
                 page_id=mirrored(reference.item).page_id,
                 whiteboard_id=mirrored(reference.item).whiteboard_id,
@@ -237,17 +381,31 @@ def _sources(
     return shown
 
 
-def _readable(turn: AskTurn, references: dict[uuid.UUID, access.Reference]) -> bool:
-    return all(references[item_id].state is ReferenceState.AVAILABLE for item_id in _item_ids(turn))
+def _readable(turn: AskTurn, references: _References) -> bool:
+    return all(references.readable(item_id) for item_id in _item_ids(turn))
+
+
+def _steps(turn: AskTurn, withheld: bool) -> list[AskStepOut]:
+    return [
+        AskStepOut(
+            tool=step["tool"],
+            label=step["label"],
+            summary=None if withheld else step.get("summary"),
+            outcome=step["outcome"],
+        )
+        for step in turn.steps
+    ]
 
 
 async def turns_out(
     session: AsyncSession, principal: Principal, turns: Sequence[AskTurn]
 ) -> list[AskTurnOut]:
-    """The turns as the asker may see them now."""
-    references = await access.resolve_references(
-        session, principal, {item_id for turn in turns for item_id in _item_ids(turn)}
-    )
+    """The turns as the asker may see them now, with their proposals."""
+    # Imported here: proposals live in conversations, and are shown with their turns.
+    from syna.ask import proposals
+
+    references = await _references(session, principal, turns)
+    proposed = await proposals.of_turns(session, principal, [turn.id for turn in turns])
     shown = []
     for turn in turns:
         withheld = turn.outcome == "answered" and not _readable(turn, references)
@@ -270,6 +428,8 @@ async def turns_out(
                 query=turn.query,
                 logged_unanswered=turn.logged_unanswered,
                 stopped=turn.stopped,
+                steps=_steps(turn, withheld),
+                proposals=[proposals.out(entry) for entry in proposed.get(turn.id, [])],
             )
         )
     return shown
@@ -280,9 +440,7 @@ async def history(
 ) -> list[HistoryTurn]:
     """The latest turns for rewriting a follow-up; withheld answers are left out."""
     turns = (await turns_of(session, conversation))[-MAX_HISTORY_TURNS:]
-    references = await access.resolve_references(
-        session, principal, {item_id for turn in turns for item_id in _item_ids(turn)}
-    )
+    references = await _references(session, principal, turns)
     return [
         HistoryTurn(
             question=turn.question,

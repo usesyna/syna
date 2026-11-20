@@ -63,7 +63,8 @@ import secrets
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable, Collection, Sequence
 from dataclasses import dataclass
-from typing import Literal
+from datetime import datetime
+from typing import Any, Literal
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -72,6 +73,7 @@ from syna import llm, permissions
 from syna.auth.principal import still_valid
 from syna.llm import settings as llm_settings
 from syna.llm.types import ModelConfig
+from syna.memory.models import FactOrigin, MemoryKind
 from syna.permissions import Principal
 from syna.search import service as search
 from syna.search.service import RRF_K, Readable, RetrievedChunk, SearchFilters
@@ -85,6 +87,7 @@ __all__ = [
     "HistoryTurn",
     "Mode",
     "Outcome",
+    "ToolSource",
     "answer",
     "answer_shared",
     "clean_answer",
@@ -159,11 +162,36 @@ class HistoryTurn:
 
 
 @dataclass(frozen=True, slots=True)
+class ToolSource:
+    """Content a tool gave the model in agent mode (``syna.ask.agent``): a memory item, a
+    page, a whiteboard or a conversation. ``item_id`` is the id of that row, ``kind``
+    its ``syna.ask.provenance.SourceKind``; ``text`` is a short excerpt."""
+
+    kind: str
+    item_id: uuid.UUID
+    workspace_id: uuid.UUID
+    project_id: uuid.UUID | None
+    level_rank: int | None
+    title: str | None
+    text: str
+    memory_kind: MemoryKind | None = None
+    url: str | None = None
+    page_id: uuid.UUID | None = None
+    whiteboard_id: uuid.UUID | None = None
+    conversation_id: uuid.UUID | None = None
+    source_type: str | None = None
+    origin: FactOrigin | None = None
+    verified: bool | None = None
+    occurred_at: datetime | None = None
+    chunk_id: None = None
+
+
+@dataclass(frozen=True, slots=True)
 class AskSource:
     """A numbered passage: the number is what the answer cites."""
 
     number: int
-    passage: RetrievedChunk
+    passage: RetrievedChunk | ToolSource
 
 
 @dataclass(frozen=True, slots=True)
@@ -198,6 +226,8 @@ class AskResult:
     model: str | None = None
     # The asker stopped the answer: ``answer`` is the text written until then.
     stopped: bool = False
+    # Agent mode: the tools called (see ``syna.ask.models.AskTurn.steps``).
+    steps: tuple[dict[str, Any], ...] = ()
 
 
 # --- Output filter ------------------------------------------------------------

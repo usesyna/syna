@@ -26,6 +26,7 @@ from syna.pages.models import Page, PageRevision, PageRevisionAgent
 
 from .conftest import Actor, Api, World
 from .mcp_support import call, connect, ok
+from .search_support import note, run_jobs
 
 
 async def _token(api: Api, actor: Actor) -> tuple[str, Principal]:
@@ -89,6 +90,19 @@ async def test_invoke_returns_the_content_rows_the_call_loaded(api: Api, world: 
     assert invoked.error is None
     assert (Page, (uuid.UUID(page["id"]),)) in invoked.loaded
     assert invoked.loaded[(Page, (uuid.UUID(page["id"]),))]["level_rank"] == page["level"]["rank"]
+
+
+async def test_invoke_returns_the_content_rows_shown_without_loading_them(
+    api: Api, world: World, db: AsyncSession
+) -> None:
+    item = await note(db, world.editor, world.general, "Falcon", "The falcon nests up north.")
+    await run_jobs()
+    _, principal = await _token(api, world.editor)
+
+    invoked = await invoke(principal, tools.MCP, "search", {"query": "falcon nests"})
+
+    assert invoked.error is None
+    assert (MemoryItem, (item.id,)) in invoked.shown
 
 
 async def test_page_revisions_written_through_mcp_name_the_agent(

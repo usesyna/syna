@@ -38,11 +38,11 @@ domains, built on ``syna.permissions``.
 import dataclasses
 import enum
 import uuid
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import llm, permissions
@@ -72,6 +72,7 @@ from syna.workspaces.settings import get_settings
 
 __all__ = [
     "Ceiling",
+    "ContentRow",
     "InConversation",
     "Place",
     "Provenance",
@@ -84,6 +85,8 @@ __all__ = [
     "level_floor",
     "place_of_page",
     "place_of_whiteboard",
+    "readable_by_id",
+    "readable_rows",
     "recheck",
     "source_of",
     "within_ceiling",
@@ -465,39 +468,76 @@ class Rechecked:
         return bool(self.unreadable or self.moved)
 
 
-async def recheck(session: AsyncSession, principal: Principal, provenance: Provenance) -> Rechecked:
-    """Every row read again with the person's access as it is now."""
-    ids: dict[SourceKind, list[uuid.UUID]] = {kind: [] for kind in SourceKind}
-    for kind, row_id in provenance.sources:
-        ids[kind].append(row_id)
+async def readable_rows(
+    session: AsyncSession,
+    principal: Principal,
+    ids: dict[SourceKind, Collection[uuid.UUID]],
+    *,
+    in_trash: bool = False,
+) -> list[ContentRow]:
+    """The rows among ``ids`` the person reads now, as they are now: pages and whiteboards
+    in the trash only with ``in_trash`` (an agent turn may read the trash)."""
     rows: list[ContentRow] = []
-    if ids[SourceKind.ITEM]:
+    if ids.get(SourceKind.ITEM):
         rows += await session.scalars(
             readable_items(principal)
-            .where(MemoryItem.id.in_(ids[SourceKind.ITEM]))
+            .where(MemoryItem.id.in_(list(ids[SourceKind.ITEM])))
             .execution_options(populate_existing=True)
         )
-    if ids[SourceKind.PAGE]:
+    if ids.get(SourceKind.PAGE):
         found = await session.execute(
             pages.visible_pages(principal)
-            .where(Page.id.in_(ids[SourceKind.PAGE]), Page.trashed_at.is_(None))
+            .where(
+                Page.id.in_(list(ids[SourceKind.PAGE])), or_(Page.trashed_at.is_(None), in_trash)
+            )
             .execution_options(populate_existing=True)
         )
         rows += [row.Page for row in found]
-    if ids[SourceKind.WHITEBOARD]:
+    if ids.get(SourceKind.WHITEBOARD):
         found = await session.execute(
             whiteboards.visible_whiteboards(principal)
-            .where(Whiteboard.id.in_(ids[SourceKind.WHITEBOARD]), Whiteboard.trashed_at.is_(None))
+            .where(
+                Whiteboard.id.in_(list(ids[SourceKind.WHITEBOARD])),
+                or_(Whiteboard.trashed_at.is_(None), in_trash),
+            )
             .execution_options(populate_existing=True)
         )
         rows += [row.Whiteboard for row in found]
-    if ids[SourceKind.CONVERSATION]:
+    if ids.get(SourceKind.CONVERSATION):
         found = await session.execute(
             conversation_access.readable_conversations(principal)
-            .where(Conversation.id.in_(ids[SourceKind.CONVERSATION]))
+            .where(Conversation.id.in_(list(ids[SourceKind.CONVERSATION])))
             .execution_options(populate_existing=True)
         )
         rows += [row[0] for row in found]
+    return rows
+
+
+async def readable_by_id(
+    session: AsyncSession,
+    principal: Principal,
+    ids: Collection[uuid.UUID],
+    *,
+    in_trash: bool = False,
+) -> dict[uuid.UUID, ContentRow]:
+    """The content rows among ``ids``, of any kind, that the person reads now."""
+    if not ids:
+        return {}
+    rows = await readable_rows(
+        session, principal, dict.fromkeys(SourceKind, ids), in_trash=in_trash
+    )
+    return {row.id: row for row in rows}
+
+
+async def recheck(
+    session: AsyncSession, principal: Principal, provenance: Provenance, *, in_trash: bool = False
+) -> Rechecked:
+    """Every row read again with the person's access as it is now; a page or a whiteboard
+    in the trash counts as unreadable, unless ``in_trash``."""
+    ids: dict[SourceKind, list[uuid.UUID]] = {kind: [] for kind in SourceKind}
+    for kind, row_id in provenance.sources:
+        ids[kind].append(row_id)
+    rows = await readable_rows(session, principal, ids, in_trash=in_trash)
     current = Provenance()
     for row in rows:
         current.note(source_of(row))

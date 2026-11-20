@@ -16,12 +16,31 @@ events, each ``event: <name>`` and one ``data:`` line of JSON:
 * ``error`` instead of ``result``, only when Syna itself failed:
   :class:`AskStreamError`. Nothing was saved; the question can be asked again.
 
+In agent mode (``syna.ask.agent``; ``start`` says ``mode: "agent"`` and has no
+sources), these come between ``start`` and ``result``, in the order they happen:
+
+* ``tool``: :class:`AskToolEvent`, a tool starts or ends (name, short label, and
+  at the end its outcome); never what it read;
+* ``source``: :class:`AskSourceEvent`, content newly given to the model, with the
+  numbers the answer cites;
+* ``proposal``: :class:`AskProposalOut`, a write proposed for the person to
+  confirm or discard (``/ask/conversations/{id}/proposals/{id}/apply``);
+* ``token``: the text of each model round. A round that ends in tool calls is
+  followed by ``tool`` events: what was streamed before them is a note of the
+  model, and the answer starts again after the last ``tool`` event.
+
+``result`` then carries the turn's ``steps`` and ``proposals``. When the model
+refuses tools before anything was given to it, a second ``start`` in answer mode
+follows and the turn is answered from retrieved passages (``notice``
+``agent_unavailable`` in ``result``).
+
 When the client goes away after ``start`` and before ``result`` (the asker
 stopped the answer), the turn is saved with ``stopped`` and the text streamed
-until then.
+until then; the proposals of a stopped agent turn are discarded.
 """
 
 import asyncio
+import dataclasses
 import logging
 import time
 import uuid
@@ -38,31 +57,39 @@ from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import errors, events, permissions
-from syna.ask import conversations, health, service
+from syna.ask import agent, conversations, health, proposals, service
 from syna.ask.models import AskConversation
 from syna.ask.schemas import (
+    AskAnswerAction,
     AskConversationDetail,
     AskConversationOut,
     AskConversationPage,
     AskConversationUpdate,
     AskFeedbackIn,
+    AskFilters,
     AskPreferences,
+    AskProposalApply,
+    AskProposalOut,
     AskRequest,
+    AskSourceEvent,
     AskSourceOut,
     AskStartEvent,
     AskStreamError,
     AskSuggestionOut,
     AskSuggestions,
     AskTokenEvent,
+    AskToolEvent,
     AskTurnOut,
     AskUnansweredOut,
     AskUnansweredPage,
     AskUnansweredUpdate,
+    Notice,
+    TurnMode,
     UnansweredKind,
     UnansweredStatus,
 )
 from syna.ask.service import AskResult, AskStart, HistoryTurn
-from syna.auth.principal import PrincipalDep
+from syna.auth.principal import PrincipalDep, SessionPrincipalDep
 from syna.db import SessionDep, SessionLocal
 from syna.errors import ApiError
 from syna.memory import access
@@ -182,22 +209,45 @@ def _events(
         project_ids=[ask.project_id] if ask.project_id else None,
         filters=payload.filters.search_filters(),
         history=ask.history,
-        mode=payload.mode,
+        mode=payload.answer_mode(),
     )
 
 
+@dataclass(frozen=True, slots=True)
+class _Saved:
+    """How a turn is saved: its mode, and for an agent turn its id and the conversation it
+    may have created before its first proposal."""
+
+    mode: TurnMode
+    conversation_id: uuid.UUID | None
+    turn_id: uuid.UUID | None = None
+
+
+def _saved(payload: AskRequest, ask: _Ask, turn: agent.AgentTurn | None) -> _Saved:
+    if turn is None:
+        return _Saved(payload.answer_mode(), ask.conversation_id)
+    conversation_id = turn.conversation_id if turn.conversation_exists else None
+    return _Saved("agent", conversation_id, turn.turn_id)
+
+
 async def _save(
-    session: AsyncSession, principal: Principal, payload: AskRequest, ask: _Ask, result: AskResult
+    session: AsyncSession,
+    principal: Principal,
+    ask: _Ask,
+    result: AskResult,
+    saved: _Saved,
+    notice: Notice | None = None,
 ) -> AskTurnOut:
     """Save the turn, feed knowledge health, emit ``ask.answer``; the caller commits."""
     conversation, turn = await conversations.record(
         session,
         principal,
-        conversation_id=ask.conversation_id,
+        conversation_id=saved.conversation_id,
         workspace_id=ask.workspace_id,
         project_id=ask.project_id,
-        mode=payload.mode,
+        mode=saved.mode,
         result=result,
+        turn_id=saved.turn_id,
     )
     if result.outcome == "not_covered":
         entry_id = await health.log(
@@ -222,7 +272,7 @@ async def _save(
         audit=False,
     )
     [shown] = await conversations.turns_out(session, principal, [turn])
-    return shown
+    return shown.model_copy(update={"notice": notice})
 
 
 @router.post("/ask", responses=errors.responses(403, 404, 422, 429))
@@ -233,12 +283,12 @@ async def ask_question(
 
     The answer uses only what the caller can read, says plainly when that
     knowledge does not cover the question, and never contains links: render it
-    as text and its citations [n] as links to `sources`.
+    as text and its citations [n] as links to `sources`. Always answer mode.
     """
     ask = await _prepare(session, principal, payload)
     result = await service.last_result(_events(session, principal, payload, ask))
     await session.rollback()
-    shown = await _save(session, principal, payload, ask, result)
+    shown = await _save(session, principal, ask, result, _saved(payload, ask, None))
     await session.commit()
     return shown
 
@@ -246,20 +296,34 @@ async def ask_question(
 async def _save_stopped(
     session: AsyncSession,
     principal: Principal,
-    payload: AskRequest,
     ask: _Ask,
-    events: AsyncIterator[AskStart | str | AskResult],
+    events: AsyncIterator[object],
     result: AskResult,
+    saved: _Saved,
 ) -> None:
-    """Save a stopped answer, shielded from the cancellation that stopped it."""
+    """Save a stopped answer, shielded from the cancellation that stopped it; what a stopped
+    agent turn proposed is discarded."""
     with anyio.CancelScope(shield=True):
         try:
             await events.aclose()
             await session.rollback()
-            await _save(session, principal, payload, ask, result)
+            if saved.turn_id is not None:
+                await proposals.discard_pending_of_turn(session, principal.user_id, saved.turn_id)
+            await _save(session, principal, ask, result, saved)
             await session.commit()
         except Exception:
             logger.exception("Saving a stopped answer failed")
+
+
+async def _discard_failed(session: AsyncSession, principal: Principal, turn_id: uuid.UUID) -> None:
+    """A turn that failed is not saved: what it proposed is discarded."""
+    with anyio.CancelScope(shield=True):
+        try:
+            await session.rollback()
+            await proposals.discard_pending_of_turn(session, principal.user_id, turn_id)
+            await session.commit()
+        except Exception:
+            logger.exception("Discarding the proposals of a failed turn failed")
 
 
 def _sse(event: str, data: BaseModel) -> bytes:
@@ -286,39 +350,100 @@ async def ask_question_stream(
     Events: `start` (the sources given to the model), `token` (pieces of the
     answer), then `result`, the saved turn, which is authoritative: replace
     the streamed text with its `answer`. `result` is also sent when the
-    provider fails mid-way.
+    provider fails mid-way. In agent mode (see `mode` of the request) `tool`,
+    `source` and `proposal` events come between `start` and `result`
+    (AskToolEvent, AskSourceEvent, AskProposalOut).
     """
     ask = await _prepare(session, principal, payload)
+    agent_mode = (
+        payload.mode in (None, "agent")
+        and payload.filters == AskFilters()
+        and await agent.available(session, principal, ask.workspace_id)
+    )
     await session.commit()
 
     async def body() -> AsyncIterator[bytes]:
         async with SessionLocal() as stream_session:
-            events = _events(stream_session, principal, payload, ask)
+            turn: agent.AgentTurn | None = None
+            if agent_mode:
+                assert ask.workspace_id is not None
+                turn = agent.AgentTurn(
+                    stream_session,
+                    dataclasses.replace(principal, workspace_id=ask.workspace_id),
+                    payload.question,
+                    workspace_id=ask.workspace_id,
+                    project_id=ask.project_id,
+                    conversation_id=ask.conversation_id or uuid.uuid4(),
+                    conversation_exists=ask.conversation_id is not None,
+                    history=ask.history,
+                )
+                events: AsyncIterator[object] = turn.run()
+            else:
+                events = _events(stream_session, principal, payload, ask)
             start, written, result = None, [], None
+            notice: Notice | None = None
             try:
-                async for event in events:
-                    if isinstance(event, AskStart):
-                        # Retrieval is over: no transaction stays open while the model writes.
-                        await stream_session.rollback()
-                        start = event
-                        sources = [AskSourceOut.of(source) for source in event.sources]
-                        yield _sse("start", AskStartEvent(query=event.query, sources=sources))
-                    elif isinstance(event, str):
-                        written.append(event)
-                        yield _sse("token", AskTokenEvent(text=event))
-                    else:
-                        result = event
-                shown = await _save(stream_session, principal, payload, ask, result)
+                while result is None:
+                    unavailable = False
+                    async for event in events:
+                        match event:
+                            case AskStart():
+                                # Retrieval is over: no transaction stays open while the
+                                # model writes.
+                                await stream_session.rollback()
+                                start, written = event, []
+                                sources = [AskSourceOut.of(source) for source in event.sources]
+                                mode = "agent" if turn is not None else payload.answer_mode()
+                                yield _sse(
+                                    "start",
+                                    AskStartEvent(query=event.query, sources=sources, mode=mode),
+                                )
+                            case str():
+                                written.append(event)
+                                yield _sse("token", AskTokenEvent(text=event))
+                            case agent.ToolStep():
+                                yield _sse(
+                                    "tool",
+                                    AskToolEvent(
+                                        name=event.name,
+                                        phase=event.phase,
+                                        label=event.label,
+                                        outcome=event.outcome,
+                                    ),
+                                )
+                            case agent.NewSources():
+                                sources = [AskSourceOut.of(source) for source in event.sources]
+                                yield _sse("source", AskSourceEvent(sources=sources))
+                            case agent.Proposed():
+                                yield _sse("proposal", event.proposal)
+                            case agent.Unavailable():
+                                unavailable = True
+                            case AskResult():
+                                result = event
+                    if unavailable:
+                        # The model refused tools: answered from retrieved passages instead.
+                        turn, notice = None, "agent_unavailable"
+                        events = _events(stream_session, principal, payload, ask)
+                    elif result is None:
+                        raise RuntimeError("The answer ended without a result")
+                saved = _saved(payload, ask, turn)
+                shown = await _save(stream_session, principal, ask, result, saved, notice)
                 await stream_session.commit()
             except Exception:
                 logger.exception("Answering a question failed")
+                if turn is not None:
+                    await _discard_failed(stream_session, principal, turn.turn_id)
                 yield _sse("error", AskStreamError())
                 return
             except (asyncio.CancelledError, GeneratorExit):
                 # The client went away: the asker stopped the answer.
                 if start is not None and result is None:
-                    stopped = service.stopped(start, payload.question, "".join(written))
-                    await _save_stopped(stream_session, principal, payload, ask, events, stopped)
+                    if turn is not None:
+                        stopped = turn.stopped(turn.written)
+                    else:
+                        stopped = service.stopped(start, payload.question, "".join(written))
+                    saved = _saved(payload, ask, turn)
+                    await _save_stopped(stream_session, principal, ask, events, stopped, saved)
                 raise
             yield _sse("result", shown)
 
@@ -457,6 +582,90 @@ async def update_ask_preferences(
     await health.set_preference(session, principal.user_id, payload.log_questions)
     await session.commit()
     return payload
+
+
+# --- Proposals (agent mode) ---------------------------------------------------------
+
+
+_proposal_out = proposals.out
+
+
+@router.get("/ask/conversations/{conversation_id}/proposals", responses=errors.responses(403, 404))
+async def list_ask_proposals(
+    conversation_id: uuid.UUID, principal: SessionPrincipalDep, session: SessionDep
+) -> list[AskProposalOut]:
+    """The writes the assistant proposed in a conversation, oldest first, each checked again:
+    one whose inputs or target the asker no longer reads shows only its status
+    (`restricted`). A browser session only (403 `auth.session_required`)."""
+    shown = await proposals.list_proposals(session, principal, conversation_id)
+    return [_proposal_out(entry) for entry in shown]
+
+
+@router.post(
+    "/ask/conversations/{conversation_id}/proposals/{proposal_id}/apply",
+    responses=errors.responses(403, 404, 409, 422),
+)
+async def apply_ask_proposal(
+    conversation_id: uuid.UUID,
+    proposal_id: uuid.UUID,
+    principal: SessionPrincipalDep,
+    session: SessionDep,
+    payload: AskProposalApply | None = None,
+) -> AskProposalOut:
+    """Confirm a proposal: the write is made as the asker, recorded as written by the
+    assistant (`assistant.write` in the audit log). A browser session of the asker only
+    (403 `auth.session_required`).
+
+    `edits` may change the project, the level (never below `level_floor`: 422
+    `ask.proposal_level_below_floor`) and the title, as `editable` lists. Refusals: 409
+    `ask.proposal_not_pending`, `ask.proposal_expired`, `ask.proposal_stale` (more people
+    would read it than the preview showed: `params.preview` is the new preview, confirm
+    again), `ask.proposal_outdated` (what it was made from, its target or the page changed
+    since: it can no longer be applied), `ask.proposal_failed` (`params.code` is the
+    refusal of the write); 422 `ask.proposal_edit_invalid`, `ask.proposal_edit_refused`.
+    """
+    edits = payload.edits if payload is not None else None
+    proposal = await proposals.apply(session, principal, conversation_id, proposal_id, edits)
+    return _proposal_out(proposals.Shown(proposal, "applied", restricted=False))
+
+
+@router.post(
+    "/ask/conversations/{conversation_id}/proposals/{proposal_id}/discard",
+    responses=errors.responses(403, 404, 409),
+)
+async def discard_ask_proposal(
+    conversation_id: uuid.UUID,
+    proposal_id: uuid.UUID,
+    principal: SessionPrincipalDep,
+    session: SessionDep,
+) -> AskProposalOut:
+    """Drop a pending proposal; nothing is written. A browser session only (403
+    `auth.session_required`)."""
+    proposal = await proposals.discard(session, principal, conversation_id, proposal_id)
+    return _proposal_out(proposals.Shown(proposal, proposal.status, restricted=False))
+
+
+@router.post(
+    "/ask/conversations/{conversation_id}/turns/{turn_id}/actions",
+    responses=errors.responses(403, 404, 409, 422),
+)
+async def act_on_ask_answer(
+    conversation_id: uuid.UUID,
+    turn_id: uuid.UUID,
+    payload: AskAnswerAction,
+    principal: SessionPrincipalDep,
+    session: SessionDep,
+) -> AskProposalOut:
+    """Save an answer as a page, create a task or add it as a fact: a proposal, confirmed
+    with `/apply` like those of the assistant. It takes at least the highest level of what
+    the answer was written from and never goes where more people would read it. A browser
+    session only (403 `auth.session_required`).
+
+    Refusals: 409 `ask.answer_unavailable` (not an answer, or one the asker no longer reads
+    entirely), 422 `ask.action_invalid` (`params.field`), `ask.action_refused` (`params.code`:
+    the target cannot be written, or would widen who reads the sources).
+    """
+    return await proposals.from_answer(session, principal, conversation_id, turn_id, payload)
 
 
 # --- Knowledge health ---------------------------------------------------------------

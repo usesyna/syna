@@ -51,7 +51,9 @@ class AskTurn(Base):
     chunk and the excerpt used; everything else about the item is read again,
     through the access scope, whenever the turn is shown. ``item_ids`` are all
     the items the answer depended on: the answer text is shown only while the
-    asker can still read every one of them.
+    asker can still read every one of them. In agent mode a source may be a page,
+    a whiteboard or a conversation a tool read (``kind``, no chunk), and ``item_ids``
+    holds every content row the model was given.
     """
 
     __tablename__ = "ask_turns"
@@ -60,7 +62,7 @@ class AskTurn(Base):
             "outcome IN ('answered', 'not_covered', 'sources_only', 'no_model', 'provider_error')",
             name="outcome",
         ),
-        CheckConstraint("mode IN ('answer', 'sources_only')", name="mode"),
+        CheckConstraint("mode IN ('answer', 'sources_only', 'agent')", name="mode"),
         CheckConstraint("feedback IN ('up', 'down')", name="feedback"),
         Index(None, "conversation_id", "created_at"),
         # The turns that depend on an item, found when the item is purged.
@@ -98,6 +100,10 @@ class AskTurn(Base):
     logged_unanswered: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
     # The asker stopped the answer: ``answer`` is what had been written so far.
     stopped: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    # Agent mode: the tools the assistant called, in order. Each step keeps the tool, a
+    # short summary of its arguments, an outcome code and the content rows it gave the
+    # model (``{"kind", "id"}``), never what they contain.
+    steps: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, server_default=text("'[]'"))
 
 
 class AskUnanswered(Base):
@@ -159,3 +165,44 @@ class AskPreference(UpdatedAtMixin, Base):
     )
     # Whether the questions this person's answers could not cover feed knowledge health.
     log_questions: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
+
+
+class AskProposal(Base):
+    """A write the assistant proposed in an agent turn: nothing is written until the
+    person who asked confirms it (``syna.ask.proposals``).
+
+    ``arguments`` are those the tool will be called with, the level floor applied and
+    the person's edits included; ``preview`` is what the person was shown (where it
+    goes, at which level, who will read it); ``provenance`` is what the turn had read
+    (``Provenance.dump``), checked again at confirmation. ``turn_id`` is the id the turn
+    is saved with when it ends: a proposal is stored, and may be confirmed, before that.
+    """
+
+    __tablename__ = "ask_proposals"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('pending', 'applying', 'applied', 'discarded', 'expired', 'stale', "
+            "'failed')",
+            name="status",
+        ),
+        Index(None, "conversation_id", "created_at"),
+        Index(None, "turn_id"),
+    )
+
+    conversation_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("ask_conversations.id", ondelete="CASCADE")
+    )
+    turn_id: Mapped[uuid.UUID] = mapped_column(Uuid)
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    workspace_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("workspaces.id", ondelete="CASCADE"))
+    tool: Mapped[str] = mapped_column(String(64))
+    arguments: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    preview: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    provenance: Mapped[list[dict[str, Any]]] = mapped_column(JSONB)
+    # The highest level the turn had read in the workspace: what it writes takes at least it.
+    level_floor: Mapped[int | None] = mapped_column(Integer)
+    status: Mapped[str] = mapped_column(String(16), server_default=text("'pending'"))
+    # Applied: the ids, link and version of what was written; failed: the refusal's code.
+    result: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

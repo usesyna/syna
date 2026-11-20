@@ -1,0 +1,1283 @@
+"""Writes the assistant proposes in an agent turn, applied only when the person confirms.
+
+A write tool the assistant calls in agent mode never runs during the turn. :func:`propose`
+checks it as the tool would be called (its arguments, a target the person can edit), applies
+the derived-content rule to what the turn had read (``syna.ask.provenance``: the level is
+raised to the level floor, a target that would widen the audience of an input is refused),
+and stores a proposal with a preview: what is written, where, at which level and who will
+read it. The model is told that it was proposed and not applied.
+
+:func:`apply` runs it, from the person's browser session only, for the person who asked:
+the person may change the project, the level (never below the floor) and the title first.
+Everything is checked again: what the turn read, the target, and who will read it, which
+must not be wider than the preview the person saw (otherwise ``ask.proposal_stale`` with a
+fresh preview, to confirm again). The tool then runs through ``syna.mcp.invoke`` as the
+assistant: its own checks, its locks, its audit entry (``assistant.write`` with the
+proposal), and inside that call the turn's inputs and the target are checked once more, so
+a change of access up to the write stops it. A page changed since the preview makes the
+proposal stale. :func:`discard` drops one, :func:`discard_pending_of_turn` those of a
+stopped turn. A proposal expires after :data:`EXPIRY`; expiry is read from the clock when a
+proposal is shown or confirmed.
+
+:func:`from_answer` makes a proposal from a saved answer without a model: save it as a
+page (``create_page`` with its citations), create a task (``create_rows`` in a database
+with a title property) or add it as a fact (``add_fact`` with its sources as evidence).
+It is derived from everything the answer depended on, checked again first, and confirmed
+like any other proposal.
+"""
+
+import dataclasses
+import re
+import uuid
+from collections.abc import Awaitable, Callable, Collection, Mapping
+from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
+from typing import TYPE_CHECKING, Any, Literal
+
+from fastapi import status
+from pydantic import ValidationError
+from pydantic_core import to_jsonable_python
+from sqlalchemy import func, select, update
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from syna import permissions
+from syna.ask import conversations
+from syna.ask.models import AskConversation, AskProposal
+from syna.ask.provenance import (
+    ContentRow,
+    InConversation,
+    Place,
+    Provenance,
+    Rechecked,
+    Target,
+    audience_preview,
+    check_target,
+    level_floor,
+    readable_by_id,
+    recheck,
+)
+from syna.ask.schemas import (
+    AnswerAction,
+    AskAnswerAction,
+    AskProposalClearanceCount,
+    AskProposalEdits,
+    AskProposalLevel,
+    AskProposalNamed,
+    AskProposalOut,
+    AskProposalPreview,
+    AskProposalReaders,
+    AskProposalRoleCount,
+    AskProposalTarget,
+    AskProposalTrashed,
+    ProposalField,
+    ProposalStatus,
+)
+from syna.databases.access import get_database
+from syna.databases.properties import PropertyType, Schema
+from syna.errors import ApiError
+from syna.mcp import content
+from syna.memory.access import readable_items
+from syna.memory.models import MemoryItem, MemoryKind
+from syna.messaging import access as conversation_access
+from syna.messaging.models import Conversation
+from syna.pages import service as pages
+from syna.pages.models import DOCUMENT_KINDS, Page, PageKind
+from syna.pages.service import _boards_under, _subtree
+from syna.permissions import Principal, Role
+from syna.whiteboards import service as whiteboards
+from syna.whiteboards.models import Whiteboard
+from syna.workspaces.models import ConfidentialityLevel, Project, Workspace
+
+if TYPE_CHECKING:
+    from syna.mcp import tools
+
+__all__ = [
+    "EXPIRY",
+    "TRASH_TOOLS",
+    "WRITE_TOOLS",
+    "ProposalRefused",
+    "ProposalStatus",
+    "Proposed",
+    "Shown",
+    "apply",
+    "discard",
+    "discard_pending_of_turn",
+    "editable",
+    "from_answer",
+    "list_proposals",
+    "of_turns",
+    "out",
+    "propose",
+]
+
+# The writes the assistant may propose. Everything else that writes (purges, levels,
+# moves, database structure, channels and their members, scheduling, editing or deleting
+# messages) stays with a person in Syna.
+WRITE_TOOLS = frozenset(
+    {
+        "create_page",
+        "update_page",
+        "add_fact",
+        "create_note",
+        "create_rows",
+        "update_row",
+        "create_whiteboard",
+        "add_whiteboard_elements",
+        "add_whiteboard_diagram",
+        "post_message",
+        "trash_page",
+        "trash_rows",
+        "trash_whiteboard",
+    }
+)
+# Trashing takes content away from its readers: it never widens who reads anything.
+TRASH_TOOLS = frozenset({"trash_page", "trash_rows", "trash_whiteboard"})
+# Tools that create content at a level of their own (``level_rank``).
+_LEVEL_TOOLS = frozenset({"create_page", "create_note", "create_whiteboard", "add_fact"})
+# What the person may change before confirming, by tool.
+_EDITABLE: dict[str, tuple[ProposalField, ...]] = {
+    "create_page": ("project", "level", "title"),
+    "create_note": ("project", "level", "title"),
+    "create_whiteboard": ("project", "level", "title"),
+    "add_fact": ("project", "level", "title"),
+    "update_page": ("title",),
+    "update_row": ("title",),
+}
+# A refusal of the tool that means the target changed since the preview.
+_CONFLICTS = frozenset({"page.version_conflict", "database.conflict"})
+
+EXPIRY = timedelta(hours=24)
+
+type Json = dict[str, Any]
+
+
+def _mcp() -> tuple[Any, Any]:
+    """The MCP invoker and tools, imported when first used: ``syna.mcp.tools`` imports the
+    router of this domain."""
+    from syna.mcp import invoke, tools
+
+    return invoke, tools
+
+
+class ProposalRefused(Exception):
+    """Why a write cannot be proposed: a stable ``code`` and a sentence for the model."""
+
+    def __init__(self, code: str, message: str, **params: Any) -> None:
+        super().__init__(message)
+        self.code = code
+        self.message = message
+        self.params = params
+
+
+def _unreachable() -> ProposalRefused:
+    return ProposalRefused(
+        "ask.target_refused",
+        "The target does not exist or you cannot edit it.",
+        reason="target",
+    )
+
+
+# --- The target -----------------------------------------------------------------------
+
+
+@dataclass
+class _Resolved:
+    """Where a write goes, as the person can reach it now."""
+
+    workspace_id: uuid.UUID
+    project_id: uuid.UUID | None
+    target: Target
+    # The level of the existing target, or the default level of new content.
+    level_rank: int | None
+    # New content: the lowest level it may take (its parent's, its evidence's).
+    minimum: int = 0
+    parent: Page | None = None
+    # The existing target: kind, id and title.
+    subject: tuple[str, uuid.UUID, str | None] | None = None
+    rows: list[Page] = field(default_factory=list)
+
+
+async def _editable_page(
+    session: AsyncSession,
+    principal: Principal,
+    page_id: uuid.UUID,
+    kinds: frozenset[PageKind] | set[PageKind] | None = None,
+) -> Page:
+    found = await pages.find_page(session, principal, page_id)
+    if (
+        found is None
+        or found.page.trashed_at is not None
+        or not found.access.role.at_least(Role.EDITOR)
+        or (kinds is not None and found.page.kind not in kinds)
+    ):
+        raise _unreachable()
+    return found.page
+
+
+async def _editable_project(
+    session: AsyncSession, principal: Principal, project_id: uuid.UUID
+) -> Project:
+    access = await permissions.get_project_access(session, principal, project_id)
+    if access is None or not access.role.at_least(Role.EDITOR):
+        raise _unreachable()
+    return await session.get_one(Project, project_id, populate_existing=True)
+
+
+async def _editable_board(
+    session: AsyncSession, principal: Principal, whiteboard_id: uuid.UUID
+) -> Whiteboard:
+    found = await whiteboards.find_whiteboard(session, principal, whiteboard_id)
+    if (
+        found is None
+        or found.whiteboard.trashed_at is not None
+        or not found.access.role.at_least(Role.EDITOR)
+    ):
+        raise _unreachable()
+    return found.whiteboard
+
+
+def _in_place(content: Page | Whiteboard, kind: str) -> _Resolved:
+    return _Resolved(
+        content.workspace_id,
+        content.project_id,
+        Place(content.workspace_id, content.project_id, content.level_rank),
+        content.level_rank,
+        subject=(kind, content.id, content.title),
+    )
+
+
+async def _new_in_project(
+    session: AsyncSession,
+    principal: Principal,
+    project_id: uuid.UUID,
+    parent_id: uuid.UUID | None = None,
+) -> _Resolved:
+    project = await _editable_project(session, principal, project_id)
+    resolved = _Resolved(
+        project.workspace_id,
+        project.id,
+        Place(project.workspace_id, project.id, project.default_level_rank),
+        project.default_level_rank,
+    )
+    if parent_id is not None:
+        parent = await _editable_page(session, principal, parent_id)
+        if parent.project_id != project.id:
+            raise _unreachable()
+        resolved.parent = parent
+        resolved.level_rank = resolved.minimum = parent.level_rank
+    return resolved
+
+
+async def _new_fact(session: AsyncSession, principal: Principal, args: Any) -> _Resolved:
+    evidence_ids = set(args.evidence_ids)
+    if not evidence_ids:
+        if args.project_id is None:
+            raise ProposalRefused(
+                "request.invalid", "A fact without evidence needs a project_id.", reason="target"
+            )
+        return await _new_in_project(session, principal, args.project_id)
+    items = list(
+        await session.scalars(readable_items(principal).where(MemoryItem.id.in_(evidence_ids)))
+    )
+    projects = {item.project_id for item in items}
+    if len(items) != len(evidence_ids) or len(projects) != 1:
+        raise _unreachable()
+    [project_id] = projects
+    if args.project_id is not None and args.project_id != project_id:
+        raise _unreachable()
+    resolved = await _new_in_project(session, principal, project_id)
+    resolved.level_rank = resolved.minimum = max(item.level_rank for item in items)
+    return resolved
+
+
+async def _resolve(session: AsyncSession, principal: Principal, tool: str, args: Any) -> _Resolved:
+    """Where the write of ``tool`` with ``args`` goes; refused unless the person can edit it."""
+    match tool:
+        case "create_page" | "create_whiteboard":
+            return await _new_in_project(session, principal, args.project_id, args.parent_id)
+        case "create_note":
+            return await _new_in_project(session, principal, args.project_id)
+        case "add_fact":
+            return await _new_fact(session, principal, args)
+        case "update_page":
+            page = await _editable_page(session, principal, args.id, DOCUMENT_KINDS)
+            return _in_place(page, "database_row" if page.kind is PageKind.ROW else "page")
+        case "trash_page":
+            page = await _editable_page(session, principal, args.id)
+            return _in_place(page, "database" if page.kind is PageKind.DATABASE else "page")
+        case "create_rows":
+            database = await _editable_page(
+                session, principal, args.database_id, {PageKind.DATABASE}
+            )
+            return _in_place(database, "database")
+        case "update_row":
+            row = await _editable_page(session, principal, args.row_id, {PageKind.ROW})
+            return _in_place(row, "database_row")
+        case "trash_rows":
+            database = await _editable_page(
+                session, principal, args.database_id, {PageKind.DATABASE}
+            )
+            resolved = _in_place(database, "database")
+            for row_id in dict.fromkeys(args.row_ids):
+                row = await _editable_page(session, principal, row_id, {PageKind.ROW})
+                if row.parent_id != database.id:
+                    raise _unreachable()
+                resolved.rows.append(row)
+            return resolved
+        case "add_whiteboard_elements" | "add_whiteboard_diagram" | "trash_whiteboard":
+            board = await _editable_board(session, principal, args.whiteboard_id)
+            return _in_place(board, "whiteboard")
+        case "post_message":
+            found = await conversation_access.get_access(session, principal, args.conversation_id)
+            if found is None or found.conversation.archived_at is not None:
+                raise _unreachable()
+            conversation = found.conversation
+            return _Resolved(
+                conversation.workspace_id,
+                conversation.project_id,
+                InConversation(conversation.id),
+                conversation.level_rank,
+                subject=("conversation", conversation.id, conversation.name),
+            )
+    raise ProposalRefused("tool.not_proposable", f"{tool} cannot be proposed.")
+
+
+def _placed(resolved: _Resolved, level_rank: int | None) -> Target:
+    if isinstance(resolved.target, Place) and level_rank is not None:
+        return dataclasses.replace(resolved.target, level_rank=level_rank)
+    return resolved.target
+
+
+async def _check(
+    session: AsyncSession, principal: Principal, provenance: Provenance, target: Target
+) -> None:
+    refusal = await check_target(session, principal, provenance, target)
+    if refusal is None:
+        return
+    messages = {
+        "target": "You cannot write there at that level.",
+        "workspace": "What this was derived from belongs to another workspace.",
+        "private_audience": "What this was derived from is restricted to a private audience.",
+        "level": "What this was derived from is above the level of the target.",
+        "project": "What this was derived from is in a project that not every reader of the "
+        "target reaches.",
+        "readers": "Someone who reads the target does not read what this was derived from.",
+        "changed": "What this was derived from changed: read it again.",
+    }
+    raise ProposalRefused(
+        "ask.target_refused",
+        f"This would let more people read what it was derived from: {messages[refusal.reason]}",
+        reason=refusal.reason,
+        level_floor=refusal.level_floor,
+    )
+
+
+# --- What the turn read -------------------------------------------------------------------
+
+
+def _sources_changed(stored: Provenance, rechecked: Rechecked) -> bool:
+    """Whether an input is out of reach now, or moved: another place or audience, or a
+    higher level than the proposal was made with."""
+    if rechecked.unreadable:
+        return True
+    for key, now in rechecked.current.sources.items():
+        before = stored.sources[key]
+        if (now.workspace_id, now.project_id, now.audience_id) != (
+            before.workspace_id,
+            before.project_id,
+            before.audience_id,
+        ):
+            return True
+        if now.level_rank is not None and (before.level_rank or 0) < now.level_rank:
+            return True
+    return False
+
+
+# --- The preview ---------------------------------------------------------------------------
+
+
+async def _reader_ids(session: AsyncSession, target: Target, level_rank: int | None) -> list[str]:
+    """Who will read the target: kept with the preview, never shown, to tell whether the
+    audience grew before the write."""
+    if isinstance(target, Place):
+        overview = permissions.workspace_access_overview(target.workspace_id).subquery()
+        level = target.level_rank if level_rank is None else level_rank
+        ids = set(
+            await session.scalars(
+                select(overview.c.user_id).where(
+                    overview.c.project_id == target.project_id,
+                    overview.c.clearance_rank >= level,
+                )
+            )
+        )
+    else:
+        conversation = await session.get_one(Conversation, target.conversation_id)
+        ids = await conversation_access.readers_now(session, conversation)
+    return sorted(str(user_id) for user_id in ids)
+
+
+async def _named(session: AsyncSession, resolved: _Resolved, level_rank: int | None) -> Json:
+    workspace = await session.get_one(Workspace, resolved.workspace_id)
+    project_name = None
+    if resolved.project_id is not None:
+        project_name = await session.scalar(
+            select(Project.name).where(Project.id == resolved.project_id)
+        )
+    level = None
+    if level_rank is not None:
+        name = await session.scalar(
+            select(ConfidentialityLevel.name).where(
+                ConfidentialityLevel.workspace_id == resolved.workspace_id,
+                ConfidentialityLevel.rank == level_rank,
+            )
+        )
+        level = AskProposalLevel(rank=level_rank, name=name or f"level {level_rank}")
+    return {
+        "workspace": AskProposalNamed(id=workspace.id, name=workspace.name),
+        "project": None
+        if resolved.project_id is None
+        else AskProposalNamed(id=resolved.project_id, name=project_name),
+        "parent": None
+        if resolved.parent is None
+        else AskProposalNamed(id=resolved.parent.id, name=resolved.parent.title),
+        "level": level,
+    }
+
+
+async def _trashed(session: AsyncSession, tool: str, resolved: _Resolved) -> AskProposalTrashed:
+    """What goes to the trash with the target."""
+    if tool == "trash_rows":
+        return AskProposalTrashed(
+            rows=[AskProposalNamed(id=row.id, name=row.title) for row in resolved.rows]
+        )
+    if tool == "trash_page":
+        assert resolved.subject is not None
+        page_id = resolved.subject[1]
+        subtree = _subtree(page_id)
+        sub_pages = await session.scalar(
+            select(func.count())
+            .select_from(Page)
+            .where(Page.id.in_(select(subtree.c.id)), Page.id != page_id, Page.trashed_at.is_(None))
+        )
+        boards = await session.scalar(
+            select(func.count()).select_from(
+                _boards_under(page_id, Whiteboard.trashed_at.is_(None)).subquery()
+            )
+        )
+        return AskProposalTrashed(pages=sub_pages or 0, whiteboards=boards or 0)
+    return AskProposalTrashed()
+
+
+_ACTIONS: dict[str, Literal["create", "update", "trash", "post"]] = {
+    "create_page": "create",
+    "create_note": "create",
+    "add_fact": "create",
+    "create_rows": "create",
+    "create_whiteboard": "create",
+    "update_page": "update",
+    "update_row": "update",
+    "add_whiteboard_elements": "update",
+    "add_whiteboard_diagram": "update",
+    "post_message": "post",
+    "trash_page": "trash",
+    "trash_rows": "trash",
+    "trash_whiteboard": "trash",
+}
+
+
+async def _preview(
+    session: AsyncSession,
+    tool: str,
+    args: Mapping[str, Any],
+    resolved: _Resolved,
+    level_rank: int | None,
+    *,
+    current_markdown: str | None = None,
+    base_version: int | None = None,
+) -> Json:
+    """What the person is shown before confirming, and who reads the target (kept apart)."""
+    target = _placed(resolved, level_rank)
+    readers = await audience_preview(session, target, level_rank)
+    subject = resolved.subject
+    title = args.get("title")
+    if title is None and subject is not None:
+        title = subject[2]
+    preview = AskProposalPreview(
+        action=_ACTIONS[tool],
+        title=title,
+        **await _named(session, resolved, level_rank),
+        target=None
+        if subject is None
+        else AskProposalTarget(kind=subject[0], id=subject[1], title=subject[2]),
+        readers=AskProposalReaders(
+            total=readers.total,
+            by_role=[
+                AskProposalRoleCount(role=role, count=count)
+                for role, count in sorted(readers.by_role.items())
+            ],
+            by_clearance=[
+                AskProposalClearanceCount(level_rank=rank, level_name=name, count=count)
+                for rank, name, count in readers.by_clearance
+            ],
+        ),
+        current_markdown=current_markdown,
+        base_version=base_version,
+        trashed=await _trashed(session, tool, resolved) if tool in TRASH_TOOLS else None,
+    )
+    return {
+        **preview.model_dump(mode="json"),
+        "reader_ids": await _reader_ids(session, target, level_rank),
+    }
+
+
+def _public(preview: Mapping[str, Any]) -> Json:
+    return AskProposalPreview.model_validate(preview).model_dump(mode="json")
+
+
+# --- Proposing --------------------------------------------------------------------------
+
+
+def editable(proposal: AskProposal) -> list[ProposalField]:
+    """What the person may change in this proposal before confirming it."""
+    fields = list(_EDITABLE.get(proposal.tool, ()))
+    if proposal.tool == "add_fact" and proposal.arguments.get("evidence_ids"):
+        # A fact lives in the project of its evidence.
+        fields.remove("project")
+    return fields
+
+
+def _validated(tool: str, arguments: Mapping[str, Any]) -> Any:
+    _, tools = _mcp()
+    spec = tools.TOOLS.get(tool)
+    if tool not in WRITE_TOOLS or spec is None:
+        raise ProposalRefused(
+            "tool.not_proposable",
+            f"{tool} is not a write the assistant can propose: only a person can do it, in Syna.",
+        )
+    try:
+        return spec.arguments.model_validate(dict(arguments))
+    except ValidationError as exc:
+        errors = [
+            {"loc": ".".join(str(part) for part in error["loc"]), "message": error["msg"]}
+            for error in exc.errors()
+        ]
+        summary = "; ".join(
+            f"{error['loc'] or 'arguments'}: {error['message']}" for error in errors
+        )
+        raise ProposalRefused(
+            "request.invalid", f"The arguments are not valid ({summary})", errors=errors
+        ) from None
+
+
+def _require_session(principal: Principal) -> None:
+    if principal.token_id is not None or principal.session_id is None:
+        raise ApiError(
+            status.HTTP_403_FORBIDDEN,
+            "auth.session_required",
+            "This endpoint requires a browser session",
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class Proposed:
+    proposal: AskProposal
+    # What the model is told.
+    text: str
+
+
+def _summary(tool: str, preview: Mapping[str, Any], args: Mapping[str, Any]) -> str:
+    title = preview.get("title") or "(untitled)"
+    count = len(args.get("rows") or args.get("row_ids") or [])
+    what = {
+        "create_page": f"create the page “{title}”",
+        "create_note": "save a note",
+        "add_fact": "record a fact",
+        "create_rows": f"add {count} rows to the database “{title}”",
+        "create_whiteboard": f"create the whiteboard “{title}”",
+        "update_page": f"change the page “{title}”",
+        "update_row": f"change the row “{title}”",
+        "add_whiteboard_elements": f"draw on the whiteboard “{title}”",
+        "add_whiteboard_diagram": f"draw a diagram on the whiteboard “{title}”",
+        "post_message": f"post a message in “{title}”",
+        "trash_page": f"move the page “{title}” and what is under it to the trash",
+        "trash_rows": f"move {count} rows of the database “{title}” to the trash",
+        "trash_whiteboard": f"move the whiteboard “{title}” to the trash",
+    }[tool]
+    place = preview["workspace"]["name"]
+    if preview.get("project"):
+        place += f" / {preview['project']['name']}"
+    level = f", {preview['level']['name']}" if preview.get("level") else ""
+    return f"{what} ({place}{level})"
+
+
+async def propose(
+    session: AsyncSession,
+    principal: Principal,
+    conversation: AskConversation,
+    turn_id: uuid.UUID,
+    tool: str,
+    arguments: Mapping[str, Any],
+    provenance: Provenance,
+) -> Proposed:
+    """Store a proposal of the write ``tool`` with ``arguments``, derived from
+    ``provenance``, for the person to confirm; the caller commits.
+
+    ``principal`` is the person's browser session, narrowed to the conversation's
+    workspace. Raises :class:`ProposalRefused` when it cannot be proposed: a tool that is
+    not a proposable write, invalid arguments, a target out of reach, an input no longer
+    readable, or a target that would widen who reads an input."""
+    _require_session(principal)
+    if conversation.user_id != principal.user_id:
+        raise conversations.conversation_not_found()
+    model = _validated(tool, arguments)
+    args = to_jsonable_python(dict(arguments))
+    rechecked = await recheck(session, principal, provenance)
+    if rechecked.unreadable:
+        raise ProposalRefused(
+            "ask.sources_changed",
+            "Some of what this was derived from can no longer be read: nothing was proposed.",
+        )
+    # What was read keeps the highest level it was read at, where it is now.
+    stored = Provenance.load(provenance.dump())
+    for source in rechecked.current.sources.values():
+        stored.note(source)
+    resolved = await _resolve(session, principal, tool, model)
+    if tool == "add_fact" and model.evidence_ids:
+        # A fact is derived from its evidence too, whether the turn read it or not.
+        stored.add(
+            *await session.scalars(
+                readable_items(principal).where(MemoryItem.id.in_(set(model.evidence_ids)))
+            )
+        )
+    floor = level_floor(stored).get(resolved.workspace_id)
+    level = resolved.level_rank
+    if tool in _LEVEL_TOOLS:
+        given = model.level_rank if model.level_rank is not None else resolved.level_rank
+        level = max(given or 0, resolved.minimum, floor or 0)
+        args["level_rank"] = level
+    await _check(session, principal, stored, _placed(resolved, level))
+    current_markdown, base_version = None, None
+    if tool == "update_page":
+        current_markdown, base_version = await _current_page(
+            principal, conversation.id, model.id, model
+        )
+        args["base_version"] = base_version
+    preview = await _preview(
+        session,
+        tool,
+        args,
+        resolved,
+        level,
+        current_markdown=current_markdown,
+        base_version=base_version,
+    )
+    proposal = AskProposal(
+        conversation_id=conversation.id,
+        turn_id=turn_id,
+        user_id=principal.user_id,
+        workspace_id=resolved.workspace_id,
+        tool=tool,
+        arguments=args,
+        preview=preview,
+        provenance=stored.dump(),
+        level_floor=floor,
+        status="pending",
+        expires_at=datetime.now(UTC) + EXPIRY,
+    )
+    session.add(proposal)
+    await session.flush()
+    text = (
+        f"Proposed, NOT applied: {_summary(tool, preview, args)}. Proposal id {proposal.id}. "
+        "The person sees a preview and decides; nothing is written unless they confirm it. "
+        "Do not say that it was done."
+    )
+    return Proposed(proposal, text)
+
+
+async def _current_page(
+    principal: Principal, conversation_id: uuid.UUID, page_id: uuid.UUID, args: Any
+) -> tuple[str, int]:
+    """The page as Markdown and its version, read as the assistant reads it."""
+    invoke, tools = _mcp()
+    read = await invoke.invoke(
+        principal, tools.AssistantActor(conversation_id), "get_page", {"id": str(page_id)}
+    )
+    if read.error is not None or read.outcome is None:
+        raise _unreachable()
+    data = read.outcome.data
+    version = data["page"]["version"]
+    if args.mode == "replace" and args.base_version is not None and args.base_version != version:
+        raise ProposalRefused(
+            "page.version_conflict",
+            f"The page changed since version {args.base_version}: it is now at version "
+            f"{version}. Read it again with get_page before proposing a change.",
+            current_version=version,
+        )
+    return data.get("body", data["markdown"]), version
+
+
+# --- Confirming -----------------------------------------------------------------------------
+
+
+def _not_found() -> ApiError:
+    return ApiError(status.HTTP_404_NOT_FOUND, "ask.proposal_not_found", "Proposal not found")
+
+
+async def _locked(
+    session: AsyncSession, principal: Principal, conversation_id: uuid.UUID, proposal_id: uuid.UUID
+) -> AskProposal:
+    await conversations.get_conversation(session, principal, conversation_id)
+    proposal = await session.scalar(
+        select(AskProposal)
+        .where(
+            AskProposal.id == proposal_id,
+            AskProposal.conversation_id == conversation_id,
+            AskProposal.user_id == principal.user_id,
+        )
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if proposal is None:
+        raise _not_found()
+    return proposal
+
+
+def _expired(proposal: AskProposal) -> bool:
+    return proposal.expires_at <= datetime.now(UTC)
+
+
+def _not_pending(proposal: AskProposal) -> ApiError:
+    return ApiError(
+        status.HTTP_409_CONFLICT,
+        "ask.proposal_not_pending",
+        "This proposal was already decided",
+        params={"status": proposal.status},
+    )
+
+
+async def _settle(
+    session: AsyncSession, proposal: AskProposal, state: ProposalStatus, result: Json | None
+) -> None:
+    proposal.status = state
+    proposal.result = result
+    proposal.decided_at = datetime.now(UTC)
+    await session.commit()
+
+
+def _outdated(reason: str, **params: Any) -> ApiError:
+    return ApiError(
+        status.HTTP_409_CONFLICT,
+        "ask.proposal_outdated",
+        "What this proposal was made from changed since: it can no longer be applied",
+        params={"reason": reason, **params},
+    )
+
+
+def _edit_refused(refused: ProposalRefused) -> ApiError:
+    return ApiError(
+        status.HTTP_422_UNPROCESSABLE_CONTENT,
+        "ask.proposal_edit_refused",
+        refused.message,
+        params={"code": refused.code, **refused.params},
+    )
+
+
+def _edited(proposal: AskProposal, edits: AskProposalEdits) -> Json:
+    """The arguments with the person's changes; refused when one is not allowed."""
+    args = dict(proposal.arguments)
+    allowed = editable(proposal)
+    given = edits.model_dump(exclude_none=True)
+    names: dict[str, ProposalField] = {
+        "project_id": "project",
+        "level_rank": "level",
+        "title": "title",
+    }
+    for key in given:
+        if names[key] not in allowed:
+            raise ApiError(
+                status.HTTP_422_UNPROCESSABLE_CONTENT,
+                "ask.proposal_edit_invalid",
+                f"The {names[key]} of this proposal cannot be changed",
+                params={"field": names[key]},
+            )
+    if edits.project_id is not None and str(edits.project_id) != args.get("project_id"):
+        args["project_id"] = str(edits.project_id)
+        # In another project, it goes to its top level.
+        if "parent_id" in args:
+            args["parent_id"] = None
+    if edits.level_rank is not None:
+        if proposal.level_floor is not None and edits.level_rank < proposal.level_floor:
+            raise ApiError(
+                status.HTTP_422_UNPROCESSABLE_CONTENT,
+                "ask.proposal_level_below_floor",
+                "The level cannot be lower than the level of what this was derived from",
+                params={"level_floor": proposal.level_floor},
+            )
+        args["level_rank"] = edits.level_rank
+    if edits.title is not None:
+        args["title"] = edits.title
+    return args
+
+
+def _hold(stored: Provenance, target: Target) -> Callable[["tools.Call"], Awaitable[None]]:
+    """Inside the tool's call: the inputs and the target checked once more. The rows this
+    loads are compared again with the call's final check, under its locks."""
+    _, tools = _mcp()
+
+    async def before(call: "tools.Call") -> None:
+        rechecked = await recheck(call.session, call.principal, stored)
+        if _sources_changed(stored, rechecked):
+            raise tools.ToolError(
+                "ask.sources_changed", "What this proposal was made from changed since."
+            )
+        try:
+            await _check(call.session, call.principal, stored, target)
+        except ProposalRefused as refused:
+            raise tools.ToolError(refused.code, refused.message) from None
+
+    return before
+
+
+_RESULT_KEYS = frozenset(
+    {
+        "id",
+        "uri",
+        "link",
+        "version",
+        "database_id",
+        "conversation_id",
+        "row_ids",
+        "in_trash",
+        "trashed_pages",
+        "review_status",
+        "mode",
+    }
+)
+
+
+def _result(data: Mapping[str, Any]) -> Json:
+    """What a write returned, kept with the proposal: ids, links and versions, no content."""
+
+    def kept(value: Any) -> Any:
+        if isinstance(value, Mapping):
+            return {
+                key: kept(inner)
+                for key, inner in value.items()
+                if key in _RESULT_KEYS or isinstance(inner, Mapping)
+            }
+        if isinstance(value, list):
+            return [kept(inner) for inner in value if isinstance(inner, Mapping)]
+        return value
+
+    result: Json = {}
+    for key, value in data.items():
+        if key in _RESULT_KEYS:
+            result[key] = value if not isinstance(value, Mapping) else kept(value)
+        elif isinstance(value, Mapping | list):
+            result[key] = kept(value)
+    return to_jsonable_python(result)
+
+
+async def apply(
+    session: AsyncSession,
+    principal: Principal,
+    conversation_id: uuid.UUID,
+    proposal_id: uuid.UUID,
+    edits: AskProposalEdits | None = None,
+) -> AskProposal:
+    """Write what was proposed, as confirmed by the person with their browser session;
+    commits. Every refusal is an :class:`~syna.errors.ApiError`."""
+    _require_session(principal)
+    proposal = await _locked(session, principal, conversation_id, proposal_id)
+    if proposal.status != "pending":
+        raise _not_pending(proposal)
+    if _expired(proposal):
+        await _settle(session, proposal, "expired", None)
+        raise ApiError(status.HTTP_409_CONFLICT, "ask.proposal_expired", "This proposal expired")
+    principal = dataclasses.replace(principal, workspace_id=proposal.workspace_id)
+    edited = edits is not None and bool(edits.model_dump(exclude_none=True))
+    args = _edited(proposal, edits) if edits is not None and edited else dict(proposal.arguments)
+    try:
+        model = _validated(proposal.tool, args)
+    except ProposalRefused as refused:
+        raise ApiError(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "ask.proposal_edit_invalid",
+            refused.message,
+            params=refused.params,
+        ) from None
+    stored = Provenance.load(proposal.provenance)
+    if _sources_changed(stored, await recheck(session, principal, stored)):
+        await _settle(session, proposal, "stale", {"code": "ask.sources_changed"})
+        raise _outdated("sources")
+    try:
+        resolved = await _resolve(session, principal, proposal.tool, model)
+        level = resolved.level_rank
+        if proposal.tool in _LEVEL_TOOLS:
+            level = model.level_rank
+            if level < resolved.minimum:
+                raise ProposalRefused(
+                    "ask.target_refused",
+                    "The level cannot be lower than the level of the page it goes under.",
+                    reason="level",
+                    level_floor=resolved.minimum,
+                )
+        target = _placed(resolved, level)
+        await _check(session, principal, stored, target)
+    except ProposalRefused as refused:
+        if edited:
+            raise _edit_refused(refused) from None
+        await _settle(session, proposal, "stale", {"code": refused.code})
+        raise _outdated("target") from None
+    shown = proposal.preview
+    preview = await _preview(
+        session,
+        proposal.tool,
+        args,
+        resolved,
+        level,
+        current_markdown=shown.get("current_markdown"),
+        base_version=shown.get("base_version"),
+    )
+    proposal.arguments = args
+    proposal.preview = preview
+    if proposal.tool not in TRASH_TOOLS and set(preview["reader_ids"]) - set(
+        shown.get("reader_ids", [])
+    ):
+        # More people would read it than the preview the person confirmed showed.
+        await session.commit()
+        raise ApiError(
+            status.HTTP_409_CONFLICT,
+            "ask.proposal_stale",
+            "More people would read this than the preview showed: look at it again",
+            params={"preview": _public(preview)},
+        )
+    proposal.status = "applying"
+    proposal.decided_at = datetime.now(UTC)
+    await session.commit()
+
+    invoke, tools = _mcp()
+    invocation = await invoke.invoke(
+        principal,
+        tools.AssistantActor(conversation_id, proposal.id),
+        proposal.tool,
+        args,
+        before=_hold(stored, target),
+    )
+    if invocation.error is None and invocation.outcome is not None:
+        await _settle(session, proposal, "applied", _result(invocation.outcome.data))
+        return proposal
+    error = invocation.error
+    assert error is not None
+    if error.code in _CONFLICTS:
+        await _settle(session, proposal, "stale", {"code": error.code})
+        raise _outdated("version", code=error.code)
+    if error.code in {"ask.sources_changed", "ask.target_refused"}:
+        await _settle(session, proposal, "stale", {"code": error.code})
+        reason = "sources" if error.code == "ask.sources_changed" else "target"
+        raise _outdated(reason, code=error.code)
+    await _settle(session, proposal, "failed", {"code": error.code, "message": error.message})
+    raise ApiError(
+        status.HTTP_409_CONFLICT,
+        "ask.proposal_failed",
+        "The change could not be made: nothing was written",
+        params={"code": error.code},
+    )
+
+
+async def discard(
+    session: AsyncSession, principal: Principal, conversation_id: uuid.UUID, proposal_id: uuid.UUID
+) -> AskProposal:
+    """Drop a pending proposal (one that expired meanwhile is marked expired); commits."""
+    _require_session(principal)
+    proposal = await _locked(session, principal, conversation_id, proposal_id)
+    if proposal.status == "pending":
+        await _settle(session, proposal, "expired" if _expired(proposal) else "discarded", None)
+    elif proposal.status not in {"discarded", "expired"}:
+        raise _not_pending(proposal)
+    return proposal
+
+
+async def discard_pending_of_turn(
+    session: AsyncSession, user_id: uuid.UUID, turn_id: uuid.UUID
+) -> list[uuid.UUID]:
+    """Discard what a stopped turn proposed and the person did not decide yet; the caller
+    commits. Returns the ids discarded."""
+    return list(
+        await session.scalars(
+            update(AskProposal)
+            .where(
+                AskProposal.turn_id == turn_id,
+                AskProposal.user_id == user_id,
+                AskProposal.status == "pending",
+            )
+            .values(status="discarded", decided_at=func.now())
+            .returning(AskProposal.id)
+            .execution_options(synchronize_session=False)
+        )
+    )
+
+
+# --- Showing ---------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class Shown:
+    proposal: AskProposal
+    # The status, expiry read from the clock.
+    status: str
+    # The person no longer reads what it was derived from or where it goes: nothing of it
+    # but its status is shown.
+    restricted: bool
+
+
+async def _targets_readable(
+    session: AsyncSession, principal: Principal, proposal: AskProposal
+) -> bool:
+    """Whether the person still reads every place and target the proposal names (in the
+    trash or not)."""
+    preview = proposal.preview
+    project = preview.get("project")
+    if (
+        project is not None
+        and await permissions.get_project_access(session, principal, uuid.UUID(project["id"]))
+        is None
+    ):
+        return False
+    page_ids = [entry["id"] for entry in (preview.get("trashed") or {}).get("rows", [])]
+    if preview.get("parent"):
+        page_ids.append(preview["parent"]["id"])
+    target = preview.get("target")
+    if target is not None:
+        target_id = uuid.UUID(target["id"])
+        if target["kind"] == "whiteboard":
+            if await whiteboards.find_whiteboard(session, principal, target_id) is None:
+                return False
+        elif target["kind"] == "conversation":
+            if await conversation_access.get_access(session, principal, target_id) is None:
+                return False
+        else:
+            page_ids.append(target["id"])
+    for page_id in page_ids:
+        if await pages.find_page(session, principal, uuid.UUID(page_id)) is None:
+            return False
+    evidence = set(proposal.arguments.get("evidence_ids") or [])
+    if evidence:
+        readable = await session.scalars(
+            readable_items(principal).where(MemoryItem.id.in_([uuid.UUID(e) for e in evidence]))
+        )
+        if len(list(readable)) != len(evidence):
+            return False
+    return True
+
+
+async def _shown(session: AsyncSession, principal: Principal, proposal: AskProposal) -> Shown:
+    narrowed = dataclasses.replace(principal, workspace_id=proposal.workspace_id)
+    rechecked = await recheck(session, narrowed, Provenance.load(proposal.provenance))
+    restricted = bool(rechecked.unreadable) or not await _targets_readable(
+        session, narrowed, proposal
+    )
+    state = proposal.status
+    if state == "pending" and _expired(proposal):
+        state = "expired"
+    return Shown(proposal, state, restricted)
+
+
+async def list_proposals(
+    session: AsyncSession, principal: Principal, conversation_id: uuid.UUID
+) -> list[Shown]:
+    """The proposals of a conversation, each checked again against the person's access."""
+    await conversations.get_conversation(session, principal, conversation_id)
+    found = await session.scalars(
+        select(AskProposal)
+        .where(
+            AskProposal.conversation_id == conversation_id,
+            AskProposal.user_id == principal.user_id,
+        )
+        .order_by(AskProposal.created_at, AskProposal.id)
+    )
+    return [await _shown(session, principal, proposal) for proposal in found]
+
+
+async def of_turns(
+    session: AsyncSession, principal: Principal, turn_ids: Collection[uuid.UUID]
+) -> dict[uuid.UUID, list[Shown]]:
+    """The proposals of saved turns of the person, by turn, each checked again."""
+    if not turn_ids:
+        return {}
+    found = await session.scalars(
+        select(AskProposal)
+        .where(AskProposal.turn_id.in_(list(turn_ids)), AskProposal.user_id == principal.user_id)
+        .order_by(AskProposal.created_at, AskProposal.id)
+    )
+    shown: dict[uuid.UUID, list[Shown]] = {}
+    for proposal in found:
+        shown.setdefault(proposal.turn_id, []).append(await _shown(session, principal, proposal))
+    return shown
+
+
+def out(shown: Shown) -> AskProposalOut:
+    """A proposal as the person is shown it: only its status while ``restricted``."""
+    proposal = shown.proposal
+    restricted = shown.restricted
+    return AskProposalOut(
+        id=proposal.id,
+        conversation_id=proposal.conversation_id,
+        turn_id=proposal.turn_id,
+        tool=proposal.tool,
+        status=shown.status,
+        restricted=restricted,
+        arguments=None if restricted else proposal.arguments,
+        preview=None if restricted else AskProposalPreview.model_validate(proposal.preview),
+        editable=editable(proposal) if shown.status == "pending" else [],
+        level_floor=proposal.level_floor,
+        result=None if restricted else proposal.result,
+        expires_at=proposal.expires_at,
+        decided_at=proposal.decided_at,
+        created_at=proposal.created_at,
+    )
+
+
+# --- From a saved answer ----------------------------------------------------------------------
+
+_CITATION = re.compile(r"\s*\[\s*\d{1,4}(?:\s*[,;]\s*\d{1,4})*\s*\]")
+_ACTION_TOOLS: dict[AnswerAction, str] = {
+    "save_page": "create_page",
+    "create_task": "create_rows",
+    "add_fact": "add_fact",
+}
+
+
+def _unavailable_answer() -> ApiError:
+    return ApiError(
+        status.HTTP_409_CONFLICT,
+        "ask.answer_unavailable",
+        "Only an answer you can still read entirely can be saved",
+    )
+
+
+def _label(title: str | None) -> str:
+    return " ".join((title or "(untitled)").replace("[", "(").replace("]", ")").split())
+
+
+def _cited(row: ContentRow) -> str:
+    """A source as page Markdown: a citation of a memory item, a mention of a page."""
+    match row:
+        case MemoryItem():
+            return f"[{_label(row.title)}]({content.memory_uri(row.id)})"
+        case Page():
+            return f"[{_label(row.title)}]({content.page_uri(row.id)})"
+        case Whiteboard():
+            return _label(row.title)
+        case Conversation():
+            return _label(row.name or "Conversation")
+    raise TypeError(type(row).__name__)
+
+
+def _answer_markdown(answer: str, sources: list[tuple[int, ContentRow]]) -> str:
+    if not sources:
+        return answer
+    lines = [f"{number}. {_cited(row)}" for number, row in sources]
+    return f"{answer}\n\n## Sources\n\n" + "\n".join(lines)
+
+
+async def _action_arguments(
+    session: AsyncSession,
+    principal: Principal,
+    action: AskAnswerAction,
+    question: str,
+    answer: str,
+    sources: list[tuple[int, ContentRow]],
+) -> Json:
+    title = action.title or " ".join(question.split())[:255]
+    if action.action == "save_page":
+        if action.project_id is None:
+            raise _action_invalid("project_id", "A project is needed to save the answer as a page")
+        return {
+            "project_id": action.project_id,
+            "parent_id": action.parent_id,
+            "title": title,
+            "markdown": _answer_markdown(answer, sources),
+            "level_rank": action.level_rank,
+        }
+    if action.action == "create_task":
+        if action.database_id is None:
+            raise _action_invalid("database_id", "A database is needed to create a task")
+        found = await get_database(session, principal, action.database_id, Role.EDITOR)
+        if not any(
+            prop.type is PropertyType.TITLE for prop in Schema(found.database.properties).active
+        ):
+            raise _action_invalid("database_id", "The database has no title property")
+        rows = [{"title": title, "body": _answer_markdown(answer, sources)}]
+        return {"database_id": action.database_id, "rows": rows}
+    evidence = [
+        row.id
+        for _, row in sources
+        if isinstance(row, MemoryItem) and row.kind is not MemoryKind.FACT
+    ]
+    if not evidence and action.project_id is None:
+        raise _action_invalid(
+            "project_id", "A fact without memory items as sources needs a project"
+        )
+    return {
+        "text": " ".join(_CITATION.sub("", answer).split())[:5000],
+        "title": action.title,
+        "evidence_ids": evidence,
+        "project_id": action.project_id,
+        "level_rank": action.level_rank,
+    }
+
+
+def _action_invalid(field_name: str, message: str) -> ApiError:
+    return ApiError(
+        status.HTTP_422_UNPROCESSABLE_CONTENT,
+        "ask.action_invalid",
+        message,
+        params={"field": field_name},
+    )
+
+
+async def from_answer(
+    session: AsyncSession,
+    principal: Principal,
+    conversation_id: uuid.UUID,
+    turn_id: uuid.UUID,
+    action: AskAnswerAction,
+) -> AskProposalOut:
+    """Propose to save an answer as a page, a task or a fact, for the person to confirm with
+    :func:`apply`; commits. The proposal belongs to the answer's turn and is derived from
+    everything the answer depended on, which the person must still read entirely (409
+    ``ask.answer_unavailable``). A refusal of the write is 422 ``ask.action_refused``."""
+    _require_session(principal)
+    conversation, turn = await conversations.get_turn(session, principal, conversation_id, turn_id)
+    if turn.outcome != "answered" or not turn.answer or turn.workspace_id is None:
+        raise _unavailable_answer()
+    narrowed = dataclasses.replace(principal, workspace_id=turn.workspace_id)
+    ids = {*turn.item_ids, *(uuid.UUID(source["item_id"]) for source in turn.sources)}
+    rows = await readable_by_id(session, narrowed, ids)
+    if set(rows) != ids:
+        raise _unavailable_answer()
+    provenance = Provenance()
+    provenance.add(*rows.values())
+    sources = [
+        (source["number"], rows[uuid.UUID(source["item_id"])])
+        for source in sorted(turn.sources, key=lambda source: source["number"])
+    ]
+    tool = _ACTION_TOOLS[action.action]
+    arguments = await _action_arguments(
+        session, narrowed, action, turn.question, turn.answer, sources
+    )
+    try:
+        proposed = await propose(
+            session, narrowed, conversation, turn.id, tool, arguments, provenance
+        )
+    except ProposalRefused as refused:
+        raise ApiError(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "ask.action_refused",
+            refused.message,
+            params={"code": refused.code, **refused.params},
+        ) from None
+    shown = out(Shown(proposed.proposal, "pending", restricted=False))
+    await session.commit()
+    return shown

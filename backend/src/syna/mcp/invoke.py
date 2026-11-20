@@ -9,7 +9,7 @@ again before its result leaves (``syna.mcp.authorization``). A refusal of any ki
 """
 
 import logging
-from collections.abc import Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -47,6 +47,9 @@ class Invocation:
     outcome: tools.Outcome | None
     error: tools.ToolError | None = None
     loaded: Loaded = field(default_factory=dict)
+    # (class, primary key) of the content rows the outcome shows without loading them
+    # (search hits, the conversations of messages found), read again by the call's checks.
+    shown: frozenset[tuple[type, Any]] = frozenset()
 
     @property
     def code(self) -> str | None:
@@ -90,6 +93,17 @@ def _invalid_arguments(exc: ValidationError) -> tools.ToolError:
     )
 
 
+def _shown(call: tools.Call) -> frozenset[tuple[type, Any]]:
+    """The rows read again by id before the result left: content it shows unloaded."""
+    shown: set[tuple[type, Any]] = set()
+    for query, rows, _ in call.authorization.rechecks:
+        [*columns] = query.column_descriptions
+        if len(columns) != 1 or columns[0]["name"] != "id" or columns[0]["entity"] is None:
+            continue
+        shown.update((columns[0]["entity"], (row[0],)) for row in rows)
+    return frozenset(shown)
+
+
 async def _refusal_unless_revoked(call: tools.Call, refusal: tools.ToolError) -> tools.ToolError:
     """A refusal may quote what is stored (a property's name): it leaves, like a result, only
     while the call is still allowed what it started with, the content it loaded included."""
@@ -110,11 +124,14 @@ async def invoke(
     arguments: Mapping[str, Any] | None,
     *,
     client_name: str | None = None,
+    before: Callable[[tools.Call], Awaitable[None]] | None = None,
 ) -> Invocation:
     """Call the tool ``name`` with ``arguments`` as ``principal``, for ``actor``.
 
     ``client_name`` is the name the MCP client gives itself; the assistant calls as
-    ``tools.ASSISTANT_CLIENT_NAME``."""
+    ``tools.ASSISTANT_CLIENT_NAME``. ``before`` runs in the call, right before the tool:
+    the rows it loads are checked again with the call's final check (under its locks for
+    a write), and a ``ToolError`` it raises refuses the call."""
     spec = next((s for s in tools.available(principal) if s.name == name), None)
     if spec is None:
         return Invocation(
@@ -136,6 +153,8 @@ async def invoke(
         call = tools.Call(session, principal, client_name, spec.name, actor)
         try:
             await tools.start(call)
+            if before is not None:
+                await before(call)
             outcome = await spec.handler(call, args)
             # Whatever the tool is (a read, a write, a dry run of one), what it returns
             # leaves only if the call is still allowed it now; a write under its locks.
@@ -167,6 +186,7 @@ async def invoke(
             # failed after. The answer says so by id and version, nothing else.
             outcome, error = call.committed[-1], None
         loaded = dict(call.authorization.loaded)
+        shown = _shown(call) if error is None else frozenset()
         await session.commit()
         if principal.token_id is not None:
             # After the commit, in a transaction of its own: calls with one token hold
@@ -178,4 +198,4 @@ async def invoke(
                 .values(mcp_calls=PersonalAccessToken.mcp_calls + 1)
             )
             await session.commit()
-    return Invocation(outcome, error, loaded)
+    return Invocation(outcome, error, loaded, shown)

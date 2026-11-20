@@ -1,10 +1,10 @@
 import uuid
 from datetime import datetime
-from typing import Annotated, Literal, Self
+from typing import Annotated, Any, Literal, Self
 
 from pydantic import AwareDatetime, BaseModel, Field, StringConstraints
 
-from syna.ask.service import MAX_QUESTION_LENGTH, AskSource, Mode, Outcome
+from syna.ask.service import MAX_QUESTION_LENGTH, AskSource, Mode, Outcome, ToolSource
 from syna.memory.models import FactOrigin, MemoryItem, MemoryKind
 from syna.search.service import SearchFilters
 
@@ -30,6 +30,14 @@ class AskFilters(BaseModel):
         )
 
 
+RequestMode = Literal["agent", "answer", "sources_only"]
+# How a saved turn was answered.
+TurnMode = Literal["answer", "sources_only", "agent"]
+# Told with a turn: ``agent_unavailable``, the model refused tools and it was answered
+# from retrieved passages instead.
+Notice = Literal["agent_unavailable"]
+
+
 class AskRequest(BaseModel):
     question: Question
     workspace_id: uuid.UUID | None = Field(
@@ -40,10 +48,18 @@ class AskRequest(BaseModel):
         default=None,
         description="Continue a conversation: its scope applies (a different one is refused).",
     )
-    mode: Mode = Field(
-        default="answer", description="`sources_only`: the best passages, without a model."
+    mode: RequestMode | None = Field(
+        default=None,
+        description="`sources_only`: the best passages, without a model. `answer`: answer "
+        "from retrieved passages only. Omitted or `agent`: agent mode when it is available "
+        "(`/ask/stream` from a browser session, a conversation of one workspace or project, "
+        "no filters, a chat model that accepts tools), answer mode otherwise.",
     )
     filters: AskFilters = Field(default_factory=AskFilters)
+
+    def answer_mode(self) -> Mode:
+        """The mode of the answer pipeline (``syna.ask.service``) for this request."""
+        return "sources_only" if self.mode == "sources_only" else "answer"
 
 
 SourceState = Literal["available", "restricted", "removed"]
@@ -66,6 +82,10 @@ class AskSourceOut(BaseModel):
     whiteboard_id: uuid.UUID | None = Field(
         default=None, description="Set for a whiteboard: open it. `page_id` is then null."
     )
+    conversation_id: uuid.UUID | None = Field(
+        default=None,
+        description="Agent mode: set when the source is a conversation a tool read: open it.",
+    )
     source_type: str | None = None
     level_rank: int | None = None
     origin: FactOrigin | None = None
@@ -76,6 +96,8 @@ class AskSourceOut(BaseModel):
     @classmethod
     def of(cls, source: AskSource) -> Self:
         passage = source.passage
+        if isinstance(passage, ToolSource):
+            return cls.of_tool(passage, source.number, passage.text)
         return cls(
             state="available",
             number=source.number,
@@ -97,12 +119,35 @@ class AskSourceOut(BaseModel):
         )
 
     @classmethod
+    def of_tool(cls, passage: ToolSource, number: int, excerpt: str | None) -> Self:
+        """A source a tool gave the model in agent mode."""
+        return cls(
+            state="available",
+            number=number,
+            item_id=passage.item_id if passage.kind == "memory_item" else None,
+            kind=passage.memory_kind,
+            workspace_id=passage.workspace_id,
+            project_id=passage.project_id,
+            title=passage.title,
+            url=passage.url,
+            page_id=passage.page_id,
+            whiteboard_id=passage.whiteboard_id,
+            conversation_id=passage.conversation_id,
+            source_type=passage.source_type,
+            level_rank=passage.level_rank,
+            origin=passage.origin,
+            verified=passage.verified,
+            occurred_at=passage.occurred_at,
+            excerpt=excerpt or None,
+        )
+
+    @classmethod
     def of_item(
         cls,
         item: MemoryItem,
         *,
         number: int,
-        chunk_id: uuid.UUID,
+        chunk_id: uuid.UUID | None,
         excerpt: str,
         page_id: uuid.UUID | None,
         whiteboard_id: uuid.UUID | None,
@@ -128,11 +173,27 @@ class AskSourceOut(BaseModel):
         )
 
 
+class AskStepOut(BaseModel):
+    """A tool the assistant called in agent mode. Nothing of what it returned is kept."""
+
+    tool: str
+    label: str = Field(description="What the tool does, in a few words (English).")
+    summary: str | None = Field(
+        description="A short summary of its arguments (ids, search words). Null while the "
+        "answer is withheld."
+    )
+    outcome: str = Field(
+        description="`ok`, `proposed` (a write proposed for confirmation), `left_out` (above "
+        "the external processing ceiling: not given to the model), `limit` (a limit of the "
+        "turn was reached) or the code of the refusal."
+    )
+
+
 class AskTurnOut(BaseModel):
     id: uuid.UUID
     conversation_id: uuid.UUID
     question: str
-    mode: Mode
+    mode: TurnMode
     outcome: Outcome = Field(
         description="`answered`, `not_covered` (the knowledge the asker can read does not "
         "answer it), `sources_only`, `no_model` (no chat model: the best passages instead), "
@@ -174,6 +235,19 @@ class AskTurnOut(BaseModel):
         description="The asker stopped the answer: `answer` is the text written until then, "
         "`sources` those it cites so far.",
     )
+    steps: list[AskStepOut] = Field(
+        default_factory=list, description="Agent mode: the tools the assistant called, in order."
+    )
+    proposals: list["AskProposalOut"] = Field(
+        default_factory=list,
+        description="The writes proposed in this turn, by the assistant or from the answer's "
+        "actions, each checked again like the conversation's proposals.",
+    )
+    notice: Notice | None = Field(
+        default=None,
+        description="Only in the response that answered it: `agent_unavailable`, the chat "
+        "model refused tools, so the question was answered in answer mode.",
+    )
 
 
 class AskStartEvent(BaseModel):
@@ -181,6 +255,27 @@ class AskStartEvent(BaseModel):
 
     query: str = Field(description="What was searched (a follow-up is made standalone).")
     sources: list[AskSourceOut] = Field(description="The numbered sources given to the model.")
+    mode: TurnMode = Field(
+        default="answer",
+        description="How it is answered. A second `start` in answer mode follows an `agent` one "
+        "when the model refused tools.",
+    )
+
+
+class AskToolEvent(BaseModel):
+    """`tool` event of agent mode: a tool starts or ends. Never what it read."""
+
+    name: str
+    phase: Literal["start", "end"]
+    label: str = Field(description="What the tool does, in a few words (English).")
+    outcome: str | None = Field(default=None, description="`end` only: as `AskStepOut.outcome`.")
+
+
+class AskSourceEvent(BaseModel):
+    """`source` event of agent mode: content newly given to the model, with the number
+    the answer cites it by."""
+
+    sources: list[AskSourceOut]
 
 
 class AskTokenEvent(BaseModel):
@@ -279,3 +374,148 @@ class AskSuggestions(BaseModel):
     """Recently updated pages of the project, as topics to ask about. No model involved."""
 
     items: list[AskSuggestionOut]
+
+
+# --- Proposals (agent mode) --------------------------------------------------------------
+
+ProposalStatus = Literal[
+    "pending", "applying", "applied", "discarded", "expired", "stale", "failed"
+]
+ProposalField = Literal["project", "level", "title"]
+
+
+class AskProposalNamed(BaseModel):
+    id: uuid.UUID
+    name: str | None
+
+
+class AskProposalTarget(BaseModel):
+    """The existing content the write changes, or where a message goes."""
+
+    kind: Literal["page", "database", "database_row", "whiteboard", "conversation"]
+    id: uuid.UUID
+    title: str | None
+
+
+class AskProposalLevel(BaseModel):
+    rank: int
+    name: str
+
+
+class AskProposalRoleCount(BaseModel):
+    role: str
+    count: int
+
+
+class AskProposalClearanceCount(BaseModel):
+    level_rank: int | None = Field(description="None for owners, whose clearance is unlimited.")
+    level_name: str
+    count: int
+
+
+class AskProposalReaders(BaseModel):
+    """Who will read what is written, counted: never who."""
+
+    total: int
+    by_role: list[AskProposalRoleCount]
+    by_clearance: list[AskProposalClearanceCount]
+
+
+class AskProposalTrashed(BaseModel):
+    """What goes to the trash with the target."""
+
+    pages: int = Field(default=0, description="Sub-pages of the page.")
+    whiteboards: int = Field(default=0, description="Whiteboards under the page.")
+    rows: list[AskProposalNamed] = Field(default_factory=list)
+
+
+class AskProposalPreview(BaseModel):
+    """What the person is shown before confirming. The exact content is in `arguments`."""
+
+    action: Literal["create", "update", "trash", "post"]
+    title: str | None = Field(description="The title of what is created, or of the target.")
+    workspace: AskProposalNamed
+    project: AskProposalNamed | None
+    parent: AskProposalNamed | None = Field(
+        description="The page a new page or whiteboard goes under."
+    )
+    target: AskProposalTarget | None
+    level: AskProposalLevel | None = Field(description="Null for a direct conversation.")
+    readers: AskProposalReaders
+    current_markdown: str | None = Field(
+        default=None, description="`update_page`: the page as it was when proposed."
+    )
+    base_version: int | None = Field(
+        default=None, description="`update_page`: the version it is written over."
+    )
+    trashed: AskProposalTrashed | None = None
+
+
+class AskProposalEdits(BaseModel):
+    """Changes the person makes before confirming; only the fields of `editable`."""
+
+    project_id: uuid.UUID | None = None
+    level_rank: int | None = Field(default=None, ge=0, description="Never below `level_floor`.")
+    title: (
+        Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=255)]
+        | None
+    ) = None
+
+
+class AskProposalApply(BaseModel):
+    edits: AskProposalEdits | None = None
+
+
+class AskProposalOut(BaseModel):
+    id: uuid.UUID
+    conversation_id: uuid.UUID
+    turn_id: uuid.UUID
+    tool: str
+    status: ProposalStatus
+    restricted: bool = Field(
+        description="The asker no longer reads what it was derived from or where it goes: "
+        "only its status is shown."
+    )
+    arguments: dict[str, Any] | None = Field(
+        description="What the tool is called with: the exact content written."
+    )
+    preview: AskProposalPreview | None
+    editable: list[ProposalField]
+    level_floor: int | None = Field(
+        description="The highest level of what it was derived from: the lowest it may take."
+    )
+    result: dict[str, Any] | None = Field(
+        description="`applied`: ids, links and versions of what was written; otherwise the "
+        "`code` of the refusal."
+    )
+    expires_at: datetime
+    decided_at: datetime | None
+    created_at: datetime
+
+
+AnswerAction = Literal["save_page", "create_task", "add_fact"]
+
+
+class AskAnswerAction(BaseModel):
+    """Turn a saved answer into a proposal, in one step and without a model."""
+
+    action: AnswerAction = Field(
+        description="`save_page`: a page with the answer and its sources (`project_id` "
+        "required, `parent_id` optional). `create_task`: a row of the database `database_id` "
+        "(it needs a title property), titled `title` or the question, with the answer as its "
+        "body. `add_fact`: a fact with the answer's text and its memory items as evidence "
+        "(`project_id` required without such sources)."
+    )
+    project_id: uuid.UUID | None = None
+    parent_id: uuid.UUID | None = None
+    database_id: uuid.UUID | None = None
+    level_rank: int | None = Field(
+        default=None, ge=0, description="Raised to the highest level of the answer's sources."
+    )
+    title: (
+        Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=255)]
+        | None
+    ) = None
+
+
+AskTurnOut.model_rebuild()
