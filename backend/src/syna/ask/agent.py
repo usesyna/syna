@@ -75,6 +75,8 @@ from syna.ask.provenance import (
     Source,
     SourceKey,
     SourceKind,
+    marked,
+    private_projects,
     readable_by_id,
     recheck,
     source_of,
@@ -479,6 +481,7 @@ class AgentTurn:
         """The earlier questions, and the answers this workspace's model may be given again."""
         turns = list(self.history)[-MAX_HISTORY_TURNS:]
         ids = {row_id for turn in turns if turn.answer for row_id in turn.item_ids}
+        private = await private_projects(self.session, self.workspace_id)
         rows = await readable_by_id(self.session, self.principal, ids, in_trash=True)
         ceiling = await self._ceiling()
         lines = []
@@ -496,7 +499,7 @@ class AgentTurn:
             sendable = await within_ceiling(self.session, read, self.workspace_id)
             if sendable.left_out:
                 continue
-            for source in read.sources.values():
+            for source in marked(read, private).sources.values():
                 self.held.note(source)
             self.history_rank = max(self.history_rank, turn.level_rank, sendable.level_rank)
             lines.append(f"Answer: {_CITATIONS.sub('', turn.answer).strip()}")
@@ -607,13 +610,12 @@ class AgentTurn:
         if rows is None or (await within_ceiling(self.session, result, self.workspace_id)).left_out:
             self.ceiling_limited = True
             return "left_out", LEFT_OUT, error is not None, [], []
-        for source in behind:
-            # Given to the model through what was computed from it, never cited.
+        result = marked(result, invocation.private_projects)
+        # Held as read: the rows shown, those computed from (never cited), and those a
+        # refusal may quote.
+        for source in result.sources.values():
             self.held.note(source)
         if error is not None:
-            # What a refusal may quote is held like a result, and cited by nothing.
-            for row in rows:
-                self.held.note(_as_read(row, read))
             return (
                 error.code,
                 f"Error {error.code}: {error.message}",
@@ -625,8 +627,7 @@ class AgentTurn:
         new: list[AskSource] = []
         legend = []
         for row in rows:
-            source = _as_read(row, read)
-            self.held.note(source)
+            source = result.sources[source_of(row).key]
             number = self.numbers.get(source.key)
             if number is None:
                 number = self.numbers[source.key] = len(self.sources) + 1

@@ -70,7 +70,7 @@ from syna.search import service as search
 from syna.storage.models import Attachment
 from syna.whiteboards import service as whiteboards
 from syna.whiteboards.models import Whiteboard
-from syna.workspaces.models import Workspace
+from syna.workspaces.models import Project, ProjectVisibility, Workspace
 from syna.workspaces.settings import get_settings
 
 __all__ = [
@@ -86,8 +86,10 @@ __all__ = [
     "audience_preview",
     "check_target",
     "level_floor",
+    "marked",
     "place_of_page",
     "place_of_whiteboard",
+    "private_projects",
     "readable_by_id",
     "readable_rows",
     "recheck",
@@ -124,6 +126,9 @@ class Source:
     level_rank: int | None
     # Set for content of a private audience: a private channel, a direct conversation.
     audience_id: uuid.UUID | None
+    # Read while its project was private (:func:`marked`): what was read may go only where
+    # content of a private project may, even once the project is opened to the workspace.
+    project_private: bool = field(default=False, compare=False)
 
     @property
     def key(self) -> SourceKey:
@@ -189,15 +194,23 @@ class Provenance:
             self.note(source_of(row))
 
     def note(self, source: Source) -> None:
-        """Record a source; read again, it keeps the highest level it was read at."""
+        """Record a source. Read again, it never counts as more widely readable than when it
+        was first read: what a turn holds may be older than the row as it is now. It keeps
+        the highest level it was read at, and where it was first read: its workspace and
+        project, the private audience it was restricted to, a project private then."""
         earlier = self.sources.get(source.key)
-        if (
-            earlier is not None
-            and earlier.level_rank is not None
-            and source.level_rank is not None
-            and earlier.level_rank > source.level_rank
-        ):
-            source = dataclasses.replace(source, level_rank=earlier.level_rank)
+        if earlier is not None:
+            levels = [
+                level for level in (earlier.level_rank, source.level_rank) if level is not None
+            ]
+            source = dataclasses.replace(
+                source,
+                workspace_id=earlier.workspace_id,
+                project_id=earlier.project_id,
+                level_rank=max(levels) if levels else None,
+                audience_id=earlier.audience_id or source.audience_id,
+                project_private=earlier.project_private or source.project_private,
+            )
         self.sources[source.key] = source
 
     def dump(self) -> list[dict[str, Any]]:
@@ -210,6 +223,7 @@ class Provenance:
                 "project_id": _text(source.project_id),
                 "level_rank": source.level_rank,
                 "audience_id": _text(source.audience_id),
+                "project_private": source.project_private,
             }
             for source in self.sources.values()
         ]
@@ -226,9 +240,34 @@ class Provenance:
                     _uuid(entry["project_id"]),
                     entry["level_rank"],
                     _uuid(entry["audience_id"]),
+                    entry.get("project_private", False),
                 )
             )
         return provenance
+
+
+async def private_projects(session: AsyncSession, workspace_id: uuid.UUID) -> frozenset[uuid.UUID]:
+    """The private projects of a workspace, read before what is read in them: content read
+    after it in one of them was read while it was private (:func:`marked`)."""
+    return frozenset(
+        await session.scalars(
+            select(Project.id).where(
+                Project.workspace_id == workspace_id,
+                Project.visibility == ProjectVisibility.PRIVATE,
+            )
+        )
+    )
+
+
+def marked(provenance: Provenance, private: Collection[uuid.UUID]) -> Provenance:
+    """The sources, each marked when its project is among ``private``, the projects private
+    before it was read: opened to the workspace later, what was read stays as restricted
+    (:func:`check_target`)."""
+    result = Provenance()
+    for source in provenance.sources.values():
+        restricted = source.project_private or source.project_id in private
+        result.note(dataclasses.replace(source, project_private=restricted))
+    return result
 
 
 def _text(value: uuid.UUID | None) -> str | None:
@@ -321,7 +360,12 @@ async def check_target(
     session: AsyncSession, principal: Principal, provenance: Provenance, target: Target
 ) -> Refusal | None:
     """Why what a turn derived from ``provenance`` may not be written to ``target``; None
-    when it may (the trust rule "derived content never widens the audience")."""
+    when it may (the trust rule "derived content never widens the audience"). An input read
+    in a private project since opened to the workspace has ``changed``: what was read then
+    may no longer be in it, and is judged by nothing but the project as it is now."""
+    opened = await _opened(session, provenance)
+    if opened:
+        return Refusal("changed", _keys(opened))
     if isinstance(target, Place):
         access = await permissions.get_project_access(session, principal, target.project_id)
         if (
@@ -337,6 +381,22 @@ async def check_target(
     if found.conversation.kind is ConversationKind.CHANNEL:
         return await _check_channel(session, provenance, found.conversation)
     return await _check_direct(session, provenance, found.conversation)
+
+
+async def _opened(session: AsyncSession, provenance: Provenance) -> list[Source]:
+    """The inputs read while their project was private, which it no longer is."""
+    marked_private = [s for s in provenance.sources.values() if s.project_private]
+    if not marked_private:
+        return []
+    still = set(
+        await session.scalars(
+            select(Project.id).where(
+                Project.id.in_({s.project_id for s in marked_private}),
+                Project.visibility == ProjectVisibility.PRIVATE,
+            )
+        )
+    )
+    return [s for s in marked_private if s.project_id not in still]
 
 
 def _keys(sources: Iterable[Source]) -> frozenset[SourceKey]:

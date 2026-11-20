@@ -54,6 +54,8 @@ from syna.ask.provenance import (
     audience_preview,
     check_target,
     level_floor,
+    marked,
+    private_projects,
     readable_by_id,
     recheck,
 )
@@ -701,9 +703,15 @@ async def propose(
     stored = Provenance.load(provenance.dump())
     for source in rechecked.current.sources.values():
         stored.note(source)
+    private = (
+        await private_projects(session, principal.workspace_id)
+        if principal.workspace_id is not None
+        else frozenset()
+    )
     resolved = await _resolve(session, principal, tool, model)
     read = Provenance()
     read.add(*resolved.read)
+    read = marked(read, private)
     if tool == "add_fact" and model.evidence_ids:
         # A fact is derived from its evidence too, whether the turn read it or not.
         stored.add(

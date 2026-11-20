@@ -474,3 +474,18 @@ async def test_a_turn_holding_more_rows_than_a_statement_takes_is_read_again(
     assert {reference.state for reference in references.values()} == {ReferenceState.RESTRICTED}
     loaded = {(Page, (row_id,)): {"level_rank": 0} for row_id in many}
     assert await db.run_sync(authorization._current_sync, loaded) == {}
+
+
+def test_what_a_turn_read_never_counts_as_more_widely_readable() -> None:
+    """Read again elsewhere, opened or lowered, a source keeps where it was first read."""
+    workspace, project, audience = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+    first = Source(SourceKind.CONVERSATION, uuid.uuid4(), workspace, project, 20, audience, True)
+    turn = Provenance()
+    turn.note(first)
+    turn.note(Source(SourceKind.CONVERSATION, first.id, workspace, uuid.uuid4(), 0, None))
+
+    [kept] = turn.sources.values()
+    assert (kept.project_id, kept.level_rank, kept.audience_id) == (project, 20, audience)
+    assert kept.project_private
+    assert Provenance.load(turn.dump()).sources == turn.sources
+    assert next(iter(Provenance.load(turn.dump()).sources.values())).project_private

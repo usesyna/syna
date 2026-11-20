@@ -14,7 +14,7 @@ from collections.abc import Callable
 import httpx2
 import pytest
 from pydantic import SecretStr
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.ask import agent as ask_agent
@@ -965,6 +965,88 @@ async def test_a_row_raised_after_it_was_read_counts_at_its_level_now(
     await _left_out(agent, world.admin, world.acme, ("get_page", {"id": page["id"]}))
 
     assert "Northwind" not in json.dumps(agent.requests)
+
+
+async def test_a_message_read_in_a_private_channel_stays_restricted_once_it_is_opened(
+    db: AsyncSession, world: World, agent: ScriptedAgent, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A message read in a private channel, then deleted and the channel made public before
+    the next model call: what the turn holds of it still belongs to the channel's audience,
+    and a page proposed from it in a project is refused."""
+    from syna.messaging.models import Conversation, Message
+
+    channel = await create_channel(world.editor, world.general, "board", is_private=True)
+    message = await post(world.editor, channel, "Northwind merger in March")
+    original = mcp_invoke.invoke
+
+    async def then_opened(principal, actor, name, *args, **kwargs):
+        invocation = await original(principal, actor, name, *args, **kwargs)
+        if name == "get_message":
+            async with SessionLocal() as session:
+                await session.execute(
+                    update(Message)
+                    .where(Message.id == uuid.UUID(message["id"]))
+                    .values(deleted_at=func.now(), body="")
+                )
+                await session.execute(
+                    update(Conversation)
+                    .where(Conversation.id == uuid.UUID(channel["id"]))
+                    .values(is_private=False)
+                )
+                await session.commit()
+        return invocation
+
+    monkeypatch.setattr(mcp_invoke, "invoke", then_opened)
+    page = {"project_id": world.general, "title": "Merger", "markdown": "Northwind in March."}
+    agent.script = [
+        ("", [("get_message", {"message_id": message["id"]})]),
+        ("", [("create_page", page)]),
+        "Nothing was proposed.",
+    ]
+
+    events = await ask_stream(world.editor.client, "Write it up", workspace_id=world.acme)
+
+    outcomes = [step["outcome"] for step in _result(events)["steps"]]
+    assert outcomes == ["ok", "ask.target_refused"]
+    assert _events(events, "proposal") == []
+    assert list(await db.scalars(select(AskProposal))) == []
+
+
+async def test_a_page_read_in_a_private_project_stays_restricted_once_it_is_opened(
+    db: AsyncSession, world: World, agent: ScriptedAgent, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A page read in a private project, then the project opened to the workspace before the
+    next model call: a page proposed from it elsewhere is refused."""
+    from syna.workspaces.models import Project, ProjectVisibility
+
+    source = await create_page(world.admin, world.secret, "Runbook", level_rank=10)
+    original = mcp_invoke.invoke
+
+    async def then_opened(principal, actor, name, *args, **kwargs):
+        invocation = await original(principal, actor, name, *args, **kwargs)
+        if name == "get_page":
+            async with SessionLocal() as session:
+                await session.execute(
+                    update(Project)
+                    .where(Project.id == uuid.UUID(world.secret))
+                    .values(visibility=ProjectVisibility.WORKSPACE)
+                )
+                await session.commit()
+        return invocation
+
+    page = {"project_id": world.general, "title": "Runbook copy", "level_rank": 10}
+    monkeypatch.setattr(mcp_invoke, "invoke", then_opened)
+    agent.script = [
+        ("", [("get_page", {"id": source["id"]})]),
+        ("", [("create_page", page)]),
+        "Nothing was proposed.",
+    ]
+
+    events = await ask_stream(world.admin.client, "Copy the runbook", workspace_id=world.acme)
+
+    outcomes = [step["outcome"] for step in _result(events)["steps"]]
+    assert outcomes == ["ok", "ask.target_refused"]
+    assert list(await db.scalars(select(AskProposal))) == []
 
 
 # --- When agent mode does not run ---------------------------------------------------------------
