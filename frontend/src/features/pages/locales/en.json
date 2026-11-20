@@ -220,6 +220,14 @@
     "full": "Full width",
     "failed": "The width couldn't be changed. Try again."
   },
+  "sections": {
+    "showSubpages": "Show sub-pages",
+    "showBacklinks": "Show backlinks",
+    "failed": "The change couldn't be saved. Try again."
+  },
+  "subpages": {
+    "title": "Sub-pages"
+  },
   "palette": {
     "group": "Pages",
     "newPage": "New page in {{project}}",
