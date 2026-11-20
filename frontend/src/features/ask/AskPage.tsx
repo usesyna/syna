@@ -353,7 +353,7 @@ export function AskPage() {
       {/* Pinned to the bottom of the sheet: the thread scrolls under the glass and fades out
           under the hints, so that they never sit on top of the text. */}
       <div className="sticky bottom-0 z-(--z-bar) bg-linear-to-t from-surface from-40% to-transparent px-2 pt-6 pb-2 sm:px-8 sm:pb-3">
-        <div className="mx-auto w-full max-w-[calc(var(--measure)+var(--spacing)*6)]">
+        <div className="mx-auto w-full max-w-[calc(var(--measure)+var(--space-6))]">
           <Composer
             inputRef={inputRef}
             value={draft}

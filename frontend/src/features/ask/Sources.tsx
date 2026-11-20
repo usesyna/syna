@@ -240,7 +240,7 @@ function SourceRow({
         onBlur={() => onActive(null)}
         className={cn(
           'grid min-h-0 grid-cols-[auto_auto_minmax(0,1fr)_auto] items-center gap-x-2 px-1 text-sm',
-          'sm:grid-cols-[auto_auto_minmax(calc(var(--spacing)*32),1fr)_minmax(0,max-content)_auto]',
+          'sm:grid-cols-[auto_auto_minmax(calc(var(--space-16)*2),1fr)_minmax(0,max-content)_auto]',
           'transition-[background-color,opacity] duration-(--duration-fast) ease-out',
           active ? 'bg-subtle' : 'hover:bg-subtle',
           dimmed && !active ? 'opacity-55' : undefined,
