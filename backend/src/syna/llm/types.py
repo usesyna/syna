@@ -1,21 +1,74 @@
 """Values and errors of the model gateway."""
 
+import json
 import uuid
 from dataclasses import dataclass, field
 from typing import Any, Literal, get_args
 
 Slot = Literal["chat", "fast", "embedding"]
 ProviderName = Literal["anthropic", "openai_compatible"]
-Operation = Literal["completion", "embedding"]
-StopReason = Literal["end", "max_tokens", "refusal", "other"]
+# A tool call the model asked for is recorded in the ledger too, with no tokens.
+Operation = Literal["completion", "embedding", "tool"]
+# ``tool_use``: the model stopped to have the tools of ``Completion.tool_calls`` run.
+StopReason = Literal["end", "max_tokens", "refusal", "tool_use", "other"]
+# ``auto``: the model decides; ``any``: it must call a tool; ``none``: it must not.
+ToolChoice = Literal["auto", "any", "none"]
 
 SLOTS: tuple[Slot, ...] = get_args(Slot)
 
 
 @dataclass(frozen=True, slots=True)
+class TextBlock:
+    text: str
+
+
+@dataclass(frozen=True, slots=True)
+class ToolUse:
+    """A tool call of the model: in an assistant message, and in ``Completion.tool_calls``."""
+
+    id: str
+    name: str
+    input: dict[str, Any]
+
+
+@dataclass(frozen=True, slots=True)
+class ToolResult:
+    """What a tool returned, sent back in a user message for the call ``tool_use_id``."""
+
+    tool_use_id: str
+    content: str
+    is_error: bool = False
+
+
+ContentBlock = TextBlock | ToolUse | ToolResult
+
+
+@dataclass(frozen=True, slots=True)
 class Message:
     role: Literal["user", "assistant"]
-    content: str
+    content: str | list[ContentBlock]
+
+    def text(self) -> str:
+        """Everything the message sends as text: its text, tool inputs and tool results."""
+        if isinstance(self.content, str):
+            return self.content
+        parts = []
+        for block in self.content:
+            if isinstance(block, TextBlock):
+                parts.append(block.text)
+            elif isinstance(block, ToolUse):
+                parts.append(f"{block.name} {json.dumps(block.input)}")
+            else:
+                parts.append(block.content)
+        return "\n".join(parts)
+
+
+@dataclass(frozen=True, slots=True)
+class ToolDefinition:
+    name: str
+    description: str
+    # The JSON schema of the tool's input, an object.
+    input_schema: dict[str, Any]
 
 
 @dataclass(frozen=True, slots=True)
@@ -28,6 +81,8 @@ class Completion:
     stop_reason: StopReason
     # The parsed JSON when a schema was requested and the answer is complete.
     data: Any = None
+    # The tools the model asked to run, in order; set when ``stop_reason`` is ``tool_use``.
+    tool_calls: tuple[ToolUse, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -48,6 +103,8 @@ class ModelConfig:
     base_url: str | None
     api_key: str = field(repr=False)
     source: Literal["workspace", "instance"]
+    # The endpoint accepts tool definitions; see ``syna.llm.settings.supports_tools``.
+    tools: bool = False
 
 
 @dataclass(slots=True)
@@ -95,3 +152,12 @@ class ProviderError(LlmError):
         self.status_code = status_code
         self.retryable = retryable
         super().__init__(message)
+
+
+class ToolsUnsupported(ProviderError):
+    """The provider refused a request because the model or the endpoint takes no tools."""
+
+    def __init__(self, *, status_code: int | None = None) -> None:
+        super().__init__(
+            "This model does not accept tools", status_code=status_code, retryable=False
+        )

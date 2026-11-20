@@ -28,6 +28,10 @@ class ModelOverride(BaseModel):
     provider: Literal["anthropic", "openai_compatible"]
     model: str = Field(min_length=1, max_length=128)
     base_url: str | None = Field(default=None, max_length=500)
+    tools: bool = Field(
+        default=False,
+        description="An OpenAI-compatible model accepts tools; Anthropic models always do.",
+    )
 
 
 class WorkspaceSettings(BaseModel):

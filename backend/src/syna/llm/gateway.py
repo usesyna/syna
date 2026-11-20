@@ -1,5 +1,6 @@
 """The gateway: every completion and embedding call of Syna goes through here."""
 
+import dataclasses
 import math
 import uuid
 from collections.abc import AsyncGenerator
@@ -19,13 +20,15 @@ from syna.llm.types import (
     ModelConfig,
     Operation,
     Slot,
+    ToolChoice,
+    ToolDefinition,
     Usage,
 )
 from syna.workspaces.models import Workspace
 from syna.workspaces.settings import get_settings
 
 
-async def _prepare(
+async def _call(
     operation: Operation,
     slot: Slot,
     *,
@@ -50,6 +53,26 @@ async def _prepare(
         model=model_config.model,
         ceiling_rank=(get_settings(workspace).external_processing_max_rank if workspace else None),
     )
+    return call, model_config
+
+
+async def _prepare(
+    operation: Operation,
+    slot: Slot,
+    *,
+    feature: str,
+    max_level_rank: int,
+    workspace_id: uuid.UUID | None,
+    user_id: uuid.UUID | None,
+) -> tuple[LlmCall, ModelConfig]:
+    call, model_config = await _call(
+        operation,
+        slot,
+        feature=feature,
+        max_level_rank=max_level_rank,
+        workspace_id=workspace_id,
+        user_id=user_id,
+    )
     for item in middleware.chain():
         await item.before(call)
     return call, model_config
@@ -71,6 +94,8 @@ async def complete(
     system: str | None = None,
     max_tokens: int | None = None,
     json_schema: dict[str, Any] | None = None,
+    tools: list[ToolDefinition] | None = None,
+    tool_choice: ToolChoice | None = None,
 ) -> Completion:
     call, model_config = await _prepare(
         "completion",
@@ -81,7 +106,8 @@ async def complete(
         user_id=user_id,
     )
     completion = await providers.complete(
-        model_config, CompletionRequest(messages, system, max_tokens, json_schema)
+        model_config,
+        CompletionRequest(messages, system, max_tokens, json_schema, tools, tool_choice),
     )
     await _finish(call, Usage(completion.model, completion.input_tokens, completion.output_tokens))
     return completion
@@ -116,7 +142,7 @@ _CHARACTERS_PER_TOKEN = 3
 
 def _estimate(model: str, request: CompletionRequest, output: str) -> Usage:
     """The usage of a stream that ended without the provider's count."""
-    sent = sum(len(message.content) for message in request.messages) + len(request.system or "")
+    sent = sum(len(message.text()) for message in request.messages) + len(request.system or "")
     return Usage(
         model,
         math.ceil(sent / _CHARACTERS_PER_TOKEN),
@@ -144,13 +170,7 @@ async def _stream_events(
     try:
         async for event in providers.stream(model_config, request):
             if isinstance(event, Completion):
-                completion = Completion(
-                    "".join(parts),
-                    event.model,
-                    event.input_tokens,
-                    event.output_tokens,
-                    event.stop_reason,
-                )
+                completion = dataclasses.replace(event, text="".join(parts))
                 recorded = True
                 await _record(call, Usage(event.model, event.input_tokens, event.output_tokens))
                 yield completion
@@ -176,6 +196,8 @@ async def stream(
     slot: Slot = "chat",
     system: str | None = None,
     max_tokens: int | None = None,
+    tools: list[ToolDefinition] | None = None,
+    tool_choice: ToolChoice | None = None,
 ) -> CompletionStream:
     """Check the call (configuration, ceiling, middlewares) now, then stream the answer."""
     call, model_config = await _prepare(
@@ -186,8 +208,33 @@ async def stream(
         workspace_id=workspace_id,
         user_id=user_id,
     )
-    request = CompletionRequest(messages, system, max_tokens)
+    request = CompletionRequest(messages, system, max_tokens, tools=tools, tool_choice=tool_choice)
     return CompletionStream(_stream_events(call, model_config, request))
+
+
+async def record_tool_call(
+    tool: str,
+    *,
+    feature: str,
+    workspace_id: uuid.UUID | None = None,
+    user_id: uuid.UUID | None = None,
+    slot: Slot = "chat",
+) -> None:
+    """Record a tool the model of ``slot`` had run: a ledger row without tokens.
+
+    The row goes through the ``after`` hooks of the middlewares like a model
+    call, with the operation ``tool`` and the tool's name as the model; nothing
+    is sent to a provider, so the ``before`` hooks do not run.
+    """
+    call, _ = await _call(
+        "tool",
+        slot,
+        feature=feature,
+        max_level_rank=0,
+        workspace_id=workspace_id,
+        user_id=user_id,
+    )
+    await _record(call, Usage(tool, 0, 0))
 
 
 async def embed(

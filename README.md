@@ -185,6 +185,8 @@ Each workspace selects a provider: `anthropic` or `openai_compatible` (base URL,
 
 Every completion and embedding call goes through one gateway, `syna.llm`, which applies the external processing ceiling and writes a usage ledger (workspace, user, feature, model, tokens, estimated cost). A stream that fails midway or is stopped by its reader is recorded too, with an estimate of the tokens when the provider gave no count. No other module imports a provider SDK.
 
+The gateway also passes tool definitions to the model and returns the tool calls it asks for, at the end of a stream too; messages carry text, tool calls and tool results. Anthropic models always accept tools; an OpenAI-compatible model does when its slot says so (`tools` on a workspace slot, `SYNA_LLM_TOOLS` for the instance default, off unless set), and a provider that refuses them at run time raises a dedicated error so the caller can answer without tools. Each tool the model had run is a row of the usage ledger with the operation `tool`, the tool's name as the model and no tokens.
+
 ### Connectors
 
 A connector is a Python package that registers itself in the `syna.connectors` entry point group and implements the interface of `packages/connector-sdk`:

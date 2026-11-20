@@ -38,6 +38,8 @@ class ModelEnvironment(BaseSettings):
     llm_api_key: SecretStr | None = Field(default=None, alias="SYNA_LLM_API_KEY")
     llm_chat_model: str | None = Field(default=None, alias="SYNA_LLM_CHAT_MODEL")
     llm_fast_model: str | None = Field(default=None, alias="SYNA_LLM_FAST_MODEL")
+    # Whether an OpenAI-compatible chat or fast model accepts tools; Anthropic models do.
+    llm_tools: bool = Field(default=False, alias="SYNA_LLM_TOOLS")
     embedding_base_url: str = Field(default=OPENAI_BASE_URL, alias="SYNA_EMBEDDING_BASE_URL")
     embedding_api_key: SecretStr | None = Field(default=None, alias="SYNA_EMBEDDING_API_KEY")
     embedding_model: str = Field(
@@ -83,6 +85,7 @@ def instance_config(slot: Slot) -> ModelConfig | None:
         env.llm_base_url or default_base_url(provider),
         key,
         "instance",
+        env.llm_tools,
     )
 
 

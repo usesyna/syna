@@ -15,11 +15,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import crypto, llm, net
 from syna.config import get_settings
+from syna.db import SessionLocal
 from syna.extensions import registry
 from syna.llm import config as llm_config
 from syna.llm import providers
+from syna.llm import settings as llm_settings
 from syna.llm.models import LlmApiKey, LlmUsage
 from syna.llm.types import LlmCall, Usage
+from syna.workspaces.models import Workspace
 
 from .ask_support import install_models
 from .conftest import Api, World
@@ -44,8 +47,11 @@ class FakeProviders:
     def __init__(self) -> None:
         self.requests: list[httpx2.Request] = []
         self.status = 200
+        self.error = "no"
         self.reply = "Hello there"
         self.dimensions = DIMENSIONS
+        # Tool calls of the next answers, as (id, name, input).
+        self.tool_calls: list[tuple[str, str, dict]] = []
 
     def bodies(self) -> list[dict]:
         return [json.loads(request.content) for request in self.requests]
@@ -53,7 +59,7 @@ class FakeProviders:
     def handle(self, request: httpx2.Request) -> httpx2.Response:
         self.requests.append(request)
         if self.status != 200:
-            error = {"type": "error", "error": {"type": "authentication_error", "message": "no"}}
+            error = {"type": "error", "error": {"type": "invalid_request", "message": self.error}}
             return httpx2.Response(self.status, json=error)
         body = json.loads(request.content)
         path = request.url.path
@@ -80,13 +86,17 @@ class FakeProviders:
 
     def _anthropic(self, body: dict) -> httpx2.Response:
         text = json.dumps({"answer": "ok"}) if "output_config" in body else self.reply
+        uses = [
+            {"type": "tool_use", "id": id, "name": name, "input": input}
+            for id, name, input in self.tool_calls
+        ]
         message = {
             "id": "msg_1",
             "type": "message",
             "role": "assistant",
             "model": body["model"],
-            "content": [{"type": "text", "text": text}],
-            "stop_reason": "end_turn",
+            "content": [{"type": "text", "text": text}, *uses],
+            "stop_reason": "tool_use" if uses else "end_turn",
             "stop_sequence": None,
             "usage": {"input_tokens": 1000, "output_tokens": 500},
         }
@@ -110,9 +120,30 @@ class FakeProviders:
                 for part in ("Hello", " there")
             ),
             {"type": "content_block_stop", "index": 0},
+        ]
+        for index, use in enumerate(uses, start=1):
+            # The input arrives as fragments of JSON.
+            arguments = json.dumps(use["input"])
+            events += [
+                {
+                    "type": "content_block_start",
+                    "index": index,
+                    "content_block": {**use, "input": {}},
+                },
+                *(
+                    {
+                        "type": "content_block_delta",
+                        "index": index,
+                        "delta": {"type": "input_json_delta", "partial_json": part},
+                    }
+                    for part in (arguments[:5], arguments[5:])
+                ),
+                {"type": "content_block_stop", "index": index},
+            ]
+        events += [
             {
                 "type": "message_delta",
-                "delta": {"stop_reason": "end_turn", "stop_sequence": None},
+                "delta": {"stop_reason": message["stop_reason"], "stop_sequence": None},
                 "usage": {"output_tokens": 500},
             },
             {"type": "message_stop"},
@@ -124,7 +155,19 @@ class FakeProviders:
     def _openai(self, body: dict) -> httpx2.Response:
         model = f"{body['model']}-2026-04-23"
         usage = {"prompt_tokens": 40, "completion_tokens": 8, "total_tokens": 48}
+        calls = [
+            {
+                "id": id,
+                "type": "function",
+                "function": {"name": name, "arguments": json.dumps(args)},
+            }
+            for id, name, args in self.tool_calls
+        ]
+        finish = "tool_calls" if calls else "stop"
         if not body.get("stream"):
+            message = {"role": "assistant", "content": self.reply}
+            if calls:
+                message["tool_calls"] = calls
             return httpx2.Response(
                 200,
                 json={
@@ -132,13 +175,7 @@ class FakeProviders:
                     "object": "chat.completion",
                     "created": 1,
                     "model": model,
-                    "choices": [
-                        {
-                            "index": 0,
-                            "message": {"role": "assistant", "content": self.reply},
-                            "finish_reason": "stop",
-                        }
-                    ],
+                    "choices": [{"index": 0, "message": message, "finish_reason": finish}],
                     "usage": usage,
                 },
             )
@@ -147,7 +184,22 @@ class FakeProviders:
             {**chunk, "choices": [{"index": 0, "delta": {"content": part}, "finish_reason": None}]}
             for part in ("Hello", " there")
         ]
-        events.append({**chunk, "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}]})
+        # The id and the name come first, then the arguments in fragments, the pieces of
+        # the calls interleaved.
+        pieces = [
+            [
+                {**call, "index": index, "function": {"name": call["function"]["name"]}},
+                {"index": index, "function": {"arguments": call["function"]["arguments"][:5]}},
+                {"index": index, "function": {"arguments": call["function"]["arguments"][5:]}},
+            ]
+            for index, call in enumerate(calls)
+        ]
+        events += [
+            {**chunk, "choices": [{"index": 0, "delta": {"tool_calls": [piece]}}]}
+            for group in zip(*pieces, strict=True)
+            for piece in group
+        ]
+        events.append({**chunk, "choices": [{"index": 0, "delta": {}, "finish_reason": finish}]})
         events.append({**chunk, "choices": [], "usage": usage})
         return httpx2.Response(
             200, headers={"content-type": "text/event-stream"}, content=sse(events, named=False)
@@ -488,6 +540,7 @@ async def test_admins_read_the_effective_models_without_secrets(world: World, en
         "model": "gpt-5.5",
         "base_url": "https://api.openai.com/v1",
         "has_workspace_key": False,
+        "tools": False,
     }
     assert (fast["model"], embedding["model"]) == ("gpt-5.4-mini", "text-embedding-3-small")
     assert "sk-openai" not in response.text
@@ -518,7 +571,12 @@ async def test_a_workspace_uses_its_own_provider_and_encrypted_key(
     assert crypto.decrypt(stored) == "sk-acme"
     settings = (await world.admin.client.get(f"/workspaces/{world.acme}/settings")).json()
     assert settings["models"] == {
-        "chat": {"provider": "anthropic", "model": "claude-sonnet-5-5", "base_url": None}
+        "chat": {
+            "provider": "anthropic",
+            "model": "claude-sonnet-5-5",
+            "base_url": None,
+            "tools": False,
+        }
     }
     [event] = await api.audit(world.owner, world.acme, action="workspace.change_models")
     assert event["metadata"]["api_key"] == "set"
@@ -782,3 +840,442 @@ async def test_a_stream_its_reader_cancels_records_its_usage(
     [row] = await ledger(db)
     assert row.input_tokens >= 75
     assert row.output_tokens >= 1
+
+
+# --- Tools ------------------------------------------------------------------------
+
+SEARCH = llm.ToolDefinition(
+    "search",
+    "Search the memory",
+    {"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"]},
+)
+
+
+async def test_anthropic_streams_tool_calls_and_takes_their_results_back(
+    world: World, fake: FakeProviders, environment, db: AsyncSession
+) -> None:
+    environment(anthropic_api_key="sk-ant")
+    fake.tool_calls = [("toolu_1", "search", {"query": "risks"}), ("toolu_2", "search", {})]
+
+    stream = await llm.stream(
+        [llm.Message("user", "Open risks?")],
+        feature="ask.agent",
+        max_level_rank=0,
+        workspace_id=uuid.UUID(world.acme),
+        tools=[SEARCH],
+        tool_choice="auto",
+    )
+    parts = [text async for text in stream]
+
+    assert parts == ["Hello", " there"]
+    completion = stream.completion
+    assert (completion.text, completion.stop_reason) == ("Hello there", "tool_use")
+    assert completion.tool_calls == (
+        llm.ToolUse("toolu_1", "search", {"query": "risks"}),
+        llm.ToolUse("toolu_2", "search", {}),
+    )
+    body = fake.bodies()[0]
+    assert body["tools"] == [
+        {
+            "name": "search",
+            "description": "Search the memory",
+            "input_schema": SEARCH.input_schema,
+        }
+    ]
+    assert body["tool_choice"] == {"type": "auto"}
+
+    fake.tool_calls = []
+    final = await llm.complete(
+        [
+            llm.Message("user", "Open risks?"),
+            llm.Message("assistant", [llm.TextBlock("Hello there"), *completion.tool_calls]),
+            llm.Message(
+                "user",
+                [
+                    llm.ToolResult("toolu_1", "Two open risks"),
+                    llm.ToolResult("toolu_2", "query is required", is_error=True),
+                ],
+            ),
+        ],
+        feature="ask.agent",
+        max_level_rank=0,
+        workspace_id=uuid.UUID(world.acme),
+        tools=[SEARCH],
+    )
+
+    assert (final.stop_reason, final.tool_calls) == ("end", ())
+    body = fake.bodies()[1]
+    assert "tool_choice" not in body
+    assert body["messages"] == [
+        {"role": "user", "content": "Open risks?"},
+        {
+            "role": "assistant",
+            "content": [
+                {"type": "text", "text": "Hello there"},
+                {
+                    "type": "tool_use",
+                    "id": "toolu_1",
+                    "name": "search",
+                    "input": {"query": "risks"},
+                },
+                {"type": "tool_use", "id": "toolu_2", "name": "search", "input": {}},
+            ],
+        },
+        {
+            "role": "user",
+            "content": [
+                {
+                    "type": "tool_result",
+                    "tool_use_id": "toolu_1",
+                    "content": "Two open risks",
+                    "is_error": False,
+                },
+                {
+                    "type": "tool_result",
+                    "tool_use_id": "toolu_2",
+                    "content": "query is required",
+                    "is_error": True,
+                },
+            ],
+        },
+    ]
+    assert [row.operation for row in await ledger(db)] == ["completion", "completion"]
+
+
+async def test_anthropic_completion_without_tools_sends_none(
+    world: World, fake: FakeProviders, environment
+) -> None:
+    environment(anthropic_api_key="sk-ant")
+
+    completion = await llm.complete(
+        [llm.Message("user", "hi")], feature="chat.answer", max_level_rank=0
+    )
+
+    assert (completion.stop_reason, completion.tool_calls) == ("end", ())
+    body = fake.bodies()[0]
+    assert "tools" not in body
+    assert body["messages"] == [{"role": "user", "content": "hi"}]
+
+
+async def test_a_refusal_of_tools_raises_a_typed_error(
+    world: World, fake: FakeProviders, environment
+) -> None:
+    environment(anthropic_api_key="sk-ant")
+    fake.status, fake.error = 400, "This model does not support tools"
+
+    with pytest.raises(llm.ToolsUnsupported) as error:
+        await llm.complete(
+            [llm.Message("user", "hi")], feature="ask.agent", max_level_rank=0, tools=[SEARCH]
+        )
+    assert (error.value.status_code, error.value.retryable) == (400, False)
+    assert isinstance(error.value, llm.ProviderError)
+
+    # Without tools in the request, or about something else, it stays a provider error.
+    for tools, message in ((None, "This model does not support tools"), ([SEARCH], "Bad JSON")):
+        fake.error = message
+        with pytest.raises(llm.ProviderError) as other:
+            await llm.complete(
+                [llm.Message("user", "hi")], feature="ask.agent", max_level_rank=0, tools=tools
+            )
+        assert not isinstance(other.value, llm.ToolsUnsupported)
+
+
+async def test_openai_compatible_streams_tool_calls_and_takes_their_results_back(
+    world: World, fake: FakeProviders, environment, db: AsyncSession
+) -> None:
+    environment(openai_api_key="sk-openai")
+    fake.tool_calls = [("call_a", "search", {"query": "risks"}), ("call_b", "search", {"q": 1})]
+
+    stream = await llm.stream(
+        [llm.Message("user", "Open risks?")],
+        system="Be brief.",
+        feature="ask.agent",
+        max_level_rank=0,
+        workspace_id=uuid.UUID(world.acme),
+        tools=[SEARCH],
+        tool_choice="any",
+    )
+    parts = [text async for text in stream]
+
+    assert parts == ["Hello", " there"]
+    completion = stream.completion
+    assert (completion.text, completion.stop_reason) == ("Hello there", "tool_use")
+    assert completion.tool_calls == (
+        llm.ToolUse("call_a", "search", {"query": "risks"}),
+        llm.ToolUse("call_b", "search", {"q": 1}),
+    )
+    body = fake.bodies()[0]
+    assert body["tools"] == [
+        {
+            "type": "function",
+            "function": {
+                "name": "search",
+                "description": "Search the memory",
+                "parameters": SEARCH.input_schema,
+            },
+        }
+    ]
+    assert body["tool_choice"] == "required"
+
+    fake.tool_calls = []
+    final = await llm.complete(
+        [
+            llm.Message("user", "Open risks?"),
+            llm.Message("assistant", [llm.TextBlock("Hello there"), *completion.tool_calls]),
+            llm.Message(
+                "user",
+                [
+                    llm.ToolResult("call_a", "Two open risks"),
+                    llm.ToolResult("call_b", "unknown argument q", is_error=True),
+                    llm.TextBlock("Answer in one line."),
+                ],
+            ),
+        ],
+        system="Be brief.",
+        feature="ask.agent",
+        max_level_rank=0,
+        workspace_id=uuid.UUID(world.acme),
+        tools=[SEARCH],
+    )
+
+    assert (final.stop_reason, final.tool_calls) == ("end", ())
+    body = fake.bodies()[1]
+    assert "tool_choice" not in body
+    assert body["messages"] == [
+        {"role": "system", "content": "Be brief."},
+        {"role": "user", "content": "Open risks?"},
+        {
+            "role": "assistant",
+            "content": "Hello there",
+            "tool_calls": [
+                {
+                    "id": "call_a",
+                    "type": "function",
+                    "function": {"name": "search", "arguments": '{"query": "risks"}'},
+                },
+                {
+                    "id": "call_b",
+                    "type": "function",
+                    "function": {"name": "search", "arguments": '{"q": 1}'},
+                },
+            ],
+        },
+        {"role": "tool", "tool_call_id": "call_a", "content": "Two open risks"},
+        {"role": "tool", "tool_call_id": "call_b", "content": "Error: unknown argument q"},
+        {"role": "user", "content": "Answer in one line."},
+    ]
+    assert [row.operation for row in await ledger(db)] == ["completion", "completion"]
+
+
+async def test_openai_compatible_completion_returns_tool_calls(
+    world: World, fake: FakeProviders, environment
+) -> None:
+    environment(openai_api_key="sk-openai")
+    fake.tool_calls = [("call_a", "search", {"query": "risks"})]
+
+    completion = await llm.complete(
+        [llm.Message("user", "Open risks?")],
+        feature="ask.agent",
+        max_level_rank=0,
+        tools=[SEARCH],
+        tool_choice="none",
+    )
+
+    assert completion.stop_reason == "tool_use"
+    assert completion.tool_calls == (llm.ToolUse("call_a", "search", {"query": "risks"}),)
+    assert fake.bodies()[0]["tool_choice"] == "none"
+
+    # Arguments that are not a JSON object are the provider's fault.
+    fake.tool_calls = [("call_b", "search", ["risks"])]
+    with pytest.raises(llm.ProviderError, match="not a JSON object"):
+        await llm.complete(
+            [llm.Message("user", "Open risks?")],
+            feature="ask.agent",
+            max_level_rank=0,
+            tools=[SEARCH],
+        )
+
+
+async def test_openai_compatible_refusals_of_tools_raise_a_typed_error(
+    world: World, fake: FakeProviders, environment
+) -> None:
+    environment(openai_api_key="sk-openai")
+    fake.status = 400
+
+    for message in (
+        "registry.ollama.ai/library/gemma:2b does not support tools",
+        '"auto" tool choice requires --enable-auto-tool-choice and --tool-call-parser to be set',
+        "tools param requires --jinja flag",
+    ):
+        fake.error = message
+        with pytest.raises(llm.ToolsUnsupported):
+            await llm.complete(
+                [llm.Message("user", "hi")], feature="ask.agent", max_level_rank=0, tools=[SEARCH]
+            )
+
+
+async def test_requests_without_tools_are_unchanged(
+    world: World, fake: FakeProviders, environment
+) -> None:
+    environment(openai_api_key="sk-openai")
+
+    completion = await llm.complete(
+        [llm.Message("user", "hi"), llm.Message("assistant", "hello"), llm.Message("user", "bye")],
+        feature="chat.answer",
+        max_level_rank=0,
+    )
+
+    assert (completion.stop_reason, completion.tool_calls) == ("end", ())
+    body = fake.bodies()[0]
+    assert set(body) == {"model", "messages"}
+    assert body["messages"] == [
+        {"role": "user", "content": "hi"},
+        {"role": "assistant", "content": "hello"},
+        {"role": "user", "content": "bye"},
+    ]
+
+
+async def test_content_blocks_count_in_the_estimate_of_a_stream_that_fails(
+    world: World, monkeypatch: pytest.MonkeyPatch, db: AsyncSession
+) -> None:
+    chat = install_models(monkeypatch)
+    chat.reply, chat.fail_after = "word " * 40, 3
+    stream = await llm.stream(
+        [
+            llm.Message("user", [llm.TextBlock("x" * 150)]),
+            llm.Message("assistant", [llm.ToolUse("call_a", "search", {"query": "y"})]),
+            llm.Message("user", [llm.ToolResult("call_a", "z" * 150)]),
+        ],
+        feature="ask.agent",
+        max_level_rank=0,
+        workspace_id=uuid.UUID(world.acme),
+        tools=[SEARCH],
+    )
+
+    with pytest.raises(llm.ProviderError):
+        async for _ in stream:
+            pass
+    await stream.aclose()
+
+    [row] = await ledger(db)
+    assert row.input_tokens >= 100
+
+
+async def test_which_models_support_tools(world: World, environment) -> None:
+    environment(anthropic_api_key="sk-ant", openai_api_key="sk-openai")
+    assert llm.supports_tools(llm_config.instance_config("chat"))
+    assert not llm.supports_tools(llm_config.instance_config("embedding"))
+
+    environment(openai_api_key="sk-openai")
+    assert not llm.supports_tools(llm_config.instance_config("chat"))
+    environment(openai_api_key="sk-openai", llm_tools=True)
+    assert llm.supports_tools(llm_config.instance_config("chat"))
+    assert llm.supports_tools(llm_config.instance_config("fast"))
+
+    # A workspace slot says it for its own endpoint.
+    url = f"/workspaces/{world.acme}/models"
+    environment(openai_api_key="sk-openai")
+    slots = (await world.admin.client.get(url)).json()
+    assert [slot["tools"] for slot in slots] == [False, False, False]
+    response = await world.admin.client.put(
+        f"{url}/chat", json={"provider": "openai_compatible", "model": "m", "tools": True}
+    )
+    assert response.status_code == 200, response.text
+    assert [slot["tools"] for slot in response.json()] == [True, False, False]
+    response = await world.admin.client.put(
+        f"{url}/fast", json={"provider": "anthropic", "model": "claude-haiku-5-5", "api_key": "k"}
+    )
+    assert [slot["tools"] for slot in response.json()] == [True, True, False]
+    async with SessionLocal() as session:
+        workspace = await session.get(Workspace, uuid.UUID(world.acme))
+        chat = await llm_settings.resolve(session, workspace, "chat")
+    assert (chat.tools, llm.supports_tools(chat)) == (True, True)
+
+
+async def test_a_tool_call_is_recorded_in_the_ledger_without_tokens(
+    world: World,
+    fake: FakeProviders,
+    environment,
+    db: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    environment(anthropic_api_key="sk-ant")
+    seen: list[tuple] = []
+
+    class Observer:
+        async def before(self, call: LlmCall) -> None:
+            seen.append(("before", call.operation))
+
+        async def after(self, call: LlmCall, usage: Usage) -> None:
+            seen.append(("after", call.operation, usage.model))
+
+    monkeypatch.setattr(registry, "llm_middlewares", [])
+    registry.add_llm_middleware(Observer())
+
+    await llm.record_tool_call(
+        "search",
+        feature="ask.agent.tool",
+        workspace_id=uuid.UUID(world.acme),
+        user_id=world.editor.id,
+    )
+
+    assert fake.requests == []
+    assert seen == [("after", "tool", "search")]
+    [row] = await ledger(db)
+    assert (row.workspace_id, row.user_id, row.feature) == (
+        uuid.UUID(world.acme),
+        world.editor.id,
+        "ask.agent.tool",
+    )
+    assert (row.operation, row.slot, row.provider, row.model) == (
+        "tool",
+        "chat",
+        "anthropic",
+        "search",
+    )
+    assert (row.input_tokens, row.output_tokens, row.cost_usd) == (0, 0, Decimal(0))
+    report = (await world.admin.client.get(f"/workspaces/{world.acme}/usage")).json()
+    assert report["total"]["calls"] == 1
+    assert report["total"]["unpriced_calls"] == 0
+
+
+async def test_requests_with_tools_stay_under_the_ceiling(
+    world: World, fake: FakeProviders, environment, db: AsyncSession
+) -> None:
+    environment(anthropic_api_key="sk-ant")
+    await set_ceiling(world, 10)
+    messages = [
+        llm.Message("user", [llm.TextBlock("x")]),
+        llm.Message("assistant", [llm.ToolUse("toolu_1", "search", {"query": "x"})]),
+        llm.Message("user", [llm.ToolResult("toolu_1", "secret")]),
+    ]
+
+    for call in (
+        llm.complete(
+            messages,
+            feature="ask.agent",
+            max_level_rank=20,
+            workspace_id=uuid.UUID(world.acme),
+            tools=[SEARCH],
+        ),
+        llm.stream(
+            messages,
+            feature="ask.agent",
+            max_level_rank=20,
+            workspace_id=uuid.UUID(world.acme),
+            tools=[SEARCH],
+        ),
+    ):
+        with pytest.raises(llm.CeilingExceeded):
+            await call
+
+    assert fake.requests == []
+    assert await ledger(db) == []
+    await llm.complete(
+        messages,
+        feature="ask.agent",
+        max_level_rank=10,
+        workspace_id=uuid.UUID(world.acme),
+        tools=[SEARCH],
+    )
+    assert len(fake.requests) == 1
