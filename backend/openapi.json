@@ -27255,7 +27255,7 @@
     },
     "/api/v1/ask/conversations/{conversation_id}/proposals/{proposal_id}/discard": {
       "post": {
-        "description": "Drop a pending proposal; nothing is written. A browser session only (403\n`auth.session_required`).",
+        "description": "Drop a pending proposal; nothing is written. A browser session only (403\n`auth.session_required`). One whose inputs or target the asker no longer reads shows\nonly its status (`restricted`), as when it is listed.",
         "operationId": "discard_ask_proposal",
         "parameters": [
           {

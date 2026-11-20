@@ -626,7 +626,7 @@ async def apply_ask_proposal(
     """
     edits = payload.edits if payload is not None else None
     proposal = await proposals.apply(session, principal, conversation_id, proposal_id, edits)
-    return _proposal_out(proposals.Shown(proposal, "applied", restricted=False))
+    return _proposal_out(await proposals.view(session, principal, proposal))
 
 
 @router.post(
@@ -640,9 +640,10 @@ async def discard_ask_proposal(
     session: SessionDep,
 ) -> AskProposalOut:
     """Drop a pending proposal; nothing is written. A browser session only (403
-    `auth.session_required`)."""
+    `auth.session_required`). One whose inputs or target the asker no longer reads shows
+    only its status (`restricted`), as when it is listed."""
     proposal = await proposals.discard(session, principal, conversation_id, proposal_id)
-    return _proposal_out(proposals.Shown(proposal, proposal.status, restricted=False))
+    return _proposal_out(await proposals.view(session, principal, proposal))
 
 
 @router.post(

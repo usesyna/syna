@@ -720,6 +720,30 @@ async def test_a_discarded_proposal_is_never_applied(
     assert response.json()["params"]["status"] == "discarded"
 
 
+async def test_discarding_shows_only_the_status_once_the_target_is_out_of_reach(
+    db: AsyncSession, world: World, conversation: AskConversation
+) -> None:
+    page = await create_page(world.editor, world.general, "Plan", level_rank=10)
+    await write_page(world.editor, page, "Hire two engineers")
+    proposed = await _propose(
+        world.editor,
+        conversation,
+        "update_page",
+        {"id": page["id"], "markdown": "Hire three engineers", "mode": "replace"},
+        [(Page, uuid.UUID(page["id"]))],
+    )
+    raised = await world.owner.client.put(f"/pages/{page['id']}/level", json={"level_rank": 20})
+    assert raised.status_code == 200, raised.text
+
+    response = await world.editor.client.post(_url(conversation, proposed.proposal.id, "discard"))
+
+    assert response.status_code == 200, response.text
+    shown = response.json()
+    assert (shown["status"], shown["restricted"]) == ("discarded", True)
+    assert (shown["arguments"], shown["preview"], shown["result"]) == (None, None, None)
+    assert "engineers" not in response.text
+
+
 async def test_a_stopped_turn_discards_what_it_proposed(
     db: AsyncSession, world: World, conversation: AskConversation
 ) -> None:

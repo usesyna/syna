@@ -109,6 +109,7 @@ __all__ = [
     "of_turns",
     "out",
     "propose",
+    "view",
 ]
 
 # The writes the assistant may propose. Everything else that writes (purges, levels,
@@ -1130,7 +1131,9 @@ async def _targets_readable(
     return True
 
 
-async def _shown(session: AsyncSession, principal: Principal, proposal: AskProposal) -> Shown:
+async def view(session: AsyncSession, principal: Principal, proposal: AskProposal) -> Shown:
+    """A proposal as the person may see it now: restricted when they no longer read what it
+    was derived from or where it goes. Every answer that carries a proposal goes through it."""
     narrowed = dataclasses.replace(principal, workspace_id=proposal.workspace_id)
     rechecked = await recheck(session, narrowed, Provenance.load(proposal.provenance))
     restricted = bool(rechecked.unreadable) or not await _targets_readable(
@@ -1155,7 +1158,7 @@ async def list_proposals(
         )
         .order_by(AskProposal.created_at, AskProposal.id)
     )
-    return [await _shown(session, principal, proposal) for proposal in found]
+    return [await view(session, principal, proposal) for proposal in found]
 
 
 async def of_turns(
@@ -1171,7 +1174,7 @@ async def of_turns(
     )
     shown: dict[uuid.UUID, list[Shown]] = {}
     for proposal in found:
-        shown.setdefault(proposal.turn_id, []).append(await _shown(session, principal, proposal))
+        shown.setdefault(proposal.turn_id, []).append(await view(session, principal, proposal))
     return shown
 
 

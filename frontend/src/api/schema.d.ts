@@ -140,7 +140,8 @@ export interface paths {
     /**
      * Discard Ask Proposal
      * @description Drop a pending proposal; nothing is written. A browser session only (403
-     *     `auth.session_required`).
+     *     `auth.session_required`). One whose inputs or target the asker no longer reads shows
+     *     only its status (`restricted`), as when it is listed.
      */
     post: operations['discard_ask_proposal']
     delete?: never
