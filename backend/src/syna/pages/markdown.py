@@ -4,9 +4,39 @@
 strikethrough and task lists, optionally Obsidian ``[[wikilinks]]``) into the
 ProseMirror JSON of a doc page, the layout described in ``syna.pages.document``:
 ``document.replace_content(doc, content)`` writes it into a Yjs document.
-:func:`page_content_to_markdown` goes the other way, for export. Markdown has
-no columns: the blocks of a page laid out in columns are written one column
-after the other, in reading order, and nothing makes columns from Markdown.
+:func:`page_content_to_markdown` goes the other way, for export.
+
+Toggle lists, callouts and columns have no Markdown of their own, so they travel as
+fenced directives, one per block, closed by a line of at least as many colons::
+
+    :::toggle
+    Title of the toggle, with **marks**
+
+    The blocks shown when it opens.
+    :::
+
+    :::callout tone=warning
+    Text of the callout. Tones: note (the default), decision and warning.
+    :::
+
+    ::::columns
+    :::column width=1.4
+    Blocks of the first column.
+    :::
+    :::column
+    Blocks of the second column.
+    :::
+    ::::
+
+The first paragraph of a toggle or a callout is its own text and the blocks after it are
+nested in it; ``empty`` in the opening line (``:::toggle empty``) says it has no text of its own.
+A directive that holds others opens with more colons than they do. ``width`` is the share of
+the row a column takes (1 by default). The parser always reads directives; the writer produces
+them only when asked (``directives=True``, which is what keeps a page lossless for agents):
+otherwise the blocks of columns are written one column after the other, in reading order,
+and a toggle or a callout is written as its plain text. A directive that does not parse (an
+unknown name, no closing line, fewer than two columns) leaves its blocks in the page as
+plain blocks.
 
 Markdown is untrusted input: raw HTML is kept as text, link and image targets go
 through resolvers, and only ``http``, ``https``, ``mailto`` and relative
@@ -14,7 +44,8 @@ targets are kept by default.
 
 Blocks produced: ``paragraph``, ``heading`` (levels 1 to 3; deeper headings
 become level 3), ``bulletListItem``, ``numberedListItem``, ``checkListItem``,
-``quote``, ``codeBlock``, ``table``, ``image`` and ``divider``. Marks: ``bold``,
+``quote``, ``codeBlock``, ``table``, ``image`` and ``divider``, and from directives
+``toggleListItem``, ``callout`` and ``columnList`` with its ``column`` blocks. Marks: ``bold``,
 ``italic``, ``strike``, ``code`` and ``link``.
 """
 
@@ -25,6 +56,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from markdown_it import MarkdownIt
+from markdown_it.rules_block import StateBlock
 from markdown_it.rules_inline import StateInline
 from markdown_it.tree import SyntaxTreeNode
 
@@ -43,10 +75,18 @@ _EMBEDS = {
 MAX_HEADING_LEVEL = 3
 # The layout block of columns (``syna.pages.document``): its ``column`` elements hold blocks.
 COLUMN_LIST = "columnList"
+COLUMN = "column"
+TOGGLE = "toggleListItem"
+CALLOUT = "callout"
+CALLOUT_TONES = ("note", "decision", "warning")
 
 _BLOCK_ATTRIBUTES = {"backgroundColor": "default", "textColor": "default", "textAlignment": "left"}
 _SAFE_SCHEMES = ("http:", "https:", "mailto:")
 _SCHEME = re.compile(r"^[a-zA-Z][a-zA-Z0-9+.-]*:")
+_DIRECTIVE_OPEN = re.compile(
+    r"^(:{3,})[ \t]*(toggle|callout|columns|column)((?:[ \t]+[a-z]+(?:=[\w.-]+)?)*)[ \t]*$"
+)
+_DIRECTIVE_CLOSE = re.compile(r"^(:{3,})[ \t]*$")
 _TASK = re.compile(r"^\[([ xX])\](?:\s+|$)")
 
 
@@ -101,8 +141,56 @@ def _wikilink_rule(state: StateInline, silent: bool) -> bool:
     return True
 
 
+def _directive_rule(state: StateBlock, start: int, end: int, silent: bool) -> bool:
+    """A directive (see the module docstring) as ``directive_open`` and ``directive_close``
+    tokens around the blocks it holds; one without a closing line is not a directive."""
+    if state.is_code_block(start):
+        return False
+    first = state.src[state.bMarks[start] + state.tShift[start] : state.eMarks[start]]
+    opening = _DIRECTIVE_OPEN.match(first)
+    if opening is None:
+        return False
+    closing = None
+    for line in range(start + 1, end):
+        begin, stop = state.bMarks[line] + state.tShift[line], state.eMarks[line]
+        if begin < stop and state.sCount[line] < state.blkIndent:
+            break
+        if state.is_code_block(line):
+            continue
+        match = _DIRECTIVE_CLOSE.match(state.src[begin:stop])
+        if match and len(match.group(1)) >= len(opening.group(1)):
+            closing = line
+            break
+    if closing is None:
+        return False
+    if silent:
+        return True
+    attributes: dict[str, str] = {}
+    for word in opening.group(3).split():
+        name, _, value = word.partition("=")
+        attributes[name] = value
+    parent, last_line = state.parentType, state.lineMax
+    state.parentType = "container"
+    state.lineMax = closing
+    token = state.push("directive_open", "div", 1)
+    token.block = True
+    token.map = [start, closing]
+    token.meta = {"name": opening.group(2), "attributes": attributes}
+    state.md.block.tokenize(state, start + 1, closing)
+    state.push("directive_close", "div", -1).block = True
+    state.parentType, state.lineMax = parent, last_line
+    state.line = closing + 1
+    return True
+
+
 def _parser(wikilinks: bool) -> MarkdownIt:
     md = MarkdownIt("commonmark", {"html": False}).enable(["table", "strikethrough"])
+    md.block.ruler.before(
+        "fence",
+        "directive",
+        _directive_rule,
+        {"alt": ["paragraph", "reference", "blockquote", "list"]},
+    )
     if wikilinks:
         md.inline.ruler.before("link", "wikilink", _wikilink_rule)
     return md
@@ -148,6 +236,7 @@ class _Converter:
     def __init__(self, link: LinkResolver, image: ImageResolver) -> None:
         self.resolve_link = link
         self.resolve_image = image
+        self.in_column = False
 
     # Inline content: a list of text nodes and hard breaks, with images as
     # ``{"type": "image", ...}`` placeholders that a paragraph turns into blocks.
@@ -248,9 +337,58 @@ class _Converter:
             return [_container(self._table(node))]
         if kind == "hr":
             return [_container({"type": "divider"})]
+        if kind == "directive":
+            return self._directive(node)
         # Anything else keeps its text.
         text = node.content.strip()
         return [_container(_block("paragraph", [_text(text, [])]))] if text else []
+
+    def _directive(self, node: SyntaxTreeNode) -> list[Json]:
+        name, attributes = node.meta["name"], node.meta["attributes"]
+        children = list(node.children)
+        if name in ("toggle", "callout"):
+            inline: list[Json] = []
+            if "empty" not in attributes and children and children[0].type == "paragraph":
+                first = children.pop(0)
+                inline = self._flatten(self.inline(first.children[0])) if first.children else []
+            if name == "toggle":
+                own = _block(TOGGLE, inline)
+            else:
+                tone = attributes.get("tone")
+                own = {
+                    "type": CALLOUT,
+                    "attrs": {"tone": tone if tone in CALLOUT_TONES else "note"},
+                }
+                if inline:
+                    own["content"] = inline
+            return [_container(own, self.blocks(children))]
+        if (
+            name == "columns"
+            and not self.in_column
+            and len(children) > 1
+            and all(_is_directive(child, "column") for child in children)
+        ):
+            return [self._columns(children)]
+        # A column outside columns, or columns that cannot be: their blocks stay.
+        return self.blocks(children)
+
+    def _columns(self, columns: list[SyntaxTreeNode]) -> Json:
+        self.in_column = True
+        try:
+            content = []
+            for column in columns:
+                blocks = self.blocks(list(column.children)) or [_container(_block("paragraph"))]
+                width = _column_width(column.meta["attributes"].get("width"))
+                content.append(
+                    {
+                        "type": COLUMN,
+                        "attrs": {"id": str(uuid.uuid4()), "width": width},
+                        "content": blocks,
+                    }
+                )
+        finally:
+            self.in_column = False
+        return {"type": COLUMN_LIST, "attrs": {"id": str(uuid.uuid4())}, "content": content}
 
     def _paragraph(self, node: SyntaxTreeNode) -> list[Json]:
         """A paragraph, split around the images it holds: each image is a block."""
@@ -320,6 +458,18 @@ class _Converter:
                 )
             rows.append({"type": "tableRow", "content": cells})
         return {"type": "table", "attrs": {"textColor": "default"}, "content": rows}
+
+
+def _is_directive(node: SyntaxTreeNode, name: str) -> bool:
+    return node.type == "directive" and node.meta["name"] == name
+
+
+def _column_width(value: str | None) -> float:
+    try:
+        width = float(value) if value is not None else 1.0
+    except ValueError:
+        return 1.0
+    return width if 0 < width < float("inf") else 1.0
 
 
 def _add(marks: list[Json], mark: Json) -> list[Json]:
@@ -415,7 +565,7 @@ _MARK_ORDER = ("bold", "italic", "strike", "link")
 _MARK_DELIMITERS = {"bold": ("**", "**"), "italic": ("*", "*"), "strike": ("~~", "~~")}
 _ESCAPE = re.compile(r"([\\`*_\[\]<>~|])")
 _ENTITY = re.compile(r"&(?=#?[a-zA-Z0-9]+;)")
-_LINE_START = re.compile(r"^(\s*)([#>+=-]|\d+(?=[.)]))", re.MULTILINE)
+_LINE_START = re.compile(r"^(\s*)([#>+=-]|:(?=::)|\d+(?=[.)]))", re.MULTILINE)
 
 
 def _escape(text: str) -> str:
@@ -581,14 +731,53 @@ def _block_markdown(block: Json, number: int) -> tuple[str, int]:
 
 
 _LIST_ITEMS = ("bulletListItem", "numberedListItem", "checkListItem")
+_DIRECTIVE_COLONS = re.compile(r"^[ \t]*(:{3,})", re.MULTILINE)
 
 
-def _group_markdown(group: Json) -> str:
+def _directive_markdown(header: str, body: str) -> str:
+    """A directive: opened with more colons than any directive or line of colons it holds."""
+    longest = max((len(run) for run in _DIRECTIVE_COLONS.findall(body)), default=2)
+    fence = ":" * (longest + 1)
+    return f"{fence}{header}\n{body}\n{fence}" if body else f"{fence}{header}\n{fence}"
+
+
+def _text_directive(block: Json, nested: Json | None) -> str:
+    """A toggle list item or a callout, with the blocks nested in it."""
+    inline = _escape_line_starts(_inline_markdown(block.get("content", [])))
+    children = _group_markdown(nested, True) if nested is not None else ""
+    header = ["toggle"] if block.get("type") == TOGGLE else ["callout"]
+    tone = (block.get("attrs") or {}).get("tone")
+    if header == ["callout"] and tone in CALLOUT_TONES and tone != "note":
+        header.append(f"tone={tone}")
+    if not inline:
+        header.append("empty")
+    body = "\n\n".join(part for part in (inline, children) if part)
+    return _directive_markdown(" ".join(header), body)
+
+
+def _columns_markdown(columns: Json) -> str:
+    parts = []
+    for column in columns.get("content", []):
+        width = (column.get("attrs") or {}).get("width")
+        header = "column"
+        if isinstance(width, int | float) and not isinstance(width, bool) and width != 1:
+            header += f" width={width:g}"
+        parts.append(_directive_markdown(header, _group_markdown(column, True)))
+    return _directive_markdown("columns", "\n".join(parts))
+
+
+def _group_markdown(group: Json, directives: bool = False) -> str:
     parts: list[str] = []
     previous: str | None = None
     number = 0
     for container in group.get("content", []):
         if container.get("type") == COLUMN_LIST:
+            if directives:
+                if parts:
+                    parts.append("\n\n")
+                parts.append(_columns_markdown(container))
+                previous = None
+                continue
             # Layout only: each column is written as blocks of its own, one after the other.
             for column in container.get("content", []):
                 inner = _group_markdown(column)
@@ -603,16 +792,19 @@ def _group_markdown(group: Json) -> str:
             continue
         kind = block.get("type")
         number = number + 1 if kind == "numberedListItem" and previous == kind else 1
-        text, indent = _block_markdown(block, number)
-        if nested is not None:
-            inner = _group_markdown(nested)
-            if inner:
-                all_items = all(
-                    any(c.get("type") in _LIST_ITEMS for c in child.get("content", []))
-                    for child in nested.get("content", [])
-                )
-                separator = "\n" if all_items else "\n\n"
-                text = text + separator + _indent(inner, indent or 4)
+        if directives and kind in (TOGGLE, CALLOUT):
+            text = _text_directive(block, nested)
+        else:
+            text, indent = _block_markdown(block, number)
+            if nested is not None:
+                inner = _group_markdown(nested, directives)
+                if inner:
+                    all_items = all(
+                        any(c.get("type") in _LIST_ITEMS for c in child.get("content", []))
+                        for child in nested.get("content", [])
+                    )
+                    separator = "\n" if all_items else "\n\n"
+                    text = text + separator + _indent(inner, indent or 4)
         if not text.strip() and kind in ("paragraph", *_EMBEDS):
             previous = kind
             continue
@@ -629,10 +821,14 @@ def _group_markdown(group: Json) -> str:
     return "".join(parts)
 
 
-def page_content_to_markdown(content: Json | None) -> str:
-    """Markdown of the ProseMirror JSON of a doc page (``Page.content_json``)."""
+def page_content_to_markdown(content: Json | None, *, directives: bool = False) -> str:
+    """Markdown of the ProseMirror JSON of a doc page (``Page.content_json``).
+
+    With ``directives``, toggle lists, callouts and columns are written as directives that
+    :func:`markdown_to_page_content` reads back (see the module docstring).
+    """
     if not content:
         return ""
     groups = [node for node in content.get("content", []) if node.get("type") == "blockGroup"]
-    text = "\n\n".join(_group_markdown(group) for group in groups)
+    text = "\n\n".join(_group_markdown(group, directives) for group in groups)
     return text + "\n" if text else ""
