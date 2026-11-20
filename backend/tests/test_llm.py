@@ -547,6 +547,37 @@ async def test_admins_read_the_effective_models_without_secrets(world: World, en
     assert (await world.editor.client.get(f"/workspaces/{world.acme}/models")).status_code == 403
 
 
+async def test_members_read_which_model_applies_never_its_key_or_address(
+    world: World, fake: FakeProviders, environment, public_dns: None
+) -> None:
+    environment(openai_api_key="sk-instance")
+    response = await world.admin.client.put(
+        f"/workspaces/{world.acme}/models/chat",
+        json={
+            "provider": "openai_compatible",
+            "model": "acme-chat",
+            "base_url": "https://models.acme.example/v1",
+            "api_key": "sk-acme",
+        },
+    )
+    assert response.status_code == 200, response.text
+
+    rules = await world.viewer.client.get(f"/workspaces/{world.acme}/rules")
+
+    assert rules.status_code == 200, rules.text
+    chat = rules.json()["models"][0]
+    assert chat == {
+        "slot": "chat",
+        "configured": True,
+        "source": "workspace",
+        "provider": "openai_compatible",
+        "model": "acme-chat",
+    }
+    assert "sk-acme" not in rules.text
+    assert "models.acme.example" not in rules.text
+    assert "has_workspace_key" not in rules.text
+
+
 async def test_a_workspace_uses_its_own_provider_and_encrypted_key(
     api: Api, world: World, fake: FakeProviders, environment, db: AsyncSession
 ) -> None:

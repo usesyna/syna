@@ -7115,6 +7115,31 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/workspaces/{workspace_id}/rules': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Get Workspace Rules
+     * @description The settings that apply to the members, for every member to read.
+     *
+     *     Required two-step verification, the most e-mails and push may carry, the external
+     *     processing ceiling, calls, who adds emoji, publishes pages or invites guests, and which
+     *     model each slot uses. No address, key or secret, nothing about other people: the full
+     *     settings stay with owners and admins (``GET /settings``).
+     */
+    get: operations['get_workspace_rules']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/workspaces/{workspace_id}/sample': {
     parameters: {
       query?: never
@@ -16766,6 +16791,25 @@ export interface components {
       type: 'memory_item'
     }
     /**
+     * RuleModel
+     * @description Which model a slot uses in the workspace: the provider and the model, nothing else.
+     */
+    RuleModel: {
+      /** Configured */
+      configured: boolean
+      /** Model */
+      model: string | null
+      /** Provider */
+      provider: ('anthropic' | 'openai_compatible') | null
+      /**
+       * Slot
+       * @enum {string}
+       */
+      slot: 'chat' | 'fast' | 'embedding'
+      /** Source */
+      source: ('workspace' | 'instance') | null
+    }
+    /**
      * RuleNotifyAction
      * @description When the rule matches, emit a notification for these people (those who can read the
      *     item) and, with ``conversation_id``, post a reference to the item in that channel.
@@ -18753,6 +18797,48 @@ export interface components {
       suspended_reason: components['schemas']['SuspendReason'] | null
       /** View Count */
       view_count: number
+    }
+    /**
+     * WorkspaceRules
+     * @description The settings of a workspace that apply to its members, which every member may read.
+     *
+     *     Only what a member is bound by or chooses within: no address, key or secret, nothing
+     *     about other people. Changing them stays with owners and admins.
+     */
+    WorkspaceRules: {
+      /**
+       * Calls
+       * @enum {string}
+       */
+      calls: 'off' | 'rooms' | 'personal' | 'both'
+      /**
+       * Custom Emoji
+       * @enum {string}
+       */
+      custom_emoji: 'everyone' | 'admins'
+      /** External Processing Max Rank */
+      external_processing_max_rank: number | null
+      /**
+       * Guests
+       * @enum {string}
+       */
+      guests: 'off' | 'admins' | 'managers'
+      /** Index Direct Messages */
+      index_direct_messages: boolean
+      /** Models */
+      models: components['schemas']['RuleModel'][]
+      /**
+       * Notification Text Limit
+       * @enum {string}
+       */
+      notification_text_limit: 'summary' | 'full'
+      /**
+       * Public Links
+       * @enum {string}
+       */
+      public_links: 'off' | 'admins' | 'editors'
+      /** Require Two Step */
+      require_two_step: boolean
     }
     /** WorkspaceSettings */
     WorkspaceSettings: {
@@ -42392,6 +42478,64 @@ export interface operations {
           [name: string]: unknown
         }
         content?: never
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  get_workspace_rules: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        workspace_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['WorkspaceRules']
+        }
       }
       /** @description Not signed in, or the credential is invalid or expired. */
       401: {

@@ -729,6 +729,72 @@ async def test_external_processing_ceiling_is_a_level_within_the_clearance_of_wh
     }
 
 
+RULE_FIELDS = {
+    "require_two_step",
+    "notification_text_limit",
+    "external_processing_max_rank",
+    "index_direct_messages",
+    "calls",
+    "custom_emoji",
+    "public_links",
+    "guests",
+    "models",
+}
+
+
+async def test_every_member_reads_the_rules_that_apply_to_them(world: World) -> None:
+    settings_url = f"/workspaces/{world.acme}/settings"
+    changed = await world.owner.client.patch(
+        settings_url,
+        json={
+            "notification_text_limit": "summary",
+            "external_processing_max_rank": 10,
+            "calls": "rooms",
+            "call_link_template": "https://meet.example.com/{room}",
+            "call_link_hosts": ["meet.example.com"],
+            "custom_emoji": "admins",
+            "stale_page_days": 30,
+        },
+    )
+    assert changed.status_code == 200, changed.text
+    url = f"/workspaces/{world.acme}/rules"
+
+    for actor in (world.owner, world.admin, world.editor, world.viewer):
+        response = await actor.client.get(url)
+        assert response.status_code == 200, response.text
+        rules = response.json()
+        assert set(rules) == RULE_FIELDS
+        assert {key: value for key, value in rules.items() if key != "models"} == {
+            "require_two_step": False,
+            "notification_text_limit": "summary",
+            "external_processing_max_rank": 10,
+            "index_direct_messages": True,
+            "calls": "rooms",
+            "custom_emoji": "admins",
+            "public_links": "off",
+            "guests": "admins",
+        }
+        assert [slot["slot"] for slot in rules["models"]] == ["chat", "fast", "embedding"]
+        for slot in rules["models"]:
+            assert set(slot) == {"slot", "configured", "source", "provider", "model"}
+        # The call service's address and the admins' own choices stay with the admins.
+        assert "meet.example.com" not in response.text
+
+    # Reading is all a member gets: the full settings stay with owners and admins.
+    assert (await world.editor.client.get(settings_url)).status_code == 403
+    assert (await world.outsider.client.get(url)).status_code == 404
+
+
+async def test_a_guest_reads_no_rule(api: Api, world: World) -> None:
+    from .messaging import create_channel
+    from .test_guests import invite_guest
+
+    channel = await create_channel(world.editor, world.general, "partners")
+    guest = await invite_guest(api, world.owner, world.acme, "gina@partner.example.com", channel)
+
+    assert (await guest.client.get(f"/workspaces/{world.acme}/rules")).status_code == 403
+
+
 # --- Managing invites -------------------------------------------------------
 
 
