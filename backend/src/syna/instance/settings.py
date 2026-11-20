@@ -14,12 +14,17 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.instance.models import InstanceSetting
 
+# The colour palettes of the interface; the frontend holds their colours.
+Palette = Literal["pine", "indigo", "slate", "plum", "ochre", "brick"]
+
 
 class InstanceSettings(BaseModel):
     # Who may create company workspaces.
     workspace_creation: Literal["everyone", "instance_admins"] = "everyone"
     # Whether external agents may connect to the MCP server at /mcp.
     mcp_enabled: bool = True
+    # The colour palette of the interface, for everyone on the instance.
+    palette: Palette = "pine"
 
 
 async def get_value(session: AsyncSession, key: str) -> Any | None:
