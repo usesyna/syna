@@ -375,6 +375,43 @@ async def test_proposals_are_limited(db: AsyncSession, world: World, agent: Scri
     assert len(list(await db.scalars(select(AskProposal)))) == 3
 
 
+async def test_a_proposal_tells_the_model_only_what_it_may_be_given(
+    db: AsyncSession, world: World, agent: ScriptedAgent
+) -> None:
+    """Proposing resolves a target the model may never have read: the reply names it only
+    within the ceiling, and then the turn holds it like a row a tool returned."""
+    merger = await create_page(world.admin, world.general, "Merger with Northwind", level_rank=20)
+    plan = await create_page(world.admin, world.general, "Launch plan", level_rank=10)
+    response = await world.owner.client.patch(
+        f"/workspaces/{world.acme}/settings", json={"external_processing_max_rank": 10}
+    )
+    assert response.status_code == 200, response.text
+    first = [
+        ("update_page", {"id": merger["id"], "markdown": "Signed.", "mode": "append"}),
+        ("update_page", {"id": merger["id"], "markdown": "x", "base_version": 999}),
+        ("trash_page", {"id": plan["id"]}),
+    ]
+    summary = {"project_id": world.general, "title": "Summary", "level_rank": 0}
+    agent.script = [("", first), ("", [("create_page", summary)]), "Proposed."]
+
+    events = await ask_stream(world.admin.client, "Tidy up", workspace_id=world.acme)
+
+    sent = json.dumps(agent.requests)
+    assert "Northwind" not in sent
+    assert "Launch plan" in sent
+    result = _result(events)
+    outcomes = [step["outcome"] for step in result["steps"]]
+    assert outcomes == ["proposed", "left_out", "proposed", "proposed"]
+    assert result["ceiling_limited"] is True
+    created = next(shown for shown in result["proposals"] if shown["tool"] == "create_page")
+    # The model held the title of a page at level 10: what it writes takes that level.
+    assert (created["level_floor"], created["arguments"]["level_rank"]) == (10, 10)
+    stored = await db.get_one(AskTurn, uuid.UUID(result["id"]))
+    held = {str(row_id) for row_id in stored.item_ids}
+    assert plan["id"] in held
+    assert merger["id"] not in held
+
+
 # --- Checks before every model call ------------------------------------------------------
 
 

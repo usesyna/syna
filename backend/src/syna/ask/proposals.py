@@ -168,6 +168,9 @@ class ProposalRefused(Exception):
         self.code = code
         self.message = message
         self.params = params
+        # The content rows the target was resolved to before it was refused: what the
+        # refusal tells about, given to a model only within its ceiling.
+        self.read: Provenance | None = None
 
 
 def _unreachable() -> ProposalRefused:
@@ -196,6 +199,9 @@ class _Resolved:
     # The existing target: kind, id and title.
     subject: tuple[str, uuid.UUID, str | None] | None = None
     rows: list[Page] = field(default_factory=list)
+    # The content rows it was resolved to (target, parent, rows, evidence): what a reply
+    # about the proposal tells.
+    read: list[ContentRow] = field(default_factory=list)
 
 
 async def _editable_page(
@@ -244,6 +250,7 @@ def _in_place(content: Page | Whiteboard, kind: str) -> _Resolved:
         Place(content.workspace_id, content.project_id, content.level_rank),
         content.level_rank,
         subject=(kind, content.id, content.title),
+        read=[content],
     )
 
 
@@ -265,6 +272,7 @@ async def _new_in_project(
         if parent.project_id != project.id:
             raise _unreachable()
         resolved.parent = parent
+        resolved.read.append(parent)
         resolved.level_rank = resolved.minimum = parent.level_rank
     return resolved
 
@@ -287,6 +295,7 @@ async def _new_fact(session: AsyncSession, principal: Principal, args: Any) -> _
     if args.project_id is not None and args.project_id != project_id:
         raise _unreachable()
     resolved = await _new_in_project(session, principal, project_id)
+    resolved.read += items
     resolved.level_rank = resolved.minimum = max(item.level_rank for item in items)
     return resolved
 
@@ -324,6 +333,7 @@ async def _resolve(session: AsyncSession, principal: Principal, tool: str, args:
                 if row.parent_id != database.id:
                     raise _unreachable()
                 resolved.rows.append(row)
+                resolved.read.append(row)
             return resolved
         case "add_whiteboard_elements" | "add_whiteboard_diagram" | "trash_whiteboard":
             board = await _editable_board(session, principal, args.whiteboard_id)
@@ -339,6 +349,7 @@ async def _resolve(session: AsyncSession, principal: Principal, tool: str, args:
                 InConversation(conversation.id),
                 conversation.level_rank,
                 subject=("conversation", conversation.id, conversation.name),
+                read=[conversation],
             )
     raise ProposalRefused("tool.not_proposable", f"{tool} cannot be proposed.")
 
@@ -600,8 +611,12 @@ def _require_session(principal: Principal) -> None:
 @dataclass(frozen=True, slots=True)
 class Proposed:
     proposal: AskProposal
-    # What the model is told.
+    # What the model is told: what, where and at which level.
     text: str
+    # The content rows ``text`` tells about (target, parent, rows, evidence).
+    read: Provenance
+    # What the model is told when ``read`` may not be given to it: nothing but the id.
+    bare: str
 
 
 def _summary(tool: str, preview: Mapping[str, Any], args: Mapping[str, Any]) -> str:
@@ -661,6 +676,8 @@ async def propose(
     for source in rechecked.current.sources.values():
         stored.note(source)
     resolved = await _resolve(session, principal, tool, model)
+    read = Provenance()
+    read.add(*resolved.read)
     if tool == "add_fact" and model.evidence_ids:
         # A fact is derived from its evidence too, whether the turn read it or not.
         stored.add(
@@ -674,13 +691,18 @@ async def propose(
         given = model.level_rank if model.level_rank is not None else resolved.level_rank
         level = max(given or 0, resolved.minimum, floor or 0)
         args["level_rank"] = level
-    await _check(session, principal, stored, _placed(resolved, level))
     current_markdown, base_version = None, None
-    if tool == "update_page":
-        current_markdown, base_version = await _current_page(
-            principal, conversation.id, model.id, model
-        )
-        args["base_version"] = base_version
+    try:
+        await _check(session, principal, stored, _placed(resolved, level))
+        if tool == "update_page":
+            current_markdown, base_version = await _current_page(
+                principal, conversation.id, model.id, model
+            )
+            args["base_version"] = base_version
+    except ProposalRefused as refused:
+        # It tells about the target, as a reply about the proposal would.
+        refused.read = read
+        raise
     preview = await _preview(
         session,
         tool,
@@ -705,12 +727,16 @@ async def propose(
     )
     session.add(proposal)
     await session.flush()
-    text = (
-        f"Proposed, NOT applied: {_summary(tool, preview, args)}. Proposal id {proposal.id}. "
-        "The person sees a preview and decides; nothing is written unless they confirm it. "
-        "Do not say that it was done."
+    told = (
+        f"Proposal id {proposal.id}. The person sees a preview and decides; nothing is written "
+        "unless they confirm it. Do not say that it was done."
     )
-    return Proposed(proposal, text)
+    return Proposed(
+        proposal,
+        f"Proposed, NOT applied: {_summary(tool, preview, args)}. {told}",
+        read,
+        f"Proposed, NOT applied. {told}",
+    )
 
 
 async def _current_page(

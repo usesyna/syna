@@ -38,6 +38,10 @@ Trust rules
 * Before every model call the session must still be valid and everything the model
   holds is read again (``recheck``) and checked against the ceilings: what became
   unreadable, or may no longer be sent, ends the turn as withheld.
+* A proposal, or its refusal, tells the model about the target it was resolved to (its
+  title, its place): only when that may be given to the model too, and then the target is
+  held like a row a tool returned; otherwise the model is told the proposal's id alone, or
+  :data:`LEFT_OUT` for a refusal.
 * Readable rows are numbered as they are given; the answer cites them [n] and goes
   through ``syna.ask.service.clean_answer``. Statements need citations: an answer
   without one is "not covered", unless the turn proposed writes and only reports them.
@@ -608,9 +612,21 @@ class AgentTurn:
             self.conversation_exists = True
         return await self.session.get_one(AskConversation, self.conversation_id)
 
+    async def _given(self, read: Provenance | None) -> list[SourceKey] | None:
+        """Hold what a reply about a proposal tells, when the model may be given it; None
+        when it may not."""
+        if read is None or not read.sources:
+            return []
+        if (await within_ceiling(self.session, read, self.workspace_id)).left_out:
+            self.ceiling_limited = True
+            return None
+        for source in read.sources.values():
+            self.held.note(source)
+        return list(read.sources)
+
     async def _propose(
         self, name: str, arguments: dict[str, Any]
-    ) -> tuple[str, str, bool, AskProposalOut | None]:
+    ) -> tuple[str, str, bool, AskProposalOut | None, list[SourceKey]]:
         try:
             conversation = await self._conversation()
             proposed = await proposals.propose(
@@ -626,9 +642,17 @@ class AgentTurn:
             await self.session.commit()
         except proposals.ProposalRefused as refused:
             await self.session.rollback()
-            return refused.code, f"Error {refused.code}: {refused.message}", True, None
+            keys = await self._given(refused.read)
+            await self.session.rollback()
+            if keys is None:
+                return "left_out", LEFT_OUT, True, None, []
+            return refused.code, f"Error {refused.code}: {refused.message}", True, None, keys
         self.proposal_ids.append(shown.id)
-        return "proposed", proposed.text, False, shown
+        keys = await self._given(proposed.read)
+        await self.session.rollback()
+        if keys is None:
+            return "proposed", proposed.bare, False, shown, []
+        return "proposed", proposed.text, False, shown, keys
 
     async def _tool(
         self, call: llm.ToolUse, deadline: float, results: list[llm.ToolResult]
@@ -658,7 +682,7 @@ class AgentTurn:
                     True,
                 )
             else:
-                outcome, text, error, proposal = await self._propose(name, arguments)
+                outcome, text, error, proposal, keys = await self._propose(name, arguments)
                 if proposal is not None:
                     yield Proposed(proposal)
         elif name in READ_TOOLS:
