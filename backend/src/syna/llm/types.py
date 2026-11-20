@@ -103,6 +103,8 @@ class ModelConfig:
     base_url: str | None
     api_key: str = field(repr=False)
     source: Literal["workspace", "instance"]
+    # The endpoint accepts tool definitions; see ``syna.llm.settings.supports_tools``.
+    tools: bool = False
 
 
 @dataclass(slots=True)

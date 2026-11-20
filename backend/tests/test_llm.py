@@ -15,11 +15,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import crypto, llm, net
 from syna.config import get_settings
+from syna.db import SessionLocal
 from syna.extensions import registry
 from syna.llm import config as llm_config
 from syna.llm import providers
+from syna.llm import settings as llm_settings
 from syna.llm.models import LlmApiKey, LlmUsage
 from syna.llm.types import LlmCall, Usage
+from syna.workspaces.models import Workspace
 
 from .ask_support import install_models
 from .conftest import Api, World
@@ -537,6 +540,7 @@ async def test_admins_read_the_effective_models_without_secrets(world: World, en
         "model": "gpt-5.5",
         "base_url": "https://api.openai.com/v1",
         "has_workspace_key": False,
+        "tools": False,
     }
     assert (fast["model"], embedding["model"]) == ("gpt-5.4-mini", "text-embedding-3-small")
     assert "sk-openai" not in response.text
@@ -567,7 +571,12 @@ async def test_a_workspace_uses_its_own_provider_and_encrypted_key(
     assert crypto.decrypt(stored) == "sk-acme"
     settings = (await world.admin.client.get(f"/workspaces/{world.acme}/settings")).json()
     assert settings["models"] == {
-        "chat": {"provider": "anthropic", "model": "claude-sonnet-5-5", "base_url": None}
+        "chat": {
+            "provider": "anthropic",
+            "model": "claude-sonnet-5-5",
+            "base_url": None,
+            "tools": False,
+        }
     }
     [event] = await api.audit(world.owner, world.acme, action="workspace.change_models")
     assert event["metadata"]["api_key"] == "set"
@@ -1150,3 +1159,34 @@ async def test_content_blocks_count_in_the_estimate_of_a_stream_that_fails(
 
     [row] = await ledger(db)
     assert row.input_tokens >= 100
+
+
+async def test_which_models_support_tools(world: World, environment) -> None:
+    environment(anthropic_api_key="sk-ant", openai_api_key="sk-openai")
+    assert llm.supports_tools(llm_config.instance_config("chat"))
+    assert not llm.supports_tools(llm_config.instance_config("embedding"))
+
+    environment(openai_api_key="sk-openai")
+    assert not llm.supports_tools(llm_config.instance_config("chat"))
+    environment(openai_api_key="sk-openai", llm_tools=True)
+    assert llm.supports_tools(llm_config.instance_config("chat"))
+    assert llm.supports_tools(llm_config.instance_config("fast"))
+
+    # A workspace slot says it for its own endpoint.
+    url = f"/workspaces/{world.acme}/models"
+    environment(openai_api_key="sk-openai")
+    slots = (await world.admin.client.get(url)).json()
+    assert [slot["tools"] for slot in slots] == [False, False, False]
+    response = await world.admin.client.put(
+        f"{url}/chat", json={"provider": "openai_compatible", "model": "m", "tools": True}
+    )
+    assert response.status_code == 200, response.text
+    assert [slot["tools"] for slot in response.json()] == [True, False, False]
+    response = await world.admin.client.put(
+        f"{url}/fast", json={"provider": "anthropic", "model": "claude-haiku-5-5", "api_key": "k"}
+    )
+    assert [slot["tools"] for slot in response.json()] == [True, True, False]
+    async with SessionLocal() as session:
+        workspace = await session.get(Workspace, uuid.UUID(world.acme))
+        chat = await llm_settings.resolve(session, workspace, "chat")
+    assert (chat.tools, llm.supports_tools(chat)) == (True, True)

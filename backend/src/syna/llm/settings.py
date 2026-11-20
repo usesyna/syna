@@ -42,6 +42,11 @@ class ModelSlotUpdate(BaseModel):
         min_length=1,
         description="Write-only. Omitted: keep the stored key when the endpoint is unchanged.",
     )
+    tools: bool = Field(
+        default=False,
+        description="The OpenAI-compatible model accepts tools (function calling), which agent "
+        "mode needs. Anthropic models always do.",
+    )
 
     @field_validator("base_url")
     @classmethod
@@ -57,6 +62,17 @@ class ModelSlotOut(BaseModel):
     model: str | None
     base_url: str | None
     has_workspace_key: bool = Field(description="An encrypted key is stored for this workspace.")
+    tools: bool = Field(description="The model accepts tools: agent mode is available.")
+
+
+def supports_tools(config: ModelConfig | ModelOverride) -> bool:
+    """Whether the model accepts tool definitions.
+
+    Anthropic models do; an OpenAI-compatible one when its configuration says so
+    (``SYNA_LLM_TOOLS`` for the instance default, ``tools`` for a workspace slot).
+    A provider may still refuse them at run time with ``ToolsUnsupported``.
+    """
+    return config.provider == "anthropic" or config.tools
 
 
 async def _stored_key(session: AsyncSession, workspace_id: uuid.UUID, slot: Slot) -> str | None:
@@ -90,7 +106,9 @@ async def resolve(session: AsyncSession, workspace: Workspace | None, slot: Slot
         key = instance.api_key if same_endpoint else None
     if key is None:
         raise NotConfigured(slot, f"The {slot} model of this workspace has no API key")
-    return ModelConfig(override.provider, override.model, base_url, key, "workspace")
+    return ModelConfig(
+        override.provider, override.model, base_url, key, "workspace", override.tools
+    )
 
 
 async def describe(session: AsyncSession, workspace: Workspace) -> list[ModelSlotOut]:
@@ -114,6 +132,7 @@ async def describe(session: AsyncSession, workspace: Workspace) -> list[ModelSlo
                 model=shown.model if shown else None,
                 base_url=_base_url(shown.provider, shown.base_url) if shown else None,
                 has_workspace_key=slot in stored,
+                tools=slot != "embedding" and shown is not None and supports_tools(shown),
             )
         )
     return slots
@@ -147,7 +166,10 @@ async def update_slot(
     models = dict(get_settings(workspace).models)
     previous = models.get(slot)
     override = ModelOverride(
-        provider=payload.provider, model=payload.model, base_url=payload.base_url
+        provider=payload.provider,
+        model=payload.model,
+        base_url=payload.base_url,
+        tools=payload.tools,
     )
     stored = await session.scalar(
         select(LlmApiKey).where(LlmApiKey.workspace_id == workspace_id, LlmApiKey.slot == slot)

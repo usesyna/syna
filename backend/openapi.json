@@ -14916,12 +14916,19 @@
             ],
             "title": "Provider",
             "type": "string"
+          },
+          "tools": {
+            "default": false,
+            "description": "An OpenAI-compatible model accepts tools; Anthropic models always do.",
+            "title": "Tools",
+            "type": "boolean"
           }
         },
         "required": [
           "provider",
           "model",
-          "base_url"
+          "base_url",
+          "tools"
         ],
         "title": "ModelOverride",
         "type": "object"
@@ -14954,6 +14961,11 @@
             ],
             "title": "Provider",
             "type": "string"
+          },
+          "tools": {
+            "description": "An OpenAI-compatible model accepts tools; Anthropic models always do.",
+            "title": "Tools",
+            "type": "boolean"
           }
         },
         "required": [
@@ -15034,6 +15046,11 @@
               }
             ],
             "title": "Source"
+          },
+          "tools": {
+            "description": "The model accepts tools: agent mode is available.",
+            "title": "Tools",
+            "type": "boolean"
           }
         },
         "required": [
@@ -15043,7 +15060,8 @@
           "provider",
           "model",
           "base_url",
-          "has_workspace_key"
+          "has_workspace_key",
+          "tools"
         ],
         "title": "ModelSlotOut",
         "type": "object"
@@ -15091,6 +15109,11 @@
             ],
             "title": "Provider",
             "type": "string"
+          },
+          "tools": {
+            "description": "The OpenAI-compatible model accepts tools (function calling), which agent mode needs. Anthropic models always do.",
+            "title": "Tools",
+            "type": "boolean"
           }
         },
         "required": [

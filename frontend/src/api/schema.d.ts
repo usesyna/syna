@@ -13302,6 +13302,12 @@ export interface components {
        * @enum {string}
        */
       provider: 'anthropic' | 'openai_compatible'
+      /**
+       * Tools
+       * @description An OpenAI-compatible model accepts tools; Anthropic models always do.
+       * @default false
+       */
+      tools: boolean
     }
     /**
      * ModelOverride
@@ -13319,6 +13325,11 @@ export interface components {
        * @enum {string}
        */
       provider: 'anthropic' | 'openai_compatible'
+      /**
+       * Tools
+       * @description An OpenAI-compatible model accepts tools; Anthropic models always do.
+       */
+      tools?: boolean
     }
     /** ModelSlotOut */
     ModelSlotOut: {
@@ -13342,6 +13353,11 @@ export interface components {
       slot: 'chat' | 'fast' | 'embedding'
       /** Source */
       source: ('workspace' | 'instance') | null
+      /**
+       * Tools
+       * @description The model accepts tools: agent mode is available.
+       */
+      tools: boolean
     }
     /** ModelSlotUpdate */
     ModelSlotUpdate: {
@@ -13362,6 +13378,11 @@ export interface components {
        * @enum {string}
        */
       provider: 'anthropic' | 'openai_compatible'
+      /**
+       * Tools
+       * @description The OpenAI-compatible model accepts tools (function calling), which agent mode needs. Anthropic models always do.
+       */
+      tools?: boolean
     }
     /** ModelTestResult */
     ModelTestResult: {
