@@ -51,7 +51,9 @@ class AskTurn(Base):
     chunk and the excerpt used; everything else about the item is read again,
     through the access scope, whenever the turn is shown. ``item_ids`` are all
     the items the answer depended on: the answer text is shown only while the
-    asker can still read every one of them.
+    asker can still read every one of them. In agent mode a source may be a page,
+    a whiteboard or a conversation a tool read (``kind``, no chunk), and ``item_ids``
+    holds every content row the model was given.
     """
 
     __tablename__ = "ask_turns"
@@ -60,7 +62,7 @@ class AskTurn(Base):
             "outcome IN ('answered', 'not_covered', 'sources_only', 'no_model', 'provider_error')",
             name="outcome",
         ),
-        CheckConstraint("mode IN ('answer', 'sources_only')", name="mode"),
+        CheckConstraint("mode IN ('answer', 'sources_only', 'agent')", name="mode"),
         CheckConstraint("feedback IN ('up', 'down')", name="feedback"),
         Index(None, "conversation_id", "created_at"),
         # The turns that depend on an item, found when the item is purged.
@@ -98,6 +100,10 @@ class AskTurn(Base):
     logged_unanswered: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
     # The asker stopped the answer: ``answer`` is what had been written so far.
     stopped: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    # Agent mode: the tools the assistant called, in order. Each step keeps the tool, a
+    # short summary of its arguments, an outcome code and the content rows it gave the
+    # model (``{"kind", "id"}``), never what they contain.
+    steps: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, server_default=text("'[]'"))
 
 
 class AskUnanswered(Base):
