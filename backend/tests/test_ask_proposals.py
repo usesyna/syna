@@ -20,6 +20,7 @@ from syna.memory.models import MemoryItem
 from syna.messaging.models import Message
 from syna.pages.models import Page, PageRevision, PageRevisionAgent
 from syna.whiteboards.models import Whiteboard
+from syna.workspaces.models import Project, ProjectVisibility
 
 from .conftest import Actor, Api, World
 from .database_support import create_database, create_row
@@ -385,6 +386,76 @@ async def test_a_change_up_to_the_write_stops_it(
         list(await db.scalars(select(AuditEvent).where(AuditEvent.action == "assistant.write")))
         == []
     )
+
+
+async def _changed_before_the_write(monkeypatch: pytest.MonkeyPatch, *statements) -> None:
+    """Run ``statements`` after the confirmation's checks, right before the write's call."""
+    from syna.mcp import invoke as mcp_invoke
+
+    original = mcp_invoke.invoke
+
+    async def changed_first(*args, **kwargs):
+        async with SessionLocal() as session:
+            for statement in statements:
+                await session.execute(statement)
+            await session.commit()
+        return await original(*args, **kwargs)
+
+    monkeypatch.setattr(mcp_invoke, "invoke", changed_first)
+
+
+async def test_a_target_lowered_up_to_the_write_takes_nothing(
+    db: AsyncSession, world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The target is resolved again inside the write's call: rows would take the level of a
+    database lowered meanwhile, below what they were derived from."""
+    conversation = await _conversation(db, world.admin, world.acme)
+    source = await create_page(world.admin, world.general, "Source", level_rank=20)
+    database = await create_database(world.admin, world.general, "Plans", level_rank=20)
+    proposed = await _propose(
+        world.admin,
+        conversation,
+        "create_rows",
+        {"database_id": database["id"], "rows": [{"title": "Derived"}]},
+        [(Page, uuid.UUID(source["id"]))],
+    )
+    await _changed_before_the_write(
+        monkeypatch,
+        update(Page).where(Page.id == uuid.UUID(database["id"])).values(level_rank=0),
+    )
+
+    response = await _apply(world.admin, conversation, proposed.proposal.id)
+
+    assert response.status_code == 409, response.text
+    assert response.json()["code"] == "ask.proposal_outdated"
+    assert (await _stored(db, proposed.proposal.id)).status == "stale"
+    assert await _page_ids(db, "Derived") == []
+
+
+async def test_more_readers_up_to_the_write_stop_it(
+    db: AsyncSession, world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Who reads the target is read again inside the write's call: a private project opened
+    to the workspace after the confirmation's checks gets nothing."""
+    conversation = await _conversation(db, world.admin, world.acme)
+    proposed = await _propose(
+        world.admin,
+        conversation,
+        "create_page",
+        {"project_id": world.secret, "title": "Board notes", "level_rank": 10},
+    )
+    await _changed_before_the_write(
+        monkeypatch,
+        update(Project)
+        .where(Project.id == uuid.UUID(world.secret))
+        .values(visibility=ProjectVisibility.WORKSPACE),
+    )
+
+    response = await _apply(world.admin, conversation, proposed.proposal.id)
+
+    assert response.status_code == 409, response.text
+    assert response.json()["code"] == "ask.proposal_outdated"
+    assert await _page_ids(db, "Board notes") == []
 
 
 # --- What the person may change -----------------------------------------------------------

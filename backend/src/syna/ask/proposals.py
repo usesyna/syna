@@ -13,11 +13,12 @@ Everything is checked again: what the turn read, the target, and who will read i
 must not be wider than the preview the person saw (otherwise ``ask.proposal_stale`` with a
 fresh preview, to confirm again). The tool then runs through ``syna.mcp.invoke`` as the
 assistant: its own checks, its locks, its audit entry (``assistant.write`` with the
-proposal), and inside that call the turn's inputs and the target are checked once more, so
-a change of access up to the write stops it. A page changed since the preview makes the
-proposal stale. :func:`discard` drops one, :func:`discard_pending_of_turn` those of a
-stopped turn. A proposal expires after :data:`EXPIRY`; expiry is read from the clock when a
-proposal is shown or confirmed.
+proposal), and inside that call the turn's inputs, the target and who reads it are resolved
+and checked once more, as they are then: a target that moved or changed level, more readers
+than confirmed or a change of access up to the write stops it. A page changed since the
+preview makes the proposal stale. :func:`discard` drops one, :func:`discard_pending_of_turn`
+those of a stopped turn. A proposal expires after :data:`EXPIRY`; expiry is read from the
+clock when a proposal is shown or confirmed.
 
 :func:`from_answer` makes a proposal from a saved answer without a model: save it as a
 page (``create_page`` with its citations), create a task (``create_rows`` in a database
@@ -37,7 +38,7 @@ from typing import TYPE_CHECKING, Any, Literal
 from fastapi import status
 from pydantic import ValidationError
 from pydantic_core import to_jsonable_python
-from sqlalchemy import func, select, update
+from sqlalchemy import Select, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import permissions
@@ -348,6 +349,24 @@ def _placed(resolved: _Resolved, level_rank: int | None) -> Target:
     return resolved.target
 
 
+async def _target(
+    session: AsyncSession, principal: Principal, tool: str, model: Any
+) -> tuple[_Resolved, int | None, Target]:
+    """Where a confirmed write goes, as the person reaches it now, and at which level."""
+    resolved = await _resolve(session, principal, tool, model)
+    level = resolved.level_rank
+    if tool in _LEVEL_TOOLS:
+        level = model.level_rank
+        if level < resolved.minimum:
+            raise ProposalRefused(
+                "ask.target_refused",
+                "The level cannot be lower than the level of the page it goes under.",
+                reason="level",
+                level_floor=resolved.minimum,
+            )
+    return resolved, level, _placed(resolved, level)
+
+
 async def _check(
     session: AsyncSession, principal: Principal, provenance: Provenance, target: Target
 ) -> None:
@@ -396,20 +415,20 @@ def _sources_changed(stored: Provenance, rechecked: Rechecked) -> bool:
 # --- The preview ---------------------------------------------------------------------------
 
 
+def _place_readers(target: Place, level_rank: int | None) -> Select[tuple[uuid.UUID]]:
+    """The people who read content of the place at the level."""
+    overview = permissions.workspace_access_overview(target.workspace_id).subquery()
+    level = target.level_rank if level_rank is None else level_rank
+    return select(overview.c.user_id).where(
+        overview.c.project_id == target.project_id, overview.c.clearance_rank >= level
+    )
+
+
 async def _reader_ids(session: AsyncSession, target: Target, level_rank: int | None) -> list[str]:
     """Who will read the target: kept with the preview, never shown, to tell whether the
     audience grew before the write."""
     if isinstance(target, Place):
-        overview = permissions.workspace_access_overview(target.workspace_id).subquery()
-        level = target.level_rank if level_rank is None else level_rank
-        ids = set(
-            await session.scalars(
-                select(overview.c.user_id).where(
-                    overview.c.project_id == target.project_id,
-                    overview.c.clearance_rank >= level,
-                )
-            )
-        )
+        ids = set(await session.scalars(_place_readers(target, level_rank)))
     else:
         conversation = await session.get_one(Conversation, target.conversation_id)
         ids = await conversation_access.readers_now(session, conversation)
@@ -819,21 +838,46 @@ def _edited(proposal: AskProposal, edits: AskProposalEdits) -> Json:
     return args
 
 
-def _hold(stored: Provenance, target: Target) -> Callable[["tools.Call"], Awaitable[None]]:
-    """Inside the tool's call: the inputs and the target checked once more. The rows this
-    loads are compared again with the call's final check, under its locks."""
+def _hold(
+    stored: Provenance, tool: str, model: Any, confirmed: Target, readers: Collection[str]
+) -> Callable[["tools.Call"], Awaitable[None]]:
+    """Inside the tool's call: the inputs checked once more, and the target resolved again as
+    it is then, which must be the one confirmed (same place and level), still allowed for
+    the inputs and read by nobody the person did not see in the preview. The rows this
+    loads (inputs, target, parent, evidence) and who reads a place are compared again with
+    the call's final check, in the write's critical section, under its locks."""
     _, tools = _mcp()
 
     async def before(call: "tools.Call") -> None:
-        rechecked = await recheck(call.session, call.principal, stored)
+        session, principal = call.session, call.principal
+        rechecked = await recheck(session, principal, stored)
         if _sources_changed(stored, rechecked):
             raise tools.ToolError(
                 "ask.sources_changed", "What this proposal was made from changed since."
             )
         try:
-            await _check(call.session, call.principal, stored, target)
+            _, level, target = await _target(session, principal, tool, model)
+            if target != confirmed:
+                raise ProposalRefused(
+                    "ask.target_refused", "Where this goes changed since it was confirmed."
+                )
+            await _check(session, principal, stored, target)
         except ProposalRefused as refused:
             raise tools.ToolError(refused.code, refused.message) from None
+        if tool in TRASH_TOOLS:
+            return
+        if isinstance(target, Place):
+            query = _place_readers(target, level)
+            found = [tuple(row) for row in await session.execute(query)]
+            now = {str(row[0]) for row in found}
+            # The same readers when the write is stored, or nothing is.
+            call.authorization.recheck(query, found)
+        else:
+            now = set(await _reader_ids(session, target, level))
+        if now - set(readers):
+            raise tools.ToolError(
+                "ask.target_refused", "More people would read this than the person confirmed."
+            )
 
     return before
 
@@ -911,18 +955,7 @@ async def apply(
         await _settle(session, proposal, "stale", {"code": "ask.sources_changed"})
         raise _outdated("sources")
     try:
-        resolved = await _resolve(session, principal, proposal.tool, model)
-        level = resolved.level_rank
-        if proposal.tool in _LEVEL_TOOLS:
-            level = model.level_rank
-            if level < resolved.minimum:
-                raise ProposalRefused(
-                    "ask.target_refused",
-                    "The level cannot be lower than the level of the page it goes under.",
-                    reason="level",
-                    level_floor=resolved.minimum,
-                )
-        target = _placed(resolved, level)
+        resolved, level, target = await _target(session, principal, proposal.tool, model)
         await _check(session, principal, stored, target)
     except ProposalRefused as refused:
         if edited:
@@ -962,7 +995,7 @@ async def apply(
         tools.AssistantActor(conversation_id, proposal.id),
         proposal.tool,
         args,
-        before=_hold(stored, target),
+        before=_hold(stored, proposal.tool, model, target, shown.get("reader_ids", [])),
     )
     if invocation.error is None and invocation.outcome is not None:
         await _settle(session, proposal, "applied", _result(invocation.outcome.data))
