@@ -31,6 +31,7 @@ export type GridAction =
   | { kind: 'selectAll' }
   | { kind: 'selectRow' }
   | { kind: 'undo' }
+  | { kind: 'redo' }
   | { kind: 'exit' }
   | { kind: 'none' }
 
@@ -117,7 +118,14 @@ export function keyAction(
       break
     case 'z':
     case 'Z':
-      if (mod && !shift) return options.editable ? { kind: 'undo' } : { kind: 'none' }
+      if (mod) {
+        if (!options.editable) return { kind: 'none' }
+        return { kind: shift ? 'redo' : 'undo' }
+      }
+      break
+    case 'y':
+    case 'Y':
+      if (mod && !shift) return options.editable ? { kind: 'redo' } : { kind: 'none' }
       break
     default:
       break

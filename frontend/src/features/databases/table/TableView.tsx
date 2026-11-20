@@ -47,7 +47,10 @@ import { PropertyDialog } from '../properties/PropertyDialog'
 import { PropertyMenu } from '../properties/PropertyMenu'
 import { useViewControls } from '../viewContext'
 import { useCellDrag } from './cellDrag'
+import { offerTime, takeOffer } from '../undoOffer'
 import { GridStore, parseSlice, useRowSlice } from './gridStore'
+import { planRedo, remember } from './history'
+import type { HistoryEntry, HistoryStep } from './history'
 import { CalculationsRow } from './CalculationsRow'
 import { SelectionBar } from './SelectionBar'
 import { usePlaceInView } from '../properties/AddProperty'
@@ -86,12 +89,6 @@ interface Column {
   prop: Property
   width: number
   left: number
-}
-
-interface UndoEntry {
-  row: Row
-  prop: Property
-  before: unknown
 }
 
 /** What the rows ask of the table, kept stable so that rows only re-render when they change. */
@@ -218,7 +215,8 @@ export function TableView({ scroller }: { scroller: HTMLElement | null }) {
   const bodyRef = useRef<HTMLDivElement>(null)
   const [selected, setSelected] = useState<Set<string>>(() => new Set())
   const lastSelected = useRef<number | null>(null)
-  const undoStack = useRef<UndoEntry[][]>([])
+  const undoStack = useRef<HistoryStep[]>([])
+  const redoStack = useRef<HistoryStep[]>([])
   const [menuCell, setMenuCell] = useState<CellPos | null>(null)
 
   // Rows and columns that went away take the cursor with them.
@@ -323,7 +321,11 @@ export function TableView({ scroller }: { scroller: HTMLElement | null }) {
   )
 
   const write = useCallback(
-    (changes: { row: Row; prop: Property; display: unknown }[], remember = true) => {
+    (
+      changes: { row: Row; prop: Property; display: unknown }[],
+      record = true,
+      keepRedo = false,
+    ) => {
       const byRow = new Map<
         string,
         {
@@ -333,7 +335,7 @@ export function TableView({ scroller }: { scroller: HTMLElement | null }) {
           title?: string
         }
       >()
-      const undo: UndoEntry[] = []
+      const entries: HistoryEntry[] = []
       for (const { row, prop, display } of changes) {
         if (!isEditable(prop)) continue
         const entry = byRow.get(row.id) ?? { row, write: {}, display: {} }
@@ -343,7 +345,7 @@ export function TableView({ scroller }: { scroller: HTMLElement | null }) {
           entry.display[prop.id] = display
         }
         byRow.set(row.id, entry)
-        undo.push({ row, prop, before: cellValue(row, prop) })
+        entries.push({ row, prop, before: cellValue(row, prop), after: display })
       }
       for (const entry of byRow.values()) {
         const hasValues = Object.keys(entry.write).length > 0
@@ -359,9 +361,10 @@ export function TableView({ scroller }: { scroller: HTMLElement | null }) {
           },
         )
       }
-      if (remember && undo.length) {
-        undoStack.current.push(undo)
-        if (undoStack.current.length > 50) undoStack.current.shift()
+      if (record && entries.length) {
+        remember(undoStack.current, { entries, at: Date.now() })
+        // A new edit starts a new future.
+        if (!keepRedo) redoStack.current = []
       }
     },
     [actions],
@@ -563,17 +566,39 @@ export function TableView({ scroller }: { scroller: HTMLElement | null }) {
     if (targets.length) announce(t('announce.cleared', { count: targets.length }))
   }
 
+  function currentRow(row: Row): Row {
+    return rowsRef.current.find((item) => item.id === row.id) ?? row
+  }
+
   function undo() {
-    const entries = undoStack.current.pop()
-    if (!entries) return
+    const offered = offerTime(database.id)
+    const last = undoStack.current.at(-1)
+    // The latest action wins: a trash or a deletion with its toast still there, or the last edit.
+    if (offered !== null && (!last || offered > last.at)) {
+      takeOffer(database.id)
+      return
+    }
+    const step = undoStack.current.pop()
+    if (!step) return
     write(
-      entries.map((entry) => {
-        const current = rowsRef.current.find((row) => row.id === entry.row.id) ?? entry.row
-        return { row: current, prop: entry.prop, display: entry.before }
-      }),
+      step.entries.map((entry) => ({
+        row: currentRow(entry.row),
+        prop: entry.prop,
+        display: entry.before,
+      })),
       false,
     )
+    remember(redoStack.current, step)
     announce(t('announce.undone'))
+  }
+
+  function redo() {
+    const step = redoStack.current.pop()
+    if (!step) return
+    const { apply, skipped } = planRedo(step, currentRow)
+    if (apply.length) write(apply, true, true)
+    if (skipped) announce(t('announce.redoSkipped', { count: skipped }))
+    else announce(t('announce.redone'))
   }
 
   function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
@@ -660,6 +685,10 @@ export function TableView({ scroller }: { scroller: HTMLElement | null }) {
       case 'undo':
         event.preventDefault()
         undo()
+        break
+      case 'redo':
+        event.preventDefault()
+        redo()
         break
       case 'exit':
         if (state.anchor) {

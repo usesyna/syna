@@ -428,6 +428,9 @@
     "pasted_one": "{{count}} cell pasted",
     "pasted_other": "{{count}} cells pasted",
     "undone": "Change undone",
+    "redone": "Change redone",
+    "redoSkipped_one": "{{count}} cell left as it is: it changed since",
+    "redoSkipped_other": "{{count}} cells left as they are: they changed since",
     "columnMoved": "Column moved"
   },
   "templates": {
