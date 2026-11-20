@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, permissions, realtime
 from syna.audiences import service as audiences
+from syna.auth.models import User, avatar_url
 from syna.errors import ApiError, raise_on_unique
 from syna.messaging.access import (
     ConversationAccess,
@@ -28,6 +29,7 @@ from syna.messaging.access import (
     readable_conversations,
     readers,
     recipients,
+    shown_in,
     to_readers,
 )
 from syna.messaging.models import (
@@ -45,6 +47,7 @@ from syna.messaging.schemas import (
     ConversationAudiencePreview,
     ConversationMemberOut,
     ConversationOut,
+    ConversationParticipantOut,
     ConversationUpdate,
     MembershipOut,
     ReaderOut,
@@ -196,6 +199,7 @@ def conversation_out(
     *,
     unread_count: int = 0,
     mention_count: int = 0,
+    participants: list[ConversationParticipantOut] | None = None,
 ) -> ConversationOut:
     """The conversation as every reader sees it; with ``access``, also as the caller does."""
     membership = None
@@ -222,7 +226,9 @@ def conversation_out(
         topic=conversation.topic,
         description=conversation.description,
         exclude_from_memory=conversation.exclude_from_memory,
+        show_in_all_workspaces=conversation.show_in_all_workspaces,
         participant_ids=conversation.participant_ids,
+        participants=participants,
         created_by_id=conversation.created_by_id,
         created_at=conversation.created_at,
         archived_at=conversation.archived_at,
@@ -367,6 +373,30 @@ async def describe(session: AsyncSession, access: ConversationAccess) -> Convers
 # --- Listing ----------------------------------------------------------------
 
 
+async def _participants_elsewhere(
+    session: AsyncSession, workspace_id: uuid.UUID, found: list[Conversation]
+) -> dict[uuid.UUID, list[ConversationParticipantOut]]:
+    """The people of the direct and group conversations of other workspaces, by
+    conversation: the members of each, whom every reader of it already sees there."""
+    ids = [c.id for c in found if c.workspace_id != workspace_id and not _is_channel(c)]
+    if not ids:
+        return {}
+    rows = await session.execute(
+        select(ConversationMember.conversation_id, User.id, User.name, User.avatar_key)
+        .join(User, User.id == ConversationMember.user_id)
+        .where(ConversationMember.conversation_id.in_(ids))
+        .order_by(User.name, User.id)
+    )
+    people: dict[uuid.UUID, list[ConversationParticipantOut]] = {}
+    for conversation_id, user_id, name, avatar_key in rows:
+        people.setdefault(conversation_id, []).append(
+            ConversationParticipantOut(
+                user_id=user_id, name=name, avatar_url=avatar_url(user_id, avatar_key)
+            )
+        )
+    return people
+
+
 async def list_mine(
     session: AsyncSession,
     principal: Principal,
@@ -374,11 +404,13 @@ async def list_mine(
     *,
     include_archived: bool = False,
 ) -> list[ConversationOut]:
-    """The conversations the caller is a member of, the most recently active first."""
+    """The conversations the caller is a member of, the most recently active first: those of
+    the workspace, and those of their other workspaces that are shown everywhere
+    (:func:`syna.messaging.access.shown_in`), read with the access of their own workspace."""
     stmt = (
-        readable_conversations(principal, workspace_id=workspace_id)
+        readable_conversations(principal)
         .add_columns(unread_count(), mention_count())
-        .where(ConversationMember.id.is_not(None))
+        .where(ConversationMember.id.is_not(None), shown_in(workspace_id))
         .order_by(
             func.coalesce(Conversation.last_message_at, Conversation.created_at).desc(),
             Conversation.id,
@@ -386,11 +418,17 @@ async def list_mine(
     )
     if not include_archived:
         stmt = stmt.where(Conversation.archived_at.is_(None))
+    rows = (await session.execute(stmt)).all()
+    people = await _participants_elsewhere(session, workspace_id, [row[0] for row in rows])
     return [
         conversation_out(
-            row[0], access_from_row(principal, row), unread_count=row[4], mention_count=row[5]
+            row[0],
+            access_from_row(principal, row),
+            unread_count=row[4],
+            mention_count=row[5],
+            participants=people.get(row[0].id),
         )
-        for row in await session.execute(stmt)
+        for row in rows
     ]
 
 
@@ -530,6 +568,7 @@ async def create_channel(
         topic=payload.topic,
         description=payload.description,
         exclude_from_memory=payload.exclude_from_memory,
+        show_in_all_workspaces=payload.show_in_all_workspaces,
         created_by_id=access.user_id,
     )
     session.add(conversation)
@@ -763,6 +802,11 @@ async def update(
     if payload.description is not None and payload.description != conversation.description:
         conversation.description = payload.description
         changed.append("description")
+    shown = payload.show_in_all_workspaces
+    if shown is not None and shown != conversation.show_in_all_workspaces:
+        # Where its members find it, not who reads it.
+        conversation.show_in_all_workspaces = shown
+        changed.append("show_in_all_workspaces")
     if changed:
         # Names, topics and descriptions are content: the log records that they changed.
         await _emit(session, conversation, "conversation.update", fields=changed)
