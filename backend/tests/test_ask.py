@@ -131,6 +131,14 @@ def test_the_output_filter_keeps_valid_citations_and_removes_links() -> None:
     assert cleaned.dropped == 2
 
 
+def test_the_output_filter_keeps_markdown_structure() -> None:
+    raw = "## Plan\n\n- one [1]\n  - nested [2]\n\n| a | b |\n|---|---|\n| x  | y [1] |\n\n    code"
+    cleaned = service.clean_answer(raw, 2)
+
+    assert cleaned.text == raw.replace("x  |", "x |")
+    assert cleaned.cited == [1, 2]
+
+
 def test_the_stream_holds_back_what_is_half_written() -> None:
     raw = "It nests [1] near [the tower](https://evil"
     end = service._stable_end(raw)
