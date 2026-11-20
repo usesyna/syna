@@ -196,6 +196,88 @@
         "title": "AdminConfirmation",
         "type": "object"
       },
+      "AskAnswerAction": {
+        "description": "Turn a saved answer into a proposal, in one step and without a model.",
+        "properties": {
+          "action": {
+            "description": "`save_page`: a page with the answer and its sources (`project_id` required, `parent_id` optional). `create_task`: a row of the database `database_id` (it needs a title property), titled `title` or the question, with the answer as its body. `add_fact`: a fact with the answer's text and its memory items as evidence (`project_id` required without such sources).",
+            "enum": [
+              "save_page",
+              "create_task",
+              "add_fact"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "database_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Database Id"
+          },
+          "level_rank": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Raised to the highest level of the answer's sources.",
+            "title": "Level Rank"
+          },
+          "parent_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Id"
+          },
+          "project_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Id"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "maxLength": 255,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          }
+        },
+        "required": [
+          "action"
+        ],
+        "title": "AskAnswerAction",
+        "type": "object"
+      },
       "AskConversationDetail": {
         "properties": {
           "created_at": {
@@ -998,13 +1080,21 @@
             "$ref": "#/components/schemas/AskFilters"
           },
           "mode": {
-            "description": "`sources_only`: the best passages, without a model.",
-            "enum": [
-              "answer",
-              "sources_only"
+            "anyOf": [
+              {
+                "enum": [
+                  "agent",
+                  "answer",
+                  "sources_only"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
             ],
-            "title": "Mode",
-            "type": "string"
+            "description": "`sources_only`: the best passages, without a model. `answer`: answer from retrieved passages only. Omitted or `agent`: agent mode when it is available (`/ask/stream` from a browser session, a conversation of one workspace or project, no filters, a chat model that accepts tools), answer mode otherwise.",
+            "title": "Mode"
           },
           "project_id": {
             "anyOf": [
@@ -1059,6 +1149,19 @@
               }
             ],
             "title": "Chunk Id"
+          },
+          "conversation_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Agent mode: set when the source is a conversation a tool read: open it.",
+            "title": "Conversation Id"
           },
           "excerpt": {
             "anyOf": [
@@ -1256,6 +1359,7 @@
           "url",
           "page_id",
           "whiteboard_id",
+          "conversation_id",
           "source_type",
           "level_rank",
           "origin",
@@ -1264,6 +1368,45 @@
           "excerpt"
         ],
         "title": "AskSourceOut",
+        "type": "object"
+      },
+      "AskStepOut": {
+        "description": "A tool the assistant called in agent mode. Nothing of what it returned is kept.",
+        "properties": {
+          "label": {
+            "description": "What the tool does, in a few words (English).",
+            "title": "Label",
+            "type": "string"
+          },
+          "outcome": {
+            "description": "`ok`, `proposed` (a write proposed for confirmation), `left_out` (above the external processing ceiling: not given to the model), `limit` (a limit of the turn was reached) or the code of the refusal.",
+            "title": "Outcome",
+            "type": "string"
+          },
+          "summary": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A short summary of its arguments (ids, search words). Null while the answer is withheld.",
+            "title": "Summary"
+          },
+          "tool": {
+            "title": "Tool",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tool",
+          "label",
+          "summary",
+          "outcome"
+        ],
+        "title": "AskStepOut",
         "type": "object"
       },
       "AskSuggestionOut": {
@@ -1393,7 +1536,8 @@
           "mode": {
             "enum": [
               "answer",
-              "sources_only"
+              "sources_only",
+              "agent"
             ],
             "title": "Mode",
             "type": "string"
@@ -1409,6 +1553,19 @@
             ],
             "title": "Model"
           },
+          "notice": {
+            "anyOf": [
+              {
+                "const": "agent_unavailable",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Only in the response that answered it: `agent_unavailable`, the chat model refused tools, so the question was answered in answer mode.",
+            "title": "Notice"
+          },
           "outcome": {
             "description": "`answered`, `not_covered` (the knowledge the asker can read does not answer it), `sources_only`, `no_model` (no chat model: the best passages instead), `provider_error` (see `retryable`).",
             "enum": [
@@ -1420,6 +1577,14 @@
             ],
             "title": "Outcome",
             "type": "string"
+          },
+          "proposals": {
+            "description": "The writes proposed in this turn, by the assistant or from the answer's actions, each checked again like the conversation's proposals.",
+            "items": {
+              "$ref": "#/components/schemas/AskProposalOut"
+            },
+            "title": "Proposals",
+            "type": "array"
           },
           "query": {
             "anyOf": [
@@ -1447,6 +1612,14 @@
               "$ref": "#/components/schemas/AskSourceOut"
             },
             "title": "Sources",
+            "type": "array"
+          },
+          "steps": {
+            "description": "Agent mode: the tools the assistant called, in order.",
+            "items": {
+              "$ref": "#/components/schemas/AskStepOut"
+            },
+            "title": "Steps",
             "type": "array"
           },
           "stopped": {
@@ -1483,7 +1656,10 @@
           "created_at",
           "query",
           "logged_unanswered",
-          "stopped"
+          "stopped",
+          "steps",
+          "proposals",
+          "notice"
         ],
         "title": "AskTurnOut",
         "type": "object"
@@ -26427,7 +26603,7 @@
   "paths": {
     "/api/v1/ask": {
       "post": {
-        "description": "Ask a question; the answer comes with the sources it cites, and is saved.\n\nThe answer uses only what the caller can read, says plainly when that\nknowledge does not cover the question, and never contains links: render it\nas text and its citations [n] as links to `sources`.",
+        "description": "Ask a question; the answer comes with the sources it cites, and is saved.\n\nThe answer uses only what the caller can read, says plainly when that\nknowledge does not cover the question, and never contains links: render it\nas text and its citations [n] as links to `sources`. Always answer mode.",
         "operationId": "ask_question",
         "requestBody": {
           "content": {
@@ -27179,6 +27355,118 @@
         ]
       }
     },
+    "/api/v1/ask/conversations/{conversation_id}/turns/{turn_id}/actions": {
+      "post": {
+        "description": "Save an answer as a page, create a task or add it as a fact: a proposal, confirmed\nwith `/apply` like those of the assistant. It takes at least the highest level of what\nthe answer was written from and never goes where more people would read it. A browser\nsession only (403 `auth.session_required`).\n\nRefusals: 409 `ask.answer_unavailable` (not an answer, or one the asker no longer reads\nentirely), 422 `ask.action_invalid` (`params.field`), `ask.action_refused` (`params.code`:\nthe target cannot be written, or would widen who reads the sources).",
+        "operationId": "act_on_ask_answer",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Conversation Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "turn_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Turn Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AskAnswerAction"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AskProposalOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Act On Ask Answer",
+        "tags": [
+          "ask"
+        ]
+      }
+    },
     "/api/v1/ask/conversations/{conversation_id}/turns/{turn_id}/feedback": {
       "put": {
         "description": "Thumbs up or down on an answer. A down-vote on an answer of a workspace or a\nproject also feeds its knowledge health as \"answered badly\", anonymously.",
@@ -27389,7 +27677,7 @@
     },
     "/api/v1/ask/stream": {
       "post": {
-        "description": "Ask a question and receive the answer as it is written (server-sent events).\n\nEvents: `start` (the sources given to the model), `token` (pieces of the\nanswer), then `result`, the saved turn, which is authoritative: replace\nthe streamed text with its `answer`. `result` is also sent when the\nprovider fails mid-way.",
+        "description": "Ask a question and receive the answer as it is written (server-sent events).\n\nEvents: `start` (the sources given to the model), `token` (pieces of the\nanswer), then `result`, the saved turn, which is authoritative: replace\nthe streamed text with its `answer`. `result` is also sent when the\nprovider fails mid-way. In agent mode (see `mode` of the request) `tool`,\n`source` and `proposal` events come between `start` and `result`\n(AskToolEvent, AskSourceEvent, AskProposalOut).",
         "operationId": "ask_question_stream",
         "requestBody": {
           "content": {

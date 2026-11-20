@@ -19,7 +19,7 @@ export interface paths {
      *
      *     The answer uses only what the caller can read, says plainly when that
      *     knowledge does not cover the question, and never contains links: render it
-     *     as text and its citations [n] as links to `sources`.
+     *     as text and its citations [n] as links to `sources`. Always answer mode.
      */
     post: operations['ask_question']
     delete?: never
@@ -149,6 +149,33 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/ask/conversations/{conversation_id}/turns/{turn_id}/actions': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Act On Ask Answer
+     * @description Save an answer as a page, create a task or add it as a fact: a proposal, confirmed
+     *     with `/apply` like those of the assistant. It takes at least the highest level of what
+     *     the answer was written from and never goes where more people would read it. A browser
+     *     session only (403 `auth.session_required`).
+     *
+     *     Refusals: 409 `ask.answer_unavailable` (not an answer, or one the asker no longer reads
+     *     entirely), 422 `ask.action_invalid` (`params.field`), `ask.action_refused` (`params.code`:
+     *     the target cannot be written, or would widen who reads the sources).
+     */
+    post: operations['act_on_ask_answer']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/ask/conversations/{conversation_id}/turns/{turn_id}/feedback': {
     parameters: {
       query?: never
@@ -204,7 +231,9 @@ export interface paths {
      *     Events: `start` (the sources given to the model), `token` (pieces of the
      *     answer), then `result`, the saved turn, which is authoritative: replace
      *     the streamed text with its `answer`. `result` is also sent when the
-     *     provider fails mid-way.
+     *     provider fails mid-way. In agent mode (see `mode` of the request) `tool`,
+     *     `source` and `proposal` events come between `start` and `result`
+     *     (AskToolEvent, AskSourceEvent, AskProposalOut).
      */
     post: operations['ask_question_stream']
     delete?: never
@@ -7344,6 +7373,31 @@ export interface components {
        */
       password?: string | null
     }
+    /**
+     * AskAnswerAction
+     * @description Turn a saved answer into a proposal, in one step and without a model.
+     */
+    AskAnswerAction: {
+      /**
+       * Action
+       * @description `save_page`: a page with the answer and its sources (`project_id` required, `parent_id` optional). `create_task`: a row of the database `database_id` (it needs a title property), titled `title` or the question, with the answer as its body. `add_fact`: a fact with the answer's text and its memory items as evidence (`project_id` required without such sources).
+       * @enum {string}
+       */
+      action: 'save_page' | 'create_task' | 'add_fact'
+      /** Database Id */
+      database_id?: string | null
+      /**
+       * Level Rank
+       * @description Raised to the highest level of the answer's sources.
+       */
+      level_rank?: number | null
+      /** Parent Id */
+      parent_id?: string | null
+      /** Project Id */
+      project_id?: string | null
+      /** Title */
+      title?: string | null
+    }
     /** AskConversationDetail */
     AskConversationDetail: {
       /**
@@ -7672,10 +7726,9 @@ export interface components {
       filters?: components['schemas']['AskFilters']
       /**
        * Mode
-       * @description `sources_only`: the best passages, without a model.
-       * @enum {string}
+       * @description `sources_only`: the best passages, without a model. `answer`: answer from retrieved passages only. Omitted or `agent`: agent mode when it is available (`/ask/stream` from a browser session, a conversation of one workspace or project, no filters, a chat model that accepts tools), answer mode otherwise.
        */
-      mode?: 'answer' | 'sources_only'
+      mode?: ('agent' | 'answer' | 'sources_only') | null
       /**
        * Project Id
        * @description Ask one project.
@@ -7697,6 +7750,11 @@ export interface components {
     AskSourceOut: {
       /** Chunk Id */
       chunk_id: string | null
+      /**
+       * Conversation Id
+       * @description Agent mode: set when the source is a conversation a tool read: open it.
+       */
+      conversation_id: string | null
       /**
        * Excerpt
        * @description The passage the answer used.
@@ -7745,6 +7803,29 @@ export interface components {
       whiteboard_id: string | null
       /** Workspace Id */
       workspace_id: string | null
+    }
+    /**
+     * AskStepOut
+     * @description A tool the assistant called in agent mode. Nothing of what it returned is kept.
+     */
+    AskStepOut: {
+      /**
+       * Label
+       * @description What the tool does, in a few words (English).
+       */
+      label: string
+      /**
+       * Outcome
+       * @description `ok`, `proposed` (a write proposed for confirmation), `left_out` (above the external processing ceiling: not given to the model), `limit` (a limit of the turn was reached) or the code of the refusal.
+       */
+      outcome: string
+      /**
+       * Summary
+       * @description A short summary of its arguments (ids, search words). Null while the answer is withheld.
+       */
+      summary: string | null
+      /** Tool */
+      tool: string
     }
     /** AskSuggestionOut */
     AskSuggestionOut: {
@@ -7815,15 +7896,25 @@ export interface components {
        * Mode
        * @enum {string}
        */
-      mode: 'answer' | 'sources_only'
+      mode: 'answer' | 'sources_only' | 'agent'
       /** Model */
       model: string | null
+      /**
+       * Notice
+       * @description Only in the response that answered it: `agent_unavailable`, the chat model refused tools, so the question was answered in answer mode.
+       */
+      notice: 'agent_unavailable' | null
       /**
        * Outcome
        * @description `answered`, `not_covered` (the knowledge the asker can read does not answer it), `sources_only`, `no_model` (no chat model: the best passages instead), `provider_error` (see `retryable`).
        * @enum {string}
        */
       outcome: 'answered' | 'not_covered' | 'sources_only' | 'no_model' | 'provider_error'
+      /**
+       * Proposals
+       * @description The writes proposed in this turn, by the assistant or from the answer's actions, each checked again like the conversation's proposals.
+       */
+      proposals: components['schemas']['AskProposalOut'][]
       /**
        * Query
        * @description What was searched: the question, or a follow-up made standalone. Null for turns saved before it was kept.
@@ -7838,6 +7929,11 @@ export interface components {
       retryable: boolean
       /** Sources */
       sources: components['schemas']['AskSourceOut'][]
+      /**
+       * Steps
+       * @description Agent mode: the tools the assistant called, in order.
+       */
+      steps: components['schemas']['AskStepOut'][]
       /**
        * Stopped
        * @description The asker stopped the answer: `answer` is the text written until then, `sources` those it cites so far.
@@ -18937,6 +19033,78 @@ export interface operations {
       cookie?: never
     }
     requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['AskProposalOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  act_on_ask_answer: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        conversation_id: string
+        turn_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['AskAnswerAction']
+      }
+    }
     responses: {
       /** @description Successful Response */
       200: {
