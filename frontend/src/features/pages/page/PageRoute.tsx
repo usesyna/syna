@@ -242,6 +242,14 @@ function PageView({
   const mayEdit = roleCanEdit(page.role)
   const canEdit = mayEdit && !trashed
   const closed = isStopped(status)
+  // The header actions stay quiet until the header is pointed at or focused; a page without a
+  // title yet shows them, so a person meets them when the page is new.
+  const headerAction = cn(
+    'text-fg-subtle transition-opacity duration-(--duration-fast)',
+    page.title
+      ? 'opacity-0 group-focus-within/header:opacity-100 group-hover/header:opacity-100 pointer-coarse:opacity-100 data-[state=open]:opacity-100'
+      : 'opacity-100',
+  )
   const shownStatus: SyncStatus =
     titlePending && status.kind === 'saved' ? { kind: 'saving' } : status
   const created = (location.state as { created?: boolean } | null)?.created === true
@@ -470,16 +478,7 @@ function PageView({
             )
           ) : null}
           {canEdit && !closed && (!page.icon || (page.kind === 'doc' && !page.cover)) ? (
-            <div
-              className={cn(
-                'absolute -top-8 -left-2 flex items-center gap-0.5 transition-opacity duration-(--duration-fast)',
-                // Quiet until the header is pointed at or focused; a page without a title yet
-                // shows them, so a person meets them when the page is new.
-                page.title
-                  ? 'opacity-0 group-focus-within/header:opacity-100 group-hover/header:opacity-100 pointer-coarse:opacity-100 has-data-[state=open]:opacity-100'
-                  : 'opacity-100',
-              )}
-            >
+            <div className="absolute -top-8 -left-2 flex items-center gap-0.5">
               {page.icon ? null : (
                 <IconPicker
                   value={null}
@@ -487,7 +486,7 @@ function PageView({
                   open={iconOpen}
                   onOpenChange={setIconOpen}
                 >
-                  <Button size="xs" variant="ghost" className="text-fg-subtle">
+                  <Button size="xs" variant="ghost" className={headerAction}>
                     <SmilePlus aria-hidden className={iconSm} />
                     {t('icon.add')}
                   </Button>
@@ -495,7 +494,7 @@ function PageView({
               )}
               {page.kind === 'doc' && !page.cover ? (
                 <CoverPicker page={page} open={coverOpen} onOpenChange={setCoverOpen}>
-                  <Button size="xs" variant="ghost" className="text-fg-subtle">
+                  <Button size="xs" variant="ghost" className={headerAction}>
                     <ImagePlus aria-hidden className={iconSm} />
                     {t('cover.add')}
                   </Button>
