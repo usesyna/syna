@@ -46,12 +46,14 @@ export function useSettingsShortcut(): () => void {
     function onKeyDown(event: KeyboardEvent) {
       if (!isSettingsShortcut(event)) return
       event.preventDefault()
-      if (here) setSettingsSearchOpen(!searching)
+      // Where the person is now, not when the listener was set: a second press may come
+      // before the page of Settings has rendered.
+      if (inSettings(window.location.pathname)) setSettingsSearchOpen(!searching)
       else open()
     }
     document.addEventListener('keydown', onKeyDown)
     return () => document.removeEventListener('keydown', onKeyDown)
-  }, [here, open, searching])
+  }, [open, searching])
 
   return open
 }
