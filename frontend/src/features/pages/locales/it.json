@@ -200,7 +200,9 @@
     "childPagesLabel": "Sottopagine",
     "childPagesEmpty": "Ancora nessuna sottopagina",
     "childPagesLoading": "Caricamento delle sottopagine",
-    "childPagesPast": "Qui sono elencate le sottopagine della pagina"
+    "childPagesPast": "Qui sono elencate le sottopagine della pagina",
+    "subPage": "Sottopagina",
+    "subPageHelp": "Una nuova pagina dentro questa, collegata qui"
   },
   "upload": {
     "failed": "Non è stato possibile caricare «{{name}}»"
@@ -246,5 +248,10 @@
     "fewerReaders_one": "Solo 1 delle {{total}} persone che leggono questa pagina può vederlo; le altre vedono un riferimento riservato.",
     "fewerReaders_other": "Solo {{readers}} delle {{total}} persone che leggono questa pagina possono vederlo; le altre vedono un riferimento riservato.",
     "linkedFrom": "Collegata da"
+  },
+  "subPage": {
+    "created": "Sottopagina creata",
+    "open": "Apri",
+    "failed": "Non è stato possibile creare la sottopagina"
   }
 }

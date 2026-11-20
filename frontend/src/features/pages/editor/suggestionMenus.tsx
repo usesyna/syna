@@ -2,7 +2,7 @@ import { insertOrUpdateBlockForSlashMenu } from '@blocknote/core'
 import { getDefaultReactSlashMenuItems } from '@blocknote/react'
 import type { DefaultReactSuggestionItem } from '@blocknote/react'
 import type { TFunction } from 'i18next'
-import { FileSymlink, Flag, ListTree, Quote } from 'lucide-react'
+import { FilePlus, FileSymlink, Flag, ListTree, Quote } from 'lucide-react'
 import { livingBlockSlashItem } from '@/features/automations/living/slash'
 import { embedSlashItems } from '@/features/embeds/slash'
 import { withColumnItems } from './columns'
@@ -28,6 +28,8 @@ export function slashMenuItems(
   t: TFunction<'pages'>,
   /** The page the editor shows, to make whiteboards and databases under it. */
   pageId: string,
+  /** Makes a sub-page and mentions it where the menu was opened. */
+  createSubPage: () => void,
 ): DefaultReactSuggestionItem[] {
   const items = withColumnItems(getDefaultReactSlashMenuItems(editor), editor)
   const quoteTitle = editor.dictionary.slash_menu.quote.title
@@ -54,6 +56,14 @@ export function slashMenuItems(
   }
   items.splice(quote === -1 ? items.length : quote + 1, 0, callout, childPages)
   const references: DefaultReactSuggestionItem[] = [
+    {
+      title: t('editor.subPage'),
+      subtext: t('editor.subPageHelp'),
+      aliases: ['sub-page', 'subpage', 'new page', 'page', 'sottopagina', 'nuova pagina'],
+      group: t('references.group'),
+      icon: <FilePlus size={18} aria-hidden />,
+      onItemClick: createSubPage,
+    },
     {
       title: t('references.cite'),
       subtext: t('references.citeHelp'),
