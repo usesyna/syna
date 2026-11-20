@@ -17073,6 +17073,15 @@
         "title": "PageReviewOut",
         "type": "object"
       },
+      "PageRevisionAgent": {
+        "description": "Who wrote a revision for its author, when the person did not write it by hand.",
+        "enum": [
+          "mcp",
+          "assistant"
+        ],
+        "title": "PageRevisionAgent",
+        "type": "string"
+      },
       "PageRevisionCreate": {
         "properties": {
           "label": {
@@ -17094,6 +17103,17 @@
       },
       "PageRevisionDetail": {
         "properties": {
+          "agent": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PageRevisionAgent"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set when an agent wrote the version for its author, null for their own hand."
+          },
           "content": {
             "anyOf": [
               {
@@ -17179,6 +17199,7 @@
           "id",
           "kind",
           "label",
+          "agent",
           "title",
           "created_at",
           "created_by_id",
@@ -17201,6 +17222,17 @@
       },
       "PageRevisionOut": {
         "properties": {
+          "agent": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PageRevisionAgent"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set when an agent wrote the version for its author, null for their own hand."
+          },
           "created_at": {
             "format": "date-time",
             "title": "Created At",
@@ -17270,6 +17302,7 @@
           "id",
           "kind",
           "label",
+          "agent",
           "title",
           "created_at",
           "created_by_id",

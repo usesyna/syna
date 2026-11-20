@@ -7,7 +7,7 @@ from pydantic import BaseModel, Field, StringConstraints
 from syna.memory.access import ReferenceState
 from syna.memory.models import MemoryKind
 from syna.memory.schemas import RelatedItem
-from syna.pages.models import PageKind, PageRevisionKind, ReferenceTarget
+from syna.pages.models import PageKind, PageRevisionAgent, PageRevisionKind, ReferenceTarget
 from syna.workspaces.models import Role
 from syna.workspaces.schemas import ContentMoveChange
 
@@ -189,6 +189,9 @@ class PageRevisionOut(BaseModel):
     id: uuid.UUID
     kind: PageRevisionKind
     label: str | None
+    agent: PageRevisionAgent | None = Field(
+        description="Set when an agent wrote the version for its author, null for their own hand."
+    )
     title: str = Field(description="Title of the page when the revision was kept.")
     created_at: datetime
     created_by_id: uuid.UUID | None

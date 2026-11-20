@@ -51,7 +51,7 @@ from syna.auth.models import User
 from syna.config import get_settings
 from syna.memory import access as memory_access
 from syna.memory.models import MemoryItem, MemoryKind, ReviewStatus
-from syna.pages.models import Page, PageKind, PageRevision, PageRevisionKind
+from syna.pages.models import Page, PageKind, PageRevision, PageRevisionAgent, PageRevisionKind
 from syna.pages.schemas import (
     PageAudienceMember,
     PageBreadcrumb,
@@ -1194,12 +1194,14 @@ async def _add_revision(
     level_rank: int,
     user_id: uuid.UUID | None,
     label: str | None = None,
+    agent: PageRevisionAgent | None = None,
     restored_from_id: uuid.UUID | None = None,
 ) -> PageRevision:
     revision = PageRevision(
         page_id=page_id,
         kind=kind,
         label=label,
+        agent=agent,
         title=title,
         state=state,
         page_version=page_version,
@@ -1325,8 +1327,16 @@ async def store_content(
     return version
 
 
-async def save_version(session: AsyncSession, found: PageAccess, label: str | None) -> PageRevision:
-    """Keep the stored content of a page as a revision, on request."""
+async def save_version(
+    session: AsyncSession,
+    found: PageAccess,
+    label: str | None,
+    agent: PageRevisionAgent | None = None,
+) -> PageRevision:
+    """Keep the stored content of a page as a revision, on request.
+
+    The author stays the person; ``agent`` says an agent wrote it for them.
+    """
     found = await lock_for_content(session, found)
     page = found.page
     state, version = (
@@ -1343,6 +1353,7 @@ async def save_version(session: AsyncSession, found: PageAccess, label: str | No
         level_rank=page.level_rank,
         user_id=found.access.user_id,
         label=label,
+        agent=agent,
     )
 
 
@@ -1378,6 +1389,7 @@ def revision_out(
         id=revision.id,
         kind=revision.kind,
         label=revision.label,
+        agent=revision.agent,
         title=revision.title,
         created_at=revision.created_at,
         created_by_id=revision.created_by_id,
