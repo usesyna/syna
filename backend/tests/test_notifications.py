@@ -317,6 +317,27 @@ async def test_marking_read_in_bulk_reaches_only_what_the_caller_reads(
     assert await kinds(world.editor, unread=True) == ["comment_mention"]
 
 
+async def test_the_centre_spans_workspaces_and_marks_one_or_all(world: World) -> None:
+    channel = await create_channel(world.owner, world.general, "news")
+    await join(world.editor, channel)
+    await post(world.owner, channel, f"{mention(world.editor)} here")
+    other_plan = await page(world.outsider, world.other_general, "Other spec")
+    await open_thread(world.owner, other_plan["id"], [comment_mention(world.editor), *text(" x")])
+
+    everything = (await centre(world.editor))["items"]
+    assert [item["workspace_id"] for item in everything] == [world.other, world.acme]
+    assert [
+        i["workspace_id"] for i in (await centre(world.editor, workspace_id=world.acme))["items"]
+    ] == [world.acme]
+    assert (await centre(world.editor))["unread_count"] == 2
+
+    here = await world.editor.client.post("/notifications/read", json={"workspace_id": world.acme})
+    assert here.json() == {"updated": 1}
+    assert await kinds(world.editor, unread=True) == ["comment_mention"]
+    assert (await world.editor.client.post("/notifications/read", json={})).json() == {"updated": 1}
+    assert await total(world.editor) == 0
+
+
 # --- Settings --------------------------------------------------------------------------------
 
 
