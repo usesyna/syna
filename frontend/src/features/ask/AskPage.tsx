@@ -4,7 +4,13 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { useTranslation } from 'react-i18next'
 import { useMatch, useNavigate, useSearchParams } from 'react-router'
 import { isApiError } from '@/api/client'
-import { isAdminRole, useDefaultProject, useProjects, useWorkspaces } from '@/api/hooks'
+import {
+  isAdminRole,
+  useDefaultProject,
+  useInstance,
+  useProjects,
+  useWorkspaces,
+} from '@/api/hooks'
 import { LoadError } from '@/components/LoadError'
 import { Button } from '@/components/ui/Button'
 import { EmptyState } from '@/components/ui/EmptyState'
@@ -69,6 +75,8 @@ export function AskPage() {
     ? scopeOfConversation(conversation.data, projects)
     : scopeFromParams(params, projects)
   const isAdmin = isAdminRole(workspace.role)
+  // The instance admin may have turned agent mode off for everyone.
+  const agentEnabled = useInstance().data?.ask_agent_mode !== false
   const editsProjects = (projects ?? []).some((project) => canEdit(project.role))
   const seesHealth = isAdmin || editsProjects
   const seesHealthHere =
@@ -204,7 +212,7 @@ export function AskPage() {
     setAnnouncement(t('live.asking'))
     void live.ask({
       question,
-      mode: requestMode(sourcesOnly, agentOn, agentUnavailable(target, chatTools)),
+      mode: requestMode(sourcesOnly, agentOn, agentUnavailable(target, chatTools, agentEnabled)),
       // A conversation keeps its own scope: only new ones say where to search.
       ...(fresh ? scopeRequest(target, workspace) : { conversation_id: conversationId }),
     })
@@ -423,7 +431,7 @@ export function AskPage() {
             agent={{
               on: agentOn,
               onChange: setAgentOn,
-              unavailable: agentUnavailable(scope, chatTools),
+              unavailable: agentUnavailable(scope, chatTools, agentEnabled),
               explain: !answers,
               settingsHref: isAdmin ? paths.settings(workspace.slug, 'models') : undefined,
             }}

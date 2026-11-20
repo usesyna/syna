@@ -7,6 +7,7 @@ import { EmptyState } from '@/components/ui/EmptyState'
 import { SegmentedControl } from '@/components/ui/SegmentedControl'
 import { Breakdown } from '@/features/settings/UsageSection'
 import { AdminPage } from './AdminPage'
+import { AgentModeSection } from './AgentModeSection'
 import { useInstanceUsage } from './api'
 
 type Period = '7' | '30' | '90'
@@ -32,6 +33,7 @@ export function UsagePage() {
         />
       }
     >
+      <AgentModeSection />
       {usage.isPending ? (
         <ListLoading rows={4} />
       ) : usage.isError ? (

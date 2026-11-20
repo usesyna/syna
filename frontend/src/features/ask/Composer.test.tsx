@@ -72,6 +72,17 @@ describe('Composer agent switch', () => {
     )
   })
 
+  it('is off and says why when the instance admin turned agent mode off', () => {
+    const control = renderComposer({ unavailable: 'disabled' })
+    const toggle = screen.getByRole('switch', { name: 'Agent' })
+    expect(toggle).toHaveAttribute('aria-checked', 'false')
+    expect(toggle).toHaveAttribute('aria-disabled', 'true')
+    fireEvent.click(toggle)
+    expect(control.onChange).not.toHaveBeenCalled()
+    expect(screen.getByText(/The instance admin turned agent mode off/)).toBeInTheDocument()
+    expect(screen.queryByRole('link')).not.toBeInTheDocument()
+  })
+
   it('tells others that an admin can turn it on', () => {
     renderComposer({ unavailable: 'model' })
     expect(screen.queryByRole('link')).not.toBeInTheDocument()
@@ -93,6 +104,8 @@ describe('agent mode of a request', () => {
     expect(agentUnavailable({ kind: 'all' }, true)).toBe('scope')
     expect(agentUnavailable(workspace, false)).toBe('model')
     expect(agentUnavailable(workspace, undefined)).toBeNull()
+    expect(agentUnavailable(workspace, true, false)).toBe('disabled')
+    expect(requestMode(false, true, 'disabled')).toBe('answer')
   })
 
   it('learns whether the chat model accepts tools from an answer', () => {
@@ -102,6 +115,7 @@ describe('agent mode of a request', () => {
     expect(learnedTools(workspace, asked, turn({ mode: 'agent' }))).toBe(true)
     expect(learnedTools(workspace, asked, turn({}))).toBe(false)
     expect(learnedTools(workspace, asked, turn({ notice: 'agent_unavailable' }))).toBe(false)
+    expect(learnedTools(workspace, asked, turn({ notice: 'agent_disabled' }))).toBeUndefined()
     expect(learnedTools(workspace, { ...asked, mode: 'answer' }, turn({}))).toBeUndefined()
     expect(learnedTools(workspace, asked, turn({ outcome: 'no_model' }))).toBeUndefined()
     expect(learnedTools({ kind: 'all' }, asked, turn({}))).toBeUndefined()

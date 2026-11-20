@@ -7916,9 +7916,9 @@ export interface components {
       model: string | null
       /**
        * Notice
-       * @description Only in the response that answered it: `agent_unavailable`, the chat model refused tools, so the question was answered in answer mode.
+       * @description Only in the response that answered it: `agent_unavailable`, the chat model refused tools, so the question was answered in answer mode; `agent_disabled`, agent mode is switched off on this instance (`ask_agent_mode`).
        */
-      notice: 'agent_unavailable' | null
+      notice: ('agent_unavailable' | 'agent_disabled') | null
       /**
        * Outcome
        * @description `answered`, `not_covered` (the knowledge the asker can read does not answer it), `sources_only`, `no_model` (no chat model: the best passages instead), `provider_error` (see `retryable`).
@@ -12587,6 +12587,11 @@ export interface components {
     }
     /** InstanceInfo */
     InstanceInfo: {
+      /**
+       * Ask Agent Mode
+       * @description Whether Ask Syna may answer in agent mode: the instance admin can switch it off (`ask_agent_mode` of the instance settings).
+       */
+      ask_agent_mode: boolean
       /** Auth Providers */
       auth_providers: components['schemas']['AuthProviderOut'][]
       /**
@@ -12629,6 +12634,11 @@ export interface components {
     /** InstanceSettings */
     InstanceSettings: {
       /**
+       * Ask Agent Mode
+       * @default true
+       */
+      ask_agent_mode: boolean
+      /**
        * Mcp Enabled
        * @default true
        */
@@ -12642,6 +12652,8 @@ export interface components {
     }
     /** InstanceSettings */
     InstanceSettingsInput: {
+      /** Ask Agent Mode */
+      ask_agent_mode?: boolean
       /** Mcp Enabled */
       mcp_enabled?: boolean
       /**

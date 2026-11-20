@@ -162,6 +162,10 @@
     "emptyTitle": "Nessuna chiamata ai modelli in questo periodo",
     "emptyBody": "I consumi compaiono qui quando qualcuno fa domande o partono le automazioni. Se te ne aspettavi, prova un periodo più lungo."
   },
+  "agentMode": {
+    "title": "Modalità agente in Chiedi a Syna",
+    "help": "Chiedi a Syna può usare gli strumenti di Syna: legge liberamente, e ogni modifica che propone attende la conferma della persona. Disattivata, risponde dai passaggi."
+  },
   "activity": {
     "title": "Attività",
     "lead": "Accessi, account, amministratori e impostazioni del server, dal più recente. Gli eventi degli spazi di lavoro sono nel registro attività di ciascuno spazio."

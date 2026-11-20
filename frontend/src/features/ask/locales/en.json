@@ -29,12 +29,14 @@
     "label": "Agent",
     "help": "Agent mode: Syna can search, open pages and databases, and propose changes for you to confirm. Off: it answers from the passages it finds.",
     "unavailable": {
+      "disabled": "The instance admin turned agent mode off: answers come from passages.",
       "scope": "Agent mode works in one workspace or project: questions of every workspace get answers from passages.",
       "model": "Agent mode needs a chat model that accepts tools: answers come from passages."
     },
     "settings": "Models settings",
     "askAdmin": "An admin can turn it on.",
-    "fellBack": "The chat model refused tools, so this was answered from passages."
+    "fellBack": "The chat model refused tools, so this was answered from passages.",
+    "turnedOff": "Agent mode is turned off on this instance, so this was answered from passages."
   },
   "scope": {
     "label": "Search in",

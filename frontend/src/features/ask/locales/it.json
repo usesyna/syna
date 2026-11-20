@@ -29,12 +29,14 @@
     "label": "Agente",
     "help": "Modalità agente: Syna può cercare, aprire pagine e database e proporre modifiche da confermare. Spenta: risponde dai passaggi che trova.",
     "unavailable": {
+      "disabled": "L’amministratore dell’istanza ha disattivato la modalità agente: le risposte vengono dai passaggi.",
       "scope": "La modalità agente funziona in uno spazio o in un progetto: le domande su tutti i tuoi spazi ricevono risposte dai passaggi trovati.",
       "model": "La modalità agente richiede un modello di chat che accetti strumenti: le risposte arrivano dai passaggi."
     },
     "settings": "Impostazioni dei modelli",
     "askAdmin": "Un amministratore può attivarla.",
-    "fellBack": "Il modello di chat ha rifiutato gli strumenti, quindi questa risposta arriva dai passaggi."
+    "fellBack": "Il modello di chat ha rifiutato gli strumenti, quindi questa risposta arriva dai passaggi.",
+    "turnedOff": "La modalità agente è disattivata su questa istanza, quindi la risposta viene dai passaggi."
   },
   "scope": {
     "label": "Cerca in",

@@ -3,20 +3,23 @@ import type { AskRequest, AskTurn } from './api'
 import type { Scope } from './scope'
 
 /**
- * Why agent mode cannot answer here: `scope`, a question of every workspace; `model`, the
- * workspace's chat model does not accept tools. (Tokens never reach this screen: it is a
- * browser session.)
+ * Why agent mode cannot answer here: `disabled`, the instance admin turned it off; `scope`,
+ * a question of every workspace; `model`, the workspace's chat model does not accept tools.
+ * (Tokens never reach this screen: it is a browser session.)
  */
-export type AgentUnavailable = 'scope' | 'model'
+export type AgentUnavailable = 'disabled' | 'scope' | 'model'
 
 /**
  * `chatTools` is what is known of the workspace's chat model: from its settings for an
  * admin, from the last answer otherwise; undefined while unknown, when the server decides.
+ * `enabled` is the instance's `ask_agent_mode`.
  */
 export function agentUnavailable(
   scope: Scope,
   chatTools: boolean | undefined,
+  enabled = true,
 ): AgentUnavailable | null {
+  if (!enabled) return 'disabled'
   if (scope.kind === 'all') return 'scope'
   if (chatTools === false) return 'model'
   return null
@@ -46,6 +49,8 @@ export function learnedTools(
   turn: AskTurn,
 ): boolean | undefined {
   if (scope.kind === 'all' || turn.outcome === 'no_model') return undefined
+  // Switched off on the instance: it says nothing of the model.
+  if (turn.notice === 'agent_disabled') return undefined
   if (turn.mode === 'agent') return true
   if (turn.notice === 'agent_unavailable') return false
   if (request.mode == null && turn.mode === 'answer') return false

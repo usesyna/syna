@@ -162,6 +162,10 @@
     "emptyTitle": "No model calls in this period",
     "emptyBody": "Usage shows up here once people ask questions or automations run. Try a longer period if you expected some."
   },
+  "agentMode": {
+    "title": "Agent mode in Ask Syna",
+    "help": "Ask Syna may use Syna's tools: it reads freely, and every change it proposes waits for the person's confirmation. Off, it answers from passages."
+  },
   "activity": {
     "title": "Activity",
     "lead": "Sign-ins, accounts, instance admins and server settings, newest first. Workspace events are in each workspace's own activity log."
