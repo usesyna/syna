@@ -18,11 +18,16 @@ export function parseEmails(text: string): string[] {
 /** Invites people as guests of one channel. Each link is in the answer, once. */
 export function useInviteGuests(workspaceId: string, conversationId: string) {
   return useMutation({
-    mutationFn: (emails: string[]) =>
+    /** `confirmHistory`: for a group, where the guests read everything already said. */
+    mutationFn: ({ emails, confirmHistory }: { emails: string[]; confirmHistory?: boolean }) =>
       unwrap(
         api.POST('/api/v1/workspaces/{workspace_id}/guests', {
           params: { path: { workspace_id: workspaceId } },
-          body: { emails, conversation_ids: [conversationId] },
+          body: {
+            emails,
+            conversation_ids: [conversationId],
+            confirm_history: confirmHistory ?? false,
+          },
         }),
       ),
   })

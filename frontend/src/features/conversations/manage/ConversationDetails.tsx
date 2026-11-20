@@ -417,7 +417,11 @@ function Members({
           <Users aria-hidden className="mr-1.5 inline size-4 align-[-3px] text-fg-subtle" />
           {t('members.count', { count: members.data.length })}
         </h3>
-        {channel && !conversation.archived_at && mayInviteGuests(workspace, manage) ? (
+        {!conversation.archived_at &&
+        (channel
+          ? mayInviteGuests(workspace, manage)
+          : // A group has no managers: who may bring guests in without managing anything.
+            conversation.kind === 'group' && canAdd && mayInviteGuests(workspace, false)) ? (
           <Button size="sm" variant="ghost" onClick={() => setInviting(true)}>
             {tGuests('invite.title')}
           </Button>
