@@ -270,6 +270,7 @@ INTERNAL_TOOLS = {
     "add_fact",
     "create_page",
     "update_page",
+    "set_page_icon",
     # Syna's own databases.
     "list_databases",
     "get_database",

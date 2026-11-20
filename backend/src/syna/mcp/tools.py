@@ -14,6 +14,7 @@ only with a token created with the conversations option.
 """
 
 import dataclasses
+import unicodedata
 import uuid
 from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass, field
@@ -21,7 +22,7 @@ from datetime import datetime
 from typing import Annotated, Any, Literal
 
 from pycrdt import Doc
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import AfterValidator, AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints
 from sqlalchemy import event, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -248,6 +249,7 @@ def _page_summary(page: Page, names: Names) -> Json:
         "title": page.title,
         **names.where(page.workspace_id, page.project_id),
         "parent_id": page.parent_id,
+        "icon": page.icon,
         "level": names.level(page.workspace_id, page.level_rank),
         "link": content.page_link(page.id),
         "updated_at": page.updated_at,
@@ -453,6 +455,23 @@ def _lines(header: str, lines: list[str], empty: str) -> str:
 Id = Annotated[uuid.UUID, Field(description="An id returned by another tool.")]
 Text = Annotated[str, StringConstraints(min_length=1, max_length=200_000)]
 Title = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=255)]
+
+
+def _standard_emoji(icon: str) -> str:
+    """An icon is a standard emoji: no letters, no ``:name:`` of a custom emoji."""
+    if not any(ord(char) > 0x7F for char in icon) or any(
+        unicodedata.category(char)[0] in "LZP" for char in icon
+    ):
+        raise ValueError("must be a standard emoji such as 📄")
+    return icon
+
+
+# What the API accepts as an icon (``syna.pages.schemas.Icon``), limited to standard emoji.
+PageIcon = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, min_length=1, max_length=64),
+    AfterValidator(_standard_emoji),
+]
 LevelRank = Annotated[
     int,
     Field(
@@ -833,7 +852,8 @@ class ListPages(Arguments):
     ListPages,
     target="page",
     description=(
-        "List pages you can open: the root pages of a project (project_id) or the sub-pages of "
+        "List pages you can open, in the order of the tree ('order' counts from 0), with their "
+        "icon: the root pages of a project (project_id) or the sub-pages of "
         "a page (parent_id). has_children tells whether a page has sub-pages to list. The rows "
         "of a database are listed only with the database as parent_id. The whiteboards kept "
         "under a page are listed among its sub-pages with node 'whiteboard': get_page does "
@@ -875,11 +895,14 @@ async def list_pages(call: Call, args: ListPages) -> Outcome:
             "uri": uris[node.id],
             "kind": kinds[node.id],
             "title": node.title,
+            "icon": getattr(node, "icon", None),
+            # Position among its siblings, from 0: the order of the tree.
+            "order": order,
             "level": names.level(workspace_id, node.level_rank),
             "has_children": node.has_children,
             "updated_at": node.updated_at,
         }
-        for node in nodes
+        for order, node in enumerate(nodes)
     ]
     lines = [
         f"- {node.title or '(untitled)'} [{kinds[node.id]}, "
@@ -1462,6 +1485,9 @@ class CreatePage(Arguments):
         ),
     )
     parent_id: Id | None = Field(default=None, description="Create it as a sub-page of this page.")
+    icon: PageIcon | None = Field(
+        default=None, description="A standard emoji for the page, such as 📄. Omit for none."
+    )
     level_rank: LevelRank | None = Field(
         default=None,
         ge=0,
@@ -1503,7 +1529,7 @@ async def create_page(call: Call, args: CreatePage) -> Outcome:
         access,
         title=args.title,
         kind=PageKind.DOC,
-        icon=None,
+        icon=args.icon,
         parent_id=args.parent_id,
         level_rank=args.level_rank,
     )
