@@ -5,7 +5,6 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query, status
 from pydantic import BaseModel, Field
-from sqlalchemy import select
 
 from syna import events, mail, permissions
 from syna.auth.models import User
@@ -171,7 +170,8 @@ async def send_sample_email(
             "email.not_configured",
             "E-mail is off on this instance: set SYNA_SMTP_HOST and the other SMTP settings",
         )
-    to = payload.to or await session.scalar(select(User.email).where(User.id == principal.user_id))
+    me = await session.get(User, principal.user_id)
+    to = payload.to or (me.email if me else "")
     if not mail.deliverable(to):
         raise ApiError(
             status.HTTP_422_UNPROCESSABLE_CONTENT,
@@ -181,7 +181,7 @@ async def send_sample_email(
     await events.emit(session, "email.test", target_type="instance", metadata={"to": to})
     await session.commit()
     try:
-        await mail.send(mail.test_message(to))
+        await mail.send(mail.test_message(to, mail.language_of(me.language if me else None)))
     except mail.MailError as error:
         return EmailTestResult(sent=False, detail=f"The e-mail could not be sent: {error}")
     return EmailTestResult(sent=True, detail=f"Sent to {to}")

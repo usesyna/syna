@@ -6,11 +6,14 @@ recording transport everywhere else.
 
 import asyncio
 import json
+import re
 import uuid
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from email import message_from_bytes, policy
 from email.message import EmailMessage
+from email.utils import parseaddr
+from urllib.parse import urlsplit
 
 import pytest
 from sqlalchemy import select, text, update
@@ -122,20 +125,103 @@ async def test_the_smtp_transport_talks_to_a_server(monkeypatch: pytest.MonkeyPa
     assert "It works" in message.get_body(("plain",)).get_content()
 
 
-def test_the_template_escapes_and_loads_nothing_remote() -> None:
+def test_the_template_escapes_and_loads_nothing_remote_but_the_logo() -> None:
+    hostile = '<img src="https://tracker.test/x.png">'
     email = mail.compose(
         "a@corp-mail.org",
         "Line\nbreak",
         title="<b>Title</b>",
-        paragraphs=['<img src="https://tracker.test/x.png">'],
+        paragraphs=[hostile],
+        sender=(mail.Person("<i>Marco</i>", "1"), "invited you & others"),
+        band="<u>Acme</u>",
+        info=("<s>Role</s>", hostile),
+        items=[
+            mail.Item(
+                mail.Person("<Ann>", "2"),
+                "said <this>",
+                time="10:42",
+                quote=hostile,
+                link=("<Reply>", "https://syna.corp-mail.org/x?a=1&b=2"),
+            )
+        ],
         action=("Open", "https://syna.corp-mail.org/x"),
+        note="Valid until <soon>.",
+        footer="<footer>",
+        footer_links=[("<Prefs>", "https://syna.corp-mail.org/p")],
     )
-    assert "<img" not in email.html
+    assert re.findall(r"<img [^>]*>", email.html) == [
+        f'<img src="{get_settings().public_base_url.rstrip("/")}/email-logo.png" width="24" '
+        'height="24" alt="Syna" style="display:block;border:0;">'
+    ]
+    for raw in ("<b>Title</b>", "<i>Marco</i>", "<u>Acme</u>", "<s>Role</s>", "<Ann>", "<this>"):
+        assert raw not in email.html
+    for raw in ("<Reply>", "<soon>", "<footer>", "<Prefs>"):
+        assert raw not in email.html
     assert "&lt;img" in email.html
-    assert "<b>Title</b>" not in email.html
-    assert email.html.count("href=") == 1
-    assert 'src="' not in email.html
-    assert email.text.startswith("<b>Title</b>")
+    assert "a=1&amp;b=2" in email.html
+    assert email.text.startswith("<u>Acme</u>")
+    assert "* <Ann> said <this> (10:42)" in email.text
+    assert "> " + hostile in email.text
+
+
+def test_the_template_has_a_dark_mode_and_a_plain_text_alternative() -> None:
+    email = mail.compose(
+        "a@corp-mail.org",
+        "Hello",
+        title="Hello",
+        language="it",
+        paragraphs=["Some text"],
+        action=("Open", "https://syna.corp-mail.org/x"),
+        footer="Footer",
+    )
+    assert '<meta name="color-scheme" content="light dark">' in email.html
+    assert "@media (prefers-color-scheme: dark)" in email.html
+    assert '<html lang="it">' in email.html
+    assert "fonts.googleapis.com" in email.html
+    assert 'alt="Syna"' in email.html
+    host = urlsplit(get_settings().public_base_url).hostname
+    assert f"Syna · {host}" in email.html
+    assert email.text == (
+        f"Hello\n\nSome text\n\nOpen\nhttps://syna.corp-mail.org/x\n\n--\nFooter\nSyna · {host}\n"
+    )
+
+
+def test_the_test_e_mail_comes_in_both_languages() -> None:
+    english, italian = (mail.test_message("a@corp-mail.org", language) for language in ("en", "it"))
+    assert (english.subject, italian.subject) == ("Syna test e-mail", "Email di prova di Syna")
+    assert "L&#x27;email funziona" in italian.html
+    assert "E-mail works" in english.text
+    assert "SMTP" in italian.text
+
+
+def test_initials_keep_the_same_color_for_the_same_person() -> None:
+    def color(key: str) -> str:
+        email = mail.compose("a@b.org", "s", title="t", sender=(mail.Person("Ann", key), "x"))
+        return re.search(r'class="(em-av\d)"', email.html).group(1)
+
+    assert {color(str(uuid.UUID(int=number))) for number in range(40)} == {"em-av1", "em-av2"}
+    assert color("same") == color("same")
+    assert [mail.initials(name) for name in ("Marco Rossi", "editor", "a b c", "")] == [
+        "MR",
+        "E",
+        "AC",
+        "?",
+    ]
+
+
+def test_the_sender_name_is_sanitized_and_keeps_the_configured_address(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(get_settings(), "smtp_sender", "Syna <syna@corp-mail.org>")
+    email = mail.compose("a@corp-mail.org", "s", title="t", from_name='Marco "<x>"\r\nBcc: z@y.org')
+    message = mail._message(email)
+    assert message["From"].endswith("<syna@corp-mail.org>")
+    assert message["From"] == '"Marco x Bcc z y.org via Syna" <syna@corp-mail.org>'
+    assert "\n" not in message["From"]
+    plain = mail._message(mail.compose("a@corp-mail.org", "s", title="t"))
+    assert plain["From"] == "Syna <syna@corp-mail.org>"
+    blank = mail._message(mail.compose("a@corp-mail.org", "s", title="t", from_name=' <>"" '))
+    assert blank["From"] == "Syna <syna@corp-mail.org>"
 
 
 def test_reserved_domains_never_receive_e_mail() -> None:
@@ -188,6 +274,103 @@ async def test_invitations_are_e_mailed_when_smtp_is_configured(
         json={"email": "new@example.com", "role": "viewer", "clearance_rank": 0},
     )
     assert reserved.json()["emailed"] is False
+
+
+async def invite(world: World, email: str = "new@corp-mail.org", **fields) -> dict:
+    response = await world.owner.client.post(
+        f"/workspaces/{world.acme}/invites",
+        json={"email": email, "role": "editor", "clearance_rank": 0, **fields},
+    )
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
+async def test_an_invitation_is_in_english_by_default(
+    db: AsyncSession, world: World, smtp: Outbox
+) -> None:
+    await world.owner.client.patch(f"/workspaces/{world.acme}", json={"icon": "🚀"})
+    created = await invite(world)
+    [job] = await invitation_jobs(db)
+    assert job["subject"] == "Olivia invited you to 🚀 Acme"
+    assert job["from_name"] == "Olivia Owner"
+    assert "Join 🚀 Acme" in job["html"]
+    assert "Acme uses Syna" in job["text"]
+    assert ">OO<" in job["html"]
+    assert "invited you to work together" in job["text"]
+    assert "You will join as an editor" in job["text"]
+    assert "Accept the invitation →" in job["html"]
+    assert "Did not expect this e-mail?" in job["text"]
+    assert created["link"] in job["text"]
+    assert created["link"] in job["html"]
+    assert 'lang="en"' in job["html"]
+    assert "@media (prefers-color-scheme: dark)" in job["html"]
+    expires = datetime.fromisoformat(created["expires_at"])
+    assert f"The link works until {mail.format_date(expires, 'en')}." in job["text"]
+
+
+async def test_an_invitation_follows_the_invited_person_then_the_inviter(
+    api: Api, db: AsyncSession, world: World, smtp: Outbox
+) -> None:
+    await world.owner.client.patch("/auth/me", json={"language": "it"})
+    await world.owner.client.patch(f"/workspaces/{world.acme}", json={"icon": "🚀"})
+    created = await invite(world)
+    # Someone with an account who chose a language gets it, whatever the inviter chose.
+    english = await api.join(world.owner, world.other, "eng@corp-mail.org")
+    await english.client.patch("/auth/me", json={"language": "en"})
+    await invite(world, english.email.upper(), role="viewer")
+    italian = await api.join(world.owner, world.other, "ita@corp-mail.org")
+    await italian.client.patch("/auth/me", json={"language": "it"})
+    await invite(world, italian.email, role="viewer")
+    # An account that follows the browser has no language: the inviter's.
+    plain = await api.join(world.owner, world.other, "plain@corp-mail.org")
+    await invite(world, plain.email, role="viewer")
+    jobs = [job for job in await invitation_jobs(db) if "Acme" in job["subject"]]
+    first, second, third, fourth = jobs
+    assert first["subject"] == "Olivia ti ha invitato in 🚀 Acme"
+    assert "Entra in 🚀 Acme" in first["html"]
+    assert "ti ha invitato a lavorare insieme" in first["text"]
+    assert "Entrerai come editor" in first["text"]
+    assert "Accetta l&#x27;invito →" in first["html"]
+    expires = datetime.fromisoformat(created["expires_at"])
+    assert f"Il link vale fino al {mail.format_date(expires, 'it')}." in first["text"]
+    assert "Non ti aspettavi questa email?" in first["text"]
+    assert 'lang="it"' in first["html"]
+    assert second["subject"] == "Olivia invited you to 🚀 Acme"
+    assert "Entrerai come lettore" in third["text"]
+    assert fourth["subject"] == "Olivia ti ha invitato in 🚀 Acme"
+
+
+async def test_a_guest_invitation_says_what_a_guest_sees_and_escapes_names(
+    db: AsyncSession, world: World, smtp: Outbox
+) -> None:
+    renamed = await world.owner.client.patch(
+        "/auth/me", json={"name": "<b>Olivia</b> & Co", "language": "it"}
+    )
+    assert renamed.status_code == 200
+    await world.owner.client.patch(
+        f"/workspaces/{world.acme}", json={"name": "Acme <i>&</i>", "icon": "🚀"}
+    )
+    await world.owner.client.patch(f"/workspaces/{world.acme}/settings", json={"guests": "admins"})
+    channel = await create_channel(world.editor, world.general, "project-x")
+    response = await world.owner.client.post(
+        f"/workspaces/{world.acme}/guests",
+        json={"emails": ["gina@corp-mail.org"], "conversation_ids": [channel["id"]]},
+    )
+    assert response.status_code == 201, response.text
+    [job] = await invitation_jobs(db)
+    assert (
+        job["subject"] == "<b>Olivia</b> ti ha invitato ad alcune conversazioni di 🚀 Acme <i>&</i>"
+    )
+    assert "Entrerai come ospite" in job["text"]
+    assert "Vedrai solo le conversazioni a cui vieni aggiunto" in job["text"]
+    assert "ti ha invitato ad alcune conversazioni" in job["text"]
+    for raw in ("<b>Olivia</b>", "<i>&</i>"):
+        assert raw not in job["html"]
+    assert "&lt;b&gt;Olivia&lt;/b&gt; &amp; Co" in job["html"]
+    assert "Acme &lt;i&gt;&amp;&lt;/i&gt;" in job["html"]
+    # The sender name is sanitized when the message is built, the address stays.
+    message = mail._message(mail.Email(**job))
+    assert message["From"] == f"b Olivia /b & Co via Syna <{parseaddr(mail.sender())[1]}>"
 
 
 async def test_without_smtp_an_invitation_keeps_its_copyable_link(
@@ -256,7 +439,116 @@ async def test_several_notifications_of_one_place_make_one_e_mail(
     for number in range(3):
         await post(world.editor, channel, f"{mention(rita)} {number}")
     assert await send_due(db, rita, channel["id"]) == 3
-    assert smtp.messages[0]["Subject"] == "3 new notifications in #launch"
+    [message] = smtp.messages
+    assert message["Subject"] == "Editor mentioned you in #launch, and 2 more updates"
+    assert "3 updates are waiting for you" in smtp.html()
+    assert smtp.html().count('class="em-av') == 3
+    assert smtp.text().count("* Editor mentioned you") == 3
+    assert "We only write when something stays unread for 10 minutes." in smtp.text()
+
+
+async def test_notification_e_mails_come_in_the_language_of_the_person(
+    db: AsyncSession, world: World, rita: Actor, smtp: Outbox
+) -> None:
+    await rita.client.patch("/auth/me", json={"language": "it"})
+    await rita.client.patch("/notifications/settings", json={"message_text": "full"})
+    await world.owner.client.patch(f"/workspaces/{world.acme}", json={"icon": "🚀"})
+    channel = await create_channel(world.editor, world.general, "launch")
+    await join(rita, channel)
+    await post(world.editor, channel, f"{mention(rita)} possiamo chiudere venerdì?")
+    await post(world.editor, channel, f"{mention(rita)} due")
+    await send_due(db, rita, channel["id"])
+    [message] = smtp.messages
+    assert message["Subject"] == "Editor ti ha menzionato in #launch, e un'altra novità"
+    body, markup = smtp.text(), smtp.html()
+    assert "Ti aspettano 2 novità" in body
+    assert "🚀 Acme" in markup
+    assert "In #launch, dalle " in body
+    assert "Apri #launch →" in markup.replace("&rarr;", "→")
+    assert "Rispondi" in markup
+    assert "possiamo chiudere venerdì?" in markup
+    assert "Ti scriviamo solo quando qualcosa resta non letto per 10 minuti." in body
+    assert "Tutte le notifiche" in body
+    assert "Preferenze" in body
+    assert "Disattiva le email" in body
+    assert 'lang="it"' in markup
+    assert "@media (prefers-color-scheme: dark)" in markup
+    # The delay is the one the person chose.
+    await rita.client.patch("/notifications/settings", json={"email_delay_minutes": 1})
+    await post(world.editor, channel, f"{mention(rita)} tre")
+    await send_due(db, rita, channel["id"])
+    assert "per 1 minuto." in smtp.text()
+    assert smtp.messages[-1]["Subject"] == "Editor ti ha menzionato in #launch"
+
+
+async def test_a_thread_reply_links_to_the_thread_and_a_mention_to_a_reply(
+    db: AsyncSession, world: World, rita: Actor, smtp: Outbox
+) -> None:
+    channel = await create_channel(world.editor, world.general, "launch")
+    await join(rita, channel)
+    root = await post(rita, channel, "release notes?")
+    await post(world.editor, channel, "here they are", thread_root_id=root["id"])
+    await post(world.editor, channel, f"{mention(rita)} thanks")
+    await send_due(db, rita, channel["id"])
+    markup = smtp.html()
+    assert "Open the thread" in markup
+    assert f"/c/{channel['id']}/t/{root['id']}" in markup
+    assert "Reply" in markup
+    assert smtp.text().count("Open the thread: ") == 1
+
+
+async def test_names_and_excerpts_are_escaped_and_only_shown_when_the_detail_is_full(
+    db: AsyncSession, world: World, rita: Actor, smtp: Outbox
+) -> None:
+    await world.editor.client.patch("/auth/me", json={"name": '<b>Ed</b> "&" Co'})
+    channel = await create_channel(world.editor, world.general, "launch")
+    await join(rita, channel)
+    secret = '<img src="https://tracker.test/x.png"> May 4'
+    await post(world.editor, channel, f"{mention(rita)} {secret}")
+    await send_due(db, rita, channel["id"])
+    summary = smtp.html()
+    assert "May 4" not in summary + smtp.text() + smtp.messages[-1]["Subject"]
+    assert 'class="em-quote"' not in summary
+    assert "The text is not in this e-mail" in smtp.text()
+    assert "<b>Ed</b>" not in summary
+    assert "&lt;b&gt;Ed&lt;/b&gt; &quot;&amp;&quot; Co" in summary
+    await rita.client.patch("/notifications/settings", json={"message_text": "full"})
+    await post(world.editor, channel, f"{mention(rita)} {secret}")
+    await send_due(db, rita, channel["id"])
+    full = smtp.html()
+    assert '<img src="https://tracker.test' not in full
+    assert "&lt;img src=&quot;https://tracker.test/x.png&quot;&gt; May 4" in full
+    assert 'class="em-quote"' in full
+    assert "The text is not in this e-mail" not in smtp.text()
+    assert "> " in smtp.text()
+    assert smtp.html().count("<img ") == 1
+
+
+async def test_the_unsubscribe_link_and_headers_are_in_every_notification_e_mail(
+    db: AsyncSession, world: World, rita: Actor, smtp: Outbox
+) -> None:
+    for language in ("en", "it"):
+        await rita.client.patch("/auth/me", json={"language": language})
+        channel = await create_channel(world.editor, world.general, f"launch-{language}")
+        await join(rita, channel)
+        await post(world.editor, channel, f"{mention(rita)} hi")
+        await send_due(db, rita, channel["id"])
+        message = smtp.messages[-1]
+        token = notification_email.unsubscribe_token(rita.id)
+        base = get_settings().public_base_url.rstrip("/")
+        assert message["List-Unsubscribe"] == (
+            f"<{base}/api/v1/notifications/email/unsubscribe?token={token}>"
+        )
+        assert message["List-Unsubscribe-Post"] == "List-Unsubscribe=One-Click"
+        assert f"{base}/email/unsubscribe?token={token}" in smtp.text()
+        assert f"{base}/email/unsubscribe?token={token}" in smtp.html()
+        assert smtp.text().rstrip().endswith(f"Syna · {urlsplit(base).hostname}")
+
+
+def test_every_phrase_exists_in_both_languages() -> None:
+    assert set(notification_email.PHRASES["en"]) == set(notification_email.PHRASES["it"])
+    assert set(notification_email._TEXT["en"]) == set(notification_email._TEXT["it"])
+    assert set(notification_email.PHRASES) == set(mail.LANGUAGES)
 
 
 async def test_nothing_is_sent_after_the_person_lost_access(

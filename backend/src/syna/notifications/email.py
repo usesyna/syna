@@ -12,16 +12,17 @@ dropped without a trace, from the subject too. The text of messages and
 comments appears only when the workspace allows it and the person chose it
 (``syna.notifications.preferences.detail``); otherwise the e-mail says who and
 where. Every e-mail links back to the app and carries a signed one-click link
-that turns notification e-mails off (``List-Unsubscribe``).
+that turns notification e-mails off (``List-Unsubscribe``). They are written in the
+language of the person (English or Italian; English when they follow the browser).
 """
 
 import base64
 import hmac
 import logging
 import uuid
-from collections import Counter
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -33,6 +34,7 @@ from syna.config import get_settings
 from syna.db import SessionLocal
 from syna.notifications import preferences, registry, service
 from syna.notifications.models import Notification, NotificationSettings
+from syna.workspaces.models import Workspace
 
 logger = logging.getLogger("syna.notifications")
 
@@ -42,18 +44,81 @@ STALE_AFTER = timedelta(minutes=5)
 # Older ones are left alone: an e-mail about them would come too late.
 FORGOTTEN_AFTER = timedelta(days=2)
 
-# How each kind reads in an e-mail, after the name of who did it.
+# How each kind reads in an e-mail, after the name of who did it, and every other string of
+# the e-mails, by language (``syna.mail.LANGUAGES``).
 PHRASES = {
-    "mention": "mentioned you",
-    "direct_message": "sent you a message",
-    "thread_reply": "replied in a thread you follow",
-    "message": "posted a message",
-    "conversation_added": "added you to the conversation",
-    "comment_mention": "mentioned you in a comment",
-    "comment_reply": "replied to a comment thread",
-    "comment_thread_opened": "opened a comment thread",
-    "comment_thread_resolved": "resolved a comment thread",
+    "en": {
+        "mention": "mentioned you",
+        "direct_message": "sent you a message",
+        "thread_reply": "replied in a thread you follow",
+        "message": "posted a message",
+        "conversation_added": "added you to the conversation",
+        "comment_mention": "mentioned you in a comment",
+        "comment_reply": "replied to a comment thread",
+        "comment_thread_opened": "opened a comment thread",
+        "comment_thread_resolved": "resolved a comment thread",
+    },
+    "it": {
+        "mention": "ti ha menzionato",
+        "direct_message": "ti ha inviato un messaggio",
+        "thread_reply": "ha risposto in un thread che segui",
+        "message": "ha scritto un messaggio",
+        "conversation_added": "ti ha aggiunto alla conversazione",
+        "comment_mention": "ti ha menzionato in un commento",
+        "comment_reply": "ha risposto a un thread di commenti",
+        "comment_thread_opened": "ha aperto un thread di commenti",
+        "comment_thread_resolved": "ha risolto un thread di commenti",
+    },
 }
+
+_TEXT = {
+    "en": {
+        "someone": "Someone",
+        "default_phrase": "notified you",
+        "in": " in {place}",
+        "title_many": "{count} updates are waiting for you",
+        "subtitle": "In {place}.",
+        "subtitle_since": "In {place}, since {time}.",
+        "subject_more_one": "{lead}, and 1 more update",
+        "subject_more": "{lead}, and {count} more updates",
+        "open": "Open {place} →",
+        "open_conversation": "Open the conversation →",
+        "reply": "Reply",
+        "thread": "Open the thread",
+        "summary_note": "The text is not in this e-mail: open it in Syna to read it.",
+        "footer": "We only write when something stays unread for {minutes}.",
+        "minute": "{count} minute",
+        "minutes": "{count} minutes",
+        "centre": "All notifications",
+        "preferences": "Preferences",
+        "off": "Turn off e-mails",
+    },
+    "it": {
+        "someone": "Qualcuno",
+        "default_phrase": "ti ha notificato",
+        "in": " in {place}",
+        "title_many": "Ti aspettano {count} novità",
+        "subtitle": "In {place}.",
+        "subtitle_since": "In {place}, dalle {time}.",
+        "subject_more_one": "{lead}, e un'altra novità",
+        "subject_more": "{lead}, e altre {count} novità",
+        "open": "Apri {place} →",
+        "open_conversation": "Apri la conversazione →",
+        "reply": "Rispondi",
+        "thread": "Apri il thread",
+        "summary_note": "Il testo non è in questa email: aprila in Syna per leggerlo.",
+        "footer": "Ti scriviamo solo quando qualcosa resta non letto per {minutes}.",
+        "minute": "{count} minuto",
+        "minutes": "{count} minuti",
+        "centre": "Tutte le notifiche",
+        "preferences": "Preferenze",
+        "off": "Disattiva le email",
+    },
+}
+
+# The link of an item: to reply where it was said, or to open the thread. Other kinds have none.
+_REPLY_KINDS = {"mention", "direct_message", "message", "comment_mention"}
+_THREAD_KINDS = {"thread_reply", "comment_reply", "comment_thread_opened"}
 
 
 def _b64encode(data: bytes) -> str:
@@ -191,12 +256,26 @@ async def sweep(session: AsyncSession) -> int:
 # --- Sending ------------------------------------------------------------------------
 
 
-def _subject(actors: list[str], kinds: Counter, place: str | None, count: int) -> str:
-    where = f" in {place}" if place else ""
+def _subject(language: str, who: str, kind: str, place: str | None, count: int) -> str:
+    """``Giulia ti ha menzionato in #lancio``, with ``, e altre 2 novità`` when there are more."""
+    text = _TEXT[language]
+    where = text["in"].format(place=place) if place else ""
+    lead = f"{who.split()[0] if who.split() else who} {_phrase(language, kind)}{where}"
     if count == 1:
-        kind = next(iter(kinds))
-        return f"{actors[0] if actors else 'Someone'} {PHRASES.get(kind, 'notified you')}{where}"
-    return f"{count} new notifications{where}"
+        return lead
+    more = "subject_more_one" if count == 2 else "subject_more"
+    return text[more].format(lead=lead, count=count - 1)
+
+
+def _phrase(language: str, kind: str) -> str:
+    return PHRASES[language].get(kind, _TEXT[language]["default_phrase"])
+
+
+def _time_zone(name: str) -> ZoneInfo:
+    try:
+        return ZoneInfo(name)
+    except (ZoneInfoNotFoundError, ValueError):
+        return ZoneInfo("UTC")
 
 
 async def send_email(user_id: uuid.UUID, source_type: str, source_id: uuid.UUID) -> None:
@@ -273,30 +352,61 @@ async def _send(
         ).all()
     )
     place = shown[visible[-1].id].place
-    actors = list(dict.fromkeys(names[row.actor_id] for row in visible if row.actor_id in names))
-    kinds = Counter(row.kind for row in visible)
-    lines = []
+    language = mail.language_of(user.language)
+    text = _TEXT[language]
+    workspace = await session.get_one(Workspace, visible[0].workspace_id)
+    zone = _time_zone(chosen.time_zone)
+    full = detail == "full"
+    items = []
     for row in visible:
-        who = names.get(row.actor_id, "Someone")
-        line = f"{who} {PHRASES.get(row.kind, 'notified you')}"
-        excerpt = shown[row.id].excerpt
-        if detail == "full" and excerpt:
-            line += f":\n{excerpt}"
-        lines.append(line)
-    if detail == "summary":
-        lines.append("Open Syna to read it.")
+        label = (
+            text["reply"]
+            if row.kind in _REPLY_KINDS
+            else text["thread"]
+            if row.kind in _THREAD_KINDS
+            else None
+        )
+        items.append(
+            mail.Item(
+                mail.Person(names.get(row.actor_id, text["someone"]), str(row.actor_id or "")),
+                _phrase(language, row.kind),
+                time=row.created_at.astimezone(zone).strftime("%H:%M"),
+                quote=shown[row.id].excerpt if full else None,
+                link=(label, weblinks.absolute(shown[row.id].path)) if label else None,
+            )
+        )
+    count = len(visible)
+    first = items[0]
+    if count == 1:
+        title = f"{first.person.name} {first.phrase}"
+        subtitle = text["subtitle"].format(place=place) if place else ""
+    else:
+        title = text["title_many"].format(count=count)
+        subtitle = text["subtitle_since"].format(place=place, time=first.time) if place else ""
+    minutes = chosen.email_delay_minutes
+    unit = text["minute" if minutes == 1 else "minutes"].format(count=minutes)
     token = unsubscribe_token(user_id)
     email = mail.compose(
         user.email,
-        _subject(actors, kinds, place, len(visible)),
-        title=place or "Syna",
-        paragraphs=lines,
-        action=("Open in Syna", weblinks.absolute(shown[visible[-1].id].path)),
-        footer="You receive this because you did not read these notifications in Syna.",
-        footer_link=(
-            "Turn off notification e-mails",
-            weblinks.absolute(weblinks.email_unsubscribe(token)),
+        _subject(language, first.person.name, visible[0].kind, place, count),
+        language=language,
+        title=title,
+        preheader=first.quote or subtitle or title,
+        band=f"{workspace.icon} {workspace.name}" if workspace.icon else workspace.name,
+        subtitle=subtitle,
+        subtitle_strong=place or "",
+        items=items,
+        action=(
+            text["open"].format(place=place) if place else text["open_conversation"],
+            weblinks.absolute(shown[visible[-1].id].path),
         ),
+        note="" if full else text["summary_note"],
+        footer=text["footer"].format(minutes=unit),
+        footer_links=[
+            (text["centre"], weblinks.absolute(weblinks.notifications(workspace.slug))),
+            (text["preferences"], weblinks.absolute(weblinks.notification_settings())),
+            (text["off"], weblinks.absolute(weblinks.email_unsubscribe(token))),
+        ],
         headers={
             "List-Unsubscribe": (
                 f"<{_base()}/api/v1/notifications/email/unsubscribe?token={token}>"
