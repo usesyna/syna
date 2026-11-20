@@ -19825,6 +19825,39 @@
         "title": "ProvenanceOut",
         "type": "object"
       },
+      "PublicAppearance": {
+        "description": "The look of the instance, so a public page wears it without asking the instance.",
+        "properties": {
+          "font_pair": {
+            "enum": [
+              "syna",
+              "inter",
+              "editorial",
+              "system"
+            ],
+            "title": "Font Pair",
+            "type": "string"
+          },
+          "palette": {
+            "enum": [
+              "pine",
+              "indigo",
+              "slate",
+              "plum",
+              "ochre",
+              "brick"
+            ],
+            "title": "Palette",
+            "type": "string"
+          }
+        },
+        "required": [
+          "palette",
+          "font_pair"
+        ],
+        "title": "PublicAppearance",
+        "type": "object"
+      },
       "PublicCover": {
         "description": "The cover of a page read through a public link.",
         "properties": {
@@ -20439,6 +20472,9 @@
       "PublicPage": {
         "description": "A page read through a public link.",
         "properties": {
+          "appearance": {
+            "$ref": "#/components/schemas/PublicAppearance"
+          },
           "content": {
             "anyOf": [
               {
@@ -20508,6 +20544,7 @@
           "content",
           "cover",
           "workspace_name",
+          "appearance",
           "pages"
         ],
         "title": "PublicPage",

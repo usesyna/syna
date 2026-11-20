@@ -271,6 +271,32 @@ async def test_personal_workspaces_allow_public_links_by_default(api: Api, world
     assert (await read(api.client(), created["link"]["token"])).json()["title"] == "Recipes"
 
 
+async def test_a_public_page_carries_the_look_of_the_instance_and_nothing_else_of_it(
+    api: Api, world: World
+) -> None:
+    workspaces = (await world.editor.client.get("/workspaces")).json()
+    personal = next(w for w in workspaces if w["kind"] == "personal")
+    project = await api.default_project(world.editor, personal["id"])
+    created = await publish(world.editor, (await page(world.editor, project["id"], "Look"))["id"])
+    token = created["link"]["token"]
+    anonymous = api.client()
+    assert (await read(anonymous, token)).json()["appearance"] == {
+        "palette": "pine",
+        "font_pair": "syna",
+    }
+
+    changed = await world.owner.client.patch(
+        "/instance/settings", json={"palette": "plum", "font_pair": "editorial"}
+    )
+    assert changed.status_code == 200
+    body = (await read(anonymous, token)).json()
+    assert body["appearance"] == {"palette": "plum", "font_pair": "editorial"}
+    assert (await read(anonymous, token, f"/pages/{body['id']}")).json()["appearance"] == {
+        "palette": "plum",
+        "font_pair": "editorial",
+    }
+
+
 async def test_creating_needs_the_confirmation_of_the_preview(world: World) -> None:
     await allow(world)
     target = await page(world.editor, world.general, level_rank=0)

@@ -15611,6 +15611,22 @@ export interface components {
       user_id: string | null
     }
     /**
+     * PublicAppearance
+     * @description The look of the instance, so a public page wears it without asking the instance.
+     */
+    PublicAppearance: {
+      /**
+       * Font Pair
+       * @enum {string}
+       */
+      font_pair: 'syna' | 'inter' | 'editorial' | 'system'
+      /**
+       * Palette
+       * @enum {string}
+       */
+      palette: 'pine' | 'indigo' | 'slate' | 'plum' | 'ochre' | 'brick'
+    }
+    /**
      * PublicCover
      * @description The cover of a page read through a public link.
      */
@@ -15900,6 +15916,7 @@ export interface components {
      * @description A page read through a public link.
      */
     PublicPage: {
+      appearance: components['schemas']['PublicAppearance']
       /**
        * Content
        * @description ProseMirror JSON, limited to the node types and marks of the editor. Memory citations read `citationPlaceholder`, pages outside the link `mentionPlaceholder`, people `personPlaceholder` or plain text (never an id); files point at /public/shares/{token}/attachments/{id}. A file the link does not serve (not confirmed, above the level, elsewhere) keeps its block with an empty `url`: show a neutral placeholder. Links and media addresses are http, https or mailto; a link mark carries only `href`.
