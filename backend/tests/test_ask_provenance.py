@@ -7,12 +7,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.ask import provenance
 from syna.ask.provenance import InConversation, Place, Provenance, Source, SourceKind
+from syna.audiences import preview as audiences
 from syna.audiences.preview import project_readers
 from syna.connections import service as connections
 from syna.connections.models import Connection
 from syna.memory.models import MemoryItem
 from syna.messaging.models import Conversation
 from syna.pages.models import Page
+from syna.permissions import UNLIMITED_CLEARANCE, Role
 
 from .ask_support import FakeChat, install_models
 from .conftest import Actor, Api, World
@@ -435,3 +437,18 @@ async def test_the_connection_preview_is_unchanged(db: AsyncSession, world: Worl
         shared.by_role,
         shared.by_clearance,
     )
+
+
+async def test_roles_are_listed_from_owner_to_viewer_whatever_order_they_come_in(
+    db: AsyncSession, world: World
+) -> None:
+    rows = [
+        (Role.VIEWER, 0),
+        (Role.EDITOR, 10),
+        (Role.ADMIN, 20),
+        (Role.OWNER, UNLIMITED_CLEARANCE),
+    ]
+
+    for order in (rows, rows[::-1], [rows[1], rows[3], rows[0], rows[2]]):
+        counted = await audiences._counted(db, ws(world), order, None)
+        assert list(counted.by_role) == ["owner", "admin", "editor", "viewer"]

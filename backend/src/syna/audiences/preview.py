@@ -109,14 +109,16 @@ async def _counted(
     )
     top = max(names)
     readers = [row for row in rows if level_rank is None or row[1] >= level_rank]
-    by_role = Counter(str(role) for role, _ in readers)
+    counted = Counter(Role(role) for role, _ in readers)
+    # From owner to guest, whatever order the rows came in.
+    by_role = {str(role): counted[role] for role in Role if counted[role]}
     by_clearance = Counter(
         None if clearance == permissions.UNLIMITED_CLEARANCE else clearance
         for _, clearance in readers
     )
     return Readers(
         total=len(readers),
-        by_role=dict(by_role),
+        by_role=by_role,
         by_clearance=[
             (rank, names.get(rank, "Unlimited") if rank is not None else "Unlimited", count)
             for rank, count in sorted(
