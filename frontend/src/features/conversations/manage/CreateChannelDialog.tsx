@@ -52,6 +52,7 @@ export function CreateChannelDialog({
   const [isPrivate, setIsPrivate] = useState(false)
   const [rank, setRank] = useState<number | undefined>(undefined)
   const [memory, setMemory] = useState(true)
+  const [everywhere, setEverywhere] = useState(false)
   const levelRank = rank ?? chosen?.default_level_rank
   const level = levels.find((item) => item.rank === levelRank)
 
@@ -74,6 +75,7 @@ export function CreateChannelDialog({
         level_rank: levelRank,
         topic: topic.trim(),
         exclude_from_memory: !memory,
+        show_in_all_workspaces: everywhere,
       },
       {
         onSuccess: (channel) => {
@@ -167,6 +169,14 @@ export function CreateChannelDialog({
               <p className="text-xs leading-snug text-fg-subtle">
                 {memory ? t('access.memoryOnHelp') : t('access.memoryOffHelp')}
               </p>
+            </div>
+            <div className="grid gap-1.5">
+              <Switch
+                checked={everywhere}
+                onCheckedChange={setEverywhere}
+                label={t('elsewhere.option')}
+              />
+              <p className="text-xs leading-snug text-fg-subtle">{t('elsewhere.optionHelp')}</p>
             </div>
           </DialogBody>
           <DialogFooter>

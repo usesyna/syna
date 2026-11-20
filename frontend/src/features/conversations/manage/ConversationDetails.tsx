@@ -534,6 +534,7 @@ function Access({
   const [isPrivate, setIsPrivate] = useState(conversation.is_private)
   const [understood, setUnderstood] = useState(false)
   const [memoryOff, setMemoryOff] = useState(conversation.exclude_from_memory)
+  const [everywhere, setEverywhere] = useState(Boolean(conversation.show_in_all_workspaces))
   const change =
     rank !== current || isPrivate !== conversation.is_private
       ? {
@@ -676,6 +677,24 @@ function Access({
         <p className="text-xs leading-snug text-fg-subtle">
           {memoryOff ? t('access.memoryOffHelp') : t('access.memoryOnHelp')}
         </p>
+      </section>
+      <section className="grid gap-2 border-t border-glass-divider pt-4">
+        <Switch
+          checked={everywhere}
+          onCheckedChange={(value) => {
+            setEverywhere(value)
+            update.mutate(
+              { show_in_all_workspaces: value },
+              {
+                onSuccess: () =>
+                  notify({ title: value ? t('elsewhere.shown') : t('elsewhere.hidden') }),
+                onError: () => setEverywhere(!value),
+              },
+            )
+          }}
+          label={t('elsewhere.option')}
+        />
+        <p className="text-xs leading-snug text-fg-subtle">{t('elsewhere.optionHelp')}</p>
       </section>
     </div>
   )

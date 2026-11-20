@@ -651,6 +651,10 @@
     }
   },
   "elsewhere": {
-    "in": "In {{name}}"
+    "in": "In {{name}}",
+    "option": "Show in all members' workspaces",
+    "optionHelp": "Its members also find it among the conversations of the other workspaces they open, marked with this workspace. Who can read it doesn't change.",
+    "shown": "Shown in all members' workspaces",
+    "hidden": "Shown in this workspace only"
   }
 }
