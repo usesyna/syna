@@ -19259,6 +19259,24 @@
               }
             ],
             "title": "Name"
+          },
+          "text_size": {
+            "anyOf": [
+              {
+                "enum": [
+                  90,
+                  100,
+                  110,
+                  125
+                ],
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Size of the interface text, in percent of the default.",
+            "title": "Text Size"
           }
         },
         "title": "ProfileUpdate",
@@ -25274,6 +25292,17 @@
             "title": "Name",
             "type": "string"
           },
+          "text_size": {
+            "description": "Size of the interface text, in percent of the default.",
+            "enum": [
+              90,
+              100,
+              110,
+              125
+            ],
+            "title": "Text Size",
+            "type": "integer"
+          },
           "two_step_enabled": {
             "title": "Two Step Enabled",
             "type": "boolean"
@@ -25286,6 +25315,7 @@
           "avatar_url",
           "is_instance_admin",
           "language",
+          "text_size",
           "two_step_enabled",
           "has_password"
         ],
@@ -28942,7 +28972,7 @@
         ]
       },
       "patch": {
-        "description": "Change the name or the preferred language of the caller.",
+        "description": "Change the name, the preferred language or the text size of the caller.",
         "operationId": "update_profile",
         "requestBody": {
           "content": {

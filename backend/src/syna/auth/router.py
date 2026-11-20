@@ -487,7 +487,7 @@ async def get_me(principal: PrincipalDep, session: SessionDep) -> Me:
 async def update_profile(
     payload: ProfileUpdate, principal: SessionPrincipalDep, session: SessionDep
 ) -> Me:
-    """Change the name or the preferred language of the caller."""
+    """Change the name, the preferred language or the text size of the caller."""
     user = await session.get_one(User, principal.user_id)
     changes = {}
     if payload.name is not None and payload.name != user.name:
@@ -496,6 +496,9 @@ async def update_profile(
     if "language" in payload.model_fields_set and payload.language != user.language:
         changes["language"] = {"from": user.language, "to": payload.language}
         user.language = payload.language
+    if payload.text_size is not None and payload.text_size != user.text_size:
+        changes["text_size"] = {"from": user.text_size, "to": payload.text_size}
+        user.text_size = payload.text_size
     if changes:
         await session.flush()
         await events.emit(

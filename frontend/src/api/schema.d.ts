@@ -458,7 +458,7 @@ export interface paths {
     head?: never
     /**
      * Update Profile
-     * @description Change the name or the preferred language of the caller.
+     * @description Change the name, the preferred language or the text size of the caller.
      */
     patch: operations['update_profile']
     trace?: never
@@ -15374,6 +15374,11 @@ export interface components {
       language?: ('en' | 'it') | null
       /** Name */
       name?: string | null
+      /**
+       * Text Size
+       * @description Size of the interface text, in percent of the default.
+       */
+      text_size?: (90 | 100 | 110 | 125) | null
     }
     /** ProjectCreate */
     ProjectCreate: {
@@ -17962,6 +17967,12 @@ export interface components {
       language: ('en' | 'it') | null
       /** Name */
       name: string
+      /**
+       * Text Size
+       * @description Size of the interface text, in percent of the default.
+       * @enum {integer}
+       */
+      text_size: 90 | 100 | 110 | 125
       /** Two Step Enabled */
       two_step_enabled: boolean
     }

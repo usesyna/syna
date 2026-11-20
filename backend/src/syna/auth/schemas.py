@@ -18,6 +18,8 @@ from syna.workspaces.schemas import Email, Name, WorkspaceOut
 
 Password = Annotated[str, StringConstraints(min_length=8, max_length=256)]
 Language = Literal["en", "it"]
+# The size of the interface text, in percent of the default.
+TextSize = Literal[90, 100, 110, 125]
 
 
 class IdentityProviderOption(BaseModel):
@@ -60,6 +62,9 @@ class UserOut(BaseModel):
     )
     is_instance_admin: bool
     language: Language | None = Field(description="Null: the language of the browser.")
+    text_size: TextSize = Field(
+        description="Size of the interface text, in percent of the default."
+    )
     two_step_enabled: bool
     has_password: bool = Field(
         description="False for an account created through single sign-on that has no password."
@@ -72,6 +77,9 @@ class ProfileUpdate(BaseModel):
     name: Name | None = None
     language: Language | None = Field(
         default=None, description="Null: follow the language of the browser."
+    )
+    text_size: TextSize | None = Field(
+        default=None, description="Size of the interface text, in percent of the default."
     )
 
 
