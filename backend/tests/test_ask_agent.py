@@ -554,6 +554,33 @@ async def test_the_rows_behind_a_database_answer_are_held_by_the_turn(
     assert (turn["withheld"], turn["answer"]) == (True, None)
 
 
+async def test_a_refusal_quoting_what_is_above_the_ceiling_is_left_out(
+    world: World, agent: ScriptedAgent
+) -> None:
+    """A refusal may quote what the call loaded (a property's name): held and left out like a
+    result."""
+    database = await create_database(world.admin, world.general, "Deals", level_rank=20)
+    price = await add_property(world.admin, database, "Northwind price", "number")
+    await _ceiling(world)
+    bad = {"property": price["id"], "operator": "contains", "value": "x"}
+
+    await _left_out(
+        agent,
+        world.admin,
+        world.acme,
+        ("query_database", {"database_id": database["id"], "filter": bad}),
+    )
+
+    assert "Northwind" not in json.dumps(agent.requests)
+
+
+async def _ceiling(world: World, rank: int = 10) -> None:
+    response = await world.owner.client.patch(
+        f"/workspaces/{world.acme}/settings", json={"external_processing_max_rank": rank}
+    )
+    assert response.status_code == 200, response.text
+
+
 # --- When agent mode does not run ---------------------------------------------------------------
 
 

@@ -34,7 +34,8 @@ Trust rules
   calculation, a relation or a rollup). A result with anything the answering
   workspace's model may not be given (``within_ceiling``: above a ceiling, a direct
   conversation the memory does not hold) is replaced by :data:`LEFT_OUT`, which names
-  nothing.
+  nothing. A refusal is a result too: it may quote what the call loaded (the name of a
+  property), so it is held and left out the same way.
 * Before every model call the session must still be valid and everything the model
   holds is read again (``recheck``) and checked against the ceilings: what became
   unreadable, or may no longer be sent, ends the turn as withheld.
@@ -557,10 +558,7 @@ class AgentTurn:
         invocation = await invoke.invoke(
             self.principal, tools.AssistantActor(self.conversation_id), name, arguments
         )
-        if invocation.error is not None or invocation.outcome is None:
-            error = invocation.error
-            assert error is not None
-            return error.code, f"Error {error.code}: {error.message}", True, [], []
+        error = invocation.error if invocation.outcome is None else None
         rows = await self._rows(set(invocation.loaded) | set(invocation.shown))
         behind = await self._behind(invocation.computed)
         result = Provenance()
@@ -574,10 +572,22 @@ class AgentTurn:
             or (await within_ceiling(self.session, result, self.workspace_id)).left_out
         ):
             self.ceiling_limited = True
-            return "left_out", LEFT_OUT, False, [], []
+            return "left_out", LEFT_OUT, error is not None, [], []
         for source in behind:
             # Given to the model through what was computed from it, never cited.
             self.held.note(source)
+        if error is not None:
+            # What a refusal may quote is held like a result, and cited by nothing.
+            for row in rows:
+                self.held.note(source_of(row))
+            return (
+                error.code,
+                f"Error {error.code}: {error.message}",
+                True,
+                list(result.sources),
+                [],
+            )
+        assert invocation.outcome is not None
         new: list[AskSource] = []
         legend = []
         for row in rows:
