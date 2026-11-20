@@ -18,6 +18,7 @@ from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.ask import agent as ask_agent
+from syna.ask import proposals
 from syna.ask import router as ask_router
 from syna.ask.models import AskProposal, AskTurn
 from syna.ask.schemas import AskRequest
@@ -802,6 +803,32 @@ async def test_an_answer_keeps_the_level_it_was_written_from(
     assert (page.json()["level_floor"], page.json()["arguments"]["level_rank"]) == (20, 20)
     assert task.status_code == 422, task.text
     assert task.json()["params"]["reason"] == "level"
+
+
+async def test_a_new_proposal_is_shown_through_the_checks_of_every_proposal(
+    world: World, agent: ScriptedAgent, falcon: MemoryItem, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A proposal streamed or made from an answer is shown as a listed one is: only its status
+    once the person no longer reads what it touches."""
+    result = _result(await _answered(world, agent))
+
+    async def out_of_reach(*args, **kwargs) -> bool:
+        return False
+
+    monkeypatch.setattr(proposals, "_targets_readable", out_of_reach)
+    arguments = {"project_id": world.general, "title": "Falcon notes", "markdown": "Up north."}
+    agent.script = [("", [("create_page", arguments)]), "Proposed."]
+    events = await ask_stream(world.editor.client, "Write it down", workspace_id=world.acme)
+    action = await _act(world.editor, result, action="save_page", project_id=world.general)
+
+    [streamed] = _events(events, "proposal")
+    assert (streamed["restricted"], streamed["arguments"], streamed["preview"]) == (
+        True,
+        None,
+        None,
+    )
+    assert action.status_code == 200, action.text
+    assert (action.json()["restricted"], action.json()["arguments"]) == (True, None)
 
 
 def test_the_allow_list_has_no_tool_that_changes_access() -> None:

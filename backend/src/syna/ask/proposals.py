@@ -1361,6 +1361,6 @@ async def from_answer(
             refused.message,
             params={"code": refused.code, **refused.params},
         ) from None
-    shown = out(Shown(proposed.proposal, "pending", restricted=False))
+    shown = out(await view(session, narrowed, proposed.proposal))
     await session.commit()
     return shown

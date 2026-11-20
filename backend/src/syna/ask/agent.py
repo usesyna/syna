@@ -638,7 +638,9 @@ class AgentTurn:
                 arguments,
                 self.held,
             )
-            shown = proposals.out(proposals.Shown(proposed.proposal, "pending", restricted=False))
+            shown = proposals.out(
+                await proposals.view(self.session, self.principal, proposed.proposal)
+            )
             await self.session.commit()
         except proposals.ProposalRefused as refused:
             await self.session.rollback()
