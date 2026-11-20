@@ -105,13 +105,16 @@ async def _refusal_unless_revoked(call: tools.Call, refusal: tools.ToolError) ->
 
 async def invoke(
     principal: Principal,
+    actor: tools.Actor,
     name: str,
     arguments: Mapping[str, Any] | None,
     *,
     client_name: str | None = None,
 ) -> Invocation:
-    """Call the tool ``name`` with ``arguments`` as ``principal``; ``client_name`` is the
-    name the MCP client gives itself."""
+    """Call the tool ``name`` with ``arguments`` as ``principal``, for ``actor``.
+
+    ``client_name`` is the name the MCP client gives itself; the assistant calls as
+    ``tools.ASSISTANT_CLIENT_NAME``."""
     spec = next((s for s in tools.available(principal) if s.name == name), None)
     if spec is None:
         return Invocation(
@@ -125,10 +128,12 @@ async def invoke(
         args = spec.arguments.model_validate(arguments or {})
     except ValidationError as exc:
         return Invocation(None, _invalid_arguments(exc))
+    if isinstance(actor, tools.AssistantActor):
+        client_name = tools.ASSISTANT_CLIENT_NAME
     outcome: tools.Outcome | None = None
     error: tools.ToolError | None = None
     async with SessionLocal() as session:
-        call = tools.Call(session, principal, client_name, spec.name)
+        call = tools.Call(session, principal, client_name, spec.name, actor)
         try:
             await tools.start(call)
             outcome = await spec.handler(call, args)

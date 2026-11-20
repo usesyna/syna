@@ -14,11 +14,11 @@ deleting their own messages, reacting, pinning, saving, marking as read,
 scheduling messages (sent only while the token that scheduled them still works),
 creating channels (never below the project's default level), renaming and
 archiving the channels they manage, joining and leaving public channels and
-opening direct conversations. Every write is audited as ``mcp.write`` on the
-conversation. Nothing changes who can read a conversation: no member of a
-private channel or a group is added or removed, no level, visibility or memory
-setting changes, no guest, bot or webhook is touched; those, like everything
-the API keeps for a person at a browser, are not offered.
+opening direct conversations. Every write is audited as ``mcp.write`` (or
+``assistant.write``) on the conversation. Nothing changes who can read a
+conversation: no member of a private channel or a group is added or removed, no
+level, visibility or memory setting changes, no guest, bot or webhook is touched;
+those, like everything the API keeps for a person at a browser, are not offered.
 
 Everything returned is stored content written by people, bots and
 integrations: labelled untrusted like every other result.

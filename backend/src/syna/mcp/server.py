@@ -168,7 +168,7 @@ def _error(code: str, message: str, params: dict[str, Any] | None = None) -> Cal
 
 async def call_tool(ctx: ServerRequestContext, params: CallToolRequestParams) -> CallToolResult:
     invoked = await invoke.invoke(
-        _principal(ctx), params.name, params.arguments, client_name=_client_name(ctx)
+        _principal(ctx), tools.MCP, params.name, params.arguments, client_name=_client_name(ctx)
     )
     if invoked.error is not None:
         return _error(invoked.error.code, invoked.error.message, invoked.error.params)
