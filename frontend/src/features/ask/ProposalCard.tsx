@@ -46,6 +46,16 @@ import type { ProposalDraft } from './proposals'
 
 type Notice = { kind: 'stale' } | { kind: 'error'; message: string }
 
+// A proposal the person just asked for: its row takes the keyboard when it is shown.
+let focusOnShow: string | null = null
+
+/** Moves the keyboard to a proposal's row as soon as it is shown. */
+export function focusProposalWhenShown(id: string) {
+  const row = document.querySelector<HTMLElement>(`[data-proposal="${id}"]`)
+  if (row) row.focus()
+  else focusOnShow = id
+}
+
 const ICONS: Record<string, typeof FilePlus2> = {
   update_page: FilePen,
   update_row: FilePen,
@@ -110,6 +120,13 @@ export function ProposalCard({
       ;(link ?? rowRef.current)?.focus()
     }
   }, [pending, state])
+
+  useEffect(() => {
+    if (focusOnShow === proposal.id) {
+      focusOnShow = null
+      rowRef.current?.focus()
+    }
+  }, [proposal.id])
 
   const store = (next: AskProposal) => storeProposal(queryClient, next)
 

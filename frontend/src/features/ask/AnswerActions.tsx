@@ -1,5 +1,5 @@
 import { FilePlus2, Lightbulb, ListPlus, SquareCheckBig } from 'lucide-react'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { isApiError } from '@/api/client'
 import { errorMessage } from '@/api/errors'
@@ -18,6 +18,7 @@ import { iconSm } from '@/components/ui/icon'
 import { useWorkspaceDatabases } from '@/features/databases/api'
 import { useToast } from '@/lib/toast'
 import { useAnswerAction } from './api'
+import { focusProposalWhenShown } from './ProposalCard'
 import type { AnswerAction, AskTurn } from './api'
 
 export interface AnswerActionsTarget {
@@ -41,13 +42,15 @@ export function AnswerActions({ turn, target }: { turn: AskTurn; target: AnswerA
     (source) => source.state === 'available' && source.item_id && source.kind !== 'fact',
   )
 
+  // Once one is chosen the keyboard goes to its proposal, not back to the menu's button.
+  const chosen = useRef(false)
+
   const run = (body: AnswerAction) => {
+    chosen.current = true
     action.mutate(body, {
       onSuccess: (proposal) => {
         // The keyboard follows to the proposal, where it is confirmed.
-        requestAnimationFrame(() =>
-          document.querySelector<HTMLElement>(`[data-proposal="${proposal.id}"]`)?.focus(),
-        )
+        focusProposalWhenShown(proposal.id)
       },
       onError: (error) =>
         notify({ tone: 'error', title: t('answerActions.failed'), description: refusal(error) }),
@@ -72,7 +75,13 @@ export function AnswerActions({ turn, target }: { turn: AskTurn; target: AnswerA
           icon={<ListPlus aria-hidden className={iconSm} />}
         />
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end">
+      <DropdownMenuContent
+        align="end"
+        onCloseAutoFocus={(event) => {
+          if (chosen.current) event.preventDefault()
+          chosen.current = false
+        }}
+      >
         <DropdownMenuLabel>{t('answerActions.title')}</DropdownMenuLabel>
         <DropdownMenuItem
           icon={<FilePlus2 aria-hidden />}
