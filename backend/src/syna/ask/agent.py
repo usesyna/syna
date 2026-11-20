@@ -67,7 +67,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import llm
-from syna.ask import conversations, proposals
+from syna.ask import asker, conversations, proposals
 from syna.ask.models import AskConversation
 from syna.ask.provenance import (
     ContentRow,
@@ -84,6 +84,7 @@ from syna.ask.provenance import (
 )
 from syna.ask.schemas import AskProposalOut
 from syna.ask.service import (
+    _ABOUT,
     _MARKER,
     MAX_HISTORY_TURNS,
     MAX_QUESTION_LENGTH,
@@ -390,6 +391,8 @@ class AgentTurn:
     history_rank: int = 0
     # The text of the current round shown so far, for a stopped turn.
     written: str = ""
+    # What the model is told about the person asking (``syna.ask.asker``).
+    about: str | None = None
 
     def __post_init__(self) -> None:
         self.question = self.question.strip()[:MAX_QUESTION_LENGTH]
@@ -417,13 +420,17 @@ class AgentTurn:
             "provider_error", answer=None, sources=[], retryable=retryable, **self._base()
         )
 
+    def _profile(self, raw: str, text: str) -> bool:
+        """An answer that only restates the asker's own profile, marked by the model."""
+        return self.about is not None and bool(_ABOUT.match(raw.lstrip())) and bool(text)
+
     def _final(self, raw: str) -> AskResult:
         cleaned = clean_answer(raw, len(self.sources))
         insufficient = bool(_MARKER.match(raw.lstrip()))
         text = cleaned.text.strip()
         if self.proposal_ids and (insufficient or not text):
             text = PROPOSED_TEXT
-        elif insufficient or (not cleaned.cited and not self.proposal_ids):
+        elif insufficient or not (cleaned.cited or self.proposal_ids or self._profile(raw, text)):
             return AskResult(
                 "not_covered",
                 answer=NOT_COVERED_TEXT,
@@ -765,6 +772,12 @@ class AgentTurn:
         refused tools before anything was given to it."""
         yield AskStart(self.question, [])
         session = self.session
+        self.about = await asker.about(
+            session,
+            self.principal,
+            workspace_ids=[self.workspace_id],
+            project_ids=[self.project_id] if self.project_id else None,
+        )
         messages = [llm.Message("user", await self._opening())]
         definitions = self._definitions()
         deadline = time.monotonic() + TIME_LIMIT
@@ -790,7 +803,7 @@ class AgentTurn:
                     workspace_id=self.workspace_id,
                     user_id=self.principal.user_id,
                     slot="chat",
-                    system=SYSTEM_PROMPT,
+                    system=asker.with_rules(SYSTEM_PROMPT, self.about),
                     max_tokens=AGENT_MAX_TOKENS,
                     tools=definitions,
                     tool_choice="none" if last else "auto",
