@@ -115,7 +115,8 @@ export function useFavouriteActions(workspaceId: string | undefined): FavouriteA
       unwrap(
         api.POST('/api/v1/workspaces/{workspace_id}/favourites', {
           params: { path: { workspace_id: workspaceId! } },
-          body: ref,
+          // Only what the server takes: a favourite of the list carries more.
+          body: { kind: ref.kind, target_id: ref.target_id },
         }),
       ),
     [workspaceId],
@@ -192,7 +193,11 @@ export function useFavouriteActions(workspaceId: string | undefined): FavouriteA
         )
       unwrap(
         api.DELETE('/api/v1/workspaces/{workspace_id}/favourites/{kind}/{target_id}', {
-          params: { path: { workspace_id: workspaceId, ...ref } },
+          // Not a spread of the favourite: its own workspace_id (null for one of this
+          // workspace) would take the place of the workspace in the path.
+          params: {
+            path: { workspace_id: workspaceId, kind: ref.kind, target_id: ref.target_id },
+          },
         }),
       ).then(
         () =>
