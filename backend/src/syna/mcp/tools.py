@@ -1158,9 +1158,12 @@ async def _database_part(call: Call, page: Page) -> tuple[Json, str]:
     """
     if page.kind is PageKind.ROW:
         too_large: list[str] = []
+        used = Used()
         _, values = await database_rows.row_values(
-            call.session, page.id, principal=call.principal, too_large=too_large
+            call.session, page.id, principal=call.principal, too_large=too_large, used=used
         )
+        # Relations and rollups show other rows: the answer is made from them too.
+        depend_on(call, used, page.workspace_id)
         properties = [{"name": name, "value": value} for name, value in values]
         lines = [f"- **{_one_line(name)}:** {_one_line(value)}" for name, value in values]
         # Computed within the budget of the database services: an error, never the text.

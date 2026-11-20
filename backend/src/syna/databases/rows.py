@@ -1214,12 +1214,14 @@ async def row_values(
     *,
     principal: Principal | None = None,
     too_large: list[str] | None = None,
+    used: Used | None = None,
 ) -> tuple[str, list[tuple[str, str]]]:
     """The title of the row and its non-empty values as ``(property name, text)``.
 
     Read for a principal or for the row's own audience, as :func:`row_text`. A
     computed cell that fails has no text; the names of those too large to
     compute are added to ``too_large`` for a caller that tells them from empty.
+    ``used`` receives the rows the values were made from (related, rolled up).
     """
     if principal is not None:
         found = await get_row(session, principal, row_id, in_trash=None)
@@ -1254,6 +1256,8 @@ async def row_values(
             except formula.FormulaError as error:
                 if error.code == TOO_LARGE:
                     too_large.append(prop.name)
+    if used is not None:
+        used.take(computer)
     return row.title or "Untitled", values
 
 

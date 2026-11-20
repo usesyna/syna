@@ -662,6 +662,24 @@ async def test_rows_an_answer_was_not_made_from_do_not_leave_it_out(
     assert secret["id"] not in held
 
 
+async def test_a_row_read_as_a_page_holds_the_rows_it_relates_to(
+    world: World, agent: ScriptedAgent
+) -> None:
+    """A row read with get_page shows the titles of the rows it relates to: left out when
+    one of them is above the ceiling."""
+    deals = await create_database(world.admin, world.general, "Deals", level_rank=20)
+    merger = await create_row(world.admin, deals, "Merger with Northwind")
+    tasks = await create_database(world.admin, world.general, "Tasks", level_rank=0)
+    relation = await add_property(world.admin, tasks, "Deal", "relation", database_id=deals["id"])
+    task = await create_row(world.admin, tasks, "Prepare the call")
+    await update_row(world.admin, task, {relation["id"]: [merger["id"]]})
+    await _ceiling(world)
+
+    await _left_out(agent, world.admin, world.acme, ("get_page", {"id": task["id"]}))
+
+    assert "Northwind" not in json.dumps(agent.requests)
+
+
 # --- When agent mode does not run ---------------------------------------------------------------
 
 
