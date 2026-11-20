@@ -445,6 +445,34 @@ async def test_a_reply_to_a_reply_names_the_thread_it_goes_in(
     assert (thread["id"], thread["author"]) == (root["id"], "Olivia Owner")
 
 
+async def test_a_reply_goes_in_a_thread_whose_first_message_was_deleted(
+    db: AsyncSession, world: World, conversation: AskConversation
+) -> None:
+    """Posting accepts a thread whose first message was deleted while it has replies: so does
+    proposing, naming no author."""
+    channel = await create_channel(world.editor, world.general, "launch")
+    root = await post(world.owner, channel, "When is the launch?")
+    await post(world.admin, channel, "Not decided.", thread_root_id=root["id"])
+    await db.execute(
+        update(Message)
+        .where(Message.id == uuid.UUID(root["id"]))
+        .values(deleted_at=datetime.now(UTC), body="")
+    )
+    await db.commit()
+
+    proposed = await _propose(
+        world.editor,
+        conversation,
+        "post_message",
+        {"conversation_id": channel["id"], "text": "Friday.", "thread_root_id": root["id"]},
+    )
+
+    thread = proposed.proposal.preview["thread"]
+    assert (thread["id"], thread["author"]) == (root["id"], None)
+    response = await _apply(world.editor, conversation, proposed.proposal.id)
+    assert response.status_code == 200, response.text
+
+
 async def test_a_change_up_to_the_write_stops_it(
     db: AsyncSession,
     world: World,

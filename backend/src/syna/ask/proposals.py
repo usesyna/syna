@@ -82,7 +82,8 @@ from syna.mcp import content
 from syna.memory.access import readable_items
 from syna.memory.models import MemoryItem, MemoryKind
 from syna.messaging import access as conversation_access
-from syna.messaging.models import Conversation, Message
+from syna.messaging import messages
+from syna.messaging.models import Conversation
 from syna.pages import service as pages
 from syna.pages.models import DOCUMENT_KINDS, Page, PageKind
 from syna.pages.service import _ensure_subtree_reachable
@@ -376,22 +377,17 @@ async def _resolve(session: AsyncSession, principal: Principal, tool: str, args:
 async def _thread(
     session: AsyncSession, conversation: Conversation, root_id: uuid.UUID | None
 ) -> AskProposalThread | None:
-    """The thread a reply goes in: a message of the conversation, not deleted; a reply to a
-    reply continues the thread of its first message, as posting it does."""
+    """The thread a reply goes in, as posting it finds it (``messages.find_thread_root``):
+    the thread of its first message, deleted or not while it has replies. A deleted first
+    message names no author."""
     if root_id is None:
         return None
-    message = await session.scalar(
-        select(Message).where(
-            Message.id == root_id,
-            Message.conversation_id == conversation.id,
-            Message.deleted_at.is_(None),
-        )
-    )
-    if message is not None and message.thread_root_id is not None:
-        message = await session.get(Message, message.thread_root_id)
-    if message is None or message.deleted_at is not None:
+    message = await messages.find_thread_root(session, conversation, root_id)
+    if message is None:
         raise _unreachable()
-    author = await session.get(User, message.author_id) if message.author_id else None
+    author = None
+    if message.author_id is not None and message.deleted_at is None:
+        author = await session.get(User, message.author_id)
     return AskProposalThread(
         id=message.id, author=author.name if author else None, created_at=message.created_at
     )

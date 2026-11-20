@@ -709,10 +709,11 @@ async def _publish_thread(session: AsyncSession, conversation: Conversation, roo
 # --- Posting ----------------------------------------------------------------
 
 
-async def _thread_root(
+async def find_thread_root(
     session: AsyncSession, conversation: Conversation, message_id: uuid.UUID
-) -> Message:
-    """Lock and return the first message of the thread a reply goes to."""
+) -> Message | None:
+    """The first message of the thread a reply to ``message_id`` goes to; None when there is
+    no thread to reply in (a deleted message without replies)."""
     root = await session.scalar(
         select(Message).where(Message.id == message_id, Message.conversation_id == conversation.id)
     )
@@ -720,6 +721,16 @@ async def _thread_root(
         # Replying to a reply continues the same thread.
         root = await session.get(Message, root.thread_root_id)
     if root is None or (root.deleted_at is not None and root.reply_count == 0):
+        return None
+    return root
+
+
+async def _thread_root(
+    session: AsyncSession, conversation: Conversation, message_id: uuid.UUID
+) -> Message:
+    """Lock and return the first message of the thread a reply goes to."""
+    root = await find_thread_root(session, conversation, message_id)
+    if root is None:
         raise ApiError(status.HTTP_404_NOT_FOUND, "message.thread_not_found", "Thread not found")
     await session.refresh(root, with_for_update=ROW_LOCK)
     return root
