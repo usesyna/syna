@@ -36,6 +36,7 @@ from .conftest import Actor, Api, World
 from .database_support import create_database
 from .search_support import note, run_jobs
 from .test_pages import create as create_page
+from .test_pages import write as write_page
 
 NEST = "The falcon nests on the north tower of the castle."
 QUESTION = "Where does the falcon nest?"
@@ -299,6 +300,32 @@ async def test_tools_outside_the_chat_are_refused(world: World, agent: ScriptedA
     result = _result(events)
     assert result["steps"][0]["outcome"] == "tool.not_available"
     assert result["outcome"] == "not_covered"
+
+
+async def test_page_revisions_are_not_read_in_the_chat(
+    db: AsyncSession, world: World, agent: ScriptedAgent
+) -> None:
+    """A revision is kept at the level the page had then: it is never given to the model."""
+    page = await create_page(world.admin, world.general, "Merger", level_rank=20)
+    await write_page(world.admin, page, "Acquire Northwind in March.")
+    kept = await world.admin.client.post(f"/pages/{page['id']}/revisions", json={"label": "v1"})
+    assert kept.status_code in (200, 201), kept.text
+    revision_id = kept.json()["id"]
+    await db.execute(update(Page).where(Page.id == uuid.UUID(page["id"])).values(level_rank=0))
+    await db.commit()
+    calls = [
+        ("list_page_revisions", {"id": page["id"]}),
+        ("get_page_revision", {"id": page["id"], "revision_id": revision_id}),
+    ]
+    agent.script = [("", calls), "[NOT_COVERED]"]
+
+    events = await ask_stream(world.admin.client, "What was the merger?", workspace_id=world.acme)
+
+    defined = {tool["function"]["name"] for tool in agent.requests[0]["tools"]}
+    assert not defined & {"list_page_revisions", "get_page_revision"}
+    outcomes = [step["outcome"] for step in _result(events)["steps"]]
+    assert outcomes == ["tool.not_available", "tool.not_available"]
+    assert "Northwind" not in json.dumps(agent.requests)
 
 
 # --- Limits -----------------------------------------------------------------------------------
@@ -605,4 +632,5 @@ def test_the_allow_list_has_no_tool_that_changes_access() -> None:
     for name in ask_agent.READ_TOOLS:
         assert not tools.TOOLS[name].writes, name
     assert not ask_agent.READ_TOOLS & {"ask", "give_feedback"}
+    assert not ask_agent.READ_TOOLS & {"list_page_revisions", "get_page_revision"}
     assert dataclasses.is_dataclass(ask_agent.AgentTurn)

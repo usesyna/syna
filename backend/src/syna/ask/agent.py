@@ -123,7 +123,9 @@ EXCERPT_LENGTH = 280
 
 # The tools the assistant reads with. Writes are proposed (``proposals.WRITE_TOOLS``);
 # everything else (``ask``, feedback, channels and members, scheduling, reactions, pins,
-# database structure, purges, moves, restores) does not exist in the chat.
+# database structure, purges, moves, restores) does not exist in the chat. Neither do the
+# revisions of a page: one is kept at the level the page had then, which may be above the
+# page's level now, and only the current page is followed in what the turn read.
 READ_TOOLS = frozenset(
     {
         "list_workspaces",
@@ -136,8 +138,6 @@ READ_TOOLS = frozenset(
         "recent_changes",
         "list_trash",
         "get_backlinks",
-        "list_page_revisions",
-        "get_page_revision",
         "list_databases",
         "get_database",
         "query_database",
@@ -198,8 +198,6 @@ _LABELS = {
     "recent_changes": "Looking at recent changes",
     "list_trash": "Looking in the trash",
     "get_backlinks": "Finding backlinks",
-    "list_page_revisions": "Listing page versions",
-    "get_page_revision": "Reading a page version",
     "list_databases": "Listing databases",
     "get_database": "Reading a database",
     "query_database": "Querying a database",
