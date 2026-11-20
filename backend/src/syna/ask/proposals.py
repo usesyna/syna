@@ -901,11 +901,14 @@ async def _lock_grants(session: AsyncSession, stored: Provenance, target: Target
     * the target's workspace, against someone joining it (accepting an invitation locks it
       first, ``syna.workspaces.invites.accept_invite``);
     * the projects of the inputs and of the target, against a change of their visibility;
-    * the accounts, then the memberships, of the workspace's people, against an account
-      reactivated, a clearance or a role raised, a membership resumed, a guest made a
-      member or a project membership added (each locks the membership it changes first,
-      ``syna.workspaces.service``): who reads the target, compared with the confirmed
-      preview inside the call (:func:`_hold`), stays so until it commits;
+    * the accounts that are off, then the memberships, of the workspace's people, against an
+      account reactivated, a clearance or a role raised, a membership resumed, a guest made
+      a member or a project membership added (the others lock the membership they change
+      first, ``syna.workspaces.service``; a reactivation locks the account, which only the
+      accounts that are off can be: the accounts that are on are left alone, so that signing
+      in, or any change of one, does not wait for the write): who reads the target,
+      compared with the confirmed preview inside the call (:func:`_hold`), stays so until
+      it commits;
     * for a conversation, the conversation, as posting locks it, against a change of its
       people.
     """
@@ -938,7 +941,10 @@ async def _lock_grants(session: AsyncSession, stored: Provenance, target: Target
     if workspace_id is not None:
         people = select(WorkspaceMember.user_id).where(WorkspaceMember.workspace_id == workspace_id)
         await session.execute(
-            select(User.id).where(User.id.in_(people)).order_by(User.id).with_for_update(read=True)
+            select(User.id)
+            .where(User.id.in_(people), User.is_active.is_(False))
+            .order_by(User.id)
+            .with_for_update(read=True)
         )
         await session.execute(
             select(WorkspaceMember.id)

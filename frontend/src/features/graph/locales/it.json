@@ -142,6 +142,7 @@
     "projectNodeBody": "Scegli la bolla del progetto per vedere cosa contiene."
   },
   "arranging": "Disposizione di {{count}} elementi…",
+  "arrangeFailed": "Non è stato possibile disporre il grafo. Cambia un filtro o ricarica per riprovare.",
   "untitled": "Senza titolo",
   "group": {
     "from_one": "{{formatted}} elemento da {{name}}",

@@ -142,6 +142,7 @@
     "projectNodeBody": "Pick the project's bubble to see what is inside it."
   },
   "arranging": "Arranging {{count}} items…",
+  "arrangeFailed": "The graph could not be arranged. Change a filter or reload to try again.",
   "untitled": "Untitled",
   "group": {
     "from_one": "{{formatted}} item from {{name}}",

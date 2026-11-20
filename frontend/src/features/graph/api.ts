@@ -13,7 +13,14 @@ export type GraphNeighbourhood = Schemas['GraphNeighbourhood']
  * are laid out in about 1.5 s off the main thread and draw at 60 frames a second.
  */
 export const OVERVIEW_CEILING = 2500
+/** The cluster view only counts the links between projects: the most connected nodes are enough. */
+export const CLUSTER_LIMIT = 100
 export const NEIGHBOUR_LIMIT = 50
+
+/** How many nodes the first request of the overview asks for: the clusters need only a few. */
+export function overviewLimit(projectId: string): number {
+  return projectId ? OVERVIEW_CEILING : CLUSTER_LIMIT
+}
 
 export const graphKeys = {
   overview: (workspaceId: string, projectId: string) =>
@@ -37,7 +44,7 @@ export function useOverview(workspaceId: string, projectId: string, enabled = tr
             path: { workspace_id: workspaceId },
             query: {
               project_id: projectId || undefined,
-              limit: OVERVIEW_CEILING,
+              limit: overviewLimit(projectId),
               offset: pageParam,
             },
           },

@@ -192,7 +192,7 @@ export function GraphPage() {
     if (!centerId) return null
     return { kind: 'neighbourhood', nodes: items, edges: folded.edges, centerId }
   }, [mode, folded, radius, centerId])
-  const { points: laid, pending: arranging } = useLayout(request, sceneKey)
+  const { points: laid, pending: arranging, failed: unarranged } = useLayout(request, sceneKey)
 
   const base = useMemo(() => {
     if (mode === 'clusters') {
@@ -563,7 +563,9 @@ export function GraphPage() {
           show={
             mode === 'focus'
               ? loaded < total && Boolean(more.hasNextPage)
-              : (phoneAll || phoneNodes.length <= PHONE_LIST) && loaded < total
+              : mode === 'project' &&
+                (phoneAll || phoneNodes.length <= PHONE_LIST) &&
+                loaded < total
           }
           loading={mode === 'focus' ? more.isFetchingNextPage : overview.loadingAll}
           onMore={() => (mode === 'focus' ? void more.fetchNextPage() : overview.showAll())}
@@ -670,7 +672,16 @@ export function GraphPage() {
                     })}
                   </p>
                 ) : null}
-                {mode !== 'clusters' && !arranging && allNodes.length > 0 && at.size === 0 ? (
+                {unarranged ? (
+                  <p role="status" className="glass rounded-lg px-3 py-1.5 text-xs text-fg-muted">
+                    {t('arrangeFailed')}
+                  </p>
+                ) : null}
+                {mode !== 'clusters' &&
+                !arranging &&
+                !unarranged &&
+                allNodes.length > 0 &&
+                at.size === 0 ? (
                   <p className="glass rounded-lg px-3 py-1.5 text-xs text-fg-muted">
                     {t('filters.empty')}
                   </p>
