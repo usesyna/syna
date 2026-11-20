@@ -385,6 +385,24 @@ async def test_no_tool_reaches_a_privilege_path(
 # --- Reading ----------------------------------------------------------------
 
 
+async def test_workspaces_and_projects_are_listed_with_their_icons(api: Api, world: World) -> None:
+    for url, icon in [(f"/workspaces/{world.acme}", "🚀"), (f"/projects/{world.general}", "📚")]:
+        response = await world.owner.client.patch(url, json={"icon": icon})
+        assert response.status_code == 200, response.text
+    async with connect(await token(api, world.editor)) as client:
+        found = await ok(client, "list_workspaces")
+        projects = await ok(client, "list_projects")
+
+    icons = {workspace["id"]: workspace["icon"] for workspace in found.data["workspaces"]}
+    assert icons[world.acme] == "🚀"
+    assert icons[world.other] is None
+    assert "🚀 Acme" in found.text
+    icons = {project["id"]: project["icon"] for project in projects.data["projects"]}
+    assert icons[world.general] == "📚"
+    assert icons[world.other_general] is None
+    assert "Acme / 📚 General" in projects.text
+
+
 async def test_read_tools(api: Api, world: World, db: AsyncSession) -> None:
     owner = world.owner
     pump = await note(db, owner, world.general, "Pump maintenance", "Replace the pump seals yearly")

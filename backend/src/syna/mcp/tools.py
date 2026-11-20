@@ -560,14 +560,18 @@ class ListWorkspaces(Arguments):
     pass
 
 
+def _with_icon(icon: str | None, name: str) -> str:
+    return f"{icon} {name}" if icon else name
+
+
 @tool(
     "list_workspaces",
     ListWorkspaces,
     target="workspace",
     description=(
-        "List the workspaces this access token reaches, with your role, your clearance and the "
-        "confidentiality levels you can read and assign there. Start here to learn the ids "
-        "other tools take."
+        "List the workspaces this access token reaches, with their icon, your role, your "
+        "clearance and the confidentiality levels you can read and assign there. Start here to "
+        "learn the ids other tools take."
     ),
 )
 async def list_workspaces(call: Call, args: ListWorkspaces) -> Outcome:
@@ -584,6 +588,7 @@ async def list_workspaces(call: Call, args: ListWorkspaces) -> Outcome:
             {
                 "id": workspace.id,
                 "name": workspace.name,
+                "icon": workspace.icon,
                 "kind": workspace.kind,
                 "role": workspace.role,
                 "clearance_rank": workspace.clearance_rank,
@@ -592,7 +597,8 @@ async def list_workspaces(call: Call, args: ListWorkspaces) -> Outcome:
         )
         level_names = ", ".join(f"{level['name']} ({level['rank']})" for level in levels)
         lines.append(
-            f"- {workspace.name} ({workspace.kind}) id={workspace.id} role={workspace.role}; "
+            f"- {_with_icon(workspace.icon, workspace.name)} ({workspace.kind}) "
+            f"id={workspace.id} role={workspace.role}; "
             f"levels: {level_names}"
         )
     mode = "read-only" if call.principal.read_only else "read-write"
@@ -613,7 +619,7 @@ class ListProjects(Arguments):
     ListProjects,
     target="workspace",
     description=(
-        "List the projects this token reaches, with your role in each, its default "
+        "List the projects this token reaches, with their icon, your role in each, its default "
         "confidentiality level and whether you can write there (role editor or above and a "
         "read-write token)."
     ),
@@ -638,6 +644,7 @@ async def list_projects(call: Call, args: ListProjects) -> Outcome:
             {
                 "id": project.id,
                 "name": project.name,
+                "icon": project.icon,
                 "workspace": {
                     "id": project.workspace_id,
                     "name": names.workspaces.get(project.workspace_id),
@@ -650,7 +657,8 @@ async def list_projects(call: Call, args: ListProjects) -> Outcome:
             }
         )
         lines.append(
-            f"- {names.workspaces.get(project.workspace_id)} / {project.name} id={project.id} "
+            f"- {names.workspaces.get(project.workspace_id)} / "
+            f"{_with_icon(project.icon, project.name)} id={project.id} "
             f"role={project.role}{' (can write)' if can_write else ''}; default level "
             f"{names.level_name(project.workspace_id, project.default_level_rank)}"
         )
