@@ -438,7 +438,116 @@ async def test_several_notifications_of_one_place_make_one_e_mail(
     for number in range(3):
         await post(world.editor, channel, f"{mention(rita)} {number}")
     assert await send_due(db, rita, channel["id"]) == 3
-    assert smtp.messages[0]["Subject"] == "3 new notifications in #launch"
+    [message] = smtp.messages
+    assert message["Subject"] == "Editor mentioned you in #launch, and 2 more updates"
+    assert "3 updates are waiting for you" in smtp.html()
+    assert smtp.html().count('class="em-av') == 3
+    assert smtp.text().count("* Editor mentioned you") == 3
+    assert "We only write when something stays unread for 10 minutes." in smtp.text()
+
+
+async def test_notification_e_mails_come_in_the_language_of_the_person(
+    db: AsyncSession, world: World, rita: Actor, smtp: Outbox
+) -> None:
+    await rita.client.patch("/auth/me", json={"language": "it"})
+    await rita.client.patch("/notifications/settings", json={"message_text": "full"})
+    await world.owner.client.patch(f"/workspaces/{world.acme}", json={"icon": "🚀"})
+    channel = await create_channel(world.editor, world.general, "launch")
+    await join(rita, channel)
+    await post(world.editor, channel, f"{mention(rita)} possiamo chiudere venerdì?")
+    await post(world.editor, channel, f"{mention(rita)} due")
+    await send_due(db, rita, channel["id"])
+    [message] = smtp.messages
+    assert message["Subject"] == "Editor ti ha menzionato in #launch, e un'altra novità"
+    body, markup = smtp.text(), smtp.html()
+    assert "Ti aspettano 2 novità" in body
+    assert "🚀 Acme" in markup
+    assert "In #launch, dalle " in body
+    assert "Apri #launch →" in markup.replace("&rarr;", "→")
+    assert "Rispondi" in markup
+    assert "possiamo chiudere venerdì?" in markup
+    assert "Ti scriviamo solo quando qualcosa resta non letto per 10 minuti." in body
+    assert "Tutte le notifiche" in body
+    assert "Preferenze" in body
+    assert "Disattiva le email" in body
+    assert 'lang="it"' in markup
+    assert "@media (prefers-color-scheme: dark)" in markup
+    # The delay is the one the person chose.
+    await rita.client.patch("/notifications/settings", json={"email_delay_minutes": 1})
+    await post(world.editor, channel, f"{mention(rita)} tre")
+    await send_due(db, rita, channel["id"])
+    assert "per 1 minuto." in smtp.text()
+    assert smtp.messages[-1]["Subject"] == "Editor ti ha menzionato in #launch"
+
+
+async def test_a_thread_reply_links_to_the_thread_and_a_mention_to_a_reply(
+    db: AsyncSession, world: World, rita: Actor, smtp: Outbox
+) -> None:
+    channel = await create_channel(world.editor, world.general, "launch")
+    await join(rita, channel)
+    root = await post(rita, channel, "release notes?")
+    await post(world.editor, channel, "here they are", thread_root_id=root["id"])
+    await post(world.editor, channel, f"{mention(rita)} thanks")
+    await send_due(db, rita, channel["id"])
+    markup = smtp.html()
+    assert "Open the thread" in markup
+    assert f"/c/{channel['id']}/t/{root['id']}" in markup
+    assert "Reply" in markup
+    assert smtp.text().count("Open the thread: ") == 1
+
+
+async def test_names_and_excerpts_are_escaped_and_only_shown_when_the_detail_is_full(
+    db: AsyncSession, world: World, rita: Actor, smtp: Outbox
+) -> None:
+    await world.editor.client.patch("/auth/me", json={"name": '<b>Ed</b> "&" Co'})
+    channel = await create_channel(world.editor, world.general, "launch")
+    await join(rita, channel)
+    secret = '<img src="https://tracker.test/x.png"> May 4'
+    await post(world.editor, channel, f"{mention(rita)} {secret}")
+    await send_due(db, rita, channel["id"])
+    summary = smtp.html()
+    assert "May 4" not in summary + smtp.text() + smtp.messages[-1]["Subject"]
+    assert 'class="em-quote"' not in summary
+    assert "The text is not in this e-mail" in smtp.text()
+    assert "<b>Ed</b>" not in summary
+    assert "&lt;b&gt;Ed&lt;/b&gt; &quot;&amp;&quot; Co" in summary
+    await rita.client.patch("/notifications/settings", json={"message_text": "full"})
+    await post(world.editor, channel, f"{mention(rita)} {secret}")
+    await send_due(db, rita, channel["id"])
+    full = smtp.html()
+    assert '<img src="https://tracker.test' not in full
+    assert "&lt;img src=&quot;https://tracker.test/x.png&quot;&gt; May 4" in full
+    assert 'class="em-quote"' in full
+    assert "The text is not in this e-mail" not in smtp.text()
+    assert "> " in smtp.text()
+    assert smtp.html().count("<img ") == 1
+
+
+async def test_the_unsubscribe_link_and_headers_are_in_every_notification_e_mail(
+    db: AsyncSession, world: World, rita: Actor, smtp: Outbox
+) -> None:
+    for language in ("en", "it"):
+        await rita.client.patch("/auth/me", json={"language": language})
+        channel = await create_channel(world.editor, world.general, f"launch-{language}")
+        await join(rita, channel)
+        await post(world.editor, channel, f"{mention(rita)} hi")
+        await send_due(db, rita, channel["id"])
+        message = smtp.messages[-1]
+        token = notification_email.unsubscribe_token(rita.id)
+        base = get_settings().public_base_url.rstrip("/")
+        assert message["List-Unsubscribe"] == (
+            f"<{base}/api/v1/notifications/email/unsubscribe?token={token}>"
+        )
+        assert message["List-Unsubscribe-Post"] == "List-Unsubscribe=One-Click"
+        assert f"{base}/email/unsubscribe?token={token}" in smtp.text()
+        assert f"{base}/email/unsubscribe?token={token}" in smtp.html()
+        assert smtp.text().rstrip().endswith(f"Syna · {urlsplit(base).hostname}")
+
+
+def test_every_phrase_exists_in_both_languages() -> None:
+    assert set(notification_email.PHRASES["en"]) == set(notification_email.PHRASES["it"])
+    assert set(notification_email._TEXT["en"]) == set(notification_email._TEXT["it"])
+    assert set(notification_email.PHRASES) == set(mail.LANGUAGES)
 
 
 async def test_nothing_is_sent_after_the_person_lost_access(

@@ -5,6 +5,8 @@ Paths start at the root of the web app; :func:`absolute` puts
 link the API builds to a screen of the web app (notifications, e-mails, push)
 comes from here, and :func:`reference` reads such a link back.
 
+* the notifications of a person in a workspace: ``/w/<workspace slug>/notifications``, and
+  their settings: ``/account/notifications``;
 * a conversation: ``/w/<workspace slug>/c/<conversation id>``, with
   ``?message=<id>`` to point at a message of its timeline;
 * a thread: ``/w/<workspace slug>/c/<conversation id>/t/<thread root id>``, with
@@ -30,6 +32,8 @@ __all__ = [
     "email_unsubscribe",
     "memory_item",
     "message",
+    "notification_settings",
+    "notifications",
     "page",
     "reference",
     "scheduled_messages",
@@ -90,6 +94,14 @@ def memory_item(
     workspace_slug: str, item_id: uuid.UUID, *, comment_thread_id: uuid.UUID | None = None
 ) -> str:
     return f"/w/{workspace_slug}/memories/{item_id}" + _query(thread=comment_thread_id)
+
+
+def notifications(workspace_slug: str) -> str:
+    return f"/w/{workspace_slug}/notifications"
+
+
+def notification_settings() -> str:
+    return "/account/notifications"
 
 
 def email_unsubscribe(token: str) -> str:
