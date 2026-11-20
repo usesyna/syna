@@ -46,12 +46,19 @@ export async function fetchChildren(
 }
 
 /** Root pages of a project (`parentId` null) or the children of a page, loaded on demand. */
-export function usePageChildren(projectId: string, parentId: string | null, enabled = true) {
+export function usePageChildren(
+  projectId: string,
+  parentId: string | null,
+  enabled = true,
+  /** Asks again this often (ms) while the list is shown. */
+  refetchInterval?: number,
+) {
   return useQuery({
     queryKey: pageKeys.children(projectId, parentId),
     queryFn: () => fetchChildren(projectId, parentId),
     enabled,
     staleTime: 30_000,
+    refetchInterval,
   })
 }
 

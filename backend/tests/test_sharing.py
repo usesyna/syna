@@ -632,6 +632,29 @@ async def test_sub_pages_follow_the_level_of_the_shared_page_at_view_time(
     assert (await state(world.viewer, low["id"]))["published_via_page_id"] == root["id"]
 
 
+async def test_the_list_of_child_pages_is_an_empty_block_and_names_only_served_pages(
+    world: World, anonymous: AsyncClient
+) -> None:
+    await allow(world)
+    owner = world.owner
+    root = await page(owner, world.general, "Root", level_rank=0)
+    await page(owner, world.general, "Open sub-page", parent_id=root["id"], level_rank=0)
+    await page(owner, world.general, "Internal sub-page", parent_id=root["id"], level_rank=10)
+    block = {
+        "type": "blockContainer",
+        "attrs": {"id": str(uuid.uuid4())},
+        "content": [{"type": document.CHILD_PAGES_BLOCK}],
+    }
+    await store(root["id"], block)
+    token = (await publish(world.editor, root["id"], include_subpages=True))["link"]["token"]
+
+    served = (await read(anonymous, token)).json()
+    # The block carries nothing of any page: the reader draws it from the pages of the link.
+    assert served["content"]["content"][0]["content"] == [block]
+    assert [p["title"] for p in served["pages"]] == ["Root", "Open sub-page"]
+    assert "Internal" not in json.dumps(served["content"])
+
+
 async def test_pages_and_files_added_after_publishing_wait_for_a_new_confirmation(
     world: World, anonymous: AsyncClient
 ) -> None:

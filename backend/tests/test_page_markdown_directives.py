@@ -295,3 +295,57 @@ def test_the_writer_stays_plain_without_directives() -> None:
         columns([block("paragraph", "L")], [block("paragraph", "R")]),
     )
     assert page_content_to_markdown(content) == "Toggle\n\nCallout\n\nL\n\nR\n"
+
+
+def child_pages(children: list[dict] | None = None) -> dict:
+    return container({"type": "childPages"}, children)
+
+
+def test_the_list_of_child_pages_round_trips_as_an_empty_directive() -> None:
+    written = round_trip(
+        block("paragraph", "Before"),
+        child_pages(),
+        block("paragraph", "After"),
+        markdown="Before\n\n:::child-pages\n:::\n\nAfter\n",
+    )
+    assert written.count("child-pages") == 1
+
+
+def test_child_pages_nest_in_toggles_callouts_and_columns() -> None:
+    round_trip(
+        block("toggleListItem", "Open", children=[child_pages(), block("paragraph", "x")]),
+        callout("Note", children=[child_pages()]),
+        columns([child_pages()], [block("paragraph", "Right"), child_pages()]),
+        child_pages(),
+    )
+
+
+def test_the_opening_line_alone_is_a_list_of_child_pages() -> None:
+    assert kinds("A\n\n:::child-pages\n\nB") == ["paragraph", "childPages", "paragraph"]
+    assert kinds(":::child-pages") == ["childPages"]
+    # Right before the line that closes the directive around it.
+    inside = "::::toggle\nT\n\n:::child-pages\n::::"
+    content = markdown_to_page_content(inside)
+    toggle = content["content"][0]["content"][0]
+    assert [c["content"][0]["type"] for c in toggle["content"][1]["content"]] == ["childPages"]
+    # Attributes are ignored: the block has none.
+    assert without_ids(markdown_to_page_content(":::child-pages foo=bar\n:::")) == without_ids(
+        markdown_to_page_content(":::child-pages\n:::")
+    )
+
+
+def test_the_block_holds_nothing_in_any_form() -> None:
+    content = markdown_to_page_content(":::child-pages\n:::")
+    assert content["content"][0]["content"][0]["content"] == [{"type": "childPages"}]
+    doc = document.load(None)
+    document.replace_content(doc, content)
+    assert document.plain_text(doc) == ""
+    assert document.references(document.to_json(doc)) == (set(), set())
+
+
+def test_the_writer_leaves_the_list_out_without_directives() -> None:
+    content = page(block("paragraph", "A"), child_pages(), block("paragraph", "B"))
+    assert page_content_to_markdown(content) == "A\n\nB\n"
+    nested = page(child_pages([block("paragraph", "Kept")]))
+    assert page_content_to_markdown(nested) == "Kept\n"
+    assert page_content_to_markdown(nested, directives=True) == ":::child-pages\n:::\n\nKept\n"

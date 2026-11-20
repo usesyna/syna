@@ -2,7 +2,7 @@ import { render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { beforeAll, describe, expect, it } from 'vitest'
 import i18n from '@/i18n'
-import { columnWidth, PublicDocument } from './Document'
+import { columnWidth, listsSubpages, PublicDocument } from './Document'
 import type { DocNode } from './Document'
 
 function block(content: DocNode): DocNode {
@@ -145,6 +145,33 @@ describe('PublicDocument', () => {
     })
     expect(container.querySelector('.columns')).toBeNull()
     expect(container.textContent).toBe('Alone')
+  })
+
+  it('lists in place of the child pages block only the sub-pages the link serves', () => {
+    const content = doc({ type: 'childPages' })
+    const { container, unmount } = render(
+      <MemoryRouter>
+        <PublicDocument
+          doc={content}
+          pageHref={(id) => `/share/t/${id}`}
+          pageTitle={(id) => (id === 'p2' ? 'Rollback plan' : '')}
+          subpages={['p2', 'p3']}
+        />
+      </MemoryRouter>,
+    )
+    const links = screen.getAllByRole('link')
+    expect(links.map((link) => [link.textContent, link.getAttribute('href')])).toEqual([
+      ['Rollback plan', '/share/t/p2'],
+      ['Untitled', '/share/t/p3'],
+    ])
+    expect(listsSubpages(content)).toBe(true)
+    unmount()
+
+    // Nothing served below the page: nothing at all, not even a heading.
+    const none = renderDoc(content)
+    expect(none.container.textContent).toBe('')
+    expect(container).toBeTruthy()
+    expect(listsSubpages(doc({ type: 'paragraph' }))).toBe(false)
   })
 
   it('reads a width that is not a positive number as an even share', () => {

@@ -12,7 +12,7 @@ import { iconSm } from '@/components/ui/icon'
 import { Mark } from '@/components/ui/Mark'
 import { Skeleton } from '@/components/ui/Skeleton'
 import { cn } from '@/lib/cn'
-import { PublicDocument } from './Document'
+import { listsSubpages, PublicDocument } from './Document'
 import type { DocNode } from './Document'
 import './public.css'
 
@@ -183,10 +183,11 @@ function SharedView({ token, data }: { token: string; data: PublicPageData }) {
               doc={data.content as unknown as DocNode}
               pageHref={href}
               pageTitle={(id) => known.get(id)?.title ?? null}
+              subpages={subpages.map((page) => page.id)}
             />
           ) : null}
         </div>
-        {subpages.length ? (
+        {subpages.length && !listsSubpages(data.content as unknown as DocNode) ? (
           <section aria-labelledby="public-subpages" className="mt-14 border-t border-border pt-5">
             <h2 id="public-subpages" className="mb-2 text-xs font-semibold text-fg-subtle">
               {t('public.subpages')}

@@ -194,7 +194,13 @@
       "twoHelp": "Due blocchi affiancati",
       "three": "3 colonne",
       "threeHelp": "Tre blocchi affiancati"
-    }
+    },
+    "childPages": "Pagine figlie",
+    "childPagesHelp": "Elenca le sottopagine di questa pagina",
+    "childPagesLabel": "Sottopagine",
+    "childPagesEmpty": "Ancora nessuna sottopagina",
+    "childPagesLoading": "Caricamento delle sottopagine",
+    "childPagesPast": "Qui sono elencate le sottopagine della pagina"
   },
   "upload": {
     "failed": "Non è stato possibile caricare «{{name}}»"

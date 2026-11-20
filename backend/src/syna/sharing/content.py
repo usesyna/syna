@@ -23,7 +23,9 @@ what is served.
   block is left out with everything it holds: it is derived from memory that
   the page's signed-in readers can open, never for anonymous readers. An
   embedded whiteboard or database is left out with its block: no id, title,
-  preview or rows. Columns keep their layout and are made safe like the rest:
+  preview or rows. The list of child pages goes through as an empty block: the reader
+  shows in its place the sub-pages the link serves (the pages of the publication), never
+  a title from the document. Columns keep their layout and are made safe like the rest:
   a column left with nothing (it held only blocks that are left out or
   emptied) is dropped, a column list left without columns too, and a width
   that is not a positive number is removed. A link or
@@ -74,6 +76,7 @@ NODE_TYPES = frozenset(
         "blockContainer",
         document.COLUMN_LIST,
         document.COLUMN,
+        document.CHILD_PAGES_BLOCK,
         "paragraph",
         "heading",
         "quote",

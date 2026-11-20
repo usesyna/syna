@@ -194,7 +194,13 @@
       "twoHelp": "Two blocks side by side",
       "three": "3 columns",
       "threeHelp": "Three blocks side by side"
-    }
+    },
+    "childPages": "Child pages",
+    "childPagesHelp": "List the sub-pages of this page",
+    "childPagesLabel": "Sub-pages",
+    "childPagesEmpty": "No sub-pages yet",
+    "childPagesLoading": "Loading the sub-pages",
+    "childPagesPast": "The sub-pages of the page are listed here"
   },
   "upload": {
     "failed": "“{{name}}” couldn't be uploaded"

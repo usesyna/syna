@@ -150,6 +150,20 @@ the page: the editor reads them through the database query endpoints, which
 filter them for the reader, and they add nothing to the plain text. An inline
 database is a database page created under the page that shows it.
 
+Child pages
+-----------
+A block that lists the sub-pages and sub-whiteboards of the page in its body is a block of
+type ``childPages`` (content ``none``) with no attribute at all::
+
+    blockContainer {id}
+      childPages
+
+In ProseMirror JSON: ``{"type": "childPages"}``. It stores no title and no id: the
+children are read when the page is shown, with the access of the reader, so what a reader
+cannot open is not listed and not counted. It is layout only: it adds nothing to the plain
+text, the memory mirror, the references and the exports, and a public link shows in its
+place only the sub-pages the link serves.
+
 Columns
 -------
 A page can be laid out in columns (the editor's ``@blocknote/xl-multi-column``).
@@ -199,6 +213,8 @@ WHITEBOARD_ATTRIBUTE = "whiteboardId"
 DATABASE_VIEW_BLOCK = "databaseView"
 DATABASE_ATTRIBUTE = "databaseId"
 VIEW_ATTRIBUTE = "viewId"
+# The block that lists the sub-pages of the page (see "Child pages").
+CHILD_PAGES_BLOCK = "childPages"
 # The layout blocks of columns (see "Columns").
 COLUMN_LIST = "columnList"
 COLUMN = "column"
