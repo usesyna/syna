@@ -493,4 +493,29 @@ class AskProposalOut(BaseModel):
     created_at: datetime
 
 
+AnswerAction = Literal["save_page", "create_task", "add_fact"]
+
+
+class AskAnswerAction(BaseModel):
+    """Turn a saved answer into a proposal, in one step and without a model."""
+
+    action: AnswerAction = Field(
+        description="`save_page`: a page with the answer and its sources (`project_id` "
+        "required, `parent_id` optional). `create_task`: a row of the database `database_id` "
+        "(it needs a title property), titled `title` or the question, with the answer as its "
+        "body. `add_fact`: a fact with the answer's text and its memory items as evidence "
+        "(`project_id` required without such sources)."
+    )
+    project_id: uuid.UUID | None = None
+    parent_id: uuid.UUID | None = None
+    database_id: uuid.UUID | None = None
+    level_rank: int | None = Field(
+        default=None, ge=0, description="Raised to the highest level of the answer's sources."
+    )
+    title: (
+        Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=255)]
+        | None
+    ) = None
+
+
 AskTurnOut.model_rebuild()

@@ -19,9 +19,15 @@ proposal stale. :func:`discard` drops one, :func:`discard_pending_of_turn` those
 stopped turn. A proposal expires after :data:`EXPIRY`; expiry is read from the clock when a
 proposal is shown or confirmed.
 
+:func:`from_answer` makes a proposal from a saved answer without a model: save it as a
+page (``create_page`` with its citations), create a task (``create_rows`` in a database
+with a title property) or add it as a fact (``add_fact`` with its sources as evidence).
+It is derived from everything the answer depended on, checked again first, and confirmed
+like any other proposal.
 """
 
 import dataclasses
+import re
 import uuid
 from collections.abc import Awaitable, Callable, Collection, Mapping
 from dataclasses import dataclass, field
@@ -38,6 +44,7 @@ from syna import permissions
 from syna.ask import conversations
 from syna.ask.models import AskConversation, AskProposal
 from syna.ask.provenance import (
+    ContentRow,
     InConversation,
     Place,
     Provenance,
@@ -46,9 +53,12 @@ from syna.ask.provenance import (
     audience_preview,
     check_target,
     level_floor,
+    readable_by_id,
     recheck,
 )
 from syna.ask.schemas import (
+    AnswerAction,
+    AskAnswerAction,
     AskProposalClearanceCount,
     AskProposalEdits,
     AskProposalLevel,
@@ -62,9 +72,12 @@ from syna.ask.schemas import (
     ProposalField,
     ProposalStatus,
 )
+from syna.databases.access import get_database
+from syna.databases.properties import PropertyType, Schema
 from syna.errors import ApiError
+from syna.mcp import content
 from syna.memory.access import readable_items
-from syna.memory.models import MemoryItem
+from syna.memory.models import MemoryItem, MemoryKind
 from syna.messaging import access as conversation_access
 from syna.messaging.models import Conversation
 from syna.pages import service as pages
@@ -90,6 +103,7 @@ __all__ = [
     "discard",
     "discard_pending_of_turn",
     "editable",
+    "from_answer",
     "list_proposals",
     "of_turns",
     "out",
@@ -1122,3 +1136,148 @@ def out(shown: Shown) -> AskProposalOut:
         decided_at=proposal.decided_at,
         created_at=proposal.created_at,
     )
+
+
+# --- From a saved answer ----------------------------------------------------------------------
+
+_CITATION = re.compile(r"\s*\[\s*\d{1,4}(?:\s*[,;]\s*\d{1,4})*\s*\]")
+_ACTION_TOOLS: dict[AnswerAction, str] = {
+    "save_page": "create_page",
+    "create_task": "create_rows",
+    "add_fact": "add_fact",
+}
+
+
+def _unavailable_answer() -> ApiError:
+    return ApiError(
+        status.HTTP_409_CONFLICT,
+        "ask.answer_unavailable",
+        "Only an answer you can still read entirely can be saved",
+    )
+
+
+def _label(title: str | None) -> str:
+    return " ".join((title or "(untitled)").replace("[", "(").replace("]", ")").split())
+
+
+def _cited(row: ContentRow) -> str:
+    """A source as page Markdown: a citation of a memory item, a mention of a page."""
+    match row:
+        case MemoryItem():
+            return f"[{_label(row.title)}]({content.memory_uri(row.id)})"
+        case Page():
+            return f"[{_label(row.title)}]({content.page_uri(row.id)})"
+        case Whiteboard():
+            return _label(row.title)
+        case Conversation():
+            return _label(row.name or "Conversation")
+    raise TypeError(type(row).__name__)
+
+
+def _answer_markdown(answer: str, sources: list[tuple[int, ContentRow]]) -> str:
+    if not sources:
+        return answer
+    lines = [f"{number}. {_cited(row)}" for number, row in sources]
+    return f"{answer}\n\n## Sources\n\n" + "\n".join(lines)
+
+
+async def _action_arguments(
+    session: AsyncSession,
+    principal: Principal,
+    action: AskAnswerAction,
+    question: str,
+    answer: str,
+    sources: list[tuple[int, ContentRow]],
+) -> Json:
+    title = action.title or " ".join(question.split())[:255]
+    if action.action == "save_page":
+        if action.project_id is None:
+            raise _action_invalid("project_id", "A project is needed to save the answer as a page")
+        return {
+            "project_id": action.project_id,
+            "parent_id": action.parent_id,
+            "title": title,
+            "markdown": _answer_markdown(answer, sources),
+            "level_rank": action.level_rank,
+        }
+    if action.action == "create_task":
+        if action.database_id is None:
+            raise _action_invalid("database_id", "A database is needed to create a task")
+        found = await get_database(session, principal, action.database_id, Role.EDITOR)
+        if not any(
+            prop.type is PropertyType.TITLE for prop in Schema(found.database.properties).active
+        ):
+            raise _action_invalid("database_id", "The database has no title property")
+        rows = [{"title": title, "body": _answer_markdown(answer, sources)}]
+        return {"database_id": action.database_id, "rows": rows}
+    evidence = [
+        row.id
+        for _, row in sources
+        if isinstance(row, MemoryItem) and row.kind is not MemoryKind.FACT
+    ]
+    if not evidence and action.project_id is None:
+        raise _action_invalid(
+            "project_id", "A fact without memory items as sources needs a project"
+        )
+    return {
+        "text": " ".join(_CITATION.sub("", answer).split())[:5000],
+        "title": action.title,
+        "evidence_ids": evidence,
+        "project_id": action.project_id,
+        "level_rank": action.level_rank,
+    }
+
+
+def _action_invalid(field_name: str, message: str) -> ApiError:
+    return ApiError(
+        status.HTTP_422_UNPROCESSABLE_CONTENT,
+        "ask.action_invalid",
+        message,
+        params={"field": field_name},
+    )
+
+
+async def from_answer(
+    session: AsyncSession,
+    principal: Principal,
+    conversation_id: uuid.UUID,
+    turn_id: uuid.UUID,
+    action: AskAnswerAction,
+) -> AskProposalOut:
+    """Propose to save an answer as a page, a task or a fact, for the person to confirm with
+    :func:`apply`; commits. The proposal belongs to the answer's turn and is derived from
+    everything the answer depended on, which the person must still read entirely (409
+    ``ask.answer_unavailable``). A refusal of the write is 422 ``ask.action_refused``."""
+    _require_session(principal)
+    conversation, turn = await conversations.get_turn(session, principal, conversation_id, turn_id)
+    if turn.outcome != "answered" or not turn.answer or turn.workspace_id is None:
+        raise _unavailable_answer()
+    narrowed = dataclasses.replace(principal, workspace_id=turn.workspace_id)
+    ids = {*turn.item_ids, *(uuid.UUID(source["item_id"]) for source in turn.sources)}
+    rows = await readable_by_id(session, narrowed, ids)
+    if set(rows) != ids:
+        raise _unavailable_answer()
+    provenance = Provenance()
+    provenance.add(*rows.values())
+    sources = [
+        (source["number"], rows[uuid.UUID(source["item_id"])])
+        for source in sorted(turn.sources, key=lambda source: source["number"])
+    ]
+    tool = _ACTION_TOOLS[action.action]
+    arguments = await _action_arguments(
+        session, narrowed, action, turn.question, turn.answer, sources
+    )
+    try:
+        proposed = await propose(
+            session, narrowed, conversation, turn.id, tool, arguments, provenance
+        )
+    except ProposalRefused as refused:
+        raise ApiError(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "ask.action_refused",
+            refused.message,
+            params={"code": refused.code, **refused.params},
+        ) from None
+    shown = out(Shown(proposed.proposal, "pending", restricted=False))
+    await session.commit()
+    return shown

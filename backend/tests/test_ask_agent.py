@@ -33,6 +33,7 @@ from syna.pages.models import Page
 
 from .ask_support import CHAT_MODEL, FAST_MODEL, FakeChat, ask_stream, install_models, sse
 from .conftest import Actor, Api, World
+from .database_support import create_database
 from .search_support import note, run_jobs
 from .test_pages import create as create_page
 
@@ -518,6 +519,84 @@ async def test_a_page_read_by_a_tool_is_a_source_of_the_saved_turn(
     [turn] = detail.json()["turns"]
     assert (turn["withheld"], turn["answer"]) == (True, None)
     assert [shown["state"] for shown in turn["sources"]] == ["restricted"]
+
+
+# --- Actions on a saved answer -------------------------------------------------------------------
+
+
+async def _act(actor: Actor, result: dict, **payload):
+    return await actor.client.post(
+        f"/ask/conversations/{result['conversation_id']}/turns/{result['id']}/actions",
+        json=payload,
+    )
+
+
+async def test_an_answer_is_saved_as_a_page(
+    db: AsyncSession, world: World, agent: ScriptedAgent, falcon: MemoryItem
+) -> None:
+    result = _result(await _answered(world, agent))
+
+    response = await _act(world.editor, result, action="save_page", project_id=world.general)
+
+    assert response.status_code == 200, response.text
+    proposal = response.json()
+    assert (proposal["tool"], proposal["status"], proposal["turn_id"]) == (
+        "create_page",
+        "pending",
+        result["id"],
+    )
+    markdown = proposal["arguments"]["markdown"]
+    assert markdown.startswith("It nests on the north tower [1].")
+    assert f"1. [Falcon nesting](syna://memory/{falcon.id})" in markdown
+    assert proposal["arguments"]["title"] == QUESTION
+    assert list(await db.scalars(select(Page).where(Page.title == QUESTION))) == []
+
+    applied = await world.editor.client.post(
+        f"/ask/conversations/{result['conversation_id']}/proposals/{proposal['id']}/apply"
+    )
+    assert applied.status_code == 200, applied.text
+    assert len(list(await db.scalars(select(Page).where(Page.title == QUESTION)))) == 1
+
+
+async def test_an_answer_becomes_a_task_or_a_fact(
+    world: World, agent: ScriptedAgent, falcon: MemoryItem
+) -> None:
+    result = _result(await _answered(world, agent))
+    database = await create_database(world.editor, world.general)
+
+    task = await _act(
+        world.editor, result, action="create_task", database_id=database["id"], title="Check nest"
+    )
+    fact = await _act(world.editor, result, action="add_fact")
+
+    assert task.status_code == 200, task.text
+    assert task.json()["tool"] == "create_rows"
+    [row] = task.json()["arguments"]["rows"]
+    assert row["title"] == "Check nest"
+    assert fact.status_code == 200, fact.text
+    arguments = fact.json()["arguments"]
+    assert (fact.json()["tool"], arguments["text"]) == ("add_fact", "It nests on the north tower.")
+    assert arguments["evidence_ids"] == [str(falcon.id)]
+    turn = (await world.editor.client.get(f"/ask/conversations/{result['conversation_id']}")).json()
+    assert len(turn["turns"][0]["proposals"]) == 2
+
+
+async def test_an_action_needs_an_answer_still_readable(
+    db: AsyncSession, world: World, agent: ScriptedAgent, falcon: MemoryItem, api: Api
+) -> None:
+    result = _result(await _answered(world, agent))
+    token_client, _ = await api.token(world.editor)
+    by_token = await token_client.post(
+        f"/ask/conversations/{result['conversation_id']}/turns/{result['id']}/actions",
+        json={"action": "add_fact"},
+    )
+    assert by_token.status_code == 403
+
+    await db.execute(update(MemoryItem).where(MemoryItem.id == falcon.id).values(level_rank=20))
+    await db.commit()
+    response = await _act(world.editor, result, action="add_fact")
+    assert response.status_code == 409
+    assert response.json()["code"] == "ask.answer_unavailable"
 
 
 def test_the_allow_list_has_no_tool_that_changes_access() -> None:

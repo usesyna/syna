@@ -60,6 +60,7 @@ from syna import errors, events, permissions
 from syna.ask import agent, conversations, health, proposals, service
 from syna.ask.models import AskConversation
 from syna.ask.schemas import (
+    AskAnswerAction,
     AskConversationDetail,
     AskConversationOut,
     AskConversationPage,
@@ -642,6 +643,29 @@ async def discard_ask_proposal(
     `auth.session_required`)."""
     proposal = await proposals.discard(session, principal, conversation_id, proposal_id)
     return _proposal_out(proposals.Shown(proposal, proposal.status, restricted=False))
+
+
+@router.post(
+    "/ask/conversations/{conversation_id}/turns/{turn_id}/actions",
+    responses=errors.responses(403, 404, 409, 422),
+)
+async def act_on_ask_answer(
+    conversation_id: uuid.UUID,
+    turn_id: uuid.UUID,
+    payload: AskAnswerAction,
+    principal: SessionPrincipalDep,
+    session: SessionDep,
+) -> AskProposalOut:
+    """Save an answer as a page, create a task or add it as a fact: a proposal, confirmed
+    with `/apply` like those of the assistant. It takes at least the highest level of what
+    the answer was written from and never goes where more people would read it. A browser
+    session only (403 `auth.session_required`).
+
+    Refusals: 409 `ask.answer_unavailable` (not an answer, or one the asker no longer reads
+    entirely), 422 `ask.action_invalid` (`params.field`), `ask.action_refused` (`params.code`:
+    the target cannot be written, or would widen who reads the sources).
+    """
+    return await proposals.from_answer(session, principal, conversation_id, turn_id, payload)
 
 
 # --- Knowledge health ---------------------------------------------------------------
