@@ -726,3 +726,205 @@ async def test_read_only_tokens_read_sources_like_the_api_shows_them_and_nothing
     stored = (await world.admin.client.get(f"/connections/{sources.tracker['id']}")).json()
     assert stored["state"] == "active"
     assert await mcp_writes(api, world) == []
+
+
+# --- Creating and renaming projects ---------------------------------------------
+
+
+async def projects_of(actor: Actor, workspace_id: str) -> dict[str, dict]:
+    response = await actor.client.get(f"/workspaces/{workspace_id}/projects")
+    assert response.status_code == 200, response.text
+    return {project["name"]: project for project in response.json()}
+
+
+async def test_a_project_is_created_with_the_defaults_of_the_workspace(
+    api: Api, world: World
+) -> None:
+    async with connect(await token(api, world.admin)) as client:
+        created = await ok(
+            client, "create_project", workspace_id=world.acme, name="  Apollo  ", icon="🚀"
+        )
+        listed = await ok(client, "list_projects", workspace_id=world.acme)
+    project = created.data["project"]
+    assert project["name"] == "Apollo"
+    assert project["icon"] == "🚀"
+    assert project["workspace"] == {"id": world.acme, "name": "Acme"}
+    assert project["role"] == "admin"
+    assert project["is_default"] is False
+    # The API's default visibility, the level of the General project and no fact review.
+    assert project["visibility"] == "workspace"
+    assert project["default_level"] == {"rank": 10, "name": "Internal"}
+    assert project["fact_review_mode"] == "auto"
+    stored = (await world.owner.client.get(f"/projects/{project['id']}")).json()
+    assert (stored["name"], stored["slug"], stored["icon"]) == ("Apollo", "apollo", "🚀")
+    assert (stored["visibility"], stored["default_level_rank"]) == ("workspace", 10)
+    assert stored["fact_review_mode"] == "auto"
+    assert project["id"] in {p["id"] for p in listed.data["projects"]}
+    # Everyone of the workspace reaches it, like any project created without choosing.
+    assert "Apollo" in await projects_of(world.viewer, world.acme)
+    assert await mcp_writes(api, world) == [("create_project", project["id"])]
+    event = (await api.audit(world.owner, world.acme, action="project.create"))[0]
+    assert event["target_id"] == project["id"]
+    assert event["metadata"]["visibility"] == "workspace"
+
+
+async def test_a_project_without_icon_and_one_named_like_another(api: Api, world: World) -> None:
+    async with connect(await token(api, world.owner)) as client:
+        first = await ok(client, "create_project", workspace_id=world.acme, name="Apollo")
+        second = await ok(client, "create_project", workspace_id=world.acme, name="Apollo")
+    assert first.data["project"]["icon"] is None
+    assert first.data["project"]["role"] == "owner"
+    assert first.data["project"]["id"] != second.data["project"]["id"]
+    response = await world.owner.client.get(f"/workspaces/{world.acme}/projects")
+    slugs = [p["slug"] for p in response.json() if p["name"] == "Apollo"]
+    assert len(slugs) == 2
+    assert len(set(slugs)) == 2
+    assert "apollo" in slugs
+
+
+async def test_a_new_project_takes_the_default_level_of_the_workspace(
+    api: Api, world: World
+) -> None:
+    response = await world.owner.client.patch(
+        f"/projects/{world.general}", json={"default_level_rank": 20}
+    )
+    assert response.status_code == 200, response.text
+    async with connect(await token(api, world.admin)) as client:
+        created = await ok(client, "create_project", workspace_id=world.acme, name="Apollo")
+    assert created.data["project"]["default_level"] == {"rank": 20, "name": "Restricted"}
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        {"visibility": "workspace"},
+        {"visibility": "private"},
+        {"default_level_rank": 0},
+        {"fact_review_mode": "queue"},
+        {"slug": "apollo"},
+        {"description": "The moon"},
+    ],
+)
+async def test_visibility_and_level_cannot_be_chosen_through_mcp(
+    api: Api, world: World, extra: dict
+) -> None:
+    async with connect(await token(api, world.owner)) as client:
+        schema = next(t for t in (await client.list_tools()).tools if t.name == "create_project")
+        refused = await call(
+            client, "create_project", workspace_id=world.acme, name="Apollo", **extra
+        )
+    assert set(schema.input_schema["properties"]) == {"workspace_id", "name", "icon"}
+    assert refused.error["code"] == "request.invalid"
+    assert "Apollo" not in await projects_of(world.owner, world.acme)
+    assert await mcp_writes(api, world) == []
+
+
+async def test_only_an_admin_of_the_workspace_creates_a_project(api: Api, world: World) -> None:
+    for actor in (world.editor, world.viewer):
+        async with connect(await token(api, actor)) as client:
+            refused = await call(client, "create_project", workspace_id=world.acme, name="Apollo")
+        assert refused.error["code"] == "permission.role_required"
+    async with connect(await token(api, world.admin)) as client:
+        missing = await call(client, "create_project", workspace_id=str(uuid.uuid4()), name="A")
+        other = await call(client, "create_project", workspace_id=world.other, name="Apollo")
+    _same_refusal(other, missing)
+    assert missing.error["code"] == "workspace.not_found"
+    assert "Apollo" not in await projects_of(world.owner, world.acme)
+    assert "Apollo" not in await projects_of(world.outsider, world.other)
+    assert await mcp_writes(api, world) == []
+
+
+async def test_creating_a_project_stays_within_the_limits_of_the_token(
+    api: Api, world: World
+) -> None:
+    async with connect(await token(api, world.admin, project_ids=[world.general])) as client:
+        limited = await call(client, "create_project", workspace_id=world.acme, name="Apollo")
+    assert limited.error["code"] == "permission.role_required"
+    async with connect(await token(api, world.owner, workspace_id=world.other)) as client:
+        elsewhere = await call(client, "create_project", workspace_id=world.acme, name="Apollo")
+    assert elsewhere.error["code"] == "workspace.not_found"
+    # The default level is Internal: a token capped below it cannot give it to a project.
+    async with connect(await token(api, world.owner, max_level_rank=0)) as client:
+        capped = await call(client, "create_project", workspace_id=world.acme, name="Apollo")
+    assert capped.error["code"] == "permission.level_above_clearance"
+    async with connect(await token(api, world.owner, max_level_rank=10)) as client:
+        allowed = await ok(client, "create_project", workspace_id=world.acme, name="Apollo")
+    assert allowed.data["project"]["default_level"]["rank"] == 10
+    assert list(await projects_of(world.owner, world.acme)).count("Apollo") == 1
+    assert [tool for tool, _ in await mcp_writes(api, world)] == ["create_project"]
+
+
+@pytest.mark.parametrize("name", ["", "   ", "x" * 121])
+async def test_a_project_needs_a_name_of_a_sensible_size(api: Api, world: World, name: str) -> None:
+    async with connect(await token(api, world.owner)) as client:
+        created = await call(client, "create_project", workspace_id=world.acme, name=name)
+        renamed = await call(client, "rename_project", project_id=world.general, name=name)
+        bad_icon = await call(
+            client, "create_project", workspace_id=world.acme, name="Apollo", icon="star"
+        )
+    assert created.error["code"] == renamed.error["code"] == bad_icon.error["code"]
+    assert created.error["code"] == "request.invalid"
+    assert set(await projects_of(world.owner, world.acme)) == {"General", "Secret"}
+    assert await mcp_writes(api, world) == []
+
+
+async def test_a_project_is_renamed_by_who_administers_it(api: Api, world: World) -> None:
+    await make_project_admin(world, world.editor, world.general)
+    async with connect(await token(api, world.editor)) as client:
+        done = await ok(client, "rename_project", project_id=world.general, name="Main")
+        listed = await ok(client, "list_projects", workspace_id=world.acme)
+    assert done.data["project"]["name"] == "Main"
+    assert done.data["project"]["role"] == "admin"
+    assert "Main" in done.text
+    stored = (await world.owner.client.get(f"/projects/{world.general}")).json()
+    # Only the name changes: the address, the level and the visibility stay.
+    assert (stored["name"], stored["slug"], stored["is_default"]) == ("Main", "general", True)
+    assert (stored["visibility"], stored["default_level_rank"]) == ("workspace", 10)
+    assert "Main" in {p["name"] for p in listed.data["projects"]}
+    assert await mcp_writes(api, world) == [("rename_project", world.general)]
+    [event] = await api.audit(world.owner, world.acme, action="project.rename")
+    assert (event["metadata"]["from"], event["metadata"]["to"]) == ("General", "Main")
+
+
+async def test_only_an_admin_of_the_project_renames_it(api: Api, world: World) -> None:
+    for actor in (world.editor, world.viewer):
+        async with connect(await token(api, actor)) as client:
+            refused = await call(client, "rename_project", project_id=world.general, name="Main")
+        assert refused.error["code"] == "permission.role_required"
+    async with connect(await token(api, world.admin)) as client:
+        await ok(client, "rename_project", project_id=world.general, name="Main")
+    async with connect(await token(api, world.editor)) as client:
+        hidden = await call(client, "rename_project", project_id=world.secret, name="Main")
+        missing = await call(client, "rename_project", project_id=str(uuid.uuid4()), name="Main")
+    _same_refusal(hidden, missing)
+    assert missing.error["code"] == "project.not_found"
+    assert (await world.owner.client.get(f"/projects/{world.secret}")).json()["name"] == "Secret"
+    assert [tool for tool, _ in await mcp_writes(api, world)] == ["rename_project"]
+
+
+async def test_renaming_stays_within_the_limits_of_the_token(api: Api, world: World) -> None:
+    async with connect(await token(api, world.admin, project_ids=[world.general])) as client:
+        ours = await ok(client, "rename_project", project_id=world.general, name="Main")
+        outside = await call(client, "rename_project", project_id=world.secret, name="Hidden")
+        missing = await call(client, "rename_project", project_id=str(uuid.uuid4()), name="Hidden")
+    assert ours.data["project"]["name"] == "Main"
+    _same_refusal(outside, missing)
+    async with connect(await token(api, world.owner, workspace_id=world.other)) as client:
+        elsewhere = await call(client, "rename_project", project_id=world.general, name="Hidden")
+    assert elsewhere.error["code"] == "project.not_found"
+    # Levels play no part in a name.
+    async with connect(await token(api, world.admin, max_level_rank=0)) as client:
+        capped = await ok(client, "rename_project", project_id=world.general, name="Main again")
+    assert capped.data["project"]["name"] == "Main again"
+    assert (await world.owner.client.get(f"/projects/{world.secret}")).json()["name"] == "Secret"
+
+
+async def test_project_tools_need_a_read_write_token(api: Api, world: World) -> None:
+    async with connect(await token(api, world.owner, read_only=True)) as client:
+        names = {tool.name for tool in (await client.list_tools()).tools}
+        created = await call(client, "create_project", workspace_id=world.acme, name="Apollo")
+        renamed = await call(client, "rename_project", project_id=world.general, name="Main")
+    assert not names & {"create_project", "rename_project"}
+    assert created.error["code"] == renamed.error["code"] == "tool.not_found"
+    assert set(await projects_of(world.owner, world.acme)) == {"General", "Secret"}
+    assert await mcp_writes(api, world) == []

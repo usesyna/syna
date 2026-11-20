@@ -1,12 +1,17 @@
-"""The workspace and project tools of the MCP server: icons.
+"""The workspace and project tools of the MCP server: icons, creating and renaming projects.
 
 Each tool does what the workspaces API lets the same token do, through
 ``syna.workspaces.service`` and its checks: a read-write token and the role that
-manages what it changes (an admin of the workspace for its icon, an admin of the
-project for its own). Nothing about who can read anything is offered.
+manages what it changes (an admin of the workspace for its icon and for a new project,
+an admin of the project for its icon and its name). Nothing about who can read anything
+is offered: a new project gets the visibility, the default level and the fact review
+mode a person gets when they create one without choosing, and no tool changes them.
 """
 
-from pydantic import Field
+from typing import Annotated
+
+from pydantic import Field, StringConstraints
+from sqlalchemy import select
 
 from syna import permissions
 from syna.mcp.tools import (
@@ -22,8 +27,10 @@ from syna.mcp.tools import (
 )
 from syna.permissions import Role
 from syna.workspaces import service as workspaces
-from syna.workspaces.models import Project
+from syna.workspaces.models import FactReviewMode, Project, ProjectVisibility
 from syna.workspaces.schemas import ProjectOut
+
+Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
 
 # --- Icons -------------------------------------------------------------------
 
@@ -125,7 +132,92 @@ def _project_summary(project: ProjectOut, names: Names) -> dict:
             "name": names.workspaces.get(project.workspace_id),
         },
         "role": project.role,
+        "visibility": project.visibility,
         "is_default": project.is_default,
         "default_level": names.level(project.workspace_id, project.default_level_rank),
         "fact_review_mode": project.fact_review_mode,
     }
+
+
+# --- Creating and renaming ------------------------------------------------------
+
+
+class CreateProject(Arguments):
+    workspace_id: Id
+    name: Name
+    icon: PageIcon | None = Field(
+        default=None, description="A standard emoji for the project, such as 📚. Omit for none."
+    )
+
+
+@tool(
+    "create_project",
+    CreateProject,
+    target="workspace",
+    writes=True,
+    description=(
+        "Create a project in a workspace you administer (owner or admin). It is visible to the "
+        "whole workspace, its default confidentiality level is the workspace's default (the one "
+        "of its General project) and its facts are saved approved: no tool changes visibility, "
+        "level or fact review, which stay with a person in Syna. Projects have a name and an "
+        "icon, no description."
+    ),
+)
+async def create_project(call: Call, args: CreateProject) -> Outcome:
+    access = await permissions.require_workspace_access(
+        call.session, call.principal, args.workspace_id, Role.ADMIN
+    )
+    # What a person gets who creates a project without choosing: the level of the workspace's
+    # default project, which the API form starts from too.
+    level = await call.session.scalar(
+        select(Project.default_level_rank).where(
+            Project.workspace_id == access.workspace_id, Project.is_default
+        )
+    )
+    project = await workspaces.create_project(
+        call.session,
+        access,
+        name=args.name,
+        slug=None,
+        visibility=ProjectVisibility.WORKSPACE,
+        default_level_rank=level if level is not None else workspaces.DEFAULT_PROJECT_LEVEL_RANK,
+        fact_review_mode=FactReviewMode.AUTO,
+        icon=args.icon,
+    )
+    await _audit_write(
+        call, workspace_id=project.workspace_id, target_type="project", target_id=project.id
+    )
+    return await _project_outcome(call, project, access.role, "Created the project")
+
+
+class RenameProject(Arguments):
+    project_id: Id
+    name: Name
+
+
+@tool(
+    "rename_project",
+    RenameProject,
+    target="project",
+    writes=True,
+    description=(
+        "Rename a project you administer. Its address (slug) stays as it is, and so does "
+        "everything in it."
+    ),
+)
+async def rename_project(call: Call, args: RenameProject) -> Outcome:
+    access = await permissions.require_project_access(
+        call.session, call.principal, args.project_id, Role.ADMIN
+    )
+    project, _, _ = await workspaces.update_project(
+        call.session,
+        access,
+        name=args.name,
+        visibility=None,
+        default_level_rank=None,
+        fact_review_mode=None,
+    )
+    await _audit_write(
+        call, workspace_id=project.workspace_id, target_type="project", target_id=project.id
+    )
+    return await _project_outcome(call, project, access.role, "Renamed the project")
