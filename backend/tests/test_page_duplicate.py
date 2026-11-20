@@ -377,6 +377,55 @@ async def test_a_simple_database_is_copied_with_its_schema_views_and_optionally_
     ]
 
 
+async def test_what_hangs_under_the_rows_of_a_database_is_copied_by_the_same_rules(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = await create(world.owner, world.general, "Handbook", level_rank=0)
+    database = await simple_database(world.owner, world.general, root["id"])
+    [first, _] = (await run_query(world.owner, database))["rows"]
+    notes = await create(world.owner, world.general, "Notes", parent_id=first["id"], level_rank=0)
+    await create(world.owner, world.general, "Deep", parent_id=notes["id"], level_rank=20)
+    inner = await simple_database(world.owner, world.general, first["id"])
+    linked = await create_database(
+        world.owner, world.general, "Linked", level_rank=0, parent_id=first["id"]
+    )
+    await add_property(world.owner, linked, "Tasks", "relation", database_id=inner["id"])
+    sketch = await board(world.owner, world.general, "Sketch", parent_page_id=first["id"])
+
+    copy = await duplicate_of(world.owner, root["id"], include_subpages=True)
+    assert {(item["id"], item["kind"], item["reason"]) for item in copy["skipped"]} == {
+        (sketch["id"], "whiteboard", "whiteboard"),
+        (linked["id"], "database", "linked_database"),
+    }
+    # The page, the database, the notes and their sub-page, the database inside a row; and the
+    # rows of both databases (2 and 2).
+    assert (copy["copied_pages"], copy["copied_rows"]) == (5, 4)
+    [tasks] = (await world.owner.client.get(f"/pages/{copy['id']}/children")).json()
+    [row, _] = (await run_query(world.owner, tasks))["rows"]
+    assert row["id"] != first["id"]
+    under = (await world.owner.client.get(f"/pages/{row['id']}/children")).json()
+    assert sorted((node["title"], node["kind"]) for node in under) == [
+        ("Notes", "doc"),
+        ("Tasks", "database"),
+    ]
+    notes_copy = next(node for node in under if node["title"] == "Notes")
+    deep = (await world.owner.client.get(f"/pages/{notes_copy['id']}/children")).json()
+    assert [(node["title"], node["level_rank"]) for node in deep] == [("Deep", 20)]
+    # The original is as it was.
+    assert len((await world.owner.client.get(f"/pages/{first['id']}/children")).json()) == 4
+
+    # The size limit counts what hangs under the rows.
+    monkeypatch.setattr(duplicate, "MAX_PAGES", 9)
+    refused = await duplicate_of(world.owner, root["id"], 409, include_subpages=True)
+    assert refused["code"] == "page.duplicate_too_large"
+    monkeypatch.setattr(duplicate, "MAX_PAGES", 200)
+
+    # So does the access of the caller: a page they cannot open under a row stops the copy.
+    await create(world.owner, world.general, "Board only", parent_id=first["id"], level_rank=30)
+    forbidden = await duplicate_of(world.editor, root["id"], 403, include_subpages=True)
+    assert "sub-pages you cannot access" in forbidden["detail"]
+
+
 async def test_a_database_that_leads_to_another_is_not_copied_and_the_answer_says_so(
     world: World,
 ) -> None:

@@ -252,25 +252,28 @@ async def duplicate_page(
             title=title,
             with_rows=rows,
         )
-        result.rows += copied
+        result.rows += len(copied)
         new_databases[str(original.id)] = str(page.id)
         new_views.update(views)
+        # What hangs under a row is copied with the rows, by the same rules.
+        for old_row, new_row in copied.items():
+            await walk(old_row, new_row)
         return page
 
-    async def walk(old_parent: Page, new_parent: Page) -> None:
-        for item in by_parent.get(old_parent.id, []):
+    async def walk(old_parent_id: uuid.UUID, new_parent_id: uuid.UUID) -> None:
+        for item in by_parent.get(old_parent_id, []):
             if isinstance(item, Whiteboard):
                 result.skipped.append(Skipped(item.id, "whiteboard", "whiteboard"))
             elif item.kind is PageKind.DOC:
                 page = await _new_page(
-                    session, principal, access, item, parent_id=new_parent.id, title=item.title
+                    session, principal, access, item, parent_id=new_parent_id, title=item.title
                 )
                 result.pages += 1
                 contents.append((item, page))
-                await walk(item, page)
+                await walk(item.id, page.id)
             elif item.kind is PageKind.DATABASE:
                 page = await copy_database(
-                    item, parent_id=new_parent.id, title=item.title, rows=True
+                    item, parent_id=new_parent_id, title=item.title, rows=True
                 )
                 if page is None:
                     result.skipped.append(Skipped(item.id, "database", "linked_database"))
@@ -296,7 +299,7 @@ async def duplicate_page(
         )
         result = Duplicated(page=root)
         contents.append((source, root))
-        await walk(source, root)
+        await walk(source.id, root.id)
     result.page = root
     for original, copy in contents:
         await service.copy_content(
