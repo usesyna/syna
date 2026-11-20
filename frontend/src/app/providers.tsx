@@ -61,9 +61,13 @@ export function Providers({ children }: { children: ReactNode }) {
   )
 }
 
-/** Follows the palette and font pair of the instance; the inline script of index.html already set the last ones. */
+/**
+ * Follows the palette and font pair of the instance; the inline script of index.html already
+ * set the last ones. A public page (/share/...) asks nothing but the public endpoints, so it
+ * does not ask for them: it keeps the last ones, or the defaults.
+ */
 function AppearanceSync() {
-  const instance = useInstance().data
+  const instance = useInstance({ enabled: !window.location.pathname.startsWith('/share/') }).data
   const palette = instance?.palette
   const fontPair = instance?.font_pair
   useEffect(() => {

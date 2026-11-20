@@ -21,11 +21,12 @@ export const queryKeys = {
 }
 
 /** What the instance offers, and whether first-time setup is still pending. */
-export function useInstance() {
+export function useInstance({ enabled = true }: { enabled?: boolean } = {}) {
   return useQuery({
     queryKey: queryKeys.instance,
     queryFn: () => unwrap(api.GET('/api/v1/instance')),
     staleTime: 60_000,
+    enabled,
   })
 }
 
