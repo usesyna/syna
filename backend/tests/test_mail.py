@@ -182,7 +182,7 @@ def test_the_template_has_a_dark_mode_and_a_plain_text_alternative() -> None:
     host = urlsplit(get_settings().public_base_url).hostname
     assert f"Syna · {host}" in email.html
     assert email.text == (
-        f"Hello\n\nSome text\n\nOpen: https://syna.corp-mail.org/x\n\n--\nFooter\nSyna · {host}\n"
+        f"Hello\n\nSome text\n\nOpen\nhttps://syna.corp-mail.org/x\n\n--\nFooter\nSyna · {host}\n"
     )
 
 
@@ -294,6 +294,7 @@ async def test_an_invitation_is_in_english_by_default(
     assert job["subject"] == "Olivia invited you to 🚀 Acme"
     assert job["from_name"] == "Olivia Owner"
     assert "Join 🚀 Acme" in job["html"]
+    assert "Acme uses Syna" in job["text"]
     assert ">OO<" in job["html"]
     assert "invited you to work together" in job["text"]
     assert "You will join as an editor" in job["text"]

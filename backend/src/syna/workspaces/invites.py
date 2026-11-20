@@ -194,8 +194,8 @@ def invitation_email(
             else None
         ),
         from_name=inviter.name if inviter else "",
-        paragraphs=[text["intro"].format(workspace=named)],
-        info=(heading, allows.format(workspace=named)),
+        paragraphs=[text["intro"].format(workspace=workspace.name)],
+        info=(heading, allows.format(workspace=workspace.name)),
         action=(text["action"], link),
         note=text["note"].format(date=date),
         note_strong=date,

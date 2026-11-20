@@ -497,9 +497,11 @@ def compose(
     if items:
         text.append("")
     if action is not None:
-        text += [f"{action[0]}: {action[1]}", ""]
-    if note or note_link:
-        text += [" ".join(part for part in (note, note_link) if part), ""]
+        text += [action[0], action[1], ""]
+    # The fallback link of the note is the one of the button: once in plain text is enough.
+    fallback = note_link if action is None or note_link != action[1] else None
+    if note or fallback:
+        text += [" ".join(part for part in (note, fallback) if part), ""]
     text.append("--")
     if footer:
         text.append(footer)
