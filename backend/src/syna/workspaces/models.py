@@ -65,6 +65,8 @@ class Workspace(UpdatedAtMixin, Base):
     name: Mapped[str] = mapped_column(String(120))
     slug: Mapped[str] = mapped_column(String(63), unique=True)
     kind: Mapped[WorkspaceKind] = mapped_column(string_enum(WorkspaceKind, "kind"))
+    # An emoji, like the icon of a page.
+    icon: Mapped[str | None] = mapped_column(String(64))
     settings: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
     # Filled with sample content (syna.sample) and removable as a whole.
     is_sample: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
@@ -131,6 +133,8 @@ class Project(UpdatedAtMixin, Base):
     workspace_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("workspaces.id", ondelete="CASCADE"))
     name: Mapped[str] = mapped_column(String(120))
     slug: Mapped[str] = mapped_column(String(63))
+    # An emoji, like the icon of a page.
+    icon: Mapped[str | None] = mapped_column(String(64))
     visibility: Mapped[ProjectVisibility] = mapped_column(
         string_enum(ProjectVisibility, "visibility")
     )

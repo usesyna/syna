@@ -56,6 +56,8 @@ interface AvatarProps {
   size?: AvatarSize
   /** Squares are projects and workspaces, never people. */
   shape?: 'circle' | 'square'
+  /** An emoji chosen for a project or workspace: drawn in place of the initials. */
+  icon?: string | null
   className?: string
   /** Hide from assistive technology when the name is already written next to it. */
   decorative?: boolean
@@ -71,6 +73,7 @@ export function Avatar({
   identity,
   size = 'md',
   shape = 'circle',
+  icon,
   className,
   decorative = false,
   idle = false,
@@ -82,6 +85,24 @@ export function Avatar({
   const [failed, setFailed] = useState<string | null>(null)
   const src = wanted && wanted !== failed ? wanted : null
   const showing = src !== null && loaded === src
+  if (icon && shape === 'square') {
+    return (
+      <span
+        role={decorative ? undefined : 'img'}
+        aria-label={decorative ? undefined : name}
+        aria-hidden={decorative || undefined}
+        title={decorative ? undefined : name}
+        className={cn(
+          'inline-grid size-(--avatar-size) shrink-0 place-items-center rounded-xs bg-glass-hover text-[calc(var(--avatar-size)*0.72)] leading-none',
+          sizeClasses[size],
+          idle && 'opacity-55 grayscale',
+          className,
+        )}
+      >
+        {icon}
+      </span>
+    )
+  }
   return (
     <span
       role={decorative ? undefined : 'img'}

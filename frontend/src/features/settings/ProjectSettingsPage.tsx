@@ -30,6 +30,7 @@ import {
 import { EmptyState } from '@/components/ui/EmptyState'
 import { FormField } from '@/components/ui/FormField'
 import { Input, Select } from '@/components/ui/Input'
+import { IconField } from './IconField'
 import { useMembers } from '@/features/people/api'
 import type { Member } from '@/features/people/api'
 import { useCurrentWorkspace } from '@/features/shell/WorkspaceContext'
@@ -95,6 +96,7 @@ function SettingsForm({ project }: { project: Project }) {
   const access = useAccess(workspace.id)
   const members = useProjectMembers(project.id)
   const [name, setName] = useState(project.name)
+  const [icon, setIcon] = useState<string | null>(project.icon ?? null)
   const [visibility, setVisibility] = useState<Visibility>(project.visibility)
   const [level, setLevel] = useState(project.default_level_rank)
   const [review, setReview] = useState<ReviewMode>(project.fact_review_mode)
@@ -108,12 +110,14 @@ function SettingsForm({ project }: { project: Project }) {
   const allowed = (levels.data ?? []).filter((item) => item.rank <= workspace.clearance_rank)
   const changed =
     trimmed !== project.name ||
+    icon !== (project.icon ?? null) ||
     visibility !== project.visibility ||
     level !== project.default_level_rank ||
     review !== project.fact_review_mode
 
   const body = (extra: { dry_run?: boolean; confirm_widening?: boolean } = {}) => ({
     name: trimmed !== project.name ? trimmed : undefined,
+    icon: icon !== (project.icon ?? null) ? icon : undefined,
     visibility: visibility !== project.visibility ? visibility : undefined,
     default_level_rank: level !== project.default_level_rank ? level : undefined,
     fact_review_mode: review !== project.fact_review_mode ? review : undefined,
@@ -207,6 +211,7 @@ function SettingsForm({ project }: { project: Project }) {
             onChange={(event) => setName(event.target.value)}
           />
         </FormField>
+        <IconField value={icon} onChange={setIcon} help={t('project.iconHelp')} />
         <ChoiceList<Visibility>
           legend={t('project.visibility')}
           value={visibility}

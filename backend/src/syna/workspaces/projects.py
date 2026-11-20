@@ -59,6 +59,7 @@ async def create_project(
         visibility=payload.visibility,
         default_level_rank=payload.default_level_rank,
         fact_review_mode=payload.fact_review_mode,
+        icon=payload.icon,
     )
     await session.commit()
     return service.project_out(project, access.role)
@@ -90,6 +91,8 @@ async def update_project(
         visibility=payload.visibility,
         default_level_rank=payload.default_level_rank,
         fact_review_mode=payload.fact_review_mode,
+        icon=payload.icon,
+        icon_set="icon" in payload.model_fields_set,
         confirm_widening=payload.confirm_widening,
         dry_run=payload.dry_run,
         principal=principal,

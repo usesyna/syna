@@ -94,6 +94,10 @@ async def test_favourites_keep_the_order_they_were_added_in(world: World) -> Non
     assert (channel["conversation_kind"], channel["is_private"]) == ("channel", False)
     project = await add(world.editor, world.acme, "project", world.general)
     assert project["project"]["slug"] == "general"
+    assert project["icon"] is None
+    await world.owner.client.patch(f"/projects/{world.general}", json={"icon": "📚"})
+    items = (await world.editor.client.get(url(world.acme))).json()["items"]
+    assert [item["icon"] for item in items if item["kind"] == "project"] == ["📚"]
     assert await favourites(world.editor, world.acme) == [
         ("page", "Roadmap"),
         ("conversation", "launch"),

@@ -467,3 +467,45 @@ async def test_audit_cursor_from_another_log_reveals_nothing(api: Api, world: Wo
     assert cursor is not None
     page = (await world.admin.client.get(acme, params={"cursor": cursor})).json()
     assert all(event["workspace_id"] == world.acme for event in page["items"])
+
+
+async def test_workspace_and_project_icons_are_set_removed_and_recorded(
+    api: Api, world: World
+) -> None:
+    owner, acme, general = world.owner.client, f"/workspaces/{world.acme}", world.general
+    before = len(await api.audit(world.owner, world.acme))
+
+    assert (await owner.get(acme)).json()["icon"] is None
+    set_workspace = await owner.patch(acme, json={"icon": "🚀"})
+    assert set_workspace.json()["icon"] == "🚀"
+    # A patch without the icon leaves it alone; the same icon records nothing.
+    assert (await owner.patch(acme, json={"name": "Acme"})).json()["icon"] == "🚀"
+    await owner.patch(acme, json={"icon": "🚀"})
+    set_project = await owner.patch(f"/projects/{general}", json={"icon": "📚"})
+    assert set_project.json()["icon"] == "📚"
+    listed = await owner.get(f"{acme}/projects")
+    assert {item["id"]: item["icon"] for item in listed.json()}[general] == "📚"
+    assert (await owner.patch(f"/projects/{general}", json={"icon": "  "})).status_code == 422
+    assert (await owner.patch(acme, json={"icon": "x" * 65})).status_code == 422
+
+    log = await api.audit(world.owner, world.acme)
+    new = log[: len(log) - before]
+    assert actions(new)[::-1] == ["workspace.update", "project.change_icon"]
+    by_action = {event["action"]: event for event in new}
+    assert by_action["workspace.update"]["metadata"] == {
+        "changes": {"icon": {"from": None, "to": "🚀"}}
+    }
+    assert by_action["project.change_icon"]["metadata"]["to"] == "📚"
+
+    cleared_workspace = await owner.patch(acme, json={"icon": None})
+    cleared_project = await owner.patch(f"/projects/{general}", json={"icon": None})
+    assert cleared_workspace.json()["icon"] is None
+    assert cleared_project.json()["icon"] is None
+
+
+async def test_only_admins_change_icons(api: Api, world: World) -> None:
+    viewer = world.viewer.client
+    assert (await viewer.patch(f"/workspaces/{world.acme}", json={"icon": "🚀"})).status_code == 403
+    assert (
+        await viewer.patch(f"/projects/{world.general}", json={"icon": "📚"})
+    ).status_code == 403

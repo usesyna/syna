@@ -176,7 +176,15 @@ export function MoreGroup({ workspaceSlug }: { workspaceSlug: string }) {
                 return (
                   <HiddenRow
                     key={key}
-                    icon={<Avatar name={project.name} size="xs" shape="square" decorative />}
+                    icon={
+                      <Avatar
+                        name={project.name}
+                        icon={project.icon}
+                        size="xs"
+                        shape="square"
+                        decorative
+                      />
+                    }
                     name={project.name}
                     href={paths.project(workspaceSlug, project.slug)}
                     onShow={() => showAgain('project', key, project.name)}

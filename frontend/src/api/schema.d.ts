@@ -11210,7 +11210,7 @@ export interface components {
       conversation_kind: ('channel' | 'direct' | 'group') | null
       /**
        * Icon
-       * @description The page's own icon, if it has one.
+       * @description The own icon of the page or project, if it has one.
        */
       icon: string | null
       /**
@@ -14549,6 +14549,8 @@ export interface components {
        */
       default_level_rank: number
       fact_review_mode?: components['schemas']['FactReviewMode']
+      /** Icon */
+      icon?: string | null
       /** Name */
       name: string
       /**
@@ -14593,6 +14595,11 @@ export interface components {
       default_level_rank: number
       fact_review_mode: components['schemas']['FactReviewMode']
       /**
+       * Icon
+       * @description An emoji, or null for none.
+       */
+      icon: string | null
+      /**
        * Id
        * Format: uuid
        */
@@ -14612,7 +14619,10 @@ export interface components {
        */
       workspace_id: string
     }
-    /** ProjectUpdate */
+    /**
+     * ProjectUpdate
+     * @description Only the fields present in the body change. A null icon removes it.
+     */
     ProjectUpdate: {
       /**
        * Confirm Widening
@@ -14627,6 +14637,8 @@ export interface components {
        */
       dry_run?: boolean
       fact_review_mode?: components['schemas']['FactReviewMode'] | null
+      /** Icon */
+      icon?: string | null
       /** Name */
       name?: string | null
       visibility?: components['schemas']['ProjectVisibility'] | null
@@ -14644,6 +14656,11 @@ export interface components {
       /** Default Level Rank */
       default_level_rank: number
       fact_review_mode: components['schemas']['FactReviewMode']
+      /**
+       * Icon
+       * @description An emoji, or null for none.
+       */
+      icon: string | null
       /**
        * Id
        * Format: uuid
@@ -17704,6 +17721,11 @@ export interface components {
        */
       guests: ('off' | 'admins' | 'managers') | null
       /**
+       * Icon
+       * @description An emoji, or null for none.
+       */
+      icon: string | null
+      /**
        * Id
        * Format: uuid
        */
@@ -17983,8 +18005,13 @@ export interface components {
        */
       time_zone?: string
     }
-    /** WorkspaceUpdate */
+    /**
+     * WorkspaceUpdate
+     * @description Only the fields present in the body change. A null icon removes it.
+     */
     WorkspaceUpdate: {
+      /** Icon */
+      icon?: string | null
       /** Name */
       name?: string | null
       /** Slug */

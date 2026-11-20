@@ -79,6 +79,7 @@ export interface SidebarProjectItem {
 export interface SidebarProject {
   id: string
   name: string
+  icon?: string | null
   identity?: Identity
   items: SidebarProjectItem[]
   defaultExpanded?: boolean
@@ -92,6 +93,7 @@ export interface SidebarProject {
 export interface SidebarWorkspace {
   id: string
   name: string
+  icon?: string | null
   identity?: Identity
 }
 
@@ -352,7 +354,17 @@ function WorkspaceSwitcher({
           aria-label={t('shell.switchWorkspace', { name: workspace.name })}
           className="flex h-9 w-full cursor-pointer items-center gap-2 rounded-sm px-1.5 text-left transition-colors duration-(--duration-fast) ease-out hover:bg-glass-hover active:bg-glass-active data-[state=open]:bg-glass-hover"
         >
-          <MarkTile />
+          {workspace.icon ? (
+            <Avatar
+              name={workspace.name}
+              icon={workspace.icon}
+              size="md"
+              shape="square"
+              decorative
+            />
+          ) : (
+            <MarkTile />
+          )}
           <span className="min-w-0 flex-1 truncate font-display text-[0.9375rem] font-semibold tracking-heading">
             {workspace.name}
           </span>
@@ -369,6 +381,7 @@ function WorkspaceSwitcher({
               icon={
                 <Avatar
                   name={item.name}
+                  icon={item.icon}
                   identity={item.identity}
                   size="xs"
                   shape="square"
@@ -664,6 +677,7 @@ function ProjectTree({ project }: { project: SidebarProject }) {
       >
         <Avatar
           name={project.name}
+          icon={project.icon}
           identity={project.identity}
           size="xs"
           shape="square"
@@ -685,6 +699,7 @@ function ProjectTree({ project }: { project: SidebarProject }) {
         <Chevron aria-hidden className="-mr-0.75 -ml-0.5 size-3.5" />
         <Avatar
           name={project.name}
+          icon={project.icon}
           identity={project.identity}
           size="xs"
           shape="square"

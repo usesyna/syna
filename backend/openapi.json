@@ -9923,7 +9923,7 @@
                 "type": "null"
               }
             ],
-            "description": "The page's own icon, if it has one.",
+            "description": "The own icon of the page or project, if it has one.",
             "title": "Icon"
           },
           "is_private": {
@@ -17800,6 +17800,19 @@
           "fact_review_mode": {
             "$ref": "#/components/schemas/FactReviewMode"
           },
+          "icon": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Icon"
+          },
           "name": {
             "maxLength": 120,
             "minLength": 1,
@@ -17931,6 +17944,18 @@
           "fact_review_mode": {
             "$ref": "#/components/schemas/FactReviewMode"
           },
+          "icon": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "An emoji, or null for none.",
+            "title": "Icon"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -17966,6 +17991,7 @@
           "workspace_id",
           "name",
           "slug",
+          "icon",
           "visibility",
           "default_level_rank",
           "fact_review_mode",
@@ -17976,6 +18002,7 @@
         "type": "object"
       },
       "ProjectUpdate": {
+        "description": "Only the fields present in the body change. A null icon removes it.",
         "properties": {
           "confirm_widening": {
             "description": "Required to change the visibility from `private` to `workspace`: it gives every member of the workspace access. Preview it first with `dry_run`.",
@@ -18007,6 +18034,19 @@
                 "type": "null"
               }
             ]
+          },
+          "icon": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Icon"
           },
           "name": {
             "anyOf": [
@@ -18049,6 +18089,18 @@
           },
           "fact_review_mode": {
             "$ref": "#/components/schemas/FactReviewMode"
+          },
+          "icon": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "An emoji, or null for none.",
+            "title": "Icon"
           },
           "id": {
             "format": "uuid",
@@ -18096,6 +18148,7 @@
           "workspace_id",
           "name",
           "slug",
+          "icon",
           "visibility",
           "default_level_rank",
           "fact_review_mode",
@@ -24885,6 +24938,18 @@
             "description": "Who may invite guests and add them to channels (the workspace setting `guests`), so that the conversation screens offer it only to them. Null for a guest.",
             "title": "Guests"
           },
+          "icon": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "An emoji, or null for none.",
+            "title": "Icon"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -24933,6 +24998,7 @@
           "name",
           "slug",
           "kind",
+          "icon",
           "role",
           "clearance_rank",
           "is_sample",
@@ -25413,7 +25479,21 @@
         "type": "object"
       },
       "WorkspaceUpdate": {
+        "description": "Only the fields present in the body change. A null icon removes it.",
         "properties": {
+          "icon": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Icon"
+          },
           "name": {
             "anyOf": [
               {
