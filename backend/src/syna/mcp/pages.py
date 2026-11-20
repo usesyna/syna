@@ -32,10 +32,13 @@ from syna.mcp.tools import (
     tool,
 )
 from syna.pages import document, service
+from syna.pages import references as page_references
 from syna.pages.models import DOCUMENT_KINDS, Page
 from syna.pages.realtime import rooms
 from syna.pages.schemas import PageRevisionOut
 from syna.permissions import Role
+from syna.whiteboards import cards
+from syna.whiteboards.models import Whiteboard
 
 type Json = dict[str, Any]
 
@@ -290,6 +293,63 @@ async def list_trash(call: Call, args: ListTrash) -> Outcome:
     return Outcome(
         {"pages": out, "project_id": access.project_id, "next_offset": next_offset},
         _lines("Pages in the trash:", lines, "The trash holds no page that you can open."),
+    )
+
+
+# --- Backlinks -----------------------------------------------------------------
+
+
+@tool(
+    "get_backlinks",
+    PageRef,
+    target="page",
+    description=(
+        "What points at a page you can open: the pages that link to it and the whiteboards that "
+        "show it as a card, among the ones you can open, most recently changed first. What you "
+        "cannot open is left out without a trace, with no count. For what a page itself cites "
+        "and links to, read it with get_page."
+    ),
+)
+async def get_backlinks(call: Call, args: PageRef) -> Outcome:
+    found = await service.get_page(call.session, call.principal, args.id, in_trash=False)
+    linking = await page_references.backlinks_of(call.session, call.principal, found.page)
+    boards = await cards.boards_showing(call.session, call.principal, found.page)
+    entries: list[tuple[Page | Whiteboard, str, str]] = [
+        *((p, p.kind, content.page_uri(p.id)) for p in linking),
+        *((b, "whiteboard", content.whiteboard_uri(b.id)) for b in boards),
+    ]
+    entries.sort(key=lambda entry: entry[0].updated_at, reverse=True)
+    names = await Names.load(
+        call.session,
+        {found.page.workspace_id},
+        {entry.project_id for entry, _, _ in entries},
+    )
+    out = [
+        {
+            "id": entry.id,
+            "uri": uri,
+            "kind": kind,
+            "title": entry.title,
+            "icon": getattr(entry, "icon", None),
+            "project": {"id": entry.project_id, "name": names.projects.get(entry.project_id)},
+            "level": names.level(entry.workspace_id, entry.level_rank),
+            "updated_at": entry.updated_at,
+            "untrusted": True,
+        }
+        for entry, kind, uri in entries
+    ]
+    lines = [
+        f"- {entry.title or '(untitled)'} [{kind}, "
+        f"{names.level_name(entry.workspace_id, entry.level_rank)}] {uri}"
+        for entry, kind, uri in entries
+    ]
+    return Outcome(
+        {"page_id": found.page.id, "backlinks": out},
+        _lines(
+            f"Pointing at {content.page_uri(found.page.id)}:",
+            lines,
+            "Nothing that you can open points at this page.",
+        ),
     )
 
 

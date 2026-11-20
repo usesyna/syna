@@ -4,17 +4,20 @@ pages API lets the same token go."""
 import uuid
 
 import pytest
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.mcp import pages as pages_tools
 from syna.mcp.server import rate_limit
+from syna.pages import mirror
 
 from .conftest import Actor, Api, World
 from .mcp_support import call, connect, ok
 from .test_mcp_conversations import revoke
 from .test_pages import write
+from .test_whiteboard_cards import board, card, draw
 from .test_whiteboards_nesting import page
 
-READ_TOOLS = {"list_trash", "list_page_revisions", "get_page_revision"}
+READ_TOOLS = {"list_trash", "list_page_revisions", "get_page_revision", "get_backlinks"}
 WRITE_TOOLS = {"set_page_icon", "move_page", "trash_page", "restore_page"}
 
 
@@ -336,6 +339,75 @@ async def test_no_purge_is_offered(api: Api, world: World) -> None:
     assert refused.error["code"] == "tool.not_found"
 
 
+# --- Backlinks ----------------------------------------------------------------
+
+
+async def linking(
+    api: Api, db: AsyncSession, world: World, target: dict, title: str, level: int
+) -> dict:
+    """A page of General at a level that links to the target, written through MCP."""
+    async with connect(await token(api, world.owner)) as client:
+        created = await ok(
+            client,
+            "create_page",
+            project_id=world.general,
+            title=title,
+            level_rank=level,
+            markdown=f"See [the spec](syna://page/{target['id']}).",
+        )
+    await mirror.sync_page(db, uuid.UUID(created.data["page"]["id"]))
+    await db.commit()
+    return created.data["page"]
+
+
+async def test_backlinks_are_what_the_reader_can_open(
+    api: Api, world: World, db: AsyncSession
+) -> None:
+    spec = await page(world.owner, world.general, "Spec", level_rank=0)
+    open_link = await linking(api, db, world, spec, "Open linker", 0)
+    await linking(api, db, world, spec, "Internal linker", 10)
+    await linking(api, db, world, spec, "Vault linker", 20)
+    shown = await board(world.owner, world.general, "Overview", level_rank=0)
+    await draw(world.owner, shown, card("page", spec["id"]))
+    readers = {
+        "owner": await token(api, world.owner),
+        "editor": await token(api, world.editor),
+        "viewer": await token(api, world.viewer, read_only=True),
+        "capped": await token(api, world.owner, max_level_rank=0),
+    }
+    found = {}
+    for name, secret in readers.items():
+        async with connect(secret) as client:
+            found[name] = await ok(client, "get_backlinks", id=spec["id"])
+    by_api = {}
+    for name, actor in (("owner", world.owner), ("editor", world.editor), ("viewer", world.viewer)):
+        by_api[name] = (await actor.client.get(f"/pages/{spec['id']}/backlinks")).json()
+    for name in ("owner", "editor", "viewer"):
+        assert [b["id"] for b in found[name].data["backlinks"]] == [b["id"] for b in by_api[name]]
+    titles_of = {name: {b["title"] for b in r.data["backlinks"]} for name, r in found.items()}
+    assert titles_of["owner"] == {"Open linker", "Internal linker", "Vault linker", "Overview"}
+    assert titles_of["editor"] == {"Open linker", "Internal linker", "Overview"}
+    assert titles_of["viewer"] == titles_of["capped"] == {"Open linker", "Overview"}
+    # What the reader cannot open leaves no trace: no title and no count.
+    for name in ("editor", "viewer", "capped"):
+        assert "Vault" not in found[name].dump()
+    assert "Internal" not in found["viewer"].dump()
+    kinds = {b["title"]: b["kind"] for b in found["owner"].data["backlinks"]}
+    assert kinds["Overview"] == "whiteboard"
+    assert kinds["Open linker"] == "doc"
+    assert [b["id"] for b in found["viewer"].data["backlinks"] if b["kind"] == "doc"] == [
+        open_link["id"]
+    ]
+
+
+async def test_a_page_in_the_trash_has_no_backlinks_to_read(api: Api, world: World) -> None:
+    spec = await page(world.owner, world.general, "Spec", level_rank=0)
+    assert (await world.owner.client.delete(f"/pages/{spec['id']}")).status_code == 204
+    async with connect(await token(api, world.owner)) as client:
+        refused = await call(client, "get_backlinks", id=spec["id"])
+    assert refused.error["code"] == "request.conflict"
+
+
 # --- History ------------------------------------------------------------------
 
 
@@ -452,6 +524,7 @@ async def test_a_revision_belongs_to_its_page_and_cannot_be_restored(
 
 
 READS = {
+    "get_backlinks": lambda page_id: {"id": page_id},
     "list_page_revisions": lambda page_id: {"id": page_id},
     "get_page_revision": lambda page_id: {"id": page_id, "revision_id": str(uuid.uuid4())},
 }
