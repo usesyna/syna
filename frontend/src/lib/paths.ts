@@ -62,7 +62,7 @@ export type SettingsSection =
   | 'bots'
 export type ProjectTab =
   'review' | 'memories' | 'automations' | 'sources' | 'health' | 'graph' | 'settings'
-export type AdminSection = 'sign-in' | 'status' | 'usage' | 'activity'
+export type AdminSection = 'sign-in' | 'status' | 'usage' | 'activity' | 'feedback'
 
 /**
  * The page to return to after signing in. Only paths of this app are accepted,

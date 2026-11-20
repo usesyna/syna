@@ -6,7 +6,8 @@
     "signIn": "Single sign-on",
     "status": "Status",
     "usage": "Usage",
-    "activity": "Activity"
+    "activity": "Activity",
+    "feedback": "Agent feedback"
   },
   "noContent": "Instance administration covers accounts and the server. It gives no access to the content of any workspace: that takes being a member of the workspace.",
   "forbidden": {
@@ -240,5 +241,45 @@
       "add": "Add provider",
       "save": "Save changes"
     }
+  },
+  "feedback": {
+    "title": "Agent feedback",
+    "lead": "What agents connected through MCP report about this server: a tool they missed, something that misbehaved, instructions that were unclear. The agents wrote it, so it is shown as plain text and never acted on.",
+    "filters": "Filters",
+    "kind": "Kind",
+    "anyKind": "Any kind",
+    "state": "State",
+    "kinds": {
+      "missing_tool": "Missing tool",
+      "bug": "Bug",
+      "unclear_instructions": "Unclear instructions",
+      "other": "Other"
+    },
+    "states": {
+      "open": "Open",
+      "done": "Done",
+      "all": "All"
+    },
+    "tool": "Tool",
+    "attempt": "Trying to",
+    "client": "Client",
+    "person": "Person",
+    "token": "Token",
+    "unknownClient": "Unknown client",
+    "removedPerson": "Removed account",
+    "removedToken": "Deleted token",
+    "sent": "Sent {{when}}",
+    "doneAt": "Done {{when}}",
+    "markDone": "Mark as done",
+    "markDoneLabel": "Mark the report as done: {{text}}",
+    "reopen": "Reopen",
+    "reopenLabel": "Reopen the report: {{text}}",
+    "marked": "Report marked as done",
+    "reopened": "Report reopened",
+    "more": "Show more",
+    "emptyOpenTitle": "Nothing waiting",
+    "emptyOpenBody": "No open report. Agents send one with give_feedback when a tool they need is missing or does not behave as described.",
+    "emptyTitle": "No report matches",
+    "emptyBody": "Change the filters to see more."
   }
 }

@@ -49,13 +49,13 @@ class UpdatedAtMixin:
     )
 
 
-def string_enum(enum_cls: type[enum.StrEnum], name: str) -> Enum:
+def string_enum(enum_cls: type[enum.StrEnum], name: str, length: int = 16) -> Enum:
     """String column restricted to the enum values by a CHECK constraint."""
     return Enum(
         enum_cls,
         name=name,
         native_enum=False,
-        length=16,
+        length=length,
         create_constraint=True,
         values_callable=lambda cls: [member.value for member in cls],
     )

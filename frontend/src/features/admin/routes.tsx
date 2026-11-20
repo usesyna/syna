@@ -26,6 +26,10 @@ export default {
           path: 'activity',
           lazy: async () => ({ Component: (await import('./ActivityPage')).ActivityPage }),
         },
+        {
+          path: 'feedback',
+          lazy: async () => ({ Component: (await import('./FeedbackPage')).FeedbackPage }),
+        },
       ],
     },
   ],

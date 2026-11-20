@@ -64,6 +64,9 @@ export function AdminPage({ title, lead, actions, children }: AdminPageProps) {
           <NavLink to={paths.admin('activity')} className={navTabClasses}>
             {t('nav.activity')}
           </NavLink>
+          <NavLink to={paths.admin('feedback')} className={navTabClasses}>
+            {t('nav.feedback')}
+          </NavLink>
         </nav>
       </div>
       <Page

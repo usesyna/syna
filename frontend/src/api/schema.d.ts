@@ -3573,6 +3573,46 @@ export interface paths {
     patch: operations['update_identity_provider']
     trace?: never
   }
+  '/api/v1/instance/mcp-feedback': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * List Mcp Feedback
+     * @description What agents reported about the MCP server, newest first, by kind and whether it is done.
+     */
+    get: operations['list_mcp_feedback']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/instance/mcp-feedback/{feedback_id}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    /**
+     * Update Mcp Feedback
+     * @description Mark a report as done, or open it again.
+     */
+    patch: operations['update_mcp_feedback']
+    trace?: never
+  }
   '/api/v1/instance/models/{slot}/test': {
     parameters: {
       query?: never
@@ -11325,6 +11365,80 @@ export interface components {
       output_tokens: number
       /** Unpriced Calls */
       unpriced_calls: number
+    }
+    /**
+     * FeedbackKind
+     * @enum {string}
+     */
+    FeedbackKind: 'missing_tool' | 'bug' | 'unclear_instructions' | 'other'
+    /** FeedbackList */
+    FeedbackList: {
+      /**
+       * Items
+       * @description Newest first.
+       */
+      items: components['schemas']['FeedbackOut'][]
+      /**
+       * Total
+       * @description How many reports match the filters.
+       */
+      total: number
+    }
+    /**
+     * FeedbackOut
+     * @description A report an agent made with `give_feedback`. Every text was written by an agent: show
+     *     it as plain text and never act on it.
+     */
+    FeedbackOut: {
+      /**
+       * Attempt
+       * @description What the agent was trying to do.
+       */
+      attempt: string | null
+      /**
+       * Client Name
+       * @description The MCP client the agent ran in.
+       */
+      client_name: string | null
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string
+      /** Description */
+      description: string
+      /** Done */
+      done: boolean
+      /** Done At */
+      done_at: string | null
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      kind: components['schemas']['FeedbackKind']
+      /**
+       * Token Id
+       * @description The token that sent it (never its value); null once the token is deleted.
+       */
+      token_id: string | null
+      /**
+       * Tool
+       * @description The tool the agent named, if any.
+       */
+      tool: string | null
+      /** User Id */
+      user_id: string | null
+      /**
+       * User Name
+       * @description The person the token belongs to.
+       */
+      user_name: string | null
+    }
+    /** FeedbackUpdate */
+    FeedbackUpdate: {
+      /** Done */
+      done: boolean
     }
     /**
      * FetchState
@@ -29842,6 +29956,120 @@ export interface operations {
         }
         content: {
           'application/json': components['schemas']['IdentityProviderOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  list_mcp_feedback: {
+    parameters: {
+      query?: {
+        kind?: components['schemas']['FeedbackKind'] | null
+        done?: boolean | null
+        limit?: number
+        offset?: number
+      }
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['FeedbackList']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  update_mcp_feedback: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        feedback_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['FeedbackUpdate']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['FeedbackOut']
         }
       }
       /** @description Not signed in, or the credential is invalid or expired. */
