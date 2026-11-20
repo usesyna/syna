@@ -18,11 +18,12 @@ a change of access up to the write stops it. A page changed since the preview ma
 proposal stale. :func:`discard` drops one, :func:`discard_pending_of_turn` those of a
 stopped turn. A proposal expires after :data:`EXPIRY`; expiry is read from the clock when a
 proposal is shown or confirmed.
+
 """
 
 import dataclasses
 import uuid
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Collection, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any, Literal
@@ -52,6 +53,7 @@ from syna.ask.schemas import (
     AskProposalEdits,
     AskProposalLevel,
     AskProposalNamed,
+    AskProposalOut,
     AskProposalPreview,
     AskProposalReaders,
     AskProposalRoleCount,
@@ -89,6 +91,8 @@ __all__ = [
     "discard_pending_of_turn",
     "editable",
     "list_proposals",
+    "of_turns",
+    "out",
     "propose",
 ]
 
@@ -1053,30 +1057,68 @@ async def _targets_readable(
     return True
 
 
+async def _shown(session: AsyncSession, principal: Principal, proposal: AskProposal) -> Shown:
+    narrowed = dataclasses.replace(principal, workspace_id=proposal.workspace_id)
+    rechecked = await recheck(session, narrowed, Provenance.load(proposal.provenance))
+    restricted = bool(rechecked.unreadable) or not await _targets_readable(
+        session, narrowed, proposal
+    )
+    state = proposal.status
+    if state == "pending" and _expired(proposal):
+        state = "expired"
+    return Shown(proposal, state, restricted)
+
+
 async def list_proposals(
     session: AsyncSession, principal: Principal, conversation_id: uuid.UUID
 ) -> list[Shown]:
     """The proposals of a conversation, each checked again against the person's access."""
     await conversations.get_conversation(session, principal, conversation_id)
-    found = list(
-        await session.scalars(
-            select(AskProposal)
-            .where(
-                AskProposal.conversation_id == conversation_id,
-                AskProposal.user_id == principal.user_id,
-            )
-            .order_by(AskProposal.created_at, AskProposal.id)
+    found = await session.scalars(
+        select(AskProposal)
+        .where(
+            AskProposal.conversation_id == conversation_id,
+            AskProposal.user_id == principal.user_id,
         )
+        .order_by(AskProposal.created_at, AskProposal.id)
     )
-    shown: list[Shown] = []
+    return [await _shown(session, principal, proposal) for proposal in found]
+
+
+async def of_turns(
+    session: AsyncSession, principal: Principal, turn_ids: Collection[uuid.UUID]
+) -> dict[uuid.UUID, list[Shown]]:
+    """The proposals of saved turns of the person, by turn, each checked again."""
+    if not turn_ids:
+        return {}
+    found = await session.scalars(
+        select(AskProposal)
+        .where(AskProposal.turn_id.in_(list(turn_ids)), AskProposal.user_id == principal.user_id)
+        .order_by(AskProposal.created_at, AskProposal.id)
+    )
+    shown: dict[uuid.UUID, list[Shown]] = {}
     for proposal in found:
-        narrowed = dataclasses.replace(principal, workspace_id=proposal.workspace_id)
-        rechecked = await recheck(session, narrowed, Provenance.load(proposal.provenance))
-        restricted = bool(rechecked.unreadable) or not await _targets_readable(
-            session, narrowed, proposal
-        )
-        state = proposal.status
-        if state == "pending" and _expired(proposal):
-            state = "expired"
-        shown.append(Shown(proposal, state, restricted))
+        shown.setdefault(proposal.turn_id, []).append(await _shown(session, principal, proposal))
     return shown
+
+
+def out(shown: Shown) -> AskProposalOut:
+    """A proposal as the person is shown it: only its status while ``restricted``."""
+    proposal = shown.proposal
+    restricted = shown.restricted
+    return AskProposalOut(
+        id=proposal.id,
+        conversation_id=proposal.conversation_id,
+        turn_id=proposal.turn_id,
+        tool=proposal.tool,
+        status=shown.status,
+        restricted=restricted,
+        arguments=None if restricted else proposal.arguments,
+        preview=None if restricted else AskProposalPreview.model_validate(proposal.preview),
+        editable=editable(proposal) if shown.status == "pending" else [],
+        level_floor=proposal.level_floor,
+        result=None if restricted else proposal.result,
+        expires_at=proposal.expires_at,
+        decided_at=proposal.decided_at,
+        created_at=proposal.created_at,
+    )
