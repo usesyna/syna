@@ -195,4 +195,20 @@ describe('folding a section', () => {
     expect(screen.getByRole('link', { name: /Plan/ })).toBeVisible()
     expect(screen.queryByRole('link', { name: /Roadmap/ })).toBeNull()
   })
+
+  it('works the same under a database row opened as a page', () => {
+    const { rerenderPage } = setup(host({ kind: 'row' }), {
+      children: [child({ title: 'Repro steps' })],
+      backlinks: [],
+    })
+    expect(screen.getByRole('region', { name: 'Sub-pages1' })).toHaveTextContent('Repro steps')
+
+    rerenderPage(host({ kind: 'row', show_subpages: false }))
+    expect(screen.queryByRole('heading')).toBeNull()
+  })
+
+  it('shows nothing under a row without sub-pages', () => {
+    setup(host({ kind: 'row' }), { children: [], backlinks: [] })
+    expect(screen.queryByRole('heading')).toBeNull()
+  })
 })
