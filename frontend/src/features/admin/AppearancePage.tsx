@@ -1,7 +1,7 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Check } from 'lucide-react'
 import type { ReactNode } from 'react'
-import { useId } from 'react'
+import { useEffect, useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import { api, unwrap } from '@/api/client'
 import { errorMessage } from '@/api/errors'
@@ -10,6 +10,8 @@ import type { InstanceInfo } from '@/api/hooks'
 import { ListLoading } from '@/components/ListLoading'
 import { LoadError } from '@/components/LoadError'
 import { cn } from '@/lib/cn'
+import { applyFontPair, FONT_PAIRS, loadFontPair } from '@/lib/fontPair'
+import type { FontPair } from '@/lib/fontPair'
 import { applyPalette, PALETTES } from '@/lib/palette'
 import type { Palette } from '@/lib/palette'
 import { useToast } from '@/lib/toast'
@@ -23,6 +25,9 @@ export function AppearancePage() {
       <div className="grid gap-10">
         <Section title={t('appearance.colour.title')} lead={t('appearance.colour.lead')}>
           <PalettePicker />
+        </Section>
+        <Section title={t('appearance.font.title')} lead={t('appearance.font.lead')}>
+          <FontPicker />
         </Section>
       </div>
     </AdminPage>
@@ -125,5 +130,83 @@ function Swatch({ palette, theme }: { palette: Palette; theme: 'light' | 'dark' 
         </span>
       </span>
     </span>
+  )
+}
+
+function FontPicker() {
+  const { t } = useTranslation('admin')
+  const instance = useInstance()
+  const queryClient = useQueryClient()
+  const notify = useToast()
+  const name = useId()
+  const save = useMutation({
+    mutationFn: (fontPair: FontPair) =>
+      unwrap(api.PATCH('/api/v1/instance/settings', { body: { font_pair: fontPair } })),
+    onSuccess: ({ font_pair }) => {
+      queryClient.setQueryData<InstanceInfo>(queryKeys.instance, (current) =>
+        current ? { ...current, font_pair } : current,
+      )
+      applyFontPair(font_pair)
+      notify({
+        title: t('appearance.font.saved', { name: t(`appearance.fonts.${font_pair}.name`) }),
+      })
+    },
+    onError: (error) => notify({ tone: 'error', title: errorMessage(error) }),
+  })
+
+  // The previews need every pair, so this page, and only this page, fetches them all.
+  useEffect(() => {
+    for (const pair of FONT_PAIRS) void loadFontPair(pair).catch(() => undefined)
+  }, [])
+
+  if (instance.isPending) return <ListLoading rows={2} />
+  if (instance.isError) return <LoadError error={instance.error} onRetry={instance.refetch} />
+  const current = save.isPending ? save.variables : instance.data.font_pair
+
+  return (
+    <div
+      role="radiogroup"
+      aria-label={t('appearance.font.title')}
+      aria-busy={save.isPending}
+      className="grid gap-3 sm:grid-cols-2"
+    >
+      {FONT_PAIRS.map((pair) => (
+        <label
+          key={pair}
+          className={cn(
+            'grid cursor-pointer content-start gap-2 rounded-md border border-border bg-surface p-3',
+            'transition-colors duration-(--duration-fast) ease-out hover:border-border-strong',
+            'has-checked:border-secondary has-checked:bg-secondary-soft',
+            'has-disabled:cursor-progress',
+            'has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-focus',
+          )}
+        >
+          <input
+            type="radio"
+            name={name}
+            value={pair}
+            checked={current === pair}
+            disabled={save.isPending}
+            onChange={() => save.mutate(pair)}
+            className="sr-only"
+          />
+          <span className="flex items-center justify-between gap-2 text-sm font-medium">
+            <span>
+              {t(`appearance.fonts.${pair}.name`)}
+              <span className="ml-2 font-normal text-fg-muted">
+                {t(`appearance.fonts.${pair}.families`)}
+              </span>
+            </span>
+            {current === pair ? <Check aria-hidden className="size-4 text-secondary-text" /> : null}
+          </span>
+          <span data-font-preview={pair} className="grid gap-1 text-fg">
+            <span className="font-display text-2xl leading-tight font-semibold tracking-heading">
+              {t('appearance.font.sampleHeading')}
+            </span>
+            <span className="text-md text-fg-muted">{t('appearance.font.sampleText')}</span>
+          </span>
+        </label>
+      ))}
+    </div>
   )
 }

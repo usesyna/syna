@@ -25,6 +25,9 @@
         // The instance palette of the last visit, confirmed from /instance once the app loads.
         var p = localStorage.getItem('syna.palette')
         if (p && /^[a-z]+$/.test(p)) document.documentElement.dataset.palette = p
+        // The instance font pair of the last visit, confirmed from /instance once the app loads.
+        var f = localStorage.getItem('syna.font')
+        if (f && /^[a-z]+$/.test(f)) document.documentElement.dataset.font = f
         var c = localStorage.getItem('syna.themeColor')
         if (c && /^#[0-9a-f]{6}$/i.test(c)) {
           document.querySelector('meta[name="theme-color"]').setAttribute('content', c)

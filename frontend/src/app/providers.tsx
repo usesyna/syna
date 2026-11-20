@@ -5,6 +5,7 @@ import { isApiError, onTwoStepRequired, onUnauthorized } from '@/api/client'
 import { queryKeys, useInstance } from '@/api/hooks'
 import { TooltipProvider } from '@/components/ui/Tooltip'
 import { UploadsProvider } from '@/features/files/UploadsProvider'
+import { applyFontPair } from '@/lib/fontPair'
 import { applyPalette } from '@/lib/palette'
 import { ThemeProvider } from '@/lib/theme'
 import { Toaster } from '@/lib/toast'
@@ -49,7 +50,7 @@ export function Providers({ children }: { children: ReactNode }) {
   return (
     <ThemeProvider>
       <QueryClientProvider client={queryClient}>
-        <PaletteSync />
+        <AppearanceSync />
         <TooltipProvider delayDuration={400} skipDelayDuration={200}>
           <Toaster>
             <UploadsProvider>{children}</UploadsProvider>
@@ -60,11 +61,16 @@ export function Providers({ children }: { children: ReactNode }) {
   )
 }
 
-/** Follows the palette of the instance; the inline script of index.html already set the last one. */
-function PaletteSync() {
-  const palette = useInstance().data?.palette
+/** Follows the palette and font pair of the instance; the inline script of index.html already set the last ones. */
+function AppearanceSync() {
+  const instance = useInstance().data
+  const palette = instance?.palette
+  const fontPair = instance?.font_pair
   useEffect(() => {
     if (palette) applyPalette(palette)
   }, [palette])
+  useEffect(() => {
+    if (fontPair) applyFontPair(fontPair)
+  }, [fontPair])
   return null
 }
