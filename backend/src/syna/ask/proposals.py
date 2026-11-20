@@ -895,10 +895,20 @@ def _edited(proposal: AskProposal, edits: AskProposalEdits) -> Json:
 async def _lock_grants(
     session: AsyncSession, principal: Principal, stored: Provenance, target: Target
 ) -> None:
-    """Until the write's call ends, what deciding where it may go rests on: for a place, the
-    projects of the target and of the inputs, against a change of their visibility; for a
-    conversation, the person's membership and then the conversation, as posting locks them,
+    """Until the write's call ends, what deciding where it may go rests on: the projects of
+    the inputs, and of a place, against a change of their visibility; then, for a
+    conversation, the person's membership and the conversation, as posting locks them,
     against a change of its people."""
+    project_ids = {s.project_id for s in stored.sources.values() if s.project_id is not None}
+    if isinstance(target, Place):
+        project_ids.add(target.project_id)
+    if project_ids:
+        await session.execute(
+            select(Project.id)
+            .where(Project.id.in_(project_ids))
+            .order_by(Project.id)
+            .with_for_update(read=True, key_share=True)
+        )
     if isinstance(target, InConversation):
         workspace_id = await session.scalar(
             select(Conversation.workspace_id).where(Conversation.id == target.conversation_id)
@@ -910,15 +920,6 @@ async def _lock_grants(
                 .where(Conversation.id == target.conversation_id)
                 .with_for_update(key_share=True)
             )
-        return
-    project_ids = {target.project_id}
-    project_ids |= {s.project_id for s in stored.sources.values() if s.project_id is not None}
-    await session.execute(
-        select(Project.id)
-        .where(Project.id.in_(project_ids))
-        .order_by(Project.id)
-        .with_for_update(read=True, key_share=True)
-    )
 
 
 def _hold(

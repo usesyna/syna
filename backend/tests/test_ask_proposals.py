@@ -7,6 +7,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 from sqlalchemy import insert, select, update
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.ask import proposals
@@ -615,6 +616,50 @@ async def test_a_source_project_made_private_inside_the_write_stops_it(
     assert response.status_code == 409, response.text
     assert response.json()["code"] == "ask.proposal_outdated"
     assert await _page_ids(db, "Summary") == []
+
+
+async def test_a_message_derived_from_a_project_keeps_it_from_turning_private_until_posted(
+    db: AsyncSession, api: Api, world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The visibility of a source's project is checked when the message is stored, and stays
+    as it was until it is: a change of it waits for the post."""
+    from syna.mcp import tools
+
+    ops = await api.create_project(world.owner, world.acme, "Ops")
+    await add_to_project(world.owner, ops["id"], world.editor)
+    source = await create_page(world.owner, ops["id"], "Runbook", level_rank=10)
+    direct = await open_direct(world.editor, world.acme, world.owner)
+    conversation = await _conversation(db, world.editor, world.acme)
+    proposed = await _propose(
+        world.editor,
+        conversation,
+        "post_message",
+        {"conversation_id": direct["id"], "text": "The runbook changed."},
+        [(Page, uuid.UUID(source["id"]))],
+    )
+    spec = tools.TOOLS["post_message"]
+    probed: list[str] = []
+
+    async def probe_first(call, args):
+        async with SessionLocal() as session:
+            try:
+                await session.execute(
+                    select(Project.id)
+                    .where(Project.id == uuid.UUID(ops["id"]))
+                    .with_for_update(nowait=True)
+                )
+                probed.append("free")
+            except OperationalError:
+                probed.append("locked")
+            await session.rollback()
+        return await spec.handler(call, args)
+
+    monkeypatch.setitem(tools.TOOLS, "post_message", dataclasses.replace(spec, handler=probe_first))
+
+    response = await _apply(world.editor, conversation, proposed.proposal.id)
+
+    assert response.status_code == 200, response.text
+    assert probed == ["locked"]
 
 
 # --- What the person may change -----------------------------------------------------------
