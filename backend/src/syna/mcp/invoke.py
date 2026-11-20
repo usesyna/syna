@@ -9,7 +9,7 @@ again before its result leaves (``syna.mcp.authorization``). A refusal of any ki
 """
 
 import logging
-from collections.abc import Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -110,11 +110,14 @@ async def invoke(
     arguments: Mapping[str, Any] | None,
     *,
     client_name: str | None = None,
+    before: Callable[[tools.Call], Awaitable[None]] | None = None,
 ) -> Invocation:
     """Call the tool ``name`` with ``arguments`` as ``principal``, for ``actor``.
 
     ``client_name`` is the name the MCP client gives itself; the assistant calls as
-    ``tools.ASSISTANT_CLIENT_NAME``."""
+    ``tools.ASSISTANT_CLIENT_NAME``. ``before`` runs in the call, right before the tool:
+    the rows it loads are checked again with the call's final check (under its locks for
+    a write), and a ``ToolError`` it raises refuses the call."""
     spec = next((s for s in tools.available(principal) if s.name == name), None)
     if spec is None:
         return Invocation(
@@ -136,6 +139,8 @@ async def invoke(
         call = tools.Call(session, principal, client_name, spec.name, actor)
         try:
             await tools.start(call)
+            if before is not None:
+                await before(call)
             outcome = await spec.handler(call, args)
             # Whatever the tool is (a read, a write, a dry run of one), what it returns
             # leaves only if the call is still allowed it now; a write under its locks.
