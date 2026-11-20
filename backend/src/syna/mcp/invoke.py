@@ -1,0 +1,176 @@
+"""Calling a tool, apart from the MCP transport.
+
+The MCP server (``syna.mcp.server``) calls a tool with the principal of a token, and
+the assistant with the principal of the browser session of the person who asked it.
+Both go through :func:`invoke`: the tool is looked up among those the principal may
+call, its arguments validated, and it runs in a database session of its own, checked
+again before its result leaves (``syna.mcp.authorization``). A refusal of any kind is a
+:class:`~syna.mcp.tools.ToolError` with a stable code; nothing is raised.
+"""
+
+import logging
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from typing import Any
+
+from fastapi import HTTPException, status
+from pydantic import ValidationError
+from sqlalchemy import update
+
+from syna.auth.models import PersonalAccessToken
+from syna.auth.principal import Principal
+from syna.db import SessionLocal
+
+# The tools, registered when their modules are imported: the knowledge tools of
+# ``syna.mcp.tools`` first (every area imports it), then one module per area.
+from syna.mcp import conversations as _conversations  # noqa: F401
+from syna.mcp import databases as _databases  # noqa: F401
+from syna.mcp import feedback as _feedback  # noqa: F401
+from syna.mcp import pages as _pages  # noqa: F401
+from syna.mcp import tools
+from syna.mcp import whiteboards as _whiteboards  # noqa: F401
+
+logger = logging.getLogger(__name__)
+
+# The state Postgres gives the transaction it ends to settle a deadlock.
+DEADLOCK = "40P01"
+
+# (class, primary key) -> the access columns of a content row, as the call loaded it.
+type Loaded = dict[tuple[type, Any], dict[str, Any]]
+
+
+@dataclass(frozen=True, slots=True)
+class Invocation:
+    """What a call ended with: its outcome, or its refusal, and the content rows it loaded
+    or followed (``Authorization.loaded``) as it answered."""
+
+    outcome: tools.Outcome | None
+    error: tools.ToolError | None = None
+    loaded: Loaded = field(default_factory=dict)
+
+    @property
+    def code(self) -> str | None:
+        return self.error.code if self.error is not None else None
+
+
+def _tool_error(code: str, message: str, params: dict[str, Any] | None = None) -> tools.ToolError:
+    error = tools.ToolError(code, message)
+    error.params = params or {}
+    return error
+
+
+_GENERIC_CODES = {
+    status.HTTP_400_BAD_REQUEST: "request.invalid",
+    status.HTTP_403_FORBIDDEN: "permission.denied",
+    status.HTTP_409_CONFLICT: "request.conflict",
+    status.HTTP_422_UNPROCESSABLE_CONTENT: "request.invalid",
+    status.HTTP_429_TOO_MANY_REQUESTS: "request.throttled",
+}
+
+
+def _from_http_error(exc: HTTPException, spec: tools.ToolSpec) -> tools.ToolError:
+    """A refusal of a service as a tool error: its code when it has one, one by status otherwise."""
+    code = getattr(exc, "code", None)
+    if code is None:
+        if exc.status_code == status.HTTP_404_NOT_FOUND:
+            code = f"{spec.target}.not_found"
+        else:
+            code = _GENERIC_CODES.get(exc.status_code, "request.failed")
+    return _tool_error(code, str(exc.detail), getattr(exc, "params", None))
+
+
+def _invalid_arguments(exc: ValidationError) -> tools.ToolError:
+    errors = [
+        {"loc": ".".join(str(part) for part in error["loc"]), "message": error["msg"]}
+        for error in exc.errors()
+    ]
+    summary = "; ".join(f"{error['loc'] or 'arguments'}: {error['message']}" for error in errors)
+    return _tool_error(
+        "request.invalid", f"The arguments are not valid ({summary})", {"errors": errors}
+    )
+
+
+async def _refusal_unless_revoked(call: tools.Call, refusal: tools.ToolError) -> tools.ToolError:
+    """A refusal may quote what is stored (a property's name): it leaves, like a result, only
+    while the call is still allowed what it started with, the content it loaded included."""
+    if refusal.code.startswith("auth."):
+        return refusal
+    try:
+        await tools.still_authorized(call, rolled_back=True)
+    except tools.ToolError as exc:
+        await call.session.rollback()
+        return exc
+    return refusal
+
+
+async def invoke(
+    principal: Principal,
+    name: str,
+    arguments: Mapping[str, Any] | None,
+    *,
+    client_name: str | None = None,
+) -> Invocation:
+    """Call the tool ``name`` with ``arguments`` as ``principal``; ``client_name`` is the
+    name the MCP client gives itself."""
+    spec = next((s for s in tools.available(principal) if s.name == name), None)
+    if spec is None:
+        return Invocation(
+            None,
+            _tool_error(
+                "tool.not_found",
+                f"No tool named {name!r} is available to this token: list the tools again.",
+            ),
+        )
+    try:
+        args = spec.arguments.model_validate(arguments or {})
+    except ValidationError as exc:
+        return Invocation(None, _invalid_arguments(exc))
+    outcome: tools.Outcome | None = None
+    error: tools.ToolError | None = None
+    async with SessionLocal() as session:
+        call = tools.Call(session, principal, client_name, spec.name)
+        try:
+            await tools.start(call)
+            outcome = await spec.handler(call, args)
+            # Whatever the tool is (a read, a write, a dry run of one), what it returns
+            # leaves only if the call is still allowed it now; a write under its locks.
+            await tools.still_authorized(call, writes=spec.writes)
+        except tools.ToolError as exc:
+            await session.rollback()
+            outcome, error = None, await _refusal_unless_revoked(call, exc)
+        except HTTPException as exc:
+            await session.rollback()
+            outcome, error = None, await _refusal_unless_revoked(call, _from_http_error(exc, spec))
+        except Exception as exc:
+            await session.rollback()
+            outcome = None
+            if getattr(getattr(exc, "orig", None), "sqlstate", None) == DEADLOCK:
+                # Calls and the changes of a person's access take their locks in one
+                # order, so none is expected to cross; whatever the database ended in a
+                # deadlock all the same wrote nothing and can be made again.
+                error = _tool_error(
+                    "server.busy",
+                    "Another change ran at the same time: nothing was written, try again.",
+                )
+            else:
+                logger.exception("MCP tool %s failed", spec.name)
+                error = _tool_error(
+                    "server.error", "Something went wrong on the server; try again later."
+                )
+        if error is not None and call.committed:
+            # A room committed the change with its audit entry: it happened, whatever
+            # failed after. The answer says so by id and version, nothing else.
+            outcome, error = call.committed[-1], None
+        loaded = dict(call.authorization.loaded)
+        await session.commit()
+        if principal.token_id is not None:
+            # After the commit, in a transaction of its own: calls with one token hold
+            # its row together until they commit, and a call that wrote the row while
+            # holding it would wait for the others while they wait for it.
+            await session.execute(
+                update(PersonalAccessToken)
+                .where(PersonalAccessToken.id == principal.token_id)
+                .values(mcp_calls=PersonalAccessToken.mcp_calls + 1)
+            )
+            await session.commit()
+    return Invocation(outcome, error, loaded)
