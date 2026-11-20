@@ -319,7 +319,7 @@ async def calculate(
     (and ``spec.filter``, see :class:`~syna.databases.query.QuerySpec`). ``used``
     receives the rows it was made from, as :func:`~syna.databases.query.query` does.
     """
-    compiled = await plan(session, principal, found, spec)
+    compiled = await plan(session, principal, found, spec, track=used is not None)
     schema, computer = compiled.schema, compiled.computer
     if used is not None:
         await used.count(session, compiled.matching)

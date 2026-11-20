@@ -742,6 +742,31 @@ async def test_a_saved_answer_holds_the_files_it_named(
     assert (turn["withheld"], turn["answer"]) == (True, None)
 
 
+async def test_a_count_filtered_on_related_rows_holds_them(
+    db: AsyncSession, world: World, agent: ScriptedAgent
+) -> None:
+    """Which rows a condition on a relation's emptiness matches depends on the related rows the
+    reader reads: a count filtered so is left out when one of them is above the ceiling."""
+    deals = await create_database(world.admin, world.general, "Deals", level_rank=20)
+    merger = await create_row(world.admin, deals, "Merger with Northwind")
+    tasks = await create_database(world.admin, world.general, "Tasks", level_rank=0)
+    relation = await add_property(world.admin, tasks, "Deal", "relation", database_id=deals["id"])
+    task = await create_row(world.admin, tasks, "Prepare the call")
+    await create_row(world.admin, tasks, "Book the room")
+    await update_row(world.admin, task, {relation["id"]: [merger["id"]]})
+    await _ceiling(world)
+    related = {"property": relation["id"], "operator": "is_not_empty"}
+
+    await _left_out(
+        agent,
+        world.admin,
+        world.acme,
+        ("calculate_database", {"database_id": tasks["id"], "filter": related}),
+    )
+
+    assert "1 rows" not in json.dumps(agent.requests)
+
+
 # --- When agent mode does not run ---------------------------------------------------------------
 
 
