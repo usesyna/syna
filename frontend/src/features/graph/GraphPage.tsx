@@ -563,7 +563,9 @@ export function GraphPage() {
           show={
             mode === 'focus'
               ? loaded < total && Boolean(more.hasNextPage)
-              : (phoneAll || phoneNodes.length <= PHONE_LIST) && loaded < total
+              : mode === 'project' &&
+                (phoneAll || phoneNodes.length <= PHONE_LIST) &&
+                loaded < total
           }
           loading={mode === 'focus' ? more.isFetchingNextPage : overview.loadingAll}
           onMore={() => (mode === 'focus' ? void more.fetchNextPage() : overview.showAll())}

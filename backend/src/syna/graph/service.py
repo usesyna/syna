@@ -684,7 +684,8 @@ async def _nodes(session: AsyncSession, r: _Reader, keys: Iterable[Key]) -> dict
             select(
                 MemoryItem.id,
                 MemoryItem.title,
-                MemoryItem.body,
+                # Only the start of a body can become a label: a body can be a million characters.
+                func.left(MemoryItem.body, 4 * LABEL_LENGTH).label("body"),
                 MemoryItem.kind,
                 MemoryItem.item_type,
                 MemoryItem.project_id,

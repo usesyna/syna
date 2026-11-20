@@ -17,7 +17,7 @@ from syna.audiences import service as audiences
 from syna.connections.models import Connection, ConnectionScope
 from syna.graph import service
 from syna.memory import service as memory
-from syna.memory.content import SourceItem
+from syna.memory.content import SourceItem, excerpt
 from syna.memory.models import FactOrigin, MemoryItem
 from syna.messaging import tasks as messaging_tasks
 
@@ -162,6 +162,22 @@ async def test_a_page_links_cites_and_has_an_author(world: World, scene: Scene) 
     assert as_owner["total_neighbours"] == 6
     assert (f"page:{scene.hidden_page}", a, "links") in edges(as_owner)
     assert (a, f"item:{scene.private}", "cites") in edges(as_owner)
+
+
+async def test_an_untitled_node_is_named_by_the_start_of_its_body(
+    world: World, scene: Scene, db: AsyncSession
+) -> None:
+    body = "Renewal\n\nof the   contract " + "with Acme and its terms. " * 4000
+    fact = await memory.create_fact(
+        db, None, body=body, evidence_ids=[uuid.UUID(scene.s1)], origin=FactOrigin.AUTO
+    )
+    await db.commit()
+
+    graph = await around(world.editor, world, f"item:{scene.s1}")
+
+    labels = {node["id"]: node["label"] for node in graph["nodes"]}
+    assert labels[f"item:{fact.id}"] == excerpt(body, service.LABEL_LENGTH)
+    assert labels[f"item:{fact.id}"].startswith("Renewal of the contract with Acme")
 
 
 async def test_an_item_has_evidence_parents_and_its_connection(world: World, scene: Scene) -> None:
