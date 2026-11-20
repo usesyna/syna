@@ -238,6 +238,7 @@ export function AskPage() {
     mode: turn.mode,
     turn,
     steps: turn.steps,
+    proposals: turn.proposals,
   }))
   if (live.live) views.push({ ...live.live, turn: null })
 

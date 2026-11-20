@@ -28,7 +28,7 @@ import { useToast } from '@/lib/toast'
 import { AgentSteps } from './AgentSteps'
 import { AnswerText } from './AnswerText'
 import { citedNumbers, plainAnswer } from './answer'
-import type { AskSource, AskTurn, Vote } from './api'
+import type { AskProposal, AskSource, AskTurn, Vote } from './api'
 import { useFeedback } from './api'
 import { askPaths } from './paths'
 import { useSourceTargets } from './sourceLinks'
@@ -49,6 +49,8 @@ export interface TurnView {
   turn: AskTurn | null
   /** Agent mode: the tools the assistant called. */
   steps?: StepView[]
+  /** The changes proposed in this turn, by the assistant or from the answer's actions. */
+  proposals?: AskProposal[]
 }
 
 export interface TurnContext {
