@@ -217,6 +217,21 @@ async def test_a_mention_is_pushed_without_its_text_and_decrypts(
     assert "May 4" not in json.dumps(data)
 
 
+async def test_a_push_comes_in_the_language_of_the_person(
+    db: AsyncSession, world: World, service: PushService
+) -> None:
+    subscription, private = device()
+    await subscribe(world.admin, subscription)
+    await world.admin.client.patch("/auth/me", json={"language": "it"})
+    channel = await create_channel(world.editor, world.general, "lancio")
+    await join(world.admin, channel)
+    await post(world.editor, channel, f"{mention(world.admin)} ci sei?")
+    assert await run_push(db, world.admin) == 1
+    [request] = service.requests
+    data = json.loads(decrypt(request.content, private, subscription["keys"]["auth"]))
+    assert data["title"] == "Editor ti ha menzionato in #lancio"
+
+
 async def test_no_push_to_people_in_the_app_or_who_lost_access(
     db: AsyncSession, world: World, service: PushService
 ) -> None:

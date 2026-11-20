@@ -271,6 +271,13 @@ def _phrase(language: str, kind: str) -> str:
     return PHRASES[language].get(kind, _TEXT[language]["default_phrase"])
 
 
+def headline(language: str, who: str | None, kind: str, place: str | None) -> str:
+    """``Giulia Rossi ti ha menzionato in #lancio``: the title of a push notification."""
+    text = _TEXT[language]
+    where = text["in"].format(place=place) if place else ""
+    return f"{who or text['someone']} {_phrase(language, kind)}{where}"
+
+
 def _time_zone(name: str) -> ZoneInfo:
     try:
         return ZoneInfo(name)

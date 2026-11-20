@@ -40,14 +40,14 @@ from sqlalchemy import delete, func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from syna import crypto, jobs, net, permissions, realtime
+from syna import crypto, jobs, mail, net, permissions, realtime
 from syna.auth.models import User, UserSession
 from syna.auth.principal import Principal, principal_of_user
 from syna.config import get_settings
 from syna.db import SessionLocal
 from syna.errors import ApiError
 from syna.notifications import channels, preferences, registry, service, webpush
-from syna.notifications.email import PHRASES
+from syna.notifications.email import headline
 from syna.notifications.models import Notification, PushSubscription
 
 logger = logging.getLogger("syna.notifications")
@@ -294,10 +294,13 @@ registry.add_delivery(schedule)
 
 
 def _payload(
-    notification: Notification, shown: registry.Rendered, actor: str | None, detail: str
+    notification: Notification,
+    shown: registry.Rendered,
+    actor: str | None,
+    detail: str,
+    language: str,
 ) -> dict[str, Any]:
-    where = f" in {shown.place}" if shown.place else ""
-    title = f"{actor or 'Someone'} {PHRASES.get(notification.kind, 'notified you')}{where}"
+    title = headline(language, actor, notification.kind, shown.place)
     body = (shown.excerpt or "")[:BODY_LENGTH] if detail == "full" else ""
     return {
         "title": title[:120],
@@ -369,10 +372,11 @@ async def _send(session: AsyncSession, user_id: uuid.UUID, notification_ids: lis
     latest: dict[tuple[str, uuid.UUID], Notification] = {}
     for row in rows:
         latest[(row.source_type, row.source_id)] = row
+    language = mail.language_of(user.language)
     sent = 0
     for row in latest.values():
         detail = await preferences.detail(session, chosen, row.workspace_id)
-        data = _payload(row, shown[row.id], names.get(row.actor_id), detail)
+        data = _payload(row, shown[row.id], names.get(row.actor_id), detail, language)
         for device in devices:
             sent += await _push(session, device, data, data["tag"])
     return sent
