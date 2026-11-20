@@ -48,9 +48,13 @@ async def copy_database(
     parent_id: uuid.UUID | None,
     title: str,
     with_rows: bool,
-) -> tuple[Page, int, Mapping[str, str]]:
-    """Copy a simple database; returns the new page, how many rows were copied and the new id
-    of each view (by the id of the original).
+) -> tuple[Page, Mapping[uuid.UUID, uuid.UUID], Mapping[str, str]]:
+    """Copy a simple database; returns the new page, the new id of each row copied (by the id
+    of the original, in order) and the new id of each view (by the id of the original).
+
+    The body of a row is not copied here: it can show a database or a view that is copied in
+    the same go, and must point at its copy. The caller copies the bodies once it has every
+    mapping (:func:`syna.pages.service.copy_content`).
 
     The caller checked that the database is simple and that it reads every row it copies.
     """
@@ -110,7 +114,7 @@ async def copy_database(
         metadata={"project_id": page.project_id, "level_rank": page.level_rank},
         payload={"title": title},
     )
-    copied = 0
+    copied: dict[uuid.UUID, uuid.UUID] = {}
     if with_rows:
         copied = await _copy_rows(
             session, principal, source, DatabaseAccess(page, access, database, principal)
@@ -120,9 +124,9 @@ async def copy_database(
 
 async def _copy_rows(
     session: AsyncSession, principal: Principal, source: DatabaseAccess, target: DatabaseAccess
-) -> int:
-    """Copy the rows of a database one after the other, in their order: title, icon, values,
-    level and body."""
+) -> dict[uuid.UUID, uuid.UUID]:
+    """Copy the rows of a database one after the other, in their order: title, icon, values
+    and level, without the body. Returns the new id of each row by the id of the original."""
     schema = Schema(target.database.properties)
     found = await session.execute(
         select(Page, DatabaseRow)
@@ -130,7 +134,7 @@ async def _copy_rows(
         .where(Page.parent_id == source.id, Page.trashed_at.is_(None))
         .order_by(DatabaseRow.position.asc().nulls_last(), Page.id)
     )
-    count = 0
+    copied: dict[uuid.UUID, uuid.UUID] = {}
     for row_page, row in found.all():
         values = await rows.copyable_values(session, principal, schema, row.values)
         row_id = await rows.create_row(
@@ -143,9 +147,8 @@ async def _copy_rows(
             level_rank=row_page.level_rank,
             full_width=row_page.full_width,
         )
-        await pages.copy_content(session, row_page.id, row_id, editor_id=target.access.user_id)
-        count += 1
-    return count
+        copied[row_page.id] = row_id
+    return copied
 
 
 def schema_of(found: DatabaseAccess) -> Schema:

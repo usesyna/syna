@@ -655,6 +655,51 @@ async def test_the_list_of_child_pages_is_an_empty_block_and_names_only_served_p
     assert "Internal" not in json.dumps(served["content"])
 
 
+async def test_a_callout_is_public_with_its_text_and_its_tone_only(
+    world: World, anonymous: AsyncClient
+) -> None:
+    await allow(world)
+    root = await page(world.owner, world.general, "Root", level_rank=0)
+
+    def callout(tone: str, *inline: dict, **extra: str) -> dict:
+        return {
+            "type": "blockContainer",
+            "attrs": {"id": str(uuid.uuid4())},
+            "content": [
+                {"type": "callout", "attrs": {"tone": tone, **extra}, "content": list(inline)}
+            ],
+        }
+
+    await store(
+        root["id"],
+        callout(
+            "warning",
+            t("Mind the "),
+            t("gap", {"type": "bold"}),
+            onclick="steal()",
+            url="https://evil.example.com",
+            backgroundColor="red",
+        ),
+        callout("decision", t("Shipped")),
+        callout("sparkle", t("Unknown tone")),
+    )
+    token = (await publish(world.owner, root["id"]))["link"]["token"]
+    served = (await read(anonymous, token)).json()
+
+    blocks = served["content"]["content"][0]["content"]
+    shown = [block["content"][0] for block in blocks]
+    assert [(node["type"], node["attrs"]) for node in shown] == [
+        ("callout", {"tone": "warning"}),
+        ("callout", {"tone": "decision"}),
+        ("callout", {"tone": "note"}),
+    ]
+    assert shown[0]["content"] == [t("Mind the "), t("gap", {"type": "bold"})]
+    assert shown[1]["content"] == [t("Shipped")]
+    dumped = json.dumps(served).lower()
+    for gone in ("onclick", "evil", "backgroundcolor", "sparkle"):
+        assert gone not in dumped, gone
+
+
 async def test_pages_and_files_added_after_publishing_wait_for_a_new_confirmation(
     world: World, anonymous: AsyncClient
 ) -> None:
