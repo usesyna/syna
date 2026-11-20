@@ -157,8 +157,8 @@ function TurnBody({
     )
   }
 
-  // The same four places as a finished answer (text, notes, actions, sources), so that
-  // when it is done nothing below the text moves: the actions take the space kept for them.
+  // The same line of sources as a finished answer, so that when it is done nothing
+  // below the text moves: the actions arrive at the end of that line.
   if (view.phase === 'writing') {
     const cited = citedNumbers(view.text)
     return (
@@ -174,8 +174,6 @@ function TurnBody({
             }
           />
         )}
-        {null}
-        {view.mode === 'answer' ? <div aria-hidden className="mt-4 h-(--control-xs)" /> : null}
         {view.sources?.length ? (
           <Sources
             sources={view.sources}
@@ -235,7 +233,9 @@ function TurnBody({
         >
           {t('withheld.body')}
         </Notice>
-        {turn.sources.length ? <Sources sources={turn.sources} {...sourcesProps} /> : null}
+        {turn.sources.length ? (
+          <Sources sources={turn.sources} defaultOpen {...sourcesProps} />
+        ) : null}
       </>
     )
   }
@@ -245,8 +245,7 @@ function TurnBody({
       <>
         <AnswerText text={turn.answer ?? ''} {...answerProps} />
         {notes}
-        <AnswerActions turn={turn} context={context} />
-        <Sources sources={turn.sources} {...sourcesProps} />
+        <AnswerFooter turn={turn} context={context} {...sourcesProps} />
       </>
     )
   }
@@ -439,7 +438,19 @@ function NoModel({
   )
 }
 
-function AnswerActions({ turn, context }: { turn: AskTurn; context: TurnContext }) {
+/** The line under an answer: its sources, folded, then copy and the votes. */
+function AnswerFooter({
+  turn,
+  context,
+  ...sourcesProps
+}: {
+  turn: AskTurn
+  context: TurnContext
+  turnKey: string
+  active: number | null
+  onActive: (number: number | null) => void
+  onOpen: (source: AskSource) => void
+}) {
   const { t } = useTranslation('ask')
   const notify = useToast()
   const { shareLink } = useSourceTargets()
@@ -467,8 +478,8 @@ function AnswerActions({ turn, context }: { turn: AskTurn; context: TurnContext 
     }
   }
 
-  return (
-    <div className="mt-4 flex flex-wrap items-center gap-x-1 gap-y-2 text-fg-subtle anim-fade">
+  const tools = (
+    <div className="flex items-center gap-x-0.5 text-fg-subtle anim-fade">
       <IconButton
         size="xs"
         label={t('actions.copy')}
@@ -507,7 +518,7 @@ function AnswerActions({ turn, context }: { turn: AskTurn; context: TurnContext 
             }}
           />
         </PopoverAnchor>
-        <PopoverContent align="start" className="w-80 p-3">
+        <PopoverContent align="end" className="w-80 p-3">
           <form
             onSubmit={(event) => {
               event.preventDefault()
@@ -552,7 +563,18 @@ function AnswerActions({ turn, context }: { turn: AskTurn; context: TurnContext 
           </form>
         </PopoverContent>
       </Popover>
-      <span role="status" className="ml-1.5 text-xs">
+    </div>
+  )
+
+  return (
+    <>
+      <Sources
+        sources={turn.sources}
+        note={turn.model ? t('turn.model', { model: turn.model }) : undefined}
+        tools={tools}
+        {...sourcesProps}
+      />
+      <p role="status" className="mt-1 text-right text-xs text-fg-subtle empty:mt-0">
         {thanks === 'up'
           ? t('feedback.thanksUp')
           : thanks === 'down'
@@ -560,13 +582,7 @@ function AnswerActions({ turn, context }: { turn: AskTurn; context: TurnContext 
               ? t('feedback.thanksDownLogged')
               : t('feedback.thanksDown')
             : null}
-      </span>
-      {turn.model ? (
-        <span className="ml-auto inline-flex items-center gap-1 text-xs">
-          <Info aria-hidden className={iconXs} />
-          {t('turn.model', { model: turn.model })}
-        </span>
-      ) : null}
-    </div>
+      </p>
+    </>
   )
 }
