@@ -275,6 +275,17 @@ INTERNAL_TOOLS = {
     "duplicate_page",
     "trash_page",
     "restore_page",
+    "set_workspace_icon",
+    "set_project_icon",
+    "create_project",
+    "rename_project",
+    # Syna's own review inbox.
+    "list_review_items",
+    "approve_fact",
+    "reject_fact",
+    # The sources that feed a project, read only.
+    "list_sources",
+    "get_source",
     "list_trash",
     "get_backlinks",
     "give_feedback",

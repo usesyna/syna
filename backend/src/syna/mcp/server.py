@@ -92,6 +92,18 @@ when you write a page back.
 Whiteboards: list_whiteboards for the boards of a project, get_whiteboard for the elements \
 and the text of one; with a read-write token you also create and organise boards and draw \
 on them (add_whiteboard_elements, add_whiteboard_diagram).
+Workspaces and projects: with a read-write token you also set the icon of the workspaces \
+and projects you administer (set_workspace_icon, set_project_icon: a standard emoji, or none \
+to remove it), rename a project you administer (rename_project) and, as an owner or admin of \
+a workspace, create a project there (create_project, with the workspace's default level and \
+visibility: you cannot choose them).
+Review inbox: list_review_items shows the facts that wait for approval in the projects \
+where you can edit, with the sources they rest on; with a read-write token you approve or \
+reject them (approve_fact, reject_fact). An approved fact stays unverified: only a person \
+verifies a fact.
+Sources: list_sources and get_source (read only) tell how the sources that feed a project \
+are doing: state, when they last succeeded, when they run next and their last error in plain \
+language. No secret comes with them and no tool changes a source.
 Conversations, only with a token created with the conversations option: list_conversations \
 (unread_only for what its person missed), read_conversation, search_messages; with a \
 read-write token you take part as that person: post, edit and delete their own messages, \
