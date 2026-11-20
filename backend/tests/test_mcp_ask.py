@@ -257,3 +257,20 @@ async def test_a_token_revoked_while_the_model_answers_gets_nothing(
     assert result.error["code"] == "auth.invalid_token"
     assert "north tower" not in result.dump()
     assert "Falcon nesting" not in result.dump()
+
+
+async def test_ask_tells_the_model_who_the_token_belongs_to(
+    api: Api, world: World, fake: FakeChat
+) -> None:
+    fake.reply = "[ABOUT_YOU] You are Viewer, a viewer of Acme."
+
+    async with connect(await token(api, world.viewer, read_only=True)) as client:
+        result = await ok(client, "ask", question="Who am I?", workspace_id=world.acme)
+
+    assert result.data["outcome"] == "answered"
+    assert result.data["sources"] == []
+    [body] = fake.calls()
+    system = body["messages"][0]["content"]
+    assert "Name: Viewer" in system
+    assert 'Role in the workspace "Acme": viewer' in system
+    assert world.viewer.email not in system

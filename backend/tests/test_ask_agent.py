@@ -8,6 +8,7 @@ tools (answer mode, the rewriting of a follow-up) and embeddings go to the fakes
 
 import dataclasses
 import json
+import re
 import uuid
 from collections.abc import Callable
 
@@ -1498,3 +1499,38 @@ def test_the_allow_list_has_no_tool_that_changes_access() -> None:
     assert not ask_agent.READ_TOOLS & {"list_page_revisions", "get_page_revision"}
     assert not ask_agent.READ_TOOLS & {"list_mentions", "list_my_threads"}
     assert dataclasses.is_dataclass(ask_agent.AgentTurn)
+
+
+async def test_agent_mode_knows_the_asker_and_answers_about_them_without_a_citation(
+    world: World, agent: ScriptedAgent
+) -> None:
+    await world.editor.client.patch("/auth/me", json={"language": "it"})
+    agent.script = ["[ABOUT_YOU] Sei Editor, editor del progetto General."]
+
+    events = await ask_stream(world.editor.client, "Chi sono?", project_id=world.general)
+
+    result = _result(events)
+    assert (result["mode"], result["outcome"]) == ("agent", "answered")
+    assert result["answer"] == "Sei Editor, editor del progetto General."
+    assert result["sources"] == []
+    [request] = agent.requests
+    system = request["messages"][0]["content"]
+    [block] = re.findall(
+        r"<about-the-person-asking>\n(.*?)\n</about-the-person-asking>", system, re.DOTALL
+    )
+    assert "Name: Editor" in block
+    assert "Preferred language: it" in block
+    assert 'Role in the workspace "Acme": editor' in block
+    assert 'Role in the project "General": editor' in block
+    assert world.editor.email not in json.dumps(request)
+    assert "about-the-person-asking" not in request["messages"][1]["content"]
+
+
+async def test_agent_mode_still_needs_a_citation_without_the_profile_mark(
+    world: World, agent: ScriptedAgent
+) -> None:
+    agent.script = ["The falcon nests on the north tower."]
+
+    events = await ask_stream(world.editor.client, "Chi sono?", workspace_id=world.acme)
+
+    assert _result(events)["outcome"] == "not_covered"

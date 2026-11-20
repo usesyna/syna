@@ -1,0 +1,152 @@
+"""What Ask Syna is told about the person asking (``syna.ask.asker``)."""
+
+import re
+import uuid
+from datetime import UTC, datetime
+
+import pytest
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from syna.ask import asker, service
+from syna.db import SessionLocal
+
+from .ask_support import FAST_MODEL, FakeChat, ask, install_models
+from .conftest import World
+from .search_support import note, run_jobs
+
+NEST = "The falcon nests on the north tower of the castle."
+BLOCK = re.compile(r"<about-the-person-asking>\n(.*?)\n</about-the-person-asking>", re.DOTALL)
+
+
+@pytest.fixture
+def fake(monkeypatch: pytest.MonkeyPatch) -> FakeChat:
+    return install_models(monkeypatch)
+
+
+@pytest.fixture
+async def falcon(db: AsyncSession, world: World, fake: FakeChat) -> None:
+    await note(db, world.owner, world.general, "Falcon nesting", NEST, level_rank=0)
+    await run_jobs()
+
+
+def block_of(body: dict) -> str:
+    [found] = BLOCK.findall(body["messages"][0]["content"])
+    return found
+
+
+async def prepare(world: World) -> None:
+    editor = world.editor.client
+    assert (await editor.patch("/auth/me", json={"language": "it"})).status_code == 200
+    response = await editor.patch("/notifications/settings", json={"time_zone": "Europe/Rome"})
+    assert response.status_code == 200, response.text
+
+
+async def test_the_answer_prompt_carries_the_person_and_the_role_in_the_scope(
+    world: World, fake: FakeChat, falcon: None
+) -> None:
+    await prepare(world)
+    fake.reply = "It nests on the north tower [1]."
+
+    await ask(world.editor.client, "Where does the falcon nest?", project_id=world.general)
+
+    [body] = fake.calls()
+    lines = block_of(body).splitlines()
+    assert lines[0] == "Name: Editor"
+    assert lines[1] == "Preferred language: it"
+    assert lines[2] == "Time zone: Europe/Rome"
+    assert re.fullmatch(r"Current date and time: \d{4}-\d\d-\d\d \d\d:\d\d \(\w+day\)", lines[3])
+    assert lines[4] == 'Role in the workspace "Acme": editor'
+    assert lines[5] == 'Role in the project "General": editor'
+    assert len(lines) == 6
+    system = body["messages"][0]["content"]
+    assert '"I", "me", "my"' in system
+    assert "language of the question" in system
+    # The block is trusted data: it is not in the user message with the sources.
+    assert "about-the-person-asking" not in body["messages"][1]["content"]
+
+
+async def test_the_block_holds_no_email_no_clearance_and_nobody_else(
+    world: World, fake: FakeChat, falcon: None
+) -> None:
+    await ask(world.editor.client, "Where does the falcon nest?", workspace_id=world.acme)
+
+    [body] = fake.calls()
+    block = block_of(body)
+    assert "Role in the project" not in block
+    for other in (world.owner, world.admin, world.viewer):
+        assert other.email.split("@")[0] not in block.lower()
+    assert world.editor.email not in json_of(body)
+    assert "clearance" not in block.lower()
+
+
+def json_of(body: dict) -> str:
+    return "\n".join(message["content"] for message in body["messages"])
+
+
+async def test_a_follow_up_rewrite_gets_the_block(
+    world: World, fake: FakeChat, falcon: None
+) -> None:
+    await prepare(world)
+    fake.reply = "It nests on the north tower [1]."
+    first = await ask(world.editor.client, "Where does the falcon nest?", workspace_id=world.acme)
+    fake.rewrite = "Where does the falcon of the castle nest?"
+
+    await ask(world.editor.client, "And mine?", conversation_id=first["conversation_id"])
+
+    [rewrite] = fake.calls(FAST_MODEL)
+    system = rewrite["messages"][0]["content"]
+    assert service.REWRITE_PROMPT in system
+    assert "Name: Editor" in block_of(rewrite)
+    assert 'Role in the workspace "Acme": editor' in block_of(rewrite)
+    assert world.editor.email not in json_of(rewrite)
+
+
+async def test_who_am_i_is_answered_from_the_block_without_a_citation(
+    world: World, fake: FakeChat
+) -> None:
+    await prepare(world)
+    fake.reply = "[ABOUT_YOU] You are Editor, an editor of Acme."
+
+    turn = await ask(world.editor.client, "Chi sono?", workspace_id=world.acme)
+
+    assert turn["outcome"] == "answered"
+    assert turn["answer"] == "You are Editor, an editor of Acme."
+    assert turn["sources"] == []
+    assert "Name: Editor" in block_of(fake.calls()[0])
+
+
+async def test_an_uncited_answer_without_the_profile_mark_is_still_not_covered(
+    world: World, fake: FakeChat, falcon: None
+) -> None:
+    fake.reply = "The falcon nests on the north tower."
+
+    turn = await ask(world.editor.client, "Who am I?", workspace_id=world.acme)
+
+    assert turn["outcome"] == "not_covered"
+    assert turn["answer"] == service.NOT_COVERED_TEXT
+
+
+async def test_other_questions_without_sources_still_make_no_model_call(
+    world: World, fake: FakeChat
+) -> None:
+    turn = await ask(world.editor.client, "Refund policy for enterprise?", workspace_id=world.acme)
+
+    assert turn["outcome"] == "not_covered"
+    assert fake.calls() == []
+
+
+async def test_the_block_without_a_time_zone_or_language_says_so(world: World) -> None:
+    async with SessionLocal() as session:
+        text = await asker.about(
+            session,
+            world.viewer.principal,
+            workspace_ids=[uuid.UUID(world.acme)],
+            now=datetime(2026, 11, 20, 23, 30, tzinfo=UTC),
+        )
+
+    assert text is not None
+    assert "Preferred language: not set" in text
+    assert "Time zone: UTC" in text
+    assert "Current date and time: 2026-11-20 23:30 (Friday)" in text
+    assert 'Role in the workspace "Acme": viewer' in text
+    assert "@" not in text

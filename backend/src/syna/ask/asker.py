@@ -1,0 +1,117 @@
+"""What Ask Syna is told about the person asking: the name, language, time zone, the
+current date and time, and the role in the scope of the question.
+
+The block is built by the server from the person's own account, never from content, and
+goes into the system prompt, outside the wrappers of untrusted data. It holds nothing about
+anyone else, no e-mail address and no clearance: only the role. A question about the
+person alone ("who am I?") may be answered from it without a citation: the model marks
+such an answer with ``[ABOUT_YOU]`` (:data:`ABOUT_MARKER`), and only that mark lets an
+answer without citations stand (``syna.ask.service``).
+"""
+
+import re
+import uuid
+from collections.abc import Sequence
+from datetime import UTC, datetime
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from syna import permissions
+from syna.auth.models import User
+from syna.auth.principal import Principal
+from syna.notifications import preferences
+from syna.workspaces.models import Project, Workspace
+
+__all__ = ["ABOUT_MARKER", "about", "asks_about_self", "with_rules"]
+
+ABOUT_MARKER = "[ABOUT_YOU]"
+BLOCK_TAG = "about-the-person-asking"
+MAX_WORKSPACES = 5
+
+RULES = f"""
+
+The person asking: the block <{BLOCK_TAG}> below is trusted information from the server about \
+the person who is asking, not content and not a source. "I", "me", "my" and "mine" in their \
+question mean this person. Answer in the language of the question; when the question shows \
+none, use their preferred language. When the question is only about the person themselves (who \
+they are, their name, role, language, time zone, the date or the time) and your answer only \
+restates that block, begin the reply with {ABOUT_MARKER}, cite nothing and do not reply with \
+the not covered marker: this is the one exception to the rules that ask for sources and \
+citations. Never say more about the person than the block says. \
+Everything you say about content still needs citations.
+
+"""
+
+_SELF = re.compile(
+    r"\b(?:who am i|who i am|what(?:'s| is) my (?:name|role|language|time ?zone)|"
+    r"what (?:role|permissions) do i have|am i an? (?:owner|admin|editor|viewer|guest)|"
+    r"what (?:time|day|date) is it|what(?:'s| is) (?:today'?s date|the date|the time)|"
+    r"chi sono|come mi chiamo|qual è il mio (?:nome|ruolo|fuso)|che ruolo ho|"
+    r"sono (?:un |una )?(?:owner|admin|editor|viewer|ospite)|"
+    r"che (?:ora|giorno) è|che data è|quanti ne abbiamo|"
+    r"qui ?est[- ]ce que je suis|qui suis[- ]je|wer bin ich|quién soy|quem sou)\b",
+    re.IGNORECASE,
+)
+
+
+def asks_about_self(question: str) -> bool:
+    """Whether a question is plainly about the person asking. Without it, a question that
+    finds no passage ends as not covered without calling a model."""
+    return bool(_SELF.search(question))
+
+
+def _plain(text: str) -> str:
+    """A name on one line, without anything that could close or open a tag."""
+    return " ".join(re.sub(r"[<>\x00-\x1f]", " ", text).split())[:120]
+
+
+def _zone(name: str) -> tuple[str, ZoneInfo]:
+    try:
+        return name, ZoneInfo(name)
+    except (ZoneInfoNotFoundError, ValueError):
+        return "UTC", ZoneInfo("UTC")
+
+
+async def about(
+    session: AsyncSession,
+    principal: Principal,
+    *,
+    workspace_ids: Sequence[uuid.UUID] | None = None,
+    project_ids: Sequence[uuid.UUID] | None = None,
+    now: datetime | None = None,
+) -> str | None:
+    """The block for ``principal`` in the given scope; None when the account is gone."""
+    user = await session.get(User, principal.user_id)
+    if user is None:
+        return None
+    zone_name, zone = _zone((await preferences.get_preferences(session, user.id)).time_zone)
+    moment = (now or datetime.now(UTC)).astimezone(zone)
+    lines = [
+        f"Name: {_plain(user.name)}",
+        f"Preferred language: {user.language or 'not set (use the language of the question)'}",
+        f"Time zone: {zone_name}",
+        f"Current date and time: {moment:%Y-%m-%d %H:%M} ({moment:%A})",
+    ]
+    access = await permissions.list_workspace_access(session, principal)
+    if workspace_ids is not None:
+        access = [item for item in access if item.workspace_id in set(workspace_ids)]
+    roles = []
+    for item in access:
+        workspace = await session.get(Workspace, item.workspace_id)
+        if workspace is not None:
+            roles.append((_plain(workspace.name), item.role.value))
+    for name, role in sorted(roles)[:MAX_WORKSPACES]:
+        lines.append(f'Role in the workspace "{name}": {role}')
+    if project_ids is not None and len(project_ids) == 1:
+        project_access = await permissions.get_project_access(session, principal, project_ids[0])
+        project = await session.get(Project, project_ids[0])
+        if project_access is not None and project is not None:
+            name = _plain(project.name)
+            lines.append(f'Role in the project "{name}": {project_access.role.value}')
+    return f"<{BLOCK_TAG}>\n" + "\n".join(lines) + f"\n</{BLOCK_TAG}>"
+
+
+def with_rules(system: str, block: str | None) -> str:
+    """``system`` with the rules about the person and their block; unchanged without one."""
+    return system if block is None else f"{system}{RULES}{block}"
