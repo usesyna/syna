@@ -47,6 +47,9 @@ class Invocation:
     outcome: tools.Outcome | None
     error: tools.ToolError | None = None
     loaded: Loaded = field(default_factory=dict)
+    # (class, primary key) of the content rows the outcome shows without loading them
+    # (search hits, the conversations of messages found), read again by the call's checks.
+    shown: frozenset[tuple[type, Any]] = frozenset()
 
     @property
     def code(self) -> str | None:
@@ -88,6 +91,17 @@ def _invalid_arguments(exc: ValidationError) -> tools.ToolError:
     return _tool_error(
         "request.invalid", f"The arguments are not valid ({summary})", {"errors": errors}
     )
+
+
+def _shown(call: tools.Call) -> frozenset[tuple[type, Any]]:
+    """The rows read again by id before the result left: content it shows unloaded."""
+    shown: set[tuple[type, Any]] = set()
+    for query, rows, _ in call.authorization.rechecks:
+        [*columns] = query.column_descriptions
+        if len(columns) != 1 or columns[0]["name"] != "id" or columns[0]["entity"] is None:
+            continue
+        shown.update((columns[0]["entity"], (row[0],)) for row in rows)
+    return frozenset(shown)
 
 
 async def _refusal_unless_revoked(call: tools.Call, refusal: tools.ToolError) -> tools.ToolError:
@@ -172,6 +186,7 @@ async def invoke(
             # failed after. The answer says so by id and version, nothing else.
             outcome, error = call.committed[-1], None
         loaded = dict(call.authorization.loaded)
+        shown = _shown(call) if error is None else frozenset()
         await session.commit()
         if principal.token_id is not None:
             # After the commit, in a transaction of its own: calls with one token hold
@@ -183,4 +198,4 @@ async def invoke(
                 .values(mcp_calls=PersonalAccessToken.mcp_calls + 1)
             )
             await session.commit()
-    return Invocation(outcome, error, loaded)
+    return Invocation(outcome, error, loaded, shown)
