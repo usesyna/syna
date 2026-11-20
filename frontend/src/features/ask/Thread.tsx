@@ -13,11 +13,9 @@ const FOLLOW_SLACK = 72
  */
 export function Thread({ views, context }: { views: TurnView[]; context: TurnContext }) {
   return (
-    <div className="grid gap-12">
-      {views.map((view, index) => (
-        <div key={view.key} className={index ? 'border-t border-border pt-10' : undefined}>
-          <Turn view={view} context={context} />
-        </div>
+    <div className="grid gap-6">
+      {views.map((view) => (
+        <Turn key={view.key} view={view} context={context} />
       ))}
     </div>
   )

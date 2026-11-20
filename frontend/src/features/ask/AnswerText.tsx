@@ -21,17 +21,17 @@ interface AnswerTextProps {
   className?: string
 }
 
-// The same marks as a chat message, at the size of an answer.
+// The same marks as a chat message, dense enough to read many answers in a row.
 const prose = cn(
-  'text-lg leading-relaxed text-fg break-words [overflow-wrap:anywhere]',
+  'text-md leading-relaxed text-fg break-words [overflow-wrap:anywhere]',
   '[&>*:first-child]:mt-0 [&_p]:mt-3 [&_ul]:mt-3 [&_ol]:mt-3 [&_pre]:mt-3 [&_blockquote]:mt-3 [&_table]:mt-3',
   '[&_ul]:list-disc [&_ol]:list-decimal [&_ul]:pl-5 [&_ol]:pl-5 [&_li]:mt-1.5 [&_li::marker]:text-fg-subtle [&_li_ul]:mt-1.5 [&_li_ol]:mt-1.5',
   '[&_strong]:font-semibold [&_del]:text-fg-muted',
   '[&_code]:rounded-xs [&_code]:bg-muted [&_code]:px-1 [&_code]:py-px [&_code]:font-mono [&_code]:text-[0.88em]',
   '[&_pre]:overflow-x-auto [&_pre]:rounded-sm [&_pre]:border [&_pre]:border-border [&_pre]:bg-subtle [&_pre]:px-3 [&_pre]:py-2 [&_pre]:text-sm [&_pre_code]:bg-transparent [&_pre_code]:p-0',
   '[&_blockquote]:border-l-2 [&_blockquote]:border-border-strong [&_blockquote]:pl-3 [&_blockquote]:text-fg-muted',
-  '[&_h1,&_h2,&_h3,&_h4,&_h5,&_h6]:mt-4 [&_h1,&_h2,&_h3,&_h4,&_h5,&_h6]:font-semibold [&_h1,&_h2,&_h3,&_h4,&_h5,&_h6]:text-lg',
-  '[&_table]:block [&_table]:overflow-x-auto [&_table]:text-base [&_td]:border [&_td]:border-border [&_td]:px-2 [&_td]:py-1 [&_th]:border [&_th]:border-border [&_th]:bg-subtle [&_th]:px-2 [&_th]:py-1 [&_th]:text-left [&_th]:font-semibold',
+  '[&_h1,&_h2,&_h3,&_h4,&_h5,&_h6]:mt-5 [&_h1,&_h2,&_h3,&_h4,&_h5,&_h6]:font-display [&_h1,&_h2,&_h3,&_h4,&_h5,&_h6]:text-lg [&_h1,&_h2,&_h3,&_h4,&_h5,&_h6]:leading-snug [&_h1,&_h2,&_h3,&_h4,&_h5,&_h6]:font-semibold [&_h1,&_h2,&_h3,&_h4,&_h5,&_h6]:tracking-heading',
+  '[&_table]:block [&_table]:overflow-x-auto [&_table]:text-sm [&_td]:border [&_td]:border-border [&_td]:px-2 [&_td]:py-1 [&_th]:border [&_th]:border-border [&_th]:bg-subtle [&_th]:px-2 [&_th]:py-1 [&_th]:text-left [&_th]:text-xs [&_th]:font-semibold [&_th]:text-fg-muted',
 )
 
 /**

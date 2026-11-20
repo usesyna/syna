@@ -308,7 +308,7 @@ export function AskPage() {
         )}
       </TopBarSlot>
 
-      <div className="mx-auto w-full max-w-[calc(var(--measure)+4rem)] flex-1 px-4 pt-6 pb-10 sm:px-8 sm:pt-10">
+      <div className="mx-auto w-full max-w-[calc(var(--measure)+4rem)] flex-1 px-4 pt-5 pb-10 sm:px-8 sm:pt-6">
         <ServiceNotice kind="model.ask" workspace={workspace} className="mb-6" />
         {notFound ? (
           <EmptyState

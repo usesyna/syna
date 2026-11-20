@@ -61,7 +61,16 @@ export interface TurnContext {
   onOpenSource: (source: AskSource) => void
 }
 
-export function Turn({ view, context }: { view: TurnView; context: TurnContext }) {
+export function Turn({
+  view,
+  context,
+  extra,
+}: {
+  view: TurnView
+  context: TurnContext
+  /** A further row under the answer, such as a change the answer proposes. */
+  extra?: ReactNode
+}) {
   const { t } = useTranslation('ask')
   const [active, setActive] = useState<number | null>(null)
   const headingId = `${view.key}-question`
@@ -78,26 +87,31 @@ export function Turn({ view, context }: { view: TurnView; context: TurnContext }
       aria-busy={view.phase === 'searching' || view.phase === 'writing' || undefined}
       className="scroll-mt-6"
     >
-      <h2
-        id={headingId}
-        className="font-display text-2xl leading-snug font-semibold tracking-heading text-balance whitespace-pre-line text-fg"
-      >
-        {view.question}
-      </h2>
-      {searchedFor ? (
-        <p className="mt-1.5 text-sm text-fg-subtle">
-          {t('turn.searchedFor')} <q className="text-fg-muted">{searchedFor}</q>
-        </p>
-      ) : null}
-      {view.mode === 'sources_only' && outcome !== 'not_covered' ? (
-        <p className="mt-1.5 inline-flex items-center gap-1.5 text-sm text-fg-subtle">
-          <ListChecks aria-hidden className={iconSm} />
-          {t('turn.sourcesOnlyAsked')}
-        </p>
-      ) : null}
+      {/* The question: on the right, in a quiet pine block. */}
+      <div className="flex flex-col items-end gap-1">
+        <h2
+          id={headingId}
+          className="max-w-4/5 rounded-lg rounded-br-xs bg-secondary-soft px-3 py-2 text-md leading-snug text-pretty whitespace-pre-line text-fg max-sm:max-w-11/12"
+        >
+          {view.question}
+        </h2>
+        {searchedFor ? (
+          <p className="max-w-4/5 truncate text-xs text-fg-subtle max-sm:max-w-11/12">
+            {t('turn.searchedFor')} <q className="text-fg-muted">{searchedFor}</q>
+          </p>
+        ) : null}
+        {view.mode === 'sources_only' && outcome !== 'not_covered' ? (
+          <p className="inline-flex items-center gap-1.5 text-xs text-fg-subtle">
+            <ListChecks aria-hidden className={iconXs} />
+            {t('turn.sourcesOnlyAsked')}
+          </p>
+        ) : null}
+      </div>
 
-      <div className="mt-4">
+      {/* The answer: on the left, without a frame. */}
+      <div className="-mx-3 mt-3 rounded-md px-3 py-2">
         <TurnBody view={view} context={context} active={active} onActive={setActive} />
+        {extra}
       </div>
     </article>
   )
@@ -285,7 +299,7 @@ function TurnBody({
  */
 function Writing({ label }: { label: string }) {
   return (
-    <p className="text-lg leading-relaxed text-fg-subtle">
+    <p className="text-md leading-relaxed text-fg-subtle">
       {label}
       <span
         aria-hidden
