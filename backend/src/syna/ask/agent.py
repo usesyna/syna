@@ -53,12 +53,13 @@ Trust rules
   as ``ask.agent.tool``.
 """
 
+import dataclasses
 import logging
 import re
 import secrets
 import time
 import uuid
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncIterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
@@ -253,6 +254,25 @@ def _mcp() -> tuple[Any, Any]:
 def known(name: str) -> bool:
     """Whether the chat has a tool of this name: one it reads with or one it proposes."""
     return name in READ_TOOLS or name in proposals.WRITE_TOOLS
+
+
+def _as_read(row: ContentRow, loaded: Mapping[tuple[type, Any], Mapping[str, Any]]) -> Source:
+    """The source a row a call loaded stands for, where it was when the call read it (its
+    project, level and audience then): lowered or opened since, it still counts as read."""
+    source = source_of(row)
+    values = loaded.get((type(row), (row.id,)))
+    if not values:
+        return source
+    changes: dict[str, Any] = {}
+    if "project_id" in values:
+        changes["project_id"] = values["project_id"]
+    if "level_rank" in values:
+        changes["level_rank"] = values["level_rank"]
+    if "audience_id" in values:
+        # A channel keeps its audience when made public: it restricts only while private.
+        private = values.get("is_private", True)
+        changes["audience_id"] = values["audience_id"] if private else None
+    return dataclasses.replace(source, **changes)
 
 
 def label(name: str) -> str:
@@ -575,8 +595,8 @@ class AgentTurn:
         rows = await self._rows(set(invocation.loaded) | set(invocation.shown))
         behind = self._behind(invocation.computed)
         result = Provenance()
-        if rows is not None:
-            result.add(*rows)
+        for row in rows or ():
+            result.note(_as_read(row, invocation.loaded))
         for source in behind:
             result.note(source)
         if rows is None or (await within_ceiling(self.session, result, self.workspace_id)).left_out:
@@ -588,7 +608,7 @@ class AgentTurn:
         if error is not None:
             # What a refusal may quote is held like a result, and cited by nothing.
             for row in rows:
-                self.held.note(source_of(row))
+                self.held.note(_as_read(row, invocation.loaded))
             return (
                 error.code,
                 f"Error {error.code}: {error.message}",
@@ -600,7 +620,7 @@ class AgentTurn:
         new: list[AskSource] = []
         legend = []
         for row in rows:
-            source = source_of(row)
+            source = _as_read(row, invocation.loaded)
             self.held.note(source)
             number = self.numbers.get(source.key)
             if number is None:

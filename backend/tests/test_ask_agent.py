@@ -767,6 +767,38 @@ async def test_a_count_filtered_on_related_rows_holds_them(
     assert "1 rows" not in json.dumps(agent.requests)
 
 
+async def test_what_a_refusal_loaded_counts_at_the_level_it_was_read_at(
+    db: AsyncSession, world: World, agent: ScriptedAgent, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A refusal quoting a database read at level 20 is left out, even once the database was
+    lowered right after the call."""
+    database = await create_database(world.admin, world.general, "Deals", level_rank=20)
+    price = await add_property(world.admin, database, "Northwind price", "number")
+    await _ceiling(world)
+    original = mcp_invoke.invoke
+
+    async def then_lowered(*args, **kwargs):
+        invocation = await original(*args, **kwargs)
+        async with SessionLocal() as session:
+            await session.execute(
+                update(Page).where(Page.id == uuid.UUID(database["id"])).values(level_rank=0)
+            )
+            await session.commit()
+        return invocation
+
+    monkeypatch.setattr(mcp_invoke, "invoke", then_lowered)
+    bad = {"property": price["id"], "operator": "contains", "value": "x"}
+
+    await _left_out(
+        agent,
+        world.admin,
+        world.acme,
+        ("query_database", {"database_id": database["id"], "filter": bad}),
+    )
+
+    assert "Northwind" not in json.dumps(agent.requests)
+
+
 # --- When agent mode does not run ---------------------------------------------------------------
 
 
