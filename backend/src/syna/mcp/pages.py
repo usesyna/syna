@@ -14,7 +14,9 @@ from typing import Any
 
 from pydantic import Field
 
+from syna import permissions
 from syna.db import after_outer_commit
+from syna.mcp import content
 from syna.mcp.tools import (
     Arguments,
     Call,
@@ -23,6 +25,7 @@ from syna.mcp.tools import (
     Outcome,
     PageIcon,
     _audit_write,
+    _lines,
     _page_line,
     _page_summary,
     tool,
@@ -42,6 +45,12 @@ async def _fresh(call: Call, page_id: uuid.UUID) -> Page:
 
 async def _names(call: Call, page: Page) -> Names:
     return await Names.load(call.session, [page.workspace_id], [page.project_id])
+
+
+def _others(page_ids: list[uuid.UUID], page_id: uuid.UUID) -> list[str]:
+    """The sub-pages a change took along, named in its audit entry: it is listed only to
+    who can read every one of them."""
+    return [str(other) for other in page_ids if other != page_id]
 
 
 def _recheck_after_commit(call: Call, page_ids: list[uuid.UUID]) -> None:
@@ -148,9 +157,135 @@ async def move_page(call: Call, args: MovePage) -> Outcome:
         target_id=args.id,
         from_project_id=origin[0],
         from_parent_page_id=origin[1],
+        page_ids=_others(affected, args.id),
     )
     page = await _fresh(call, args.id)
     names = await _names(call, page)
     return Outcome(
         {"page": _page_summary(page, names)}, f"Moved the page: {_page_line(page, names)}"
+    )
+
+
+# --- Trash ---------------------------------------------------------------------
+
+
+class PageRef(Arguments):
+    id: Id
+
+
+@tool(
+    "trash_page",
+    PageRef,
+    target="page",
+    writes=True,
+    description=(
+        "Move a page you can edit, with its sub-pages and the whiteboards under it, to the "
+        "trash of its project, where they stay for 30 days before they are deleted for good; "
+        "restore_page takes them back. A page whose sub-pages you cannot all open stays where "
+        "it is."
+    ),
+)
+async def trash_page(call: Call, args: PageRef) -> Outcome:
+    found = await service.get_page(
+        call.session, call.principal, args.id, Role.EDITOR, in_trash=False
+    )
+    trashed = await service.trash_page(call.session, found)
+    _recheck_after_commit(call, trashed)
+    await _audit_write(
+        call,
+        workspace_id=found.page.workspace_id,
+        target_type="page",
+        target_id=args.id,
+        page_ids=_others(trashed, args.id),
+    )
+    page = await _fresh(call, args.id)
+    names = await _names(call, page)
+    return Outcome(
+        {"page": _page_summary(page, names), "in_trash": True, "trashed_pages": len(trashed)},
+        f"Moved to the trash with {len(trashed) - 1} sub-pages: {_page_line(page, names)}",
+    )
+
+
+@tool(
+    "restore_page",
+    PageRef,
+    target="page",
+    writes=True,
+    description=(
+        "Take a page out of the trash (list_trash lists them) together with the sub-pages "
+        "trashed with it. When the page it was under is still in the trash, it comes back at "
+        "the top level of its project; a row comes back only with its database."
+    ),
+)
+async def restore_page(call: Call, args: PageRef) -> Outcome:
+    found = await service.get_page(
+        call.session, call.principal, args.id, Role.EDITOR, in_trash=True
+    )
+    restored = await service.restore_page(call.session, found)
+    await _audit_write(
+        call,
+        workspace_id=found.page.workspace_id,
+        target_type="page",
+        target_id=args.id,
+        page_ids=_others(restored, args.id),
+    )
+    page = await _fresh(call, args.id)
+    names = await _names(call, page)
+    return Outcome(
+        {"page": _page_summary(page, names), "restored_pages": len(restored)},
+        f"Restored with {len(restored) - 1} sub-pages: {_page_line(page, names)}",
+    )
+
+
+class ListTrash(Arguments):
+    project_id: Id
+    offset: int = Field(
+        default=0, ge=0, le=100_000, description="next_offset of the previous call."
+    )
+    limit: int = Field(default=100, ge=1, le=200)
+
+
+@tool(
+    "list_trash",
+    ListTrash,
+    target="project",
+    description=(
+        "List the pages in the trash of a project where you can write, newest first: one entry "
+        "per page trashed with its sub-pages, with when it is deleted for good. restore_page "
+        "takes one back. Whiteboards in the trash are listed by list_whiteboards."
+    ),
+)
+async def list_trash(call: Call, args: ListTrash) -> Outcome:
+    access = await permissions.require_project_access(
+        call.session, call.principal, args.project_id, Role.EDITOR
+    )
+    trashed = await service.list_trash(call.session, call.principal, access.project_id)
+    window = trashed[args.offset : args.offset + args.limit]
+    more = len(trashed) > args.offset + args.limit
+    names = await Names.load(call.session, [access.workspace_id], [access.project_id])
+    out = [
+        {
+            "id": item.id,
+            "uri": content.page_uri(item.id),
+            "kind": item.kind,
+            "title": item.title,
+            "icon": item.icon,
+            "level": names.level(access.workspace_id, item.level_rank),
+            "trashed_at": item.trashed_at,
+            "purge_at": item.purge_at,
+            "untrusted": True,
+        }
+        for item in window
+    ]
+    lines = [
+        f"- {item.title or '(untitled)'} [{item.kind}, trashed {item.trashed_at:%Y-%m-%d}, "
+        f"deleted for good {item.purge_at:%Y-%m-%d}] {content.page_uri(item.id)}"
+        for item in window
+    ]
+    next_offset = args.offset + args.limit if more else None
+    if next_offset is not None:
+        lines.append(f"(More: call again with offset={next_offset}.)")
+    return Outcome(
+        {"pages": out, "project_id": access.project_id, "next_offset": next_offset},
+        _lines("Pages in the trash:", lines, "The trash holds no page that you can open."),
     )

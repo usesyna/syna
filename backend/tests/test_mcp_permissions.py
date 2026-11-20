@@ -272,6 +272,9 @@ INTERNAL_TOOLS = {
     "update_page",
     "set_page_icon",
     "move_page",
+    "trash_page",
+    "restore_page",
+    "list_trash",
     # Syna's own databases.
     "list_databases",
     "get_database",

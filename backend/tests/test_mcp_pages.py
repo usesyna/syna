@@ -13,8 +13,8 @@ from .mcp_support import call, connect, ok
 from .test_mcp_conversations import revoke
 from .test_whiteboards_nesting import page
 
-READ_TOOLS: set[str] = set()
-WRITE_TOOLS = {"set_page_icon", "move_page"}
+READ_TOOLS = {"list_trash"}
+WRITE_TOOLS = {"set_page_icon", "move_page", "trash_page", "restore_page"}
 
 
 @pytest.fixture(autouse=True)
@@ -212,6 +212,129 @@ async def test_a_move_that_widens_the_audience_is_left_to_a_person(api: Api, wor
     )
 
 
+# --- Trash --------------------------------------------------------------------
+
+
+async def test_pages_are_trashed_listed_and_restored(api: Api, world: World) -> None:
+    team = await page(world.editor, world.general, "Team", level_rank=0)
+    child = await page(world.editor, world.general, "Child", level_rank=0, parent_id=team["id"])
+    other = await page(world.editor, world.general, "Other", level_rank=0)
+    async with connect(await token(api, world.editor)) as client:
+        trashed = await ok(client, "trash_page", id=team["id"])
+        listed = await ok(client, "list_trash", project_id=world.general)
+        tree = await ok(client, "list_pages", project_id=world.general)
+        not_twice = await call(client, "trash_page", id=team["id"])
+        restored = await ok(client, "restore_page", id=team["id"])
+        not_in_trash = await call(client, "restore_page", id=team["id"])
+        again = await ok(client, "list_trash", project_id=world.general)
+    assert trashed.data["trashed_pages"] == 2
+    assert trashed.data["in_trash"] is True
+    # One entry per subtree trashed together, with when it goes for good.
+    assert [(p["id"], p["title"]) for p in listed.data["pages"]] == [(team["id"], "Team")]
+    assert listed.data["pages"][0]["purge_at"] > listed.data["pages"][0]["trashed_at"]
+    assert [p["id"] for p in tree.data["pages"]] == [other["id"]]
+    assert not_twice.error["code"] == not_in_trash.error["code"] == "request.conflict"
+    assert restored.data["restored_pages"] == 2
+    assert again.data["pages"] == []
+    for sample in (team, child):
+        stored = (await world.editor.client.get(f"/pages/{sample['id']}")).json()
+        assert stored["trashed_at"] is None
+    by_api = await world.editor.client.get(f"/projects/{world.general}/trash")
+    assert by_api.json() == []
+    events = await api.audit(world.owner, world.acme, action="mcp.write")
+    assert [(e["metadata"]["tool"], e["target_id"]) for e in reversed(events)] == [
+        ("trash_page", team["id"]),
+        ("restore_page", team["id"]),
+    ]
+    # The sub-pages taken along are named, so that the entry is listed only to who reads them.
+    assert [e["metadata"]["page_ids"] for e in events] == [[child["id"]], [child["id"]]]
+
+
+async def test_the_trash_lists_what_the_api_lists(api: Api, world: World) -> None:
+    open_page = await page(world.owner, world.general, "Lunch", level_rank=0)
+    inner = await page(world.owner, world.general, "Roadmap", level_rank=10)
+    vault = await page(world.owner, world.general, "Merger", level_rank=20)
+    for sample in (open_page, inner, vault):
+        assert (await world.owner.client.delete(f"/pages/{sample['id']}")).status_code == 204
+    rest, _ = await api.token(world.editor)
+    by_api = (await rest.get(f"/projects/{world.general}/trash")).json()
+    async with connect(await token(api, world.editor)) as client:
+        listed = await ok(client, "list_trash", project_id=world.general)
+        paged = await ok(client, "list_trash", project_id=world.general, limit=1)
+        rest_of = await ok(
+            client,
+            "list_trash",
+            project_id=world.general,
+            limit=1,
+            offset=paged.data["next_offset"],
+        )
+    async with connect(await token(api, world.editor, max_level_rank=0)) as client:
+        capped = await ok(client, "list_trash", project_id=world.general)
+    assert [p["id"] for p in listed.data["pages"]] == [p["id"] for p in by_api]
+    assert {p["title"] for p in listed.data["pages"]} == {"Lunch", "Roadmap"}
+    assert "Merger" not in listed.dump()
+    assert [p["title"] for p in capped.data["pages"]] == ["Lunch"]
+    assert (len(paged.data["pages"]), paged.data["next_offset"]) == (1, 1)
+    assert rest_of.data["pages"][0]["id"] != paged.data["pages"][0]["id"]
+
+
+async def test_the_trash_needs_the_editor_role_and_a_reachable_project(
+    api: Api, world: World
+) -> None:
+    rest, created = await api.token(world.viewer)
+    refused_by_api = await rest.get(f"/projects/{world.general}/trash")
+    missing = str(uuid.uuid4())
+    async with connect(created["token"]) as client:
+        refused = await call(client, "list_trash", project_id=world.general)
+    async with connect(await token(api, world.editor)) as client:
+        hidden = await call(client, "list_trash", project_id=world.secret)
+        absent = await call(client, "list_trash", project_id=missing)
+    async with connect(await token(api, world.owner, project_ids=[world.secret])) as client:
+        outside = await call(client, "list_trash", project_id=world.general)
+        inside = await ok(client, "list_trash", project_id=world.secret)
+    assert refused_by_api.status_code == 403
+    assert refused.error["code"] == refused_by_api.json()["code"] == "permission.role_required"
+    assert hidden.error == absent.error == outside.error
+    assert inside.data["pages"] == []
+
+
+async def test_a_subtree_with_pages_beyond_the_caller_stays_out_of_the_trash(
+    api: Api, world: World
+) -> None:
+    team = await page(world.owner, world.general, "Team", level_rank=0)
+    hidden = await page(world.owner, world.general, "Layoffs", level_rank=30, parent_id=team["id"])
+    async with connect(await token(api, world.editor)) as client:
+        refused = await call(client, "trash_page", id=team["id"])
+    by_api = await world.editor.client.delete(f"/pages/{team['id']}")
+    assert by_api.status_code == 403
+    # The service refuses with a plain 403, which a tool answers with the generic code.
+    assert refused.error["code"] == "permission.denied"
+    assert "sub-pages you cannot access" in refused.error["message"]
+    assert "Layoffs" not in refused.dump()
+    for sample in (team, hidden):
+        stored = (await world.owner.client.get(f"/pages/{sample['id']}")).json()
+        assert stored["trashed_at"] is None
+
+
+async def test_a_child_of_a_trashed_page_is_restored_at_the_root(api: Api, world: World) -> None:
+    team = await page(world.editor, world.general, "Team", level_rank=0)
+    child = await page(world.editor, world.general, "Child", level_rank=0, parent_id=team["id"])
+    async with connect(await token(api, world.editor)) as client:
+        await ok(client, "trash_page", id=child["id"])
+        await ok(client, "trash_page", id=team["id"])
+        restored = await ok(client, "restore_page", id=child["id"])
+    assert restored.data["page"]["parent_id"] is None
+    assert (await world.editor.client.get(f"/pages/{team['id']}")).json()["trashed_at"]
+
+
+async def test_no_purge_is_offered(api: Api, world: World) -> None:
+    async with connect(await token(api, world.owner)) as client:
+        names = {tool.name for tool in (await client.list_tools()).tools}
+        refused = await call(client, "purge_page", id=str(uuid.uuid4()))
+    assert not any("purge" in name for name in names)
+    assert refused.error["code"] == "tool.not_found"
+
+
 # --- Scope --------------------------------------------------------------------
 
 # Each write tool: its arguments for a page, and the request of the API that does the same.
@@ -223,6 +346,8 @@ WRITES = {
         {"icon": "📄"},
     ),
     "move_page": (lambda page_id: {"id": page_id}, "post", "/pages/{}/move", {"parent_id": None}),
+    "trash_page": (lambda page_id: {"id": page_id}, "delete", "/pages/{}", None),
+    "restore_page": (lambda page_id: {"id": page_id}, "post", "/pages/{}/restore", None),
 }
 
 
@@ -300,6 +425,7 @@ async def test_a_token_revoked_during_a_write_changes_nothing(
     attempts = {
         "set_page_icon": {"id": sample["id"], "icon": "📄"},
         "move_page": {"id": sample["id"], "parent_id": parent["id"]},
+        "trash_page": {"id": sample["id"]},
     }
     for name, arguments in attempts.items():
         _, current = await api.token(world.editor)
