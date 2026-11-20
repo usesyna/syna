@@ -1,5 +1,5 @@
 import { api, unwrap } from '@/api/client'
-import type { AskRequest, AskSource, AskTurn } from './api'
+import type { AskProposal, AskRequest, AskSource, AskTurn } from './api'
 
 export interface SseEvent {
   event: string
@@ -51,15 +51,67 @@ async function* textChunks(body: ReadableStream<Uint8Array>): AsyncGenerator<str
   }
 }
 
-/** The first event: what was searched, and the numbered sources given to the model. */
+/**
+ * The first event: what was searched, the numbered sources given to the model and how
+ * it is answered. In agent mode it has no sources yet; a second `start` in answer mode
+ * follows when the model refused tools.
+ */
 export interface AskStart {
   query: string
   sources: AskSource[]
+  mode?: AskTurn['mode']
+}
+
+/** Agent mode: a tool starts or ends. Never what it read. */
+export interface AskToolEvent {
+  name: string
+  phase: 'start' | 'end'
+  /** What the tool does, in a few words (English). */
+  label: string
+  /** `end` only: `ok`, `proposed`, `left_out`, `limit` or the code of a refusal. */
+  outcome?: string | null
 }
 
 export interface AskHandlers {
   onStart: (start: AskStart) => void
   onToken: (text: string) => void
+  /** Agent mode: a tool starts or ends. */
+  onTool?: (tool: AskToolEvent) => void
+  /** Agent mode: content newly given to the model, numbered for the citations. */
+  onSources?: (sources: AskSource[]) => void
+  /** Agent mode: a change proposed for the person to confirm or discard. */
+  onProposal?: (proposal: AskProposal) => void
+}
+
+/**
+ * Hands one event of the stream to its handler. Returns the saved turn for `result`,
+ * throws StreamBroken for `error`; unknown events are ignored.
+ */
+export function dispatchEvent(
+  { event, data }: SseEvent,
+  handlers: AskHandlers,
+): AskTurn | undefined {
+  switch (event) {
+    case 'start':
+      handlers.onStart(JSON.parse(data) as AskStart)
+      return
+    case 'token':
+      handlers.onToken((JSON.parse(data) as { text: string }).text)
+      return
+    case 'tool':
+      handlers.onTool?.(JSON.parse(data) as AskToolEvent)
+      return
+    case 'source':
+      handlers.onSources?.((JSON.parse(data) as { sources: AskSource[] }).sources)
+      return
+    case 'proposal':
+      handlers.onProposal?.(JSON.parse(data) as AskProposal)
+      return
+    case 'result':
+      return JSON.parse(data) as AskTurn
+    case 'error':
+      throw new StreamBroken(true)
+  }
 }
 
 /** The stream ended without its result: the connection broke, or Syna failed. */
@@ -92,13 +144,9 @@ export async function askStream(
   })
   if (!stream) throw new StreamBroken(false)
   try {
-    for await (const { event, data } of parseSse(
-      textChunks(stream as ReadableStream<Uint8Array>),
-    )) {
-      if (event === 'start') handlers.onStart(JSON.parse(data) as AskStart)
-      else if (event === 'token') handlers.onToken((JSON.parse(data) as { text: string }).text)
-      else if (event === 'result') return JSON.parse(data) as AskTurn
-      else if (event === 'error') throw new StreamBroken(true)
+    for await (const event of parseSse(textChunks(stream as ReadableStream<Uint8Array>))) {
+      const result = dispatchEvent(event, handlers)
+      if (result) return result
     }
   } catch (error) {
     if (signal.aborted) throw signal.reason

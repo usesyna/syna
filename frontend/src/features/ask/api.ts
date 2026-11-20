@@ -10,6 +10,11 @@ export type ConversationDetail = Schemas['AskConversationDetail']
 export type Unanswered = Schemas['AskUnansweredOut']
 export type UnansweredStatus = Schemas['AskUnansweredOut']['status']
 export type Vote = 'up' | 'down'
+export type AskStep = Schemas['AskStepOut']
+export type AskProposal = Schemas['AskProposalOut']
+export type ProposalPreview = Schemas['AskProposalPreview']
+export type ProposalEdits = Schemas['AskProposalEdits']
+export type AnswerAction = Schemas['AskAnswerAction']
 
 export const askKeys = {
   all: ['ask'] as const,
