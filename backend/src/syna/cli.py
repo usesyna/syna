@@ -298,7 +298,7 @@ async def mail_test(address: str) -> str:
     if not mail.deliverable(address):
         raise CommandError(f"{address} is a reserved address and never receives e-mail")
     try:
-        await mail.send(mail.test_message(address))
+        await mail.send(mail.test_message(address, "en"))
     except mail.MailError as error:
         raise CommandError(f"The e-mail could not be sent: {error}") from None
     return f"A test e-mail was sent to {address}."

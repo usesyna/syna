@@ -293,10 +293,12 @@ async def _send(
         paragraphs=lines,
         action=("Open in Syna", weblinks.absolute(shown[visible[-1].id].path)),
         footer="You receive this because you did not read these notifications in Syna.",
-        footer_link=(
-            "Turn off notification e-mails",
-            weblinks.absolute(weblinks.email_unsubscribe(token)),
-        ),
+        footer_links=[
+            (
+                "Turn off notification e-mails",
+                weblinks.absolute(weblinks.email_unsubscribe(token)),
+            )
+        ],
         headers={
             "List-Unsubscribe": (
                 f"<{_base()}/api/v1/notifications/email/unsubscribe?token={token}>"

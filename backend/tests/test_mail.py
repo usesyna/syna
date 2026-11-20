@@ -6,11 +6,13 @@ recording transport everywhere else.
 
 import asyncio
 import json
+import re
 import uuid
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from email import message_from_bytes, policy
 from email.message import EmailMessage
+from urllib.parse import urlsplit
 
 import pytest
 from sqlalchemy import select, text, update
@@ -122,35 +124,102 @@ async def test_the_smtp_transport_talks_to_a_server(monkeypatch: pytest.MonkeyPa
     assert "It works" in message.get_body(("plain",)).get_content()
 
 
-def test_the_template_escapes_and_loads_nothing_remote() -> None:
+def test_the_template_escapes_and_loads_nothing_remote_but_the_logo() -> None:
+    hostile = '<img src="https://tracker.test/x.png">'
     email = mail.compose(
         "a@corp-mail.org",
         "Line\nbreak",
         title="<b>Title</b>",
-        paragraphs=['<img src="https://tracker.test/x.png">'],
+        paragraphs=[hostile],
+        sender=(mail.Person("<i>Marco</i>", "1"), "invited you & others"),
+        band="<u>Acme</u>",
+        info=("<s>Role</s>", hostile),
+        items=[
+            mail.Item(
+                mail.Person("<Ann>", "2"),
+                "said <this>",
+                time="10:42",
+                quote=hostile,
+                link=("<Reply>", "https://syna.corp-mail.org/x?a=1&b=2"),
+            )
+        ],
         action=("Open", "https://syna.corp-mail.org/x"),
+        note="Valid until <soon>.",
+        footer="<footer>",
+        footer_links=[("<Prefs>", "https://syna.corp-mail.org/p")],
     )
-    assert "<img" not in email.html
+    assert re.findall(r"<img [^>]*>", email.html) == [
+        f'<img src="{get_settings().public_base_url.rstrip("/")}/email-logo.png" width="24" '
+        'height="24" alt="Syna" style="display:block;border:0;">'
+    ]
+    for raw in ("<b>Title</b>", "<i>Marco</i>", "<u>Acme</u>", "<s>Role</s>", "<Ann>", "<this>"):
+        assert raw not in email.html
+    for raw in ("<Reply>", "<soon>", "<footer>", "<Prefs>"):
+        assert raw not in email.html
     assert "&lt;img" in email.html
-    assert "<b>Title</b>" not in email.html
-    assert email.html.count("href=") == 1
-    assert 'src="' not in email.html
-    assert email.text.startswith("<b>Title</b>")
+    assert "a=1&amp;b=2" in email.html
+    assert email.text.startswith("<u>Acme</u>")
+    assert "* <Ann> said <this> (10:42)" in email.text
+    assert "> " + hostile in email.text
 
 
-def test_the_language_of_an_e_mail_is_the_first_one_it_is_written_in() -> None:
-    assert mail.language_of("it") == "it"
-    assert mail.language_of(None, "IT-it", "en") == "it"
-    assert mail.language_of("fr", "en") == "en"
-    assert mail.language_of(None, "fr") == "en"
-    assert mail.language_of() == "en"
+def test_the_template_has_a_dark_mode_and_a_plain_text_alternative() -> None:
+    email = mail.compose(
+        "a@corp-mail.org",
+        "Hello",
+        title="Hello",
+        language="it",
+        paragraphs=["Some text"],
+        action=("Open", "https://syna.corp-mail.org/x"),
+        footer="Footer",
+    )
+    assert '<meta name="color-scheme" content="light dark">' in email.html
+    assert "@media (prefers-color-scheme: dark)" in email.html
+    assert '<html lang="it">' in email.html
+    assert "fonts.googleapis.com" in email.html
+    assert 'alt="Syna"' in email.html
+    host = urlsplit(get_settings().public_base_url).hostname
+    assert f"Syna · {host}" in email.html
+    assert email.text == (
+        f"Hello\n\nSome text\n\nOpen: https://syna.corp-mail.org/x\n\n--\nFooter\nSyna · {host}\n"
+    )
 
 
-def test_dates_are_written_in_the_language_of_the_e_mail() -> None:
-    day = datetime(2026, 11, 27, tzinfo=UTC)
-    assert mail.format_date(day, "it") == "27 novembre"
-    assert mail.format_date(day, "en") == "November 27"
-    assert mail.format_date(day, "fr") == "November 27"
+def test_the_test_e_mail_comes_in_both_languages() -> None:
+    english, italian = (mail.test_message("a@corp-mail.org", language) for language in ("en", "it"))
+    assert (english.subject, italian.subject) == ("Syna test e-mail", "Email di prova di Syna")
+    assert "L&#x27;email funziona" in italian.html
+    assert "E-mail works" in english.text and "SMTP" in italian.text
+
+
+def test_initials_keep_the_same_color_for_the_same_person() -> None:
+    def color(key: str) -> str:
+        email = mail.compose("a@b.org", "s", title="t", sender=(mail.Person("Ann", key), "x"))
+        return re.search(r'class="(em-av\d)"', email.html).group(1)
+
+    assert {color(str(uuid.UUID(int=number))) for number in range(40)} == {"em-av1", "em-av2"}
+    assert color("same") == color("same")
+    assert [mail.initials(name) for name in ("Marco Rossi", "editor", "a b c", "")] == [
+        "MR",
+        "E",
+        "AC",
+        "?",
+    ]
+
+
+def test_the_sender_name_is_sanitized_and_keeps_the_configured_address(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(get_settings(), "smtp_sender", "Syna <syna@corp-mail.org>")
+    email = mail.compose("a@corp-mail.org", "s", title="t", from_name='Marco "<x>"\r\nBcc: z@y.org')
+    message = mail._message(email)
+    assert message["From"].endswith("<syna@corp-mail.org>")
+    assert message["From"] == '"Marco x Bcc z y.org via Syna" <syna@corp-mail.org>'
+    assert "\n" not in message["From"]
+    plain = mail._message(mail.compose("a@corp-mail.org", "s", title="t"))
+    assert plain["From"] == "Syna <syna@corp-mail.org>"
+    blank = mail._message(mail.compose("a@corp-mail.org", "s", title="t", from_name=' <>"" '))
+    assert blank["From"] == "Syna <syna@corp-mail.org>"
 
 
 def test_reserved_domains_never_receive_e_mail() -> None:
