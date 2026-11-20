@@ -141,6 +141,8 @@ export async function fillSignIn(page: Page, person: { email: string; password: 
 }
 
 export async function signOut(page: Page) {
+  // Settings has its index in place of the sidebar, and the account menu with it.
+  if (new URL(page.url()).pathname.startsWith('/settings')) await page.goto('/')
   await page.getByRole('button', { name: /^Account menu:/ }).click()
   await page.getByRole('menuitem', { name: 'Sign out' }).click()
   await expect(page).toHaveURL(/\/login$/)

@@ -53,18 +53,18 @@ test('an admin without two-step herself is asked to turn it on first', async ({ 
   const admin = await browser.newContext()
   await signInAdmin(admin.request)
   const page = await admin.newPage()
-  await page.goto(`/w/${WORKSPACE}/settings`)
+  await page.goto(`/settings/w/${WORKSPACE}/general`)
   await expect(page.getByRole('switch', { name: 'Require two-step verification' })).toBeDisabled()
   await expect(page.getByText('Your turn first.')).toBeVisible()
   await page.getByRole('link', { name: 'Turn it on in your account' }).click()
-  await expect(page).toHaveURL(/\/account\/security$/)
+  await expect(page).toHaveURL(/\/settings\/you\/security$/)
   await admin.close()
 })
 
 test('the admin turns the requirement on, knowing what it does', async () => {
   await expect(bobPage.getByRole('heading', { name: 'General', level: 1 })).toBeVisible()
 
-  await olgaPage.goto(`/w/${WORKSPACE}/settings`)
+  await olgaPage.goto(`/settings/w/${WORKSPACE}/general`)
   const requirement = olgaPage.getByRole('switch', { name: 'Require two-step verification' })
   await expect(
     olgaPage.getByText("Members who haven't turned on two-step verification"),
@@ -95,7 +95,9 @@ test('turning it on returns to the page that was wanted', async () => {
     bobPage.getByRole('heading', { name: 'Gate Lab asks for two-step verification' }),
   ).toBeVisible()
   await bobPage.getByRole('link', { name: 'Turn on two-step verification' }).click()
-  await expect(bobPage).toHaveURL(/\/account\/security\?setup=1&next=%2Fw%2Fgate-lab%2Fp%2Fgeneral/)
+  await expect(bobPage).toHaveURL(
+    /\/settings\/you\/security\?setup=1&next=%2Fw%2Fgate-lab%2Fp%2Fgeneral/,
+  )
   await expect(bobPage.getByRole('dialog', { name: 'Turn on two-step verification' })).toBeVisible()
 
   await enrolThroughScreens(bobPage, bob.password)
@@ -105,7 +107,7 @@ test('turning it on returns to the page that was wanted', async () => {
 
 test('turning the requirement off asks the admin for a fresh code', async () => {
   backend('age_confirmation.py', olga.email)
-  await olgaPage.goto(`/w/${WORKSPACE}/settings`)
+  await olgaPage.goto(`/settings/w/${WORKSPACE}/general`)
   const requirement = olgaPage.getByRole('switch', { name: 'Require two-step verification' })
   await expect(requirement).toBeChecked()
   await requirement.click()

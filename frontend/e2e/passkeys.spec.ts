@@ -62,14 +62,14 @@ test('the address of the app is the site the passkeys belong to', async ({ baseU
   const begun = await page.request.post('/api/v1/auth/login/passkey/begin')
   expect(begun.ok()).toBe(true)
   const { options } = (await begun.json()) as { options: { rpId: string } }
-  await page.goto('/account/security')
+  await page.goto('/settings/you/security')
   // The browser refuses a relying party that is not the host of the page it is on.
   expect(options.rpId).toBe(new URL(baseURL!).hostname)
   expect(await page.evaluate(() => window.location.origin)).toBe(new URL(baseURL!).origin)
 })
 
 test('add a passkey: confirm, the prompt of the browser, a name', async () => {
-  await page.goto('/account/security')
+  await page.goto('/settings/you/security')
   const section = page.getByRole('region', { name: 'Passkeys' })
   await expect(section).toContainText('A passkey signs you in without your password.')
   await expect(section).toContainText(
@@ -134,11 +134,11 @@ test('rename a passkey', async () => {
 
 test('sign in with the passkey, and see it in the sessions', async () => {
   await signOut(page)
-  await page.goto('/login?next=%2Faccount%2Fsecurity')
+  await page.goto('/login?next=%2Fsettings%2Fyou%2Fsecurity')
   await page.getByRole('button', { name: 'Sign in with a passkey' }).click()
 
   // Nothing typed: the passkey names the account, and the page asked for is where it lands.
-  await expect(page).toHaveURL(/\/account\/security$/)
+  await expect(page).toHaveURL(/\/settings\/you\/security$/)
   const sessions = page.getByRole('listitem').filter({ hasText: 'Signed in' })
   const current = sessions.filter({ hasText: 'This browser' })
   await expect(current).toHaveCount(1)
@@ -162,7 +162,7 @@ test('a prompt that is dismissed says so and signs nobody in', async () => {
 test('remove the passkey: it asks for the password, and the passkey no longer signs in', async () => {
   await fillSignIn(page, petra)
   await expect(page).not.toHaveURL(/\/login/)
-  await page.goto('/account/security')
+  await page.goto('/settings/you/security')
   await page.getByRole('button', { name: "Remove Petra's MacBook" }).click()
   const dialog = page.getByRole('dialog', { name: 'Remove this passkey?' })
   await expect(dialog).toContainText('will stop signing you in')
@@ -184,7 +184,7 @@ test('with two-step verification on, adding a passkey asks for a code too', asyn
   await expect(page).not.toHaveURL(/\/login/)
   const { secret } = await enrolThroughApi(page.request, petra.password)
   await device.send('WebAuthn.clearCredentials', { authenticatorId })
-  await page.goto('/account/security')
+  await page.goto('/settings/you/security')
 
   await page.getByRole('button', { name: 'Add a passkey' }).click()
   const dialog = page.getByRole('dialog', { name: 'Add a passkey' })

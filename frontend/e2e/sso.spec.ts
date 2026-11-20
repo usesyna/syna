@@ -35,7 +35,7 @@ test.afterAll(async () => {
 })
 
 test('a first provider is added with a guide and the address to register', async () => {
-  await adminPage.goto('/admin/sign-in')
+  await adminPage.goto('/settings/server/sign-in')
   await expect(adminPage.getByRole('heading', { name: 'No provider yet' })).toBeVisible()
   await expect(adminPage.getByText('How to connect a provider')).toBeVisible()
   await expect(adminPage.getByRole('textbox', { name: 'Redirect address' })).toHaveValue(
@@ -76,13 +76,13 @@ test('people sign in with it, and land where they were going', async ({ browser 
   await identity({ email: 'sam@example.com', name: 'Sam Single', emailVerified: true })
   const context = await browser.newContext()
   const page = await context.newPage()
-  await page.goto('/login?next=/account/security')
+  await page.goto('/login?next=/settings/you/security')
   await expect(page.getByRole('group', { name: 'Single sign-on' })).toBeVisible()
   await page.getByRole('link', { name: 'Continue with Fake IdP' }).click()
 
   // A new account of an allowed domain, with the page they asked for.
-  await expect(page).toHaveURL(/\/account\/security$/)
-  await expect(page.getByRole('heading', { name: 'Account', level: 1 })).toBeVisible()
+  await expect(page).toHaveURL(/\/settings\/you\/security$/)
+  await expect(page.getByRole('heading', { name: 'Security', level: 1 })).toBeVisible()
   // It has no password yet, and says what to do about two-step verification.
   await expect(page.getByText(/This account has no password, because/)).toBeVisible()
   await expect(page.getByRole('button', { name: 'Turn on' })).toBeDisabled()
@@ -96,7 +96,7 @@ test('a failure is explained in plain words, and the destination is not lost', a
   const page = await context.newPage()
 
   await identity({ email: 'pat@example.com', name: 'Pat Unverified', emailVerified: false })
-  await page.goto('/login?next=/account/tokens')
+  await page.goto('/login?next=/settings/you/tokens')
   await page.getByRole('link', { name: 'Continue with Fake IdP' }).click()
   await expect(page).toHaveURL(/\/login\?sso_error=oidc\.email_not_verified/)
   await expect(page.getByRole('alert')).toContainText("isn't verified yet")
@@ -109,12 +109,12 @@ test('a failure is explained in plain words, and the destination is not lost', a
   // Trying again from the error page still goes to the page that was wanted.
   await identity({ email: 'pat@example.com', name: 'Pat Verified', emailVerified: true })
   await page.getByRole('link', { name: 'Continue with Fake IdP' }).click()
-  await expect(page).toHaveURL(/\/account\/tokens$/)
+  await expect(page).toHaveURL(/\/settings\/you\/tokens$/)
   await context.close()
 })
 
 test('a provider is edited, kept secret, disabled and removed', async ({ browser }) => {
-  await adminPage.goto('/admin/sign-in')
+  await adminPage.goto('/settings/server/sign-in')
   await providerAction('Fake IdP', 'Edit')
   const dialog = adminPage.getByRole('dialog', { name: 'Edit provider' })
   await expect(dialog.getByText('Set', { exact: true })).toBeVisible()

@@ -116,7 +116,7 @@ test('mark all as read and the unread view', async () => {
 })
 
 test('notification settings: quiet hours persist, a conversation level changes, push says why not', async () => {
-  await idaPage.goto('/account/notifications')
+  await idaPage.goto('/settings/you/notifications')
   await expect(idaPage.getByRole('heading', { name: 'Quiet hours' })).toBeVisible()
   // The e2e server has no mail or push keys: the page says so instead of offering a dead switch.
   await expect(idaPage.getByText("This server doesn't send email")).toBeVisible()
@@ -224,7 +224,7 @@ const PNG = Buffer.from(
 )
 
 test('an admin adds a custom emoji; it shows in messages, and a wrong file is refused first', async () => {
-  await adaPage.goto(`/w/${slug}/settings/emoji`)
+  await adaPage.goto(`/settings/w/${slug}/emoji`)
   await expect(adaPage.getByRole('heading', { name: 'Custom emoji', level: 1 })).toBeVisible()
   await expect(adaPage.getByText('No custom emoji yet')).toBeVisible()
 
@@ -261,7 +261,7 @@ test('an admin adds a custom emoji; it shows in messages, and a wrong file is re
 })
 
 test('a bot is added in settings, posts through its token, and offers a command', async () => {
-  await adaPage.goto(`/w/${slug}/settings/bots`)
+  await adaPage.goto(`/settings/w/${slug}/bots`)
   await expect(adaPage.getByRole('heading', { name: 'Bots', level: 1 })).toBeVisible()
   await expect(adaPage.getByText('No bots yet')).toBeVisible()
   await adaPage.getByRole('button', { name: 'Add a bot' }).first().click()
@@ -463,7 +463,7 @@ test('who may invite guests follows the workspace setting, chosen under People',
     return shown
   }
   const choose = async (name: RegExp, saved: string) => {
-    await adaPage.goto(`/w/${slug}/people`)
+    await adaPage.goto(`/settings/w/${slug}/people`)
     const who = adaPage.getByRole('group', { name: 'Who may invite guests' })
     await who.getByRole('radio', { name }).click()
     // Exact: the live region also announces it, after the word for the toasts.
@@ -471,7 +471,7 @@ test('who may invite guests follows the workspace setting, chosen under People',
   }
 
   // By default only admins: Ida manages #launch but is not offered the invitation.
-  await adaPage.goto(`/w/${slug}/people`)
+  await adaPage.goto(`/settings/w/${slug}/people`)
   await expect(adaPage.getByRole('heading', { name: 'Guests', level: 2 })).toBeVisible()
   await expect(adaPage.getByRole('radio', { name: /^Admins Only owners/ })).toBeChecked()
   expect(await inviteIn(idaPage)).toBe(false)
@@ -488,7 +488,7 @@ test('who may invite guests follows the workspace setting, chosen under People',
 })
 
 test('an admin chooses what notifications show and whether links get previews', async () => {
-  await adaPage.goto(`/w/${slug}/settings`)
+  await adaPage.goto(`/settings/w/${slug}/general`)
   const section = adaPage.getByRole('region', { name: 'Notifications and link previews' })
   const limit = section.getByRole('group', { name: 'What e-mails and push notifications may show' })
   const previews = section.getByRole('switch', { name: 'Show previews of links' })
@@ -591,19 +591,19 @@ test('screens in dark, on a phone and in Italian', async () => {
   await shot(idaPage, 'p4-scheduled-phone')
 
   await idaPage.setViewportSize({ width: 1280, height: 1800 })
-  await idaPage.goto('/account/notifications?lang=it')
+  await idaPage.goto('/settings/you/notifications?lang=it')
   await expect(idaPage.getByRole('heading', { name: 'Ore di silenzio' })).toBeVisible()
   await shot(idaPage, 'p3-settings-it')
-  await idaPage.goto('/account/notifications?lang=en')
+  await idaPage.goto('/settings/you/notifications?lang=en')
 
   await adaPage.setViewportSize({ width: 1440, height: 900 })
   await adaPage.emulateMedia({ colorScheme: 'dark' })
-  await adaPage.goto(`/w/${slug}/settings/bots`)
+  await adaPage.goto(`/settings/w/${slug}/bots`)
   await expect(adaPage.getByText('Standup bot')).toBeVisible()
   await shot(adaPage, 'p7-bots-dark')
   await adaPage.emulateMedia({ colorScheme: 'light' })
   await adaPage.setViewportSize({ width: 390, height: 844 })
-  await adaPage.goto(`/w/${slug}/settings/bots`)
+  await adaPage.goto(`/settings/w/${slug}/bots`)
   await expect(adaPage.getByText('Standup bot')).toBeVisible()
   await shot(adaPage, 'p7-bots-phone')
   await adaPage.setViewportSize({ width: 1440, height: 900 })
@@ -615,7 +615,7 @@ test('screens in dark, on a phone and in Italian', async () => {
   await shot(adaPage, 'p7-channel-integrations')
   await adaPage.keyboard.press('Escape')
   await adaPage.goto(`/w/${slug}?lang=it`)
-  await adaPage.goto(`/w/${slug}/settings/emoji?lang=it`)
+  await adaPage.goto(`/settings/w/${slug}/emoji?lang=it`)
   await expect(
     adaPage.getByRole('heading', { name: 'Emoji personalizzate', level: 1 }),
   ).toBeVisible()

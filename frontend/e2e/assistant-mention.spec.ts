@@ -208,7 +208,7 @@ test('"@Syna" typed in full asks too; without a model the reply says who can set
   await expect(reply).toContainText('A workspace admin can add one in Settings, under Models.')
   await expect(reply.getByRole('link', { name: 'Open Models' })).toHaveAttribute(
     'href',
-    `/w/${bare.slug}/settings/models`,
+    `/settings/w/${bare.slug}/models`,
   )
   // What was sent is the mention the server answers, never the plain words.
   const messages = await json<{ items: { body: string | null }[] }>(

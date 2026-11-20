@@ -81,7 +81,6 @@ test('an admin walks the eight tabs of a project while its header stays', async 
     ['Sources', 'sources'],
     ['Health', 'health'],
     ['Graph', 'graph'],
-    ['Settings', 'settings'],
   ] as const) {
     await bar.getByRole('link', { name: new RegExp(`^${name}`) }).click()
     await expect(page).toHaveURL(new RegExp(`${base}/${path}$`))
@@ -91,14 +90,15 @@ test('an admin walks the eight tabs of a project while its header stays', async 
     )
     await expect(header).toHaveAttribute('data-kept', 'yes')
   }
-  // The settings of the project live in its tab, with the same form as before.
-  await expect(page.getByRole('textbox', { name: 'Project name' })).toHaveValue('Launch')
-
   // Back and forward walk the tabs too.
   await page.goBack()
-  await expect(page).toHaveURL(new RegExp(`${base}/graph$`))
+  await expect(page).toHaveURL(new RegExp(`${base}/health$`))
   await page.goForward()
-  await expect(page).toHaveURL(new RegExp(`${base}/settings$`))
+  await expect(page).toHaveURL(new RegExp(`${base}/graph$`))
+  // The Settings tab leads to the project in Settings, with the same form as before.
+  await bar.getByRole('link', { name: 'Settings' }).click()
+  await expect(page).toHaveURL(new RegExp(`/settings/w/${WORKSPACE}/p/${launch.slug}$`))
+  await expect(page.getByRole('textbox', { name: 'Project name' })).toHaveValue('Launch')
 })
 
 test("a project's review tab and count are its own, and all projects sum them up", async () => {
@@ -159,14 +159,15 @@ test('the old settings addresses lead to the new places', async () => {
   await page.goto(`/w/${WORKSPACE}/settings/projects`)
   await expect(page).toHaveURL(new RegExp(`/w/${WORKSPACE}/projects$`))
   await page.goto(`/w/${WORKSPACE}/settings/projects/${launch.slug}`)
-  await expect(page).toHaveURL(new RegExp(`/w/${WORKSPACE}/p/${launch.slug}/settings$`))
+  await expect(page).toHaveURL(new RegExp(`/settings/w/${WORKSPACE}/p/${launch.slug}$`))
   await expect(page.getByRole('textbox', { name: 'Project name' })).toHaveValue('Launch')
+  await page.goto(`/w/${WORKSPACE}/p/${launch.slug}/settings`)
+  await expect(page).toHaveURL(new RegExp(`/settings/w/${WORKSPACE}/p/${launch.slug}$`))
   await page.goto(`/connect-agent?workspace=${WORKSPACE}`)
-  await expect(page).toHaveURL(new RegExp(`/w/${WORKSPACE}/settings/agents$`))
-  // The settings have no Projects section any more.
-  const settings = page.getByRole('navigation', { name: 'Workspace settings' })
-  await expect(settings.getByRole('link', { name: 'Projects' })).toHaveCount(0)
-  await expect(settings.getByRole('link', { name: 'Agents' })).toHaveAttribute(
+  await expect(page).toHaveURL(new RegExp(`/settings/you/tokens/connect\\?workspace=${WORKSPACE}$`))
+  // Connecting an agent is the person's own, under Tokens and agents.
+  const index = page.getByRole('navigation', { name: 'Settings index' })
+  await expect(index.getByRole('link', { name: 'Tokens and agents' })).toHaveAttribute(
     'aria-current',
     'page',
   )
@@ -188,12 +189,13 @@ test('a reader sees only the tabs they can use, and the others answer as before'
   await expect(readerPage.getByRole('heading', { name: 'Reviewing is for editors' })).toBeVisible()
   await readerPage.goto(`/w/${WORKSPACE}/p/${launch.slug}/health`)
   await expect(readerPage.getByRole('heading', { name: 'For editors and admins' })).toBeVisible()
+  // Its settings are read only for a reader, saying who changes them.
   await readerPage.goto(`/w/${WORKSPACE}/p/${launch.slug}/settings`)
+  await expect(readerPage).toHaveURL(new RegExp(`/settings/w/${WORKSPACE}/p/${launch.slug}$`))
   await expect(
-    readerPage.getByRole('heading', {
-      name: 'Only the people who manage this project can change it',
-    }),
+    readerPage.getByText('You can see how Launch is set up, not change it.'),
   ).toBeVisible()
+  await expect(readerPage.getByRole('textbox', { name: 'Project name' })).toHaveCount(0)
   await readerPage.goto(`/w/${WORKSPACE}/projects`)
   await expect(tabs(readerPage, 'Sections of all projects').getByRole('link')).toHaveText([
     'Overview',
@@ -204,25 +206,26 @@ test('a reader sees only the tabs they can use, and the others answer as before'
   await own.close()
 })
 
-test('a member opens People and Connect an agent from the settings', async ({ browser }) => {
+test('a member opens People and Connect an agent from Settings, and reads the rest', async ({
+  browser,
+}) => {
   const own = await signedIn(browser, writer)
   const memberPage = await own.newPage()
+  // Settings is for every member: the rules that apply to them, read only.
   await memberPage.goto(`/w/${WORKSPACE}/settings`)
-  await expect(memberPage).toHaveURL(new RegExp(`/w/${WORKSPACE}/people$`))
+  await expect(memberPage).toHaveURL(new RegExp(`/settings/w/${WORKSPACE}/general$`))
+  await expect(memberPage.getByText('You can see these settings, not change them.')).toBeVisible()
+  await memberPage.goto(`/w/${WORKSPACE}/people`)
+  await expect(memberPage).toHaveURL(new RegExp(`/settings/w/${WORKSPACE}/people$`))
   await expect(memberPage.getByRole('heading', { name: 'People', level: 1 })).toBeVisible()
-  // For a member People is the list of colleagues, not a page of the settings.
-  const settings = memberPage.getByRole('navigation', { name: 'Workspace settings' })
-  await expect(settings).toHaveCount(0)
   await memberPage.goto(`/w/${WORKSPACE}/settings/agents`)
-  // Nor is connecting an agent: both are plain pages, without the tabs of the settings.
-  await expect(settings).toHaveCount(0)
   await expect(
     memberPage.getByRole('heading', { name: 'Connect an agent', level: 1 }),
   ).toBeVisible()
-  // The sections for admins still answer as before.
-  await memberPage.goto(`/w/${WORKSPACE}/settings/levels`)
+  // The sections for admins say who opens them, without their content.
+  await memberPage.goto(`/settings/w/${WORKSPACE}/access`)
   await expect(
-    memberPage.getByRole('heading', { name: 'Only owners and admins can change settings' }),
+    memberPage.getByText(/^Only the owners and admins of .+ open this page\.$/),
   ).toBeVisible()
   await own.close()
 })

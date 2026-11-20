@@ -531,7 +531,7 @@ test('the level dialog warns about a public link', async () => {
   await dialog.getByRole('button', { name: 'Cancel' }).click()
 
   // The admin list shows the link, and stops it.
-  await page.goto(`/w/${workspaceSlug}/settings/sharing`)
+  await page.goto(`/settings/w/${workspaceSlug}/sharing`)
   const row = page.getByRole('listitem').filter({ hasText: 'Release checklist' })
   await expect(row).toContainText('Public')
   await expect(row).toContainText(`Shared by ${ada.name}`)
@@ -544,7 +544,7 @@ test('the level dialog warns about a public link', async () => {
 })
 
 test('with the setting off, Share explains who can turn it on', async ({ browser }) => {
-  await page.goto(`/w/${workspaceSlug}/settings/sharing`)
+  await page.goto(`/settings/w/${workspaceSlug}/sharing`)
   await page.getByRole('radio', { name: /Nobody/ }).click()
   await expect(page.getByText('Public links are turned off', { exact: true })).toBeVisible()
 
@@ -624,7 +624,7 @@ test('opening a private project to the workspace shows who gains access first', 
   })
   expect(refused.status()).toBe(409)
 
-  await page.goto(`/w/${workspaceSlug}/settings/projects/${created.slug}`)
+  await page.goto(`/settings/w/${workspaceSlug}/p/${created.slug}`)
   await page.getByRole('radio', { name: /Everyone in/ }).click()
   await page.getByRole('button', { name: 'Save changes' }).click()
   const dialog = page.getByRole('dialog')

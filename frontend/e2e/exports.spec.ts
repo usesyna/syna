@@ -48,7 +48,7 @@ async function downloadFirst() {
 }
 
 test('the workspace is exported and the zip is downloaded', async () => {
-  await page.goto(`/w/${WORKSPACE}/settings/data`)
+  await page.goto(`/settings/w/${WORKSPACE}/data`)
   await expect(page.getByText('Comments, your personal Ask Syna conversations')).toBeVisible()
   await expect(page.getByText("You haven't exported anything yet.")).toBeVisible()
   await page.getByRole('button', { name: 'Export this workspace' }).click()
@@ -63,7 +63,7 @@ test('the workspace is exported and the zip is downloaded', async () => {
 })
 
 test('one project is exported from its settings', async () => {
-  await page.goto(`/w/${WORKSPACE}/settings/projects/${projectSlug}`)
+  await page.goto(`/settings/w/${WORKSPACE}/p/${projectSlug}`)
   await expect(page.getByText('An export of Field notes is a zip')).toBeVisible()
   // The workspace export made above belongs to the workspace, not to the project.
   await expect(page.getByText("You haven't exported anything yet.")).toBeVisible()

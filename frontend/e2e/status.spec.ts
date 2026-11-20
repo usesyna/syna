@@ -165,30 +165,29 @@ test('pausing notifications shows a quiet mark and a hint in the direct conversa
   await expect(katePage.getByText('Ada Lovelace has paused notifications.')).toBeHidden()
 })
 
-test('the menu reaches profile, settings and administration', async () => {
-  for (const [item, url] of [
-    ['Profile', /\/account$/],
-    ['Settings', new RegExp(`/w/${slug}/settings`)],
-    ['Administration', /\/admin/],
-  ] as const) {
-    await accountMenu(adaPage).click()
-    await adaPage.getByRole('menuitem', { name: item, exact: true }).click()
-    await expect(adaPage).toHaveURL(url)
+test('the menu has one Settings entry, the same for everyone, with a theme shortcut', async () => {
+  for (const page of [adaPage, katePage]) {
+    await page.goto(`/w/${slug}`)
+    await accountMenu(page).click()
+    for (const gone of ['Profile', 'Preferences', 'Administration', 'People', 'Connect an agent']) {
+      await expect(page.getByRole('menuitem', { name: gone, exact: true })).toHaveCount(0)
+    }
+    await expect(page.getByRole('menuitem', { name: 'Theme' })).toBeVisible()
+    await page.getByRole('menuitem', { name: /^Settings/ }).click()
+    await expect(page).toHaveURL(/\/settings\//)
+    await expect(page.getByRole('navigation', { name: 'Settings index' })).toBeVisible()
   }
-  // Kate looks after nothing: no administration and no settings, but what concerns every
-  // member by name, the people of the workspace and connecting an agent.
-  await katePage.goto(`/w/${slug}`)
-  await accountMenu(katePage).click()
-  await expect(katePage.getByRole('menuitem', { name: 'Profile' })).toBeVisible()
-  await expect(katePage.getByRole('menuitem', { name: 'Administration' })).toHaveCount(0)
-  await expect(katePage.getByRole('menuitem', { name: 'Settings', exact: true })).toHaveCount(0)
-  await katePage.getByRole('menuitem', { name: 'People', exact: true }).click()
-  await expect(katePage).toHaveURL(new RegExp(`/w/${slug}/people`))
-  await expect(katePage.getByRole('main').getByRole('navigation')).toHaveCount(0)
-  await accountMenu(katePage).click()
-  await katePage.getByRole('menuitem', { name: 'Connect an agent' }).click()
-  await expect(katePage).toHaveURL(new RegExp(`/w/${slug}/settings/agents`))
-  await expect(katePage.getByRole('heading', { name: 'Connect an agent', level: 1 })).toBeVisible()
+  // Only Ada looks after the server.
+  await expect(
+    adaPage
+      .getByRole('navigation', { name: 'Settings index' })
+      .getByRole('heading', { name: 'Server' }),
+  ).toBeVisible()
+  await expect(
+    katePage
+      .getByRole('navigation', { name: 'Settings index' })
+      .getByRole('heading', { name: 'Server' }),
+  ).toHaveCount(0)
 })
 
 test('on a phone the menu opens as a sheet, and signs out', async ({ browser }) => {
@@ -232,6 +231,7 @@ test('on a phone the menu opens as a sheet, and signs out', async ({ browser }) 
 })
 
 test('sign out works from the menu', async () => {
+  await adaPage.goto(`/w/${slug}`)
   await accountMenu(adaPage).click()
   await adaPage.getByRole('menuitem', { name: 'Sign out' }).click()
   await expect(adaPage).toHaveURL(/\/login$/)

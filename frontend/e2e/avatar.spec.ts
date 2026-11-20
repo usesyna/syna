@@ -79,7 +79,7 @@ test.beforeAll(async ({ browser }) => {
   irisPage = await irisContext.newPage()
   ottoPage = await ottoContext.newPage()
   // A landscape photo, as a phone would take it, drawn by the browser.
-  await irisPage.goto('/account')
+  await irisPage.goto('/settings/you/profile')
   const data = await irisPage.evaluate(() => {
     const canvas = document.createElement('canvas')
     canvas.width = 900
@@ -107,11 +107,11 @@ test.afterAll(async () => {
 
 test('a person frames a photo and everyone who sees her sees it at once', async () => {
   // Otto has the people of the workspace open before the photo exists.
-  await ottoPage.goto(`/w/${slug}/people`)
+  await ottoPage.goto(`/settings/w/${slug}/people`)
   await expect(ottoPage.getByText(iris.name).first()).toBeVisible()
   await expect(photoOf(ottoPage, irisId)).toHaveCount(0)
 
-  await irisPage.goto('/account')
+  await irisPage.goto('/settings/you/profile')
   await irisPage.locator('input[type="file"]').setInputFiles({
     name: 'holiday.png',
     mimeType: 'image/png',
@@ -184,7 +184,7 @@ test('her messages carry it, and a guest sees only the faces of the channel', as
 })
 
 test('what is not an image is refused in plain words', async () => {
-  await irisPage.goto('/account')
+  await irisPage.goto('/settings/you/profile')
   await irisPage.locator('input[type="file"]').setInputFiles({
     name: 'notes.png',
     mimeType: 'image/png',
