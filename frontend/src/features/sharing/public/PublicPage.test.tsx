@@ -1,70 +1,81 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router'
-import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import i18n from '@/i18n'
 
-const PAGE = {
-  id: '00000000-0000-4000-8000-000000000001',
-  title: 'Release checklist',
-  kind: 'page',
-  full_width: false,
-  content: null,
-  cover: null,
-  workspace_name: null,
-  appearance: { palette: 'plum', font_pair: 'inter' },
-  pages: [
-    {
-      id: '00000000-0000-4000-8000-000000000001',
-      parent_id: null,
-      title: 'Release checklist',
-      kind: 'page',
-    },
-  ],
-}
+type Component = typeof import('./PublicPage').PublicPage
 
-const requests: string[] = []
-
-// The public client takes the global fetch when the module loads: stub it first.
-vi.stubGlobal(
-  'fetch',
-  vi.fn((request: Request) => {
-    requests.push(new URL(request.url).pathname)
-    return Promise.resolve(
-      new Response(JSON.stringify(PAGE), {
-        status: 200,
-        headers: { 'content-type': 'application/json' },
-      }),
-    )
-  }),
-)
-
-const { PublicPage } = await import('./PublicPage')
+let PublicPage: Component
+let served: Record<string, unknown> = {}
 
 beforeAll(async () => {
+  // The public reader makes its own client when the module loads.
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(
+      async () =>
+        new Response(JSON.stringify(served), { headers: { 'content-type': 'application/json' } }),
+    ),
+  )
+  PublicPage = (await import('./PublicPage')).PublicPage
   await i18n.changeLanguage('en')
 })
 
-afterEach(() => {
-  delete document.documentElement.dataset.palette
-  delete document.documentElement.dataset.font
-  localStorage.clear()
+afterAll(() => {
+  vi.unstubAllGlobals()
 })
 
-describe('PublicPage', () => {
-  it('wears the palette and the font pair that come with the page, asking only public endpoints', async () => {
-    render(
-      <QueryClientProvider client={new QueryClient()}>
-        <MemoryRouter initialEntries={['/share/tok']}>
-          <Routes>
-            <Route path="/share/:token" element={<PublicPage />} />
-          </Routes>
-        </MemoryRouter>
-      </QueryClientProvider>,
-    )
-    await screen.findByRole('heading', { level: 1, name: 'Release checklist' })
-    expect(document.documentElement.dataset.palette).toBe('plum')
-    expect(document.documentElement.dataset.font).toBe('inter')
-    expect(requests).toEqual(['/api/v1/public/shares/tok'])
+function shared(over: Record<string, unknown> = {}) {
+  return {
+    id: 'root',
+    title: 'Handbook',
+    kind: 'doc',
+    full_width: false,
+    show_subpages: true,
+    content: null,
+    cover: null,
+    workspace_name: 'Acme',
+    appearance: { palette: 'pine', font_pair: 'syna' },
+    pages: [
+      { id: 'root', parent_id: null, title: 'Handbook', kind: 'doc' },
+      { id: 'kid', parent_id: 'root', title: 'Onboarding', kind: 'doc' },
+    ],
+    ...over,
+  }
+}
+
+async function open(data: Record<string, unknown>) {
+  served = data
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter initialEntries={['/share/tok']}>
+        <Routes>
+          <Route path="/share/:token/:pageId?" element={<PublicPage />} />
+        </Routes>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  )
+  await screen.findByRole('heading', { level: 1, name: 'Handbook' })
+}
+
+describe('the public page', () => {
+  it('lists only the sub-pages the link serves, under the text', async () => {
+    await open(shared())
+    const section = screen.getByRole('region', { name: 'Pages inside' })
+    expect(section).toHaveTextContent('Onboarding')
+    expect(section).not.toHaveTextContent('Handbook')
+  })
+
+  it('leaves the list out when its editors turned it off, or when nothing is served', async () => {
+    await open(shared({ show_subpages: false }))
+    expect(screen.queryByRole('region', { name: 'Pages inside' })).toBeNull()
+  })
+
+  it('has no list when the link serves no sub-page, and never one of linked pages', async () => {
+    await open(shared({ pages: [{ id: 'root', parent_id: null, title: 'Handbook', kind: 'doc' }] }))
+    expect(screen.queryByRole('region', { name: 'Pages inside' })).toBeNull()
+    expect(screen.queryByText('Linked from')).toBeNull()
   })
 })

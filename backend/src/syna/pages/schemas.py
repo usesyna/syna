@@ -91,6 +91,14 @@ class PageOut(PageNode):
         description="Whether the page uses the whole width of the window instead of the "
         "reading column. Editors choose it; everyone who opens the page sees it."
     )
+    show_subpages: bool = Field(
+        description="Whether the page lists its sub-pages under the text. Editors choose it; "
+        "everyone who opens the page sees it."
+    )
+    show_backlinks: bool = Field(
+        description="Whether the page lists the pages that link to it under the text. Editors "
+        "choose it; everyone who opens the page sees it."
+    )
     cover: PageCover | None = Field(
         description="The cover of the page, null when it has none. Only doc pages have one."
     )
@@ -136,6 +144,8 @@ class PageUpdate(BaseModel):
     title: Title | None = None
     icon: Icon | None = None
     full_width: bool | None = None
+    show_subpages: bool | None = None
+    show_backlinks: bool | None = None
     cover: PageCoverChange | None = None
 
 

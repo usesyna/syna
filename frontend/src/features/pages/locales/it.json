@@ -220,6 +220,14 @@
     "full": "Larghezza intera",
     "failed": "Non è stato possibile cambiare la larghezza. Riprova."
   },
+  "sections": {
+    "showSubpages": "Mostra sottopagine",
+    "showBacklinks": "Mostra collegamenti",
+    "failed": "Non è stato possibile salvare la modifica. Riprova."
+  },
+  "subpages": {
+    "title": "Sottopagine"
+  },
   "palette": {
     "group": "Pagine",
     "newPage": "Nuova pagina in {{project}}",

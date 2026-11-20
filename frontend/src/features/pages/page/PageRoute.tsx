@@ -1,13 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query'
-import {
-  ChevronRight,
-  Ellipsis,
-  FolderInput,
-  History,
-  ImagePlus,
-  SmilePlus,
-  Trash2,
-} from 'lucide-react'
+import { Ellipsis, FolderInput, History, ImagePlus, SmilePlus, Trash2 } from 'lucide-react'
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import { Link, Navigate, useLocation, useParams } from 'react-router'
@@ -47,8 +39,6 @@ import { PHONE, useMediaQuery } from '@/lib/useMediaQuery'
 import { pageKeys, usePage, useRestorePage, useUpdatePage } from '../api'
 import type { PageOut } from '../api'
 import { EmbeddedList } from '@/features/embeds/EmbeddedList'
-import { BacklinkList, usePageBacklinks } from '../Backlinks'
-import { useBacklinksCollapsed } from '../backlinksPreference'
 import { PageReferencesProvider } from '../editor/references'
 import type { EditorControls, PagePerson } from '../editor/types'
 import { IconPicker } from '../IconPicker'
@@ -63,6 +53,8 @@ import { CoverPicker, PageCover } from './Cover'
 import { FullWidthItem } from './FullWidthItem'
 import { LevelControl } from './LevelControl'
 import { NoAccessNotice, RefusedNotice, SignedOutNotice, TrashedNotice } from './PageNotices'
+import { PageSections } from './PageSections'
+import { BacklinksItem, SubpagesItem } from './SectionItems'
 import { SyncIndicator } from './SyncIndicator'
 import { hasPendingWork, isStopped } from './syncStatus'
 import { uploadAttachment } from './upload'
@@ -80,6 +72,9 @@ const RowPageProperties = lazy(() =>
     default: module.RowPageProperties,
   })),
 )
+
+/** The settings of the page that the switches of its menu change. */
+type SwitchField = 'full_width' | 'show_subpages' | 'show_backlinks'
 
 // Picks up renames, level changes and trashing by other people.
 const REFRESH_MS = 20_000
@@ -170,17 +165,18 @@ function PageView({
   const queryClient = useQueryClient()
   // The width of the page is the editors' choice; on a phone there is nothing to choose.
   const phone = useMediaQuery(PHONE)
-  const [widthFailed, setWidthFailed] = useState(false)
-  const setFullWidth = (next: boolean) => {
-    setWidthFailed(false)
+  // What the server refused to change among the switches of the menu, said under that row.
+  const [refused, setRefused] = useState<SwitchField | null>(null)
+  const setSwitch = (field: SwitchField, next: boolean) => {
+    setRefused(null)
     update.mutate(
-      { pageId: page.id, full_width: next },
+      { pageId: page.id, [field]: next },
       {
         onError: () => {
           queryClient.setQueryData<PageOut>(pageKeys.page(page.id), (current) =>
-            current ? { ...current, full_width: !next } : current,
+            current ? { ...current, [field]: !next } : current,
           )
-          setWidthFailed(true)
+          setRefused(field)
         },
       },
     )
@@ -342,7 +338,7 @@ function PageView({
           />
         )}
         {
-          <DropdownMenu onOpenChange={() => setWidthFailed(false)}>
+          <DropdownMenu onOpenChange={() => setRefused(null)}>
             <DropdownMenuTrigger asChild>
               <IconButton label={tCommon('page.actions')} icon={<Ellipsis aria-hidden />} />
             </DropdownMenuTrigger>
@@ -380,15 +376,23 @@ function PageView({
                 <>
                   <DropdownMenuSeparator />
                   {phone ? null : (
-                    <>
-                      <FullWidthItem
-                        checked={page.full_width}
-                        onCheckedChange={setFullWidth}
-                        failed={widthFailed}
-                      />
-                      <DropdownMenuSeparator />
-                    </>
+                    <FullWidthItem
+                      checked={page.full_width}
+                      onCheckedChange={(next) => setSwitch('full_width', next)}
+                      failed={refused === 'full_width'}
+                    />
                   )}
+                  <SubpagesItem
+                    checked={page.show_subpages}
+                    onCheckedChange={(next) => setSwitch('show_subpages', next)}
+                    failed={refused === 'show_subpages'}
+                  />
+                  <BacklinksItem
+                    checked={page.show_backlinks}
+                    onCheckedChange={(next) => setSwitch('show_backlinks', next)}
+                    failed={refused === 'show_backlinks'}
+                  />
+                  <DropdownMenuSeparator />
                   {closed ? null : (
                     <DropdownMenuItem
                       icon={<SmilePlus aria-hidden />}
@@ -600,7 +604,7 @@ function PageView({
           </div>
         </PageReferencesProvider>
         <EmbeddedList workspace={workspace} pageId={page.id} />
-        <PageBacklinks workspace={workspace} pageId={page.id} />
+        <PageSections workspace={workspace} page={page} />
         <CommentRail />
       </CommentsColumn>
 
@@ -620,47 +624,6 @@ function PageView({
       ) : null}
       <CommentsPanel />
     </CommentsProvider>
-  )
-}
-
-/**
- * The pages that link here, under the text: only when there are some the reader can open.
- * The title folds the list away, and each person's choice is kept for every page.
- */
-function PageBacklinks({ workspace, pageId }: { workspace: Workspace; pageId: string }) {
-  const { t } = useTranslation('pages')
-  const me = useMe().data!
-  const backlinks = usePageBacklinks(pageId)
-  const [collapsed, setCollapsed] = useBacklinksCollapsed(me.user.id)
-  if (!backlinks.data?.length) return null
-  return (
-    <section aria-labelledby="page-backlinks" className="mt-16 border-t border-border pt-4">
-      <h2 id="page-backlinks" className="mb-1 text-xs font-semibold text-fg-subtle">
-        <button
-          type="button"
-          aria-expanded={!collapsed}
-          aria-controls="page-backlinks-list"
-          onClick={() => setCollapsed(!collapsed)}
-          className={cn(
-            '-mx-1 inline-flex cursor-pointer items-center gap-1 rounded-xs px-1 py-1 font-semibold',
-            'hover:text-fg focus-visible:shadow-focus focus-visible:outline-none',
-          )}
-        >
-          <ChevronRight
-            aria-hidden
-            className={cn(
-              'size-3.5 transition-transform duration-(--duration-fast) ease-out motion-reduce:transition-none',
-              !collapsed && 'rotate-90',
-            )}
-          />
-          {t('references.linkedFrom')}
-          <span className="font-normal tabular-nums">{backlinks.data.length}</span>
-        </button>
-      </h2>
-      <div id="page-backlinks-list" hidden={collapsed}>
-        <BacklinkList workspace={workspace} backlinks={backlinks} />
-      </div>
-    </section>
   )
 }
 

@@ -123,7 +123,10 @@ async def _new_page(
     parent_id: uuid.UUID | None,
     title: str,
 ) -> Page:
-    """A page like ``source`` (kind, icon, width, level, cover) under a parent, without content."""
+    """A page like ``source`` (kind, icon, width, sections, level, cover) under a parent.
+
+    The copy has no content.
+    """
     [page] = await service.create_pages(
         session,
         principal,
@@ -134,6 +137,8 @@ async def _new_page(
         level_rank=source.level_rank,
         full_width=source.full_width,
     )
+    page.show_subpages = source.show_subpages
+    page.show_backlinks = source.show_backlinks
     if source.kind is PageKind.DOC:
         await _copy_cover(session, access, source, page)
         await session.flush()

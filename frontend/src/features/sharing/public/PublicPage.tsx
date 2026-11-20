@@ -201,7 +201,9 @@ function SharedView({ token, data }: { token: string; data: PublicPageData }) {
             />
           ) : null}
         </div>
-        {subpages.length && !listsSubpages(data.content as unknown as DocNode) ? (
+        {data.show_subpages &&
+        subpages.length &&
+        !listsSubpages(data.content as unknown as DocNode) ? (
           <section aria-labelledby="public-subpages" className="mt-14 border-t border-border pt-5">
             <h2 id="public-subpages" className="mb-2 text-xs font-semibold text-fg-subtle">
               {t('public.subpages')}

@@ -133,10 +133,10 @@ async def list_page_children(
 async def update_page(
     payload: PageUpdate, found: Editable, principal: PrincipalDep, session: SessionDep
 ) -> PageOut:
-    """Rename the page, change its icon, whether it uses the full width of the window, or its
-    cover: a built-in colour (`cover.token`), a new position for its image (`cover.offset`),
-    or none (`cover` null). Only a doc page has a cover; an image is uploaded with
-    `POST /pages/{page_id}/cover`."""
+    """Rename the page, change its icon, whether it uses the full width of the window, whether
+    it shows its sub-pages and its backlinks under the text, or its cover: a built-in colour
+    (`cover.token`), a new position for its image (`cover.offset`), or none (`cover` null).
+    Only a doc page has a cover; an image is uploaded with `POST /pages/{page_id}/cover`."""
     await service.update_page(session, found, payload.model_dump(exclude_unset=True))
     await session.commit()
     return await service.page_out(session, principal, found.page.id)

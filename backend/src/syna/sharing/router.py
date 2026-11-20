@@ -285,6 +285,7 @@ async def _read(session: AsyncSession, token: str, page_id: str | None) -> Publi
         title=page.title,
         kind=page.kind,
         full_width=page.full_width,
+        show_subpages=page.show_subpages,
         content=rendered.get(page.id),
         cover=_cover(content.public_cover(page, token, publication.attachments)),
         workspace_name=opened.workspace_name,

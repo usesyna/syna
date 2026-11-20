@@ -67,7 +67,13 @@ async def test_the_copy_sits_right_after_the_original_with_its_icon_width_and_co
     await create(world.editor, world.general, "Second", parent_id=parent["id"])
     await world.editor.client.patch(
         f"/pages/{first['id']}",
-        json={"icon": "📘", "full_width": True, "cover": {"token": "rose"}},
+        json={
+            "icon": "📘",
+            "full_width": True,
+            "show_subpages": False,
+            "show_backlinks": False,
+            "cover": {"token": "rose"},
+        },
     )
 
     copy = await duplicate_of(world.editor, first["id"])
@@ -79,6 +85,7 @@ async def test_the_copy_sits_right_after_the_original_with_its_icon_width_and_co
         "doc",
     )
     assert (copy["icon"], copy["full_width"], copy["cover"]["token"]) == ("📘", True, "rose")
+    assert (copy["show_subpages"], copy["show_backlinks"]) == (False, False)
     assert (copy["copied_pages"], copy["copied_rows"], copy["skipped"]) == (1, 0, [])
     assert copy["created_by_id"] == str(world.editor.id)
     assert await titles(world.editor, f"/pages/{parent['id']}/children") == [
