@@ -18,7 +18,12 @@
     "honest": "Le risposte usano solo ciò a cui hai accesso.",
     "keySend": "per chiedere",
     "keyNewline": "a capo",
-    "keyEdit": "modifica l'ultima domanda"
+    "keyEdit": "modifica l'ultima domanda",
+    "hintScope": "cambia dove cercare",
+    "hintMove": "passa da una risposta all'altra",
+    "hintSource": "apri una fonte",
+    "hintCopy": "copia",
+    "keyAnswers": "per andare alle risposte"
   },
   "scope": {
     "label": "Cerca in",
@@ -33,6 +38,7 @@
     "reading_one": "Sto leggendo {{count}} fonte…",
     "reading_other": "Sto leggendo {{count}} fonti…",
     "searchedFor": "Cercato:",
+    "answer": "Risposta {{index}} di {{count}}",
     "sourcesOnlyAsked": "Solo fonti, nessuna risposta scritta",
     "model": "Scritta da {{model}}"
   },
@@ -42,6 +48,9 @@
     "passages": "Passaggi più pertinenti",
     "count_one": "{{count}} fonte",
     "count_other": "{{count}} fonti",
+    "unavailable_one": "{{count}} fonte non disponibile",
+    "unavailable_other": "{{count}} fonti non disponibili",
+    "upTo": "fino a",
     "untitled": "Senza titolo",
     "fact": "Fatto",
     "page": "Pagina",
@@ -131,6 +140,9 @@
     "title": "Conversazioni",
     "new": "Nuova domanda",
     "search": "Cerca per titolo",
+    "filter": "Filtro spazio di lavoro: {{name}}. Cambia",
+    "filterLabel": "Mostra le conversazioni di",
+    "filterAll": "Tutti",
     "empty": "Le tue domande vengono salvate qui, solo per te.",
     "noMatch": "Nessuna conversazione ha questo nel titolo.",
     "actions": "Azioni per {{title}}",

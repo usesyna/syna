@@ -1,5 +1,15 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { Ellipsis, Globe, HeartPulse, Lock, Pencil, Trash2, X } from 'lucide-react'
+import {
+  ChevronDown,
+  Ellipsis,
+  Globe,
+  HeartPulse,
+  Lock,
+  Pencil,
+  Search,
+  Trash2,
+  X,
+} from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
@@ -10,12 +20,15 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/DropdownMenu'
-import { Input, SearchField } from '@/components/ui/Input'
+import { Input } from '@/components/ui/Input'
 import { Skeleton } from '@/components/ui/Skeleton'
-import { iconSm } from '@/components/ui/icon'
+import { iconSm, iconXs } from '@/components/ui/icon'
 import { useCurrentWorkspace } from '@/features/shell/WorkspaceContext'
 import { useWorkspaceLabel } from '@/features/shell/workspaceLabel'
 import { cn } from '@/lib/cn'
@@ -24,10 +37,13 @@ import { useToast } from '@/lib/toast'
 import { useDebouncedValue } from '@/features/search/api'
 import { askKeys, deleteConversation, useConversations, useRenameConversation } from './api'
 import type { Conversation } from './api'
-import { dayLabel, groupByDay } from './days'
+import { dayLabel, groupByDay, shortWhen } from './days'
+import type { DayGroup } from './days'
 import { askPaths } from './paths'
 
 const UNDO_MS = 6000
+// The workspace filter's value for conversations of every workspace.
+const ALL = 'all'
 
 interface ConversationsProps {
   currentId: string | undefined
@@ -48,6 +64,7 @@ export function Conversations({
   onClose,
 }: ConversationsProps) {
   const { t, i18n } = useTranslation('ask')
+  const { t: tCommon } = useTranslation()
   const workspace = useCurrentWorkspace()
   const queryClient = useQueryClient()
   const notify = useToast()
@@ -60,6 +77,9 @@ export function Conversations({
     workspaces.find((entry) => entry.id === item.workspace_id) ?? workspace
   const [hidden, setHidden] = useState<Set<string>>(new Set())
   const [renaming, setRenaming] = useState<string | null>(null)
+  // Conversations of one workspace, or of all; a filter on a workspace left behind shows all.
+  const [chosen, setFilter] = useState(ALL)
+  const filter = workspaces.some((item) => item.id === chosen) ? chosen : ALL
   const timers = useRef(new Map<string, number>())
 
   // Deletions still waiting for their undo window happen when the column goes away.
@@ -113,13 +133,15 @@ export function Conversations({
   }
 
   const needle = search.trim().toLocaleLowerCase()
-  const items = (list.data?.items ?? []).filter((item) => !hidden.has(item.id))
+  const items = (list.data?.items ?? []).filter(
+    (item) => !hidden.has(item.id) && (filter === ALL || item.workspace_id === filter),
+  )
 
   const groups = groupByDay(items, (item) => item.updated_at)
-  const time = new Intl.DateTimeFormat(i18n.language, { timeStyle: 'short' })
 
-  const row = (item: Conversation) =>
-    renaming === item.id ? (
+  const row = (item: Conversation, group: DayGroup<Conversation>) => {
+    const elsewhere = item.workspace_id && item.workspace_id !== workspace.id
+    return renaming === item.id ? (
       <RenameRow key={item.id} conversation={item} onDone={() => setRenaming(null)} />
     ) : (
       <li key={item.id} className="group relative min-w-0">
@@ -127,20 +149,23 @@ export function Conversations({
           to={askPaths.conversation(home(item).slug, item.id)}
           aria-current={item.id === currentId ? 'page' : undefined}
           className={cn(
-            'flex min-h-(--row-height) flex-col justify-center rounded-md py-1.5 pr-9 pl-2.5 text-sm outline-none',
-            'transition-[background-color,box-shadow] duration-(--duration-fast) ease-out hover:bg-glass-hover',
-            'aria-[current=page]:bg-glass-selected aria-[current=page]:font-semibold aria-[current=page]:shadow-lifted',
+            'grid h-(--row-height) grid-cols-[minmax(0,1fr)_auto] items-center gap-2 rounded-sm px-2 text-sm text-fg-muted outline-none pointer-coarse:pr-8',
+            'transition-[background-color,box-shadow,color] duration-(--duration-fast) ease-out hover:bg-glass-hover hover:text-fg',
+            'aria-[current=page]:bg-glass-selected aria-[current=page]:font-semibold aria-[current=page]:text-fg aria-[current=page]:shadow-lifted',
             'focus-visible:shadow-focus',
           )}
         >
-          <span className="truncate text-fg">{item.title}</span>
-          <span className="flex items-center gap-1 text-xs font-regular text-fg-subtle">
-            {item.workspace_id ? null : <Globe aria-hidden className="size-3" />}
-            {item.workspace_id && item.workspace_id !== workspace.id
-              ? `${label(home(item))} · `
-              : null}
+          <span className="flex min-w-0 items-center gap-1.5">
+            {item.workspace_id ? null : (
+              <Globe aria-label={t('scope.all')} className="size-3 shrink-0 text-fg-subtle" />
+            )}
+            <span className="truncate">{item.title}</span>
+          </span>
+          {/* Under the pointer, the actions take the place of the time. */}
+          <span className="truncate text-2xs font-regular text-fg-subtle tabular-nums pointer-fine:group-focus-within:invisible pointer-fine:group-hover:invisible">
+            {elsewhere ? `${label(home(item))} · ` : null}
             <time dateTime={item.updated_at} title={formatRelative(item.updated_at, i18n.language)}>
-              {time.format(new Date(item.updated_at))}
+              {shortWhen(group, new Date(item.updated_at), i18n.language)}
             </time>
           </span>
         </Link>
@@ -151,7 +176,7 @@ export function Conversations({
               tooltip={false}
               label={t('list.actions', { title: item.title })}
               icon={<Ellipsis aria-hidden className={iconSm} />}
-              className="absolute top-1/2 right-1.5 -translate-y-1/2 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 data-[state=open]:opacity-100 pointer-coarse:opacity-100"
+              className="absolute top-1/2 right-0.5 -translate-y-1/2 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 data-[state=open]:opacity-100 pointer-coarse:opacity-100"
             />
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
@@ -166,6 +191,10 @@ export function Conversations({
         </DropdownMenu>
       </li>
     )
+  }
+
+  const filterName =
+    filter === ALL ? t('list.filterAll') : label(workspaces.find((item) => item.id === filter)!)
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -177,39 +206,88 @@ export function Conversations({
           <IconButton label={t('list.hide')} icon={<X aria-hidden />} onClick={onClose} />
         ) : null}
       </div>
+      {/* One field: the search, with the workspace filter at its end. */}
       <div className="px-3 pb-1">
-        <SearchField
-          value={search}
-          onValueChange={setSearch}
-          label={t('list.search')}
-          placeholder={t('list.search')}
-        />
+        <div className="flex h-(--control-sm) items-center gap-1.5 rounded-sm bg-glass-control pr-0.5 pl-2 text-fg-subtle shadow-[inset_0_0_0_1px_var(--glass-border)] transition-shadow duration-(--duration-fast) ease-out focus-within:shadow-focus">
+          <Search aria-hidden className={iconSm} />
+          <input
+            type="search"
+            value={search}
+            aria-label={t('list.search')}
+            placeholder={t('list.search')}
+            onChange={(event) => setSearch(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Escape' && search) {
+                event.preventDefault()
+                setSearch('')
+              }
+            }}
+            className="h-full min-w-0 flex-1 bg-transparent text-sm text-fg outline-none placeholder:text-fg-subtle [&::-webkit-search-cancel-button]:appearance-none"
+          />
+          {search ? (
+            <IconButton
+              label={tCommon('ui.clearSearch')}
+              tooltip={false}
+              size="xs"
+              icon={<X aria-hidden className={iconSm} />}
+              onClick={() => setSearch('')}
+            />
+          ) : null}
+          {workspaces.length > 1 ? (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <button
+                  type="button"
+                  aria-label={t('list.filter', { name: filterName })}
+                  className="inline-flex h-(--control-xs) max-w-28 shrink-0 cursor-pointer items-center gap-0.5 rounded-xs bg-glass-hover pr-1 pl-1.5 text-xs font-semibold text-fg-muted transition-colors duration-(--duration-fast) ease-out outline-none hover:bg-glass-active hover:text-fg focus-visible:shadow-focus data-[state=open]:bg-glass-active"
+                >
+                  <span className="truncate">{filterName}</span>
+                  <ChevronDown aria-hidden className={iconXs} />
+                </button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="max-h-80 overflow-y-auto">
+                <DropdownMenuLabel>{t('list.filterLabel')}</DropdownMenuLabel>
+                <DropdownMenuRadioGroup value={filter} onValueChange={setFilter}>
+                  <DropdownMenuRadioItem value={ALL}>{t('list.filterAll')}</DropdownMenuRadioItem>
+                  <DropdownMenuSeparator />
+                  {workspaces.map((item) => (
+                    <DropdownMenuRadioItem key={item.id} value={item.id}>
+                      {label(item)}
+                    </DropdownMenuRadioItem>
+                  ))}
+                </DropdownMenuRadioGroup>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          ) : null}
+        </div>
       </div>
-      <nav aria-label={t('list.title')} className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
+      <nav aria-label={t('list.title')} className="min-h-0 flex-1 overflow-y-auto px-2 pt-1 pb-3">
         {list.isPending ? (
-          <div aria-hidden className="grid gap-3 px-2.5 py-4">
+          <div aria-hidden className="grid gap-3 px-2 py-4">
             <Skeleton className="w-4/5" />
             <Skeleton className="w-3/5" />
             <Skeleton className="w-2/3" />
           </div>
         ) : items.length ? (
-          groups.map((group) => {
+          groups.map((group, index) => {
             const id = `ask-day-${group.day.getTime()}`
             return (
               <section key={id} aria-labelledby={id}>
-                <h3 id={id} className="px-2.5 pt-3 pb-1 text-xs font-semibold text-fg-subtle">
+                {/* Days apart by a hairline: the time at the end of each row says which. */}
+                {index ? <div aria-hidden className="mx-2 my-1.5 h-px bg-glass-divider" /> : null}
+                <h3 id={id} className="sr-only">
                   {dayLabel(group, i18n.language, {
                     today: t('list.today'),
                     yesterday: t('list.yesterday'),
                   })}
                 </h3>
-                <ul className="grid gap-px">{group.items.map(row)}</ul>
+                <ul className="grid">{group.items.map((item) => row(item, group))}</ul>
               </section>
             )
           })
         ) : (
-          <p className="px-2.5 py-3 text-sm text-fg-subtle">
-            {needle ? t('list.noMatch') : t('list.empty')}
+          <p className="px-2 py-3 text-sm text-fg-subtle">
+            {needle || filter !== ALL ? t('list.noMatch') : t('list.empty')}
           </p>
         )}
       </nav>

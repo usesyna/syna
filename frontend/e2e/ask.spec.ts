@@ -176,7 +176,10 @@ test('a streamed answer cites its sources, and a citation opens the source', asy
   await expect(turn).toContainText('Releases ship every second Tuesday')
   const chip = turn.getByRole('button', { name: /^Source \d: Release process$/ })
   await expect(chip).toBeVisible()
+  // The sources fold into one line that says how many there are and the highest level.
   const sources = turn.getByRole('region', { name: 'Sources' })
+  await expect(sources).toContainText('up to Internal')
+  await sources.getByRole('button', { name: /^\d+ sources?$/ }).click()
   await expect(sources.getByText('Release process')).toBeVisible()
   await expect(sources).toContainText('Atlas')
   await expect(sources).toContainText('Internal')

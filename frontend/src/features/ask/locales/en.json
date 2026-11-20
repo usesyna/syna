@@ -18,7 +18,12 @@
     "honest": "Answers use only what you can access.",
     "keySend": "to ask",
     "keyNewline": "new line",
-    "keyEdit": "edit last question"
+    "keyEdit": "edit last question",
+    "hintScope": "change where to search",
+    "hintMove": "move between answers",
+    "hintSource": "open a source",
+    "hintCopy": "copy",
+    "keyAnswers": "to the answers"
   },
   "scope": {
     "label": "Search in",
@@ -33,6 +38,7 @@
     "reading_one": "Reading {{count}} source…",
     "reading_other": "Reading {{count}} sources…",
     "searchedFor": "Searched for",
+    "answer": "Answer {{index}} of {{count}}",
     "sourcesOnlyAsked": "Sources only, no written answer",
     "model": "Written by {{model}}"
   },
@@ -42,6 +48,9 @@
     "passages": "Best matching passages",
     "count_one": "{{count}} source",
     "count_other": "{{count}} sources",
+    "unavailable_one": "{{count}} source not available",
+    "unavailable_other": "{{count}} sources not available",
+    "upTo": "up to",
     "untitled": "Untitled",
     "fact": "Fact",
     "page": "Page",
@@ -131,6 +140,9 @@
     "title": "Conversations",
     "new": "New question",
     "search": "Search by title",
+    "filter": "Workspace filter: {{name}}. Change",
+    "filterLabel": "Show conversations from",
+    "filterAll": "All",
     "empty": "Your questions are saved here, just for you.",
     "noMatch": "No conversation has that in its title.",
     "actions": "Actions for {{title}}",

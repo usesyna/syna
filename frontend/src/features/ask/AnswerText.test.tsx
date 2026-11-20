@@ -28,6 +28,22 @@ describe('AnswerText', () => {
     expect(screen.getByRole('button', { name: 'Source 2' })).toBeInTheDocument()
   })
 
+  it('keeps a chip in place when the highlighted citation changes, so a click still lands', () => {
+    const props = {
+      text: 'Releases ship every second Tuesday [1].',
+      turnKey: 't1',
+      onActive: vi.fn(),
+      onOpen: vi.fn(),
+    }
+    const { rerender } = render(
+      <AnswerText {...props} sources={new Map([[1, release]])} active={null} />,
+    )
+    const chip = screen.getByRole('button', { name: 'Source 1: Release process' })
+    rerender(<AnswerText {...props} sources={new Map([[1, release]])} active={1} />)
+    expect(screen.getByRole('button', { name: 'Source 1: Release process' })).toBe(chip)
+    expect(chip).toHaveAttribute('data-active', 'true')
+  })
+
   const view = (text: string, writing = false) =>
     render(
       <AnswerText

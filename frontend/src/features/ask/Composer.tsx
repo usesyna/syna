@@ -13,7 +13,7 @@ import type { ReactNode, RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
 import { errorMessage } from '@/api/errors'
 import type { Project } from '@/api/hooks'
-import { Chip } from '@/components/ui/Badge'
+import { Avatar } from '@/components/ui/Avatar'
 import { IconButton } from '@/components/ui/Button'
 import {
   DropdownMenu,
@@ -24,6 +24,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/DropdownMenu'
+import { Kbd, modKeyLabel } from '@/components/ui/Kbd'
 import { Tooltip } from '@/components/ui/Tooltip'
 import { iconSm, iconXs } from '@/components/ui/icon'
 import { cn } from '@/lib/cn'
@@ -46,6 +47,12 @@ interface ComposerProps {
   notice: AskNotice | null
   onNoticeDone: () => void
   placeholder: string
+  /** Keyboard hints under the field. */
+  hints?: ReactNode
+  /** Esc, while no answer is being written, moves the keyboard to the answers. */
+  onLeave?: () => void
+  /** Shows what answers use under the field; it is read to screen readers either way. */
+  note?: boolean
 }
 
 /** Where questions are written. Ready to type as soon as the screen opens. */
@@ -63,6 +70,9 @@ export function Composer({
   notice,
   onNoticeDone,
   placeholder,
+  hints,
+  onLeave,
+  note = true,
 }: ComposerProps) {
   const { t } = useTranslation('ask')
   const waiting = useRateWait(notice, onNoticeDone)
@@ -87,17 +97,18 @@ export function Composer({
             : errorMessage(notice.error)}
         </p>
       ) : null}
-      {/* A floating glass bar: the thread scrolls under it. */}
+      {/* One floating line of glass: the scope is its first token, the thread scrolls under it. */}
       <form
         onSubmit={(event) => {
           event.preventDefault()
           if (!busy && !empty && !blocked) onSubmit()
         }}
         className={cn(
-          'glass rounded-xl p-1.5',
+          'glass flex items-end gap-1 rounded-lg p-1',
           'transition-[border-color] duration-(--duration-fast) ease-out focus-within:border-focus',
         )}
       >
+        {scope}
         <label htmlFor="ask-question" className="sr-only">
           {t('composer.label')}
         </label>
@@ -121,63 +132,74 @@ export function Composer({
             } else if (event.key === 'Escape' && busy) {
               event.preventDefault()
               onStop()
+            } else if (event.key === 'Escape' && onLeave) {
+              event.preventDefault()
+              onLeave()
             }
           }}
-          className="block max-h-60 min-h-11 w-full resize-none bg-transparent px-2.5 pt-2.5 text-md leading-normal outline-none field-sizing-content placeholder:text-fg-subtle"
+          className="block max-h-60 min-h-(--control-sm) min-w-0 flex-1 resize-none bg-transparent px-1.5 py-1 text-md leading-5 outline-none field-sizing-content placeholder:text-fg-subtle"
         />
-        <div className="flex items-center gap-1.5 pt-1">
-          {scope}
-          <Tooltip content={t('composer.sourcesOnlyHelp')}>
-            <Chip
-              pressed={sourcesOnly}
-              onClick={() => {
-                onSourcesOnly(!sourcesOnly)
-                inputRef.current?.focus()
-              }}
-              aria-describedby="ask-composer-help"
-            >
-              <ListChecks aria-hidden className={iconXs} />
-              {t('composer.sourcesOnly')}
-            </Chip>
-          </Tooltip>
-          <p
-            id="ask-composer-help"
-            className="ml-auto min-w-0 truncate px-1 text-xs text-fg-subtle max-md:sr-only"
+        <Tooltip content={t('composer.sourcesOnlyHelp')}>
+          <IconButton
+            tooltip={false}
+            label={t('composer.sourcesOnly')}
+            aria-pressed={sourcesOnly}
+            icon={<ListChecks aria-hidden />}
+            onClick={() => {
+              onSourcesOnly(!sourcesOnly)
+              inputRef.current?.focus()
+            }}
+          />
+        </Tooltip>
+        {busy ? (
+          // Neutral on purpose: coral is for asking, and the answer is what matters while it is written.
+          <button
+            type="button"
+            aria-label={t('composer.stop')}
+            onClick={onStop}
+            className="press inline-flex h-(--control-sm) shrink-0 cursor-pointer items-center gap-1.5 rounded-sm bg-inverse pr-1 pl-2.5 text-sm font-semibold text-fg-inverse transition-opacity duration-(--duration-fast) ease-out hover:opacity-90 focus-visible:shadow-focus focus-visible:outline-none max-sm:pr-2.5"
           >
-            {sourcesOnly ? t('composer.sourcesOnlyOn') : t('composer.honest')}
-            <span className="sr-only">
-              {' '}
-              ↵ {t('composer.keySend')}, ⇧↵ {t('composer.keyNewline')}
-              {onEditLast ? `, ↑ ${t('composer.keyEdit')}` : null}
-            </span>
-          </p>
-          {busy ? (
-            // Quiet on purpose: the answer is what matters while it is written.
-            <Tooltip content={t('composer.stop')} shortcut="esc">
-              <button
-                type="button"
-                aria-label={t('composer.stop')}
-                onClick={onStop}
-                className="press inline-flex h-(--control-sm) shrink-0 cursor-pointer items-center gap-1.5 rounded-sm px-2 text-xs font-medium text-fg-muted transition-colors duration-(--duration-fast) ease-out hover:bg-glass-hover hover:text-fg focus-visible:shadow-focus focus-visible:outline-none max-md:ml-auto"
-              >
-                <Square aria-hidden className="size-2.5 fill-current" />
-                {t('composer.stopShort')}
-              </button>
-            </Tooltip>
-          ) : (
-            <IconButton
-              type="submit"
-              variant="accent"
-              label={t('composer.send')}
-              shortcut="↵"
-              icon={<ArrowUp aria-hidden />}
-              disabled={empty || blocked}
-              className="shrink-0 max-md:ml-auto"
-            />
-          )}
-        </div>
+            <Square aria-hidden className="size-2.5 fill-current" />
+            {t('composer.stopShort')}
+            <Kbd tone="inverse" className="max-sm:hidden">
+              esc
+            </Kbd>
+          </button>
+        ) : (
+          <IconButton
+            type="submit"
+            variant="accent"
+            label={t('composer.send')}
+            shortcut="↵"
+            icon={<ArrowUp aria-hidden />}
+            disabled={empty || blocked}
+          />
+        )}
       </form>
+      <div className="mt-2 flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-2xs text-fg-subtle max-md:sr-only">
+        {/* Said once, on a new question; later it stays for screen readers only. */}
+        <p id="ask-composer-help" className={note ? undefined : 'sr-only'}>
+          {sourcesOnly ? t('composer.sourcesOnlyOn') : t('composer.honest')}
+          <span className="sr-only">
+            {' '}
+            ↵ {t('composer.keySend')}, ⇧↵ {t('composer.keyNewline')}
+            {onEditLast ? `, ↑ ${t('composer.keyEdit')}` : null}
+            {onLeave ? `, esc ${t('composer.keyAnswers')}` : null}
+          </span>
+        </p>
+        {hints}
+      </div>
     </div>
+  )
+}
+
+/** One keyboard hint under the composer: its keys, then what they do. */
+export function KeyHint({ keys, children }: { keys: ReactNode[]; children: ReactNode }) {
+  return (
+    <span className="inline-flex items-center gap-1">
+      {keys.map((key, index) => (typeof key === 'string' ? <Kbd key={index}>{key}</Kbd> : key))}
+      <span className="ml-0.5">{children}</span>
+    </span>
   )
 }
 
@@ -214,9 +236,29 @@ interface ScopeMenuProps {
   projects: Project[]
   /** In a conversation the scope is fixed. */
   locked: boolean
+  /** The menu opened by its shortcut as well as by a click. */
+  open?: boolean
+  onOpenChange?: (open: boolean) => void
 }
 
-export function ScopeMenu({ scope, onChange, workspaceName, projects, locked }: ScopeMenuProps) {
+/** The id of the scope token, which its shortcut focuses when the scope is fixed. */
+export const SCOPE_ID = 'ask-scope'
+
+// The first token inside the composer: where the question is asked.
+const tokenClasses = cn(
+  'inline-flex h-(--control-sm) max-w-56 shrink-0 items-center gap-1.5 rounded-sm px-1.5 text-sm font-semibold text-fg',
+  'bg-glass-hover shadow-[inset_0_0_0_1px_var(--glass-divider)] outline-none focus-visible:shadow-focus',
+)
+
+export function ScopeMenu({
+  scope,
+  onChange,
+  workspaceName,
+  projects,
+  locked,
+  open,
+  onOpenChange,
+}: ScopeMenuProps) {
   const { t } = useTranslation('ask')
   const name =
     scope.kind === 'all'
@@ -224,25 +266,24 @@ export function ScopeMenu({ scope, onChange, workspaceName, projects, locked }: 
       : scope.kind === 'project'
         ? scope.project.name
         : workspaceName
+  const project =
+    scope.kind === 'project' ? projects.find((item) => item.id === scope.project.id) : undefined
   const icon =
     scope.kind === 'all' ? (
-      <Globe aria-hidden className={iconXs} />
+      <Globe aria-hidden className={cn(iconSm, 'text-fg-subtle')} />
     ) : scope.kind === 'project' ? (
-      <FolderClosed aria-hidden className={iconXs} />
+      <Avatar name={name} icon={project?.icon} shape="square" size="xs" decorative />
     ) : (
-      <Layers aria-hidden className={iconXs} />
+      <Layers aria-hidden className={cn(iconSm, 'text-fg-subtle')} />
     )
 
   if (locked) {
     return (
       <Tooltip content={t('scope.locked')}>
-        <span
-          tabIndex={0}
-          className="inline-flex h-6 max-w-56 items-center gap-1.5 rounded-sm px-2 text-xs font-medium text-fg-muted focus-visible:outline-2 focus-visible:outline-focus"
-        >
+        <span id={SCOPE_ID} tabIndex={0} className={cn(tokenClasses, 'font-medium text-fg-muted')}>
           {icon}
           <span className="sr-only">{t('scope.label')}</span>
-          <span className="truncate">{name}</span>
+          <span className="truncate max-sm:sr-only">{name}</span>
           <Lock aria-hidden className={cn(iconXs, 'text-fg-subtle')} />
         </span>
       </Tooltip>
@@ -251,14 +292,24 @@ export function ScopeMenu({ scope, onChange, workspaceName, projects, locked }: 
 
   const value = scope.kind === 'project' ? `project:${scope.project.id}` : scope.kind
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <Chip aria-label={t('scope.change', { name })} className="max-w-56">
-          {icon}
-          <span className="truncate">{name}</span>
-          <ChevronDown aria-hidden className={cn(iconSm, '-mr-0.5 text-fg-subtle')} />
-        </Chip>
-      </DropdownMenuTrigger>
+    <DropdownMenu open={open} onOpenChange={onOpenChange}>
+      <Tooltip content={t('scope.label')} shortcut={`${modKeyLabel()}/`}>
+        <DropdownMenuTrigger asChild>
+          <button
+            id={SCOPE_ID}
+            type="button"
+            aria-label={t('scope.change', { name })}
+            className={cn(
+              tokenClasses,
+              'cursor-pointer transition-colors duration-(--duration-fast) ease-out hover:bg-glass-active data-[state=open]:bg-glass-active',
+            )}
+          >
+            {icon}
+            <span className="truncate max-sm:hidden">{name}</span>
+            <ChevronDown aria-hidden className={cn(iconXs, 'text-fg-subtle')} />
+          </button>
+        </DropdownMenuTrigger>
+      </Tooltip>
       <DropdownMenuContent align="start" className="max-h-80 overflow-y-auto">
         <DropdownMenuLabel>{t('scope.label')}</DropdownMenuLabel>
         <DropdownMenuRadioGroup

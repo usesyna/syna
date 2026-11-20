@@ -1,0 +1,112 @@
+import { fireEvent, render, screen } from '@testing-library/react'
+import { MemoryRouter } from 'react-router'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import i18n from '@/i18n'
+import type { AskSource } from './api'
+import { highestSource, Sources } from './Sources'
+
+vi.mock('@/api/hooks', () => ({
+  useLevels: () => ({
+    data: [
+      { rank: 10, name: 'Internal', color: '#2563eb' },
+      { rank: 20, name: 'Restricted', color: '#d97706' },
+      { rank: 30, name: 'Confidential', color: '#dc2626' },
+    ],
+  }),
+}))
+
+vi.mock('./sourceLinks', () => ({
+  useSourceTargets: () => ({
+    target: () => ({ kind: 'panel', itemId: 'item' }),
+    place: () => 'Atlas',
+    shareLink: () => null,
+    isPersonal: () => false,
+  }),
+}))
+
+function source(number: number, title: string, level_rank: number): AskSource {
+  return {
+    state: 'available',
+    number,
+    title,
+    level_rank,
+    workspace_id: 'w1',
+    project_id: 'p1',
+    item_id: `item-${number}`,
+    kind: 'page',
+    excerpt: `Excerpt of ${title}`,
+    source_type: null,
+    occurred_at: null,
+    url: null,
+  } as AskSource
+}
+
+const sources = [
+  source(1, 'Release plan', 10),
+  source(2, 'Security review', 30),
+  source(3, 'Release channel', 20),
+  { state: 'restricted', number: null } as AskSource,
+]
+
+function view(props: Partial<Parameters<typeof Sources>[0]> = {}) {
+  const onOpen = vi.fn()
+  render(
+    <MemoryRouter>
+      <Sources
+        turnKey="t1"
+        sources={sources}
+        active={null}
+        onActive={vi.fn()}
+        onOpen={onOpen}
+        {...props}
+      />
+    </MemoryRouter>,
+  )
+  return { onOpen }
+}
+
+describe('Sources', () => {
+  beforeEach(async () => {
+    await i18n.changeLanguage('en')
+  })
+
+  it('folds into one line that counts the sources and names the highest level', () => {
+    view({ tools: <button type="button">Copy</button> })
+    const region = screen.getByRole('region', { name: 'Sources' })
+    const toggle = screen.getByRole('button', { name: '3 sources, 1 source not available' })
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    expect(region).toHaveTextContent('up to')
+    expect(region).toHaveTextContent('Confidential')
+    expect(screen.getByRole('button', { name: 'Copy' })).toBeVisible()
+    // Folded: the rows are there for the citations to point at, but not shown.
+    expect(screen.queryByRole('button', { name: 'Release plan' })).toBeNull()
+    expect(document.getElementById('t1-source-1')).not.toBeNull()
+  })
+
+  it('opens the list, where a row opens its source', () => {
+    const { onOpen } = view()
+    fireEvent.click(screen.getByRole('button', { name: /3 sources/ }))
+    expect(screen.getByRole('button', { name: /3 sources/ })).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    )
+    expect(screen.getAllByRole('listitem')).toHaveLength(4)
+    expect(screen.getByText('A source not available to you')).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: 'Release plan' }))
+    expect(onOpen).toHaveBeenCalledWith(sources[0])
+    // The excerpt belongs to passages, not to the sources of an answer.
+    expect(screen.queryByText('Excerpt of Release plan')).toBeNull()
+  })
+
+  it('starts open with the excerpts when the passages are the answer', () => {
+    view({ passages: true, title: 'Best matching passages' })
+    expect(screen.getByRole('region', { name: 'Best matching passages' })).toBeInTheDocument()
+    expect(screen.getByText('Excerpt of Release plan')).toBeVisible()
+  })
+
+  it('says the level only when a source shows one', () => {
+    expect(highestSource(sources, () => false)?.number).toBe(2)
+    expect(highestSource(sources, () => true)).toBeNull()
+    expect(highestSource([{ ...sources[0]!, level_rank: null }], () => false)).toBeNull()
+  })
+})

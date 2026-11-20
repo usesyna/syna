@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { dayLabel, groupByDay } from './days'
+import { dayLabel, groupByDay, shortWhen } from './days'
 
 const now = new Date(2026, 10, 17, 9, 30)
 const at = (day: number, hour: number) => new Date(2026, 10, day, hour).toISOString()
@@ -28,5 +28,15 @@ describe('groupByDay', () => {
     expect(dayLabel(week!, 'en', words)).toBe('Thursday')
     expect(dayLabel(week!, 'it', words)).toBe('Giovedì')
     expect(dayLabel(older!, 'en', words)).toMatch(/November 1/)
+  })
+})
+
+describe('shortWhen', () => {
+  it('says the time today, the weekday within a week, then the short date', () => {
+    const today = new Date(2026, 10, 17, 9, 41)
+    expect(shortWhen({ daysAgo: 0 }, today, 'en-GB')).toBe('09:41')
+    expect(shortWhen({ daysAgo: 5 }, new Date(2026, 10, 12), 'en')).toBe('Thu')
+    expect(shortWhen({ daysAgo: 5 }, new Date(2026, 10, 12), 'it')).toBe('gio')
+    expect(shortWhen({ daysAgo: 16 }, new Date(2026, 10, 1), 'en-GB')).toMatch(/^1 Nov/)
   })
 })

@@ -50,3 +50,20 @@ export function dayLabel(
   const text = new Intl.DateTimeFormat(language, options).format(group.day)
   return text.charAt(0).toLocaleUpperCase(language) + text.slice(1)
 }
+
+/**
+ * When an item of a group was last touched, short enough for the end of a row:
+ * the time today, the short weekday within a week, then the short date.
+ */
+export function shortWhen(group: { daysAgo: number }, when: Date, language: string): string {
+  const sameYear = when.getFullYear() === new Date().getFullYear()
+  const options: Intl.DateTimeFormatOptions =
+    group.daysAgo === 0
+      ? { timeStyle: 'short' }
+      : group.daysAgo < 7
+        ? { weekday: 'short' }
+        : sameYear
+          ? { day: 'numeric', month: 'short' }
+          : { day: 'numeric', month: 'short', year: '2-digit' }
+  return new Intl.DateTimeFormat(language, options).format(when)
+}

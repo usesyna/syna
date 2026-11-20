@@ -8,8 +8,9 @@ import {
   ThumbsDown,
   ThumbsUp,
   Unplug,
-  CircleSlash,
+  CirclePause,
   CloudOff,
+  Globe,
 } from 'lucide-react'
 import { useState } from 'react'
 import type { ReactNode } from 'react'
@@ -61,7 +62,25 @@ export interface TurnContext {
   onOpenSource: (source: AskSource) => void
 }
 
-export function Turn({ view, context }: { view: TurnView; context: TurnContext }) {
+/** The id of a turn's answer, which the keyboard moves between. */
+export const answerId = (key: string) => `${key}-answer`
+
+export function Turn({
+  view,
+  context,
+  position,
+  tabbable = false,
+  extra,
+}: {
+  view: TurnView
+  context: TurnContext
+  /** Where the answer is in the thread, for its accessible name. */
+  position: { index: number; count: number }
+  /** The one answer of the thread that Tab reaches; the others are reached with J and K. */
+  tabbable?: boolean
+  /** A further row under the answer, such as a change the answer proposes. */
+  extra?: ReactNode
+}) {
   const { t } = useTranslation('ask')
   const [active, setActive] = useState<number | null>(null)
   const headingId = `${view.key}-question`
@@ -78,26 +97,39 @@ export function Turn({ view, context }: { view: TurnView; context: TurnContext }
       aria-busy={view.phase === 'searching' || view.phase === 'writing' || undefined}
       className="scroll-mt-6"
     >
-      <h2
-        id={headingId}
-        className="font-display text-2xl leading-snug font-semibold tracking-heading text-balance whitespace-pre-line text-fg"
-      >
-        {view.question}
-      </h2>
-      {searchedFor ? (
-        <p className="mt-1.5 text-sm text-fg-subtle">
-          {t('turn.searchedFor')} <q className="text-fg-muted">{searchedFor}</q>
-        </p>
-      ) : null}
-      {view.mode === 'sources_only' && outcome !== 'not_covered' ? (
-        <p className="mt-1.5 inline-flex items-center gap-1.5 text-sm text-fg-subtle">
-          <ListChecks aria-hidden className={iconSm} />
-          {t('turn.sourcesOnlyAsked')}
-        </p>
-      ) : null}
+      {/* The question: on the right, in a quiet pine block. */}
+      <div className="flex flex-col items-end gap-1">
+        <h2
+          id={headingId}
+          className="max-w-4/5 rounded-lg rounded-br-xs bg-secondary-soft px-3 py-2 text-md leading-snug text-pretty whitespace-pre-line text-fg max-sm:max-w-11/12"
+        >
+          {view.question}
+        </h2>
+        {searchedFor ? (
+          <p className="max-w-4/5 truncate text-xs text-fg-subtle max-sm:max-w-11/12">
+            {t('turn.searchedFor')} <q className="text-fg-muted">{searchedFor}</q>
+          </p>
+        ) : null}
+        {view.mode === 'sources_only' && outcome !== 'not_covered' ? (
+          <p className="inline-flex items-center gap-1.5 text-xs text-fg-subtle">
+            <ListChecks aria-hidden className={iconXs} />
+            {t('turn.sourcesOnlyAsked')}
+          </p>
+        ) : null}
+      </div>
 
-      <div className="mt-4">
+      {/* The answer: on the left, without a frame; a ring shows the one the keyboard is on. */}
+      <div
+        id={answerId(view.key)}
+        data-answer={view.key}
+        role="group"
+        aria-label={t('turn.answer', position)}
+        aria-keyshortcuts="J K C 1 2 3 4 5 6 7 8 9"
+        tabIndex={tabbable ? 0 : -1}
+        className="-mx-3 mt-3 scroll-mt-6 scroll-mb-40 rounded-md px-3 py-2 outline-none focus-visible:shadow-focus"
+      >
         <TurnBody view={view} context={context} active={active} onActive={setActive} />
+        {extra}
       </div>
     </article>
   )
@@ -143,8 +175,8 @@ function TurnBody({
     )
   }
 
-  // The same four places as a finished answer (text, notes, actions, sources), so that
-  // when it is done nothing below the text moves: the actions take the space kept for them.
+  // The same line of sources as a finished answer, so that when it is done nothing
+  // below the text moves: the actions arrive at the end of that line.
   if (view.phase === 'writing') {
     const cited = citedNumbers(view.text)
     return (
@@ -160,8 +192,6 @@ function TurnBody({
             }
           />
         )}
-        {null}
-        {view.mode === 'answer' ? <div aria-hidden className="mt-4 h-(--control-xs)" /> : null}
         {view.sources?.length ? (
           <Sources
             sources={view.sources}
@@ -183,19 +213,29 @@ function TurnBody({
     return (
       <>
         {text ? <AnswerText text={text} className="text-fg-muted" {...answerProps} /> : null}
-        <Notice
-          icon={stopped ? CircleSlash : CloudOff}
-          title={stopped ? t('stopped.title') : t('broken.title')}
-          className={text ? 'mt-5' : undefined}
-          actions={
-            <Button size="sm" onClick={() => context.onAskAgain(view.question)}>
-              <RotateCcw aria-hidden />
-              {t('actions.askAgain')}
-            </Button>
-          }
+        {/* What was written stays; one quiet line says what happened and offers to ask again. */}
+        <div
+          className={cn(
+            'flex flex-wrap items-center gap-x-2 gap-y-1.5 text-xs text-fg-subtle',
+            text && 'mt-2 border-t border-dashed border-border-strong pt-2',
+          )}
         >
-          {stopped ? (text ? t('stopped.bodyKept') : t('stopped.body')) : t('broken.body')}
-        </Notice>
+          {stopped ? (
+            <CirclePause aria-hidden className={cn(iconSm, 'shrink-0')} />
+          ) : (
+            <CloudOff aria-hidden className={cn(iconSm, 'shrink-0')} />
+          )}
+          <p className="min-w-0 flex-1">
+            <span className="font-semibold text-fg-muted">
+              {stopped ? t('stopped.title') : t('broken.title')}.
+            </span>{' '}
+            {stopped ? (text ? t('stopped.bodyKept') : t('stopped.body')) : t('broken.body')}
+          </p>
+          <Button size="sm" variant="ghost" onClick={() => context.onAskAgain(view.question)}>
+            <RotateCcw aria-hidden />
+            {t('actions.askAgain')}
+          </Button>
+        </div>
         {savedStop?.sources.length ? (
           <Sources sources={savedStop.sources} {...sourcesProps} />
         ) : null}
@@ -221,7 +261,9 @@ function TurnBody({
         >
           {t('withheld.body')}
         </Notice>
-        {turn.sources.length ? <Sources sources={turn.sources} {...sourcesProps} /> : null}
+        {turn.sources.length ? (
+          <Sources sources={turn.sources} defaultOpen {...sourcesProps} />
+        ) : null}
       </>
     )
   }
@@ -231,8 +273,7 @@ function TurnBody({
       <>
         <AnswerText text={turn.answer ?? ''} {...answerProps} />
         {notes}
-        <AnswerActions turn={turn} context={context} />
-        <Sources sources={turn.sources} {...sourcesProps} />
+        <AnswerFooter turn={turn} context={context} {...sourcesProps} />
       </>
     )
   }
@@ -266,7 +307,7 @@ function TurnBody({
       title={t('providerError.title')}
       actions={
         <>
-          <Button size="sm" variant="primary" onClick={() => context.onAskAgain(turn.question)}>
+          <Button size="sm" onClick={() => context.onAskAgain(turn.question)}>
             <RotateCcw aria-hidden />
             {t('actions.tryAgain')}
           </Button>
@@ -285,7 +326,7 @@ function TurnBody({
  */
 function Writing({ label }: { label: string }) {
   return (
-    <p className="text-lg leading-relaxed text-fg-subtle">
+    <p className="text-md leading-relaxed text-fg-subtle">
       {label}
       <span
         aria-hidden
@@ -295,12 +336,12 @@ function Writing({ label }: { label: string }) {
   )
 }
 
+/** Where the line of sources will be. */
 function SourcesSkeleton() {
   return (
-    <div aria-hidden className="mt-6 grid gap-3 border-t border-border pt-4">
+    <div aria-hidden className="mt-2.5 flex h-(--control-xs) items-center gap-3">
       <Skeleton className="w-16" />
-      <Skeleton className="w-2/3" />
-      <Skeleton className="w-1/2" />
+      <Skeleton className="w-24" />
     </div>
   )
 }
@@ -316,14 +357,12 @@ interface NoticeProps {
 /** An outcome that is not an answer: what happened, and what to do next. */
 function Notice({ icon: Icon, title, children, actions, className }: NoticeProps) {
   return (
-    <div className={cn('grid grid-cols-[1.25rem_minmax(0,1fr)] gap-x-3', className)}>
-      <Icon aria-hidden className="mt-0.5 size-5 stroke-[1.5] text-fg-subtle" />
+    <div className={cn('grid grid-cols-[1rem_minmax(0,1fr)] gap-x-2.5', className)}>
+      <Icon aria-hidden className="mt-0.5 size-4 text-fg-subtle" />
       <div>
-        <p className="font-display text-lg leading-snug font-semibold tracking-heading text-fg">
-          {title}
-        </p>
-        <div className="mt-1 max-w-(--measure) text-fg-muted">{children}</div>
-        {actions ? <div className="mt-3 flex flex-wrap gap-2">{actions}</div> : null}
+        <p className="leading-snug font-semibold text-fg">{title}</p>
+        <div className="mt-0.5 max-w-(--measure) text-sm text-fg-muted">{children}</div>
+        {actions ? <div className="mt-2.5 flex flex-wrap gap-1.5">{actions}</div> : null}
       </div>
     </div>
   )
@@ -334,16 +373,16 @@ function QuietNotes({ turn }: { turn: AskTurn }) {
   const { t } = useTranslation('ask')
   if (!turn.ceiling_limited && !turn.workspaces_left_out) return null
   return (
-    <div className="mt-4 grid gap-1 text-sm text-fg-subtle">
+    <div className="mt-3 grid gap-1 text-xs text-fg-subtle">
       {turn.ceiling_limited ? (
         <p className="flex gap-1.5">
-          <Info aria-hidden className={cn(iconSm, 'mt-0.75 shrink-0')} />
+          <Info aria-hidden className={cn(iconXs, 'mt-0.5 shrink-0')} />
           {t('notes.ceiling')}
         </p>
       ) : null}
       {turn.workspaces_left_out ? (
         <p className="flex gap-1.5">
-          <Info aria-hidden className={cn(iconSm, 'mt-0.75 shrink-0')} />
+          <Info aria-hidden className={cn(iconXs, 'mt-0.5 shrink-0')} />
           {t('notes.leftOut')}
         </p>
       ) : null}
@@ -364,7 +403,8 @@ function NotCovered({ turn, context }: { turn: AskTurn; context: TurnContext }) 
             {t('notCovered.rephrase')}
           </Button>
           {context.canWiden ? (
-            <Button size="sm" onClick={() => context.onWiden(turn.question)}>
+            <Button size="sm" variant="ghost" onClick={() => context.onWiden(turn.question)}>
+              <Globe aria-hidden />
               {t('notCovered.widen')}
             </Button>
           ) : null}
@@ -373,11 +413,11 @@ function NotCovered({ turn, context }: { turn: AskTurn; context: TurnContext }) 
     >
       <p>{t('notCovered.body')}</p>
       {context.logs && context.seesHealth ? (
-        <p className="mt-2 text-sm">
+        <p className="mt-1.5 text-xs text-fg-subtle">
           {t('notCovered.logged')}{' '}
           <Link
             to={askPaths.unanswered(workspace.slug)}
-            className="font-semibold text-secondary-text underline-offset-2 hover:underline"
+            className="rounded-xs font-semibold text-secondary-text underline-offset-2 hover:underline focus-visible:shadow-focus focus-visible:outline-none"
           >
             {t('notCovered.seeList')}
           </Link>
@@ -425,22 +465,17 @@ function NoModel({
   )
 }
 
-function AnswerActions({ turn, context }: { turn: AskTurn; context: TurnContext }) {
+/** Whether an answer has words to copy: answered, and still shown. */
+export function canCopy(turn: AskTurn | null): turn is AskTurn {
+  return turn?.outcome === 'answered' && !turn.withheld && !turn.stopped
+}
+
+/** Copies an answer as plain text, with its sources listed after it. */
+export function useCopyAnswer() {
   const { t } = useTranslation('ask')
   const notify = useToast()
   const { shareLink } = useSourceTargets()
-  const feedback = useFeedback(turn.conversation_id)
-  const [asking, setAsking] = useState(false)
-  const [reason, setReason] = useState('')
-  const [thanks, setThanks] = useState<Vote | null>(null)
-  const vote = asking ? 'down' : turn.feedback
-
-  const send = (next: Vote | null, why?: string) => {
-    feedback.mutate({ turnId: turn.id, vote: next, reason: why })
-    setThanks(next)
-  }
-
-  const copy = async () => {
+  return async (turn: AskTurn) => {
     const text = plainAnswer(turn.answer ?? '', turn.sources, shareLink, {
       sources: t('sources.title'),
       untitled: t('sources.untitled'),
@@ -452,14 +487,41 @@ function AnswerActions({ turn, context }: { turn: AskTurn; context: TurnContext 
       notify({ tone: 'error', title: t('copy.failed') })
     }
   }
+}
 
-  return (
-    <div className="mt-4 flex flex-wrap items-center gap-x-1 gap-y-2 text-fg-subtle anim-fade">
+/** The line under an answer: its sources, folded, then copy and the votes. */
+function AnswerFooter({
+  turn,
+  context,
+  ...sourcesProps
+}: {
+  turn: AskTurn
+  context: TurnContext
+  turnKey: string
+  active: number | null
+  onActive: (number: number | null) => void
+  onOpen: (source: AskSource) => void
+}) {
+  const { t } = useTranslation('ask')
+  const copy = useCopyAnswer()
+  const feedback = useFeedback(turn.conversation_id)
+  const [asking, setAsking] = useState(false)
+  const [reason, setReason] = useState('')
+  const [thanks, setThanks] = useState<Vote | null>(null)
+  const vote = asking ? 'down' : turn.feedback
+
+  const send = (next: Vote | null, why?: string) => {
+    feedback.mutate({ turnId: turn.id, vote: next, reason: why })
+    setThanks(next)
+  }
+
+  const tools = (
+    <div className="flex items-center gap-x-0.5 text-fg-subtle anim-fade">
       <IconButton
         size="xs"
         label={t('actions.copy')}
         icon={<Copy aria-hidden className={iconSm} />}
-        onClick={() => void copy()}
+        onClick={() => void copy(turn)}
       />
       <IconButton
         size="xs"
@@ -493,7 +555,7 @@ function AnswerActions({ turn, context }: { turn: AskTurn; context: TurnContext 
             }}
           />
         </PopoverAnchor>
-        <PopoverContent align="start" className="w-80 p-3">
+        <PopoverContent align="end" className="w-80 p-3">
           <form
             onSubmit={(event) => {
               event.preventDefault()
@@ -538,7 +600,18 @@ function AnswerActions({ turn, context }: { turn: AskTurn; context: TurnContext 
           </form>
         </PopoverContent>
       </Popover>
-      <span role="status" className="ml-1.5 text-xs">
+    </div>
+  )
+
+  return (
+    <>
+      <Sources
+        sources={turn.sources}
+        note={turn.model ? t('turn.model', { model: turn.model }) : undefined}
+        tools={tools}
+        {...sourcesProps}
+      />
+      <p role="status" className="mt-1 text-right text-xs text-fg-subtle empty:mt-0">
         {thanks === 'up'
           ? t('feedback.thanksUp')
           : thanks === 'down'
@@ -546,13 +619,7 @@ function AnswerActions({ turn, context }: { turn: AskTurn; context: TurnContext 
               ? t('feedback.thanksDownLogged')
               : t('feedback.thanksDown')
             : null}
-      </span>
-      {turn.model ? (
-        <span className="ml-auto inline-flex items-center gap-1 text-xs">
-          <Info aria-hidden className={iconXs} />
-          {t('turn.model', { model: turn.model })}
-        </span>
-      ) : null}
-    </div>
+      </p>
+    </>
   )
 }
