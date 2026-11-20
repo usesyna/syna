@@ -34,8 +34,9 @@ RequestMode = Literal["agent", "answer", "sources_only"]
 # How a saved turn was answered.
 TurnMode = Literal["answer", "sources_only", "agent"]
 # Told with a turn: ``agent_unavailable``, the model refused tools and it was answered
-# from retrieved passages instead.
-Notice = Literal["agent_unavailable"]
+# from retrieved passages instead; ``agent_disabled``, the instance admin switched agent
+# mode off, so it was answered in answer mode.
+Notice = Literal["agent_unavailable", "agent_disabled"]
 
 
 class AskRequest(BaseModel):
@@ -246,7 +247,8 @@ class AskTurnOut(BaseModel):
     notice: Notice | None = Field(
         default=None,
         description="Only in the response that answered it: `agent_unavailable`, the chat "
-        "model refused tools, so the question was answered in answer mode.",
+        "model refused tools, so the question was answered in answer mode; `agent_disabled`, "
+        "agent mode is switched off on this instance (`ask_agent_mode`).",
     )
 
 

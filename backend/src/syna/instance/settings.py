@@ -20,6 +20,9 @@ class InstanceSettings(BaseModel):
     workspace_creation: Literal["everyone", "instance_admins"] = "everyone"
     # Whether external agents may connect to the MCP server at /mcp.
     mcp_enabled: bool = True
+    # Whether Ask Syna may answer in agent mode (``syna.ask.agent``); off, it always answers
+    # in answer mode.
+    ask_agent_mode: bool = True
 
 
 async def get_value(session: AsyncSession, key: str) -> Any | None:

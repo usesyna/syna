@@ -1596,14 +1596,17 @@
           "notice": {
             "anyOf": [
               {
-                "const": "agent_unavailable",
+                "enum": [
+                  "agent_unavailable",
+                  "agent_disabled"
+                ],
                 "type": "string"
               },
               {
                 "type": "null"
               }
             ],
-            "description": "Only in the response that answered it: `agent_unavailable`, the chat model refused tools, so the question was answered in answer mode.",
+            "description": "Only in the response that answered it: `agent_unavailable`, the chat model refused tools, so the question was answered in answer mode; `agent_disabled`, agent mode is switched off on this instance (`ask_agent_mode`).",
             "title": "Notice"
           },
           "outcome": {
@@ -12867,6 +12870,11 @@
       },
       "InstanceInfo": {
         "properties": {
+          "ask_agent_mode": {
+            "description": "Whether Ask Syna may answer in agent mode: the instance admin can switch it off (`ask_agent_mode` of the instance settings).",
+            "title": "Ask Agent Mode",
+            "type": "boolean"
+          },
           "auth_providers": {
             "items": {
               "$ref": "#/components/schemas/AuthProviderOut"
@@ -12963,13 +12971,19 @@
           "version",
           "services",
           "push_public_key",
-          "can_create_workspace"
+          "can_create_workspace",
+          "ask_agent_mode"
         ],
         "title": "InstanceInfo",
         "type": "object"
       },
       "InstanceSettings": {
         "properties": {
+          "ask_agent_mode": {
+            "default": true,
+            "title": "Ask Agent Mode",
+            "type": "boolean"
+          },
           "mcp_enabled": {
             "default": true,
             "title": "Mcp Enabled",
@@ -12987,13 +13001,18 @@
         },
         "required": [
           "workspace_creation",
-          "mcp_enabled"
+          "mcp_enabled",
+          "ask_agent_mode"
         ],
         "title": "InstanceSettings",
         "type": "object"
       },
       "InstanceSettingsInput": {
         "properties": {
+          "ask_agent_mode": {
+            "title": "Ask Agent Mode",
+            "type": "boolean"
+          },
           "mcp_enabled": {
             "title": "Mcp Enabled",
             "type": "boolean"

@@ -77,6 +77,7 @@ async def test_instance_is_described_to_anonymous_callers(api: Api, anonymous: A
         "services": None,
         "push_public_key": None,
         "can_create_workspace": None,
+        "ask_agent_mode": True,
     }
 
     await api.setup()
@@ -189,6 +190,7 @@ async def test_workspace_creation_can_be_reserved_to_instance_admins(world: Worl
     assert (await admin.get("/instance/settings")).json() == {
         "workspace_creation": "everyone",
         "mcp_enabled": True,
+        "ask_agent_mode": True,
     }
     assert (await member.get("/instance")).json()["can_create_workspace"] is True
     assert (await member.post("/workspaces", json={"name": "Side project"})).status_code == 201
@@ -197,7 +199,11 @@ async def test_workspace_creation_can_be_reserved_to_instance_admins(world: Worl
         "/instance/settings", json={"workspace_creation": "instance_admins"}
     )
     assert changed.status_code == 200
-    assert changed.json() == {"workspace_creation": "instance_admins", "mcp_enabled": True}
+    assert changed.json() == {
+        "workspace_creation": "instance_admins",
+        "mcp_enabled": True,
+        "ask_agent_mode": True,
+    }
 
     assert (await member.get("/instance")).json()["can_create_workspace"] is False
     assert (await admin.get("/instance")).json()["can_create_workspace"] is True
@@ -228,6 +234,7 @@ async def test_only_instance_admins_reach_the_operator_endpoints(
     assert (await world.owner.client.get("/instance/settings")).json() == {
         "workspace_creation": "everyone",
         "mcp_enabled": True,
+        "ask_agent_mode": True,
     }
 
 

@@ -22,6 +22,7 @@ from syna.ask import proposals
 from syna.ask import router as ask_router
 from syna.ask.models import AskProposal, AskTurn
 from syna.ask.schemas import AskRequest
+from syna.audit.models import AuditEvent
 from syna.auth.principal import SESSION_COOKIE, Principal, principal_from_session_token
 from syna.config import get_settings
 from syna.db import SessionLocal
@@ -1064,6 +1065,33 @@ async def test_tokens_and_every_workspace_stay_in_answer_mode(
         [start] = _events(events, "start")
         assert start["mode"] == "answer"
         assert _result(events)["mode"] == "answer"
+    assert agent.requests == []
+
+
+async def test_the_instance_admin_can_switch_agent_mode_off(
+    db: AsyncSession, world: World, agent: ScriptedAgent, falcon: MemoryItem
+) -> None:
+    """Off, every question is answered in answer mode, and the answer says why."""
+    response = await world.owner.client.patch("/instance/settings", json={"ask_agent_mode": False})
+    assert response.status_code == 200, response.text
+    assert (await world.editor.client.get("/instance")).json()["ask_agent_mode"] is False
+    refused = await world.admin.client.patch("/instance/settings", json={"ask_agent_mode": True})
+    assert refused.status_code == 403
+    [entry] = await db.scalars(
+        select(AuditEvent).where(AuditEvent.action == "instance.change_settings")
+    )
+    assert entry.details["changes"] == {"ask_agent_mode": False}
+
+    events = await ask_stream(world.editor.client, QUESTION, workspace_id=world.acme)
+
+    [start] = _events(events, "start")
+    assert start["mode"] == "answer"
+    result = _result(events)
+    assert (result["mode"], result["notice"], result["outcome"]) == (
+        "answer",
+        "agent_disabled",
+        "answered",
+    )
     assert agent.requests == []
 
 

@@ -66,6 +66,10 @@ class InstanceInfo(BaseModel):
             "setting and the limits of the credential. Only when authenticated."
         )
     )
+    ask_agent_mode: bool = Field(
+        description="Whether Ask Syna may answer in agent mode: the instance admin can switch "
+        "it off (`ask_agent_mode` of the instance settings)."
+    )
 
 
 class InstanceUser(BaseModel):
@@ -132,6 +136,7 @@ async def get_instance(principal: OptionalPrincipalDep, session: SessionDep) -> 
         can_create_workspace=(
             await _can_create_workspace(session, principal) if principal is not None else None
         ),
+        ask_agent_mode=settings.ask_agent_mode,
     )
 
 
