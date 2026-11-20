@@ -218,9 +218,10 @@ async def duplicate_page(
                 f"This would copy more than {MAX_PAGES} pages: duplicate parts of it instead",
                 params={"limit": MAX_PAGES},
             )
-        # What is copied is what is stored: connected editors' last changes go first.
-        for page_id in [source.id, *(page.id for page in children)]:
-            await rooms.flush(page_id)
+
+    # What is copied is what is stored: connected editors' last changes go first.
+    for page_id in [source.id, *(page.id for page in children)]:
+        await rooms.flush(page_id)
 
     by_parent: dict[uuid.UUID, list[Page | Whiteboard]] = {}
     for item in [*children, *boards]:

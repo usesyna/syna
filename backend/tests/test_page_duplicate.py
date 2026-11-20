@@ -13,8 +13,9 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.config import get_settings
-from syna.pages import duplicate
+from syna.pages import document, duplicate
 from syna.pages.models import PageRevision
+from syna.pages.realtime import rooms
 from syna.storage.models import Attachment
 
 from .conftest import Actor, Api, World
@@ -245,6 +246,21 @@ async def test_who_may_duplicate_and_what_cannot_be_duplicated(api: Api, world: 
         "rows": 0,
         "skipped": 0,
     }
+
+
+async def test_a_plain_duplicate_has_what_editors_just_typed(world: World) -> None:
+    page = await create(world.editor, world.general, "Plan", level_rank=0)
+    await store(page["id"], paragraph(t("Saved")))
+
+    # An edit that is still in the room, not stored yet.
+    async with rooms.open(uuid.UUID(page["id"])) as room:
+        room.apply_measured(
+            lambda doc: document.append_content(doc, document.from_text("Typed just now")) or True
+        )
+        room.dirty = True
+        copy = await duplicate_of(world.editor, page["id"])
+
+    assert "Typed just now" in (await content_of(world.editor, copy["id"]))["text"]
 
 
 # --- With sub-pages --------------------------------------------------------------
