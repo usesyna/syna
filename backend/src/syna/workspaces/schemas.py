@@ -15,6 +15,7 @@ from syna.workspaces.models import (
 
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
 Slug = Annotated[str, StringConstraints(pattern=r"^[a-z0-9]+(?:-[a-z0-9]+)*$", max_length=63)]
+Icon = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=64)]
 Color = Annotated[str, StringConstraints(pattern=r"^#[0-9a-fA-F]{6}$")]
 Email = Annotated[EmailStr, AfterValidator(str.lower)]
 ClearanceRank = Annotated[
@@ -28,6 +29,7 @@ class WorkspaceOut(BaseModel):
     name: str
     slug: str
     kind: WorkspaceKind
+    icon: str | None = Field(default=None, description="An emoji, or null for none.")
     role: Role = Field(description="Role of the caller in the workspace.")
     clearance_rank: ClearanceRank
     is_sample: bool = Field(
@@ -63,8 +65,11 @@ class WorkspaceCreate(BaseModel):
 
 
 class WorkspaceUpdate(BaseModel):
+    """Only the fields present in the body change. A null icon removes it."""
+
     name: Name | None = None
     slug: Slug | None = None
+    icon: Icon | None = None
 
 
 # --- Members ----------------------------------------------------------------
@@ -181,6 +186,7 @@ class ProjectOut(BaseModel):
     workspace_id: uuid.UUID
     name: str
     slug: str
+    icon: str | None = Field(default=None, description="An emoji, or null for none.")
     visibility: ProjectVisibility
     default_level_rank: int
     fact_review_mode: FactReviewMode
@@ -191,13 +197,17 @@ class ProjectOut(BaseModel):
 class ProjectCreate(BaseModel):
     name: Name
     slug: Slug | None = Field(default=None, description="Derived from the name when omitted.")
+    icon: Icon | None = None
     visibility: ProjectVisibility = ProjectVisibility.WORKSPACE
     default_level_rank: int = Field(description="Rank of an existing level.")
     fact_review_mode: FactReviewMode = FactReviewMode.AUTO
 
 
 class ProjectUpdate(BaseModel):
+    """Only the fields present in the body change. A null icon removes it."""
+
     name: Name | None = None
+    icon: Icon | None = None
     visibility: ProjectVisibility | None = None
     default_level_rank: int | None = None
     fact_review_mode: FactReviewMode | None = None

@@ -74,7 +74,14 @@ async def update_workspace(
     payload: WorkspaceUpdate, access: AsAdmin, session: SessionDep
 ) -> WorkspaceOut:
     workspace = await service.get_workspace(session, access.workspace_id)
-    await service.update_workspace(session, workspace, name=payload.name, slug=payload.slug)
+    await service.update_workspace(
+        session,
+        workspace,
+        name=payload.name,
+        slug=payload.slug,
+        icon=payload.icon,
+        icon_set="icon" in payload.model_fields_set,
+    )
     await session.commit()
     return service.workspace_out(workspace, access.role, access.clearance_rank)
 

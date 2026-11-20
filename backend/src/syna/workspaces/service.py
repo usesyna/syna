@@ -259,6 +259,7 @@ def workspace_out(workspace: Workspace, role: Role, clearance_rank: int) -> Work
         name=workspace.name,
         slug=workspace.slug,
         kind=workspace.kind,
+        icon=workspace.icon,
         role=role,
         clearance_rank=clearance_rank,
         is_sample=workspace.is_sample,
@@ -280,9 +281,18 @@ async def get_workspace(session: AsyncSession, workspace_id: uuid.UUID) -> Works
 
 
 async def update_workspace(
-    session: AsyncSession, workspace: Workspace, *, name: str | None, slug: str | None
+    session: AsyncSession,
+    workspace: Workspace,
+    *,
+    name: str | None,
+    slug: str | None,
+    icon: str | None = None,
+    icon_set: bool = False,
 ) -> None:
     changes = {}
+    if icon_set and icon != workspace.icon:
+        changes["icon"] = {"from": workspace.icon, "to": icon}
+        workspace.icon = icon
     if name is not None and name != workspace.name:
         changes["name"] = {"from": workspace.name, "to": name}
         workspace.name = name
@@ -649,6 +659,7 @@ def project_out(project: Project, role: Role) -> ProjectOut:
         workspace_id=project.workspace_id,
         name=project.name,
         slug=project.slug,
+        icon=project.icon,
         visibility=project.visibility,
         default_level_rank=project.default_level_rank,
         fact_review_mode=project.fact_review_mode,
@@ -678,12 +689,14 @@ async def create_project(
     visibility: ProjectVisibility,
     default_level_rank: int,
     fact_review_mode: FactReviewMode,
+    icon: str | None = None,
 ) -> Project:
     await ensure_level_exists(session, actor.workspace_id, default_level_rank)
     permissions.ensure_can_assign_level(actor, default_level_rank)
     project = Project(
         workspace_id=actor.workspace_id,
         name=name,
+        icon=icon,
         visibility=visibility,
         default_level_rank=default_level_rank,
         fact_review_mode=fact_review_mode,
@@ -821,6 +834,8 @@ async def update_project(
     visibility: ProjectVisibility | None,
     default_level_rank: int | None,
     fact_review_mode: FactReviewMode | None,
+    icon: str | None = None,
+    icon_set: bool = False,
     confirm_widening: bool = False,
     dry_run: bool = False,
     principal: Principal | None = None,
@@ -875,6 +890,9 @@ async def update_project(
     if name is not None and name != project.name:
         await record("project.rename", project.name, name)
         project.name = name
+    if icon_set and icon != project.icon:
+        await record("project.change_icon", project.icon, icon)
+        project.icon = icon
     if change is not None:
         await record(
             "project.change_visibility",

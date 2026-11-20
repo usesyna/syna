@@ -9,10 +9,9 @@ from syna.memory.models import MemoryKind
 from syna.memory.schemas import RelatedItem
 from syna.pages.models import PageKind, PageRevisionKind, ReferenceTarget
 from syna.workspaces.models import Role
-from syna.workspaces.schemas import ContentMoveChange
+from syna.workspaces.schemas import ContentMoveChange, Icon
 
 Title = Annotated[str, StringConstraints(strip_whitespace=True, max_length=255)]
-Icon = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=64)]
 Label = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
 
 

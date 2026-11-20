@@ -68,7 +68,9 @@ class FavouriteOut(BaseModel):
     kind: FavouriteKind
     target_id: uuid.UUID
     title: str = Field(description="Empty for a direct or group conversation: named by its people.")
-    icon: str | None = Field(default=None, description="The page's own icon, if it has one.")
+    icon: str | None = Field(
+        default=None, description="The own icon of the page or project, if it has one."
+    )
     page_kind: Literal["doc", "database", "whiteboard", "row"] | None = None
     conversation_kind: Literal["channel", "direct", "group"] | None = None
     is_private: bool | None = Field(default=None, description="For a conversation.")
@@ -152,6 +154,7 @@ async def _resolve(
                 kind="project",
                 target_id=project.id,
                 title=project.name,
+                icon=project.icon,
                 project=FavouriteProject(id=project.id, name=project.name, slug=project.slug),
             )
 
