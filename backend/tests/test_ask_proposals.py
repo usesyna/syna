@@ -339,6 +339,20 @@ async def test_a_page_with_what_the_person_cannot_open_under_it_is_not_proposed(
     assert list(await db.scalars(select(AskProposal))) == []
 
 
+async def test_an_applied_trash_keeps_no_count_of_what_went_with_it(
+    db: AsyncSession, world: World, conversation: AskConversation
+) -> None:
+    page = await create_page(world.editor, world.general, "Old", level_rank=10)
+    await create_page(world.editor, world.general, "Older", parent_id=page["id"])
+    proposed = await _propose(world.editor, conversation, "trash_page", {"id": page["id"]})
+
+    response = await _apply(world.editor, conversation, proposed.proposal.id)
+
+    assert response.status_code == 200, response.text
+    assert "trashed_pages" not in response.json()["result"]
+    assert "trashed_pages" not in (await _stored(db, proposed.proposal.id)).result
+
+
 async def test_rows_and_whiteboards_go_to_the_trash(
     db: AsyncSession, world: World, conversation: AskConversation
 ) -> None:

@@ -974,7 +974,6 @@ _RESULT_KEYS = frozenset(
         "conversation_id",
         "row_ids",
         "in_trash",
-        "trashed_pages",
         "review_status",
         "mode",
     }
