@@ -6,10 +6,34 @@ import { Input } from '@/components/ui/Input'
 import { useDebouncedValue, useSearch } from '@/features/search/api'
 import { useCurrentWorkspace } from '@/features/shell/WorkspaceContext'
 import { cn } from '@/lib/cn'
-import { graphNodeId } from './model'
+import { NodeGlyph } from './NodeMark'
+import { findNodes, graphNodeId, shapeOf } from './model'
+import type { GraphNode, NodeShape } from './model'
 
-/** Find a page or a memory by name and open the graph around it. */
-export function NodeSearch({ onPick }: { onPick: (nodeId: string) => void }) {
+interface Hit {
+  id: string
+  title: string
+  detail: string | null
+  shape: NodeShape | null
+  /** In the graph on screen: found there, not opened anew. */
+  local: boolean
+}
+
+/**
+ * Find something by name. What is in the graph on screen is found at once and brought into view
+ * (`onLocate`); anything else the search finds opens the graph around it (`onPick`).
+ */
+export function NodeSearch({
+  onPick,
+  local = [],
+  onLocate,
+  labelOf = (node) => node.label,
+}: {
+  onPick: (nodeId: string) => void
+  local?: GraphNode[]
+  onLocate?: (nodeId: string) => void
+  labelOf?: (node: GraphNode) => string
+}) {
   const { t } = useTranslation('graph')
   const workspace = useCurrentWorkspace()
   const [text, setText] = useState('')
@@ -18,9 +42,16 @@ export function NodeSearch({ onPick }: { onPick: (nodeId: string) => void }) {
   const query = useDebouncedValue(text.trim(), 200)
   const results = useSearch(query ? { q: query, workspace_id: [workspace.id] } : null)
   const listId = useId()
-  const seen = new Set<string>()
+  const nearby: Hit[] = (onLocate ? findNodes(local, query, 6) : []).map((node) => ({
+    id: node.id,
+    title: labelOf(node),
+    detail: t(`shapes.${shapeOf(node)}`),
+    shape: shapeOf(node),
+    local: true,
+  }))
+  const seen = new Set(nearby.map((hit) => hit.id))
   // One row for each node: a page and the memory that mirrors it are the same node.
-  const hits = (results.data?.pages.flatMap((page) => page.hits) ?? [])
+  const elsewhere: Hit[] = (results.data?.pages.flatMap((page) => page.hits) ?? [])
     .map((hit) => ({
       id: hit.page_id
         ? graphNodeId('page', hit.page_id)
@@ -28,19 +59,23 @@ export function NodeSearch({ onPick }: { onPick: (nodeId: string) => void }) {
           ? graphNodeId('whiteboard', hit.whiteboard_id)
           : graphNodeId('item', hit.item_id),
       title: hit.title ?? '',
-      project: hit.project_name,
+      detail: hit.project_name,
+      shape: null,
+      local: false,
     }))
     .filter((hit) => (seen.has(hit.id) ? false : (seen.add(hit.id), true)))
-    .slice(0, 8)
+    .slice(0, Math.max(3, 8 - nearby.length))
+  const hits = [...nearby, ...elsewhere]
 
   // The highlighted row starts at the top for each new query.
   const active = cursor.query === query ? cursor.index : 0
   const setActive = (move: (index: number) => number) => setCursor({ query, index: move(active) })
 
-  function pick(id: string) {
+  function pick(hit: Hit) {
     setOpen(false)
     setText('')
-    onPick(id)
+    if (hit.local && onLocate) onLocate(hit.id)
+    else onPick(hit.id)
   }
   function onKeyDown(event: KeyboardEvent) {
     if (event.key === 'ArrowDown') {
@@ -51,7 +86,7 @@ export function NodeSearch({ onPick }: { onPick: (nodeId: string) => void }) {
       setActive((index) => Math.max(index - 1, 0))
     } else if (event.key === 'Enter' && hits[active]) {
       event.preventDefault()
-      pick(hits[active].id)
+      pick(hits[active])
     } else if (event.key === 'Escape' && open) {
       event.stopPropagation()
       setOpen(false)
@@ -99,14 +134,26 @@ export function NodeSearch({ onPick }: { onPick: (nodeId: string) => void }) {
                 aria-selected={index === active}
                 // Pressing before the field loses focus keeps the choice from being lost.
                 onMouseDown={(event) => event.preventDefault()}
-                onClick={() => pick(hit.id)}
+                onClick={() => pick(hit)}
                 className={cn(
-                  'flex cursor-pointer flex-col rounded-sm px-2 py-1.5 text-sm',
+                  'flex cursor-pointer items-center gap-2 rounded-sm px-2 py-1.5 text-sm',
                   index === active ? 'bg-glass-accent' : 'hover:bg-glass-hover',
+                  index > 0 &&
+                    hit.local !== hits[index - 1]!.local &&
+                    'mt-1 border-t border-glass-divider pt-2',
                 )}
               >
-                <span className="truncate font-medium text-fg">{hit.title || '—'}</span>
-                <span className="truncate text-xs text-fg-subtle">{hit.project}</span>
+                {hit.shape ? <NodeGlyph shape={hit.shape} size={20} /> : null}
+                <span className="flex min-w-0 flex-1 flex-col">
+                  <span className="truncate font-medium text-fg">{hit.title || '—'}</span>
+                  <span className="truncate text-xs text-fg-subtle">
+                    {hit.local
+                      ? `${t('search.inGraph')} · ${hit.detail}`
+                      : onLocate
+                        ? [t('search.elsewhere'), hit.detail].filter(Boolean).join(' · ')
+                        : hit.detail}
+                  </span>
+                </span>
               </li>
             ))
           ) : (

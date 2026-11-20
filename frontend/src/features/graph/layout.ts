@@ -136,45 +136,282 @@ export function layoutNeighbourhood(
   return positions(bodies)
 }
 
-/** A plain force layout for a set of nodes with no centre, such as a project's overview. */
-export function layoutOverview(
-  nodes: { id: string; radius: number }[],
+/** Room between two packed parts of the graph. */
+const PACK_GAP = 64
+/** Room under a node for its label, when measuring a part. */
+const LABEL_ROOM = 22
+
+/** The connected parts of a graph, biggest first, ties broken by their first id. */
+export function componentsOf(ids: string[], edges: GraphEdge[]): string[][] {
+  const parent = new Map(ids.map((id) => [id, id]))
+  const find = (id: string): string => {
+    let root = id
+    while (parent.get(root) !== root) root = parent.get(root)!
+    let current = id
+    while (current !== root) {
+      const next = parent.get(current)!
+      parent.set(current, root)
+      current = next
+    }
+    return root
+  }
+  for (const edge of edges) {
+    if (!parent.has(edge.source) || !parent.has(edge.target)) continue
+    const a = find(edge.source)
+    const b = find(edge.target)
+    if (a !== b) parent.set(a < b ? b : a, a < b ? a : b)
+  }
+  const parts = new Map<string, string[]>()
+  for (const id of [...ids].sort()) {
+    const root = find(id)
+    parts.set(root, [...(parts.get(root) ?? []), id])
+  }
+  return [...parts.values()].sort((a, b) => b.length - a.length || a[0]!.localeCompare(b[0]!))
+}
+
+/** One connected part laid out on its own, around its own middle. */
+function layoutPart(
+  ids: string[],
+  radius: Map<string, number>,
   edges: GraphEdge[],
 ): Map<string, Point> {
-  const ordered = [...nodes].sort((a, b) => a.id.localeCompare(b.id))
-  const known = new Set(ordered.map((node) => node.id))
-  const bodies: Body[] = ordered.map((node, index) => {
-    // A sunflower spiral: every node starts apart, in a fixed place.
+  if (ids.length === 1) return new Map([[ids[0]!, { x: 0, y: 0 }]])
+  const inside = new Set(ids)
+  const links = edges.filter((edge) => inside.has(edge.source) && inside.has(edge.target))
+  const degree = new Map<string, number>()
+  const adjacent = new Map<string, string[]>()
+  for (const edge of links) {
+    for (const [from, to] of [
+      [edge.source, edge.target],
+      [edge.target, edge.source],
+    ] as const) {
+      degree.set(from, (degree.get(from) ?? 0) + 1)
+      adjacent.set(from, [...(adjacent.get(from) ?? []), to])
+    }
+  }
+  if (ids.length === 2) {
+    const [a, b] = ids as [string, string]
+    const half = (radius.get(a)! + radius.get(b)! + 46) / 2
+    return new Map([
+      [a, { x: -half, y: 0 }],
+      [b, { x: half, y: 0 }],
+    ])
+  }
+  // Start from the most connected node outwards, on a sunflower spiral: hubs in the middle,
+  // what hangs from them nearby, every node apart and always in the same place.
+  const byDegree = [...ids].sort(
+    (a, b) => (degree.get(b) ?? 0) - (degree.get(a) ?? 0) || a.localeCompare(b),
+  )
+  const order: string[] = []
+  const seen = new Set<string>()
+  for (const start of byDegree) {
+    if (seen.has(start)) continue
+    seen.add(start)
+    const queue = [start]
+    for (let index = 0; index < queue.length; index += 1) {
+      const current = queue[index]!
+      order.push(current)
+      const next = (adjacent.get(current) ?? [])
+        .filter((id) => !seen.has(id))
+        .sort((a, b) => (degree.get(b) ?? 0) - (degree.get(a) ?? 0) || a.localeCompare(b))
+      for (const id of next) {
+        seen.add(id)
+        queue.push(id)
+      }
+    }
+  }
+  const bodies: Body[] = order.map((id, index) => {
     const angle = index * 2.399963
-    const ring = 26 * Math.sqrt(index + 1)
+    const ring = 30 * Math.sqrt(index + 0.5)
     return {
-      id: node.id,
-      radius: node.radius,
+      id,
+      radius: radius.get(id)!,
       depth: 0,
       x: Math.cos(angle) * ring,
       y: Math.sin(angle) * ring,
     }
   })
-  const links: Link[] = edges
-    .filter((edge) => known.has(edge.source) && known.has(edge.target))
-    .map((edge) => ({ source: edge.source, target: edge.target }))
+  const size = bodies.length
   const simulation = forceSimulation(bodies)
     .force(
       'link',
-      forceLink<Body, Link>(links)
+      forceLink<Body, Link>(links.map((edge) => ({ source: edge.source, target: edge.target })))
         .id((body) => body.id)
-        .distance(80)
-        .strength(0.25),
+        .distance((link) => {
+          const source = link.source as Body
+          const target = link.target as Body
+          const branch = Math.min(degree.get(source.id) ?? 1, degree.get(target.id) ?? 1) > 1
+          return source.radius + target.radius + (branch ? 58 : 26)
+        }),
     )
-    .force('charge', forceManyBody<Body>().strength(-260))
+    .force(
+      'charge',
+      forceManyBody<Body>()
+        .strength((body) => -(30 + body.radius * 8))
+        .theta(0.9)
+        .distanceMax(700),
+    )
+    // A light pull to the middle keeps the part round instead of stretched.
+    .force('x', forceX<Body>(0).strength(size > 60 ? 0.035 : 0.06))
+    .force('y', forceY<Body>(0).strength(size > 60 ? 0.035 : 0.06))
+  // A large part cools faster; nodes are kept apart only once the shape has formed, which
+  // costs half as much and ends the same.
+  const ticks = size > 600 ? 160 : 300
+  simulation.alphaDecay(1 - Math.pow(0.001, 1 / ticks))
+  settle(simulation, Math.round(ticks * 0.6))
+  simulation.force(
+    'collide',
+    forceCollide<Body>()
+      .radius((body) => body.radius + 8)
+      .strength(0.9)
+      .iterations(2),
+  )
+  for (let tick = Math.round(ticks * 0.6); tick < ticks; tick += 1) simulation.tick()
+  return positions(bodies)
+}
+
+/**
+ * The places of `boxes` in rows, the tallest first, each row centred, the whole about `aspect`
+ * times as wide as it is tall. Returns the top left corner of each box, in the order given.
+ */
+export function packBoxes(
+  boxes: { width: number; height: number }[],
+  aspect = 1.6,
+  gap = PACK_GAP,
+): Point[] {
+  const order = boxes.map((_, index) => index).sort((a, b) => boxes[b]!.height - boxes[a]!.height)
+  const area = boxes.reduce((sum, box) => sum + (box.width + gap) * (box.height + gap), 0)
+  const widest = Math.max(0, ...boxes.map((box) => box.width))
+  const rowWidth = Math.max(widest, Math.sqrt(area * aspect))
+  const rows: { indices: number[]; width: number; height: number }[] = []
+  let row = { indices: [] as number[], width: 0, height: 0 }
+  for (const index of order) {
+    const box = boxes[index]!
+    if (row.indices.length > 0 && row.width + gap + box.width > rowWidth) {
+      rows.push(row)
+      row = { indices: [], width: 0, height: 0 }
+    }
+    row.width += (row.indices.length > 0 ? gap : 0) + box.width
+    row.height = Math.max(row.height, box.height)
+    row.indices.push(index)
+  }
+  if (row.indices.length > 0) rows.push(row)
+  const placed: Point[] = boxes.map(() => ({ x: 0, y: 0 }))
+  let y = 0
+  for (const current of rows) {
+    let x = (rowWidth - current.width) / 2
+    for (const index of current.indices) {
+      const box = boxes[index]!
+      // Shorter boxes sit in the middle of their row.
+      placed[index] = { x, y: y + (current.height - box.height) / 2 }
+      x += box.width + gap
+    }
+    y += current.height + gap
+  }
+  return placed
+}
+
+/**
+ * A force layout for a set of nodes with no centre, such as a project's overview. Each connected
+ * part is laid out on its own and the parts are packed side by side in rows, the largest first,
+ * so that islands line up instead of drifting around. A fixed number of steps from a fixed start:
+ * the same graph always lands in the same place, and nothing moves once it is drawn.
+ */
+export function layoutOverview(
+  nodes: { id: string; radius: number }[],
+  edges: GraphEdge[],
+  aspect = 1.6,
+): Map<string, Point> {
+  const radius = new Map(nodes.map((node) => [node.id, node.radius]))
+  const parts = componentsOf(
+    nodes.map((node) => node.id),
+    edges,
+  )
+  const laid = parts.map((ids) => {
+    const points = layoutPart(ids, radius, edges)
+    const box = boundsOf(points, (id) => radius.get(id) ?? 0)
+    // A little more room below, where the labels go.
+    return { points, box: { ...box, height: box.height + LABEL_ROOM } }
+  })
+  const corners = packBoxes(
+    laid.map((part) => part.box),
+    aspect,
+  )
+  const at = new Map<string, Point>()
+  laid.forEach((part, index) => {
+    const corner = corners[index]!
+    for (const [id, point] of part.points) {
+      at.set(id, { x: point.x - part.box.x + corner.x, y: point.y - part.box.y + corner.y })
+    }
+  })
+  // The whole drawing around the origin.
+  const whole = boundsOf(at, (id) => radius.get(id) ?? 0)
+  const dx = whole.x + whole.width / 2
+  const dy = whole.y + whole.height / 2
+  for (const [id, point] of at) at.set(id, { x: point.x - dx, y: point.y - dy })
+  return at
+}
+
+/**
+ * Where the members of a group go when it is opened: a compact disc beyond the group, away from
+ * its hub, nudged so that they do not cover what is already drawn. Nothing else moves.
+ */
+export function placeMembers(
+  at: Map<string, Point>,
+  radius: (id: string) => number,
+  hub: Point,
+  group: Point,
+  members: { id: string; radius: number }[],
+): Map<string, Point> {
+  const dx = group.x - hub.x
+  const dy = group.y - hub.y
+  const length = Math.hypot(dx, dy) || 1
+  const direction = length > 1 ? { x: dx / length, y: dy / length } : { x: 1, y: 0 }
+  const largest = Math.max(...members.map((member) => member.radius))
+  const spacing = 2 * largest + 12
+  const disc = (spacing * Math.sqrt(members.length)) / 1.8
+  const middle = { x: group.x + direction.x * disc * 0.6, y: group.y + direction.y * disc * 0.6 }
+  const ordered = [...members].sort((a, b) => a.id.localeCompare(b.id))
+  const free: Body[] = ordered.map((member, index) => {
+    const angle = index * 2.399963
+    const ring = spacing * 0.56 * Math.sqrt(index + 0.5)
+    return {
+      id: member.id,
+      radius: member.radius,
+      depth: 1,
+      x: middle.x + Math.cos(angle) * ring,
+      y: middle.y + Math.sin(angle) * ring,
+    }
+  })
+  const reach = disc * 2 + 160
+  const fixed: Body[] = [...at]
+    .filter(([, point]) => Math.hypot(point.x - middle.x, point.y - middle.y) < reach)
+    .map(([id, point]) => ({
+      id,
+      radius: radius(id),
+      depth: 0,
+      x: point.x,
+      y: point.y,
+      fx: point.x,
+      fy: point.y,
+    }))
+  const simulation = forceSimulation([...fixed, ...free])
     .force(
       'collide',
-      forceCollide<Body>().radius((body) => body.radius + 14),
+      forceCollide<Body>()
+        .radius((body) => body.radius + 7)
+        .strength(0.8),
     )
-    .force('x', forceX<Body>(0).strength(0.04))
-    .force('y', forceY<Body>(0).strength(0.04))
-  settle(simulation, 320)
-  return positions(bodies)
+    .force(
+      'x',
+      forceX<Body>(middle.x).strength((body) => (body.depth === 1 ? 0.06 : 0)),
+    )
+    .force(
+      'y',
+      forceY<Body>(middle.y).strength((body) => (body.depth === 1 ? 0.06 : 0)),
+    )
+  settle(simulation, 90)
+  return positions(free)
 }
 
 /** Where to put the project bubbles: apart, and nearer the ones they are linked to. */

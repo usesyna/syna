@@ -1,4 +1,4 @@
-import { ArrowUpRight, Crosshair, X } from 'lucide-react'
+import { ArrowUpRight, Crosshair, Layers, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import { useLevels } from '@/api/hooks'
@@ -31,6 +31,8 @@ export function NodePanel({
   target,
   onExplore,
   onPick,
+  foldCount = null,
+  onFold,
 }: PanelProps & {
   node: GraphNode | null
   isCenter: boolean
@@ -42,6 +44,9 @@ export function NodePanel({
   target: string | null
   onExplore: () => void
   onPick: (node: GraphNode) => void
+  /** The node is a hub whose leaves are shown one by one: how many can be grouped again. */
+  foldCount?: number | null
+  onFold?: () => void
 }) {
   const { t } = useTranslation('graph')
   const workspace = useCurrentWorkspace()
@@ -100,6 +105,12 @@ export function NodePanel({
                 {t('panel.explore')}
               </Button>
             )}
+            {foldCount ? (
+              <Button size="sm" onClick={onFold}>
+                <Layers aria-hidden />
+                {t('group.fold', { count: foldCount })}
+              </Button>
+            ) : null}
             {!target ? (
               <p className="basis-full text-xs text-fg-subtle">{t('panel.noPage')}</p>
             ) : null}

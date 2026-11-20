@@ -204,3 +204,204 @@ export function bridgesOf(
   }
   return [...counts.values()]
 }
+
+/** What the filters of the graph show or hide: the kinds of node, with databases apart from pages. */
+export type NodeCategory =
+  'page' | 'database' | 'whiteboard' | 'fact' | 'source' | 'connection' | 'person'
+
+export const CATEGORIES: NodeCategory[] = [
+  'page',
+  'database',
+  'whiteboard',
+  'fact',
+  'source',
+  'connection',
+  'person',
+]
+
+export function categoryOf(node: Pick<GraphNode, 'type' | 'kind'>): NodeCategory {
+  if (node.type === 'page') return node.kind === 'doc' ? 'page' : 'database'
+  const shape = shapeOf(node)
+  return shape === 'project' ? 'page' : shape
+}
+
+/** How many loaded nodes there are of each category, in the order of {@link CATEGORIES}. */
+export function categoryCounts(nodes: GraphNode[]): { category: NodeCategory; count: number }[] {
+  const counts = new Map<NodeCategory, number>()
+  for (const node of nodes) {
+    const category = categoryOf(node)
+    counts.set(category, (counts.get(category) ?? 0) + 1)
+  }
+  return CATEGORIES.filter((category) => counts.has(category)).map((category) => ({
+    category,
+    count: counts.get(category)!,
+  }))
+}
+
+/**
+ * The graph without the hidden categories and edge types. A node left without any edge goes too,
+ * unless it is in `keep` (the centre of a neighbourhood).
+ */
+export function filterGraph(
+  nodes: GraphNode[],
+  edges: GraphEdge[],
+  hidden: Set<NodeCategory>,
+  hiddenEdges: Set<EdgeType>,
+  keep: Set<string> = new Set(),
+): { nodes: GraphNode[]; edges: GraphEdge[] } {
+  const shown = new Set(
+    nodes
+      .filter((node) => keep.has(node.id) || !hidden.has(categoryOf(node)))
+      .map((node) => node.id),
+  )
+  const kept = edges.filter(
+    (edge) => !hiddenEdges.has(edge.type) && shown.has(edge.source) && shown.has(edge.target),
+  )
+  const joined = new Set(kept.flatMap((edge) => [edge.source, edge.target]))
+  return {
+    nodes: nodes.filter((node) => shown.has(node.id) && (keep.has(node.id) || joined.has(node.id))),
+    edges: kept,
+  }
+}
+
+/** The leaves of a hub drawn as one node until it is opened: "62 items from GitHub". */
+export interface GroupNode {
+  /** `group:<id of the hub>`. */
+  id: string
+  hubId: string
+  members: GraphNode[]
+  /** The kind most of the members are, for the drawing. */
+  shape: NodeShape
+  /** The edge drawn between the hub and the group: the one most members have, the same way. */
+  edge: GraphEdge
+}
+
+/** A hub folds its leaves when it has more than this many. */
+export const GROUP_THRESHOLD = 8
+
+export function groupId(hubId: string): string {
+  return `group:${hubId}`
+}
+
+export function isGroupId(id: string): boolean {
+  return id.startsWith('group:')
+}
+
+/**
+ * Leaves (nodes with a single neighbour) folded into one node per hub, for every hub with more than
+ * `threshold` of them that is not in `open`. Only what was given is counted: the graph holds
+ * nothing the reader cannot read, so neither does a group.
+ *
+ * Returns the nodes and edges left to draw (a group's edge in place of its members'), the groups,
+ * and the group each folded node is in.
+ */
+export function groupLeaves(
+  nodes: GraphNode[],
+  edges: GraphEdge[],
+  {
+    open = new Set<string>(),
+    threshold = GROUP_THRESHOLD,
+  }: { open?: Set<string>; threshold?: number } = {},
+): {
+  nodes: GraphNode[]
+  edges: GraphEdge[]
+  groups: GroupNode[]
+  groupOf: Map<string, string>
+} {
+  const neighbours = new Map<string, Set<string>>()
+  for (const edge of edges) {
+    if (edge.source === edge.target) continue
+    for (const [from, to] of [
+      [edge.source, edge.target],
+      [edge.target, edge.source],
+    ] as const) {
+      const near = neighbours.get(from) ?? new Set<string>()
+      near.add(to)
+      neighbours.set(from, near)
+    }
+  }
+  const byId = new Map(nodes.map((node) => [node.id, node]))
+  const leavesOf = new Map<string, string[]>()
+  for (const node of nodes) {
+    const near = neighbours.get(node.id)
+    if (!near || near.size !== 1) continue
+    const hub = [...near][0]!
+    // Two nodes joined only to each other are a pair, not a hub and its leaf.
+    if ((neighbours.get(hub)?.size ?? 0) <= 1) continue
+    leavesOf.set(hub, [...(leavesOf.get(hub) ?? []), node.id])
+  }
+  const groupOf = new Map<string, string>()
+  const groups: GroupNode[] = []
+  for (const [hubId, leaves] of [...leavesOf].sort(([a], [b]) => a.localeCompare(b))) {
+    if (leaves.length <= threshold || open.has(hubId) || !byId.has(hubId)) continue
+    const id = groupId(hubId)
+    const members = leaves.map((leaf) => byId.get(leaf)!)
+    for (const member of members) groupOf.set(member.id, id)
+    groups.push({
+      id,
+      hubId,
+      members,
+      shape: mostCommon(members.map((member) => shapeOf(member))),
+      edge: { source: id, target: hubId, type: 'links' },
+    })
+  }
+  const votes = new Map<string, string[]>()
+  const kept: GraphEdge[] = []
+  for (const edge of edges) {
+    const fromGroup = groupOf.get(edge.source)
+    const toGroup = groupOf.get(edge.target)
+    if (!fromGroup && !toGroup) {
+      kept.push(edge)
+      continue
+    }
+    const group = (fromGroup ?? toGroup)!
+    votes.set(group, [...(votes.get(group) ?? []), `${fromGroup ? 'out' : 'in'}|${edge.type}`])
+  }
+  for (const group of groups) {
+    const [direction, type] = mostCommon(votes.get(group.id) ?? ['out|links']).split('|') as [
+      'out' | 'in',
+      EdgeType,
+    ]
+    group.edge =
+      direction === 'out'
+        ? { source: group.id, target: group.hubId, type }
+        : { source: group.hubId, target: group.id, type }
+    kept.push(group.edge)
+  }
+  return { nodes: nodes.filter((node) => !groupOf.has(node.id)), edges: kept, groups, groupOf }
+}
+
+function mostCommon<T extends string>(values: T[]): T {
+  const counts = new Map<T, number>()
+  for (const value of values) counts.set(value, (counts.get(value) ?? 0) + 1)
+  let best = values[0]!
+  for (const [value, count] of counts) {
+    const top = counts.get(best)!
+    if (count > top || (count === top && value < best)) best = value
+  }
+  return best
+}
+
+/** Accents and case set aside, to find a node by a part of its name. */
+export function normalized(text: string): string {
+  return text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
+}
+
+/** The nodes whose label holds the query: those starting with it first, then the most connected. */
+export function findNodes(nodes: GraphNode[], query: string, limit = 6): GraphNode[] {
+  const wanted = normalized(query.trim())
+  if (!wanted) return []
+  return nodes
+    .flatMap((node) => {
+      const at = normalized(node.label).indexOf(wanted)
+      return at < 0 ? [] : [{ node, rank: at === 0 ? 0 : 1 }]
+    })
+    .sort(
+      (a, b) =>
+        a.rank - b.rank ||
+        (b.node.degree ?? 0) - (a.node.degree ?? 0) ||
+        a.node.label.localeCompare(b.node.label),
+    )
+    .slice(0, limit)
+    .map((hit) => hit.node)
+}

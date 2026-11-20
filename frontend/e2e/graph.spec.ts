@@ -61,8 +61,15 @@ test('the graph opens on projects, and a project opens on what is inside it', as
   await expect(panel().getByRole('heading', { name: 'Atlas' })).toBeVisible()
   await panel().getByRole('button', { name: 'See inside' }).click()
   await expect(page).toHaveURL(new RegExp(`project=${projectId}`))
-  await expect(page.locator(`[data-node="page:${handbookId}"]`)).toBeVisible()
-  await expect(page.locator(`[data-node="page:${policyId}"]`)).toBeVisible()
+  await expect(canvas()).toHaveAccessibleName('Items of Atlas and how they connect')
+  // The graph is drawn on a canvas: what is in it is found by name, and brought into view.
+  const find = page.getByRole('combobox', { name: 'Find something in the graph' })
+  await find.fill('travel')
+  const hit = page.getByRole('option', { name: /Travel policy/ })
+  await expect(hit).toContainText('In this graph')
+  await hit.click()
+  await expect(panel().getByRole('heading', { name: 'Travel policy' })).toBeVisible()
+  await expect(panel().getByRole('button', { name: 'Team handbook' })).toBeVisible()
 })
 
 test('from a page to its neighbour, with the keyboard, and back with Escape', async () => {
@@ -74,7 +81,7 @@ test('from a page to its neighbour, with the keyboard, and back with Escape', as
   await expect(panel().getByRole('heading', { name: 'Team handbook' })).toBeVisible()
   // The edge type is said in words, not only drawn.
   await expect(panel().getByText('Links to')).toBeVisible()
-  await expect(page.locator(`[data-node="page:${policyId}"]`)).toBeVisible()
+  await expect(panel().getByRole('button', { name: 'Travel policy' })).toBeVisible()
 
   // Arrow keys move between neighbours: whichever way the neighbour was placed, one of them finds it.
   await canvas().focus()

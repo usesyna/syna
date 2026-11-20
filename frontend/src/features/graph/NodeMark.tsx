@@ -32,7 +32,7 @@ const ICONS: Record<NodeShape, LucideIcon> = {
 }
 
 /** The outline of each kind, so that a node is told apart by its form and icon, not its colour. */
-function outline(shape: NodeShape, r: number): string {
+export function outline(shape: NodeShape, r: number): string {
   switch (shape) {
     case 'page': {
       const s = r * 0.92

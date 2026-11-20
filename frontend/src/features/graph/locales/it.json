@@ -13,7 +13,9 @@
     "placeholder": "Cerca una pagina o un ricordo…",
     "none": "Nessun risultato. I risultati dipendono da ciò a cui hai accesso.",
     "searching": "Ricerca…",
-    "kind": "Apri il suo grafo"
+    "kind": "Apri il suo grafo",
+    "inGraph": "In questo grafo",
+    "elsewhere": "Altrove nello spazio di lavoro"
   },
   "depth": {
     "label": "Quanto lontano guardare",
@@ -39,8 +41,9 @@
     "emptyBody": "Il grafo mostra come sono collegati pagine, ricordi, fonti e persone, non appena ce ne sono. Mostra solo ciò a cui hai accesso."
   },
   "project": {
-    "showing": "I {{shown}} elementi più collegati su {{total}}",
-    "more": "Mostra altri"
+    "ceiling": "I {{shown}} elementi più collegati su {{total}}. I {{left}} con meno collegamenti non sono mostrati.",
+    "all": "Mostra tutti",
+    "loadingAll": "Caricamento di tutti i {{total}} elementi…"
   },
   "neighbours": {
     "showing": "{{shown}} vicini su {{total}}",
@@ -119,7 +122,7 @@
     "openProject": "Apri il progetto",
     "projectLead": "{{formatted}} elementi tra {{kinds}}"
   },
-  "hint": "Le frecce passano da un vicino all'altro · Spazio esplora · Invio apre · Esc torna indietro",
+  "hint": "Le frecce passano da un vicino all'altro · Maiuscole e frecce spostano la vista · Spazio esplora · Invio apre · Esc torna indietro",
   "announce": {
     "selected": "{{name}}, {{kind}}"
   },
@@ -128,7 +131,8 @@
     "mostConnected": "I più collegati",
     "centre": "Centro",
     "back": "Indietro",
-    "explore": "Esplora"
+    "explore": "Esplora",
+    "showAll": "Mostra tutti ({{count}})"
   },
   "error": {
     "notFoundTitle": "Questo elemento non è nel grafo",
@@ -136,5 +140,32 @@
     "back": "Torna a tutti i progetti",
     "projectNodeTitle": "Un progetto si apre dalla panoramica",
     "projectNodeBody": "Scegli la bolla del progetto per vedere cosa contiene."
+  },
+  "arranging": "Disposizione di {{count}} elementi…",
+  "untitled": "Senza titolo",
+  "group": {
+    "from_one": "{{formatted}} elemento da {{name}}",
+    "from_other": "{{formatted}} elementi da {{name}}",
+    "rows_one": "{{formatted}} riga di {{name}}",
+    "rows_other": "{{formatted}} righe di {{name}}",
+    "by_one": "{{formatted}} elemento di {{name}}",
+    "by_other": "{{formatted}} elementi di {{name}}",
+    "linked_one": "{{formatted}} elemento collegato a {{name}}",
+    "linked_other": "{{formatted}} elementi collegati a {{name}}",
+    "fold_one": "Raggruppa di nuovo il suo elemento",
+    "fold_other": "Raggruppa di nuovo i suoi {{count}} elementi",
+    "open": "Scegli un gruppo per vedere cosa contiene."
+  },
+  "filters": {
+    "label": "Cosa mostra il grafo",
+    "toggle": "Mostra o nascondi {{name}}",
+    "empty": "È tutto nascosto. Riattiva un tipo per vedere il grafo.",
+    "page": "Pagine",
+    "database": "Database",
+    "whiteboard": "Lavagne",
+    "fact": "Fatti",
+    "source": "Fonti",
+    "connection": "Connessioni",
+    "person": "Persone"
   }
 }

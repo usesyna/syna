@@ -342,6 +342,49 @@ async def test_the_overview_ranks_by_visible_degree(world: World, scene: Scene) 
     assert not edges(first) & edges(second)
 
 
+async def test_the_whole_overview_comes_in_one_page_up_to_the_ceiling(
+    world: World, scene: Scene
+) -> None:
+    whole = await overview(world.editor, world.acme, limit=service.OVERVIEW_PAGE_MAX)
+    assert len(whole["nodes"]) == whole["total_nodes"]
+    first = await overview(world.editor, world.acme, limit=3)
+    assert [node["id"] for node in first["nodes"]] == [node["id"] for node in whole["nodes"][:3]]
+    assert first["total_nodes"] == whole["total_nodes"]
+    # Past the end: nothing, and still the same total.
+    beyond = await overview(world.editor, world.acme, offset=whole["total_nodes"])
+    assert (beyond["nodes"], beyond["total_nodes"]) == ([], whole["total_nodes"])
+
+    response = await world.editor.client.get(
+        f"/workspaces/{world.acme}/graph", params={"limit": service.OVERVIEW_PAGE_MAX + 1}
+    )
+    assert response.status_code == 422
+
+
+async def test_a_hub_counts_only_the_leaves_its_reader_can_read(
+    world: World, scene: Scene, db: AsyncSession
+) -> None:
+    """The client folds the leaves of a hub into one node: what it counts is what is returned."""
+    connection = await db.get(Connection, uuid.UUID(scene.connection))
+    assert connection is not None
+    visible = [await source(db, connection, f"leaf-{n}", 0) for n in range(12)]
+    hidden = [await source(db, connection, f"secret-{n}", 30) for n in range(5)]
+    await db.commit()
+    hub = f"connection:{scene.connection}"
+
+    graph = await overview(world.editor, world.acme, limit=service.OVERVIEW_PAGE_MAX)
+
+    leaves = {edge[0] for edge in edges(graph) if edge[1] == hub and edge[2] == "imported_by"}
+    assert leaves >= {f"item:{item}" for item in visible}
+    assert not leaves & {f"item:{item}" for item in hidden}
+    assert not ids(graph) & {f"item:{item}" for item in hidden}
+    degrees = {node["id"]: node["degree"] for node in graph["nodes"]}
+    assert degrees[hub] == len(leaves)
+    # The owner reads the level 30 items: the same hub has more leaves for them.
+    as_owner = await overview(world.owner, world.acme, limit=service.OVERVIEW_PAGE_MAX)
+    owner_degrees = {node["id"]: node["degree"] for node in as_owner["nodes"]}
+    assert owner_degrees[hub] == degrees[hub] + len(hidden) + 1
+
+
 async def test_a_project_overview_stays_in_the_project(world: World, scene: Scene) -> None:
     await overview(world.editor, world.acme, 404, project_id=world.secret)
     secret = await create(world.owner, world.secret, "Secret plan", level_rank=0)
