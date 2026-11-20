@@ -19,32 +19,43 @@ import { useNeighbourhood, useOverview } from './api'
 import { ClusterScene, bubbleRadius } from './ClusterScene'
 import { GraphList } from './GraphList'
 import { NodePanel, ProjectPanel } from './GraphPanel'
-import { boundsOf, layoutBubbles, layoutNeighbourhood, layoutOverview } from './layout'
+import { KindFilters } from './KindFilters'
+import { boundsOf, layoutBubbles, placeMembers } from './layout'
 import type { Point } from './layout'
 import { Legend } from './Legend'
 import {
   EDGE_TYPES,
   bridgesOf,
   bubblesOf,
+  categoryCounts,
   depthsFrom,
+  filterGraph,
+  groupLeaves,
   neighboursOf,
   relationsOf,
   shapeOf,
   stepTowards,
 } from './model'
-import type { EdgeType, GraphNode, NodeShape } from './model'
+import type { EdgeType, GraphNode, GroupNode, NodeCategory, NodeShape } from './model'
 import { NodeSearch } from './NodeSearch'
 import { graphPaths } from './paths'
-import { Scene, radiusOf } from './Scene'
+import { Scene, groupRadius, radiusOf } from './Scene'
 import { targetOf } from './targets'
+import { useLayout } from './useLayout'
+import type { LayoutRequest } from './useLayout'
+import { formatNumber } from '@/lib/format'
 import { paths } from '@/lib/paths'
 import { Viewport } from './Viewport'
+
+const NO_HUBS: string[] = []
+/** On a phone the list starts with the most connected, the rest one tap away. */
+const PHONE_LIST = 150
 
 type Mode = 'clusters' | 'project' | 'focus'
 
 /** The graph of what the person can read: projects first, then an item and what surrounds it. */
 export function GraphPage() {
-  const { t } = useTranslation('graph')
+  const { t, i18n } = useTranslation('graph')
   const workspace = useCurrentWorkspace()
   const navigate = useNavigate()
   const location = useLocation()
@@ -86,7 +97,12 @@ export function GraphPage() {
   const loading = mode === 'focus' ? hood.query.isPending : overview.query.isPending
   const failure = mode === 'focus' ? hood.query.error : overview.query.error
 
-  const allNodes = mode === 'focus' ? hood.nodes : overview.nodes
+  const rawNodes = mode === 'focus' ? hood.nodes : overview.nodes
+  // Every node has a name to show, an untitled one too.
+  const allNodes = useMemo(
+    () => rawNodes.map((node) => (node.label.trim() ? node : { ...node, label: t('untitled') })),
+    [rawNodes, t],
+  )
   const allEdges = mode === 'focus' ? hood.edges : overview.edges
   const centerId = mode === 'focus' ? hood.center : null
   const center = allNodes.find((node) => node.id === centerId) ?? null
@@ -100,14 +116,13 @@ export function GraphPage() {
     }
     return hidden
   }, [userHidden, mode, depth])
-  const edges = useMemo(
-    () => allEdges.filter((edge) => !hiddenEdges.has(edge.type)),
-    [allEdges, hiddenEdges],
+  const [hiddenKinds, setHiddenKinds] = useState<Set<NodeCategory>>(() => new Set())
+  // The centre of a neighbourhood stays whatever the filters, and keeps its own leaves in view.
+  const keep = useMemo(() => new Set(centerId ? [centerId] : []), [centerId])
+  const filtered = useMemo(
+    () => filterGraph(allNodes, allEdges, hiddenKinds, hiddenEdges, keep),
+    [allNodes, allEdges, hiddenKinds, hiddenEdges, keep],
   )
-  const nodes = useMemo(() => {
-    const joined = new Set(edges.flatMap((edge) => [edge.source, edge.target]))
-    return allNodes.filter((node) => node.id === centerId || joined.has(node.id))
-  }, [allNodes, edges, centerId])
   const projectName = (id: string | null | undefined) =>
     projects.find((project) => project.id === id)?.name ??
     overview.clusters.find((c) => c.project_id === id)?.project_name ??
@@ -124,11 +139,60 @@ export function GraphPage() {
     points: {},
   })
 
+  // The leaves of a hub are one node, "62 items from GitHub", until it is opened. The layout is
+  // made with every group closed, so that opening one moves nothing else.
+  const folded = useMemo(
+    () => groupLeaves(filtered.nodes, filtered.edges, { open: keep }),
+    [filtered, keep],
+  )
+  const [opened, setOpened] = useState<{ scene: string; hubs: string[] }>({
+    scene: '',
+    hubs: NO_HUBS,
+  })
+  const openHubs = opened.scene === sceneKey ? opened.hubs : NO_HUBS
+  const shown = useMemo(
+    () => groupLeaves(filtered.nodes, filtered.edges, { open: new Set([...keep, ...openHubs]) }),
+    [filtered, keep, openHubs],
+  )
+  const nodes = shown.nodes
+  const edges = shown.edges
+  const groupById = useMemo(
+    () => new Map(folded.groups.map((group) => [group.id, group])),
+    [folded.groups],
+  )
+  const nodeById = useMemo(() => new Map(allNodes.map((node) => [node.id, node])), [allNodes])
+  const radius = useMemo(() => {
+    const sizes = new Map<string, number>()
+    for (const node of filtered.nodes) sizes.set(node.id, radiusOf(node, centerId))
+    for (const group of folded.groups) sizes.set(group.id, groupRadius(group))
+    return sizes
+  }, [filtered.nodes, folded.groups, centerId])
+
   const bubbles = useMemo(() => bubblesOf(overview.clusters), [overview.clusters])
   const bridges = useMemo(
     () => bridgesOf(overview.nodes, overview.edges),
     [overview.nodes, overview.edges],
   )
+
+  const request = useMemo<LayoutRequest | null>(() => {
+    if (mode === 'clusters') return null
+    const items = [
+      ...folded.nodes.map((node) => ({
+        id: node.id,
+        radius: radius.get(node.id) ?? 12,
+        group: shapeOf(node),
+      })),
+      ...folded.groups.map((group) => ({
+        id: group.id,
+        radius: radius.get(group.id) ?? 16,
+        group: group.shape,
+      })),
+    ]
+    if (mode === 'project') return { kind: 'overview', nodes: items, edges: folded.edges }
+    if (!centerId) return null
+    return { kind: 'neighbourhood', nodes: items, edges: folded.edges, centerId }
+  }, [mode, folded, radius, centerId])
+  const { points: laid, pending: arranging } = useLayout(request, sceneKey)
 
   const base = useMemo(() => {
     if (mode === 'clusters') {
@@ -137,23 +201,25 @@ export function GraphPage() {
         bridges,
       )
     }
-    if (mode === 'project') {
-      return layoutOverview(
-        nodes.map((node) => ({ id: node.id, radius: radiusOf(node, null) })),
-        edges,
+    const points = new Map(laid ?? [])
+    // Each opened group spreads its members beyond where it was.
+    for (const hubId of [...openHubs].sort()) {
+      const group = folded.groups.find((item) => item.hubId === hubId)
+      const hub = points.get(hubId)
+      const spot = group ? points.get(group.id) : undefined
+      if (!group || !hub || !spot) continue
+      const placed = placeMembers(
+        points,
+        (id) => radius.get(id) ?? 12,
+        hub,
+        spot,
+        group.members.map((member) => ({ id: member.id, radius: radius.get(member.id) ?? 12 })),
       )
+      points.delete(group.id)
+      for (const [id, point] of placed) points.set(id, point)
     }
-    if (!centerId) return new Map<string, Point>()
-    return layoutNeighbourhood(
-      nodes.map((node) => ({
-        id: node.id,
-        radius: radiusOf(node, centerId),
-        group: shapeOf(node),
-      })),
-      edges,
-      centerId,
-    )
-  }, [mode, bubbles, bridges, nodes, edges, centerId])
+    return points
+  }, [mode, bubbles, bridges, laid, openHubs, folded.groups, radius])
 
   const at = useMemo(() => {
     const points = new Map(base)
@@ -165,17 +231,21 @@ export function GraphPage() {
   }, [base, moved, sceneKey])
 
   const bubbleById = new Map(bubbles.map((bubble) => [bubble.id, bubble]))
-  const radiusById = (id: string) => {
-    if (mode === 'clusters') return bubbleById.has(id) ? bubbleRadius(bubbleById.get(id)!) : 40
-    const node = nodes.find((item) => item.id === id)
-    return node ? radiusOf(node, centerId) + 24 : 30
-  }
-  const bounds = useMemo(() => boundsOf(at, radiusById), [at]) // eslint-disable-line react-hooks/exhaustive-deps
+  const bounds = useMemo(
+    () =>
+      boundsOf(at, (id) => {
+        if (mode !== 'clusters') return (radius.get(id) ?? 12) + 24
+        const bubble = bubbles.find((item) => item.id === id)
+        return bubble ? bubbleRadius(bubble) : 40
+      }),
+    [at, mode, radius, bubbles],
+  )
 
   const defaultSelection = mode === 'focus' && !phone ? centerId : null
   const selectedId = choice.scene === sceneKey ? choice.id : defaultSelection
   const select = (id: string | null) => setChoice({ scene: sceneKey, id })
-  const selected = nodes.find((node) => node.id === selectedId) ?? null
+  const selected = (selectedId ? nodeById.get(selectedId) : undefined) ?? null
+  const selectedGroup = selectedId ? (groupById.get(selectedId) ?? null) : null
   const selectedBubble =
     mode === 'clusters' && selectedId ? (bubbleById.get(selectedId) ?? null) : null
 
@@ -187,6 +257,59 @@ export function GraphPage() {
   const exploreNode = (id: string) => goTo(nodePath(id))
   const openProject = (id: string) => goTo(projectPath(id))
   const targetFor = (node: GraphNode) => targetOf(workspace.slug, node, projects)
+
+  /** "62 items from GitHub", "140 rows of Customers"... */
+  function groupLabel(group: GroupNode): string {
+    const hub = nodeById.get(group.hubId)
+    const count = group.members.length
+    const kind =
+      hub?.type === 'connection'
+        ? 'from'
+        : hub?.type === 'page' && hub.kind === 'database'
+          ? 'rows'
+          : hub?.type === 'person'
+            ? 'by'
+            : 'linked'
+    return t(`group.${kind}`, {
+      count,
+      formatted: formatNumber(count, i18n.language),
+      name: hub?.label ?? '',
+    })
+  }
+  const labelOf = (id: string) => {
+    const group = groupById.get(id)
+    return group ? groupLabel(group) : (nodeById.get(id)?.label ?? '')
+  }
+
+  /** Shows the members of a group one by one, and selects its hub, where it can be closed again. */
+  function openGroup(id: string) {
+    const group = groupById.get(id)
+    if (!group) return
+    setOpened({ scene: sceneKey, hubs: [...new Set([...openHubs, group.hubId])] })
+    select(group.hubId)
+  }
+  function foldHub(hubId: string) {
+    setOpened({ scene: sceneKey, hubs: openHubs.filter((hub) => hub !== hubId) })
+    select(hubId)
+  }
+
+  // A node found by the search is brought into the middle, its group opened if it was in one.
+  const [locate, setLocate] = useState<{ id: string; key: string; scene: string } | null>(null)
+  function locateNode(id: string) {
+    const group = folded.groupOf.get(id)
+    if (group) {
+      setOpened({
+        scene: sceneKey,
+        hubs: [...new Set([...openHubs, group.slice('group:'.length)])],
+      })
+    }
+    select(id)
+    setLocate({ id, key: `${id}|${Date.now()}`, scene: sceneKey })
+  }
+  // Only in the scene it was asked in: another scene is fitted as a whole.
+  const located = locate?.scene === sceneKey ? locate : null
+  const locatedAt = located ? at.get(located.id) : undefined
+  const centerOn = located && locatedAt ? { ...locatedAt, key: located.key } : null
 
   /** Escape: back to where the person came from in the graph, else one level up. */
   function back() {
@@ -215,10 +338,7 @@ export function GraphPage() {
     }
     const from = at.get(selectedId)
     if (!from) return
-    const near = neighboursOf(
-      selectedId,
-      edges.filter((edge) => !hiddenEdges.has(edge.type)),
-    )
+    const near = neighboursOf(selectedId, edges)
     const candidates = [...near].flatMap((id) => (at.has(id) ? [{ id, ...at.get(id)! }] : []))
     const next = stepTowards(from, candidates, arrow)
     if (next) select(next)
@@ -229,6 +349,9 @@ export function GraphPage() {
     if (event.key.startsWith('Arrow')) {
       event.preventDefault()
       move(event.key as 'ArrowUp')
+    } else if ((event.key === 'Enter' || event.key === ' ') && selectedGroup) {
+      event.preventDefault()
+      openGroup(selectedGroup.id)
     } else if (event.key === 'Enter' && selectedId) {
       event.preventDefault()
       if (mode === 'clusters') openProject(selectedId)
@@ -247,29 +370,46 @@ export function GraphPage() {
 
   const relations =
     selectedId && mode !== 'clusters' ? relationsOf(selectedId, allNodes, allEdges) : []
-  const focusId = hoverId ?? (selectedId !== centerId ? selectedId : null)
-  const highlight = focusId
-    ? neighboursOf(
-        focusId,
-        edges.filter((edge) => !hiddenEdges.has(edge.type)),
-      )
-    : null
+  // What is highlighted with its neighbours: only something drawn, not a node a filter hides.
+  const focusCandidate = hoverId ?? (selectedId !== centerId ? selectedId : null)
+  const focusId = focusCandidate && at.has(focusCandidate) ? focusCandidate : null
+  const highlight = useMemo(() => (focusId ? neighboursOf(focusId, edges) : null), [focusId, edges])
 
   const depths = useMemo(
     () => (centerId ? depthsFrom(centerId, edges) : new Map<string, number>()),
     [centerId, edges],
   )
-  const labelled = useMemo(() => {
+  // The labels that show at any zoom: the near ones of a neighbourhood, the hubs of an overview.
+  const prominent = useMemo(() => {
     if (mode === 'focus')
       return new Set([...depths].filter(([, hops]) => hops <= 1).map(([id]) => id))
-    const top = [...nodes].sort((a, b) => (b.degree ?? 0) - (a.degree ?? 0)).slice(0, 14)
-    return new Set(top.map((node) => node.id))
+    const hubs = nodes
+      .filter((node) => (node.degree ?? 0) >= 3)
+      .sort((a, b) => (b.degree ?? 0) - (a.degree ?? 0))
+    return new Set(
+      hubs.slice(0, Math.max(12, Math.round(nodes.length * 0.03))).map((node) => node.id),
+    )
   }, [mode, depths, nodes])
 
-  const shapesPresent = [...new Set(nodes.map(shapeOf))] as NodeShape[]
+  const shapesPresent = [
+    ...new Set([...nodes.map(shapeOf), ...shown.groups.map((group) => group.shape)]),
+  ] as NodeShape[]
   const edgeTypesPresent = new Set(allEdges.map((edge) => edge.type))
+  const kindCounts = useMemo(() => categoryCounts(allNodes), [allNodes])
+  const toggleKind = (category: NodeCategory) =>
+    setHiddenKinds((current) => {
+      const next = new Set(current)
+      if (next.has(category)) next.delete(category)
+      else next.add(category)
+      return next
+    })
+  const [phoneAll, setPhoneAll] = useState(false)
+  const phoneNodes = useMemo(
+    () => [...filtered.nodes].sort((a, b) => (b.degree ?? 0) - (a.degree ?? 0)),
+    [filtered.nodes],
+  )
 
-  const shown =
+  const loaded =
     mode === 'focus'
       ? [...depthsFrom(centerId ?? '', allEdges).values()].filter((hops) => hops === 1).length
       : allNodes.length
@@ -354,7 +494,11 @@ export function GraphPage() {
           ]}
         />
       ) : null}
-      <NodeSearch onPick={exploreNode} />
+      <NodeSearch
+        onPick={exploreNode}
+        local={mode === 'clusters' ? undefined : filtered.nodes}
+        onLocate={mode === 'clusters' ? undefined : locateNode}
+      />
     </div>
   )
 
@@ -402,19 +546,28 @@ export function GraphPage() {
       <div className="min-h-0 flex-1 overflow-y-auto pt-2">
         <GraphList
           bubbles={mode === 'clusters' ? bubbles : null}
-          nodes={
-            mode === 'project' ? [...nodes].sort((a, b) => (b.degree ?? 0) - (a.degree ?? 0)) : null
-          }
+          nodes={mode === 'project' ? phoneNodes.slice(0, phoneAll ? undefined : PHONE_LIST) : null}
           center={center}
           relations={center ? relationsOf(center.id, allNodes, allEdges) : []}
           onOpenProject={openProject}
           onPick={(node) => select(node.id)}
         />
         <LoadMore
-          show={shown < total && Boolean(more.hasNextPage)}
-          loading={more.isFetchingNextPage}
-          onMore={() => void more.fetchNextPage()}
-          label={mode === 'focus' ? t('neighbours.more') : t('project.more')}
+          show={mode === 'project' && !phoneAll && phoneNodes.length > PHONE_LIST}
+          loading={false}
+          onMore={() => setPhoneAll(true)}
+          label={t('list.showAll', { count: phoneNodes.length })}
+          className="px-4 pb-6"
+        />
+        <LoadMore
+          show={
+            mode === 'focus'
+              ? loaded < total && Boolean(more.hasNextPage)
+              : (phoneAll || phoneNodes.length <= PHONE_LIST) && loaded < total
+          }
+          loading={mode === 'focus' ? more.isFetchingNextPage : overview.loadingAll}
+          onMore={() => (mode === 'focus' ? void more.fetchNextPage() : overview.showAll())}
+          label={mode === 'focus' ? t('neighbours.more') : t('project.all')}
           className="px-4 pb-24"
         />
       </div>
@@ -430,9 +583,15 @@ export function GraphPage() {
       <Viewport
         label={label}
         bounds={bounds}
-        fitKey={sceneKey}
-        // The labels of a project or a neighbourhood are 10.5 units: at this zoom, 11px at least.
-        minFitZoom={mode === 'clusters' ? undefined : 11 / 10.5}
+        // Fitted again when the graph changes: a new scene, other filters, more nodes loaded.
+        fitKey={
+          arranging
+            ? 'arranging'
+            : `${sceneKey}|${[...hiddenKinds].sort().join()}|${[...hiddenEdges].sort().join()}|${allNodes.length}`
+        }
+        surface={mode === 'clusters' ? 'svg' : 'canvas'}
+        insetTop={mode === 'clusters' ? 0 : 64}
+        centerOn={centerOn}
         controls={
           mode === 'clusters' ? null : (
             <Legend
@@ -450,8 +609,9 @@ export function GraphPage() {
         onBackgroundClick={() => select(defaultSelection)}
         className="bg-surface bg-[radial-gradient(var(--color-border-strong)_1px,transparent_1px)] bg-size-[26px_26px]"
         overlay={(view) => {
-          const hovered = hoverId ? nodes.find((node) => node.id === hoverId) : null
-          const point = hovered ? at.get(hovered.id) : null
+          const hovered = hoverId ? (nodeById.get(hoverId) ?? null) : null
+          const hoveredGroup = hoverId ? (groupById.get(hoverId) ?? null) : null
+          const point = hoverId ? at.get(hoverId) : null
           const screen = point ? view.toScreen(point.x, point.y) : null
           const level =
             hovered && hovered.level_rank !== null
@@ -459,13 +619,14 @@ export function GraphPage() {
               : undefined
           return (
             <>
-              <div className="pointer-events-none absolute top-3 left-3 flex max-w-[min(32rem,calc(100%-1.5rem))] flex-col items-start gap-2">
-                {shown < total ? (
+              <div className="pointer-events-none absolute top-3 left-3 flex max-w-[min(40rem,calc(100%-5rem))] flex-col items-start gap-2">
+                {mode !== 'clusters' ? (
+                  <KindFilters counts={kindCounts} hidden={hiddenKinds} onToggle={toggleKind} />
+                ) : null}
+                {mode === 'focus' && loaded < total ? (
                   <div className="glass pointer-events-auto flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg px-3 py-1.5 text-xs text-fg-muted">
                     <span aria-live="polite">
-                      {mode === 'focus'
-                        ? t('neighbours.showing', { shown, total })
-                        : t('project.showing', { shown, total })}
+                      {t('neighbours.showing', { shown: loaded, total })}
                     </span>
                     {more.hasNextPage ? (
                       <Button
@@ -473,10 +634,46 @@ export function GraphPage() {
                         loading={more.isFetchingNextPage}
                         onClick={() => void more.fetchNextPage()}
                       >
-                        {mode === 'focus' ? t('neighbours.more') : t('project.more')}
+                        {t('neighbours.more')}
                       </Button>
                     ) : null}
                   </div>
+                ) : null}
+                {mode === 'project' && loaded < total ? (
+                  <div className="glass pointer-events-auto flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg px-3 py-1.5 text-xs text-fg-muted">
+                    <span aria-live="polite">
+                      {overview.loadingAll
+                        ? t('project.loadingAll', { total: formatNumber(total, i18n.language) })
+                        : t('project.ceiling', {
+                            shown: formatNumber(loaded, i18n.language),
+                            total: formatNumber(total, i18n.language),
+                            left: formatNumber(total - loaded, i18n.language),
+                          })}
+                    </span>
+                    <Button
+                      size="xs"
+                      loading={overview.loadingAll}
+                      onClick={() => overview.showAll()}
+                    >
+                      {t('project.all')}
+                    </Button>
+                  </div>
+                ) : null}
+                {arranging ? (
+                  <p
+                    role="status"
+                    className="glass flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs text-fg-muted"
+                  >
+                    <Spinner className="size-3.5" />
+                    {t('arranging', {
+                      count: formatNumber(request?.nodes.length ?? 0, i18n.language),
+                    })}
+                  </p>
+                ) : null}
+                {mode !== 'clusters' && !arranging && allNodes.length > 0 && at.size === 0 ? (
+                  <p className="glass rounded-lg px-3 py-1.5 text-xs text-fg-muted">
+                    {t('filters.empty')}
+                  </p>
                 ) : null}
                 {mode === 'focus' && hood.truncated ? (
                   <p className="glass rounded-lg px-3 py-1.5 text-xs text-fg-muted">
@@ -504,19 +701,19 @@ export function GraphPage() {
                   {t('hint')}
                 </p>
               ) : null}
-              {hovered && screen ? (
+              {(hovered || hoveredGroup) && screen && hoverId ? (
                 <div
                   className="glass pointer-events-none absolute z-(--z-float) flex max-w-64 -translate-x-1/2 flex-col gap-1 rounded-lg px-2.5 py-1.5 text-xs"
                   style={{
                     left: screen.x,
-                    top: screen.y + (radiusOf(hovered, centerId) + 12) * view.k,
+                    top: screen.y + (radius.get(hoverId) ?? 12) * view.k + 26,
                   }}
                 >
                   <span className="font-semibold text-fg [overflow-wrap:anywhere]">
-                    {hovered.label}
+                    {labelOf(hoverId)}
                   </span>
                   <span className="flex items-center gap-2 text-fg-subtle">
-                    {t(`shapes.${shapeOf(hovered)}`)}
+                    {hovered ? t(`shapes.${shapeOf(hovered)}`) : t('group.open')}
                     {level ? <LevelTag level={level} plain /> : null}
                   </span>
                 </div>
@@ -529,7 +726,9 @@ export function GraphPage() {
                     })
                   : selectedBubble
                     ? selectedBubble.name
-                    : ''}
+                    : selectedGroup
+                      ? groupLabel(selectedGroup)
+                      : ''}
               </p>
             </>
           )
@@ -546,30 +745,29 @@ export function GraphPage() {
               onOpen={openProject}
             />
           ) : (
-            // A new scene fades in, so that moving to a neighbour reads as a change of place.
-            <g key={sceneKey} className="anim-fade">
-              <Scene
-                nodes={nodes}
-                edges={edges}
-                at={at}
-                centerId={centerId}
-                selectedId={selectedId}
-                hoverId={hoverId}
-                hiddenEdges={hiddenEdges}
-                zoom={view.k}
-                labelled={labelled}
-                highlight={highlight}
-                onSelect={select}
-                onExplore={(id) => (id === centerId ? undefined : exploreNode(id))}
-                onHover={setHoverId}
-                onMove={(id, point) =>
-                  setMoved((current) => ({
-                    scene: sceneKey,
-                    points: { ...(current.scene === sceneKey ? current.points : {}), [id]: point },
-                  }))
-                }
-              />
-            </g>
+            <Scene
+              nodes={nodes}
+              groups={shown.groups}
+              edges={edges}
+              at={at}
+              view={view}
+              centerId={centerId}
+              selectedId={selectedId}
+              hoverId={hoverId}
+              highlight={highlight}
+              prominent={prominent}
+              labelOf={labelOf}
+              onSelect={select}
+              onOpenGroup={openGroup}
+              onExplore={(id) => (id === centerId ? undefined : exploreNode(id))}
+              onHover={setHoverId}
+              onMove={(id, point) =>
+                setMoved((current) => ({
+                  scene: sceneKey,
+                  points: { ...(current.scene === sceneKey ? current.points : {}), [id]: point },
+                }))
+              }
+            />
           )
         }
       </Viewport>
@@ -591,7 +789,13 @@ export function GraphPage() {
         relations={relations}
         target={selected ? targetFor(selected) : null}
         onExplore={() => selected && exploreNode(selected.id)}
-        onPick={(node) => select(node.id)}
+        onPick={(node) => (folded.groupOf.has(node.id) ? locateNode(node.id) : select(node.id))}
+        foldCount={
+          selected && openHubs.includes(selected.id)
+            ? (folded.groups.find((group) => group.hubId === selected.id)?.members.length ?? null)
+            : null
+        }
+        onFold={() => selected && foldHub(selected.id)}
       />
       <ProjectPanel
         open={mode === 'clusters' && selectedId !== null}

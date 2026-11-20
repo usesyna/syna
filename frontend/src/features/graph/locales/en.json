@@ -13,7 +13,9 @@
     "placeholder": "Find a page or a memory…",
     "none": "Nothing found. Results depend on what you can access.",
     "searching": "Searching…",
-    "kind": "Open its graph"
+    "kind": "Open its graph",
+    "inGraph": "In this graph",
+    "elsewhere": "Elsewhere in the workspace"
   },
   "depth": {
     "label": "How far to look",
@@ -39,8 +41,9 @@
     "emptyBody": "The graph shows how pages, memories, sources and people are linked, as soon as there are some. It only shows what you can access."
   },
   "project": {
-    "showing": "Showing the {{shown}} most connected of {{total}} items",
-    "more": "Show more"
+    "ceiling": "Showing the {{shown}} most connected of {{total}} items. The {{left}} with the fewest links are left out.",
+    "all": "Show all",
+    "loadingAll": "Loading all {{total}} items…"
   },
   "neighbours": {
     "showing": "Showing {{shown}} of {{total}} neighbours",
@@ -119,7 +122,7 @@
     "openProject": "Open the project",
     "projectLead": "{{formatted}} items across {{kinds}}"
   },
-  "hint": "Arrows move between neighbours · Space explores · Enter opens · Esc goes back",
+  "hint": "Arrows move between neighbours · Shift and arrows pan · Space explores · Enter opens · Esc goes back",
   "announce": {
     "selected": "{{name}}, {{kind}}"
   },
@@ -128,7 +131,8 @@
     "mostConnected": "Most connected",
     "centre": "Centre",
     "back": "Back",
-    "explore": "Explore"
+    "explore": "Explore",
+    "showAll": "Show all {{count}}"
   },
   "error": {
     "notFoundTitle": "That item isn't in the graph",
@@ -136,5 +140,32 @@
     "back": "Back to all projects",
     "projectNodeTitle": "A project is opened from the overview",
     "projectNodeBody": "Pick the project's bubble to see what is inside it."
+  },
+  "arranging": "Arranging {{count}} items…",
+  "untitled": "Untitled",
+  "group": {
+    "from_one": "{{formatted}} item from {{name}}",
+    "from_other": "{{formatted}} items from {{name}}",
+    "rows_one": "{{formatted}} row of {{name}}",
+    "rows_other": "{{formatted}} rows of {{name}}",
+    "by_one": "{{formatted}} item by {{name}}",
+    "by_other": "{{formatted}} items by {{name}}",
+    "linked_one": "{{formatted}} item linked to {{name}}",
+    "linked_other": "{{formatted}} items linked to {{name}}",
+    "fold_one": "Group its {{count}} item again",
+    "fold_other": "Group its {{count}} items again",
+    "open": "Pick a group to show what it holds."
+  },
+  "filters": {
+    "label": "What the graph shows",
+    "toggle": "Show or hide {{name}}",
+    "empty": "Everything is hidden. Turn a kind back on to see the graph.",
+    "page": "Pages",
+    "database": "Databases",
+    "whiteboard": "Whiteboards",
+    "fact": "Facts",
+    "source": "Sources",
+    "connection": "Connections",
+    "person": "People"
   }
 }
