@@ -555,7 +555,7 @@ async def _preview(
             total=readers.total,
             by_role=[
                 AskProposalRoleCount(role=role, count=count)
-                for role, count in sorted(readers.by_role.items())
+                for role, count in readers.by_role.items()
             ],
             by_clearance=[
                 AskProposalClearanceCount(level_rank=rank, level_name=name, count=count)

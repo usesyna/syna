@@ -169,6 +169,20 @@ async def test_a_page_is_created_only_when_the_person_confirms(
     assert again.json()["code"] == "ask.proposal_not_pending"
 
 
+async def test_the_preview_counts_readers_from_owner_to_viewer(
+    world: World, conversation: AskConversation
+) -> None:
+    proposed = await _propose(
+        world.editor,
+        conversation,
+        "create_page",
+        {"project_id": world.general, "title": "Summary", "level_rank": 10},
+    )
+
+    readers = proposed.proposal.preview["readers"]
+    assert [entry["role"] for entry in readers["by_role"]] == ["owner", "admin", "editor"]
+
+
 async def test_the_level_is_raised_to_the_highest_level_read(
     db: AsyncSession, world: World
 ) -> None:
