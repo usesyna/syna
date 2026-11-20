@@ -10,7 +10,7 @@ import { IconButton } from '@/components/ui/Button'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/Popover'
 import { PHONE, useMediaQuery } from '@/lib/useMediaQuery'
 import { paths } from '@/lib/paths'
-import { refreshNotifications, unreadSplit, useNotificationCounts } from './api'
+import { refreshNotifications, useNotificationCounts } from './api'
 import { NotificationList } from './NotificationList'
 
 /**
@@ -24,7 +24,7 @@ export function NotificationBell({ workspace }: { workspace: Workspace }) {
   const phone = useMediaQuery(PHONE)
   const [open, setOpen] = useState(false)
   const counts = useNotificationCounts()
-  const unread = unreadSplit(counts.data, workspace.id)?.here ?? 0
+  const unread = counts.data?.total ?? 0
 
   // The stream says when something arrived or was read, here or on another device.
   useRealtime('notification.created', () => refreshNotifications(queryClient))

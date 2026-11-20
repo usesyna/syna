@@ -10,15 +10,19 @@ export type Counts = Schemas['NotificationCounts']
 
 export const notificationKeys = {
   all: ['notifications'] as const,
-  centre: (workspaceId: string, unread: boolean) =>
+  centre: (workspaceId: string | null, unread: boolean) =>
     ['notifications', 'centre', workspaceId, unread] as const,
   counts: ['notifications', 'counts'] as const,
 }
 
 const PAGE = 30
 
-/** The notifications of a workspace, newest first, loaded a page at a time. */
-export function useNotificationCentre(workspaceId: string, unreadOnly: boolean, enabled = true) {
+/** The notifications of a workspace, or of all of them for null, newest first, a page at a time. */
+export function useNotificationCentre(
+  workspaceId: string | null,
+  unreadOnly: boolean,
+  enabled = true,
+) {
   return useInfiniteQuery({
     queryKey: notificationKeys.centre(workspaceId, unreadOnly),
     queryFn: ({ pageParam }) =>
@@ -26,7 +30,7 @@ export function useNotificationCentre(workspaceId: string, unreadOnly: boolean, 
         api.GET('/api/v1/notifications', {
           params: {
             query: {
-              workspace_id: workspaceId,
+              workspace_id: workspaceId ?? undefined,
               unread: unreadOnly || undefined,
               before: pageParam ?? undefined,
               limit: PAGE,

@@ -11,6 +11,11 @@
     "all": "All",
     "unread": "Unread"
   },
+  "scope": {
+    "label": "Workspaces",
+    "all": "All workspaces",
+    "here": "This workspace"
+  },
   "markAll": "Mark all as read",
   "more": "Show earlier",
   "settings": {

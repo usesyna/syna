@@ -11,6 +11,11 @@
     "all": "Tutte",
     "unread": "Non lette"
   },
+  "scope": {
+    "label": "Spazi di lavoro",
+    "all": "Tutti gli spazi di lavoro",
+    "here": "Questo spazio di lavoro"
+  },
   "markAll": "Segna tutte come lette",
   "more": "Mostra precedenti",
   "settings": {
