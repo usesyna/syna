@@ -2,9 +2,10 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import { isApiError, onTwoStepRequired, onUnauthorized } from '@/api/client'
-import { queryKeys } from '@/api/hooks'
+import { queryKeys, useInstance } from '@/api/hooks'
 import { TooltipProvider } from '@/components/ui/Tooltip'
 import { UploadsProvider } from '@/features/files/UploadsProvider'
+import { applyPalette } from '@/lib/palette'
 import { ThemeProvider } from '@/lib/theme'
 import { Toaster } from '@/lib/toast'
 
@@ -48,6 +49,7 @@ export function Providers({ children }: { children: ReactNode }) {
   return (
     <ThemeProvider>
       <QueryClientProvider client={queryClient}>
+        <PaletteSync />
         <TooltipProvider delayDuration={400} skipDelayDuration={200}>
           <Toaster>
             <UploadsProvider>{children}</UploadsProvider>
@@ -56,4 +58,13 @@ export function Providers({ children }: { children: ReactNode }) {
       </QueryClientProvider>
     </ThemeProvider>
   )
+}
+
+/** Follows the palette of the instance; the inline script of index.html already set the last one. */
+function PaletteSync() {
+  const palette = useInstance().data?.palette
+  useEffect(() => {
+    if (palette) applyPalette(palette)
+  }, [palette])
+  return null
 }

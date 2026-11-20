@@ -4,6 +4,7 @@
     "label": "Amministrazione dell'istanza",
     "users": "Utenti",
     "signIn": "Accesso unico",
+    "appearance": "Aspetto",
     "status": "Stato",
     "usage": "Consumi",
     "activity": "Attività",
@@ -75,6 +76,23 @@
     },
     "ownTwoStep": "Per disattivare la tua verifica in due passaggi, usa Sicurezza nel tuo account.",
     "ownTwoStepLink": "Apri Sicurezza"
+  },
+  "appearance": {
+    "title": "Aspetto",
+    "lead": "Come appare Syna a tutti su questo server, in ogni schermata e nella pagina di accesso.",
+    "colour": {
+      "title": "Colore",
+      "lead": "Il colore di lavoro di pulsanti, link e selezioni, e la tinta delle superfici intorno, in chiaro e in scuro. Ogni palette mantiene il testo leggibile in entrambi i temi.",
+      "saved": "Palette cambiata in {{name}}"
+    },
+    "palettes": {
+      "pine": "Pino",
+      "indigo": "Indaco",
+      "slate": "Ardesia",
+      "plum": "Prugna",
+      "ochre": "Ocra",
+      "brick": "Mattone"
+    }
   },
   "status": {
     "title": "Stato",
