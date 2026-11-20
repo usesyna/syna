@@ -10,6 +10,7 @@ import { LoadError } from '@/components/LoadError'
 import { dayKey, dayLabel } from '@/features/conversations/time'
 import { cn } from '@/lib/cn'
 import { paths } from '@/lib/paths'
+import { useWorkspaces } from '@/api/hooks'
 import type { Workspace } from '@/api/hooks'
 import {
   unreadSplit,
@@ -22,10 +23,11 @@ import type { CentreItem } from './api'
 import { NotificationRow } from './NotificationRow'
 
 type View = 'all' | 'unread'
+type Scope = 'all' | 'here'
 
 /**
- * The notifications of one workspace, grouped by day, with the controls that
- * matter: unread only, mark all as read, and a way to the settings.
+ * The notifications of all the person's workspaces, or of the current one, grouped
+ * by day, with the controls that matter: unread only, mark all as read, and a way to the settings.
  * Shared by the popover of the bell and by the page a phone opens.
  */
 export function NotificationList({
@@ -46,14 +48,18 @@ export function NotificationList({
   const { t, i18n } = useTranslation('notifications')
   const tConversations = useTranslation('conversations').t
   const [view, setView] = useState<View>('all')
-  const centre = useNotificationCentre(workspace.id, view === 'unread')
+  const [scope, setScope] = useState<Scope>('all')
+  const workspaces = useWorkspaces()
+  const everywhere = scope === 'all'
+  const centre = useNotificationCentre(everywhere ? null : workspace.id, view === 'unread')
   const counts = useNotificationCounts()
   const setRead = useSetRead()
   const markAll = useMarkAllRead()
 
   const items = useMemo(() => centre.data?.pages.flatMap((page) => page.items) ?? [], [centre.data])
   const split = unreadSplit(counts.data, workspace.id)
-  const unread = split?.here ?? centre.data?.pages[0]?.unread_count ?? 0
+  const unread =
+    (everywhere ? counts.data?.total : split?.here) ?? centre.data?.pages[0]?.unread_count ?? 0
 
   const days = useMemo(() => {
     const groups: { key: string; label: string; items: CentreItem[] }[] = []
@@ -87,6 +93,17 @@ export function NotificationList({
         {showTitle ? (
           <h2 className="font-display text-md font-semibold tracking-heading">{t('title')}</h2>
         ) : null}
+        {workspaces.length > 1 ? (
+          <SegmentedControl<Scope>
+            label={t('scope.label')}
+            value={scope}
+            onValueChange={setScope}
+            options={[
+              { value: 'all', label: t('scope.all') },
+              { value: 'here', label: t('scope.here') },
+            ]}
+          />
+        ) : null}
         <SegmentedControl<View>
           label={t('view.label')}
           value={view}
@@ -101,7 +118,7 @@ export function NotificationList({
           size="sm"
           variant="ghost"
           disabled={unread === 0 || markAll.isPending}
-          onClick={() => markAll.mutate({ workspace_id: workspace.id })}
+          onClick={() => markAll.mutate(everywhere ? {} : { workspace_id: workspace.id })}
         >
           <CheckCheck aria-hidden />
           {t('markAll')}
@@ -129,7 +146,15 @@ export function NotificationList({
                 <ul>
                   {day.items.map((item) => (
                     <li key={item.id}>
-                      <NotificationRow item={item} onOpen={open} />
+                      <NotificationRow
+                        item={item}
+                        onOpen={open}
+                        workspaceName={
+                          everywhere && workspaces.length > 1
+                            ? workspaces.find((w) => w.id === item.workspace_id)?.name
+                            : undefined
+                        }
+                      />
                     </li>
                   ))}
                 </ul>
@@ -152,7 +177,7 @@ export function NotificationList({
       </div>
 
       <div className="flex items-center gap-3 border-t border-glass-divider px-4 py-2.5 text-xs text-fg-subtle">
-        {split && split.elsewhere > 0 ? (
+        {!everywhere && split && split.elsewhere > 0 ? (
           <span>{t('elsewhere', { count: split.elsewhere })}</span>
         ) : null}
         <Link

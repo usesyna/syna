@@ -13,10 +13,13 @@ import { KindIcon, isProblem, kindOf } from './kinds'
 export function NotificationRow({
   item,
   onOpen,
+  workspaceName,
 }: {
   item: CentreItem
   /** Called when it is opened, to mark it read. */
   onOpen: (item: CentreItem) => void
+  /** Shown when the list mixes workspaces. */
+  workspaceName?: string
 }) {
   const { t, i18n } = useTranslation('notifications')
   const people = usePeopleDirectory()
@@ -74,6 +77,7 @@ export function NotificationRow({
           className="mt-0.5 block text-xs text-fg-subtle"
         >
           {formatRelative(item.created_at, i18n.language)}
+          {workspaceName ? ` · ${workspaceName}` : ''}
         </time>
       </span>
       <span
