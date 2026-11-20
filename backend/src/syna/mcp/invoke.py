@@ -50,6 +50,9 @@ class Invocation:
     # (class, primary key) of the content rows the outcome shows without loading them
     # (search hits, the conversations of messages found), read again by the call's checks.
     shown: frozenset[tuple[type, Any]] = frozenset()
+    # (class, primary key) of the rows the outcome was computed from without showing them
+    # (the rows of a total, a calculation, a relation or a rollup), read again too.
+    computed: frozenset[tuple[type, Any]] = frozenset()
 
     @property
     def code(self) -> str | None:
@@ -93,10 +96,14 @@ def _invalid_arguments(exc: ValidationError) -> tools.ToolError:
     )
 
 
-def _shown(call: tools.Call) -> frozenset[tuple[type, Any]]:
-    """The rows read again by id before the result left: content it shows unloaded."""
+def _shown(call: tools.Call, *, computed: bool = False) -> frozenset[tuple[type, Any]]:
+    """The rows read again by id before the result left: content it shows unloaded, or with
+    ``computed`` the rows it was computed from (``Authorization.fingerprint``, whose change
+    answers ``server.busy``)."""
     shown: set[tuple[type, Any]] = set()
-    for query, rows, _ in call.authorization.rechecks:
+    for query, rows, refusal in call.authorization.rechecks:
+        if (refusal == "busy") is not computed:
+            continue
         [*columns] = query.column_descriptions
         if len(columns) != 1 or columns[0]["name"] != "id" or columns[0]["entity"] is None:
             continue
@@ -187,6 +194,7 @@ async def invoke(
             outcome, error = call.committed[-1], None
         loaded = dict(call.authorization.loaded)
         shown = _shown(call) if error is None else frozenset()
+        computed = _shown(call, computed=True) if error is None else frozenset()
         await session.commit()
         if principal.token_id is not None:
             # After the commit, in a transaction of its own: calls with one token hold
@@ -198,4 +206,4 @@ async def invoke(
                 .values(mcp_calls=PersonalAccessToken.mcp_calls + 1)
             )
             await session.commit()
-    return Invocation(outcome, error, loaded, shown)
+    return Invocation(outcome, error, loaded, shown, computed)

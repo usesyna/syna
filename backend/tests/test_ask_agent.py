@@ -33,7 +33,7 @@ from syna.pages.models import Page
 
 from .ask_support import CHAT_MODEL, FAST_MODEL, FakeChat, ask_stream, install_models, sse
 from .conftest import Actor, Api, World
-from .database_support import create_database
+from .database_support import add_property, create_database, create_row, update_row
 from .search_support import note, run_jobs
 from .test_pages import create as create_page
 from .test_pages import write as write_page
@@ -426,6 +426,94 @@ async def test_content_above_the_ceiling_is_left_out(world: World, agent: Script
     assert (result["outcome"], result["ceiling_limited"]) == ("not_covered", True)
     assert result["steps"][0]["outcome"] == "left_out"
     assert "Merger" not in json.dumps(agent.requests)
+
+
+async def _left_out(agent: ScriptedAgent, actor: Actor, workspace_id: str, call: Call) -> dict:
+    """Ask, with a model that calls ``call`` and is given nothing back."""
+
+    def left_out(body: dict) -> Reply:
+        [result] = tool_results(body)
+        assert ask_agent.LEFT_OUT in result
+        return "[NOT_COVERED]"
+
+    agent.script = [("", [call]), left_out]
+    events = await ask_stream(actor.client, "What is in the database?", workspace_id=workspace_id)
+    assert _events(events, "source") == []
+    result = _result(events)
+    assert (result["outcome"], result["ceiling_limited"]) == ("not_covered", True)
+    assert result["steps"][0]["outcome"] == "left_out"
+    return result
+
+
+async def test_a_calculation_over_rows_above_the_ceiling_is_left_out(
+    db: AsyncSession, world: World, agent: ScriptedAgent
+) -> None:
+    """A database at a level within the ceiling counts rows above it: the count is left out."""
+    database = await create_database(world.admin, world.general, "Deals", level_rank=0)
+    await create_row(world.admin, database, "Renewal")
+    merger = await create_row(world.admin, database, "Merger")
+    await db.execute(update(Page).where(Page.id == uuid.UUID(merger["id"])).values(level_rank=20))
+    await db.commit()
+    response = await world.owner.client.patch(
+        f"/workspaces/{world.acme}/settings", json={"external_processing_max_rank": 10}
+    )
+    assert response.status_code == 200, response.text
+
+    await _left_out(
+        agent, world.admin, world.acme, ("calculate_database", {"database_id": database["id"]})
+    )
+
+    assert "2 rows" not in json.dumps(agent.requests)
+
+
+async def test_a_relation_to_rows_above_the_ceiling_is_left_out(
+    db: AsyncSession, world: World, agent: ScriptedAgent
+) -> None:
+    """A row within the ceiling shows the title of a related row above it: left out."""
+    deals = await create_database(world.admin, world.general, "Deals", level_rank=20)
+    merger = await create_row(world.admin, deals, "Merger with Northwind")
+    tasks = await create_database(world.admin, world.general, "Tasks", level_rank=0)
+    relation = await add_property(world.admin, tasks, "Deal", "relation", database_id=deals["id"])
+    task = await create_row(world.admin, tasks, "Prepare the call")
+    await update_row(world.admin, task, {relation["id"]: [merger["id"]]})
+    response = await world.owner.client.patch(
+        f"/workspaces/{world.acme}/settings", json={"external_processing_max_rank": 10}
+    )
+    assert response.status_code == 200, response.text
+
+    result = await _left_out(
+        agent, world.admin, world.acme, ("query_database", {"database_id": tasks["id"]})
+    )
+
+    assert "Northwind" not in json.dumps(agent.requests)
+    assert "Prepare the call" not in json.dumps(agent.requests)
+    assert result["steps"][0]["outcome"] == "left_out"
+
+
+async def test_the_rows_behind_a_database_answer_are_held_by_the_turn(
+    db: AsyncSession, world: World, agent: ScriptedAgent
+) -> None:
+    """The rows a calculation counted are what the turn depends on, without being cited."""
+    database = await create_database(world.editor, world.general, "Deals", level_rank=0)
+    first = await create_row(world.editor, database, "Renewal")
+    second = await create_row(world.editor, database, "Upsell")
+    agent.script = [
+        ("", [("calculate_database", {"database_id": database["id"]})]),
+        "There are two deals [1].",
+    ]
+
+    events = await ask_stream(world.editor.client, "How many deals?", workspace_id=world.acme)
+
+    result = _result(events)
+    assert [source["page_id"] for source in result["sources"]] == [database["id"]]
+    stored = await db.get_one(AskTurn, uuid.UUID(result["id"]))
+    assert {first["id"], second["id"], database["id"]} <= {str(i) for i in stored.item_ids}
+    # One of the rows counted out of the editor's reach: the answer is withheld.
+    await db.execute(update(Page).where(Page.id == uuid.UUID(second["id"])).values(level_rank=20))
+    await db.commit()
+    detail = await world.editor.client.get(f"/ask/conversations/{result['conversation_id']}")
+    [turn] = detail.json()["turns"]
+    assert (turn["withheld"], turn["answer"]) == (True, None)
 
 
 # --- When agent mode does not run ---------------------------------------------------------------

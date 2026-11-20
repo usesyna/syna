@@ -21,8 +21,7 @@ from typing import Annotated, Any, Literal
 
 from fastapi import HTTPException
 from pydantic import Field, StringConstraints
-from sqlalchemy import Text, cast, func, literal_column, select
-from sqlalchemy.dialects.postgresql import aggregate_order_by
+from sqlalchemy import select
 
 from syna import permissions
 from syna.databases import calculations, csvio, rows, service, views
@@ -323,7 +322,8 @@ async def _fingerprint_rows(call: Call, database_id: uuid.UUID) -> None:
     relation or a rollup), note which rows the caller reads in it and in every database its
     relations lead to, one query each; the final check reads them again and answers
     ``server.busy`` when they differ (a row raised, trashed or added meanwhile): the same
-    call made again computes under the access as it is then."""
+    call made again computes under the access as it is then. They are noted by id, as the
+    rows the answer was computed from (``Invocation.computed``)."""
     reader = Reader(call.principal)
     seen: set[uuid.UUID] = set()
     pending = [database_id]
@@ -343,14 +343,7 @@ async def _fingerprint_rows(call: Call, database_id: uuid.UUID) -> None:
     for current in sorted(seen):
         await call.authorization.fingerprint(
             call.session,
-            select(
-                func.count(),
-                func.md5(
-                    func.string_agg(
-                        cast(Page.id, Text), aggregate_order_by(literal_column("','"), Page.id)
-                    )
-                ),
-            ).where(
+            select(Page.id).where(
                 Page.parent_id == current,
                 Page.kind == PageKind.ROW,
                 Page.trashed_at.is_(None),

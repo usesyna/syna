@@ -29,9 +29,12 @@ Trust rules
   make the model propose a write, which the person sees and decides on.
 * Every content row a result loaded or showed (``Invocation.loaded`` and
   ``Invocation.shown``) is noted in the turn's provenance
-  (``syna.ask.provenance``). A result with anything the answering workspace's model
-  may not be given (``within_ceiling``: above a ceiling, a direct conversation the
-  memory does not hold) is replaced by :data:`LEFT_OUT`, which names nothing.
+  (``syna.ask.provenance``), and so is every row it was computed from without showing
+  it (``Invocation.computed``: the rows of a database behind a total, a group count, a
+  calculation, a relation or a rollup). A result with anything the answering
+  workspace's model may not be given (``within_ceiling``: above a ceiling, a direct
+  conversation the memory does not hold) is replaced by :data:`LEFT_OUT`, which names
+  nothing.
 * Before every model call the session must still be valid and everything the model
   holds is read again (``recheck``) and checked against the ceilings: what became
   unreadable, or may no longer be sent, ends the turn as withheld.
@@ -63,6 +66,7 @@ from syna.ask.models import AskConversation
 from syna.ask.provenance import (
     ContentRow,
     Provenance,
+    Source,
     SourceKey,
     SourceKind,
     readable_by_id,
@@ -508,6 +512,26 @@ class AgentTurn:
             rows += found
         return rows
 
+    async def _behind(self, keys: frozenset[tuple[type, Any]]) -> list[Source] | None:
+        """The rows of a database a result was computed from, as they are; None when one is
+        gone. Only where they are is read: they are not shown."""
+        ids = {identity[0] for cls, identity in keys if cls is Page}
+        if not ids:
+            return []
+        found = (
+            await self.session.execute(
+                select(Page.id, Page.workspace_id, Page.project_id, Page.level_rank).where(
+                    Page.id.in_(ids)
+                )
+            )
+        ).all()
+        if len(found) != len(ids):
+            return None
+        return [
+            Source(SourceKind.PAGE, row.id, row.workspace_id, row.project_id, row.level_rank, None)
+            for row in found
+        ]
+
     async def _excerpt(self, row: ContentRow) -> str:
         match row:
             case MemoryItem():
@@ -534,12 +558,22 @@ class AgentTurn:
             assert error is not None
             return error.code, f"Error {error.code}: {error.message}", True, [], []
         rows = await self._rows(set(invocation.loaded) | set(invocation.shown))
+        behind = await self._behind(invocation.computed)
         result = Provenance()
         if rows is not None:
             result.add(*rows)
-        if rows is None or (await within_ceiling(self.session, result, self.workspace_id)).left_out:
+        for source in behind or ():
+            result.note(source)
+        if (
+            rows is None
+            or behind is None
+            or (await within_ceiling(self.session, result, self.workspace_id)).left_out
+        ):
             self.ceiling_limited = True
             return "left_out", LEFT_OUT, False, [], []
+        for source in behind:
+            # Given to the model through what was computed from it, never cited.
+            self.held.note(source)
         new: list[AskSource] = []
         legend = []
         for row in rows:
