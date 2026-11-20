@@ -1,0 +1,150 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import type { ReactNode } from 'react'
+import { MemoryRouter } from 'react-router'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { queryKeys } from '@/api/hooks'
+import type { Workspace } from '@/api/hooks'
+import { TooltipProvider } from '@/components/ui/Tooltip'
+import i18n from '@/i18n'
+import { pageKeys } from '@/features/pages/api'
+import type { PageNode, PageOut } from '@/features/pages/api'
+import { DatabaseContext } from '../context'
+import type { DatabaseContextValue } from '../context'
+import { databaseKeys } from '../api'
+import { RowPeek } from './RowPeek'
+
+const patch = vi.fn()
+vi.mock('@/api/client', async (original) => {
+  const actual = await original<typeof import('@/api/client')>()
+  return {
+    ...actual,
+    api: {
+      ...actual.api,
+      PATCH: (...args: unknown[]) => patch(...args),
+    },
+  }
+})
+vi.mock('@/features/shell/DockedPanel', () => ({
+  DockedPanel: ({ children }: { children: ReactNode }) => <aside>{children}</aside>,
+}))
+vi.mock('@/features/pages/editor/CollaborativeEditor', () => ({
+  default: () => <div>editor</div>,
+}))
+vi.mock('./RowProperties', () => ({ RowProperties: () => null }))
+
+const NOW = '2026-11-20T10:00:00Z'
+const workspace = { id: 'w1', slug: 'acme', name: 'Acme', kind: 'team', role: 'editor' }
+const project = { id: 'p1', slug: 'general', name: 'Handbook', is_default: false }
+
+const rowPage = (over: Partial<PageOut> = {}) =>
+  ({
+    id: 'row1',
+    project_id: 'p1',
+    kind: 'row',
+    title: 'Fix login',
+    icon: null,
+    role: 'editor',
+    level_rank: 0,
+    trashed_at: null,
+    show_subpages: true,
+    show_backlinks: false,
+    ...over,
+  }) as PageOut
+
+const child = (over: Partial<PageNode> = {}): PageNode => ({
+  node: 'page',
+  id: 'sub',
+  project_id: 'p1',
+  parent_id: 'row1',
+  kind: 'doc',
+  title: 'Repro steps',
+  icon: null,
+  level_rank: 0,
+  has_children: false,
+  updated_at: NOW,
+  ...over,
+})
+
+function setup(page: PageOut, children?: PageNode[]) {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+  })
+  client.setQueryData(queryKeys.me, {
+    user: { id: 'u1', name: 'Ann' },
+    workspaces: [workspace],
+  })
+  client.setQueryData(queryKeys.projects('w1'), [project])
+  client.setQueryData(pageKeys.page('row1'), page)
+  client.setQueryData(databaseKeys.row('row1'), { id: 'row1', title: 'Fix login', values: {} })
+  if (children) client.setQueryData(pageKeys.children('p1', 'row1'), children)
+  const context = {
+    workspace: workspace as unknown as Workspace,
+    database: { id: 'db1', project_id: 'p1' },
+    openRow: vi.fn(),
+    actions: {},
+  } as unknown as DatabaseContextValue
+  return render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter>
+        <TooltipProvider>
+          <DatabaseContext.Provider value={context}>
+            <RowPeek rowId="row1" onClose={() => undefined} />
+          </DatabaseContext.Provider>
+        </TooltipProvider>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  )
+}
+
+beforeEach(async () => {
+  await i18n.changeLanguage('en')
+  patch.mockReset()
+})
+
+afterEach(() => {
+  localStorage.clear()
+})
+
+describe('the sub-pages of a row peeked beside its view', () => {
+  it('lists the sub-pages the reader can open under the text', async () => {
+    setup(rowPage(), [child(), child({ id: 'sub2', title: 'Notes' })])
+    const section = await screen.findByRole('region', { name: 'Sub-pages2' })
+    expect(section).toHaveTextContent('Repro steps')
+    expect(screen.getByRole('link', { name: /Notes/ })).toHaveAttribute(
+      'href',
+      '/w/acme/p/general/pages/sub2',
+    )
+  })
+
+  it('shows nothing when the row has no sub-pages', async () => {
+    setup(rowPage(), [])
+    await screen.findByText('editor')
+    expect(screen.queryByRole('region')).toBeNull()
+  })
+
+  it('stays hidden when the row is set not to show them', async () => {
+    setup(rowPage({ show_subpages: false }), [child()])
+    await screen.findByText('editor')
+    expect(screen.queryByRole('button', { name: /Sub-pages/ })).toBeNull()
+  })
+
+  it('offers editors the switch in the actions menu', async () => {
+    patch.mockResolvedValue({ data: rowPage({ show_subpages: false }), response: { ok: true } })
+    const user = userEvent.setup()
+    setup(rowPage(), [child()])
+    await user.click(await screen.findByRole('button', { name: 'Row actions' }))
+    const item = screen.getByRole('menuitemcheckbox', { name: 'Show sub-pages' })
+    expect(item).toHaveAttribute('aria-checked', 'true')
+    await user.click(item)
+    await waitFor(() => expect(patch).toHaveBeenCalled())
+    expect(patch.mock.calls[0]?.[1]).toMatchObject({ body: { show_subpages: false } })
+  })
+
+  it('has no switch for a reader who cannot edit', async () => {
+    setup(rowPage({ role: 'viewer' }), [child()])
+    await screen.findByRole('region', { name: 'Sub-pages1' })
+    expect(screen.queryByRole('button', { name: 'Row actions' })).toBeNull()
+  })
+})
