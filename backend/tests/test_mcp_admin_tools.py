@@ -6,16 +6,22 @@ Nothing here changes who can read anything.
 """
 
 import uuid
+from dataclasses import dataclass
+from datetime import UTC, datetime
 
 import pytest
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from syna.connections.models import Connection, ConnectionState
 from syna.memory import service as memory
 from syna.memory.models import FactOrigin
 
 from .conftest import Actor, Api, World
+from .connection_fakes import TOKEN, WEBHOOK_SECRET, Scenario, install, item
 from .mcp_support import call, connect, ok
 from .search_support import note
+from .test_connections_api import activate, create
 
 
 async def token(api: Api, actor: Actor, **fields) -> str:
@@ -467,3 +473,256 @@ async def test_the_review_tools_stay_within_the_limits_of_the_token(
     assert low.data["item"]["review_status"] == "approved"
     assert (await stored(world.owner, internal.id))["review_status"] == "pending"
     assert await mcp_writes(api, world) == [("approve_fact", str(open_fact.id))]
+
+
+# --- Sources ----------------------------------------------------------------------
+
+
+@pytest.fixture
+def scenario(monkeypatch) -> Scenario:
+    return install(monkeypatch, Scenario(pages=[[item(1)]]))
+
+
+@dataclass
+class Sources:
+    tracker: dict
+    broken: dict
+    draft: dict
+    hidden: dict
+    mine: dict
+    admins: dict
+
+
+@pytest.fixture
+async def sources(api: Api, world: World, db: AsyncSession, scenario: Scenario) -> Sources:
+    """Shared sources of General (one working, one stopped, one being set up), a shared one in
+    the private project at a higher level, and a personal one of the editor and of the admin."""
+    tracker = await activate(world.admin, await create(world.admin, world.acme, name="Tracker"))
+    broken = await activate(world.admin, await create(world.admin, world.acme, name="Broken"))
+    draft = await create(world.admin, world.acme, name="Draft")
+    hidden = await create(
+        world.admin, world.acme, name="Hidden", project_id=world.secret, level_rank=20
+    )
+    mine = await create(world.editor, world.acme, scope="personal", name="Mine")
+    admins = await create(world.admin, world.acme, scope="personal", name="Admins own")
+    await db.execute(
+        update(Connection)
+        .where(Connection.id == uuid.UUID(tracker["id"]))
+        .values(
+            last_success_at=datetime(2030, 1, 2, 3, 4, tzinfo=UTC),
+            config={"collections": ["alpha"], "token": "leaked-in-config"},
+        )
+    )
+    await db.execute(
+        update(Connection)
+        .where(Connection.id == uuid.UUID(broken["id"]))
+        .values(
+            state=ConnectionState.ERROR,
+            next_sync_at=None,
+            consecutive_failures=3,
+            error_code="authentication_failed",
+            error_message="The token was refused.",
+            error_fix="Paste a new token in the source settings.",
+        )
+    )
+    await db.commit()
+    return Sources(tracker, broken, draft, hidden, mine, admins)
+
+
+def named(result) -> dict[str, dict]:
+    return {source["name"]: source for source in result.data["sources"]}
+
+
+async def test_the_sources_of_a_project_are_listed_as_the_tab_shows_them(
+    api: Api, world: World, sources: Sources
+) -> None:
+    async with connect(await token(api, world.editor, include_conversations=True)) as client:
+        listed = await ok(client, "list_sources")
+        in_project = await ok(client, "list_sources", project_id=world.general)
+        in_workspace = await ok(client, "list_sources", workspace_id=world.acme)
+        private = await call(client, "list_sources", project_id=world.secret)
+    found = named(listed)
+    # Shared sources of the projects the person edits, and their own personal ones.
+    assert set(found) == {"Tracker", "Broken", "Draft", "Mine"}
+    assert named(in_project) == named(in_workspace) == found
+    assert private.error["code"] == "project.not_found"
+    api_list = (await world.editor.client.get(f"/workspaces/{world.acme}/connections")).json()
+    assert {s["id"] for s in found.values()} == {c["id"] for c in api_list}
+
+    tracker = found["Tracker"]
+    assert tracker["state"] == "active"
+    assert tracker["connector"] == "fake"
+    assert tracker["scope"] == "shared"
+    assert tracker["status"] == "Up to date."
+    assert tracker["last_success_at"].startswith("2030-01-02T03:04")
+    assert tracker["next_run_at"] is not None
+    assert tracker["last_error"] is None
+    assert tracker["project"] == {"id": world.general, "name": "General"}
+    assert tracker["level"] == {"rank": 10, "name": "Internal"}
+    assert tracker["untrusted"] is True
+
+    broken = found["Broken"]
+    assert broken["state"] == "error"
+    assert broken["status"].startswith("Stopped: The token was refused.")
+    assert broken["next_run_at"] is None
+    assert broken["consecutive_failures"] == 3
+    assert broken["last_error"] == {
+        "code": "authentication_failed",
+        "message": "The token was refused.",
+        "fix": "Paste a new token in the source settings.",
+    }
+    assert "last error: The token was refused. Paste a new token" in listed.text
+
+    draft = found["Draft"]
+    assert draft["state"] == "draft"
+    assert draft["status"].startswith("Setup is not finished")
+    assert (draft["last_success_at"], draft["next_run_at"], draft["last_error"]) == (None,) * 3
+    assert found["Mine"]["scope"] == "personal"
+    assert await mcp_writes(api, world) == []
+
+
+async def test_a_source_is_read_with_its_settings(api: Api, world: World, sources: Sources) -> None:
+    async with connect(await token(api, world.editor)) as client:
+        read = await ok(client, "get_source", id=sources.broken["id"])
+        tracker = await ok(client, "get_source", id=sources.tracker["id"])
+    source = read.data["source"]
+    assert source["id"] == sources.broken["id"]
+    assert source["name"] == "Broken"
+    assert source["state"] == "error"
+    assert source["last_error"]["fix"] == "Paste a new token in the source settings."
+    assert source["settings"] == {"collections": []}
+    assert tracker.data["source"]["settings"] == {"collections": ["alpha"]}
+    assert tracker.data["source"]["sync_interval_minutes"] == 60
+    assert "Broken" in read.text
+
+
+async def test_no_secret_comes_with_a_source(
+    api: Api, world: World, db: AsyncSession, sources: Sources
+) -> None:
+    hook_id = await db.scalar(
+        select(Connection.hook_id).where(Connection.id == uuid.UUID(sources.tracker["id"]))
+    )
+    assert hook_id
+    async with connect(await token(api, world.admin, include_conversations=True)) as client:
+        everything = [
+            await ok(client, "list_sources"),
+            *[
+                await ok(client, "get_source", id=source["id"])
+                for source in (sources.tracker, sources.broken, sources.draft, sources.admins)
+            ],
+        ]
+    for result in everything:
+        dumped = result.dump()
+        for secret in (TOKEN, WEBHOOK_SECRET, hook_id, "leaked-in-config", "webhook"):
+            assert secret not in dumped, (secret, dumped)
+    # Neither the settings that name a secret nor the webhook address are fields of a source.
+    for source in everything[0].data["sources"]:
+        assert not {"config", "secrets", "webhook_url", "settings", "hook_id"} & set(source)
+
+
+async def test_viewers_and_other_people_see_no_source_of_a_project_they_do_not_edit(
+    api: Api, world: World, sources: Sources
+) -> None:
+    async with connect(await token(api, world.viewer)) as client:
+        listed = await ok(client, "list_sources")
+        read = await call(client, "get_source", id=sources.tracker["id"])
+        missing = await call(client, "get_source", id=str(uuid.uuid4()))
+    assert listed.data["sources"] == []
+    _same_refusal(read, missing)
+    assert missing.error["code"] == "source.not_found"
+    # A personal source belongs to its owner alone: not even the owner of the workspace sees it.
+    async with connect(await token(api, world.owner, include_conversations=True)) as client:
+        owner_list = await ok(client, "list_sources", project_id=world.general)
+        personal = await call(client, "get_source", id=sources.mine["id"])
+    assert "Mine" not in named(owner_list)
+    assert "Admins own" not in named(owner_list)
+    assert personal.error == missing.error
+    # The admin reads the shared source above the editor's clearance too: clearance 20 reaches it.
+    async with connect(await token(api, world.admin, include_conversations=True)) as client:
+        admin_list = await ok(client, "list_sources")
+        hidden = await ok(client, "get_source", id=sources.hidden["id"])
+    assert set(named(admin_list)) == {"Tracker", "Broken", "Draft", "Hidden", "Admins own"}
+    assert hidden.data["source"]["level"] == {"rank": 20, "name": "Restricted"}
+    async with connect(await token(api, world.editor)) as client:
+        above = await call(client, "get_source", id=sources.hidden["id"])
+    _same_refusal(above, missing)
+
+
+async def test_a_personal_source_needs_a_token_that_reaches_private_audiences(
+    api: Api, world: World, sources: Sources
+) -> None:
+    async with connect(await token(api, world.editor)) as client:
+        without = await ok(client, "list_sources")
+        refused = await call(client, "get_source", id=sources.mine["id"])
+    async with connect(await token(api, world.editor, include_conversations=True)) as client:
+        with_option = await ok(client, "list_sources")
+        read = await ok(client, "get_source", id=sources.mine["id"])
+    assert set(named(without)) == {"Tracker", "Broken", "Draft"}
+    assert refused.error["code"] == "source.not_found"
+    assert "Mine" in named(with_option)
+    assert read.data["source"]["scope"] == "personal"
+
+
+async def test_sources_stay_within_the_projects_and_the_level_of_the_token(
+    api: Api, world: World, sources: Sources
+) -> None:
+    async with connect(await token(api, world.admin, project_ids=[world.general])) as client:
+        limited = await ok(client, "list_sources")
+        outside = await call(client, "list_sources", project_id=world.secret)
+        missing = await call(client, "list_sources", project_id=str(uuid.uuid4()))
+        read = await call(client, "get_source", id=sources.hidden["id"])
+        nothing = await call(client, "get_source", id=str(uuid.uuid4()))
+        inside = await ok(client, "get_source", id=sources.tracker["id"])
+    # A token limited to projects reads the sources of those projects, never another's.
+    assert set(named(limited)) == {"Tracker", "Broken", "Draft"}
+    assert inside.data["source"]["name"] == "Tracker"
+    _same_refusal(outside, missing)
+    assert missing.error["code"] == "project.not_found"
+    _same_refusal(read, nothing)
+    async with connect(await token(api, world.owner, workspace_id=world.other)) as client:
+        elsewhere = await call(client, "list_sources", workspace_id=world.acme)
+        foreign = await call(client, "get_source", id=sources.tracker["id"])
+    assert elsewhere.error["code"] == "workspace.not_found"
+    _same_refusal(foreign, nothing)
+    # A source at level 10 is out of reach of a token capped at level 0.
+    async with connect(await token(api, world.admin, max_level_rank=0)) as client:
+        capped = await ok(client, "list_sources")
+        capped_read = await call(client, "get_source", id=sources.tracker["id"])
+    assert capped.data["sources"] == []
+    _same_refusal(capped_read, nothing)
+    async with connect(await token(api, world.admin, max_level_rank=10)) as client:
+        partly = await ok(client, "list_sources")
+    assert "Hidden" not in named(partly)
+    assert {"Tracker", "Broken", "Draft"} <= set(named(partly))
+
+
+async def test_read_only_tokens_read_sources_like_the_api_shows_them_and_nothing_changes_one(
+    api: Api, world: World, sources: Sources
+) -> None:
+    # A read-only token is a viewer wherever it goes: the API shows it no shared source, only
+    # the person's own, and so do the tools.
+    async with connect(
+        await token(api, world.editor, read_only=True, include_conversations=True)
+    ) as client:
+        names = {tool.name for tool in (await client.list_tools()).tools}
+        listed = await ok(client, "list_sources")
+        read = await ok(client, "get_source", id=sources.mine["id"])
+        shared = await call(client, "get_source", id=sources.tracker["id"])
+    assert {"list_sources", "get_source"} <= names
+    assert set(named(listed)) == {"Mine"}
+    assert read.data["source"]["name"] == "Mine"
+    assert shared.error["code"] == "source.not_found"
+    # Nothing sets up, runs, pauses or changes a source, with any token.
+    others = {name for name in names if "source" in name or "connection" in name}
+    assert others == {"list_sources", "get_source"}
+    async with connect(await token(api, world.admin)) as client:
+        everything = {tool.name for tool in (await client.list_tools()).tools}
+        refused = [
+            await call(client, name, id=sources.tracker["id"])
+            for name in ("pause_source", "sync_source", "update_source", "delete_source")
+        ]
+    assert {name for name in everything if "source" in name or "connection" in name} == others
+    assert [r.error["code"] for r in refused] == ["tool.not_found"] * 4
+    stored = (await world.admin.client.get(f"/connections/{sources.tracker['id']}")).json()
+    assert stored["state"] == "active"
+    assert await mcp_writes(api, world) == []

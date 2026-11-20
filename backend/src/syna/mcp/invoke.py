@@ -29,6 +29,7 @@ from syna.mcp import feedback as _feedback  # noqa: F401
 from syna.mcp import organisation as _organisation  # noqa: F401
 from syna.mcp import pages as _pages  # noqa: F401
 from syna.mcp import review as _review  # noqa: F401
+from syna.mcp import sources as _sources  # noqa: F401
 from syna.mcp import tools
 from syna.mcp import whiteboards as _whiteboards  # noqa: F401
 from syna.workspaces.models import Project, ProjectVisibility

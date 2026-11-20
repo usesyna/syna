@@ -99,6 +99,9 @@ Review inbox: list_review_items shows the facts that wait for approval in the pr
 where you can edit, with the sources they rest on; with a read-write token you approve or \
 reject them (approve_fact, reject_fact). An approved fact stays unverified: only a person \
 verifies a fact.
+Sources: list_sources and get_source (read only) tell how the sources that feed a project \
+are doing: state, when they last succeeded, when they run next and their last error in plain \
+language. No secret comes with them and no tool changes a source.
 Conversations, only with a token created with the conversations option: list_conversations \
 (unread_only for what its person missed), read_conversation, search_messages; with a \
 read-write token you take part as that person: post, edit and delete their own messages, \

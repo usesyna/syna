@@ -281,6 +281,9 @@ INTERNAL_TOOLS = {
     "list_review_items",
     "approve_fact",
     "reject_fact",
+    # The sources that feed a project, read only.
+    "list_sources",
+    "get_source",
     "list_trash",
     "get_backlinks",
     "give_feedback",

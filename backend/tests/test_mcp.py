@@ -92,6 +92,8 @@ READ_TOOLS = {
     "list_whiteboards",
     "get_whiteboard",
     "list_review_items",
+    "list_sources",
+    "get_source",
 }
 INITIALIZE = {
     "jsonrpc": "2.0",
@@ -341,6 +343,8 @@ async def test_no_tool_reaches_a_privilege_path(
             "set_project_icon": {"project_id": world.general, "icon": "📚"},
             "list_trash": {"project_id": world.general},
             "list_review_items": {"project_id": world.general},
+            "list_sources": {"project_id": world.general},
+            "get_source": {"id": str(uuid.uuid4())},
             "approve_fact": {"id": str(uuid.uuid4())},
             "reject_fact": {"id": str(uuid.uuid4())},
             "get_backlinks": {"id": page_id},
