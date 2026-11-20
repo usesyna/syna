@@ -292,10 +292,22 @@ async def _readable_pages(
     return {row.Page.id: row.Page for row in rows}
 
 
+def _revoked(call: Call) -> ToolError:
+    """The refusal of a call whose credential no longer allows what it started with: a
+    token's ``auth.token_revoked``, a browser session's ``auth.session_revoked``."""
+    if call.principal.token_id is None and call.principal.session_id is not None:
+        return ToolError(
+            "auth.session_revoked",
+            "This session no longer authenticates, or its access changed while the call ran.",
+        )
+    return ToolError("auth.token_revoked", "This token no longer authenticates.")
+
+
 async def start(call: Call) -> None:
-    """Note what the token allows as the call starts; refused when it no longer authenticates."""
+    """Note what the credential allows as the call starts; refused when it no longer
+    authenticates."""
     if await call.authorization.start(call.session, call.principal) is not None:
-        raise ToolError("auth.token_revoked", "This token no longer authenticates.")
+        raise _revoked(call)
 
 
 async def still_authorized(call: Call, *, writes: bool = False, rolled_back: bool = False) -> None:
@@ -304,7 +316,8 @@ async def still_authorized(call: Call, *, writes: bool = False, rolled_back: boo
 
     A call may outlast the moment its request was authenticated: a token revoked or
     expired meanwhile, an owner deactivated, suspended, moved to a lower clearance or out
-    of a project or a channel gets a ``auth.token_revoked`` tool error; content it loaded
+    of a project or a channel gets a ``auth.token_revoked`` tool error (a browser session
+    signed out or expired, or whose person changed so, ``auth.session_revoked``); content it loaded
     that moved, changed level or audience or went to the trash answers like a target that
     does not exist. What it wrote is rolled back. For a write the person's memberships and
     the token's row stay locked until the commit, so a change of access either comes first
@@ -315,7 +328,7 @@ async def still_authorized(call: Call, *, writes: bool = False, rolled_back: boo
         call.session, call.principal, lock=writes, rolled_back=rolled_back
     )
     if refusal == "revoked":
-        raise ToolError("auth.token_revoked", "This token no longer authenticates.")
+        raise _revoked(call)
     if refusal == "changed":
         target = TOOLS[call.tool].target if call.tool in TOOLS else "item"
         raise ToolError(f"{target}.not_found", f"{target.replace('_', ' ').capitalize()} not found")

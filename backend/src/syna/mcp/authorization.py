@@ -7,8 +7,13 @@ leaves, and inside the critical section right before a write is stored or
 broadcast, :meth:`Authorization.verify` reads it all again from the database and
 compares:
 
-* the token: it still authenticates (not revoked, not expired, its owner active)
-  with the same restrictions (``Principal``);
+* the credential, a token or a browser session (a tool the assistant calls for the
+  person who asked): it still authenticates (a token not revoked, a session not signed
+  out, neither expired, the person active) with the same restrictions (``Principal``).
+  A principal narrowed to one workspace (``dataclasses.replace(principal,
+  workspace_id=...)``) is compared with its credential narrowed the same way: a
+  credential that reaches every workspace may be narrowed to any, one scoped to a
+  workspace only to that one;
 * the person: nothing lost of their reach in every project
   (``permissions.access_scope``: membership, status, role, clearance, project
   membership and visibility, the two-step requirement), of their workspaces,
@@ -25,13 +30,15 @@ compares:
   rollback (a refusal), what the call first loaded. A statement that changes a
   table compares the rows of it the call loaded right before it runs.
 
-The person and the token answer ``revoked``; the content ``changed``, which the
+The person and the credential answer ``revoked``; the content ``changed``, which the
 caller answers like a target that does not exist. For a write, the person's
-memberships, their account and the token stay share-locked until the call ends:
-a suspension, a change of clearance or a revocation either came first and is
-seen, or waits for the write.
+memberships, their account and the token's or the session's row stay share-locked
+until the call ends: a suspension, a change of clearance, a revocation or a sign-out
+either came first and is seen, or waits for the write. A principal with neither a token
+nor a session (background work done for a person) is not checked here.
 """
 
+import dataclasses
 import functools
 import uuid
 from collections import defaultdict
@@ -46,7 +53,7 @@ from sqlalchemy.orm import Mapper, ORMExecuteState, Session, UOWTransaction
 from syna import permissions
 from syna.audiences.models import AudienceMember
 from syna.auth.models import User
-from syna.auth.principal import Principal, principal_of_token
+from syna.auth.principal import Principal, principal_of_session, principal_of_token
 from syna.workspaces.models import ProjectMember, Role, WorkspaceMember
 
 # The columns access to a content row depends on, when its table has them.
@@ -108,6 +115,30 @@ def _kept[K](before: dict[K, _Grant], now: dict[K, _Grant]) -> bool:
     return True
 
 
+async def _credential_holds(
+    session: AsyncSession, principal: Principal, *, lock: bool = False
+) -> bool:
+    """Whether the token or the session of ``principal`` still authenticates with the same
+    restrictions; with ``lock`` its row stays share-locked until the transaction ends."""
+    if principal.token_id is not None:
+        current = await principal_of_token(session, principal.token_id, lock=lock)
+    else:
+        assert principal.session_id is not None
+        current = await principal_of_session(session, principal.session_id, lock=lock)
+    if current is None:
+        return False
+    if current.workspace_id is None and principal.workspace_id is not None:
+        # Narrowed to one workspace after it was resolved: compare the credential as it was
+        # before, narrowed the same way.
+        current = dataclasses.replace(current, workspace_id=principal.workspace_id)
+    return current == principal
+
+
+def _checked(principal: Principal) -> bool:
+    """Whether the principal has a credential to check: a token or a browser session."""
+    return principal.token_id is not None or principal.session_id is not None
+
+
 async def _lock_person(session: AsyncSession, user_id: uuid.UUID) -> None:
     """Share-lock what the person's access rests on until the transaction ends."""
     await session.execute(select(User.id).where(User.id == user_id).with_for_update(read=True))
@@ -147,14 +178,14 @@ class Authorization:
     )
 
     async def start(self, session: AsyncSession, principal: Principal) -> Refusal | None:
-        """Note what the token allows now and follow what the session loads from here on."""
+        """Note what the credential allows now and follow what the session loads from here on."""
         sync = session.sync_session
         event.listen(sync, "loaded_as_persistent", self._loaded)
         event.listen(sync, "after_flush", self._flushed)
         event.listen(sync, "do_orm_execute", self._executed)
-        if principal.token_id is None:
+        if not _checked(principal):
             return None
-        if await principal_of_token(session, principal.token_id) != principal:
+        if not await _credential_holds(session, principal):
             return "revoked"
         self.scope = await _scope(session, principal)
         return None
@@ -170,11 +201,11 @@ class Authorization:
         """Whether the call is still allowed what it started with; ``lock`` for a write.
         ``rolled_back`` after the call's writes were undone (a refusal): the content it
         loaded is compared with what it was first loaded with."""
-        if principal.token_id is None:
+        if not _checked(principal):
             return None
         if lock:
             await _lock_person(session, principal.user_id)
-        if await principal_of_token(session, principal.token_id, lock=lock) != principal:
+        if not await _credential_holds(session, principal, lock=lock):
             return "revoked"
         if self.scope is not None and self._lost(await _scope(session, principal), rolled_back):
             return "revoked"
