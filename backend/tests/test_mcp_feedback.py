@@ -178,3 +178,95 @@ def test_the_server_tells_agents_to_use_it_and_not_to_paste_content() -> None:
     assert "give_feedback" in INSTRUCTIONS
     assert "never paste workspace content" in INSTRUCTIONS
     assert TOOLS["give_feedback"].writes is False
+
+
+# --- The instance admin ---------------------------------------------------------
+
+
+async def report(api: Api, actor, **arguments) -> str:
+    async with connect((await token(api, actor))["token"]) as client:
+        sent = await give(client, **arguments)
+    assert not sent.is_error, sent.text
+    return sent.data["feedback"]["id"]
+
+
+async def test_the_instance_admin_lists_and_filters_the_reports(
+    api: Api, world: World, db: AsyncSession
+) -> None:
+    older = await report(api, world.editor, kind="missing_tool", description="No duplicate page")
+    bug = await report(
+        api, world.viewer, kind="bug", tool="get_page", description="<script>alert(1)</script>"
+    )
+    unclear = await report(api, world.editor, kind="unclear_instructions", description="Vague")
+    created = await token(api, world.owner)
+    first = await world.owner.client.get("/instance/mcp-feedback")
+    assert first.status_code == 200, first.text
+    body = first.json()
+    assert body["total"] == 3
+    assert [item["id"] for item in body["items"]] == [unclear, bug, older]
+    item = body["items"][1]
+    assert (item["kind"], item["tool"], item["done"], item["done_at"]) == (
+        "bug",
+        "get_page",
+        False,
+        None,
+    )
+    # The text comes back exactly as the agent wrote it, as data.
+    assert item["description"] == "<script>alert(1)</script>"
+    assert (item["user_name"], item["user_id"]) == ("Viewer", str(world.viewer.id))
+    assert item["token_id"]
+    assert item["client_name"]
+    assert created["token"] not in first.text
+
+    only_bugs = (await world.owner.client.get("/instance/mcp-feedback?kind=bug")).json()
+    assert [i["id"] for i in only_bugs["items"]] == [bug]
+    assert only_bugs["total"] == 1
+    paged = (await world.owner.client.get("/instance/mcp-feedback?limit=1&offset=1")).json()
+    assert ([i["id"] for i in paged["items"]], paged["total"]) == ([bug], 3)
+
+    done = await world.owner.client.patch(f"/instance/mcp-feedback/{older}", json={"done": True})
+    assert done.status_code == 200, done.text
+    assert done.json()["done"] is True
+    assert done.json()["done_at"]
+    open_ones = (await world.owner.client.get("/instance/mcp-feedback?done=false")).json()
+    closed = (await world.owner.client.get("/instance/mcp-feedback?done=true")).json()
+    assert [i["id"] for i in open_ones["items"]] == [unclear, bug]
+    assert [i["id"] for i in closed["items"]] == [older]
+    both = (await world.owner.client.get("/instance/mcp-feedback?done=true&kind=bug")).json()
+    assert both == {"items": [], "total": 0}
+
+    reopened = await world.owner.client.patch(
+        f"/instance/mcp-feedback/{older}", json={"done": False}
+    )
+    assert (reopened.json()["done"], reopened.json()["done_at"]) == (False, None)
+    missing = await world.owner.client.patch(
+        f"/instance/mcp-feedback/{uuid.uuid4()}", json={"done": True}
+    )
+    assert (missing.status_code, missing.json()["code"]) == (404, "feedback.not_found")
+
+
+async def test_only_the_instance_admin_reads_the_reports(api: Api, world: World) -> None:
+    sent = await report(api, world.editor, kind="other", description="Private note")
+    rest, _ = await api.token(world.owner)
+    for actor in (world.admin, world.editor, world.viewer):
+        listed = await actor.client.get("/instance/mcp-feedback")
+        changed = await actor.client.patch(f"/instance/mcp-feedback/{sent}", json={"done": True})
+        assert (listed.status_code, changed.status_code) == (403, 403)
+        assert "Private note" not in listed.text + changed.text
+    # A token never reaches an operator endpoint, nor does an agent read what agents wrote.
+    through_token = await rest.get("/instance/mcp-feedback")
+    assert through_token.status_code == 403
+    assert (await world.owner.client.get("/instance/mcp-feedback")).json()["items"][0][
+        "done"
+    ] is False
+
+
+async def test_a_report_outlives_its_token(api: Api, world: World, db: AsyncSession) -> None:
+    created = await token(api, world.editor)
+    async with connect(created["token"]) as client:
+        sent = await give(client, kind="other", description="Kept")
+    await revoke(created["id"])
+    listed = (await world.owner.client.get("/instance/mcp-feedback")).json()
+    assert [(i["id"], i["token_id"], i["user_name"]) for i in listed["items"]] == [
+        (sent.data["feedback"]["id"], None, "Editor")
+    ]
