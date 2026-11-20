@@ -1309,7 +1309,9 @@ async def from_answer(
     """Propose to save an answer as a page, a task or a fact, for the person to confirm with
     :func:`apply`; commits. The proposal belongs to the answer's turn and is derived from
     everything the answer depended on, which the person must still read entirely (409
-    ``ask.answer_unavailable``). A refusal of the write is 422 ``ask.action_refused``."""
+    ``ask.answer_unavailable``), where it is now and at no lower level than the answer was
+    written from (``turn.level_rank``), whatever was lowered since. A refusal of the write
+    is 422 ``ask.action_refused``."""
     _require_session(principal)
     conversation, turn = await conversations.get_turn(session, principal, conversation_id, turn_id)
     if turn.outcome != "answered" or not turn.answer or turn.workspace_id is None:
@@ -1321,6 +1323,14 @@ async def from_answer(
         raise _unavailable_answer()
     provenance = Provenance()
     provenance.add(*rows.values())
+    written_at = turn.level_rank or 0
+    for source in list(provenance.sources.values()):
+        # What the answer was written from was sent at the turn's level: lowered since, it
+        # still counts at that level.
+        if source.workspace_id == turn.workspace_id and source.level_rank is not None:
+            provenance.note(
+                dataclasses.replace(source, level_rank=max(source.level_rank, written_at))
+            )
     sources = [
         (source["number"], rows[uuid.UUID(source["item_id"])])
         for source in sorted(turn.sources, key=lambda source: source["number"])

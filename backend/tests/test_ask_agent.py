@@ -751,6 +751,32 @@ async def test_an_action_needs_an_answer_still_readable(
     assert response.json()["code"] == "ask.answer_unavailable"
 
 
+async def test_an_answer_keeps_the_level_it_was_written_from(
+    db: AsyncSession, world: World, agent: ScriptedAgent
+) -> None:
+    """An answer written from content at level 20 is saved at 20 at least, even once that
+    content was lowered."""
+    item = await note(db, world.admin, world.general, "Falcon nesting", NEST, level_rank=20)
+    await run_jobs()
+    agent.script = [("", [("search", {"query": "falcon nest"})]), _search_then_cite]
+    result = _result(await ask_stream(world.admin.client, QUESTION, workspace_id=world.acme))
+    assert result["outcome"] == "answered"
+    assert (await db.get_one(AskTurn, uuid.UUID(result["id"]))).level_rank == 20
+    await db.execute(update(MemoryItem).where(MemoryItem.id == item.id).values(level_rank=0))
+    await db.commit()
+    database = await create_database(world.admin, world.general, "Tasks", level_rank=0)
+
+    page = await _act(
+        world.admin, result, action="save_page", project_id=world.general, level_rank=0
+    )
+    task = await _act(world.admin, result, action="create_task", database_id=database["id"])
+
+    assert page.status_code == 200, page.text
+    assert (page.json()["level_floor"], page.json()["arguments"]["level_rank"]) == (20, 20)
+    assert task.status_code == 422, task.text
+    assert task.json()["params"]["reason"] == "level"
+
+
 def test_the_allow_list_has_no_tool_that_changes_access() -> None:
     from syna.mcp import tools
 
