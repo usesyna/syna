@@ -376,23 +376,25 @@ async def _resolve(session: AsyncSession, principal: Principal, tool: str, args:
 async def _thread(
     session: AsyncSession, conversation: Conversation, root_id: uuid.UUID | None
 ) -> AskProposalThread | None:
-    """The thread a reply goes in: a message of the conversation, not deleted."""
+    """The thread a reply goes in: a message of the conversation, not deleted; a reply to a
+    reply continues the thread of its first message, as posting it does."""
     if root_id is None:
         return None
-    found = (
-        await session.execute(
-            select(Message.id, Message.created_at, User.name)
-            .outerjoin(User, User.id == Message.author_id)
-            .where(
-                Message.id == root_id,
-                Message.conversation_id == conversation.id,
-                Message.deleted_at.is_(None),
-            )
+    message = await session.scalar(
+        select(Message).where(
+            Message.id == root_id,
+            Message.conversation_id == conversation.id,
+            Message.deleted_at.is_(None),
         )
-    ).one_or_none()
-    if found is None:
+    )
+    if message is not None and message.thread_root_id is not None:
+        message = await session.get(Message, message.thread_root_id)
+    if message is None or message.deleted_at is not None:
         raise _unreachable()
-    return AskProposalThread(id=found.id, author=found.name, created_at=found.created_at)
+    author = await session.get(User, message.author_id) if message.author_id else None
+    return AskProposalThread(
+        id=message.id, author=author.name if author else None, created_at=message.created_at
+    )
 
 
 def _placed(resolved: _Resolved, level_rank: int | None) -> Target:

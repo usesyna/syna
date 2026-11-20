@@ -427,6 +427,24 @@ async def test_the_preview_names_the_evidence_of_a_fact_and_the_thread_of_a_repl
         )
 
 
+async def test_a_reply_to_a_reply_names_the_thread_it_goes_in(
+    world: World, conversation: AskConversation
+) -> None:
+    channel = await create_channel(world.editor, world.general, "launch")
+    root = await post(world.owner, channel, "When is the launch?")
+    reply = await post(world.admin, channel, "Not decided.", thread_root_id=root["id"])
+
+    proposed = await _propose(
+        world.editor,
+        conversation,
+        "post_message",
+        {"conversation_id": channel["id"], "text": "Friday.", "thread_root_id": reply["id"]},
+    )
+
+    thread = proposed.proposal.preview["thread"]
+    assert (thread["id"], thread["author"]) == (root["id"], "Olivia Owner")
+
+
 async def test_a_change_up_to_the_write_stops_it(
     db: AsyncSession,
     world: World,
