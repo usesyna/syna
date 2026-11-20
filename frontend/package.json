@@ -12,6 +12,7 @@
     "format:check": "prettier --check .",
     "typecheck": "tsc",
     "test": "vitest run",
+    "gen:palettes": "node scripts/palettes.mjs",
     "gen:api": "openapi-typescript ../backend/openapi.json -o src/api/schema.d.ts && prettier --write --log-level warn src/api/schema.d.ts",
     "e2e": "playwright test"
   },

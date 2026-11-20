@@ -12657,6 +12657,12 @@ export interface components {
        */
       mcp_url: string | null
       /**
+       * Palette
+       * @description The colour palette of the interface, also shown before signing in.
+       * @enum {string}
+       */
+      palette: 'pine' | 'indigo' | 'slate' | 'plum' | 'ochre' | 'brick'
+      /**
        * Push Public Key
        * @description The application server key the browser subscribes to push notifications with; null while push is not set up.
        */
@@ -12684,6 +12690,12 @@ export interface components {
        */
       mcp_enabled: boolean
       /**
+       * Palette
+       * @default pine
+       * @enum {string}
+       */
+      palette: 'pine' | 'indigo' | 'slate' | 'plum' | 'ochre' | 'brick'
+      /**
        * Workspace Creation
        * @default everyone
        * @enum {string}
@@ -12694,6 +12706,11 @@ export interface components {
     InstanceSettingsInput: {
       /** Mcp Enabled */
       mcp_enabled?: boolean
+      /**
+       * Palette
+       * @enum {string}
+       */
+      palette?: 'pine' | 'indigo' | 'slate' | 'plum' | 'ochre' | 'brick'
       /**
        * Workspace Creation
        * @enum {string}

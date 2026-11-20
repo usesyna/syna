@@ -12884,6 +12884,19 @@
             "description": "Where agents connect to the MCP server; null when it is switched off.",
             "title": "Mcp Url"
           },
+          "palette": {
+            "description": "The colour palette of the interface, also shown before signing in.",
+            "enum": [
+              "pine",
+              "indigo",
+              "slate",
+              "plum",
+              "ochre",
+              "brick"
+            ],
+            "title": "Palette",
+            "type": "string"
+          },
           "push_public_key": {
             "anyOf": [
               {
@@ -12937,6 +12950,7 @@
           "version",
           "services",
           "push_public_key",
+          "palette",
           "can_create_workspace"
         ],
         "title": "InstanceInfo",
@@ -12948,6 +12962,19 @@
             "default": true,
             "title": "Mcp Enabled",
             "type": "boolean"
+          },
+          "palette": {
+            "default": "pine",
+            "enum": [
+              "pine",
+              "indigo",
+              "slate",
+              "plum",
+              "ochre",
+              "brick"
+            ],
+            "title": "Palette",
+            "type": "string"
           },
           "workspace_creation": {
             "default": "everyone",
@@ -12961,7 +12988,8 @@
         },
         "required": [
           "workspace_creation",
-          "mcp_enabled"
+          "mcp_enabled",
+          "palette"
         ],
         "title": "InstanceSettings",
         "type": "object"
@@ -12971,6 +12999,18 @@
           "mcp_enabled": {
             "title": "Mcp Enabled",
             "type": "boolean"
+          },
+          "palette": {
+            "enum": [
+              "pine",
+              "indigo",
+              "slate",
+              "plum",
+              "ochre",
+              "brick"
+            ],
+            "title": "Palette",
+            "type": "string"
           },
           "workspace_creation": {
             "enum": [

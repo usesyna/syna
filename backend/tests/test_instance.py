@@ -76,6 +76,7 @@ async def test_instance_is_described_to_anonymous_callers(api: Api, anonymous: A
         "version": None,
         "services": None,
         "push_public_key": None,
+        "palette": "pine",
         "can_create_workspace": None,
     }
 
@@ -189,6 +190,7 @@ async def test_workspace_creation_can_be_reserved_to_instance_admins(world: Worl
     assert (await admin.get("/instance/settings")).json() == {
         "workspace_creation": "everyone",
         "mcp_enabled": True,
+        "palette": "pine",
     }
     assert (await member.get("/instance")).json()["can_create_workspace"] is True
     assert (await member.post("/workspaces", json={"name": "Side project"})).status_code == 201
@@ -197,7 +199,11 @@ async def test_workspace_creation_can_be_reserved_to_instance_admins(world: Worl
         "/instance/settings", json={"workspace_creation": "instance_admins"}
     )
     assert changed.status_code == 200
-    assert changed.json() == {"workspace_creation": "instance_admins", "mcp_enabled": True}
+    assert changed.json() == {
+        "workspace_creation": "instance_admins",
+        "mcp_enabled": True,
+        "palette": "pine",
+    }
 
     assert (await member.get("/instance")).json()["can_create_workspace"] is False
     assert (await admin.get("/instance")).json()["can_create_workspace"] is True
@@ -206,6 +212,28 @@ async def test_workspace_creation_can_be_reserved_to_instance_admins(world: Worl
     assert (await admin.post("/workspaces", json={"name": "Official"})).status_code == 201
     invalid = await admin.patch("/instance/settings", json={"workspace_creation": "nobody"})
     assert invalid.status_code == 422
+
+
+async def test_palette_is_chosen_by_the_instance_admin_and_shown_to_everyone(
+    world: World, anonymous: AsyncClient
+) -> None:
+    admin = world.owner.client
+    assert (await anonymous.get("/instance")).json()["palette"] == "pine"
+
+    changed = await admin.patch("/instance/settings", json={"palette": "indigo"})
+    assert changed.status_code == 200
+    assert changed.json()["palette"] == "indigo"
+    assert changed.json()["workspace_creation"] == "everyone"
+    assert (await anonymous.get("/instance")).json()["palette"] == "indigo"
+
+    audit = (await admin.get("/instance/audit")).json()
+    change = next(e for e in audit["items"] if e["action"] == "instance.change_settings")
+    assert change["metadata"]["changes"] == {"palette": "indigo"}
+
+    invalid = await admin.patch("/instance/settings", json={"palette": "#ff0000"})
+    assert invalid.status_code == 422
+    refused = await world.admin.client.patch("/instance/settings", json={"palette": "plum"})
+    assert refused.status_code == 403
 
 
 async def test_only_instance_admins_reach_the_operator_endpoints(
@@ -228,6 +256,7 @@ async def test_only_instance_admins_reach_the_operator_endpoints(
     assert (await world.owner.client.get("/instance/settings")).json() == {
         "workspace_creation": "everyone",
         "mcp_enabled": True,
+        "palette": "pine",
     }
 
 

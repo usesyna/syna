@@ -4,6 +4,7 @@
     "label": "Instance administration",
     "users": "Users",
     "signIn": "Single sign-on",
+    "appearance": "Appearance",
     "status": "Status",
     "usage": "Usage",
     "activity": "Activity",
@@ -75,6 +76,23 @@
     },
     "ownTwoStep": "To turn off your own two-step verification, use Security in your account.",
     "ownTwoStepLink": "Open Security"
+  },
+  "appearance": {
+    "title": "Appearance",
+    "lead": "How Syna looks for everyone on this server, on every screen and on the sign-in page.",
+    "colour": {
+      "title": "Colour",
+      "lead": "The working colour of buttons, links and selections, and the tint of the surfaces around them, in light and dark. Every palette keeps text readable in both themes.",
+      "saved": "Palette changed to {{name}}"
+    },
+    "palettes": {
+      "pine": "Pine",
+      "indigo": "Indigo",
+      "slate": "Slate",
+      "plum": "Plum",
+      "ochre": "Ochre",
+      "brick": "Brick"
+    }
   },
   "status": {
     "title": "Status",

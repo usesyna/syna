@@ -14,6 +14,11 @@ export default tseslint.config(
     languageOptions: { globals: globals.browser },
   },
   {
+    // Build scripts run in Node.
+    files: ['scripts/**/*.mjs'],
+    languageOptions: { globals: globals.node },
+  },
+  {
     // The service worker runs outside the page, with its own globals.
     files: ['public/sw.js'],
     languageOptions: { globals: globals.serviceworker },
