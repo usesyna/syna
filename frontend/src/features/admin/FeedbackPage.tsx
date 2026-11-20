@@ -19,7 +19,6 @@ import { AdminPage } from './AdminPage'
 import { adminKeys, useMcpFeedback } from './api'
 import type { FeedbackKind, McpFeedback } from './api'
 
-const PAGE = 50
 const KINDS: FeedbackKind[] = ['missing_tool', 'bug', 'unclear_instructions', 'other']
 const STATES = ['open', 'done', 'all'] as const
 type State = (typeof STATES)[number]
@@ -38,12 +37,7 @@ export function FeedbackPage() {
   const notify = useToast()
   const [kind, setKind] = useState<FeedbackKind | ''>('')
   const [state, setState] = useState<State>('open')
-  const [limit, setLimit] = useState(PAGE)
-  const feedback = useMcpFeedback(
-    kind || undefined,
-    state === 'all' ? undefined : state === 'done',
-    limit,
-  )
+  const feedback = useMcpFeedback(kind || undefined, state === 'all' ? undefined : state === 'done')
   const update = useMutation({
     mutationFn: ({ report, done }: { report: McpFeedback; done: boolean }) =>
       unwrap(
@@ -58,7 +52,12 @@ export function FeedbackPage() {
     },
   })
 
-  const reports = feedback.data?.items ?? []
+  // A report sent while pages were read can push one already shown into the next page.
+  const reports = [
+    ...new Map(
+      (feedback.data?.pages ?? []).flatMap((page) => page.items).map((item) => [item.id, item]),
+    ).values(),
+  ]
   return (
     <AdminPage title={t('feedback.title')} lead={t('feedback.lead')}>
       <fieldset className="mb-6 flex flex-wrap items-end gap-x-4 gap-y-3">
@@ -66,10 +65,7 @@ export function FeedbackPage() {
         <FormField label={t('feedback.kind')} className="w-full sm:w-56">
           <Select
             value={kind}
-            onChange={(event) => {
-              setKind(event.target.value as FeedbackKind | '')
-              setLimit(PAGE)
-            }}
+            onChange={(event) => setKind(event.target.value as FeedbackKind | '')}
           >
             <option value="">{t('feedback.anyKind')}</option>
             {KINDS.map((value) => (
@@ -82,10 +78,7 @@ export function FeedbackPage() {
         <SegmentedControl
           label={t('feedback.state')}
           value={state}
-          onValueChange={(value) => {
-            setState(value)
-            setLimit(PAGE)
-          }}
+          onValueChange={setState}
           options={STATES.map((value) => ({ value, label: t(`feedback.states.${value}`) }))}
           className="mb-1"
         />
@@ -116,8 +109,12 @@ export function FeedbackPage() {
           ))}
         </StackedList>
       )}
-      {feedback.data && reports.length < feedback.data.total ? (
-        <Button className="mt-4" onClick={() => setLimit((value) => value + PAGE)}>
+      {feedback.hasNextPage ? (
+        <Button
+          className="mt-4"
+          loading={feedback.isFetchingNextPage}
+          onClick={() => void feedback.fetchNextPage()}
+        >
           {t('feedback.more')}
         </Button>
       ) : null}

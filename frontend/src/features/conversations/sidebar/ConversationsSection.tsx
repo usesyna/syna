@@ -84,7 +84,9 @@ export function ConversationsSection({ workspace }: { workspace: Workspace }) {
     homeWorkspaceOf(conversation, workspaces, workspace.id)
   const tGuests = useTranslation('guests').t
   const guest = isGuest(workspace)
-  const canCreate = workspace.role !== 'viewer' && !guest
+  // A personal workspace only lists conversations of other workspaces: nothing starts here.
+  const personal = workspace.kind === 'personal'
+  const canCreate = workspace.role !== 'viewer' && !guest && !personal
 
   const arranging = useSidebarArrangement()
   const slot = useArrangeSlot()
@@ -112,7 +114,7 @@ export function ConversationsSection({ workspace }: { workspace: Workspace }) {
   )
   const waiting = heard.reduce((sum, item) => sum + unreadOf(item).count, 0)
   // Someone in no conversation is offered the channels they can join before a new one.
-  const lonely = !conversations.isPending && total === 0 && !guest
+  const lonely = !conversations.isPending && total === 0 && !guest && !personal
   const joinable = useBrowseChannels(workspace.id, lonely && canCreate)
   const offerFirst =
     canCreate && joinable.isSuccess && !joinable.data.some((item) => !item.archived_at)
@@ -256,40 +258,42 @@ export function ConversationsSection({ workspace }: { workspace: Workspace }) {
           </span>
         ) : null}
         {slot?.menu}
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <IconButton
-              size="xs"
-              label={t('sidebar.new')}
-              icon={<Plus aria-hidden className={iconSm} />}
-              className={ghostOnCanvas}
-            />
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="start" className="w-56">
-            {canCreate ? (
+        {personal ? null : (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <IconButton
+                size="xs"
+                label={t('sidebar.new')}
+                icon={<Plus aria-hidden className={iconSm} />}
+                className={ghostOnCanvas}
+              />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start" className="w-56">
+              {canCreate ? (
+                <DropdownMenuItem
+                  icon={<Hash aria-hidden />}
+                  onSelect={() => dialogs.open('channel')}
+                >
+                  {t('sidebar.newChannel')}
+                </DropdownMenuItem>
+              ) : null}
               <DropdownMenuItem
-                icon={<Hash aria-hidden />}
-                onSelect={() => dialogs.open('channel')}
+                icon={<MessageSquarePlus aria-hidden />}
+                onSelect={() => dialogs.open('direct')}
               >
-                {t('sidebar.newChannel')}
+                {t('sidebar.newMessage')}
               </DropdownMenuItem>
-            ) : null}
-            <DropdownMenuItem
-              icon={<MessageSquarePlus aria-hidden />}
-              onSelect={() => dialogs.open('direct')}
-            >
-              {t('sidebar.newMessage')}
-            </DropdownMenuItem>
-            {guest ? null : (
-              <DropdownMenuItem
-                icon={<Compass aria-hidden />}
-                onSelect={() => dialogs.open('browse')}
-              >
-                {t('sidebar.browse')}
-              </DropdownMenuItem>
-            )}
-          </DropdownMenuContent>
-        </DropdownMenu>
+              {guest ? null : (
+                <DropdownMenuItem
+                  icon={<Compass aria-hidden />}
+                  onSelect={() => dialogs.open('browse')}
+                >
+                  {t('sidebar.browse')}
+                </DropdownMenuItem>
+              )}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
       </div>
       <nav
         id="sidebar-section-conversations"
@@ -297,7 +301,8 @@ export function ConversationsSection({ workspace }: { workspace: Workspace }) {
         aria-label={t('nav.title')}
         className="grid gap-px"
       >
-        <ConversationViews workspace={workspace} />
+        {/* Threads, saved and scheduled messages stay with the workspace of each conversation. */}
+        {personal ? null : <ConversationViews workspace={workspace} />}
         {conversations.isPending ? (
           <div aria-busy className="grid gap-3 px-2 py-2">
             <span className="sr-only">{t('sidebar.loading')}</span>

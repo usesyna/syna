@@ -169,7 +169,9 @@ export function SidebarArrangementProvider({
                 ids: group.conversations.map((item) => item.id),
               }))
             : undefined,
-        conversationViews: hasConversations ? [...CONVERSATION_VIEW_KEYS] : [],
+        // A personal workspace lists conversations of other workspaces, without their views.
+        conversationViews:
+          hasConversations && workspace.kind !== 'personal' ? [...CONVERSATION_VIEW_KEYS] : [],
       },
       layout,
     )
@@ -181,6 +183,7 @@ export function SidebarArrangementProvider({
     toolsSettled,
     projectsQuery.data,
     hasConversations,
+    workspace.kind,
     conversationsQuery.data,
     groups,
   ])
