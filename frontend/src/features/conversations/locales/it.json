@@ -649,5 +649,8 @@
       "above_ceiling": "In questa conversazione non posso rispondere: il suo livello di riservatezza è più alto di quanto questo spazio di lavoro permette di inviare a un modello linguistico.",
       "sources_changed": "In questa conversazione non posso rispondere: mentre scrivevo la risposta sono cambiate le persone che la leggono, o ciò che possono leggere. Riprova."
     }
+  },
+  "elsewhere": {
+    "in": "In {{name}}"
   }
 }

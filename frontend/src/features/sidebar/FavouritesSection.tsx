@@ -14,6 +14,7 @@ import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useLocation } from 'react-router'
 import type { Workspace } from '@/api/hooks'
+import { useWorkspaces } from '@/api/hooks'
 import { Avatar } from '@/components/ui/Avatar'
 import { Count } from '@/components/ui/Badge'
 import { IconButton } from '@/components/ui/Button'
@@ -165,6 +166,7 @@ function useDrawn(item: Favourite, workspace: Workspace): Drawn {
   const { t: tConversations } = useTranslation('conversations')
   const { pathname } = useLocation()
   const people = usePeopleDirectory()
+  const workspaces = useWorkspaces()
   const conversations = useConversations(item.kind === 'conversation' ? workspace.id : undefined)
   const ws = workspace.slug
   const project = item.project
@@ -215,7 +217,12 @@ function useDrawn(item: Favourite, workspace: Workspace): Drawn {
   const conversation: Conversation | undefined = conversations.data?.find(
     (entry) => entry.id === item.target_id,
   )
-  const href = paths.conversation(ws, item.target_id)
+  // A conversation of another workspace opens there.
+  const home = item.workspace_id
+    ? workspaces.find((entry) => entry.id === item.workspace_id)
+    : undefined
+  const href = paths.conversation(home?.slug ?? ws, item.target_id)
+  const elsewhere = home ? tConversations('elsewhere.in', { name: home.name }) : null
   const current = new RegExp(`/c/${item.target_id}(/|$)`).test(pathname)
   const channel = item.conversation_kind === 'channel'
   if (channel) {
@@ -237,7 +244,7 @@ function useDrawn(item: Favourite, workspace: Workspace): Drawn {
       href,
       current,
       kind: t(isPrivate ? 'favourites.kinds.privateChannel' : 'favourites.kinds.channel'),
-      where: channelPlace(project, name),
+      where: elsewhere ? `${name} · ${elsewhere}` : channelPlace(project, name),
       unread,
       muted: conversation?.membership?.muted,
       count,
@@ -256,10 +263,12 @@ function useDrawn(item: Favourite, workspace: Workspace): Drawn {
       others.length === 1 ? (
         <span className="relative inline-flex">
           <Avatar name={name} userId={others[0]} size="xs" decorative />
-          <PresenceDot
-            presence={people.presence(others[0]!)}
-            className="absolute -right-0.5 -bottom-0.5 size-1.75"
-          />
+          {home ? null : (
+            <PresenceDot
+              presence={people.presence(others[0]!)}
+              className="absolute -right-0.5 -bottom-0.5 size-1.75"
+            />
+          )}
         </span>
       ) : others.length === 0 ? (
         <SquarePen aria-hidden className={iconSm} />
@@ -271,7 +280,7 @@ function useDrawn(item: Favourite, workspace: Workspace): Drawn {
     href,
     current,
     kind,
-    where: kind,
+    where: elsewhere ? `${kind} · ${elsewhere}` : kind,
     unread,
     muted: conversation?.membership?.muted,
     count,

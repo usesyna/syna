@@ -13,6 +13,7 @@ import type {
 import { useCurrentWorkspace } from '@/features/shell/WorkspaceContext'
 import { paths } from '@/lib/paths'
 import { useConversations, usePeople } from './api'
+import { useConversationHref } from './home'
 import { conversationTitle, peerOf } from './names'
 
 const MAX_CONVERSATIONS = 6
@@ -35,6 +36,7 @@ function useConversationResults(query: string): PaletteCommand[] {
   const company = workspace.kind === 'company'
   const conversations = useConversations(company ? workspace.id : undefined).data ?? []
   const people = usePeople(company ? workspace.id : undefined).data ?? []
+  const hrefOf = useConversationHref()
   const text = query.trim().toLowerCase().replace(/^[#@]/, '')
   if (!company || !text) return []
   const ws = workspace.slug
@@ -51,7 +53,7 @@ function useConversationResults(query: string): PaletteCommand[] {
     .sort((a, b) => a.rank - b.rank)
     .slice(0, MAX_CONVERSATIONS)
     .map(({ conversation, title }): PaletteCommand => {
-      const href = paths.conversation(ws, conversation.id)
+      const href = hrefOf(conversation)
       return {
         id: `conversation-${conversation.id}`,
         label: conversation.kind === 'channel' ? `#${title}` : title,
@@ -71,6 +73,8 @@ function useConversationResults(query: string): PaletteCommand[] {
 
   const direct = new Map(
     conversations
+      // Writing to someone of this workspace opens the conversation kept here.
+      .filter((item) => item.workspace_id === workspace.id)
       .filter((item) => item.kind === 'direct' && item.participant_ids?.length === 2)
       .map((item) => [item.participant_ids!.find((id) => id !== me.id) ?? me.id, item.id]),
   )

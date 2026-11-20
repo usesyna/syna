@@ -649,5 +649,8 @@
       "above_ceiling": "I can't answer in this conversation: its confidentiality level is above what this workspace allows to send to a language model.",
       "sources_changed": "I can't answer in this conversation: who reads it, or what they can read, changed while I was answering. Ask again."
     }
+  },
+  "elsewhere": {
+    "in": "In {{name}}"
   }
 }

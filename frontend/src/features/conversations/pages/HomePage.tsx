@@ -78,7 +78,8 @@ export function HomePage() {
   }
 
   const last = lastConversation(workspace.id)
-  if (wide && last && live.some((item) => item.id === last)) {
+  // Back to a conversation of this workspace: one of another would leave it.
+  if (wide && last && live.some((item) => item.id === last && item.workspace_id === workspace.id)) {
     return <Navigate to={paths.conversation(workspace.slug, last)} replace />
   }
 
