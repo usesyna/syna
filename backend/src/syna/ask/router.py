@@ -38,7 +38,7 @@ from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import errors, events, permissions
-from syna.ask import conversations, health, service
+from syna.ask import conversations, health, proposals, service
 from syna.ask.models import AskConversation
 from syna.ask.schemas import (
     AskConversationDetail,
@@ -47,6 +47,9 @@ from syna.ask.schemas import (
     AskConversationUpdate,
     AskFeedbackIn,
     AskPreferences,
+    AskProposalApply,
+    AskProposalOut,
+    AskProposalPreview,
     AskRequest,
     AskSourceOut,
     AskStartEvent,
@@ -62,7 +65,7 @@ from syna.ask.schemas import (
     UnansweredStatus,
 )
 from syna.ask.service import AskResult, AskStart, HistoryTurn
-from syna.auth.principal import PrincipalDep
+from syna.auth.principal import PrincipalDep, SessionPrincipalDep
 from syna.db import SessionDep, SessionLocal
 from syna.errors import ApiError
 from syna.memory import access
@@ -457,6 +460,85 @@ async def update_ask_preferences(
     await health.set_preference(session, principal.user_id, payload.log_questions)
     await session.commit()
     return payload
+
+
+# --- Proposals (agent mode) ---------------------------------------------------------
+
+
+def _proposal_out(shown: proposals.Shown) -> AskProposalOut:
+    proposal = shown.proposal
+    restricted = shown.restricted
+    return AskProposalOut(
+        id=proposal.id,
+        conversation_id=proposal.conversation_id,
+        turn_id=proposal.turn_id,
+        tool=proposal.tool,
+        status=shown.status,
+        restricted=restricted,
+        arguments=None if restricted else proposal.arguments,
+        preview=None if restricted else AskProposalPreview.model_validate(proposal.preview),
+        editable=proposals.editable(proposal) if shown.status == "pending" else [],
+        level_floor=proposal.level_floor,
+        result=None if restricted else proposal.result,
+        expires_at=proposal.expires_at,
+        decided_at=proposal.decided_at,
+        created_at=proposal.created_at,
+    )
+
+
+@router.get("/ask/conversations/{conversation_id}/proposals", responses=errors.responses(403, 404))
+async def list_ask_proposals(
+    conversation_id: uuid.UUID, principal: SessionPrincipalDep, session: SessionDep
+) -> list[AskProposalOut]:
+    """The writes the assistant proposed in a conversation, oldest first, each checked again:
+    one whose inputs or target the asker no longer reads shows only its status
+    (`restricted`). A browser session only (403 `auth.session_required`)."""
+    shown = await proposals.list_proposals(session, principal, conversation_id)
+    return [_proposal_out(entry) for entry in shown]
+
+
+@router.post(
+    "/ask/conversations/{conversation_id}/proposals/{proposal_id}/apply",
+    responses=errors.responses(403, 404, 409, 422),
+)
+async def apply_ask_proposal(
+    conversation_id: uuid.UUID,
+    proposal_id: uuid.UUID,
+    principal: SessionPrincipalDep,
+    session: SessionDep,
+    payload: AskProposalApply | None = None,
+) -> AskProposalOut:
+    """Confirm a proposal: the write is made as the asker, recorded as written by the
+    assistant (`assistant.write` in the audit log). A browser session of the asker only
+    (403 `auth.session_required`).
+
+    `edits` may change the project, the level (never below `level_floor`: 422
+    `ask.proposal_level_below_floor`) and the title, as `editable` lists. Refusals: 409
+    `ask.proposal_not_pending`, `ask.proposal_expired`, `ask.proposal_stale` (more people
+    would read it than the preview showed: `params.preview` is the new preview, confirm
+    again), `ask.proposal_outdated` (what it was made from, its target or the page changed
+    since: it can no longer be applied), `ask.proposal_failed` (`params.code` is the
+    refusal of the write); 422 `ask.proposal_edit_invalid`, `ask.proposal_edit_refused`.
+    """
+    edits = payload.edits if payload is not None else None
+    proposal = await proposals.apply(session, principal, conversation_id, proposal_id, edits)
+    return _proposal_out(proposals.Shown(proposal, "applied", restricted=False))
+
+
+@router.post(
+    "/ask/conversations/{conversation_id}/proposals/{proposal_id}/discard",
+    responses=errors.responses(403, 404, 409),
+)
+async def discard_ask_proposal(
+    conversation_id: uuid.UUID,
+    proposal_id: uuid.UUID,
+    principal: SessionPrincipalDep,
+    session: SessionDep,
+) -> AskProposalOut:
+    """Drop a pending proposal; nothing is written. A browser session only (403
+    `auth.session_required`)."""
+    proposal = await proposals.discard(session, principal, conversation_id, proposal_id)
+    return _proposal_out(proposals.Shown(proposal, proposal.status, restricted=False))
 
 
 # --- Knowledge health ---------------------------------------------------------------

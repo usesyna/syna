@@ -76,6 +76,79 @@ export interface paths {
     patch: operations['rename_ask_conversation']
     trace?: never
   }
+  '/api/v1/ask/conversations/{conversation_id}/proposals': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * List Ask Proposals
+     * @description The writes the assistant proposed in a conversation, oldest first, each checked again:
+     *     one whose inputs or target the asker no longer reads shows only its status
+     *     (`restricted`). A browser session only (403 `auth.session_required`).
+     */
+    get: operations['list_ask_proposals']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/ask/conversations/{conversation_id}/proposals/{proposal_id}/apply': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Apply Ask Proposal
+     * @description Confirm a proposal: the write is made as the asker, recorded as written by the
+     *     assistant (`assistant.write` in the audit log). A browser session of the asker only
+     *     (403 `auth.session_required`).
+     *
+     *     `edits` may change the project, the level (never below `level_floor`: 422
+     *     `ask.proposal_level_below_floor`) and the title, as `editable` lists. Refusals: 409
+     *     `ask.proposal_not_pending`, `ask.proposal_expired`, `ask.proposal_stale` (more people
+     *     would read it than the preview showed: `params.preview` is the new preview, confirm
+     *     again), `ask.proposal_outdated` (what it was made from, its target or the page changed
+     *     since: it can no longer be applied), `ask.proposal_failed` (`params.code` is the
+     *     refusal of the write); 422 `ask.proposal_edit_invalid`, `ask.proposal_edit_refused`.
+     */
+    post: operations['apply_ask_proposal']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/ask/conversations/{conversation_id}/proposals/{proposal_id}/discard': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Discard Ask Proposal
+     * @description Drop a pending proposal; nothing is written. A browser session only (403
+     *     `auth.session_required`).
+     */
+    post: operations['discard_ask_proposal']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/ask/conversations/{conversation_id}/turns/{turn_id}/feedback': {
     parameters: {
       query?: never
@@ -7384,6 +7457,210 @@ export interface components {
        * @description Questions Ask Syna could not answer, and answers voted down, feed the knowledge health of the workspace, anonymously. Off: never.
        */
       log_questions: boolean
+    }
+    /** AskProposalApply */
+    AskProposalApply: {
+      edits?: components['schemas']['AskProposalEdits'] | null
+    }
+    /** AskProposalClearanceCount */
+    AskProposalClearanceCount: {
+      /** Count */
+      count: number
+      /** Level Name */
+      level_name: string
+      /**
+       * Level Rank
+       * @description None for owners, whose clearance is unlimited.
+       */
+      level_rank: number | null
+    }
+    /**
+     * AskProposalEdits
+     * @description Changes the person makes before confirming; only the fields of `editable`.
+     */
+    AskProposalEdits: {
+      /**
+       * Level Rank
+       * @description Never below `level_floor`.
+       */
+      level_rank?: number | null
+      /** Project Id */
+      project_id?: string | null
+      /** Title */
+      title?: string | null
+    }
+    /** AskProposalLevel */
+    AskProposalLevel: {
+      /** Name */
+      name: string
+      /** Rank */
+      rank: number
+    }
+    /** AskProposalNamed */
+    AskProposalNamed: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      /** Name */
+      name: string | null
+    }
+    /** AskProposalOut */
+    AskProposalOut: {
+      /**
+       * Arguments
+       * @description What the tool is called with: the exact content written.
+       */
+      arguments: {
+        [key: string]: unknown
+      } | null
+      /**
+       * Conversation Id
+       * Format: uuid
+       */
+      conversation_id: string
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string
+      /** Decided At */
+      decided_at: string | null
+      /** Editable */
+      editable: ('project' | 'level' | 'title')[]
+      /**
+       * Expires At
+       * Format: date-time
+       */
+      expires_at: string
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      /**
+       * Level Floor
+       * @description The highest level of what it was derived from: the lowest it may take.
+       */
+      level_floor: number | null
+      preview: components['schemas']['AskProposalPreview'] | null
+      /**
+       * Restricted
+       * @description The asker no longer reads what it was derived from or where it goes: only its status is shown.
+       */
+      restricted: boolean
+      /**
+       * Result
+       * @description `applied`: ids, links and versions of what was written; otherwise the `code` of the refusal.
+       */
+      result: {
+        [key: string]: unknown
+      } | null
+      /**
+       * Status
+       * @enum {string}
+       */
+      status: 'pending' | 'applying' | 'applied' | 'discarded' | 'expired' | 'stale' | 'failed'
+      /** Tool */
+      tool: string
+      /**
+       * Turn Id
+       * Format: uuid
+       */
+      turn_id: string
+    }
+    /**
+     * AskProposalPreview
+     * @description What the person is shown before confirming. The exact content is in `arguments`.
+     */
+    AskProposalPreview: {
+      /**
+       * Action
+       * @enum {string}
+       */
+      action: 'create' | 'update' | 'trash' | 'post'
+      /**
+       * Base Version
+       * @description `update_page`: the version it is written over.
+       */
+      base_version: number | null
+      /**
+       * Current Markdown
+       * @description `update_page`: the page as it was when proposed.
+       */
+      current_markdown: string | null
+      /** @description Null for a direct conversation. */
+      level: components['schemas']['AskProposalLevel'] | null
+      /** @description The page a new page or whiteboard goes under. */
+      parent: components['schemas']['AskProposalNamed'] | null
+      project: components['schemas']['AskProposalNamed'] | null
+      readers: components['schemas']['AskProposalReaders']
+      target: components['schemas']['AskProposalTarget'] | null
+      /**
+       * Title
+       * @description The title of what is created, or of the target.
+       */
+      title: string | null
+      trashed: components['schemas']['AskProposalTrashed'] | null
+      workspace: components['schemas']['AskProposalNamed']
+    }
+    /**
+     * AskProposalReaders
+     * @description Who will read what is written, counted: never who.
+     */
+    AskProposalReaders: {
+      /** By Clearance */
+      by_clearance: components['schemas']['AskProposalClearanceCount'][]
+      /** By Role */
+      by_role: components['schemas']['AskProposalRoleCount'][]
+      /** Total */
+      total: number
+    }
+    /** AskProposalRoleCount */
+    AskProposalRoleCount: {
+      /** Count */
+      count: number
+      /** Role */
+      role: string
+    }
+    /**
+     * AskProposalTarget
+     * @description The existing content the write changes, or where a message goes.
+     */
+    AskProposalTarget: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      /**
+       * Kind
+       * @enum {string}
+       */
+      kind: 'page' | 'database' | 'database_row' | 'whiteboard' | 'conversation'
+      /** Title */
+      title: string | null
+    }
+    /**
+     * AskProposalTrashed
+     * @description What goes to the trash with the target.
+     */
+    AskProposalTrashed: {
+      /**
+       * Pages
+       * @description Sub-pages of the page.
+       * @default 0
+       */
+      pages: number
+      /** Rows */
+      rows: components['schemas']['AskProposalNamed'][]
+      /**
+       * Whiteboards
+       * @description Whiteboards under the page.
+       * @default 0
+       */
+      whiteboards: number
     }
     /** AskRequest */
     AskRequest: {
@@ -18501,6 +18778,204 @@ export interface operations {
       }
       /** @description Not found, or out of the caller's reach. */
       404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  list_ask_proposals: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        conversation_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['AskProposalOut'][]
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  apply_ask_proposal: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        conversation_id: string
+        proposal_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: {
+      content: {
+        'application/json': components['schemas']['AskProposalApply'] | null
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['AskProposalOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  discard_ask_proposal: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        conversation_id: string
+        proposal_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['AskProposalOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
         headers: {
           [name: string]: unknown
         }

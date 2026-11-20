@@ -460,6 +460,525 @@
         "title": "AskPreferences",
         "type": "object"
       },
+      "AskProposalApply": {
+        "properties": {
+          "edits": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AskProposalEdits"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "title": "AskProposalApply",
+        "type": "object"
+      },
+      "AskProposalClearanceCount": {
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "level_name": {
+            "title": "Level Name",
+            "type": "string"
+          },
+          "level_rank": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "None for owners, whose clearance is unlimited.",
+            "title": "Level Rank"
+          }
+        },
+        "required": [
+          "level_rank",
+          "level_name",
+          "count"
+        ],
+        "title": "AskProposalClearanceCount",
+        "type": "object"
+      },
+      "AskProposalEdits": {
+        "description": "Changes the person makes before confirming; only the fields of `editable`.",
+        "properties": {
+          "level_rank": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Never below `level_floor`.",
+            "title": "Level Rank"
+          },
+          "project_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Id"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "maxLength": 255,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          }
+        },
+        "title": "AskProposalEdits",
+        "type": "object"
+      },
+      "AskProposalLevel": {
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "rank": {
+            "title": "Rank",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "rank",
+          "name"
+        ],
+        "title": "AskProposalLevel",
+        "type": "object"
+      },
+      "AskProposalNamed": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "AskProposalNamed",
+        "type": "object"
+      },
+      "AskProposalOut": {
+        "properties": {
+          "arguments": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the tool is called with: the exact content written.",
+            "title": "Arguments"
+          },
+          "conversation_id": {
+            "format": "uuid",
+            "title": "Conversation Id",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "decided_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decided At"
+          },
+          "editable": {
+            "items": {
+              "enum": [
+                "project",
+                "level",
+                "title"
+              ],
+              "type": "string"
+            },
+            "title": "Editable",
+            "type": "array"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "level_floor": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The highest level of what it was derived from: the lowest it may take.",
+            "title": "Level Floor"
+          },
+          "preview": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AskProposalPreview"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "restricted": {
+            "description": "The asker no longer reads what it was derived from or where it goes: only its status is shown.",
+            "title": "Restricted",
+            "type": "boolean"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`applied`: ids, links and versions of what was written; otherwise the `code` of the refusal.",
+            "title": "Result"
+          },
+          "status": {
+            "enum": [
+              "pending",
+              "applying",
+              "applied",
+              "discarded",
+              "expired",
+              "stale",
+              "failed"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "tool": {
+            "title": "Tool",
+            "type": "string"
+          },
+          "turn_id": {
+            "format": "uuid",
+            "title": "Turn Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "conversation_id",
+          "turn_id",
+          "tool",
+          "status",
+          "restricted",
+          "arguments",
+          "preview",
+          "editable",
+          "level_floor",
+          "result",
+          "expires_at",
+          "decided_at",
+          "created_at"
+        ],
+        "title": "AskProposalOut",
+        "type": "object"
+      },
+      "AskProposalPreview": {
+        "description": "What the person is shown before confirming. The exact content is in `arguments`.",
+        "properties": {
+          "action": {
+            "enum": [
+              "create",
+              "update",
+              "trash",
+              "post"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "base_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`update_page`: the version it is written over.",
+            "title": "Base Version"
+          },
+          "current_markdown": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`update_page`: the page as it was when proposed.",
+            "title": "Current Markdown"
+          },
+          "level": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AskProposalLevel"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null for a direct conversation."
+          },
+          "parent": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AskProposalNamed"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The page a new page or whiteboard goes under."
+          },
+          "project": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AskProposalNamed"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "readers": {
+            "$ref": "#/components/schemas/AskProposalReaders"
+          },
+          "target": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AskProposalTarget"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The title of what is created, or of the target.",
+            "title": "Title"
+          },
+          "trashed": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AskProposalTrashed"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "workspace": {
+            "$ref": "#/components/schemas/AskProposalNamed"
+          }
+        },
+        "required": [
+          "action",
+          "title",
+          "workspace",
+          "project",
+          "parent",
+          "target",
+          "level",
+          "readers",
+          "current_markdown",
+          "base_version",
+          "trashed"
+        ],
+        "title": "AskProposalPreview",
+        "type": "object"
+      },
+      "AskProposalReaders": {
+        "description": "Who will read what is written, counted: never who.",
+        "properties": {
+          "by_clearance": {
+            "items": {
+              "$ref": "#/components/schemas/AskProposalClearanceCount"
+            },
+            "title": "By Clearance",
+            "type": "array"
+          },
+          "by_role": {
+            "items": {
+              "$ref": "#/components/schemas/AskProposalRoleCount"
+            },
+            "title": "By Role",
+            "type": "array"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total",
+          "by_role",
+          "by_clearance"
+        ],
+        "title": "AskProposalReaders",
+        "type": "object"
+      },
+      "AskProposalRoleCount": {
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "role": {
+            "title": "Role",
+            "type": "string"
+          }
+        },
+        "required": [
+          "role",
+          "count"
+        ],
+        "title": "AskProposalRoleCount",
+        "type": "object"
+      },
+      "AskProposalTarget": {
+        "description": "The existing content the write changes, or where a message goes.",
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "page",
+              "database",
+              "database_row",
+              "whiteboard",
+              "conversation"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          }
+        },
+        "required": [
+          "kind",
+          "id",
+          "title"
+        ],
+        "title": "AskProposalTarget",
+        "type": "object"
+      },
+      "AskProposalTrashed": {
+        "description": "What goes to the trash with the target.",
+        "properties": {
+          "pages": {
+            "default": 0,
+            "description": "Sub-pages of the page.",
+            "title": "Pages",
+            "type": "integer"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/AskProposalNamed"
+            },
+            "title": "Rows",
+            "type": "array"
+          },
+          "whiteboards": {
+            "default": 0,
+            "description": "Whiteboards under the page.",
+            "title": "Whiteboards",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "pages",
+          "whiteboards",
+          "rows"
+        ],
+        "title": "AskProposalTrashed",
+        "type": "object"
+      },
       "AskRequest": {
         "properties": {
           "conversation_id": {
@@ -26348,6 +26867,313 @@
           }
         ],
         "summary": "Rename Ask Conversation",
+        "tags": [
+          "ask"
+        ]
+      }
+    },
+    "/api/v1/ask/conversations/{conversation_id}/proposals": {
+      "get": {
+        "description": "The writes the assistant proposed in a conversation, oldest first, each checked again:\none whose inputs or target the asker no longer reads shows only its status\n(`restricted`). A browser session only (403 `auth.session_required`).",
+        "operationId": "list_ask_proposals",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Conversation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AskProposalOut"
+                  },
+                  "title": "Response List Ask Proposals",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "List Ask Proposals",
+        "tags": [
+          "ask"
+        ]
+      }
+    },
+    "/api/v1/ask/conversations/{conversation_id}/proposals/{proposal_id}/apply": {
+      "post": {
+        "description": "Confirm a proposal: the write is made as the asker, recorded as written by the\nassistant (`assistant.write` in the audit log). A browser session of the asker only\n(403 `auth.session_required`).\n\n`edits` may change the project, the level (never below `level_floor`: 422\n`ask.proposal_level_below_floor`) and the title, as `editable` lists. Refusals: 409\n`ask.proposal_not_pending`, `ask.proposal_expired`, `ask.proposal_stale` (more people\nwould read it than the preview showed: `params.preview` is the new preview, confirm\nagain), `ask.proposal_outdated` (what it was made from, its target or the page changed\nsince: it can no longer be applied), `ask.proposal_failed` (`params.code` is the\nrefusal of the write); 422 `ask.proposal_edit_invalid`, `ask.proposal_edit_refused`.",
+        "operationId": "apply_ask_proposal",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Conversation Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "proposal_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Proposal Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/AskProposalApply"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Payload"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AskProposalOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Apply Ask Proposal",
+        "tags": [
+          "ask"
+        ]
+      }
+    },
+    "/api/v1/ask/conversations/{conversation_id}/proposals/{proposal_id}/discard": {
+      "post": {
+        "description": "Drop a pending proposal; nothing is written. A browser session only (403\n`auth.session_required`).",
+        "operationId": "discard_ask_proposal",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Conversation Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "proposal_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Proposal Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AskProposalOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Discard Ask Proposal",
         "tags": [
           "ask"
         ]
