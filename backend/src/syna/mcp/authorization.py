@@ -28,7 +28,10 @@ compares:
   The values a row was first loaded with are kept apart from what the call wrote:
   while its writes stand, the database must hold what the call left; after its
   rollback (a refusal), what the call first loaded. A statement that changes a
-  table compares the rows of it the call loaded right before it runs.
+  table compares the rows of it the call loaded right before it runs;
+* the checks the call adds of its own (:meth:`Authorization.guard`), such as those of a
+  write the assistant proposed and the person confirmed: its target, what it was derived
+  from and who reads it, resolved again each time.
 
 The person and the credential answer ``revoked``; the content ``changed``, which the
 caller answers like a target that does not exist. For a write, the person's
@@ -42,7 +45,7 @@ import dataclasses
 import functools
 import uuid
 from collections import defaultdict
-from collections.abc import Iterable
+from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
@@ -176,6 +179,8 @@ class Authorization:
     rechecks: list[tuple[Select[Any], frozenset[tuple[Any, ...]], Refusal]] = field(
         default_factory=list
     )
+    # Checks of the call's own, run last by every final check; they refuse by raising.
+    guards: list[Callable[[], Awaitable[None]]] = field(default_factory=list)
 
     async def start(self, session: AsyncSession, principal: Principal) -> Refusal | None:
         """Note what the credential allows now and follow what the session loads from here on."""
@@ -214,6 +219,8 @@ class Authorization:
         for query, rows, refusal in self.rechecks:
             if frozenset(tuple(row) for row in await session.execute(query)) != rows:
                 return refusal
+        for guard in self.guards:
+            await guard()
         return None
 
     def _lost(self, now: _Scope, rolled_back: bool) -> bool:
@@ -245,6 +252,11 @@ class Authorization:
         ``query``, which applies the person's access as it is when it runs, reads exactly
         ``rows`` with the final check."""
         self.rechecks.append((query, frozenset(rows), refusal))
+
+    def guard(self, check: Callable[[], Awaitable[None]]) -> None:
+        """Run ``check`` with every final check from now on: right before a write is stored
+        (under the call's locks) and before its answer leaves. It refuses by raising."""
+        self.guards.append(check)
 
     async def fingerprint(
         self, session: AsyncSession, query: Select[Any], refusal: Refusal = "busy"

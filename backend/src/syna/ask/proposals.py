@@ -38,7 +38,7 @@ from typing import TYPE_CHECKING, Any, Literal
 from fastapi import HTTPException, status
 from pydantic import ValidationError
 from pydantic_core import to_jsonable_python
-from sqlalchemy import Select, func, select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import permissions
@@ -438,20 +438,20 @@ def _sources_changed(stored: Provenance, rechecked: Rechecked) -> bool:
 # --- The preview ---------------------------------------------------------------------------
 
 
-def _place_readers(target: Place, level_rank: int | None) -> Select[tuple[uuid.UUID]]:
-    """The people who read content of the place at the level."""
-    overview = permissions.workspace_access_overview(target.workspace_id).subquery()
-    level = target.level_rank if level_rank is None else level_rank
-    return select(overview.c.user_id).where(
-        overview.c.project_id == target.project_id, overview.c.clearance_rank >= level
-    )
-
-
 async def _reader_ids(session: AsyncSession, target: Target, level_rank: int | None) -> list[str]:
     """Who will read the target: kept with the preview, never shown, to tell whether the
     audience grew before the write."""
     if isinstance(target, Place):
-        ids = set(await session.scalars(_place_readers(target, level_rank)))
+        overview = permissions.workspace_access_overview(target.workspace_id).subquery()
+        level = target.level_rank if level_rank is None else level_rank
+        ids = set(
+            await session.scalars(
+                select(overview.c.user_id).where(
+                    overview.c.project_id == target.project_id,
+                    overview.c.clearance_rank >= level,
+                )
+            )
+        )
     else:
         conversation = await session.get_one(Conversation, target.conversation_id)
         ids = await conversation_access.readers_now(session, conversation)
@@ -876,17 +876,48 @@ def _edited(proposal: AskProposal, edits: AskProposalEdits) -> Json:
     return args
 
 
+async def _lock_grants(
+    session: AsyncSession, principal: Principal, stored: Provenance, target: Target
+) -> None:
+    """Until the write's call ends, what deciding where it may go rests on: for a place, the
+    projects of the target and of the inputs, against a change of their visibility; for a
+    conversation, the person's membership and then the conversation, as posting locks them,
+    against a change of its people."""
+    if isinstance(target, InConversation):
+        workspace_id = await session.scalar(
+            select(Conversation.workspace_id).where(Conversation.id == target.conversation_id)
+        )
+        if workspace_id is not None:
+            await conversation_access.lock_person(session, principal.user_id, workspace_id)
+            await session.execute(
+                select(Conversation.id)
+                .where(Conversation.id == target.conversation_id)
+                .with_for_update(key_share=True)
+            )
+        return
+    project_ids = {target.project_id}
+    project_ids |= {s.project_id for s in stored.sources.values() if s.project_id is not None}
+    await session.execute(
+        select(Project.id)
+        .where(Project.id.in_(project_ids))
+        .order_by(Project.id)
+        .with_for_update(read=True, key_share=True)
+    )
+
+
 def _hold(
     stored: Provenance, tool: str, model: Any, confirmed: Target, readers: Collection[str]
 ) -> Callable[["tools.Call"], Awaitable[None]]:
-    """Inside the tool's call: the inputs checked once more, and the target resolved again as
-    it is then, which must be the one confirmed (same place and level), still allowed for
-    the inputs and read by nobody the person did not see in the preview. The rows this
-    loads (inputs, target, parent, evidence) and who reads a place are compared again with
-    the call's final check, in the write's critical section, under its locks."""
+    """Inside the tool's call, then again with each of its final checks (in the write's
+    critical section, right before anything is stored, under its locks): the inputs read
+    again, and the target resolved again as it is then, which must be the one confirmed
+    (same place and level), still allowed for the inputs (the visibility of their projects
+    included) and read by nobody the person did not see in the preview. What this rests
+    on is locked first (:func:`_lock_grants`). A trash takes content away from its readers:
+    it is checked once, before the call writes, since the write changes its target."""
     _, tools = _mcp()
 
-    async def before(call: "tools.Call") -> None:
+    async def check(call: "tools.Call") -> None:
         session, principal = call.session, call.principal
         rechecked = await recheck(session, principal, stored)
         if _sources_changed(stored, rechecked):
@@ -902,20 +933,18 @@ def _hold(
             await _check(session, principal, stored, target)
         except ProposalRefused as refused:
             raise tools.ToolError(refused.code, refused.message) from None
-        if tool in TRASH_TOOLS:
-            return
-        if isinstance(target, Place):
-            query = _place_readers(target, level)
-            found = [tuple(row) for row in await session.execute(query)]
-            now = {str(row[0]) for row in found}
-            # The same readers when the write is stored, or nothing is.
-            call.authorization.recheck(query, found)
-        else:
-            now = set(await _reader_ids(session, target, level))
-        if now - set(readers):
+        if tool not in TRASH_TOOLS and set(await _reader_ids(session, target, level)) - set(
+            readers
+        ):
             raise tools.ToolError(
                 "ask.target_refused", "More people would read this than the person confirmed."
             )
+
+    async def before(call: "tools.Call") -> None:
+        await _lock_grants(call.session, call.principal, stored, confirmed)
+        await check(call)
+        if tool not in TRASH_TOOLS:
+            call.authorization.guard(lambda: check(call))
 
     return before
 

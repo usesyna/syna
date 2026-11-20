@@ -6,7 +6,7 @@ import uuid
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from sqlalchemy import select, update
+from sqlalchemy import insert, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.ask import proposals
@@ -17,16 +17,17 @@ from syna.auth.principal import SESSION_COOKIE, Principal, principal_from_sessio
 from syna.db import SessionLocal
 from syna.memory import service as memory
 from syna.memory.models import MemoryItem
-from syna.messaging.models import Message
+from syna.messaging.models import ConversationMember, Message, NotifyLevel
 from syna.pages.models import Page, PageRevision, PageRevisionAgent
 from syna.whiteboards.models import Whiteboard
 from syna.workspaces.models import Project, ProjectVisibility
 
 from .conftest import Actor, Api, World
 from .database_support import create_database, create_row
-from .messaging import create_channel
+from .messaging import create_channel, open_direct
 from .test_pages import create as create_page
 from .test_pages import write as write_page
+from .test_permissions import add_to_project
 
 type Read = list[tuple[type, uuid.UUID]]
 
@@ -485,6 +486,87 @@ async def test_more_readers_up_to_the_write_stop_it(
     assert response.status_code == 409, response.text
     assert response.json()["code"] == "ask.proposal_outdated"
     assert await _page_ids(db, "Board notes") == []
+
+
+def _changed_in_the_write(monkeypatch: pytest.MonkeyPatch, tool: str, *statements) -> None:
+    """Run ``statements`` inside the write's call, once its own checks passed and before the
+    tool stores anything."""
+    from syna.mcp import tools
+
+    spec = tools.TOOLS[tool]
+
+    async def changed_first(call, args):
+        async with SessionLocal() as session:
+            for statement in statements:
+                await session.execute(statement)
+            await session.commit()
+        return await spec.handler(call, args)
+
+    monkeypatch.setitem(tools.TOOLS, tool, dataclasses.replace(spec, handler=changed_first))
+
+
+async def test_someone_joining_a_group_inside_the_write_gets_nothing(
+    db: AsyncSession, world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Who reads a conversation is read again when the message is stored."""
+    conversation = await _conversation(db, world.editor, world.acme)
+    group = await open_direct(world.editor, world.acme, world.owner, world.admin)
+    proposed = await _propose(
+        world.editor,
+        conversation,
+        "post_message",
+        {"conversation_id": group["id"], "text": "The launch moved to Friday."},
+    )
+    _changed_in_the_write(
+        monkeypatch,
+        "post_message",
+        insert(ConversationMember).values(
+            workspace_id=uuid.UUID(world.acme),
+            conversation_id=uuid.UUID(group["id"]),
+            user_id=world.viewer.id,
+            notify=NotifyLevel.ALL,
+        ),
+    )
+
+    response = await _apply(world.editor, conversation, proposed.proposal.id)
+
+    assert response.status_code == 409, response.text
+    assert response.json()["code"] == "ask.proposal_outdated"
+    bodies = await db.scalars(
+        select(Message.body).where(Message.conversation_id == uuid.UUID(group["id"]))
+    )
+    assert "The launch moved to Friday." not in list(bodies)
+
+
+async def test_a_source_project_made_private_inside_the_write_stops_it(
+    db: AsyncSession, api: Api, world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Where a write may go depends on the visibility of its inputs' projects: read again
+    when it is stored."""
+    ops = await api.create_project(world.owner, world.acme, "Ops")
+    await add_to_project(world.owner, ops["id"], world.editor)
+    source = await create_page(world.owner, ops["id"], "Runbook", level_rank=10)
+    conversation = await _conversation(db, world.editor, world.acme)
+    proposed = await _propose(
+        world.editor,
+        conversation,
+        "create_page",
+        {"project_id": world.general, "title": "Summary", "level_rank": 10},
+        [(Page, uuid.UUID(source["id"]))],
+    )
+    _changed_in_the_write(
+        monkeypatch,
+        "create_page",
+        update(Project)
+        .where(Project.id == uuid.UUID(ops["id"]))
+        .values(visibility=ProjectVisibility.PRIVATE),
+    )
+
+    response = await _apply(world.editor, conversation, proposed.proposal.id)
+
+    assert response.status_code == 409, response.text
+    assert response.json()["code"] == "ask.proposal_outdated"
+    assert await _page_ids(db, "Summary") == []
 
 
 # --- What the person may change -----------------------------------------------------------
