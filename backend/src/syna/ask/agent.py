@@ -407,6 +407,7 @@ class AgentTurn:
             "ceiling_limited": self.ceiling_limited,
             "model": self.model,
             "steps": tuple(self.steps),
+            "provenance": tuple(self.held.dump()),
         }
 
     def _withheld(self) -> AskResult:
@@ -494,7 +495,9 @@ class AgentTurn:
                 or (ceiling is not None and turn.level_rank > ceiling)
             ):
                 continue
-            read = Provenance()
+            # Where the earlier turn read what it was written from, when it kept it: a source
+            # keeps where it was first read.
+            read = Provenance.load(turn.provenance or ())
             read.add(*(rows[row_id] for row_id in turn.item_ids))
             sendable = await within_ceiling(self.session, read, self.workspace_id)
             if sendable.left_out:

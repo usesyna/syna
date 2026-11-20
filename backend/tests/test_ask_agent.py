@@ -14,7 +14,7 @@ from collections.abc import Callable
 import httpx2
 import pytest
 from pydantic import SecretStr
-from sqlalchemy import func, select, update
+from sqlalchemy import func, null, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.ask import agent as ask_agent
@@ -1326,6 +1326,95 @@ async def test_an_answer_keeps_the_level_it_was_written_from(
     assert (page.json()["level_floor"], page.json()["arguments"]["level_rank"]) == (20, 20)
     assert task.status_code == 422, task.text
     assert task.json()["params"]["reason"] == "level"
+
+
+async def test_an_answer_keeps_the_private_audience_it_was_read_in(
+    db: AsyncSession, world: World, agent: ScriptedAgent
+) -> None:
+    """An answer written from a private channel is not saved where the whole project reads
+    it once the channel is made public: it keeps the audience it was read in."""
+    from syna.messaging.models import Conversation
+
+    channel = await create_channel(world.editor, world.general, "board", is_private=True)
+    message = await post(world.editor, channel, "Northwind merger in March")
+    agent.script = [
+        ("", [("get_message", {"message_id": message["id"]})]),
+        "The merger is in March [1].",
+    ]
+    result = _result(
+        await ask_stream(world.editor.client, "When is the merger?", workspace_id=world.acme)
+    )
+    assert result["outcome"] == "answered"
+    await db.execute(
+        update(Conversation)
+        .where(Conversation.id == uuid.UUID(channel["id"]))
+        .values(is_private=False)
+    )
+    await db.commit()
+
+    response = await _act(world.editor, result, action="save_page", project_id=world.general)
+
+    assert response.status_code == 422, response.text
+    assert response.json()["code"] == "ask.action_refused"
+    assert response.json()["params"]["reason"] == "private_audience"
+
+
+async def test_an_answer_read_in_a_private_project_keeps_it_once_it_is_opened(
+    db: AsyncSession, world: World, agent: ScriptedAgent
+) -> None:
+    """In answer mode too: an answer written from a private project, opened to the workspace
+    since, is not saved where the workspace reads it."""
+    from syna.workspaces.models import Project, ProjectVisibility
+
+    await note(db, world.admin, world.secret, "Falcon nesting", NEST, level_rank=0)
+    await run_jobs()
+    result = _result(
+        await ask_stream(world.admin.client, QUESTION, workspace_id=world.acme, mode="answer")
+    )
+    assert (result["mode"], result["outcome"]) == ("answer", "answered")
+    [stored] = (await db.get_one(AskTurn, uuid.UUID(result["id"]))).provenance or []
+    assert (stored["project_id"], stored["project_private"]) == (world.secret, True)
+    await db.execute(
+        update(Project)
+        .where(Project.id == uuid.UUID(world.secret))
+        .values(visibility=ProjectVisibility.WORKSPACE)
+    )
+    await db.commit()
+
+    response = await _act(world.admin, result, action="save_page", project_id=world.general)
+
+    assert response.status_code == 422, response.text
+    assert response.json()["code"] == "ask.action_refused"
+    assert response.json()["params"]["reason"] == "changed"
+
+
+async def test_an_answer_saved_before_its_audience_was_kept_stays_within_its_scope(
+    db: AsyncSession, api: Api, world: World, agent: ScriptedAgent
+) -> None:
+    """A turn saved without where its sources were read is judged by where they are now, only
+    while they are still within the scope of its conversation."""
+    item = await note(db, world.editor, world.general, "Falcon nesting", NEST, level_rank=0)
+    await run_jobs()
+    agent.script = [("", [("search", {"query": "falcon nest"})]), _search_then_cite]
+    result = _result(await ask_stream(world.editor.client, QUESTION, project_id=world.general))
+    assert result["outcome"] == "answered"
+    await db.execute(
+        update(AskTurn).where(AskTurn.id == uuid.UUID(result["id"])).values(provenance=null())
+    )
+    await db.commit()
+
+    within = await _act(world.editor, result, action="save_page", project_id=world.general)
+    ops = await api.create_project(world.owner, world.acme, "Ops")
+    await db.execute(
+        update(MemoryItem).where(MemoryItem.id == item.id).values(project_id=uuid.UUID(ops["id"]))
+    )
+    await db.commit()
+    beyond = await _act(world.editor, result, action="save_page", project_id=world.general)
+
+    assert within.status_code == 200, within.text
+    assert beyond.status_code == 422, beyond.text
+    assert beyond.json()["code"] == "ask.action_refused"
+    assert beyond.json()["params"]["code"] == "ask.answer_audience_unknown"
 
 
 async def test_a_new_proposal_is_shown_through_the_checks_of_every_proposal(

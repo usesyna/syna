@@ -670,7 +670,9 @@ async def act_on_ask_answer(
 
     Refusals: 409 `ask.answer_unavailable` (not an answer, or one the asker no longer reads
     entirely), 422 `ask.action_invalid` (`params.field`), `ask.action_refused` (`params.code`:
-    the target cannot be written, or would widen who reads the sources).
+    the target cannot be written, or would widen who read the sources when the answer was
+    written; `ask.answer_audience_unknown`: an answer saved before that was kept, whose
+    sources are now outside the scope of its conversation).
     """
     return await proposals.from_answer(session, principal, conversation_id, turn_id, payload)
 

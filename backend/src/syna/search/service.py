@@ -71,6 +71,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.dialects.postgresql import TSQUERY
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 
 from syna import llm, permissions
 from syna.extensions import registry
@@ -94,7 +95,7 @@ from syna.search.text import (
     text_query,
     title_matches,
 )
-from syna.workspaces.models import Project, Workspace
+from syna.workspaces.models import Project, ProjectVisibility, Workspace
 from syna.workspaces.settings import get_settings
 
 __all__ = [
@@ -1029,10 +1030,14 @@ async def retrieve(
 
 @dataclass(frozen=True, slots=True)
 class Readable:
-    """An item as a caller can read it at this moment: where it is and its level."""
+    """An item as a caller can read it at this moment: where it is, its level, the private
+    audience it is restricted to and whether its project is private."""
 
     workspace_id: uuid.UUID
     level_rank: int
+    project_id: uuid.UUID | None = None
+    audience_id: uuid.UUID | None = None
+    project_private: bool = False
 
 
 async def _readable_now(
@@ -1045,8 +1050,21 @@ async def _readable_now(
     if not item_ids:
         return {}
     # Columns, not entities: an item loaded earlier in the session would keep its old level.
+    project = aliased(Project)
+    private = (
+        select(project.id)
+        .where(project.id == MemoryItem.project_id, project.visibility == ProjectVisibility.PRIVATE)
+        .exists()
+    )
     stmt = (
-        select(MemoryItem.id, MemoryItem.workspace_id, MemoryItem.level_rank)
+        select(
+            MemoryItem.id,
+            MemoryItem.workspace_id,
+            MemoryItem.level_rank,
+            MemoryItem.project_id,
+            MemoryItem.audience_id,
+            private.label("project_private"),
+        )
         .join(visibility.scope, visibility.condition)
         .where(MemoryItem.id.in_(list(item_ids)))
     )
@@ -1055,7 +1073,12 @@ async def _readable_now(
     if project_ids is not None:
         stmt = stmt.where(MemoryItem.project_id.in_(list(project_ids)))
     rows = await session.execute(stmt)
-    return {row.id: Readable(row.workspace_id, row.level_rank) for row in rows}
+    return {
+        row.id: Readable(
+            row.workspace_id, row.level_rank, row.project_id, row.audience_id, row.project_private
+        )
+        for row in rows
+    }
 
 
 async def readable_now(

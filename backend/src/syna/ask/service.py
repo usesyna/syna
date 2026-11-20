@@ -70,6 +70,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import llm, permissions
+from syna.ask.provenance import Provenance, Source, SourceKind
 from syna.auth.principal import still_valid
 from syna.llm import settings as llm_settings
 from syna.llm.types import ModelConfig
@@ -159,6 +160,9 @@ class HistoryTurn:
     workspace_id: uuid.UUID | None = None
     # The items the answer depends on: an answer built on it depends on them too.
     item_ids: tuple[uuid.UUID, ...] = ()
+    # Where they were when it was written (``AskResult.provenance``); None for a turn saved
+    # before that was kept.
+    provenance: tuple[dict[str, Any], ...] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -203,6 +207,8 @@ class AskStart:
     # The items of the earlier answers a follow-up was built on, and their highest level.
     history_items: tuple[uuid.UUID, ...] = ()
     history_level_rank: int = 0
+    # Where what is given to the model was when it was read (``AskResult.provenance``).
+    provenance: tuple[dict[str, Any], ...] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -228,6 +234,11 @@ class AskResult:
     stopped: bool = False
     # Agent mode: the tools called (see ``syna.ask.models.AskTurn.steps``).
     steps: tuple[dict[str, Any], ...] = ()
+    # Where every content row the answer depends on was when it was read
+    # (``syna.ask.provenance.Provenance.dump``): its level, private audience and whether its
+    # project was private then. Saved with the turn: what is made of the answer later never
+    # goes where more people would read it than could then.
+    provenance: tuple[dict[str, Any], ...] | None = None
 
 
 # --- Output filter ------------------------------------------------------------
@@ -574,7 +585,7 @@ async def _rechecked(
     answerer: _Answerer,
     question: str,
     query: _Query,
-) -> tuple[_Answerer, _Query, str]:
+) -> tuple[_Answerer, _Query, str, dict[uuid.UUID, Readable]]:
     """What may still be sent to the model, read again right before it is called.
 
     Retrieval and the checks after it take a while, during which a level, a
@@ -585,11 +596,12 @@ async def _rechecked(
     in full is put to the model in the asker's own words, and so is one
     written from another workspace's answers or above the answering ceiling.
 
-    Returns the answerer, the query and the text of it the model may be given.
+    Returns the answerer, the query, the text of it the model may be given and the items as
+    they were read then.
     """
     current = await recheck({passage.item_id for passage in answerer.passages} | {*query.items})
     if current is None:
-        return dataclasses.replace(answerer, passages=[]), _Query(question), question
+        return dataclasses.replace(answerer, passages=[]), _Query(question), question, {}
     query = _still(query, question, current)
     ceilings = await _current_ceilings(
         session, {answerer.workspace_id, *(item.workspace_id for item in current.values())}
@@ -612,7 +624,39 @@ async def _rechecked(
         or (answering is not None and query.level_rank > answering)
     ):
         shown = question
-    return rechecked, query, shown
+    return rechecked, query, shown, current
+
+
+def _read(
+    current: dict[uuid.UUID, Readable],
+    passages: Sequence[RetrievedChunk],
+    query: _Query,
+    history: Sequence[HistoryTurn],
+) -> tuple[dict[str, Any], ...]:
+    """Where what the model is given was when it was read, right before the call: the
+    passages and the items of the earlier answers a follow-up was written from, those as
+    their own turns kept them too (a source keeps where it was first read)."""
+    read = Provenance()
+    used = set(query.items)
+    for turn in history:
+        if turn.answer and turn.provenance and used and set(turn.item_ids) <= used:
+            for source in Provenance.load(turn.provenance).sources.values():
+                read.note(source)
+    for item_id in dict.fromkeys([*(passage.item_id for passage in passages), *query.items]):
+        now = current.get(item_id)
+        if now is not None:
+            read.note(
+                Source(
+                    SourceKind.ITEM,
+                    item_id,
+                    now.workspace_id,
+                    now.project_id,
+                    now.level_rank,
+                    now.audience_id,
+                    now.project_private,
+                )
+            )
+    return tuple(read.dump())
 
 
 # --- Generation -----------------------------------------------------------------
@@ -625,6 +669,7 @@ async def _generate(
     answerer: _Answerer,
     ceiling_limited: bool,
     user_id: uuid.UUID | None,
+    read: tuple[dict[str, Any], ...] = (),
 ) -> AsyncIterator[str | AskResult]:
     sources = _numbered(answerer.passages)
     level_rank = max(source.passage.level_rank for source in sources)
@@ -642,6 +687,7 @@ async def _generate(
         "level_rank": max(level_rank, query.level_rank),
         "ceiling_limited": ceiling_limited or answerer.ceiling_limited,
         "workspaces_left_out": answerer.workspaces_left_out,
+        "provenance": read,
     }
     try:
         completions = await llm.stream(
@@ -772,7 +818,7 @@ async def _run(
             "no_model", question, query.text, None, sources, ceiling_limited=ceiling_limited
         )
         return
-    answerer, query, shown = await _rechecked(session, recheck, answerer, question, query)
+    answerer, query, shown, current = await _rechecked(session, recheck, answerer, question, query)
     if not answerer.passages:
         yield AskStart(query.text, [])
         yield AskResult(
@@ -784,8 +830,11 @@ async def _run(
             ceiling_limited=ceiling_limited or answerer.ceiling_limited,
         )
         return
-    yield AskStart(query.text, _numbered(answerer.passages), query.items, query.level_rank)
-    async for event in _generate(question, query, shown, answerer, ceiling_limited, user_id):
+    read = _read(current, answerer.passages, query, history)
+    yield AskStart(
+        query.text, _numbered(answerer.passages), query.items, query.level_rank, provenance=read
+    )
+    async for event in _generate(question, query, shown, answerer, ceiling_limited, user_id, read):
         yield event
 
 
@@ -812,6 +861,7 @@ def stopped(start: AskStart, question: str, text: str) -> AskResult:
         if passages
         else None,
         stopped=True,
+        provenance=start.provenance,
     )
 
 

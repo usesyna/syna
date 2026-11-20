@@ -194,6 +194,7 @@ async def record(
         model=result.model,
         query=result.query,
         stopped=result.stopped,
+        provenance=None if result.provenance is None else list(result.provenance),
     )
     session.add(turn)
     await session.flush()
@@ -461,6 +462,7 @@ async def history(
             level_rank=turn.level_rank or 0,
             workspace_id=turn.workspace_id,
             item_ids=tuple(turn.item_ids),
+            provenance=None if turn.provenance is None else tuple(turn.provenance),
         )
         for turn in turns
     ]
