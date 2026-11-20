@@ -149,17 +149,31 @@ export function storeConversation(queryClient: QueryClient, conversation: Conver
   queryClient.setQueryData<Conversation>(conversationKeys.one(conversation.id), (current) =>
     mergeConversation(current, conversation),
   )
-  queryClient.setQueryData<Conversation[]>(
-    conversationKeys.list(conversation.workspace_id),
-    (list) => {
-      if (!list) return list
-      const index = list.findIndex((item) => item.id === conversation.id)
-      if (index === -1) return conversation.membership ? [...list, conversation] : list
-      const next = [...list]
-      next[index] = mergeConversation(list[index], conversation)
-      return next
-    },
-  )
+  const home = conversationKeys.list(conversation.workspace_id)
+  queryClient.setQueryData<Conversation[]>(home, (list) => {
+    if (!list) return list
+    const index = list.findIndex((item) => item.id === conversation.id)
+    if (index === -1) return conversation.membership ? [...list, conversation] : list
+    const next = [...list]
+    next[index] = mergeConversation(list[index], conversation)
+    return next
+  })
+  // The lists of other workspaces that show it (a direct conversation, a channel shown in
+  // all workspaces) are told by the server what they list: refreshed, not guessed.
+  for (const [key, list] of queryClient.getQueriesData<Conversation[]>({
+    queryKey: ['messaging', 'list'],
+  })) {
+    if (key[2] === conversation.workspace_id) continue
+    const listed = list?.some((item) => item.id === conversation.id)
+    if (listed || shownEverywhere(conversation)) {
+      void queryClient.invalidateQueries({ queryKey: key, exact: true })
+    }
+  }
+}
+
+/** Whether its members find it in the lists of their other workspaces too. */
+export function shownEverywhere(conversation: Conversation): boolean {
+  return conversation.kind !== 'channel' || conversation.show_in_all_workspaces === true
 }
 
 /** Events carry no membership: keep the one already known. */

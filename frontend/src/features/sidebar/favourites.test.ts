@@ -25,6 +25,7 @@ function favourite(kind: FavouriteKind, id: string, title = id): Favourite {
     is_private: null,
     project: null,
     path: [],
+    workspace_id: null,
   }
 }
 

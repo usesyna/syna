@@ -27,7 +27,9 @@ export function conversationTitle(
   if (conversation.kind === 'channel') return conversation.name ?? ''
   const others = othersOf(conversation, people.me)
   if (others.length === 0) return t('direct.notes')
-  const names = others.map((id) => people.name(id) ?? t('people.someone'))
+  // Listed outside its workspace, it brings the names of its people along.
+  const listed = (id: string) => conversation.participants?.find((p) => p.user_id === id)?.name
+  const names = others.map((id) => people.name(id) ?? listed(id) ?? t('people.someone'))
   return names.join(', ')
 }
 

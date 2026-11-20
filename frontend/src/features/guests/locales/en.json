@@ -28,7 +28,10 @@
     "cancel": "Cancel",
     "alreadyMember": "Already a member of this workspace.",
     "switchedOff": "Guests are switched off in this workspace. An admin can allow them in the workspace settings.",
-    "clearance": "The access level given to the guest is below the level of this channel."
+    "clearance": "The access level given to the guest is below the level of this channel.",
+    "groupLead": "For someone from another company. A guest reads and writes only in this conversation and in the ones they are added to: no pages, no memory, no search, no channels.",
+    "groupHistory": "I understand that they will read everything already said in this conversation and see who takes part in it",
+    "groupFull": "A group conversation has at most 9 people."
   },
   "people": {
     "guests": "Guests",

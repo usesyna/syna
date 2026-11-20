@@ -40,6 +40,14 @@ class MembershipOut(BaseModel):
     joined_at: datetime
 
 
+class ConversationParticipantOut(BaseModel):
+    user_id: uuid.UUID
+    name: str
+    avatar_url: str | None = Field(
+        default=None, description="The person's profile photo, or null for their initials."
+    )
+
+
 class ConversationOut(BaseModel):
     id: uuid.UUID
     workspace_id: uuid.UUID
@@ -56,8 +64,18 @@ class ConversationOut(BaseModel):
     exclude_from_memory: bool = Field(
         description="True when the messages of the conversation are kept out of memory."
     )
+    show_in_all_workspaces: bool = Field(
+        default=False,
+        description="A channel its members also find in the list of every other workspace "
+        "they open. Direct and group conversations always are. Who reads it does not change.",
+    )
     participant_ids: list[uuid.UUID] | None = Field(
         description="Direct and group conversations: the people it is between."
+    )
+    participants: list[ConversationParticipantOut] | None = Field(
+        default=None,
+        description="Only for a direct or group conversation listed outside its own workspace: "
+        "the names of the people in it, which that workspace may not know.",
     )
     created_by_id: uuid.UUID | None
     created_at: datetime
@@ -82,6 +100,10 @@ class ChannelCreate(BaseModel):
     topic: Topic = ""
     description: Description = ""
     exclude_from_memory: bool = False
+    show_in_all_workspaces: bool = Field(
+        default=False,
+        description="Its members also find it in the list of every other workspace they open.",
+    )
 
 
 class DirectOpen(BaseModel):
@@ -97,6 +119,7 @@ class ConversationUpdate(BaseModel):
     topic: Topic | None = None
     description: Description | None = None
     exclude_from_memory: bool | None = None
+    show_in_all_workspaces: bool | None = None
     level_rank: int | None = Field(default=None, ge=0)
     is_private: bool | None = None
     confirm_widening: bool = Field(

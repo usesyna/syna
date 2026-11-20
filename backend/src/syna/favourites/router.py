@@ -19,7 +19,7 @@ from syna.db import SessionDep
 from syna.errors import ApiError, responses
 from syna.favourites.models import Favourite
 from syna.limits import FAVOURITES_MAX
-from syna.messaging.access import readable_conversations
+from syna.messaging.access import readable_conversations, shown_in
 from syna.messaging.models import Conversation
 from syna.pages.models import Page
 from syna.pages.service import breadcrumbs, path_to
@@ -82,6 +82,11 @@ class FavouriteOut(BaseModel):
     path: list[str] = Field(
         default_factory=list,
         description="The titles of the pages above it that the caller can open, from the root.",
+    )
+    workspace_id: uuid.UUID | None = Field(
+        default=None,
+        description="For a conversation of another workspace listed in this one (a direct "
+        "conversation, a channel shown in all workspaces): the workspace it belongs to.",
     )
 
 
@@ -209,10 +214,16 @@ async def _resolve(
             )
 
     if ids["conversation"]:
+        # What the sidebar of the workspace lists, read with the access of each
+        # conversation's own workspace.
         readable = (
-            readable_conversations(principal, workspace_id=workspace_id)
+            readable_conversations(principal)
             .with_only_columns(Conversation.id)
-            .where(Conversation.id.in_(ids["conversation"]), Conversation.archived_at.is_(None))
+            .where(
+                Conversation.id.in_(ids["conversation"]),
+                Conversation.archived_at.is_(None),
+                shown_in(workspace_id),
+            )
         )
         # Reading a channel does not open its project (a guest opens none): its project
         # is named only to who can open it.
@@ -240,6 +251,9 @@ async def _resolve(
                     FavouriteProject(id=conversation.project_id, name=name, slug=slug)
                     if channel and name is not None
                     else None
+                ),
+                workspace_id=(
+                    conversation.workspace_id if conversation.workspace_id != workspace_id else None
                 ),
             )
 

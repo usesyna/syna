@@ -8934,6 +8934,11 @@ export interface components {
       level_rank?: number | null
       /** Name */
       name: string
+      /**
+       * Show In All Workspaces
+       * @description Its members also find it in the list of every other workspace they open.
+       */
+      show_in_all_workspaces?: boolean
       /** Topic */
       topic?: string
     }
@@ -10037,10 +10042,21 @@ export interface components {
        */
       participant_ids: string[] | null
       /**
+       * Participants
+       * @description Only for a direct or group conversation listed outside its own workspace: the names of the people in it, which that workspace may not know.
+       */
+      participants: components['schemas']['ConversationParticipantOut'][] | null
+      /**
        * Project Id
        * @description The project of a channel.
        */
       project_id: string | null
+      /**
+       * Show In All Workspaces
+       * @description A channel its members also find in the list of every other workspace they open. Direct and group conversations always are. Who reads it does not change.
+       * @default false
+       */
+      show_in_all_workspaces: boolean
       /** Topic */
       topic: string
       /**
@@ -10048,6 +10064,21 @@ export interface components {
        * Format: uuid
        */
       workspace_id: string
+    }
+    /** ConversationParticipantOut */
+    ConversationParticipantOut: {
+      /**
+       * Avatar Url
+       * @description The person's profile photo, or null for their initials.
+       */
+      avatar_url: string | null
+      /** Name */
+      name: string
+      /**
+       * User Id
+       * Format: uuid
+       */
+      user_id: string
     }
     /** ConversationUpdate */
     ConversationUpdate: {
@@ -10066,6 +10097,8 @@ export interface components {
       level_rank?: number | null
       /** Name */
       name?: string | null
+      /** Show In All Workspaces */
+      show_in_all_workspaces?: boolean | null
       /** Topic */
       topic?: string | null
     }
@@ -11242,6 +11275,11 @@ export interface components {
        * @description Empty for a direct or group conversation: named by its people.
        */
       title: string
+      /**
+       * Workspace Id
+       * @description For a conversation of another workspace listed in this one (a direct conversation, a channel shown in all workspaces): the workspace it belongs to.
+       */
+      workspace_id: string | null
     }
     /** FavouriteProject */
     FavouriteProject: {
@@ -11497,8 +11535,13 @@ export interface components {
        */
       clearance_rank?: number | null
       /**
+       * Confirm History
+       * @description Required when a group conversation is named: the guests read everything already said in it (without it: 409 `conversation.confirmation_required`).
+       */
+      confirm_history?: boolean
+      /**
        * Conversation Ids
-       * @description The channels the guests join on acceptance.
+       * @description The channels and group conversations the guests join on acceptance.
        */
       conversation_ids: string[]
       /** Emails */

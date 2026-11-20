@@ -4482,6 +4482,11 @@
             "title": "Name",
             "type": "string"
           },
+          "show_in_all_workspaces": {
+            "description": "Its members also find it in the list of every other workspace they open.",
+            "title": "Show In All Workspaces",
+            "type": "boolean"
+          },
           "topic": {
             "maxLength": 250,
             "title": "Topic",
@@ -6945,6 +6950,21 @@
             "description": "Direct and group conversations: the people it is between.",
             "title": "Participant Ids"
           },
+          "participants": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ConversationParticipantOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Only for a direct or group conversation listed outside its own workspace: the names of the people in it, which that workspace may not know.",
+            "title": "Participants"
+          },
           "project_id": {
             "anyOf": [
               {
@@ -6957,6 +6977,12 @@
             ],
             "description": "The project of a channel.",
             "title": "Project Id"
+          },
+          "show_in_all_workspaces": {
+            "default": false,
+            "description": "A channel its members also find in the list of every other workspace they open. Direct and group conversations always are. Who reads it does not change.",
+            "title": "Show In All Workspaces",
+            "type": "boolean"
           },
           "topic": {
             "title": "Topic",
@@ -6979,7 +7005,9 @@
           "topic",
           "description",
           "exclude_from_memory",
+          "show_in_all_workspaces",
           "participant_ids",
+          "participants",
           "created_by_id",
           "created_at",
           "archived_at",
@@ -6989,6 +7017,38 @@
           "can_manage"
         ],
         "title": "ConversationOut",
+        "type": "object"
+      },
+      "ConversationParticipantOut": {
+        "properties": {
+          "avatar_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The person's profile photo, or null for their initials.",
+            "title": "Avatar Url"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "user_id": {
+            "format": "uuid",
+            "title": "User Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_id",
+          "name",
+          "avatar_url"
+        ],
+        "title": "ConversationParticipantOut",
         "type": "object"
       },
       "ConversationUpdate": {
@@ -7056,6 +7116,17 @@
               }
             ],
             "title": "Name"
+          },
+          "show_in_all_workspaces": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Show In All Workspaces"
           },
           "topic": {
             "anyOf": [
@@ -9993,6 +10064,19 @@
             "description": "Empty for a direct or group conversation: named by its people.",
             "title": "Title",
             "type": "string"
+          },
+          "workspace_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For a conversation of another workspace listed in this one (a direct conversation, a channel shown in all workspaces): the workspace it belongs to.",
+            "title": "Workspace Id"
           }
         },
         "required": [
@@ -10004,7 +10088,8 @@
           "conversation_kind",
           "is_private",
           "project",
-          "path"
+          "path",
+          "workspace_id"
         ],
         "title": "FavouriteOut",
         "type": "object"
@@ -10554,8 +10639,13 @@
             "description": "Highest level of the channels a guest may be added to. Defaults to the highest level among the named channels.",
             "title": "Clearance Rank"
           },
+          "confirm_history": {
+            "description": "Required when a group conversation is named: the guests read everything already said in it (without it: 409 `conversation.confirmation_required`).",
+            "title": "Confirm History",
+            "type": "boolean"
+          },
           "conversation_ids": {
-            "description": "The channels the guests join on acceptance.",
+            "description": "The channels and group conversations the guests join on acceptance.",
             "items": {
               "format": "uuid",
               "type": "string"

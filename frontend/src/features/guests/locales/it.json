@@ -28,7 +28,10 @@
     "cancel": "Annulla",
     "alreadyMember": "È già un membro di questo spazio di lavoro.",
     "switchedOff": "Gli ospiti sono disattivati in questo spazio di lavoro. Un amministratore può consentirli dalle impostazioni.",
-    "clearance": "Il livello di accesso dell'ospite è inferiore al livello di questo canale."
+    "clearance": "Il livello di accesso dell'ospite è inferiore al livello di questo canale.",
+    "groupLead": "Per una persona di un'altra azienda. Un ospite legge e scrive solo in questa conversazione e in quelle a cui viene aggiunto: niente pagine, memoria, ricerca o canali.",
+    "groupHistory": "Ho capito che leggerà tutto ciò che è già stato scritto in questa conversazione e vedrà chi ne fa parte",
+    "groupFull": "Una conversazione di gruppo ha al massimo 9 persone."
   },
   "people": {
     "guests": "Ospiti",

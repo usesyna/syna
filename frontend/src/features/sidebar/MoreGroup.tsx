@@ -15,6 +15,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
+import { useWorkspaces } from '@/api/hooks'
 import { Avatar } from '@/components/ui/Avatar'
 import { Count } from '@/components/ui/Badge'
 import { iconSm } from '@/components/ui/icon'
@@ -327,6 +328,10 @@ function HiddenConversations({
 }) {
   const { t } = useTranslation('conversations')
   const people = usePeopleDirectory()
+  const workspaces = useWorkspaces()
+  // A conversation of another workspace opens there.
+  const homeSlug = (conversation: Conversation) =>
+    workspaces.find((entry) => entry.id === conversation.workspace_id)?.slug
   return ids.map((id) => {
     const conversation: Conversation | undefined = value.conversations.get(id)
     if (!conversation) return null
@@ -348,7 +353,7 @@ function HiddenConversations({
           )
         }
         name={name}
-        href={paths.conversation(workspaceSlug, id)}
+        href={paths.conversation(homeSlug(conversation) ?? workspaceSlug, id)}
         count={count}
         countLabel={count ? t('sidebar.unreadCount', { count }) : undefined}
         onShow={() => value.show('conversation', id, name)}

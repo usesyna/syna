@@ -137,6 +137,9 @@ class Conversation(UpdatedAtMixin, Base):
     description: Mapped[str] = mapped_column(Text, server_default="")
     # Messages of an excluded conversation are not mirrored into memory.
     exclude_from_memory: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    # A channel its members also find in the list of every other workspace they open.
+    # Direct and group conversations always are; who reads it does not change.
+    show_in_all_workspaces: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
     # The people who read what the conversation has in the memory (syna.audiences):
     # exactly its members. Given when it becomes private and kept from then on.
     audience_id: Mapped[uuid.UUID | None] = mapped_column()

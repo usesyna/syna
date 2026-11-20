@@ -15,7 +15,7 @@ import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useLocation } from 'react-router'
 import type { Level, Project, Workspace } from '@/api/hooks'
-import { useLevels, useProjects } from '@/api/hooks'
+import { useLevels, useProjects, useWorkspaces } from '@/api/hooks'
 import { defaultLevelKey, levelName } from '@/components/LevelTag'
 import { Avatar } from '@/components/ui/Avatar'
 import { Count } from '@/components/ui/Badge'
@@ -47,6 +47,7 @@ import { SectionToggle } from '@/features/sidebar/SectionToggle'
 import { useBrowseChannels, useConversations } from '../api'
 import type { Conversation } from '../api'
 import { draftKey, useDrafts } from '../composer/drafts'
+import { HomeWorkspaceTag, homeWorkspaceOf } from '../home'
 import { isGuest } from '@/features/guests/access'
 import { useConversationDialogs } from '../manage/dialogs'
 import { conversationTitle, othersOf } from '../names'
@@ -77,6 +78,10 @@ export function ConversationsSection({ workspace }: { workspace: Workspace }) {
   const dialogs = useConversationDialogs()
   const queryClient = useQueryClient()
   const ws = workspace.slug
+  const workspaces = useWorkspaces()
+  // Conversations of other workspaces open there, with their people and levels.
+  const homeOf = (conversation: Conversation) =>
+    homeWorkspaceOf(conversation, workspaces, workspace.id)
   const tGuests = useTranslation('guests').t
   const guest = isGuest(workspace)
   const canCreate = workspace.role !== 'viewer' && !guest
@@ -128,17 +133,20 @@ export function ConversationsSection({ workspace }: { workspace: Workspace }) {
     const muted = conversation.membership?.muted
     const hasDraft = drafts.has(draftKey(conversation.id))
     const current = conversation.id === currentId
+    const home = homeOf(conversation)
+    const mark = home ? <HomeWorkspaceTag workspace={home} /> : null
     return (
       <ArrangedRow key={conversation.id} group={group} id={conversation.id} name={label}>
         {(handle, yields) => (
           <Link
             {...handle}
-            to={paths.conversation(ws, conversation.id)}
+            to={paths.conversation(home?.slug ?? ws, conversation.id)}
             aria-current={current ? 'page' : undefined}
             onPointerEnter={() => prefetch(conversation.id)}
             onFocus={() => prefetch(conversation.id)}
             aria-label={[
               label,
+              home ? t('elsewhere.in', { name: home.name }) : '',
               count ? t('sidebar.unreadCount', { count }) : unread ? t('sidebar.unread') : '',
               hasDraft ? t('sidebar.draft') : '',
               muted ? t('sidebar.muted') : '',
@@ -154,10 +162,11 @@ export function ConversationsSection({ workspace }: { workspace: Workspace }) {
             )}
           >
             {icon}
-            {badge ? (
+            {badge || mark ? (
               <span className="flex min-w-0 flex-1 items-center gap-1">
                 <span className="min-w-0 truncate">{label}</span>
                 {badge}
+                {mark}
               </span>
             ) : (
               <span className="min-w-0 flex-1 truncate">{label}</span>
@@ -186,15 +195,19 @@ export function ConversationsSection({ workspace }: { workspace: Workspace }) {
   const directRow = (conversation: Conversation, group: ConversationGroup) => {
     const others = othersOf(conversation, people.me)
     const title = conversationTitle(conversation, people, t)
+    // Presence and status are known for the people of this workspace only.
+    const here = !homeOf(conversation)
     const icon =
       others.length === 1 ? (
         <span className="relative inline-flex">
           <Avatar name={title} userId={others[0]} size="xs" decorative />
-          <PresenceDot
-            presence={people.presence(others[0]!)}
-            paused={Boolean(people.paused(others[0]!))}
-            className="absolute -right-0.5 -bottom-0.5 size-1.75"
-          />
+          {here ? (
+            <PresenceDot
+              presence={people.presence(others[0]!)}
+              paused={Boolean(people.paused(others[0]!))}
+              className="absolute -right-0.5 -bottom-0.5 size-1.75"
+            />
+          ) : null}
         </span>
       ) : others.length === 0 ? (
         <SquarePen aria-hidden className={iconSm} />
@@ -203,7 +216,7 @@ export function ConversationsSection({ workspace }: { workspace: Workspace }) {
           {others.length + 1}
         </span>
       )
-    const status = others.length === 1 ? people.status(others[0]!) : null
+    const status = others.length === 1 && here ? people.status(others[0]!) : null
     return row(
       conversation,
       icon,

@@ -6,6 +6,7 @@ import { errorMessage } from '@/api/errors'
 import { CopyField } from '@/components/CopyField'
 import { FormAlert } from '@/components/FormAlert'
 import { Button } from '@/components/ui/Button'
+import { Checkbox } from '@/components/ui/Checkbox'
 import { FormField } from '@/components/ui/FormField'
 import { Textarea } from '@/components/ui/Input'
 import { isApiError } from '@/api/client'
@@ -18,6 +19,7 @@ function inviteProblem(error: unknown, t: TFunction<'guests'>): string {
   if (isApiError(error)) {
     if (error.code === 'guest.not_allowed') return t('invite.switchedOff')
     if (error.code === 'guest.clearance_below_channel') return t('invite.clearance')
+    if (error.code === 'conversation.too_many_participants') return t('invite.groupFull')
     if (error.code === 'guest.not_allowed_for_you' || error.status === 403) {
       return t('invite.notAllowed')
     }
@@ -25,7 +27,10 @@ function inviteProblem(error: unknown, t: TFunction<'guests'>): string {
   return errorMessage(error)
 }
 
-/** Invites guests to one channel, saying what they will reach before and what to send after. */
+/**
+ * Invites guests to one channel or group conversation, saying what they will reach before and
+ * what to send after.
+ */
 export function InviteGuests({
   conversation,
   onClose,
@@ -35,8 +40,11 @@ export function InviteGuests({
 }) {
   const { t } = useTranslation('guests')
   const invite = useInviteGuests(conversation.workspace_id, conversation.id)
+  const group = conversation.kind === 'group'
   // The audience of the channel as it counts today, guests included.
-  const audience = useAudiencePreview(conversation.id, {})
+  const audience = useAudiencePreview(conversation.id, group ? null : {})
+  // In a group, the guests read everything already said: who invites them confirms it.
+  const [understood, setUnderstood] = useState(false)
   const [text, setText] = useState('')
   const [empty, setEmpty] = useState(false)
   const [result, setResult] = useState<GuestInvites | null>(null)
@@ -45,8 +53,8 @@ export function InviteGuests({
   function submit(event: FormEvent) {
     event.preventDefault()
     setEmpty(emails.length === 0)
-    if (!emails.length) return
-    invite.mutate(emails, { onSuccess: setResult })
+    if (!emails.length || (group && !understood)) return
+    invite.mutate({ emails, confirmHistory: group && understood }, { onSuccess: setResult })
   }
 
   if (result) {
@@ -82,8 +90,8 @@ export function InviteGuests({
   return (
     <form onSubmit={submit} noValidate className="grid gap-4">
       <h3 className="text-sm font-semibold">{t('invite.title')}</h3>
-      <p className="text-sm text-fg-muted">{t('invite.lead')}</p>
-      {audience.data ? (
+      <p className="text-sm text-fg-muted">{group ? t('invite.groupLead') : t('invite.lead')}</p>
+      {!group && audience.data ? (
         <p className="rounded-md bg-subtle px-3 py-2 text-sm text-fg-muted">
           {t('invite.reach', {
             name: conversation.name ?? '',
@@ -105,8 +113,21 @@ export function InviteGuests({
           spellCheck={false}
         />
       </FormField>
+      {group ? (
+        <Checkbox
+          checked={understood}
+          onCheckedChange={(value) => setUnderstood(value === true)}
+          className="items-start text-sm [&>button]:mt-0.5"
+          label={t('invite.groupHistory')}
+        />
+      ) : null}
       <div className="flex gap-2">
-        <Button type="submit" variant="primary" loading={invite.isPending}>
+        <Button
+          type="submit"
+          variant="primary"
+          loading={invite.isPending}
+          disabled={group && !understood}
+        >
           {t('invite.submit')}
         </Button>
         <Button type="button" variant="ghost" onClick={onClose}>

@@ -29,6 +29,12 @@ stream (replay included) and its outgoing events.
 Forward checks (what a caller reaches): :func:`readable_conversations`,
 :func:`get_access`, :func:`require_access`. Reverse lookup (who reaches a
 conversation, for realtime delivery and notifications): :func:`readers`.
+
+Every conversation belongs to one workspace, whose access decides who reads it.
+Its members also find it listed in the other workspaces they open when it is a
+direct or group conversation, or a channel shown in all workspaces
+(:func:`shown_in`): that only places it in a list, and the access stays that of
+its own workspace.
 """
 
 import uuid
@@ -178,6 +184,26 @@ def readable_conversations(
         # A token without the conversations option: none, public channels included.
         stmt = stmt.where(false())
     return stmt
+
+
+def shown_in(workspace_id: uuid.UUID) -> ColumnElement[bool]:
+    """The conversations listed in a workspace, among those of :func:`readable_conversations`
+    read without a workspace: its own, and the ones of other workspaces that their members
+    find everywhere (direct and group conversations, channels shown in all workspaces).
+
+    Being listed elsewhere changes nothing of who reads a conversation: the rows are those
+    the access of each conversation's own workspace gives.
+    """
+    return or_(
+        Conversation.workspace_id == workspace_id,
+        and_(
+            ConversationMember.id.is_not(None),
+            or_(
+                Conversation.kind != ConversationKind.CHANNEL,
+                Conversation.show_in_all_workspaces,
+            ),
+        ),
+    )
 
 
 def access_from_row(principal: Principal, row: Row) -> ConversationAccess:

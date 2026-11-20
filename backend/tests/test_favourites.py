@@ -89,6 +89,7 @@ async def test_favourites_keep_the_order_they_were_added_in(world: World) -> Non
         "is_private": None,
         "project": {"id": world.general, "name": "General", "slug": "general"},
         "path": [],
+        "workspace_id": None,
     }
     channel = await add(world.editor, world.acme, "conversation", launch["id"])
     assert (channel["conversation_kind"], channel["is_private"]) == ("channel", False)
@@ -478,3 +479,32 @@ async def test_two_additions_at_once_never_pass_the_limit(
     assert sorted(answer.status_code for answer in answers) == [201, 409]
     mine = select(func.count()).where(Favourite.user_id == world.editor.id)
     assert await db.scalar(mine) == FAVOURITES_MAX
+
+
+async def test_favourites_take_the_conversations_listed_in_the_workspace(world: World) -> None:
+    direct = await open_direct(world.editor, world.acme, world.owner)
+    hidden = await create_channel(world.editor, world.general, "launch")
+    shown = await create_channel(
+        world.editor, world.general, "partners", show_in_all_workspaces=True
+    )
+    url = f"/workspaces/{world.other}/favourites"
+
+    for conversation in (direct, shown):
+        response = await world.editor.client.post(
+            url, json={"kind": "conversation", "target_id": conversation["id"]}
+        )
+        assert response.status_code == 201, response.text
+        assert response.json()["workspace_id"] == world.acme
+        # A channel of another workspace never names its project there.
+        assert response.json()["project"] is None
+    response = await world.editor.client.post(
+        url, json={"kind": "conversation", "target_id": hidden["id"]}
+    )
+    assert response.status_code == 404
+
+    # Turned off, the channel leaves the favourites of Other until it is shown again.
+    await world.editor.client.patch(
+        f"/conversations/{shown['id']}", json={"show_in_all_workspaces": False}
+    )
+    items = (await world.editor.client.get(url)).json()["items"]
+    assert [item["target_id"] for item in items] == [direct["id"]]

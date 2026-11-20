@@ -491,3 +491,69 @@ async def test_acceptance_grants_nothing_once_guests_are_off_or_the_inviter_cann
     )
     assert demoted.status_code == 200, demoted.text
     await _no_longer_valid(api, token, "b@partner.example.com")
+
+
+# --- Group conversations ----------------------------------------------------------
+
+
+async def test_a_guest_is_invited_to_a_group_conversation(api: Api, world: World) -> None:
+    group = await open_direct(world.owner, world.acme, world.editor, world.admin)
+    await post(world.editor, group, "before the guest")
+    email = "gina@partner.example.com"
+    body = {"emails": [email], "conversation_ids": [group["id"]]}
+
+    # The history goes to someone outside: confirmed, by who may bring guests in.
+    response = await world.owner.client.post(f"/workspaces/{world.acme}/guests", json=body)
+    assert response.status_code == 409
+    assert response.json()["code"] == "conversation.confirmation_required"
+    assert response.json()["params"]["messages"] == 1
+    response = await world.editor.client.post(
+        f"/workspaces/{world.acme}/guests", json={**body, "confirm_history": True}
+    )
+    assert response.status_code == 403
+
+    guest = await invite_guest(api, world.owner, world.acme, email, group, confirm_history=True)
+    mine = await my_conversations(guest, world.acme)
+    assert group["id"] in mine
+    assert str(guest.id) in mine[group["id"]]["participant_ids"]
+    response = await guest.client.get(f"/conversations/{group['id']}/messages")
+    assert response.status_code == 200
+    assert "before the guest" in [item["body"] for item in response.json()["items"]]
+    # The people of the group are now the guest's contacts, and nobody else.
+    contacts = await guest.client.get(f"/workspaces/{world.acme}/contacts")
+    assert {item["user_id"] for item in contacts.json()} == {
+        str(guest.id),
+        str(world.owner.id),
+        str(world.editor.id),
+        str(world.admin.id),
+    }
+
+
+async def test_a_direct_conversation_takes_no_guest_invitation(world: World) -> None:
+    direct = await open_direct(world.owner, world.acme, world.editor)
+    response = await world.owner.client.post(
+        f"/workspaces/{world.acme}/guests",
+        json={
+            "emails": ["gina@partner.example.com"],
+            "conversation_ids": [direct["id"]],
+            "confirm_history": True,
+        },
+    )
+    assert response.status_code == 422
+    assert response.json()["code"] == "guest.not_a_channel"
+
+
+async def test_a_full_group_takes_no_guest(api: Api, world: World) -> None:
+    people = [await api.join(world.owner, world.acme, f"p{i}@example.com") for i in range(7)]
+    group = await open_direct(world.owner, world.acme, world.editor, *people)
+    assert len(group["participant_ids"]) == 9
+    response = await world.owner.client.post(
+        f"/workspaces/{world.acme}/guests",
+        json={
+            "emails": ["gina@partner.example.com"],
+            "conversation_ids": [group["id"]],
+            "confirm_history": True,
+        },
+    )
+    assert response.status_code == 422
+    assert response.json()["code"] == "conversation.too_many_participants"

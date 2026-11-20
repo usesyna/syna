@@ -6,7 +6,13 @@ import { refreshMyStatus } from '@/features/account/status/api'
 import type { Contact } from '@/features/guests/api'
 import { useRealtime } from '@/api/RealtimeProvider'
 import { addLine, settleInvocation } from './commands/ephemeral'
-import { conversationKeys, findListed, patchConversation, removeConversation } from './api'
+import {
+  conversationKeys,
+  findListed,
+  patchConversation,
+  removeConversation,
+  shownEverywhere,
+} from './api'
 import type { Conversation, Message, NotifyLevel, PresenceEntry, UserStatus } from './api'
 import {
   inThread,
@@ -22,7 +28,9 @@ import type { ThreadState, ThreadSummary, Timeline } from './timeline'
 /*
  * Keeps the conversation caches in step with the realtime stream (backend
  * syna.messaging lists the events). Mounted once per workspace, by the
- * conversations section of the sidebar.
+ * conversations section of the sidebar. The list of a workspace also holds the
+ * conversations of other workspaces shown everywhere: a change to a conversation is
+ * applied to every list that holds it.
  */
 
 // --- What is on screen ------------------------------------------------------
@@ -211,7 +219,7 @@ export function useMessagingEvents(workspaceId: string, me: string) {
     // A system line never counts as unread.
     const counts =
       inTimeline(message) && !mine && !message.system && !isReading(message.conversation_id)
-    patchConversation(queryClient, workspaceId, message.conversation_id, (conversation) => ({
+    patchConversation(queryClient, null, message.conversation_id, (conversation) => ({
       ...conversation,
       last_seq: Math.max(conversation.last_seq, message.seq),
       last_message_at: message.created_at,
@@ -296,7 +304,7 @@ export function useMessagingEvents(workspaceId: string, me: string) {
     unread_count: number
     mention_count: number
   }>('read.updated', (state) => {
-    patchConversation(queryClient, workspaceId, state.conversation_id, (conversation) => ({
+    patchConversation(queryClient, null, state.conversation_id, (conversation) => ({
       ...conversation,
       membership: conversation.membership
         ? {
@@ -313,7 +321,7 @@ export function useMessagingEvents(workspaceId: string, me: string) {
   useRealtime<{ conversation_id: string; notify: NotifyLevel; muted: boolean }>(
     'preferences.updated',
     (data) => {
-      patchConversation(queryClient, workspaceId, data.conversation_id, (conversation) => ({
+      patchConversation(queryClient, null, data.conversation_id, (conversation) => ({
         ...conversation,
         membership: conversation.membership
           ? { ...conversation.membership, notify: data.notify, muted: data.muted }
@@ -324,7 +332,7 @@ export function useMessagingEvents(workspaceId: string, me: string) {
 
   useRealtime<{ kind: string; conversation_id: string }>('notification.created', (data) => {
     if (data.kind === 'mention' && !isReading(data.conversation_id)) {
-      patchConversation(queryClient, workspaceId, data.conversation_id, (conversation) => ({
+      patchConversation(queryClient, null, data.conversation_id, (conversation) => ({
         ...conversation,
         membership: conversation.membership
           ? {
@@ -341,9 +349,10 @@ export function useMessagingEvents(workspaceId: string, me: string) {
   })
 
   useRealtime<{ conversation: Conversation }>('conversation.created', ({ conversation }) => {
-    if (conversation.workspace_id !== workspaceId) return
+    const here = conversation.workspace_id === workspaceId
+    if (!here && !shownEverywhere(conversation)) return
     void queryClient.invalidateQueries({ queryKey: listKey })
-    void queryClient.invalidateQueries({ queryKey: conversationKeys.browse(workspaceId) })
+    if (here) void queryClient.invalidateQueries({ queryKey: conversationKeys.browse(workspaceId) })
   })
 
   useRealtime<{ conversation: Conversation }>('conversation.updated', ({ conversation }) => {
@@ -352,6 +361,11 @@ export function useMessagingEvents(workspaceId: string, me: string) {
       membership: current.membership,
       can_manage: current.can_manage,
     }))
+    // Shown in all workspaces, or no longer: the list of this one changes.
+    const elsewhere = conversation.workspace_id !== workspaceId
+    if (elsewhere && Boolean(known(conversation.id)) !== shownEverywhere(conversation)) {
+      void queryClient.invalidateQueries({ queryKey: listKey })
+    }
     void queryClient.invalidateQueries({ queryKey: conversationKeys.browse(workspaceId) })
   })
 
@@ -375,8 +389,9 @@ export function useMessagingEvents(workspaceId: string, me: string) {
   })
 
   useRealtime<{ workspace_id: string }>('access.changed', (data) => {
-    if (data.workspace_id !== workspaceId) return
+    // Conversations of other workspaces listed here follow the access of their own.
     void queryClient.invalidateQueries({ queryKey: listKey })
+    if (data.workspace_id !== workspaceId) return
     void queryClient.invalidateQueries({ queryKey: conversationKeys.browse(workspaceId) })
   })
 

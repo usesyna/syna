@@ -649,5 +649,12 @@
       "above_ceiling": "I can't answer in this conversation: its confidentiality level is above what this workspace allows to send to a language model.",
       "sources_changed": "I can't answer in this conversation: who reads it, or what they can read, changed while I was answering. Ask again."
     }
+  },
+  "elsewhere": {
+    "in": "In {{name}}",
+    "option": "Show in all members' workspaces",
+    "optionHelp": "Its members also find it among the conversations of the other workspaces they open, marked with this workspace. Who can read it doesn't change.",
+    "shown": "Shown in all members' workspaces",
+    "hidden": "Shown in this workspace only"
   }
 }
