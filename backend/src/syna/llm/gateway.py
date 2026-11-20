@@ -10,7 +10,7 @@ import anyio
 
 from syna.db import SessionLocal
 from syna.llm import config, middleware, providers
-from syna.llm.providers import CompletionRequest
+from syna.llm.providers import CompletionRequest, ToolInput
 from syna.llm.settings import resolve
 from syna.llm.types import (
     Completion,
@@ -163,9 +163,11 @@ async def _stream_events(
 
     A stream that fails midway, or that its reader stops (a client that went
     away, a cancelled task), is recorded with an estimate of what was sent and
-    received; a refusal before anything came back is not.
+    received, the arguments of tool calls included; a refusal before anything
+    came back is not.
     """
     parts: list[str] = []
+    tool_input: list[str] = []
     recorded, cancelled = False, False
     try:
         async for event in providers.stream(model_config, request):
@@ -174,6 +176,8 @@ async def _stream_events(
                 recorded = True
                 await _record(call, Usage(event.model, event.input_tokens, event.output_tokens))
                 yield completion
+            elif isinstance(event, ToolInput):
+                tool_input.append(event.fragment)
             else:
                 parts.append(event)
                 yield event
@@ -181,9 +185,10 @@ async def _stream_events(
         cancelled = True
         raise
     finally:
-        if not recorded and (parts or cancelled):
+        if not recorded and (parts or tool_input or cancelled):
             recorded = True
-            await _record(call, _estimate(model_config.model, request, "".join(parts)))
+            output = "".join(parts) + "".join(tool_input)
+            await _record(call, _estimate(model_config.model, request, output))
 
 
 async def stream(

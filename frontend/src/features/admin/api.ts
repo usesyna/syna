@@ -1,4 +1,4 @@
-import { keepPreviousData, useQuery } from '@tanstack/react-query'
+import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import { api, unwrap } from '@/api/client'
 import type { Schemas } from '@/api/client'
 
@@ -14,8 +14,8 @@ export const adminKeys = {
   usage: (days: number) => ['instance', 'usage', days] as const,
   providers: ['instance', 'identity-providers'] as const,
   allFeedback: ['instance', 'mcp-feedback'] as const,
-  feedback: (kind: FeedbackKind | undefined, done: boolean | undefined, limit: number) =>
-    ['instance', 'mcp-feedback', kind, done, limit] as const,
+  feedback: (kind: FeedbackKind | undefined, done: boolean | undefined) =>
+    ['instance', 'mcp-feedback', kind, done] as const,
 }
 
 export function useInstanceUsers(limit: number) {
@@ -49,17 +49,24 @@ export function useIdentityProviders() {
 }
 
 /** What agents reported with `give_feedback`; `kind` and `done` narrow the list. */
-export function useMcpFeedback(
-  kind: FeedbackKind | undefined,
-  done: boolean | undefined,
-  limit: number,
-) {
-  return useQuery({
-    queryKey: adminKeys.feedback(kind, done, limit),
-    queryFn: () =>
+// Reports read at a time; the endpoint answers at most 200.
+export const FEEDBACK_PAGE = 50
+
+/** The reports, newest first, a page at a time. */
+export function useMcpFeedback(kind: FeedbackKind | undefined, done: boolean | undefined) {
+  return useInfiniteQuery({
+    queryKey: adminKeys.feedback(kind, done),
+    initialPageParam: 0,
+    queryFn: ({ pageParam }) =>
       unwrap(
-        api.GET('/api/v1/instance/mcp-feedback', { params: { query: { kind, done, limit } } }),
+        api.GET('/api/v1/instance/mcp-feedback', {
+          params: { query: { kind, done, limit: FEEDBACK_PAGE, offset: pageParam } },
+        }),
       ),
+    getNextPageParam: (last, pages) => {
+      const loaded = pages.reduce((sum, page) => sum + page.items.length, 0)
+      return loaded < last.total ? loaded : undefined
+    },
     placeholderData: keepPreviousData,
   })
 }

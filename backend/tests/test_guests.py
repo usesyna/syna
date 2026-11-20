@@ -5,17 +5,22 @@ success only on an explicit allow-list: authentication and their own account,
 the conversations, the notifications and the instance description.
 """
 
+import asyncio
 import uuid
 
 import pytest
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import permissions
+from syna.auth.models import User
 from syna.auth.principal import _guest_endpoints
 from syna.messaging import access as conversation_access
-from syna.messaging.models import Conversation
+from syna.messaging import conversations as conversations_service
+from syna.messaging.models import Conversation, ConversationMember
 
 from .bot_support import install_bot
-from .conftest import PASSWORD, Actor, Api, World
+from .conftest import PASSWORD, Actor, Api, World, wait_until_blocked
 from .messaging import add_member, create_channel, my_conversations, open_direct, post
 from .route_walk import api_routes
 
@@ -557,3 +562,46 @@ async def test_a_full_group_takes_no_guest(api: Api, world: World) -> None:
     )
     assert response.status_code == 422
     assert response.json()["code"] == "conversation.too_many_participants"
+
+
+@pytest.mark.parametrize("kind", ["channel", "group"])
+async def test_acceptance_waits_for_the_inviter_leaving_and_grants_nothing(
+    api: Api, world: World, db: AsyncSession, kind: str
+) -> None:
+    if kind == "channel":
+        inviter, stays = world.admin, {world.owner.id}
+        conversation = await create_channel(inviter, world.general, "inner", is_private=True)
+        assert (await add_member(inviter, conversation, world.owner)).status_code == 200
+    else:
+        inviter, stays = world.owner, {world.editor.id, world.admin.id}
+        conversation = await open_direct(inviter, world.acme, world.editor, world.admin)
+    email = "gina@partner.example.com"
+    response = await inviter.client.post(
+        f"/workspaces/{world.acme}/guests",
+        json={"emails": [email], "conversation_ids": [conversation["id"]], "confirm_history": True},
+    )
+    assert response.status_code == 201, response.text
+    token = response.json()["invites"][0]["token"]
+    # The inviter leaves while the acceptance arrives, after its first check.
+    access = await conversation_access.require_access(
+        db, inviter.principal, uuid.UUID(conversation["id"])
+    )
+    await conversations_service.remove_member(db, access, inviter.id)
+    client = api.client()
+    request = asyncio.create_task(
+        client.post(f"/auth/invites/{token}/accept", json={"name": "Gina", "password": PASSWORD})
+    )
+    await wait_until_blocked(request)
+    await db.commit()
+    accepted = await request
+
+    assert accepted.status_code == 404, accepted.text
+    assert accepted.json()["code"] == "invite.not_found"
+    assert accepted.json()["detail"] == "This invitation is no longer valid"
+    assert await db.scalar(select(User.id).where(User.email == email)) is None
+    members = await db.scalars(
+        select(ConversationMember.user_id).where(
+            ConversationMember.conversation_id == uuid.UUID(conversation["id"])
+        )
+    )
+    assert set(members) == stays

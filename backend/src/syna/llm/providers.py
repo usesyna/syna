@@ -56,6 +56,15 @@ class CompletionRequest:
     tool_choice: ToolChoice | None = None
 
 
+@dataclass(frozen=True, slots=True)
+class ToolInput:
+    """A fragment of the arguments of a tool call while a stream runs: output of the model
+    that is not text for the reader, counted when the stream ends without the provider's
+    numbers."""
+
+    fragment: str
+
+
 # How model servers refuse tools ("does not support tools", "tools are not supported",
 # "requires --enable-auto-tool-choice", "requires --jinja").
 _TOOLS_WORD = re.compile(r"\b(tools?|tool_choice|function[ _]?call(ing|s)?)\b", re.IGNORECASE)
@@ -342,8 +351,8 @@ async def complete(config: ModelConfig, request: CompletionRequest) -> Completio
 
 async def stream(
     config: ModelConfig, request: CompletionRequest
-) -> AsyncIterator[str | Completion]:
-    """Text deltas, then the final :class:`Completion`."""
+) -> AsyncIterator[str | ToolInput | Completion]:
+    """Text deltas and fragments of tool arguments, then the final :class:`Completion`."""
     try:
         if config.provider == "anthropic":
             async with (
@@ -352,8 +361,13 @@ async def stream(
                     **_anthropic_params(config, request, DEFAULT_STREAM_MAX_TOKENS)
                 ) as events,
             ):
-                async for text in events.text_stream:
-                    yield text
+                async for event in events:
+                    if event.type != "content_block_delta":
+                        continue
+                    if event.delta.type == "text_delta":
+                        yield event.delta.text
+                    elif event.delta.type == "input_json_delta":
+                        yield ToolInput(event.delta.partial_json)
                 message = await events.get_final_message()
             yield _anthropic_completion(message)
             return
@@ -381,6 +395,8 @@ async def stream(
                         if piece.function is not None:
                             call["name"] = call["name"] or piece.function.name or ""
                             call["arguments"] += piece.function.arguments or ""
+                            if piece.function.arguments:
+                                yield ToolInput(piece.function.arguments)
     except _SDK_ERRORS as exc:
         raise _error(exc, request) from exc
     tool_calls = tuple(

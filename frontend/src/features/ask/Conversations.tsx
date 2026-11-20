@@ -69,7 +69,6 @@ export function Conversations({
   const queryClient = useQueryClient()
   const notify = useToast()
   const [search, setSearch] = useState('')
-  const list = useConversations(useDebouncedValue(search, 250))
   const workspaces = useWorkspaces()
   const label = useWorkspaceLabel()
   // A conversation opens in its own workspace; one asked of every workspace, here.
@@ -80,6 +79,7 @@ export function Conversations({
   // Conversations of one workspace, or of all; a filter on a workspace left behind shows all.
   const [chosen, setFilter] = useState(ALL)
   const filter = workspaces.some((item) => item.id === chosen) ? chosen : ALL
+  const list = useConversations(useDebouncedValue(search, 250), filter === ALL ? undefined : filter)
   const timers = useRef(new Map<string, number>())
 
   // Deletions still waiting for their undo window happen when the column goes away.
@@ -133,6 +133,7 @@ export function Conversations({
   }
 
   const needle = search.trim().toLocaleLowerCase()
+  // The server filters by workspace; while the previous list is still shown, so does this.
   const items = (list.data?.items ?? []).filter(
     (item) => !hidden.has(item.id) && (filter === ALL || item.workspace_id === filter),
   )

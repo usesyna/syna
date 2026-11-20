@@ -89,6 +89,30 @@ async def test_a_channel_is_listed_elsewhere_only_with_its_option(world: World) 
     assert channel["id"] in await listed(world.editor, world.acme)
 
 
+async def test_a_personal_workspace_lists_the_conversations_shown_everywhere(
+    world: World,
+) -> None:
+    [personal] = [
+        item
+        for item in (await world.editor.client.get("/workspaces")).json()
+        if item["kind"] == "personal"
+    ]
+    direct = await open_direct(world.editor, world.acme, world.owner)
+    group = await open_direct(world.editor, world.acme, world.owner, world.admin)
+    shown = await create_channel(
+        world.editor, world.general, "partners", show_in_all_workspaces=True
+    )
+    kept = await create_channel(world.editor, world.general, "launch")
+
+    elsewhere = await listed(world.editor, personal["id"])
+    assert set(elsewhere) == {direct["id"], group["id"], shown["id"]}
+    assert {row["workspace_id"] for row in elsewhere.values()} == {world.acme}
+    assert kept["id"] not in elsewhere
+    # Nobody else is in a personal workspace: nobody else lists it.
+    response = await world.owner.client.get(f"/workspaces/{personal['id']}/conversations")
+    assert response.status_code == 404
+
+
 async def test_who_lost_the_clearance_of_a_channel_finds_it_nowhere(world: World) -> None:
     channel = await create_channel(
         world.editor, world.general, "launch", show_in_all_workspaces=True

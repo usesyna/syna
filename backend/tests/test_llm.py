@@ -1161,6 +1161,86 @@ async def test_content_blocks_count_in_the_estimate_of_a_stream_that_fails(
     assert row.input_tokens >= 100
 
 
+class _CutOff(httpx2.AsyncByteStream):
+    """A response body that ends with the connection lost."""
+
+    def __init__(self, body: bytes) -> None:
+        self.body = body
+
+    async def __aiter__(self):
+        yield self.body
+        raise httpx2.RemoteProtocolError("peer closed connection")
+
+
+# What the model wrote of the arguments of a tool call when the connection was lost.
+PARTIAL_ARGUMENTS = '{"query": "the open risks of the launch and who owns ea'
+
+
+def _tool_call_cut_off(request: httpx2.Request) -> httpx2.Response:
+    body = json.loads(request.content)
+    if request.url.path.endswith("/messages"):
+        start = {
+            "id": "msg_1",
+            "type": "message",
+            "role": "assistant",
+            "model": body["model"],
+            "content": [],
+            "stop_reason": None,
+            "stop_sequence": None,
+            "usage": {"input_tokens": 1000, "output_tokens": 1},
+        }
+        use = {"type": "tool_use", "id": "toolu_1", "name": "search", "input": {}}
+        delta = {"type": "input_json_delta", "partial_json": PARTIAL_ARGUMENTS}
+        events = [
+            {"type": "message_start", "message": start},
+            {"type": "content_block_start", "index": 0, "content_block": use},
+            {"type": "content_block_delta", "index": 0, "delta": delta},
+        ]
+        named = True
+    else:
+        chunk = {"id": "c1", "object": "chat.completion.chunk", "created": 1, "model": "m"}
+        call = {"index": 0, "id": "call_a", "type": "function", "function": {"name": "search"}}
+        pieces = [call, {"index": 0, "function": {"arguments": PARTIAL_ARGUMENTS}}]
+        events = [
+            {**chunk, "choices": [{"index": 0, "delta": {"tool_calls": [piece]}}]}
+            for piece in pieces
+        ]
+        named = False
+    content = sse(events, named=named).removesuffix(b"data: [DONE]\n\n")
+    return httpx2.Response(
+        200, headers={"content-type": "text/event-stream"}, stream=_CutOff(content)
+    )
+
+
+@pytest.mark.parametrize("provider", ["anthropic", "openai"])
+async def test_a_stream_of_tool_calls_cut_off_records_an_estimate_of_their_arguments(
+    world: World,
+    environment,
+    monkeypatch: pytest.MonkeyPatch,
+    db: AsyncSession,
+    provider: str,
+) -> None:
+    environment(**{f"{provider}_api_key": "sk-test"})
+    monkeypatch.setattr(providers, "transport", httpx2.MockTransport(_tool_call_cut_off))
+    stream = await llm.stream(
+        [llm.Message("user", "Open risks?")],
+        feature="ask.agent",
+        max_level_rank=0,
+        workspace_id=uuid.UUID(world.acme),
+        tools=[SEARCH],
+    )
+
+    with pytest.raises((llm.ProviderError, httpx2.RemoteProtocolError)):
+        async for _ in stream:
+            pass
+    await stream.aclose()
+
+    # No text came back and the provider gave no numbers: the arguments count as output.
+    [row] = await ledger(db)
+    assert (row.feature, row.operation) == ("ask.agent", "completion")
+    assert row.output_tokens >= len(PARTIAL_ARGUMENTS) // 3
+
+
 async def test_which_models_support_tools(world: World, environment) -> None:
     environment(anthropic_api_key="sk-ant", openai_api_key="sk-openai")
     assert llm.supports_tools(llm_config.instance_config("chat"))

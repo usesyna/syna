@@ -21,17 +21,24 @@ export const askKeys = {
 }
 
 // The list endpoint returns at most 100 at a time: enough for the side column;
-// its search is done by the server, over every title.
+// its search and its workspace filter are done by the server, over every conversation.
 const CONVERSATIONS = 100
 
-export function useConversations(search = '') {
+/** The person's conversations; of one workspace when `workspaceId` is given. */
+export function useConversations(search = '', workspaceId?: string) {
   const q = search.trim()
   return useQuery({
-    queryKey: [...askKeys.conversations, { q }],
+    queryKey: [...askKeys.conversations, { q, workspaceId: workspaceId ?? null }],
     queryFn: () =>
       unwrap(
         api.GET('/api/v1/ask/conversations', {
-          params: { query: { limit: CONVERSATIONS, ...(q ? { q } : {}) } },
+          params: {
+            query: {
+              limit: CONVERSATIONS,
+              ...(q ? { q } : {}),
+              ...(workspaceId ? { workspace_id: workspaceId } : {}),
+            },
+          },
         }),
       ),
     placeholderData: keepPreviousData,
