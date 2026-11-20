@@ -4,8 +4,8 @@ from typing import Any, Literal
 
 from pydantic import AwareDatetime, BaseModel, Field
 
-from syna.pages.models import PageKind
 from syna.instance.settings import FontPair, Palette
+from syna.pages.models import PageKind
 from syna.pages.schemas import CoverToken
 from syna.sharing.models import SuspendReason
 
