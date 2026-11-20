@@ -174,6 +174,19 @@
     "level": "Level",
     "floor": "Levels below what it was made from are not offered."
   },
+  "answerActions": {
+    "label": "Save as a page, task or fact",
+    "title": "From this answer",
+    "savePage": "Save as page",
+    "createTask": "Create a task",
+    "pickDatabase": "In the database",
+    "loading": "Loading…",
+    "noDatabase": "No database you can open",
+    "addFact": "Add as a fact",
+    "failed": "This answer could not be saved",
+    "unavailable": "This answer relies on something you can no longer read in full.",
+    "refused": "It cannot go there without letting more people read what the answer was written from."
+  },
   "sources": {
     "title": "Sources",
     "reading": "Sources being read",

@@ -74,6 +74,7 @@ function renderThread() {
     isAdmin: false,
     seesHealth: false,
     logs: false,
+    answerActions: null,
     onAskAgain: vi.fn(),
     onRephrase: vi.fn(),
     onWiden: vi.fn(),

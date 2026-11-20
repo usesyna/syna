@@ -26,6 +26,8 @@ import { cn } from '@/lib/cn'
 import { paths } from '@/lib/paths'
 import { useToast } from '@/lib/toast'
 import { AgentSteps } from './AgentSteps'
+import { AnswerActions } from './AnswerActions'
+import type { AnswerActionsTarget } from './AnswerActions'
 import { AnswerText } from './AnswerText'
 import { citedNumbers, plainAnswer } from './answer'
 import type { AskProposal, AskSource, AskTurn, Vote } from './api'
@@ -62,6 +64,8 @@ export interface TurnContext {
   seesHealth: boolean
   /** Whether a question that ends unanswered here is logged. */
   logs: boolean
+  /** Where an answer can be saved as a page, a task or a fact; null when it cannot. */
+  answerActions: AnswerActionsTarget | null
   onAskAgain: (question: string) => void
   onRephrase: (question: string) => void
   onWiden: (question: string) => void
@@ -524,6 +528,9 @@ function AnswerFooter({
 
   const tools = (
     <div className="flex items-center gap-x-0.5 text-fg-subtle anim-fade">
+      {context.answerActions && canCopy(turn) ? (
+        <AnswerActions turn={turn} target={context.answerActions} />
+      ) : null}
       <IconButton
         size="xs"
         label={t('actions.copy')}

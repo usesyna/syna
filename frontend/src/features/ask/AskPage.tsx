@@ -277,6 +277,13 @@ export function AskPage() {
     isAdmin,
     seesHealth: seesHealthHere,
     logs: logsUnanswered(scope, preferences?.log_questions),
+    answerActions:
+      scope.kind === 'all'
+        ? null
+        : {
+            workspaceId: workspace.id,
+            projectId: scope.kind === 'project' ? scope.project.id : defaultProject?.id,
+          },
     onAskAgain: (question) => ask(question),
     onRephrase: (question) => {
       setDraft(question)

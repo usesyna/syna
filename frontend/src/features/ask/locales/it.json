@@ -174,6 +174,19 @@
     "level": "Livello",
     "floor": "I livelli più bassi di quello dei contenuti di partenza non sono disponibili."
   },
+  "answerActions": {
+    "label": "Salva come pagina, attività o fatto",
+    "title": "Da questa risposta",
+    "savePage": "Salva come pagina",
+    "createTask": "Crea un’attività",
+    "pickDatabase": "Nel database",
+    "loading": "Caricamento…",
+    "noDatabase": "Nessun database che puoi aprire",
+    "addFact": "Aggiungi come fatto",
+    "failed": "Non è stato possibile salvare questa risposta",
+    "unavailable": "Questa risposta si basa su contenuti che non puoi più leggere per intero.",
+    "refused": "Non può andare lì senza far leggere a più persone ciò da cui è stata scritta la risposta."
+  },
   "sources": {
     "title": "Fonti",
     "reading": "Fonti in lettura",

@@ -195,6 +195,7 @@ export function ProposalCard({
     return (
       <Row
         ref={rowRef}
+        id={proposal.id}
         icon={EyeOff}
         label={t('proposal.label')}
         main={<span className="text-fg-muted">{t('proposal.restricted')}</span>}
@@ -216,6 +217,7 @@ export function ProposalCard({
   return (
     <Row
       ref={rowRef}
+      id={proposal.id}
       icon={Icon}
       label={t('proposal.label')}
       labelledBy={titleId}
@@ -315,6 +317,7 @@ function outcomeOf(code: string | null): 'stale' | 'expired' | 'failed' | 'disca
 
 interface RowProps {
   ref: Ref<HTMLDivElement>
+  id: string
   icon: typeof FilePlus2
   label: string
   labelledBy?: string
@@ -325,10 +328,11 @@ interface RowProps {
 }
 
 /** One compact row: icon, what and where, then the decision; details open under it. */
-function Row({ ref, icon: Icon, label, labelledBy, main, status, below, onKeyDown }: RowProps) {
+function Row({ ref, id, icon: Icon, label, labelledBy, main, status, below, onKeyDown }: RowProps) {
   return (
     <div
       ref={ref}
+      data-proposal={id}
       role="group"
       aria-label={labelledBy ? undefined : label}
       aria-labelledby={labelledBy}

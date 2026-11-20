@@ -198,6 +198,21 @@ export function useDiscardProposal() {
   })
 }
 
+/** Turns a saved answer into a proposal: a page, a task or a fact, confirmed like the others. */
+export function useAnswerAction(conversationId: string, turnId: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (action: AnswerAction) =>
+      unwrap(
+        api.POST('/api/v1/ask/conversations/{conversation_id}/turns/{turn_id}/actions', {
+          params: { path: { conversation_id: conversationId, turn_id: turnId } },
+          body: action,
+        }),
+      ),
+    onSuccess: (proposal) => storeProposal(queryClient, proposal),
+  })
+}
+
 export function usePreferences() {
   return useQuery({
     queryKey: askKeys.preferences,
