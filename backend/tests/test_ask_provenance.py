@@ -1,5 +1,6 @@
 """Agent mode of Ask Syna: what a turn read, where its writes may go, what a model may get."""
 
+import dataclasses
 import uuid
 
 import pytest
@@ -9,9 +10,12 @@ from syna.ask import provenance
 from syna.ask.provenance import InConversation, Place, Provenance, Source, SourceKind
 from syna.audiences import preview as audiences
 from syna.audiences.preview import project_readers
+from syna.auth.principal import SESSION_COOKIE, principal_from_session_token
 from syna.connections import service as connections
 from syna.connections.models import Connection
-from syna.mcp import authorization
+from syna.db import SessionLocal
+from syna.mcp import authorization, tools
+from syna.mcp.invoke import invoke
 from syna.memory import access as memory_access
 from syna.memory.access import ReferenceState
 from syna.memory.models import MemoryItem
@@ -489,3 +493,34 @@ def test_what_a_turn_read_never_counts_as_more_widely_readable() -> None:
     assert kept.project_private
     assert Provenance.load(turn.dump()).sources == turn.sources
     assert next(iter(Provenance.load(turn.dump()).sources.values())).project_private
+
+
+async def test_privacy_is_recorded_for_every_project_a_turn_reads(
+    db: AsyncSession, api: Api, world: World
+) -> None:
+    """The private projects a turn's reads are marked with are those of every workspace of
+    the person, not only the conversation's: a row read in a private project of another
+    workspace is read while private too."""
+    vault = await api.create_project(world.owner, world.other, "Vault", visibility="private")
+    await add_to_project(world.owner, vault["id"], world.editor)
+    plan = await create_page(world.owner, vault["id"], "Plan", level_rank=0)
+    async with SessionLocal() as session:
+        principal = await principal_from_session_token(
+            session, world.editor.client.cookies[SESSION_COOKIE]
+        )
+    assert principal is not None
+    narrowed = dataclasses.replace(principal, workspace_id=ws(world))
+    actor = tools.AssistantActor(uuid.uuid4())
+
+    unnarrowed = await invoke(principal, actor, "get_page", {"id": plan["id"]})
+    in_acme = await invoke(narrowed, actor, "list_workspaces", {})
+
+    assert unnarrowed.error is None, unnarrowed.error and unnarrowed.error.message
+    expected = {uuid.UUID(vault["id"]), uuid.UUID(world.secret)}
+    assert expected <= unnarrowed.private_projects
+    assert expected <= in_acme.private_projects
+    assert expected <= await provenance.private_projects(db, world.editor.id)
+    read = Provenance()
+    read.add(await db.get_one(Page, uuid.UUID(plan["id"])))
+    [source] = provenance.marked(read, unnarrowed.private_projects).sources.values()
+    assert source.project_private

@@ -482,7 +482,7 @@ class AgentTurn:
         """The earlier questions, and the answers this workspace's model may be given again."""
         turns = list(self.history)[-MAX_HISTORY_TURNS:]
         ids = {row_id for turn in turns if turn.answer for row_id in turn.item_ids}
-        private = await private_projects(self.session, self.workspace_id)
+        private = await private_projects(self.session, self.principal.user_id)
         rows = await readable_by_id(self.session, self.principal, ids, in_trash=True)
         ceiling = await self._ceiling()
         lines = []

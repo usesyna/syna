@@ -15,8 +15,9 @@ from typing import Any
 
 from fastapi import HTTPException, status
 from pydantic import ValidationError
-from sqlalchemy import select, update
+from sqlalchemy import update
 
+from syna.ask.provenance import private_projects_of
 from syna.auth.models import PersonalAccessToken
 from syna.auth.principal import Principal
 from syna.db import SessionLocal
@@ -29,7 +30,6 @@ from syna.mcp import feedback as _feedback  # noqa: F401
 from syna.mcp import pages as _pages  # noqa: F401
 from syna.mcp import tools
 from syna.mcp import whiteboards as _whiteboards  # noqa: F401
-from syna.workspaces.models import Project, ProjectVisibility
 
 logger = logging.getLogger(__name__)
 
@@ -52,8 +52,8 @@ class Invocation:
     # (search hits, the conversations of messages found), read again by the call's checks,
     # with where they were when read when the tool noted it.
     shown: Loaded = field(default_factory=dict)
-    # For the assistant: the private projects of the workspace, read before anything else
-    # the call read; what it read in them was read while they were private.
+    # For the assistant: the private projects of every workspace of the person, read before
+    # anything else the call read; what it read in them was read while they were private.
     private_projects: frozenset[Any] = frozenset()
     # The rows the outcome was computed from without showing them (the rows of a total, a
     # calculation, a relation or a rollup), with where they were when it was computed.
@@ -162,15 +162,8 @@ async def invoke(
         call = tools.Call(session, principal, client_name, spec.name, actor)
         try:
             await tools.start(call)
-            if isinstance(actor, tools.AssistantActor) and principal.workspace_id is not None:
-                private = frozenset(
-                    await session.scalars(
-                        select(Project.id).where(
-                            Project.workspace_id == principal.workspace_id,
-                            Project.visibility == ProjectVisibility.PRIVATE,
-                        )
-                    )
-                )
+            if isinstance(actor, tools.AssistantActor):
+                private = frozenset(await session.scalars(private_projects_of(principal.user_id)))
             if before is not None:
                 await before(call)
             outcome = await spec.handler(call, args)

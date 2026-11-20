@@ -703,11 +703,7 @@ async def propose(
     stored = Provenance.load(provenance.dump())
     for source in rechecked.current.sources.values():
         stored.note(source)
-    private = (
-        await private_projects(session, principal.workspace_id)
-        if principal.workspace_id is not None
-        else frozenset()
-    )
+    private = await private_projects(session, principal.user_id)
     resolved = await _resolve(session, principal, tool, model)
     read = Provenance()
     read.add(*resolved.read)
@@ -1420,12 +1416,7 @@ async def _as_read_before(
             "save the new answer.",
             params={"code": "ask.answer_audience_unknown", "reason": "unknown"},
         )
-    private = (
-        await private_projects(session, principal.workspace_id)
-        if principal.workspace_id is not None
-        else frozenset()
-    )
-    return marked(provenance, private)
+    return marked(provenance, await private_projects(session, principal.user_id))
 
 
 async def from_answer(
