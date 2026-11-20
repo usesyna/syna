@@ -60061,7 +60061,7 @@
     },
     "/api/v1/workspaces/{workspace_id}/graph": {
       "get": {
-        "description": "The most connected nodes of the workspace, or of one project, with clusters.\n\nAsk for the next nodes with `offset`: the edges returned connect them to\nthe nodes already received. Only what you can read is part of the graph.",
+        "description": "The most connected nodes of the workspace, or of one project, with clusters.\n\nUp to 3000 nodes come in one page, enough for the whole graph of most\nworkspaces. Ask for the next nodes with `offset`: the edges returned connect them to\nthe nodes already received. Only what you can read is part of the graph.",
         "operationId": "get_graph_overview",
         "parameters": [
           {
@@ -60097,7 +60097,7 @@
             "required": false,
             "schema": {
               "default": 100,
-              "maximum": 500,
+              "maximum": 3000,
               "minimum": 1,
               "title": "Limit",
               "type": "integer"

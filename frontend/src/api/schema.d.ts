@@ -6670,7 +6670,8 @@ export interface paths {
      * Get Graph Overview
      * @description The most connected nodes of the workspace, or of one project, with clusters.
      *
-     *     Ask for the next nodes with `offset`: the edges returned connect them to
+     *     Up to 3000 nodes come in one page, enough for the whole graph of most
+     *     workspaces. Ask for the next nodes with `offset`: the edges returned connect them to
      *     the nodes already received. Only what you can read is part of the graph.
      */
     get: operations['get_graph_overview']

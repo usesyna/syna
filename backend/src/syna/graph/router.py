@@ -95,12 +95,13 @@ async def get_graph_overview(
     principal: PrincipalDep,
     session: SessionDep,
     project_id: uuid.UUID | None = None,
-    limit: Annotated[int, Query(ge=1, le=500)] = 100,
+    limit: Annotated[int, Query(ge=1, le=service.OVERVIEW_PAGE_MAX)] = 100,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> GraphOverview:
     """The most connected nodes of the workspace, or of one project, with clusters.
 
-    Ask for the next nodes with `offset`: the edges returned connect them to
+    Up to 3000 nodes come in one page, enough for the whole graph of most
+    workspaces. Ask for the next nodes with `offset`: the edges returned connect them to
     the nodes already received. Only what you can read is part of the graph.
     """
     reader = await service.reader(session, principal, workspace_id, project_id=project_id)

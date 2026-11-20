@@ -45,6 +45,8 @@ from syna.workspaces.models import Project, WorkspaceMember
 EDGE_QUERY_CAP = 2000
 # Nodes in one neighbourhood, whatever the depth.
 MAX_NODES = 500
+# Nodes in one page of the overview: a client loads a whole workspace in one or two pages.
+OVERVIEW_PAGE_MAX = 3000
 LABEL_LENGTH = 120
 
 
@@ -893,15 +895,20 @@ async def overview(session: AsyncSession, r: _Reader, *, limit: int, offset: int
         .over(order_by=(degrees.c.degree.desc(), degrees.c.node_type, degrees.c.node_id))
         .label("rank"),
     ).cte("ranked")
-    total = await session.scalar(select(func.count()).select_from(ranked)) or 0
     end = offset + limit
+    # The total rides along with the page, so the edges are walked once for both.
+    counted = select(ranked, func.count().over().label("total")).subquery()
     rows = (
         await session.execute(
-            select(ranked)
-            .where(ranked.c.rank > offset, ranked.c.rank <= end)
-            .order_by(ranked.c.rank)
+            select(counted)
+            .where(counted.c.rank > offset, counted.c.rank <= end)
+            .order_by(counted.c.rank)
         )
     ).all()
+    if rows:
+        total = rows[0].total
+    else:
+        total = await session.scalar(select(func.count()).select_from(ranked)) or 0
     source, target = ranked.alias("source_rank"), ranked.alias("target_rank")
     edge_rows = (
         await session.execute(
