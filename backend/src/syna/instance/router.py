@@ -25,7 +25,7 @@ from syna.errors import ApiError, responses
 from syna.extensions import registry
 from syna.instance import services, setup, users
 from syna.instance import settings as instance_settings
-from syna.instance.settings import InstanceSettings, Palette
+from syna.instance.settings import FontPair, InstanceSettings, Palette
 from syna.mcp.server import mcp_url
 from syna.notifications import channels
 from syna.permissions import Principal, require_instance_admin
@@ -62,6 +62,9 @@ class InstanceInfo(BaseModel):
     )
     palette: Palette = Field(
         description="The colour palette of the interface, also shown before signing in."
+    )
+    font_pair: FontPair = Field(
+        description="The typeface pair of the interface, also shown before signing in."
     )
     can_create_workspace: bool | None = Field(
         description=(
@@ -133,6 +136,7 @@ async def get_instance(principal: OptionalPrincipalDep, session: SessionDep) -> 
         services=services.configured() if authenticated else None,
         push_public_key=channels.push_public_key(),
         palette=settings.palette,
+        font_pair=settings.font_pair,
         can_create_workspace=(
             await _can_create_workspace(session, principal) if principal is not None else None
         ),

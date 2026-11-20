@@ -92,6 +92,31 @@
       "plum": "Prugna",
       "ochre": "Ocra",
       "brick": "Mattone"
+    },
+    "font": {
+      "title": "Carattere",
+      "lead": "Il carattere di titoli e testi per tutti su questo server. Il carattere di sistema non scarica nulla e segue ogni dispositivo.",
+      "saved": "Carattere cambiato in {{name}}",
+      "sampleHeading": "Appunti che si ritrovano",
+      "sampleText": "Pagine, database e conversazioni in un unico posto, facili da leggere a colpo d'occhio."
+    },
+    "fonts": {
+      "syna": {
+        "name": "Syna",
+        "families": "Bricolage Grotesque e Figtree"
+      },
+      "inter": {
+        "name": "Inter",
+        "families": "Inter per titoli e testi"
+      },
+      "editorial": {
+        "name": "Editoriale",
+        "families": "Fraunces e Figtree"
+      },
+      "system": {
+        "name": "Sistema",
+        "families": "Il carattere del dispositivo"
+      }
     }
   },
   "status": {

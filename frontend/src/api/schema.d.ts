@@ -458,7 +458,7 @@ export interface paths {
     head?: never
     /**
      * Update Profile
-     * @description Change the name or the preferred language of the caller.
+     * @description Change the name, the preferred language or the text size of the caller.
      */
     patch: operations['update_profile']
     trace?: never
@@ -12652,6 +12652,12 @@ export interface components {
       /** Edition */
       edition: string
       /**
+       * Font Pair
+       * @description The typeface pair of the interface, also shown before signing in.
+       * @enum {string}
+       */
+      font_pair: 'syna' | 'inter' | 'editorial' | 'system'
+      /**
        * Mcp Url
        * @description Where agents connect to the MCP server; null when it is switched off.
        */
@@ -12685,6 +12691,12 @@ export interface components {
     /** InstanceSettings */
     InstanceSettings: {
       /**
+       * Font Pair
+       * @default syna
+       * @enum {string}
+       */
+      font_pair: 'syna' | 'inter' | 'editorial' | 'system'
+      /**
        * Mcp Enabled
        * @default true
        */
@@ -12704,6 +12716,11 @@ export interface components {
     }
     /** InstanceSettings */
     InstanceSettingsInput: {
+      /**
+       * Font Pair
+       * @enum {string}
+       */
+      font_pair?: 'syna' | 'inter' | 'editorial' | 'system'
       /** Mcp Enabled */
       mcp_enabled?: boolean
       /**
@@ -15357,6 +15374,11 @@ export interface components {
       language?: ('en' | 'it') | null
       /** Name */
       name?: string | null
+      /**
+       * Text Size
+       * @description Size of the interface text, in percent of the default.
+       */
+      text_size?: (90 | 100 | 110 | 125) | null
     }
     /** ProjectCreate */
     ProjectCreate: {
@@ -17945,6 +17967,12 @@ export interface components {
       language: ('en' | 'it') | null
       /** Name */
       name: string
+      /**
+       * Text Size
+       * @description Size of the interface text, in percent of the default.
+       * @enum {integer}
+       */
+      text_size: 90 | 100 | 110 | 125
       /** Two Step Enabled */
       two_step_enabled: boolean
     }

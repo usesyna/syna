@@ -92,6 +92,31 @@
       "plum": "Plum",
       "ochre": "Ochre",
       "brick": "Brick"
+    },
+    "font": {
+      "title": "Font",
+      "lead": "The typeface of headings and text for everyone on this server. The system font downloads nothing and follows each device.",
+      "saved": "Font changed to {{name}}",
+      "sampleHeading": "Notes that find each other",
+      "sampleText": "Pages, databases and conversations in one place, easy to read at a glance."
+    },
+    "fonts": {
+      "syna": {
+        "name": "Syna",
+        "families": "Bricolage Grotesque and Figtree"
+      },
+      "inter": {
+        "name": "Inter",
+        "families": "Inter for headings and text"
+      },
+      "editorial": {
+        "name": "Editorial",
+        "families": "Fraunces and Figtree"
+      },
+      "system": {
+        "name": "System",
+        "families": "The font of the device"
+      }
     }
   },
   "status": {

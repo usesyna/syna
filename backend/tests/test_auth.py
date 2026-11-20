@@ -285,6 +285,7 @@ async def test_invited_person_creates_an_account_and_joins(
         "avatar_url": None,
         "is_instance_admin": False,
         "language": None,
+        "text_size": 100,
         "two_step_enabled": False,
         "has_password": True,
     }
@@ -594,6 +595,27 @@ async def test_profile_name_and_language_can_be_changed(api: Api) -> None:
 
     [event, *_] = await api.audit(owner, action="user.update_profile")
     assert event["metadata"]["changes"] == {"language": {"from": "it", "to": None}}
+
+
+async def test_text_size_is_saved_with_the_account(api: Api) -> None:
+    owner = await api.setup()
+    assert (await owner.client.get("/auth/me")).json()["user"]["text_size"] == 100
+
+    bigger = await owner.client.patch("/auth/me", json={"text_size": 125})
+    assert bigger.status_code == 200
+    assert bigger.json()["user"]["text_size"] == 125
+
+    kept = (await owner.client.patch("/auth/me", json={"name": "Olivia O."})).json()["user"]
+    assert kept["text_size"] == 125
+    assert (await owner.client.get("/auth/me")).json()["user"]["text_size"] == 125
+
+    for unsupported in (120, 0, "large"):
+        refused = await owner.client.patch("/auth/me", json={"text_size": unsupported})
+        assert refused.status_code == 422
+
+    events = await api.audit(owner, action="user.update_profile")
+    changes = [event["metadata"]["changes"] for event in events]
+    assert {"text_size": {"from": 100, "to": 125}} in changes
 
 
 async def test_profile_is_changed_only_from_a_browser_session(api: Api) -> None:

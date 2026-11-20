@@ -185,7 +185,7 @@ export function RowPeek({ rowId, onClose }: { rowId: string; onClose: () => void
                     aria-label={page.data.icon ? t('row.changeIcon') : t('row.addIcon')}
                     className={
                       page.data.icon
-                        ? 'mb-2 -ml-1 grid size-12 cursor-pointer place-items-center rounded-md text-4xl leading-none hover:bg-subtle'
+                        ? 'mb-2 -ml-1 grid min-h-12 min-w-12 cursor-pointer place-items-center rounded-md text-4xl leading-none hover:bg-subtle'
                         : 'mb-1 -ml-1 h-6 cursor-pointer rounded-sm px-1 text-xs font-medium text-fg-subtle opacity-70 hover:bg-subtle hover:opacity-100'
                     }
                   >

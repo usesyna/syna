@@ -77,6 +77,7 @@ async def test_instance_is_described_to_anonymous_callers(api: Api, anonymous: A
         "services": None,
         "push_public_key": None,
         "palette": "pine",
+        "font_pair": "syna",
         "can_create_workspace": None,
     }
 
@@ -191,6 +192,7 @@ async def test_workspace_creation_can_be_reserved_to_instance_admins(world: Worl
         "workspace_creation": "everyone",
         "mcp_enabled": True,
         "palette": "pine",
+        "font_pair": "syna",
     }
     assert (await member.get("/instance")).json()["can_create_workspace"] is True
     assert (await member.post("/workspaces", json={"name": "Side project"})).status_code == 201
@@ -203,6 +205,7 @@ async def test_workspace_creation_can_be_reserved_to_instance_admins(world: Worl
         "workspace_creation": "instance_admins",
         "mcp_enabled": True,
         "palette": "pine",
+        "font_pair": "syna",
     }
 
     assert (await member.get("/instance")).json()["can_create_workspace"] is False
@@ -236,6 +239,28 @@ async def test_palette_is_chosen_by_the_instance_admin_and_shown_to_everyone(
     assert refused.status_code == 403
 
 
+async def test_font_pair_is_chosen_by_the_instance_admin_and_shown_to_everyone(
+    world: World, anonymous: AsyncClient
+) -> None:
+    admin = world.owner.client
+    assert (await anonymous.get("/instance")).json()["font_pair"] == "syna"
+
+    changed = await admin.patch("/instance/settings", json={"font_pair": "editorial"})
+    assert changed.status_code == 200
+    assert changed.json()["font_pair"] == "editorial"
+    assert changed.json()["palette"] == "pine"
+    assert (await anonymous.get("/instance")).json()["font_pair"] == "editorial"
+
+    audit = (await admin.get("/instance/audit")).json()
+    change = next(e for e in audit["items"] if e["action"] == "instance.change_settings")
+    assert change["metadata"]["changes"] == {"font_pair": "editorial"}
+
+    invalid = await admin.patch("/instance/settings", json={"font_pair": "Comic Sans"})
+    assert invalid.status_code == 422
+    refused = await world.admin.client.patch("/instance/settings", json={"font_pair": "inter"})
+    assert refused.status_code == 403
+
+
 async def test_only_instance_admins_reach_the_operator_endpoints(
     api: Api, anonymous: AsyncClient, world: World
 ) -> None:
@@ -257,6 +282,7 @@ async def test_only_instance_admins_reach_the_operator_endpoints(
         "workspace_creation": "everyone",
         "mcp_enabled": True,
         "palette": "pine",
+        "font_pair": "syna",
     }
 
 

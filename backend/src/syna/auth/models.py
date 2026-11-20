@@ -34,7 +34,10 @@ class UserKind(enum.StrEnum):
 
 class User(UpdatedAtMixin, Base):
     __tablename__ = "users"
-    __table_args__ = (CheckConstraint("email = lower(email)", name="email_lowercase"),)
+    __table_args__ = (
+        CheckConstraint("email = lower(email)", name="email_lowercase"),
+        CheckConstraint("text_size IN (90, 100, 110, 125)", name="text_size_known"),
+    )
 
     email: Mapped[str] = mapped_column(String(320), unique=True)
     kind: Mapped[UserKind] = mapped_column(
@@ -51,6 +54,8 @@ class User(UpdatedAtMixin, Base):
     is_active: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
     # Language of the interface ("en", "it"); NULL follows the browser.
     language: Mapped[str | None] = mapped_column(String(8))
+    # Size of the interface text, in percent of the default; the same on every device.
+    text_size: Mapped[int] = mapped_column(Integer, server_default=text("100"))
     # Set as away by hand: shown as away while connected, until set active again.
     away: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
     # The person's own meeting link (a Zoom personal room), posted when they start a call

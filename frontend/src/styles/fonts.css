@@ -1,0 +1,67 @@
+/*
+ * Typeface pairs of the interface, chosen by the instance admin.
+ *
+ * Syna (Bricolage Grotesque and Figtree) is the bare tokens in tokens.css. Each
+ * other pair, set as data-font on the root, swaps the two families and tunes the
+ * display details its letterforms need. data-font-preview shows a pair inside a
+ * picker whatever the page uses, so each pair sets every one of these variables,
+ * and Syna's are repeated for its preview. The Inter and Fraunces files are
+ * loaded on demand (src/lib/fontPair.ts), so a pair nobody picked costs nothing.
+ */
+
+[data-font-preview='syna'] {
+  --font-display:
+    'Bricolage Grotesque Variable', 'Bricolage Grotesque', ui-sans-serif, system-ui, sans-serif;
+  --font-text:
+    'Figtree Variable', 'Figtree', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --tracking-display: -0.025em;
+  --tracking-heading: -0.015em;
+  --leading-tight: 1.15;
+}
+
+:root[data-font='inter'],
+[data-font-preview='inter'] {
+  --font-display:
+    'Inter Variable', 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-text:
+    'Inter Variable', 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --tracking-display: -0.02em;
+  --tracking-heading: -0.012em;
+  --leading-tight: 1.15;
+}
+
+:root[data-font='editorial'],
+[data-font-preview='editorial'] {
+  --font-display: 'Fraunces Variable', 'Fraunces', ui-serif, Georgia, 'Times New Roman', serif;
+  --font-text:
+    'Figtree Variable', 'Figtree', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --tracking-display: -0.015em;
+  --tracking-heading: -0.005em;
+  --leading-tight: 1.2;
+}
+
+:root[data-font='system'],
+[data-font-preview='system'] {
+  --font-display: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-text: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --tracking-display: -0.015em;
+  --tracking-heading: -0.01em;
+  --leading-tight: 1.15;
+}
+
+/* A serif looks heavy at the semibold the headings of the sans pairs use. */
+:root[data-font='editorial'] .font-display,
+:root [data-font-preview='editorial'] .font-display {
+  font-weight: 560;
+}
+
+/* A preview of another pair inside an editorial page keeps its own weight. */
+:root [data-font-preview='syna'] .font-display,
+:root [data-font-preview='inter'] .font-display,
+:root [data-font-preview='system'] .font-display {
+  font-weight: var(--weight-semibold);
+}
+
+[data-font-preview] {
+  font-family: var(--font-text);
+}

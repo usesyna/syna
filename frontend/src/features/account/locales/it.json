@@ -52,6 +52,9 @@
     "lead": "La lingua in cui Syna ti parla. Ti segue in ogni browser da cui accedi.",
     "notSaved": "Non è stato possibile salvare la lingua"
   },
+  "textSize": {
+    "notSaved": "Non è stato possibile salvare la dimensione del testo"
+  },
   "appearance": {
     "title": "Aspetto",
     "lead": "Chiaro, scuro, oppure come il tuo dispositivo.",

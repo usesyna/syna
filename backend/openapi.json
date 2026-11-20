@@ -12872,6 +12872,17 @@
             "title": "Edition",
             "type": "string"
           },
+          "font_pair": {
+            "description": "The typeface pair of the interface, also shown before signing in.",
+            "enum": [
+              "syna",
+              "inter",
+              "editorial",
+              "system"
+            ],
+            "title": "Font Pair",
+            "type": "string"
+          },
           "mcp_url": {
             "anyOf": [
               {
@@ -12951,6 +12962,7 @@
           "services",
           "push_public_key",
           "palette",
+          "font_pair",
           "can_create_workspace"
         ],
         "title": "InstanceInfo",
@@ -12958,6 +12970,17 @@
       },
       "InstanceSettings": {
         "properties": {
+          "font_pair": {
+            "default": "syna",
+            "enum": [
+              "syna",
+              "inter",
+              "editorial",
+              "system"
+            ],
+            "title": "Font Pair",
+            "type": "string"
+          },
           "mcp_enabled": {
             "default": true,
             "title": "Mcp Enabled",
@@ -12989,13 +13012,24 @@
         "required": [
           "workspace_creation",
           "mcp_enabled",
-          "palette"
+          "palette",
+          "font_pair"
         ],
         "title": "InstanceSettings",
         "type": "object"
       },
       "InstanceSettingsInput": {
         "properties": {
+          "font_pair": {
+            "enum": [
+              "syna",
+              "inter",
+              "editorial",
+              "system"
+            ],
+            "title": "Font Pair",
+            "type": "string"
+          },
           "mcp_enabled": {
             "title": "Mcp Enabled",
             "type": "boolean"
@@ -19225,6 +19259,24 @@
               }
             ],
             "title": "Name"
+          },
+          "text_size": {
+            "anyOf": [
+              {
+                "enum": [
+                  90,
+                  100,
+                  110,
+                  125
+                ],
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Size of the interface text, in percent of the default.",
+            "title": "Text Size"
           }
         },
         "title": "ProfileUpdate",
@@ -25240,6 +25292,17 @@
             "title": "Name",
             "type": "string"
           },
+          "text_size": {
+            "description": "Size of the interface text, in percent of the default.",
+            "enum": [
+              90,
+              100,
+              110,
+              125
+            ],
+            "title": "Text Size",
+            "type": "integer"
+          },
           "two_step_enabled": {
             "title": "Two Step Enabled",
             "type": "boolean"
@@ -25252,6 +25315,7 @@
           "avatar_url",
           "is_instance_admin",
           "language",
+          "text_size",
           "two_step_enabled",
           "has_password"
         ],
@@ -28908,7 +28972,7 @@
         ]
       },
       "patch": {
-        "description": "Change the name or the preferred language of the caller.",
+        "description": "Change the name, the preferred language or the text size of the caller.",
         "operationId": "update_profile",
         "requestBody": {
           "content": {
