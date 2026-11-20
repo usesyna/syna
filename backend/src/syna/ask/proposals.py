@@ -624,6 +624,13 @@ async def propose(
     for source in rechecked.current.sources.values():
         stored.note(source)
     resolved = await _resolve(session, principal, tool, model)
+    if tool == "add_fact" and model.evidence_ids:
+        # A fact is derived from its evidence too, whether the turn read it or not.
+        stored.add(
+            *await session.scalars(
+                readable_items(principal).where(MemoryItem.id.in_(set(model.evidence_ids)))
+            )
+        )
     floor = level_floor(stored).get(resolved.workspace_id)
     level = resolved.level_rank
     if tool in _LEVEL_TOOLS:

@@ -410,6 +410,24 @@ async def test_the_person_may_raise_the_level_and_rename(db: AsyncSession, world
     assert (await db.get_one(Page, page_id)).level_rank == 20
 
 
+async def test_a_fact_is_derived_from_its_evidence_too(db: AsyncSession, world: World) -> None:
+    conversation = await _conversation(db, world.admin, world.acme)
+    evidence = await _note(db, world.admin, world.general, 20)
+    proposed = await _propose(
+        world.admin, conversation, "add_fact", {"text": "It holds.", "evidence_ids": [evidence.id]}
+    )
+
+    stored = Provenance.load(proposed.proposal.provenance)
+    assert ("memory_item", evidence.id) in {(kind.value, id) for kind, id in stored.sources}
+    assert proposed.proposal.level_floor == 20
+
+    await db.execute(update(MemoryItem).where(MemoryItem.id == evidence.id).values(level_rank=30))
+    await db.commit()
+    response = await _apply(world.admin, conversation, proposed.proposal.id)
+    assert response.status_code == 409
+    assert response.json()["code"] == "ask.proposal_outdated"
+
+
 async def test_the_level_cannot_go_below_the_floor(db: AsyncSession, world: World) -> None:
     conversation = await _conversation(db, world.admin, world.acme)
     source = await _note(db, world.admin, world.general, 10)
