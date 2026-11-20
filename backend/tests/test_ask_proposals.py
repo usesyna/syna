@@ -15,8 +15,10 @@ from syna.ask import proposals
 from syna.ask.models import AskConversation, AskProposal
 from syna.ask.provenance import Provenance
 from syna.audit.models import AuditEvent
+from syna.auth import service as auth_service
 from syna.auth.principal import SESSION_COOKIE, Principal, principal_from_session_token
 from syna.db import SessionLocal
+from syna.instance import users as instance_users
 from syna.memory import service as memory
 from syna.memory.models import MemoryItem
 from syna.messaging.models import ConversationMember, Message, NotifyLevel
@@ -26,7 +28,7 @@ from syna.whiteboards.models import Whiteboard
 from syna.workspaces import service as workspaces
 from syna.workspaces.models import Project, ProjectVisibility
 
-from .conftest import Actor, Api, World, wait_until_blocked
+from .conftest import PASSWORD, Actor, Api, World, wait_until_blocked
 from .database_support import create_database, create_row
 from .messaging import create_channel, open_direct, post
 from .test_pages import create as create_page
@@ -829,6 +831,85 @@ async def test_a_member_added_after_the_write_took_its_locks_waits_for_it(
 
     response = await _apply(world.admin, conversation, proposed.proposal.id)
     await adding[0]
+
+    assert response.status_code == 200, response.text
+    assert len(await _page_ids(db, "Board notes")) == 1
+
+
+async def test_signing_in_does_not_wait_for_a_write_that_holds_who_reads(
+    db: AsyncSession, world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The write holds the memberships of the workspace, not the accounts of its people: the
+    password of another member is checked, and their account locked, without waiting for it."""
+    from syna.mcp import tools
+
+    conversation = await _conversation(db, world.admin, world.acme)
+    proposed = await _propose(
+        world.admin,
+        conversation,
+        "create_page",
+        {"project_id": world.general, "title": "Board notes", "level_rank": 10},
+    )
+    spec = tools.TOOLS["create_page"]
+    signed_in: list[uuid.UUID | None] = []
+
+    async def sign_in_then_write(call, args):
+        async with SessionLocal() as session:
+            user = await asyncio.wait_for(
+                auth_service.check_password(session, world.editor.email, PASSWORD), timeout=5
+            )
+            signed_in.append(None if user is None else user.id)
+            await session.rollback()
+        return await spec.handler(call, args)
+
+    monkeypatch.setitem(
+        tools.TOOLS, "create_page", dataclasses.replace(spec, handler=sign_in_then_write)
+    )
+
+    response = await _apply(world.admin, conversation, proposed.proposal.id)
+
+    assert response.status_code == 200, response.text
+    assert signed_in == [world.editor.id]
+
+
+async def test_an_account_reactivated_as_the_write_is_stored_waits_for_it(
+    db: AsyncSession, world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A member whose account is off is not a reader; reactivated while the write holds who
+    reads the target, they wait until it is stored with the readers it confirmed."""
+    from syna.mcp import tools
+
+    await instance_users.update_user(db, world.editor.id, is_active=False, is_instance_admin=None)
+    await db.commit()
+    conversation = await _conversation(db, world.admin, world.acme)
+    proposed = await _propose(
+        world.admin,
+        conversation,
+        "create_page",
+        {"project_id": world.general, "title": "Board notes", "level_rank": 10},
+    )
+    spec = tools.TOOLS["create_page"]
+    reactivating: list[asyncio.Task] = []
+
+    async def reactivate_then_write(call, args):
+        async def reactivate() -> None:
+            async with SessionLocal() as session:
+                await instance_users.update_user(
+                    session, world.editor.id, is_active=True, is_instance_admin=None
+                )
+                await session.commit()
+
+        reactivating.append(asyncio.create_task(reactivate()))
+        await wait_until_blocked(reactivating[0])
+        assert not reactivating[0].done()
+        return await spec.handler(call, args)
+
+    monkeypatch.setitem(
+        tools.TOOLS, "create_page", dataclasses.replace(spec, handler=reactivate_then_write)
+    )
+
+    response = await _apply(world.admin, conversation, proposed.proposal.id)
+    await reactivating[0]
 
     assert response.status_code == 200, response.text
     assert len(await _page_ids(db, "Board notes")) == 1
