@@ -45,6 +45,15 @@ class PageRevisionKind(enum.StrEnum):
     RESTORE = "restore"
 
 
+class PageRevisionAgent(enum.StrEnum):
+    """Who wrote a revision for its author, when the person did not write it by hand."""
+
+    # An agent of the person's, connected through MCP.
+    MCP = "mcp"
+    # The assistant of the workspace, after the person confirmed what it proposed.
+    ASSISTANT = "assistant"
+
+
 class Page(Base):
     """A node of the page tree.
 
@@ -134,6 +143,8 @@ class PageRevision(Base):
     page_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("pages.id", ondelete="CASCADE"))
     kind: Mapped[PageRevisionKind] = mapped_column(string_enum(PageRevisionKind, "kind"))
     label: Mapped[str | None] = mapped_column(String(120))
+    # Set when the person is the author but an agent wrote it for them: null for their own hand.
+    agent: Mapped[PageRevisionAgent | None] = mapped_column(string_enum(PageRevisionAgent, "agent"))
     title: Mapped[str] = mapped_column(String(255))
     state: Mapped[bytes] = mapped_column(LargeBinary, deferred=True)
     # ``pages.version`` of the state: tells whether the page changed since.

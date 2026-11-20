@@ -127,9 +127,16 @@ function VersionList({
   )
 }
 
-function VersionRow({ revision, onPreview }: { revision: PageRevision; onPreview: () => void }) {
+export function VersionRow({
+  revision,
+  onPreview,
+}: {
+  revision: PageRevision
+  onPreview: () => void
+}) {
   const { t, i18n } = useTranslation('pages')
   const name = versionName(revision, t)
+  const by = attribution(revision, t)
   return (
     <button
       type="button"
@@ -139,10 +146,10 @@ function VersionRow({ revision, onPreview }: { revision: PageRevision; onPreview
       <span className="truncate text-md font-semibold text-fg">{name}</span>
       <span className="text-xs text-fg-subtle" title={fullDate(revision.created_at, i18n.language)}>
         {timeAgo(revision.created_at, i18n.language)}
-        {revision.created_by_name ? (
+        {by ? (
           <>
             <DotSeparator className="mx-1.5 align-middle" />
-            {revision.created_by_name}
+            {by}
           </>
         ) : null}
       </span>
@@ -150,7 +157,19 @@ function VersionRow({ revision, onPreview }: { revision: PageRevision; onPreview
   )
 }
 
-function versionName(revision: PageRevision, t: ReturnType<typeof useTranslation<'pages'>>['t']) {
+type Translate = ReturnType<typeof useTranslation<'pages'>>['t']
+
+/** Who kept the version: the person, or the agent or assistant that wrote it for them. */
+export function attribution(revision: PageRevision, t: Translate): string | null {
+  const name = revision.created_by_name
+  if (revision.agent === 'mcp')
+    return name ? t('versions.byAgent', { name }) : t('versions.byAgentNameless')
+  if (revision.agent === 'assistant')
+    return name ? t('versions.byAssistant', { name }) : t('versions.byAssistantNameless')
+  return name
+}
+
+function versionName(revision: PageRevision, t: Translate) {
   if (revision.label) return revision.label
   if (revision.kind === 'manual') return t('versions.manual')
   if (revision.kind === 'restore') return t('versions.restore')
@@ -215,6 +234,7 @@ function VersionPreview({
   const detail = useRevision(pageId, revision.id)
   const restore = useRestoreRevision(pageId)
   const when = fullDate(revision.created_at, i18n.language)
+  const by = attribution(revision, t)
 
   return (
     <Dialog open onOpenChange={(open) => (open ? undefined : onClose())}>
@@ -222,9 +242,11 @@ function VersionPreview({
         <DialogHeader title={versionName(revision, t)} />
         <DialogBody className="min-h-0 space-y-4 overflow-y-auto">
           <p className="text-sm text-fg-subtle">
-            {revision.created_by_name
-              ? t('versions.keptBy', { when, name: revision.created_by_name })
-              : t('versions.kept', { when })}
+            {revision.agent && by
+              ? t('versions.keptAttributed', { when, by })
+              : revision.created_by_name
+                ? t('versions.keptBy', { when, name: revision.created_by_name })
+                : t('versions.kept', { when })}
           </p>
           {restore.isError ? (
             <FormAlert>

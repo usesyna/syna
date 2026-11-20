@@ -19,7 +19,7 @@ from syna.errors import ApiError
 from syna.events import Event
 from syna.extensions import registry
 from syna.pages import document, service, tasks
-from syna.pages.models import Page, PageRevision
+from syna.pages.models import Page, PageRevision, PageRevisionAgent
 
 from .conftest import Actor, Api, World, wait_until_blocked
 
@@ -834,6 +834,51 @@ async def test_save_a_version_and_restore_it(world: World) -> None:
     replaced = (await world.editor.client.get(f"{url}/{listed[1]['id']}")).json()
     assert replaced["text"] == "Version two, not saved by anyone"
     assert replaced["created_by_id"] == str(world.admin.id)
+
+
+async def test_a_version_written_by_hand_has_no_agent(world: World, db: AsyncSession) -> None:
+    page = await create(world.editor, world.general, "Spec")
+    url = f"/pages/{page['id']}/revisions"
+
+    saved = await world.editor.client.post(url, json={"label": "Approved"})
+
+    assert saved.json()["agent"] is None
+    assert (await world.editor.client.get(url)).json()[0]["agent"] is None
+    detail = await world.editor.client.get(f"{url}/{saved.json()['id']}")
+    assert detail.json()["agent"] is None
+
+
+@pytest.mark.parametrize("agent", [PageRevisionAgent.MCP, PageRevisionAgent.ASSISTANT])
+async def test_a_version_kept_for_an_agent_names_it_and_keeps_the_person_as_author(
+    world: World, db: AsyncSession, agent: PageRevisionAgent
+) -> None:
+    page = await create(world.editor, world.general, "Spec")
+    found = await service.get_page(db, world.editor.principal, uuid.UUID(page["id"]))
+
+    revision = await service.save_version(db, found, "Drafted", agent=agent)
+    await db.commit()
+
+    assert revision.created_by_id == world.editor.id
+    url = f"/pages/{page['id']}/revisions"
+    for listed in [
+        (await world.editor.client.get(url)).json()[0],
+        (await world.editor.client.get(f"{url}/{revision.id}")).json(),
+    ]:
+        assert (listed["agent"], listed["label"]) == (agent.value, "Drafted")
+        assert listed["created_by_name"] == "Editor"
+
+
+async def test_a_revision_accepts_only_known_agents(world: World, db: AsyncSession) -> None:
+    page = await create(world.editor, world.general, "Spec")
+    revision = (await world.editor.client.post(f"/pages/{page['id']}/revisions", json={})).json()
+
+    with pytest.raises(DBAPIError):
+        await db.execute(
+            update(PageRevision)
+            .where(PageRevision.id == uuid.UUID(revision["id"]))
+            .values(agent="x")
+        )
+    await db.rollback()
 
 
 async def test_revisions_belong_to_their_page_and_follow_its_access(world: World) -> None:
