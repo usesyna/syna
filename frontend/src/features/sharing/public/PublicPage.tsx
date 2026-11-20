@@ -13,6 +13,8 @@ import { Mark } from '@/components/ui/Mark'
 import { Skeleton } from '@/components/ui/Skeleton'
 import { coverBackground } from '@/features/pages/coverTokens'
 import { cn } from '@/lib/cn'
+import { applyFontPair } from '@/lib/fontPair'
+import { applyPalette } from '@/lib/palette'
 import { listsSubpages, PublicDocument } from './Document'
 import type { DocNode } from './Document'
 import './public.css'
@@ -54,6 +56,16 @@ export function PublicPage() {
     retry: (count, error) => count < 2 && !(isApiError(error) && error.status < 500),
     staleTime: 60_000,
   })
+
+  // The look of the instance comes with the page: a visitor asks nothing else of the instance.
+  const palette = shared.data?.appearance.palette
+  const fontPair = shared.data?.appearance.font_pair
+  useEffect(() => {
+    if (palette) applyPalette(palette)
+  }, [palette])
+  useEffect(() => {
+    if (fontPair) applyFontPair(fontPair)
+  }, [fontPair])
 
   // A new page of the link starts at the top.
   useEffect(() => {

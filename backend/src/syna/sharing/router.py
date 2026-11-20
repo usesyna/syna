@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from syna.auth.principal import PrincipalDep, SessionPrincipalDep
 from syna.db import SessionDep
 from syna.errors import ApiError, responses
+from syna.instance import settings as instance_settings
 from syna.pages import service as pages
 from syna.pages.service import PageAccess
 from syna.permissions import Principal, Role, WorkspaceAccess, require_workspace_role
@@ -21,6 +22,7 @@ from syna.sharing import content, service
 from syna.sharing.limits import public_limiter
 from syna.sharing.models import PublicLink
 from syna.sharing.schemas import (
+    PublicAppearance,
     PublicCover,
     PublicLinkCreate,
     PublicLinkPreview,
@@ -275,6 +277,7 @@ async def _read(session: AsyncSession, token: str, page_id: str | None) -> Publi
         await session.commit()
         raise _gone()
     rendered = await service.render(session, opened, {page.id}, token)
+    look = await instance_settings.get_settings(session)
     await service.record_view(session, opened.link)
     await session.commit()
     return PublicPage(
@@ -285,6 +288,7 @@ async def _read(session: AsyncSession, token: str, page_id: str | None) -> Publi
         content=rendered.get(page.id),
         cover=_cover(content.public_cover(page, token, publication.attachments)),
         workspace_name=opened.workspace_name,
+        appearance=PublicAppearance(palette=look.palette, font_pair=look.font_pair),
         pages=[
             PublicPageNode(
                 id=shared.id,

@@ -4,6 +4,7 @@ from typing import Any, Literal
 
 from pydantic import AwareDatetime, BaseModel, Field
 
+from syna.instance.settings import FontPair, Palette
 from syna.pages.models import PageKind
 from syna.pages.schemas import CoverToken
 from syna.sharing.models import SuspendReason
@@ -206,6 +207,13 @@ class PublicCover(BaseModel):
     offset: int = Field(description="Where an image sits in its frame, from 0 (top) to 100.")
 
 
+class PublicAppearance(BaseModel):
+    """The look of the instance, so a public page wears it without asking the instance."""
+
+    palette: Palette
+    font_pair: FontPair
+
+
 class PublicPage(BaseModel):
     """A page read through a public link."""
 
@@ -229,6 +237,7 @@ class PublicPage(BaseModel):
         "the link does not serve."
     )
     workspace_name: str | None
+    appearance: PublicAppearance
     pages: list[PublicPageNode] = Field(
         description="The pages of the link, the shared page first: open them with "
         "/public/shares/{token}/pages/{page_id}."

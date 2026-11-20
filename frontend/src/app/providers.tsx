@@ -64,7 +64,7 @@ export function Providers({ children }: { children: ReactNode }) {
 /**
  * Follows the palette and font pair of the instance; the inline script of index.html already
  * set the last ones. A public page (/share/...) asks nothing but the public endpoints, so it
- * does not ask for them: it keeps the last ones, or the defaults.
+ * does not ask for them: the page it reads carries them (see PublicPage).
  */
 function AppearanceSync() {
   const instance = useInstance({ enabled: !window.location.pathname.startsWith('/share/') }).data
