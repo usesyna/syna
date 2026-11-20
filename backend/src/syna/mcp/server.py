@@ -69,9 +69,10 @@ from syna.instance import settings as instance_settings
 from syna.mcp import content, tools
 
 # One module of tools per area, registered when imported: after the knowledge tools of
-# ``syna.mcp.tools``, conversations, databases, pages and whiteboards.
+# ``syna.mcp.tools``, conversations, databases, feedback, pages and whiteboards.
 from syna.mcp import conversations as _conversations  # noqa: F401
 from syna.mcp import databases as _databases  # noqa: F401
+from syna.mcp import feedback as _feedback  # noqa: F401
 from syna.mcp import pages as _pages  # noqa: F401
 from syna.mcp import whiteboards as _whiteboards  # noqa: F401
 
@@ -108,6 +109,10 @@ Conversations, only with a token created with the conversations option: list_con
 (unread_only for what its person missed), read_conversation, search_messages; with a \
 read-write token you take part as that person: post, edit and delete their own messages, \
 react, pin, schedule, and manage the channels they manage.
+When a tool you need does not exist, or a tool does not behave as described or its \
+description was unclear, tell the people who run this server with give_feedback (any token \
+may, read-only ones too): say what you tried to do, in general terms, and never paste \
+workspace content into it.
 No tool changes who can read something: levels, sharing, members and a move that lets more \
 people read stay with a person in Syna."""
 
