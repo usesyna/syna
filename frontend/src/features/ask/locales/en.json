@@ -18,7 +18,8 @@
     "honest": "Answers use only what you can access.",
     "keySend": "to ask",
     "keyNewline": "new line",
-    "keyEdit": "edit last question"
+    "keyEdit": "edit last question",
+    "hintScope": "change where to search"
   },
   "scope": {
     "label": "Search in",

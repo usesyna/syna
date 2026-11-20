@@ -18,7 +18,8 @@
     "honest": "Le risposte usano solo ciò a cui hai accesso.",
     "keySend": "per chiedere",
     "keyNewline": "a capo",
-    "keyEdit": "modifica l'ultima domanda"
+    "keyEdit": "modifica l'ultima domanda",
+    "hintScope": "cambia dove cercare"
   },
   "scope": {
     "label": "Cerca in",

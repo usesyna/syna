@@ -24,7 +24,7 @@ import { paths } from '@/lib/paths'
 import { NARROW_SCREEN, useMediaQuery } from '@/lib/useMediaQuery'
 import { askKeys, useConversation, useConversations, usePreferences, useSuggestions } from './api'
 import type { AskRequest, AskSource, AskTurn, ConversationDetail } from './api'
-import { Composer, ScopeMenu } from './Composer'
+import { Composer, KeyHint, SCOPE_ID, ScopeMenu } from './Composer'
 import { Conversations } from './Conversations'
 import { askPaths } from './paths'
 import { PrivacyDialog } from './PrivacyDialog'
@@ -36,6 +36,7 @@ import {
   scopeRequest,
 } from './scope'
 import type { Scope } from './scope'
+import { isScopeShortcut } from './shortcut'
 import { useSourceTargets } from './sourceLinks'
 import { Thread, useFollowAnswer } from './Thread'
 import type { TurnContext, TurnView } from './Turn'
@@ -77,6 +78,7 @@ export function AskPage() {
   // The conversations column: open beside the thread on wide screens unless hidden, on demand below.
   const [listChoice, setListChoice] = useState<boolean | null>(null)
   const [privacyOpen, setPrivacyOpen] = useState(false)
+  const [scopeOpen, setScopeOpen] = useState(false)
   const [announcement, setAnnouncement] = useState('')
   // Saved turns keep the key and the searched query of their live turn: no remount, no jump.
   const [kept, setKept] = useState<Record<string, { key: string; query: string | null }>>({})
@@ -194,6 +196,18 @@ export function AskPage() {
       ...(fresh ? scopeRequest(target, workspace) : { conversation_id: conversationId }),
     })
   }
+
+  // ⌘/ changes where to search; in a conversation, where it is fixed, the token says why.
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (!isScopeShortcut(event)) return
+      event.preventDefault()
+      if (conversationId) document.getElementById(SCOPE_ID)?.focus()
+      else setScopeOpen(true)
+    }
+    document.addEventListener('keydown', onKeyDown)
+    return () => document.removeEventListener('keydown', onKeyDown)
+  }, [conversationId])
 
   // A question handed over by the command palette or another screen (?q=…).
   const handed = params.get('q')
@@ -336,9 +350,10 @@ export function AskPage() {
         )}
       </div>
 
-      {/* Pinned to the bottom of the sheet: the thread scrolls under the glass. */}
-      <div className="sticky bottom-0 z-(--z-bar) px-4 pb-2 sm:px-8 sm:pb-4">
-        <div className="mx-auto w-full max-w-(--measure)">
+      {/* Pinned to the bottom of the sheet: the thread scrolls under the glass and fades out
+          under the hints, so that they never sit on top of the text. */}
+      <div className="sticky bottom-0 z-(--z-bar) bg-linear-to-t from-surface from-40% to-transparent px-2 pt-6 pb-2 sm:px-8 sm:pb-3">
+        <div className="mx-auto w-full max-w-[calc(var(--measure)+var(--spacing)*6)]">
           <Composer
             inputRef={inputRef}
             value={draft}
@@ -358,8 +373,18 @@ export function AskPage() {
                 locked={Boolean(conversationId)}
                 workspaceName={workspaceName}
                 projects={projects ?? []}
-                onChange={(next) => setParams(scopeParams(params, next), { replace: true })}
+                open={scopeOpen}
+                onOpenChange={setScopeOpen}
+                onChange={(next) => {
+                  setParams(scopeParams(params, next), { replace: true })
+                  focusComposer()
+                }}
               />
+            }
+            hints={
+              conversationId ? null : (
+                <KeyHint keys={[modKeyLabel().trim(), '/']}>{t('composer.hintScope')}</KeyHint>
+              )
             }
           />
         </div>

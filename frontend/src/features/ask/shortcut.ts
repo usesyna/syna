@@ -12,6 +12,14 @@ export function isAskShortcut(event: KeyboardEvent): boolean {
   )
 }
 
+/**
+ * ⌘/ or Ctrl+/ on the Ask screen: where to search. Shift is allowed, since on
+ * some keyboards (Italian, German) the slash is typed with it.
+ */
+export function isScopeShortcut(event: KeyboardEvent): boolean {
+  return (event.metaKey || event.ctrlKey) && !event.altKey && event.key === '/'
+}
+
 export function useAskShortcut(workspaceSlug: string | undefined) {
   const navigate = useNavigate()
   const { pathname } = useLocation()
