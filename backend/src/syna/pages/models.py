@@ -107,6 +107,10 @@ class Page(Base):
     icon: Mapped[str | None] = mapped_column(String(64))
     # Shown across the whole window instead of the reading column; chosen by editors.
     full_width: Mapped[bool] = mapped_column(server_default=text("false"))
+    # The sections under the text: its sub-pages and the pages that link to it. Editors choose
+    # whether the page shows them; everyone who opens the page sees the choice.
+    show_subpages: Mapped[bool] = mapped_column(server_default=text("true"))
+    show_backlinks: Mapped[bool] = mapped_column(server_default=text("true"))
     # The cover of a doc page: an image (an attachment owned by the page, which follows it into
     # the trash, to another project, to another level and out of existence) or the name of a
     # built-in colour (``CoverToken`` in the schemas, drawn by the client). Neither: no cover.

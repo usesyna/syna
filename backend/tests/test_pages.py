@@ -137,6 +137,53 @@ async def test_full_width_is_refused_to_viewers(world: World) -> None:
     assert (await world.viewer.client.get(url)).json()["full_width"] is False
 
 
+async def test_sub_pages_and_backlinks_are_shown_by_default_and_editors_switch_them(
+    world: World,
+) -> None:
+    page = await create(world.editor, world.general, "Sections", level_rank=0)
+    url = f"/pages/{page['id']}"
+    assert (page["show_subpages"], page["show_backlinks"]) == (True, True)
+
+    hidden = await world.editor.client.patch(url, json={"show_subpages": False})
+    assert hidden.json()["updated_by_id"] == str(world.editor.id)
+    assert (hidden.json()["show_subpages"], hidden.json()["show_backlinks"]) == (False, True)
+    # Each switch is its own; other changes leave both alone, and readers see the choice.
+    renamed = await world.editor.client.patch(url, json={"title": "Sections 2"})
+    assert (renamed.json()["show_subpages"], renamed.json()["show_backlinks"]) == (False, True)
+    both = await world.admin.client.patch(url, json={"show_backlinks": False})
+    assert (both.json()["show_subpages"], both.json()["show_backlinks"]) == (False, False)
+    seen = (await world.viewer.client.get(url)).json()
+    assert (seen["show_subpages"], seen["show_backlinks"]) == (False, False)
+    back = await world.editor.client.patch(
+        url, json={"show_subpages": True, "show_backlinks": True}
+    )
+    assert (back.json()["show_subpages"], back.json()["show_backlinks"]) == (True, True)
+    # A null does not switch anything off.
+    kept = await world.editor.client.patch(url, json={"show_subpages": None})
+    assert (kept.json()["show_subpages"], kept.json()["show_backlinks"]) == (True, True)
+
+
+async def test_sub_pages_and_backlinks_switches_are_refused_to_viewers(world: World) -> None:
+    page = await create(world.owner, world.general, "Public", level_rank=0)
+    url = f"/pages/{page['id']}"
+
+    for field in ("show_subpages", "show_backlinks"):
+        refused = await world.viewer.client.patch(url, json={field: False})
+        assert refused.status_code == 403
+    seen = (await world.viewer.client.get(url)).json()
+    assert (seen["show_subpages"], seen["show_backlinks"]) == (True, True)
+
+
+async def test_hiding_the_sub_pages_section_does_not_hide_the_sub_pages(world: World) -> None:
+    parent = await create(world.editor, world.general, "Parent", level_rank=0)
+    await create(world.editor, world.general, "Child", parent_id=parent["id"])
+    await world.editor.client.patch(f"/pages/{parent['id']}", json={"show_subpages": False})
+
+    # The switch is about the section of the page; the tree and the "/" block still list them.
+    listed = await world.viewer.client.get(f"/pages/{parent['id']}/children")
+    assert [node["title"] for node in listed.json()] == ["Child"]
+
+
 # --- Who can do what --------------------------------------------------------
 
 

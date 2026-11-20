@@ -324,6 +324,8 @@ async def page_out(session: AsyncSession, principal: Principal, page_id: uuid.UU
         breadcrumbs=await breadcrumbs(session, principal, page),
         role=found.access.role,
         full_width=page.full_width,
+        show_subpages=page.show_subpages,
+        show_backlinks=page.show_backlinks,
         cover=cover_out(page),
     )
 
@@ -786,8 +788,10 @@ async def _record_cover(session: AsyncSession, page: Page, metadata: dict[str, A
 
 
 async def update_page(session: AsyncSession, found: PageAccess, changes: dict[str, Any]) -> None:
-    """Rename, change the icon, the width or the cover. ``changes`` holds only the fields to
-    change; a ``cover`` that is None removes it (see :func:`_change_cover`)."""
+    """Rename, change the icon, the width, the sections under the text or the cover.
+
+    ``changes`` holds only the fields to change; a ``cover`` that is None removes it (see
+    :func:`_change_cover`)."""
     found = await lock_for_content(session, found)
     page = found.page
     title = changes.get("title")
@@ -798,6 +802,10 @@ async def update_page(session: AsyncSession, found: PageAccess, changes: dict[st
         page.icon = changes["icon"]
     if changes.get("full_width") is not None:
         page.full_width = changes["full_width"]
+    if changes.get("show_subpages") is not None:
+        page.show_subpages = changes["show_subpages"]
+    if changes.get("show_backlinks") is not None:
+        page.show_backlinks = changes["show_backlinks"]
     cover = await _change_cover(session, page, changes["cover"]) if "cover" in changes else None
     if not session.is_modified(page):
         return
