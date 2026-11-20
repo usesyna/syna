@@ -6,6 +6,7 @@ Clients never follow redirects, and the endpoint of a workspace is reached
 only at the addresses ``syna.net`` allows.
 """
 
+import dataclasses
 import json
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
@@ -23,6 +24,8 @@ from syna.llm.types import (
     ModelConfig,
     ProviderError,
     StopReason,
+    ToolChoice,
+    ToolDefinition,
 )
 
 # Tests replace the HTTP transport of both SDKs to answer without a network.
@@ -43,6 +46,8 @@ class CompletionRequest:
     system: str | None = None
     max_tokens: int | None = None
     json_schema: dict[str, Any] | None = None
+    tools: list[ToolDefinition] | None = None
+    tool_choice: ToolChoice | None = None
 
 
 def _error(exc: Exception) -> ProviderError:
@@ -74,14 +79,7 @@ def _parse_json(completion: Completion, schema: dict[str, Any] | None) -> Comple
         data = json.loads(completion.text)
     except json.JSONDecodeError as exc:
         raise ProviderError("The model did not return valid JSON", retryable=True) from exc
-    return Completion(
-        completion.text,
-        completion.model,
-        completion.input_tokens,
-        completion.output_tokens,
-        completion.stop_reason,
-        data,
-    )
+    return dataclasses.replace(completion, data=data)
 
 
 def _http_client(sdk: Any, config: ModelConfig) -> Any:

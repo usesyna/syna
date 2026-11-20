@@ -14,6 +14,14 @@ records the usage):
 * :func:`stream`: same arguments without ``json_schema``; checks the call when
   awaited, then returns a :class:`CompletionStream`: ``async for text in
   stream`` yields text deltas and ``stream.completion`` is set at the end.
+* Tools: both take ``tools=[ToolDefinition(name, description, input_schema)]``
+  and ``tool_choice`` (``auto``, ``any``, ``none``). A model that wants tools
+  run stops with ``stop_reason == "tool_use"`` and lists them in
+  ``Completion.tool_calls`` (:class:`ToolUse`: ``id``, ``name``, ``input``), at
+  the end of a stream too. The next call sends back the assistant's turn,
+  ``Message("assistant", [TextBlock(text), *tool_calls])``, then
+  ``Message("user", [ToolResult(tool_use_id, content, is_error)])``. Message
+  content is a string or such a list of blocks.
 * :func:`embed`: ``await embed(texts, feature=..., max_level_rank=...,
   workspace_id=...)`` returns :class:`Embeddings`: one vector of
   ``SYNA_EMBEDDING_DIMENSIONS`` per text, in order, and the ``model`` that
@@ -29,7 +37,8 @@ gateway refuses the call with :class:`CeilingExceeded` if they did not.
 Errors, all :class:`LlmError` with a message fit for an administrator:
 :class:`NotConfigured` (the slot has no model: show the degraded state),
 :class:`CeilingExceeded`, :class:`ProviderError` (``retryable`` tells whether
-a job should try again).
+a job should try again) and its subclass :class:`ToolsUnsupported` (the
+provider refused the tools of the request: answer without them).
 
 Slots: ``chat`` (answers), ``fast`` (automations), ``embedding``. Instance
 defaults come from the environment (``syna.llm.config``); a workspace can
@@ -46,12 +55,19 @@ from syna.llm.types import (
     SLOTS,
     CeilingExceeded,
     Completion,
+    ContentBlock,
     Embeddings,
     LlmError,
     Message,
     NotConfigured,
     ProviderError,
     Slot,
+    TextBlock,
+    ToolChoice,
+    ToolDefinition,
+    ToolResult,
+    ToolsUnsupported,
+    ToolUse,
 )
 
 __all__ = [
@@ -59,12 +75,19 @@ __all__ = [
     "CeilingExceeded",
     "Completion",
     "CompletionStream",
+    "ContentBlock",
     "Embeddings",
     "LlmError",
     "Message",
     "NotConfigured",
     "ProviderError",
     "Slot",
+    "TextBlock",
+    "ToolChoice",
+    "ToolDefinition",
+    "ToolResult",
+    "ToolUse",
+    "ToolsUnsupported",
     "complete",
     "embed",
     "stream",

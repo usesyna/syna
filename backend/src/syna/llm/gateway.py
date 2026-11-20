@@ -1,5 +1,6 @@
 """The gateway: every completion and embedding call of Syna goes through here."""
 
+import dataclasses
 import math
 import uuid
 from collections.abc import AsyncGenerator
@@ -19,6 +20,8 @@ from syna.llm.types import (
     ModelConfig,
     Operation,
     Slot,
+    ToolChoice,
+    ToolDefinition,
     Usage,
 )
 from syna.workspaces.models import Workspace
@@ -71,6 +74,8 @@ async def complete(
     system: str | None = None,
     max_tokens: int | None = None,
     json_schema: dict[str, Any] | None = None,
+    tools: list[ToolDefinition] | None = None,
+    tool_choice: ToolChoice | None = None,
 ) -> Completion:
     call, model_config = await _prepare(
         "completion",
@@ -81,7 +86,8 @@ async def complete(
         user_id=user_id,
     )
     completion = await providers.complete(
-        model_config, CompletionRequest(messages, system, max_tokens, json_schema)
+        model_config,
+        CompletionRequest(messages, system, max_tokens, json_schema, tools, tool_choice),
     )
     await _finish(call, Usage(completion.model, completion.input_tokens, completion.output_tokens))
     return completion
@@ -116,7 +122,7 @@ _CHARACTERS_PER_TOKEN = 3
 
 def _estimate(model: str, request: CompletionRequest, output: str) -> Usage:
     """The usage of a stream that ended without the provider's count."""
-    sent = sum(len(message.content) for message in request.messages) + len(request.system or "")
+    sent = sum(len(message.text()) for message in request.messages) + len(request.system or "")
     return Usage(
         model,
         math.ceil(sent / _CHARACTERS_PER_TOKEN),
@@ -144,13 +150,7 @@ async def _stream_events(
     try:
         async for event in providers.stream(model_config, request):
             if isinstance(event, Completion):
-                completion = Completion(
-                    "".join(parts),
-                    event.model,
-                    event.input_tokens,
-                    event.output_tokens,
-                    event.stop_reason,
-                )
+                completion = dataclasses.replace(event, text="".join(parts))
                 recorded = True
                 await _record(call, Usage(event.model, event.input_tokens, event.output_tokens))
                 yield completion
@@ -176,6 +176,8 @@ async def stream(
     slot: Slot = "chat",
     system: str | None = None,
     max_tokens: int | None = None,
+    tools: list[ToolDefinition] | None = None,
+    tool_choice: ToolChoice | None = None,
 ) -> CompletionStream:
     """Check the call (configuration, ceiling, middlewares) now, then stream the answer."""
     call, model_config = await _prepare(
@@ -186,7 +188,7 @@ async def stream(
         workspace_id=workspace_id,
         user_id=user_id,
     )
-    request = CompletionRequest(messages, system, max_tokens)
+    request = CompletionRequest(messages, system, max_tokens, tools=tools, tool_choice=tool_choice)
     return CompletionStream(_stream_events(call, model_config, request))
 
 
