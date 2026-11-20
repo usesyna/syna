@@ -458,7 +458,7 @@ function PageView({
                 <button
                   type="button"
                   aria-label={t('icon.change')}
-                  className="mb-2 -ml-1 grid size-14 cursor-pointer place-items-center rounded-md text-4xl leading-none transition-colors duration-(--duration-fast) ease-out hover:bg-muted focus-visible:shadow-focus focus-visible:outline-none"
+                  className="mb-2 -ml-1 grid min-h-14 min-w-14 cursor-pointer place-items-center rounded-md text-4xl leading-none transition-colors duration-(--duration-fast) ease-out hover:bg-muted focus-visible:shadow-focus focus-visible:outline-none"
                 >
                   {page.icon}
                 </button>

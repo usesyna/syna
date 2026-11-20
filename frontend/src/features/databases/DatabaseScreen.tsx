@@ -523,7 +523,7 @@ function Header({
             <button
               type="button"
               aria-label={t('database.changeIcon')}
-              className="mb-2 -ml-1 grid size-12 cursor-pointer place-items-center rounded-md text-4xl leading-none transition-colors duration-(--duration-fast) hover:bg-muted"
+              className="mb-2 -ml-1 grid min-h-12 min-w-12 cursor-pointer place-items-center rounded-md text-4xl leading-none transition-colors duration-(--duration-fast) hover:bg-muted"
             >
               {database.icon}
             </button>
