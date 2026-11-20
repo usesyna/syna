@@ -426,7 +426,13 @@ class AgentTurn:
 
     def _profile(self, raw: str, text: str) -> bool:
         """An answer that only restates the asker's own profile, marked by the model."""
-        return self.about is not None and bool(_ABOUT.match(raw.lstrip())) and bool(text)
+        # Never once a tool gave the model content: then every statement needs a citation.
+        return (
+            self.about is not None
+            and not self.sources
+            and bool(_ABOUT.match(raw.lstrip()))
+            and bool(text)
+        )
 
     def _final(self, raw: str) -> AskResult:
         cleaned = clean_answer(raw, len(self.sources))

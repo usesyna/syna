@@ -769,7 +769,13 @@ async def _generate(
     insufficient = insufficient or bool(_MARKER.match(raw.lstrip()))
     cleaned = clean_answer(raw, len(sources))
     # Only a restatement of the asker's own profile (marked by the model) needs no citation.
-    profile = about is not None and bool(_ABOUT.match(raw.lstrip())) and bool(cleaned.text.strip())
+    # Never when the model was given content: then every statement needs a citation.
+    profile = (
+        about is not None
+        and not sources
+        and bool(_ABOUT.match(raw.lstrip()))
+        and bool(cleaned.text.strip())
+    )
     if insufficient or not (cleaned.cited or profile):
         yield AskResult(
             "not_covered",
