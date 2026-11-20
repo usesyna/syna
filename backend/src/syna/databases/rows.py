@@ -922,6 +922,23 @@ async def move_row(
     return row.position
 
 
+async def copyable_values(
+    session: AsyncSession, principal: Principal, schema: Schema, current: Mapping[str, Any]
+) -> dict[str, Any]:
+    """The values of a row that a copy of it takes, as the caller sees them: what is stored
+    (not computed or automatic) and still fits, with the references the caller can read."""
+    readable = await readable_references(session, Reader(principal), schema, [dict(current)])
+    values: dict[str, Any] = {}
+    for key, value in current.items():
+        prop = schema.get(key)
+        if prop is None or prop.type in COMPUTED | AUTOMATIC or not fits(prop, value):
+            continue
+        if prop.type in REFERENCE_TYPES:
+            value = [item for item in value if item in readable]
+        values[key] = value
+    return values
+
+
 async def duplicate_row(
     session: AsyncSession, principal: Principal, found: RowAccess, database: DatabaseAccess
 ) -> uuid.UUID:
@@ -933,15 +950,7 @@ async def duplicate_row(
     level = found.page.level_rank
     schema = Schema(database.database.properties)
     current = found.row.values if found.row is not None else {}
-    readable = await readable_references(session, Reader(principal), schema, [current])
-    values: dict[str, Any] = {}
-    for key, value in current.items():
-        prop = schema.get(key)
-        if prop is None or prop.type in COMPUTED | AUTOMATIC or not fits(prop, value):
-            continue
-        if prop.type in REFERENCE_TYPES:
-            value = [item for item in value if item in readable]
-        values[key] = value
+    values = await copyable_values(session, principal, schema, current)
     row_id = await create_row(
         session,
         principal,

@@ -18,7 +18,7 @@ step, and deletes the ones a purge detached.
 """
 
 import uuid
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -52,6 +52,7 @@ from syna.config import get_settings
 from syna.errors import ApiError
 from syna.memory import access as memory_access
 from syna.memory.models import MemoryItem, MemoryKind, ReviewStatus
+from syna.pages import document
 from syna.pages.models import Page, PageKind, PageRevision, PageRevisionAgent, PageRevisionKind
 from syna.pages.schemas import (
     PageAudienceMember,
@@ -1496,6 +1497,35 @@ async def store_content(
         audit=False,
     )
     return version
+
+
+async def copy_content(
+    session: AsyncSession,
+    source_id: uuid.UUID,
+    target_id: uuid.UUID,
+    *,
+    editor_id: uuid.UUID | None,
+    databases: Mapping[str, str] | None = None,
+    views: Mapping[str, str] | None = None,
+) -> None:
+    """Make the document of one page the document of another (see :func:`document.for_copy`).
+
+    The page is stored as it is now: flush the realtime room of the source first. No
+    revision of the source is copied.
+    """
+    state = await session.scalar(select(Page.state).where(Page.id == source_id))
+    if not state:
+        return
+    doc = document.for_copy(state, databases=databases, views=views)
+    text, snapshot = document.derive(doc)
+    await store_content(
+        session,
+        target_id,
+        state=doc.get_update(),
+        text=text,
+        snapshot=snapshot,
+        editor_id=editor_id,
+    )
 
 
 async def save_version(

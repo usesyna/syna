@@ -17425,6 +17425,208 @@
         "title": "PageCreate",
         "type": "object"
       },
+      "PageDuplicate": {
+        "properties": {
+          "include_subpages": {
+            "description": "Copy the doc pages and databases under the page too (with the rows of a database). A database that leads to another one (a relation or a rollup) is not copied; the answer says so.",
+            "title": "Include Subpages",
+            "type": "boolean"
+          }
+        },
+        "title": "PageDuplicate",
+        "type": "object"
+      },
+      "PageDuplicated": {
+        "description": "The copy of a page.",
+        "properties": {
+          "breadcrumbs": {
+            "description": "Ancestors, from the root down.",
+            "items": {
+              "$ref": "#/components/schemas/PageBreadcrumb"
+            },
+            "title": "Breadcrumbs",
+            "type": "array"
+          },
+          "copied_pages": {
+            "description": "Pages created, the copy included; rows not counted.",
+            "title": "Copied Pages",
+            "type": "integer"
+          },
+          "copied_rows": {
+            "description": "Rows of databases copied with it.",
+            "title": "Copied Rows",
+            "type": "integer"
+          },
+          "cover": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PageCover"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The cover of the page, null when it has none. Only doc pages have one."
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "created_by_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created By Id"
+          },
+          "full_width": {
+            "description": "Whether the page uses the whole width of the window instead of the reading column. Editors choose it; everyone who opens the page sees it.",
+            "title": "Full Width",
+            "type": "boolean"
+          },
+          "has_children": {
+            "description": "Whether the page has children the caller can open, sub-pages or whiteboards; load them lazily.",
+            "title": "Has Children",
+            "type": "boolean"
+          },
+          "icon": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Icon"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/PageKind"
+          },
+          "level_rank": {
+            "title": "Level Rank",
+            "type": "integer"
+          },
+          "node": {
+            "const": "page",
+            "default": "page",
+            "description": "What the node is: a page, or a whiteboard under a page.",
+            "title": "Node",
+            "type": "string"
+          },
+          "parent_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Id"
+          },
+          "project_id": {
+            "format": "uuid",
+            "title": "Project Id",
+            "type": "string"
+          },
+          "role": {
+            "$ref": "#/components/schemas/Role",
+            "description": "Role of the caller: viewers open the page read-only."
+          },
+          "skipped": {
+            "description": "What was left out of the copy.",
+            "items": {
+              "$ref": "#/components/schemas/PageSkipped"
+            },
+            "title": "Skipped",
+            "type": "array"
+          },
+          "title": {
+            "description": "May be empty: the page is untitled.",
+            "title": "Title",
+            "type": "string"
+          },
+          "trashed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trashed At"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "updated_by_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated By Id"
+          },
+          "version": {
+            "description": "Version of the stored content.",
+            "title": "Version",
+            "type": "integer"
+          },
+          "workspace_id": {
+            "format": "uuid",
+            "title": "Workspace Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "node",
+          "id",
+          "project_id",
+          "parent_id",
+          "kind",
+          "title",
+          "icon",
+          "level_rank",
+          "has_children",
+          "updated_at",
+          "workspace_id",
+          "version",
+          "created_by_id",
+          "updated_by_id",
+          "created_at",
+          "trashed_at",
+          "breadcrumbs",
+          "role",
+          "full_width",
+          "cover",
+          "copied_pages",
+          "copied_rows",
+          "skipped"
+        ],
+        "title": "PageDuplicated",
+        "type": "object"
+      },
       "PageKind": {
         "enum": [
           "doc",
@@ -18431,6 +18633,40 @@
           "restored_from_id"
         ],
         "title": "PageRevisionOut",
+        "type": "object"
+      },
+      "PageSkipped": {
+        "description": "Something under the duplicated page that its copy does not have.",
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "database",
+              "whiteboard"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "reason": {
+            "description": "`linked_database`: a database with a relation or a rollup, which stands on other databases. `whiteboard`: whiteboards are not copied.",
+            "enum": [
+              "linked_database",
+              "whiteboard"
+            ],
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "reason"
+        ],
+        "title": "PageSkipped",
         "type": "object"
       },
       "PageUpdate": {
@@ -50214,6 +50450,100 @@
           }
         ],
         "summary": "Upload Page Cover",
+        "tags": [
+          "pages"
+        ]
+      }
+    },
+    "/api/v1/pages/{page_id}/duplicate": {
+      "post": {
+        "description": "Copy a doc page or a database next to the original, titled \"Copy of ...\".\n\nThe copy is in the same parent, project and level, right after the original, and has its\ncontent, icon, width and cover; its history starts empty. Citations, mentions, embedded\nwhiteboards and files keep their ids, so each reader sees in the copy what they see in the\noriginal. Needs the editor role.\n\n`include_subpages` copies the doc pages and databases under it as well, and the rows of a\ndatabase; refused with 403 when it holds a page the caller cannot open, and with 409\n`page.duplicate_too_large` beyond 200 pages. A database is copied (schema, views and\ntemplates) only when none of its properties leads to another database; otherwise it is\nlisted in `skipped`, and duplicating it directly is refused with 409\n`page.not_duplicable`. Whiteboards under a page are not copied and are listed too.",
+        "operationId": "duplicate_page",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Page Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PageDuplicate",
+                "default": {
+                  "include_subpages": false
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageDuplicated"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Duplicate Page",
         "tags": [
           "pages"
         ]

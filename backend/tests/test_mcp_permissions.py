@@ -272,6 +272,7 @@ INTERNAL_TOOLS = {
     "update_page",
     "set_page_icon",
     "move_page",
+    "duplicate_page",
     "trash_page",
     "restore_page",
     "list_trash",

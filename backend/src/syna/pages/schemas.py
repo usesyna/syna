@@ -148,6 +148,34 @@ class PageMoved(PageOut):
     )
 
 
+class PageDuplicate(BaseModel):
+    include_subpages: bool = Field(
+        default=False,
+        description="Copy the doc pages and databases under the page too (with the rows of "
+        "a database). A database that leads to another one (a relation or a rollup) is not "
+        "copied; the answer says so.",
+    )
+
+
+class PageSkipped(BaseModel):
+    """Something under the duplicated page that its copy does not have."""
+
+    id: uuid.UUID
+    kind: Literal["database", "whiteboard"]
+    reason: Literal["linked_database", "whiteboard"] = Field(
+        description="`linked_database`: a database with a relation or a rollup, which stands "
+        "on other databases. `whiteboard`: whiteboards are not copied."
+    )
+
+
+class PageDuplicated(PageOut):
+    """The copy of a page."""
+
+    copied_pages: int = Field(description="Pages created, the copy included; rows not counted.")
+    copied_rows: int = Field(description="Rows of databases copied with it.")
+    skipped: list[PageSkipped] = Field(description="What was left out of the copy.")
+
+
 class PageMove(BaseModel):
     project_id: uuid.UUID | None = Field(
         default=None, description="Another project of the same workspace. Omit to stay."

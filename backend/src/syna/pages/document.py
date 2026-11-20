@@ -192,7 +192,7 @@ own; the server stores and synchronizes it without interpreting it.
 import hashlib
 import math
 import uuid
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from typing import Any
 
 from pycrdt import Doc, XmlElement, XmlFragment, XmlText
@@ -687,6 +687,69 @@ def blank_living_blocks(doc: Doc, rule_ids: set[str] | None = None) -> bool:
             _append(group, [_placeholder()])
             changed = True
     return changed
+
+
+# --- Copies -----------------------------------------------------------------
+
+
+def _elements(node: XmlElement | XmlFragment) -> Iterator[XmlElement]:
+    for child in node.children:
+        if isinstance(child, XmlElement):
+            yield child
+            yield from _elements(child)
+
+
+def _texts(node: XmlElement | XmlFragment) -> Iterator[XmlText]:
+    for child in node.children:
+        if isinstance(child, XmlText):
+            yield child
+        elif isinstance(child, XmlElement):
+            yield from _texts(child)
+
+
+def for_copy(
+    state: bytes,
+    *,
+    databases: Mapping[str, str] | None = None,
+    views: Mapping[str, str] | None = None,
+) -> Doc:
+    """The document of a page made fit to be the document of another page, as one change.
+
+    What belongs to the original alone is left behind: comment anchors (the threads stay
+    with the original page) and living blocks (their rules belong to the original page).
+    Everything else keeps its ids, so that the copy shows exactly what the original shows to
+    each reader: citations, mentions, embedded whiteboards and files. Only a database
+    shown in the page that was copied along with it (``databases``: old id to new id, and
+    ``views``: old view id to new view id) points at its copy.
+    """
+    doc = load(state)
+    fragment = _fragment(doc)
+    with doc.transaction():
+        living = [
+            (parent, index)
+            for parent, index, container in block_containers(fragment)
+            if is_living_container(container)
+        ]
+        for parent, index in reversed(living):
+            del parent.children[index]
+        for text in _texts(fragment):
+            position = 0
+            for chunk, attributes in text.diff():
+                size = len(chunk.encode()) if isinstance(chunk, str) else 1
+                for key in attributes or {}:
+                    if is_comment_anchor(key):
+                        text.format(position, position + size, {key: None})
+                position += size
+        for element in _elements(fragment):
+            if element.tag != DATABASE_VIEW_BLOCK:
+                continue
+            database_id = element.attributes.get(DATABASE_ATTRIBUTE)
+            if databases and database_id in databases:
+                element.attributes[DATABASE_ATTRIBUTE] = databases[database_id]
+                element.attributes[VIEW_ATTRIBUTE] = (views or {}).get(
+                    element.attributes.get(VIEW_ATTRIBUTE), ""
+                )
+    return doc
 
 
 def _placeholder() -> Json:
