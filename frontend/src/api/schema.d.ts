@@ -12652,6 +12652,12 @@ export interface components {
       /** Edition */
       edition: string
       /**
+       * Font Pair
+       * @description The typeface pair of the interface, also shown before signing in.
+       * @enum {string}
+       */
+      font_pair: 'syna' | 'inter' | 'editorial' | 'system'
+      /**
        * Mcp Url
        * @description Where agents connect to the MCP server; null when it is switched off.
        */
@@ -12685,6 +12691,12 @@ export interface components {
     /** InstanceSettings */
     InstanceSettings: {
       /**
+       * Font Pair
+       * @default syna
+       * @enum {string}
+       */
+      font_pair: 'syna' | 'inter' | 'editorial' | 'system'
+      /**
        * Mcp Enabled
        * @default true
        */
@@ -12704,6 +12716,11 @@ export interface components {
     }
     /** InstanceSettings */
     InstanceSettingsInput: {
+      /**
+       * Font Pair
+       * @enum {string}
+       */
+      font_pair?: 'syna' | 'inter' | 'editorial' | 'system'
       /** Mcp Enabled */
       mcp_enabled?: boolean
       /**

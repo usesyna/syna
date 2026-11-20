@@ -17,6 +17,9 @@ from syna.instance.models import InstanceSetting
 # The colour palettes of the interface; the frontend holds their colours.
 Palette = Literal["pine", "indigo", "slate", "plum", "ochre", "brick"]
 
+# The typeface pairs of the interface; the frontend holds the fonts.
+FontPair = Literal["syna", "inter", "editorial", "system"]
+
 
 class InstanceSettings(BaseModel):
     # Who may create company workspaces.
@@ -25,6 +28,8 @@ class InstanceSettings(BaseModel):
     mcp_enabled: bool = True
     # The colour palette of the interface, for everyone on the instance.
     palette: Palette = "pine"
+    # The typeface pair of the interface, for everyone on the instance.
+    font_pair: FontPair = "syna"
 
 
 async def get_value(session: AsyncSession, key: str) -> Any | None:
