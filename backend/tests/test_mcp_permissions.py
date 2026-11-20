@@ -275,6 +275,8 @@ INTERNAL_TOOLS = {
     "trash_page",
     "restore_page",
     "list_trash",
+    "list_page_revisions",
+    "get_page_revision",
     # Syna's own databases.
     "list_databases",
     "get_database",

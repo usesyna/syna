@@ -11,9 +11,10 @@ from syna.mcp.server import rate_limit
 from .conftest import Actor, Api, World
 from .mcp_support import call, connect, ok
 from .test_mcp_conversations import revoke
+from .test_pages import write
 from .test_whiteboards_nesting import page
 
-READ_TOOLS = {"list_trash"}
+READ_TOOLS = {"list_trash", "list_page_revisions", "get_page_revision"}
 WRITE_TOOLS = {"set_page_icon", "move_page", "trash_page", "restore_page"}
 
 
@@ -333,6 +334,145 @@ async def test_no_purge_is_offered(api: Api, world: World) -> None:
         refused = await call(client, "purge_page", id=str(uuid.uuid4()))
     assert not any("purge" in name for name in names)
     assert refused.error["code"] == "tool.not_found"
+
+
+# --- History ------------------------------------------------------------------
+
+
+async def kept(actor: Actor, sample: dict, label: str | None = None) -> dict:
+    response = await actor.client.post(f"/pages/{sample['id']}/revisions", json={"label": label})
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
+async def test_the_history_of_a_page_is_listed_and_read(api: Api, world: World) -> None:
+    spec = await page(world.editor, world.general, "Spec", level_rank=0)
+    await write(world.editor, spec, "Version one")
+    approved = await kept(world.editor, spec, "Approved")
+    await write(world.admin, spec, "Version two, by someone else")
+    rest, _ = await api.token(world.viewer)
+    by_api = (await rest.get(f"/pages/{spec['id']}/revisions")).json()
+    detail = (await rest.get(f"/pages/{spec['id']}/revisions/{approved['id']}")).json()
+    # Reading is open to a viewer and to a read-only token.
+    async with connect(await token(api, world.viewer, read_only=True)) as client:
+        listed = await ok(client, "list_page_revisions", id=spec["id"])
+        read = await ok(client, "get_page_revision", id=spec["id"], revision_id=approved["id"])
+        current = await ok(client, "get_page", id=spec["id"])
+    assert [r["id"] for r in listed.data["revisions"]] == [r["id"] for r in by_api]
+    manual = next(r for r in listed.data["revisions"] if r["id"] == approved["id"])
+    assert (manual["kind"], manual["label"], manual["title"]) == ("manual", "Approved", "Spec")
+    assert manual["created_by"] == {"id": str(world.editor.id), "name": "Editor"}
+    assert read.data["markdown"] == detail["text"] == "Version one"
+    assert read.data["revision"]["id"] == approved["id"]
+    assert "Version one" in read.text
+    assert "Version two" in current.data["markdown"]
+    # Nothing is stored or audited by reading.
+    assert await api.audit(world.owner, world.acme, action="mcp.write") == []
+
+
+async def test_a_revision_shows_what_the_reader_cannot_read_as_restricted(
+    api: Api, world: World
+) -> None:
+    hidden = await page(world.owner, world.general, "Merger plans", level_rank=30)
+    async with connect(await token(api, world.owner)) as client:
+        spec = await ok(
+            client,
+            "create_page",
+            project_id=world.general,
+            title="Spec",
+            level_rank=0,
+            markdown=f"See [Merger plans](syna://page/{hidden['id']}) for details.",
+        )
+    page_id = spec.data["page"]["id"]
+    async with connect(await token(api, world.editor)) as client:
+        listed = await ok(client, "list_page_revisions", id=page_id)
+        revision_id = listed.data["revisions"][0]["id"]
+        read = await ok(client, "get_page_revision", id=page_id, revision_id=revision_id)
+    assert "agent" in listed.data["revisions"][0]["label"]
+    assert read.data["mentions"] == [
+        {"id": hidden["id"], "uri": f"syna://page/{hidden['id']}", "state": "restricted"}
+    ]
+    assert "restricted" in read.data["markdown"]
+    assert "Merger" not in read.dump()
+
+
+async def test_a_revision_is_read_at_the_level_it_was_kept_at(api: Api, world: World) -> None:
+    merger = await page(world.owner, world.general, "Merger", level_rank=30)
+    await write(world.owner, merger, "Target: Initech at 40M")
+    secret = await kept(world.owner, merger)
+    await write(world.owner, merger, "Nothing to see")
+    lowered = await world.owner.client.put(
+        f"/pages/{merger['id']}/level", json={"level_rank": 0, "confirm_lowering": True}
+    )
+    assert lowered.status_code == 200
+    public = await kept(world.owner, merger)
+    capped = await token(api, world.owner, max_level_rank=0)
+    async with connect(await token(api, world.viewer)) as client:
+        viewer_list = await ok(client, "list_page_revisions", id=merger["id"])
+        viewer_secret = await call(
+            client, "get_page_revision", id=merger["id"], revision_id=secret["id"]
+        )
+        missing = await call(
+            client, "get_page_revision", id=merger["id"], revision_id=str(uuid.uuid4())
+        )
+    async with connect(capped) as client:
+        capped_list = await ok(client, "list_page_revisions", id=merger["id"])
+        capped_secret = await call(
+            client, "get_page_revision", id=merger["id"], revision_id=secret["id"]
+        )
+    async with connect(await token(api, world.owner)) as client:
+        owner_list = await ok(client, "list_page_revisions", id=merger["id"])
+    for listed in (viewer_list, capped_list):
+        assert [r["id"] for r in listed.data["revisions"]] == [public["id"]]
+        assert "Initech" not in listed.dump()
+    assert len(owner_list.data["revisions"]) == 2
+    assert viewer_secret.error == capped_secret.error == missing.error
+    assert missing.error["code"] == "page.not_found"
+    assert "Initech" not in viewer_secret.dump()
+
+
+async def test_a_revision_belongs_to_its_page_and_cannot_be_restored(
+    api: Api, world: World
+) -> None:
+    spec = await page(world.owner, world.general, "Open", level_rank=0)
+    other = await page(world.owner, world.general, "Other", level_rank=0)
+    await write(world.owner, spec, "Text")
+    revision = await kept(world.owner, spec)
+    async with connect(await token(api, world.owner)) as client:
+        names = {tool.name for tool in (await client.list_tools()).tools}
+        elsewhere = await call(
+            client, "get_page_revision", id=other["id"], revision_id=revision["id"]
+        )
+        restore = await call(
+            client, "restore_page_revision", id=spec["id"], revision_id=revision["id"]
+        )
+    assert not any("restore" in name and "revision" in name for name in names)
+    assert elsewhere.error["code"] == "page.not_found"
+    assert restore.error["code"] == "tool.not_found"
+
+
+READS = {
+    "list_page_revisions": lambda page_id: {"id": page_id},
+    "get_page_revision": lambda page_id: {"id": page_id, "revision_id": str(uuid.uuid4())},
+}
+
+
+@pytest.mark.parametrize("name", sorted(READS))
+async def test_what_is_out_of_reach_cannot_be_read(api: Api, world: World, name: str) -> None:
+    """A page of a project the token is not limited to, one above its level cap, one nobody
+    reaches and one that does not exist answer alike."""
+    internal = await page(world.owner, world.general, "Roadmap", level_rank=10)
+    secret = await page(world.owner, world.secret, "Payroll", level_rank=0)
+    arguments = READS[name]
+    async with connect(await token(api, world.editor)) as client:
+        baseline = (await call(client, name, **arguments(str(uuid.uuid4())))).error
+        hidden = await call(client, name, **arguments(secret["id"]))
+    async with connect(await token(api, world.editor, max_level_rank=0)) as client:
+        above_cap = await call(client, name, **arguments(internal["id"]))
+    async with connect(await token(api, world.owner, project_ids=[world.secret])) as client:
+        outside = await call(client, name, **arguments(internal["id"]))
+    assert baseline["code"] == "page.not_found"
+    assert hidden.error == above_cap.error == outside.error == baseline
 
 
 # --- Scope --------------------------------------------------------------------

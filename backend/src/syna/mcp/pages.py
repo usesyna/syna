@@ -28,11 +28,13 @@ from syna.mcp.tools import (
     _lines,
     _page_line,
     _page_summary,
+    _render,
     tool,
 )
-from syna.pages import service
-from syna.pages.models import Page
+from syna.pages import document, service
+from syna.pages.models import DOCUMENT_KINDS, Page
 from syna.pages.realtime import rooms
+from syna.pages.schemas import PageRevisionOut
 from syna.permissions import Role
 
 type Json = dict[str, Any]
@@ -288,4 +290,110 @@ async def list_trash(call: Call, args: ListTrash) -> Outcome:
     return Outcome(
         {"pages": out, "project_id": access.project_id, "next_offset": next_offset},
         _lines("Pages in the trash:", lines, "The trash holds no page that you can open."),
+    )
+
+
+# --- History -------------------------------------------------------------------
+
+
+def _revision_summary(revision: PageRevisionOut) -> Json:
+    return {
+        "id": revision.id,
+        "kind": revision.kind,
+        "label": revision.label,
+        "title": revision.title,
+        "created_at": revision.created_at,
+        "created_by": {"id": revision.created_by_id, "name": revision.created_by_name},
+        "restored_from_id": revision.restored_from_id,
+        "untrusted": True,
+    }
+
+
+def _revision_line(revision: PageRevisionOut) -> str:
+    who = revision.created_by_name or "unknown"
+    label = f", {revision.label!r}" if revision.label else ""
+    return f"{revision.created_at:%Y-%m-%d %H:%M} [{revision.kind}, {who}{label}] {revision.id}"
+
+
+class ListPageRevisions(Arguments):
+    id: Id
+    offset: int = Field(
+        default=0, ge=0, le=100_000, description="next_offset of the previous call."
+    )
+    limit: int = Field(default=50, ge=1, le=200)
+
+
+@tool(
+    "list_page_revisions",
+    ListPageRevisions,
+    target="page",
+    description=(
+        "List the past states of a page you can open, newest first: when each was kept, by "
+        "whom (an agent's revisions say so in their label), what kind (automatic, manual, "
+        "restore) and the title the page had. A revision kept while the page was more "
+        "confidential than your clearance is left out. Read one with get_page_revision."
+    ),
+)
+async def list_page_revisions(call: Call, args: ListPageRevisions) -> Outcome:
+    found = await service.get_page(call.session, call.principal, args.id, in_trash=False)
+    revisions = await service.list_revisions(call.session, call.principal, found.page.id)
+    window = revisions[args.offset : args.offset + args.limit]
+    next_offset = args.offset + args.limit if len(revisions) > args.offset + args.limit else None
+    lines = [f"- {_revision_line(revision)}" for revision in window]
+    if next_offset is not None:
+        lines.append(f"(More: call again with offset={next_offset}.)")
+    return Outcome(
+        {
+            "page_id": found.page.id,
+            "revisions": [_revision_summary(revision) for revision in window],
+            "next_offset": next_offset,
+        },
+        _lines("Revisions, newest first:", lines, "This page has no revision you can read."),
+    )
+
+
+class GetPageRevision(Arguments):
+    id: Id
+    revision_id: Id
+
+
+@tool(
+    "get_page_revision",
+    GetPageRevision,
+    target="page",
+    description=(
+        "Read a past state of a page as Markdown, as get_page reads the current one (citations "
+        "and links to pages you cannot read show 'restricted'; generated blocks of living "
+        "pages are blank until refreshed). Restoring a revision is done by a person in Syna: "
+        "to bring old content back, write it with update_page."
+    ),
+)
+async def get_page_revision(call: Call, args: GetPageRevision) -> Outcome:
+    found = await service.get_page(call.session, call.principal, args.id, in_trash=False)
+    page = found.page
+    revision, created_by_name, restored_from_shown = await service.get_revision(
+        call.session, call.principal, page.id, args.revision_id
+    )
+    summary = service.revision_out(revision, created_by_name, restored_from_shown)
+    names = await _names(call, page)
+    markdown, citations, mentions = "", [], []
+    if page.kind in DOCUMENT_KINDS:
+        # Living blocks wait for a refresh: their sources may have changed since.
+        doc = document.load(revision.state)
+        document.blank_living_blocks(doc)
+        _, snapshot = document.derive(doc)
+        rendered = await _render(call, page, snapshot, names)
+        markdown = rendered.markdown.strip()
+        citations, mentions = rendered.citations, rendered.mentions
+    heading = f"# {summary.title or '(untitled)'}"
+    where = f"[revision of {content.page_uri(page.id)}: {_revision_line(summary)}]"
+    return Outcome(
+        {
+            "revision": _revision_summary(summary),
+            "page_id": page.id,
+            "markdown": markdown,
+            "citations": citations,
+            "mentions": mentions,
+        },
+        "\n".join([heading, where, "", markdown or "(empty)"]),
     )
