@@ -45,6 +45,8 @@ function preview(readers = 14): ProposalPreview {
     current_markdown: null,
     base_version: null,
     trashed: null,
+    evidence: [],
+    thread: null,
   }
 }
 
@@ -402,6 +404,71 @@ describe('ProposalCard', () => {
     const row = screen.getByRole('group', { name: /Move to the trash/ })
     expect(row).toHaveTextContent('Everything under it goes to the trash with it.')
     expect(row).not.toHaveTextContent(/sub-page/)
+  })
+
+  it('names the evidence a fact rests on', () => {
+    renderCard(
+      proposal({
+        tool: 'add_fact',
+        editable: ['level', 'title'],
+        arguments: { text: 'The freeze starts Monday.', evidence_ids: ['m1', 'm2'] },
+        preview: {
+          ...preview(),
+          title: null,
+          evidence: [
+            { id: 'm1', name: 'Release calendar' },
+            { id: 'm2', name: 'Freeze thread' },
+          ],
+        },
+      }),
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Preview and edit' }))
+    const evidence = screen.getByRole('list', { name: 'Rests on' })
+    expect(
+      within(evidence)
+        .getAllByRole('listitem')
+        .map((item) => item.textContent),
+    ).toEqual(['Release calendar', 'Freeze thread'])
+  })
+
+  it('names the thread a reply goes in', () => {
+    renderCard(
+      proposal({
+        tool: 'post_message',
+        editable: [],
+        arguments: { conversation_id: 'c9', text: 'Friday.', thread_root_id: 'm7' },
+        preview: {
+          ...preview(),
+          action: 'post',
+          title: 'launch',
+          target: { kind: 'conversation', id: 'c9', title: 'launch' },
+          thread: { id: 'm7', author: 'Ada Lovelace', created_at: '2026-11-02T09:30:00Z' },
+        },
+      }),
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Preview' }))
+    expect(screen.getByRole('group', { name: /Post a message in/ })).toHaveTextContent(
+      'As a reply in the thread Ada Lovelace started on',
+    )
+  })
+
+  it('shows a title cleared by an edit of a row', () => {
+    renderCard(
+      proposal({
+        tool: 'update_row',
+        editable: [],
+        arguments: { row_id: 'r1', base_version: 1, title: '' },
+        preview: {
+          ...preview(),
+          action: 'update',
+          title: 'Ship',
+          target: { kind: 'database_row', id: 'r1', title: 'Ship' },
+        },
+      }),
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Preview' }))
+    const row = screen.getByRole('group', { name: /Edit row/ })
+    expect(within(row).getByRole('definition')).toHaveTextContent('Ship → empty')
   })
 
   it('previews an edit of a page as a line diff', () => {

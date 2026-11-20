@@ -477,7 +477,7 @@ function NoticeLine({ notice, preview }: { notice: Notice; preview: ProposalPrev
 
 /** Exactly what is written: the new content, the change of a page, or what goes to the trash. */
 function PreviewBody({ proposal }: { proposal: AskProposal }) {
-  const { t } = useTranslation('ask')
+  const { t, i18n } = useTranslation('ask')
   const preview = proposal.preview!
   if (preview.action === 'trash') {
     const rows = preview.trashed?.rows ?? []
@@ -524,13 +524,34 @@ function PreviewBody({ proposal }: { proposal: AskProposal }) {
     }
   }
   const text = proposedText(proposal)
+  const thread = preview.thread
+  const evidence = preview.evidence ?? []
   if (!text) return noText
   return (
     <div className="grid gap-1.5">
-      {proposal.tool === 'post_message' && proposal.arguments?.thread_root_id ? (
-        <p className="text-xs text-fg-muted">{t('proposal.inThread')}</p>
+      {thread ? (
+        <p className="text-xs text-fg-muted">
+          {thread.author
+            ? t('proposal.inThreadOf', {
+                author: thread.author,
+                date: new Date(thread.created_at).toLocaleString(i18n.language),
+              })
+            : t('proposal.inThreadOn', {
+                date: new Date(thread.created_at).toLocaleString(i18n.language),
+              })}
+        </p>
       ) : null}
       <TextPreview text={text} />
+      {evidence.length ? (
+        <div className="grid gap-0.5 text-xs text-fg-muted">
+          <p className="font-semibold text-fg-subtle">{t('proposal.evidence')}</p>
+          <ul aria-label={t('proposal.evidence')} className="list-disc pl-4">
+            {evidence.map((item) => (
+              <li key={item.id}>{item.name || t('sources.untitled')}</li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
     </div>
   )
 }
@@ -628,7 +649,7 @@ function RowChanges({ changes }: { changes: RowChange[] }) {
                       {' → '}
                     </>
                   ) : null}
-                  <ins className="no-underline">{change.after}</ins>
+                  <ins className="no-underline">{change.after || <Empty />}</ins>
                 </>,
               ]
             : [change.key, change.after ?? <Empty />],

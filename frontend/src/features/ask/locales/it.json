@@ -177,7 +177,9 @@
     "empty": "vuoto",
     "rows_one": "{{count}} riga",
     "rows_other": "{{count}} righe",
-    "inThread": "Come risposta in un thread.",
+    "inThreadOf": "Come risposta nel thread aperto da {{author}} il {{date}}.",
+    "inThreadOn": "Come risposta nel thread aperto il {{date}}.",
+    "evidence": "Si basa su",
     "element": {
       "rectangle": "Rettangolo",
       "ellipse": "Ellisse",

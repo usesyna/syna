@@ -7645,6 +7645,11 @@ export interface components {
        * @description `update_page`: the page as it was when proposed.
        */
       current_markdown: string | null
+      /**
+       * Evidence
+       * @description `add_fact`: the memory items it rests on.
+       */
+      evidence: components['schemas']['AskProposalNamed'][]
       /** @description Null for a direct conversation. */
       level: components['schemas']['AskProposalLevel'] | null
       /** @description The page a new page or whiteboard goes under. */
@@ -7652,6 +7657,8 @@ export interface components {
       project: components['schemas']['AskProposalNamed'] | null
       readers: components['schemas']['AskProposalReaders']
       target: components['schemas']['AskProposalTarget'] | null
+      /** @description `post_message`: the thread it replies in. */
+      thread: components['schemas']['AskProposalThread'] | null
       /**
        * Title
        * @description The title of what is created, or of the target.
@@ -7696,6 +7703,24 @@ export interface components {
       kind: 'page' | 'database' | 'database_row' | 'whiteboard' | 'conversation'
       /** Title */
       title: string | null
+    }
+    /**
+     * AskProposalThread
+     * @description The thread a message replies in: its first message, by whom and when.
+     */
+    AskProposalThread: {
+      /** Author */
+      author: string | null
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
     }
     /**
      * AskProposalTrashed

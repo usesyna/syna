@@ -24,7 +24,7 @@ from syna.workspaces.models import Project, ProjectVisibility
 
 from .conftest import Actor, Api, World
 from .database_support import create_database, create_row
-from .messaging import create_channel, open_direct
+from .messaging import create_channel, open_direct, post
 from .test_pages import create as create_page
 from .test_pages import write as write_page
 from .test_permissions import add_to_project
@@ -393,6 +393,37 @@ async def test_a_message_is_posted_in_a_channel(
         select(Message.body).where(Message.conversation_id == uuid.UUID(channel["id"]))
     )
     assert "Launch moved to Friday." in list(bodies)
+
+
+async def test_the_preview_names_the_evidence_of_a_fact_and_the_thread_of_a_reply(
+    db: AsyncSession, world: World, conversation: AskConversation
+) -> None:
+    evidence = await _note(db, world.editor, world.general, 10)
+    fact = await _propose(
+        world.editor,
+        conversation,
+        "add_fact",
+        {"text": "The launch is on Friday.", "evidence_ids": [str(evidence.id)]},
+    )
+    channel = await create_channel(world.editor, world.general, "launch")
+    root = await post(world.owner, channel, "When is the launch?")
+    reply = await _propose(
+        world.editor,
+        conversation,
+        "post_message",
+        {"conversation_id": channel["id"], "text": "Friday.", "thread_root_id": root["id"]},
+    )
+
+    assert fact.proposal.preview["evidence"] == [{"id": str(evidence.id), "name": "Source"}]
+    thread = reply.proposal.preview["thread"]
+    assert (thread["id"], thread["author"]) == (root["id"], "Olivia Owner")
+    with pytest.raises(proposals.ProposalRefused):
+        await _propose(
+            world.editor,
+            conversation,
+            "post_message",
+            {"conversation_id": channel["id"], "text": "x", "thread_root_id": str(uuid.uuid4())},
+        )
 
 
 async def test_a_change_up_to_the_write_stops_it(

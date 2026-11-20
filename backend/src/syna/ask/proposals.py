@@ -69,10 +69,12 @@ from syna.ask.schemas import (
     AskProposalReaders,
     AskProposalRoleCount,
     AskProposalTarget,
+    AskProposalThread,
     AskProposalTrashed,
     ProposalField,
     ProposalStatus,
 )
+from syna.auth.models import User
 from syna.databases.access import get_database
 from syna.databases.properties import PropertyType, Schema
 from syna.errors import ApiError
@@ -80,7 +82,7 @@ from syna.mcp import content
 from syna.memory.access import readable_items
 from syna.memory.models import MemoryItem, MemoryKind
 from syna.messaging import access as conversation_access
-from syna.messaging.models import Conversation
+from syna.messaging.models import Conversation, Message
 from syna.pages import service as pages
 from syna.pages.models import DOCUMENT_KINDS, Page, PageKind
 from syna.pages.service import _ensure_subtree_reachable
@@ -203,6 +205,9 @@ class _Resolved:
     # The content rows it was resolved to (target, parent, rows, evidence): what a reply
     # about the proposal tells.
     read: list[ContentRow] = field(default_factory=list)
+    # A fact: the memory items it rests on. A reply: the first message of its thread.
+    evidence: list[MemoryItem] = field(default_factory=list)
+    thread: AskProposalThread | None = None
 
 
 async def _editable_page(
@@ -297,6 +302,7 @@ async def _new_fact(session: AsyncSession, principal: Principal, args: Any) -> _
         raise _unreachable()
     resolved = await _new_in_project(session, principal, project_id)
     resolved.read += items
+    resolved.evidence = items
     resolved.level_rank = resolved.minimum = max(item.level_rank for item in items)
     return resolved
 
@@ -362,8 +368,31 @@ async def _resolve(session: AsyncSession, principal: Principal, tool: str, args:
                 conversation.level_rank,
                 subject=("conversation", conversation.id, conversation.name),
                 read=[conversation],
+                thread=await _thread(session, conversation, args.thread_root_id),
             )
     raise ProposalRefused("tool.not_proposable", f"{tool} cannot be proposed.")
+
+
+async def _thread(
+    session: AsyncSession, conversation: Conversation, root_id: uuid.UUID | None
+) -> AskProposalThread | None:
+    """The thread a reply goes in: a message of the conversation, not deleted."""
+    if root_id is None:
+        return None
+    found = (
+        await session.execute(
+            select(Message.id, Message.created_at, User.name)
+            .outerjoin(User, User.id == Message.author_id)
+            .where(
+                Message.id == root_id,
+                Message.conversation_id == conversation.id,
+                Message.deleted_at.is_(None),
+            )
+        )
+    ).one_or_none()
+    if found is None:
+        raise _unreachable()
+    return AskProposalThread(id=found.id, author=found.name, created_at=found.created_at)
 
 
 def _placed(resolved: _Resolved, level_rank: int | None) -> Target:
@@ -550,6 +579,8 @@ async def _preview(
         current_markdown=current_markdown,
         base_version=base_version,
         trashed=_trashed(resolved) if tool in TRASH_TOOLS else None,
+        evidence=[AskProposalNamed(id=item.id, name=item.title) for item in resolved.evidence],
+        thread=resolved.thread,
     )
     return {
         **preview.model_dump(mode="json"),

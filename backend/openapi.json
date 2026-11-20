@@ -856,6 +856,14 @@
             "description": "`update_page`: the page as it was when proposed.",
             "title": "Current Markdown"
           },
+          "evidence": {
+            "description": "`add_fact`: the memory items it rests on.",
+            "items": {
+              "$ref": "#/components/schemas/AskProposalNamed"
+            },
+            "title": "Evidence",
+            "type": "array"
+          },
           "level": {
             "anyOf": [
               {
@@ -901,6 +909,17 @@
               }
             ]
           },
+          "thread": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AskProposalThread"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`post_message`: the thread it replies in."
+          },
           "title": {
             "anyOf": [
               {
@@ -938,7 +957,9 @@
           "readers",
           "current_markdown",
           "base_version",
-          "trashed"
+          "trashed",
+          "evidence",
+          "thread"
         ],
         "title": "AskProposalPreview",
         "type": "object"
@@ -1028,6 +1049,39 @@
           "title"
         ],
         "title": "AskProposalTarget",
+        "type": "object"
+      },
+      "AskProposalThread": {
+        "description": "The thread a message replies in: its first message, by whom and when.",
+        "properties": {
+          "author": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Author"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "author",
+          "created_at"
+        ],
+        "title": "AskProposalThread",
         "type": "object"
       },
       "AskProposalTrashed": {

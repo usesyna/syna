@@ -177,7 +177,9 @@
     "empty": "empty",
     "rows_one": "{{count}} row",
     "rows_other": "{{count}} rows",
-    "inThread": "As a reply in a thread.",
+    "inThreadOf": "As a reply in the thread {{author}} started on {{date}}.",
+    "inThreadOn": "As a reply in the thread started on {{date}}.",
+    "evidence": "Rests on",
     "element": {
       "rectangle": "Rectangle",
       "ellipse": "Ellipse",

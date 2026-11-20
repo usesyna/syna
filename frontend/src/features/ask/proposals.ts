@@ -78,13 +78,14 @@ export type RowChange =
   | { kind: 'title'; before: string | null; after: string }
   | { kind: 'value'; key: string; after: string | null }
 
-/** What `update_row` changes: its title, from the one it has, and every value it sets. */
+/** What `update_row` changes: its title, from the one it has (an empty one clears it; none
+ * given leaves it), and every value it sets. */
 export function rowChanges(proposal: AskProposal): RowChange[] {
   const args = proposal.arguments ?? {}
   const changes: RowChange[] = []
-  const title = string(args.title)
-  if (title) {
-    changes.push({ kind: 'title', before: proposal.preview?.target?.title ?? null, after: title })
+  if (typeof args.title === 'string') {
+    const before = proposal.preview?.target?.title ?? null
+    changes.push({ kind: 'title', before, after: args.title })
   }
   for (const [key, after] of valuesOf(args.values)) changes.push({ kind: 'value', key, after })
   return changes

@@ -428,6 +428,14 @@ class AskProposalTrashed(BaseModel):
     rows: list[AskProposalNamed] = Field(default_factory=list)
 
 
+class AskProposalThread(BaseModel):
+    """The thread a message replies in: its first message, by whom and when."""
+
+    id: uuid.UUID
+    author: str | None
+    created_at: datetime
+
+
 class AskProposalPreview(BaseModel):
     """What the person is shown before confirming. The exact content is in `arguments`."""
 
@@ -448,6 +456,12 @@ class AskProposalPreview(BaseModel):
         default=None, description="`update_page`: the version it is written over."
     )
     trashed: AskProposalTrashed | None = None
+    evidence: list[AskProposalNamed] = Field(
+        default_factory=list, description="`add_fact`: the memory items it rests on."
+    )
+    thread: AskProposalThread | None = Field(
+        default=None, description="`post_message`: the thread it replies in."
+    )
 
 
 class AskProposalEdits(BaseModel):

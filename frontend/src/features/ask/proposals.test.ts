@@ -74,6 +74,16 @@ describe('proposals', () => {
     ])
   })
 
+  it('tells a title cleared from one left as it is', () => {
+    const cleared = {
+      arguments: { title: '' },
+      preview: { target: { title: 'Old' } },
+    } as unknown as AskProposal
+    const left = { arguments: { values: { Done: true } } } as unknown as AskProposal
+    expect(rowChanges(cleared)).toEqual([{ kind: 'title', before: 'Old', after: '' }])
+    expect(rowChanges(left)).toEqual([{ kind: 'value', key: 'Done', after: 'true' }])
+  })
+
   it('names the connections of a diagram by the labels of their nodes', () => {
     const proposal = {
       arguments: {
