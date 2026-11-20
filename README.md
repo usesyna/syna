@@ -262,6 +262,8 @@ Workspace owners and admins get:
 
 The instance admin gets users and identity providers, instance defaults, usage per workspace and a status page: worker heartbeat, queue depth, failed jobs with retry, embedding backlog, migration state and storage.
 
+Under Appearance the instance admin picks the colour palette of the whole instance: pine (the default), indigo, slate, plum, ochre or brick. A palette changes the working colour (buttons, links, selections, focus rings) and the tint of the surrounding surfaces, borders, muted text and glass, in light and dark; coral stays the accent of Ask Syna in every palette, and the semantic, source and identity colours do not change. The palettes are static CSS generated once from the pine tokens (`pnpm gen:palettes`): each keeps the luminance of its pine counterpart, so every one passes WCAG AA in both themes, which a test checks from the tokens. `GET /api/v1/instance` returns the palette to everyone, so the sign-in page follows it too; the browser remembers the last one and applies it before the first paint, and the installed app's `theme-color` follows it. There is no free colour picker, since an arbitrary colour could break contrast.
+
 ### Editions and extension seams
 
 Everything described in this document is the community core. It is complete on its own and never checks a license. A possible enterprise edition would be a separate package that depends on the core; credible candidates are per-item permissions mirrored from the sources, SCIM, SAML and group mapping, read auditing and SIEM export, retention and legal hold, budgets and quotas, and high availability.
