@@ -567,6 +567,33 @@ test('move rows to the trash together, then undo', async () => {
   await expect(rows).toHaveCount(6)
 })
 
+test('redo takes a cell edit back again, and a new edit clears it', async () => {
+  await page.goto(databaseUrl)
+  const estimate = cell(page, 'Book the venue', 4)
+  await expect(estimate).toBeVisible()
+  await estimate.click()
+  await page.keyboard.type('77')
+  await page.keyboard.press('Enter')
+  await expect(estimate).toContainText('77')
+
+  await page.keyboard.press('ControlOrMeta+z')
+  await expect(estimate).not.toContainText('77')
+  await page.keyboard.press('ControlOrMeta+Shift+z')
+  await expect(estimate).toContainText('77')
+
+  // A new edit after an undo leaves nothing to redo.
+  await page.keyboard.press('ControlOrMeta+z')
+  await expect(estimate).not.toContainText('77')
+  await estimate.click()
+  await page.keyboard.type('88')
+  await page.keyboard.press('Enter')
+  await expect(estimate).toContainText('88')
+  await page.keyboard.press('ControlOrMeta+Shift+z')
+  await expect(estimate).toContainText('88')
+  await page.reload()
+  await expect(cell(page, 'Book the venue', 4)).toContainText('88')
+})
+
 test('a calculation under a column is saved with the view, and a reader cannot change it', async ({
   browser,
 }) => {

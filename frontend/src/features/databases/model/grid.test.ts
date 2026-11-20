@@ -64,6 +64,14 @@ describe('the keyboard model of the table', () => {
     expect(keyAction({ key: 'z', mod: true }, { row: 0, col: 0 }, size, options)).toEqual({
       kind: 'undo',
     })
+    const at = { row: 0, col: 0 }
+    expect(keyAction({ key: 'Z', mod: true, shift: true }, at, size, options)).toEqual({
+      kind: 'redo',
+    })
+    expect(keyAction({ key: 'y', mod: true }, at, size, options)).toEqual({ kind: 'redo' })
+    expect(keyAction({ key: 'y' }, at, size, { ...options, editable: false })).toEqual({
+      kind: 'none',
+    })
   })
 
   it('never edits for readers', () => {

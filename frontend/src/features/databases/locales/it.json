@@ -428,6 +428,9 @@
     "pasted_one": "{{count}} cella incollata",
     "pasted_other": "{{count}} celle incollate",
     "undone": "Modifica annullata",
+    "redone": "Modifica ripristinata",
+    "redoSkipped_one": "{{count}} cella lasciata com'è: è cambiata nel frattempo",
+    "redoSkipped_other": "{{count}} celle lasciate come sono: sono cambiate nel frattempo",
     "columnMoved": "Colonna spostata"
   },
   "templates": {
