@@ -593,6 +593,26 @@ async def test_the_public_page_carries_the_width_of_the_page(
     assert (await state(world.editor, root["id"]))["published"] is True
 
 
+async def test_the_public_page_carries_whether_it_lists_its_sub_pages(
+    world: World, anonymous: AsyncClient
+) -> None:
+    await allow(world)
+    root = await page(world.owner, world.general, "Root", level_rank=0)
+    await page(world.owner, world.general, "Child", parent_id=root["id"], level_rank=0)
+    token = (await publish(world.editor, root["id"], include_subpages=True))["link"]["token"]
+
+    served = (await read(anonymous, token)).json()
+    assert (served["show_subpages"], [p["title"] for p in served["pages"]]) == (
+        True,
+        ["Root", "Child"],
+    )
+    await world.editor.client.patch(f"/pages/{root['id']}", json={"show_subpages": False})
+    assert (await read(anonymous, token)).json()["show_subpages"] is False
+    # Hiding the backlinks of the page tells nothing to the link: it never lists them.
+    await world.editor.client.patch(f"/pages/{root['id']}", json={"show_backlinks": False})
+    assert "show_backlinks" not in (await read(anonymous, token)).json()
+
+
 async def test_sub_pages_follow_the_level_of_the_shared_page_at_view_time(
     world: World, anonymous: AsyncClient
 ) -> None:

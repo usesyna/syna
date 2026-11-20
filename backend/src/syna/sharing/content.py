@@ -128,6 +128,7 @@ class SharedPage:
     kind: PageKind
     position: int
     full_width: bool
+    show_subpages: bool
     cover_attachment_id: uuid.UUID | None
     cover_token: str | None
     cover_offset: int
@@ -406,6 +407,7 @@ async def publication(
         Page.kind,
         Page.position,
         Page.full_width,
+        Page.show_subpages,
         Page.cover_attachment_id,
         Page.cover_token,
         Page.cover_offset,

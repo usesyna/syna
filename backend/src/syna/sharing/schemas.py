@@ -215,6 +215,10 @@ class PublicPage(BaseModel):
     full_width: bool = Field(
         description="Whether the page is shown across the whole width of the window."
     )
+    show_subpages: bool = Field(
+        description="Whether the page lists its sub-pages (`pages`) under the text; editors "
+        "can turn the section off."
+    )
     content: dict[str, Any] | None = Field(
         description="ProseMirror JSON, limited to the node types and marks of the editor. "
         "Memory citations read `citationPlaceholder`, pages outside the link "
