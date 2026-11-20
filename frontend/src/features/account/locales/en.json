@@ -447,5 +447,14 @@
     "lead": "Nothing reaches your devices or your inbox until then. Everything still waits for you in Syna.",
     "until": "Until",
     "save": "Pause"
+  },
+  "appearancePage": {
+    "themeLead": "Light, dark, or like your device. It applies in this browser.",
+    "textSizeLead": "Makes text and controls bigger. It follows you on every device.",
+    "transparencyLead": "Reduced, the panels become solid. Useful if the glass distracts you. It applies in this browser.",
+    "serverTitle": "Colours and fonts",
+    "serverLead": "The same for everyone on this server.",
+    "serverOpen": "Open Colours and fonts",
+    "serverAdmins": "The instance admins choose them."
   }
 }

@@ -109,7 +109,8 @@
     "revokeTitle": "Revocare «{{name}}»?",
     "revokeBody": "Ciò che usa ancora questo token non potrà più aggiungere catture. Non si può annullare.",
     "revokeConfirm": "Revoca token",
-    "revoked": "«{{name}}» revocato"
+    "revoked": "«{{name}}» revocato",
+    "moved": "I tuoi token di cattura sono in Token e agenti"
   },
   "popup": {
     "app": "Syna",

@@ -14,7 +14,8 @@ export const paths = {
     query ? `/w/${workspace}/search?q=${encodeURIComponent(query)}` : `/w/${workspace}/search`,
   /** The Sources tab of "All projects"; a project's own is `projectTab(…, 'sources')`. */
   sources: (workspace: string) => `/w/${workspace}/sources`,
-  people: (workspace: string) => `/w/${workspace}/people`,
+  /** The people of a workspace, in its settings. */
+  people: (workspace: string) => settingsPaths.workspace(workspace, 'people'),
   conversations: (workspace: string, view?: 'threads' | 'saved' | 'unread' | 'scheduled') =>
     view ? `/w/${workspace}/c/${view}` : `/w/${workspace}/c`,
   /** A conversation; with a message, opened at that message and highlighted. */
@@ -31,26 +32,28 @@ export const paths = {
   /** A tab of a project's page: its review inbox, memories, automations, sources, health, graph or settings. */
   projectTab: (workspace: string, project: string, tab: ProjectTab) =>
     `/w/${workspace}/p/${project}/${tab}`,
+  /** A page of a workspace's settings; its general settings without a section. */
   settings: (workspace: string, section?: SettingsSection) =>
-    section ? `/w/${workspace}/settings/${section}` : `/w/${workspace}/settings`,
-  projectSettings: (workspace: string, project: string) => `/w/${workspace}/p/${project}/settings`,
-  account: '/account',
-  security: '/account/security',
+    settingsPaths.workspace(workspace, section ?? 'general'),
+  projectSettings: (workspace: string, project: string) =>
+    settingsPaths.project(workspace, project),
+  account: '/settings/you/profile',
+  security: '/settings/you/security',
   /** Two-step enrolment, returning to `next` once the recovery codes are saved. */
   enrolTwoStep: (next?: string) =>
-    `/account/security?setup=1${next ? `&next=${encodeURIComponent(next)}` : ''}`,
-  tokens: '/account/tokens',
-  /** Guided setup of an agent, in the settings of `workspace` (else of the workspace used last). */
-  connectAgent: (workspace?: string) =>
-    workspace ? `/w/${workspace}/settings/agents` : '/connect-agent',
-  notificationSettings: '/account/notifications',
+    `/settings/you/security?setup=1${next ? `&next=${encodeURIComponent(next)}` : ''}`,
+  tokens: '/settings/you/tokens',
+  /** Guided setup of an agent, starting from `workspace` (else from the workspace used last). */
+  connectAgent: (workspace?: string) => settingsPaths.connectAgent(workspace),
+  notificationSettings: '/settings/you/notifications',
   /** The page the one-click link of a notification e-mail opens. */
   emailUnsubscribe: (token: string) => `/email/unsubscribe?token=${encodeURIComponent(token)}`,
-  admin: (section?: AdminSection) => (section ? `/admin/${section}` : '/admin'),
+  /** A page of the server's settings, for instance admins: its accounts without a section. */
+  admin: (section?: AdminSection) => settingsPaths.server(section ?? 'users'),
 }
 
 export type SettingsSection =
-  | 'agents'
+  | 'people'
   | 'access'
   | 'levels'
   | 'models'
@@ -62,7 +65,35 @@ export type SettingsSection =
   | 'bots'
 export type ProjectTab =
   'review' | 'memories' | 'automations' | 'sources' | 'health' | 'graph' | 'settings'
-export type AdminSection = 'sign-in' | 'appearance' | 'status' | 'usage' | 'activity' | 'feedback'
+export type AdminSection =
+  'users' | 'sign-in' | 'appearance' | 'ask' | 'status' | 'usage' | 'activity' | 'feedback'
+
+/** The sections of Settings that apply only to the person, in every workspace. */
+export type YouSection =
+  'profile' | 'appearance' | 'notifications' | 'security' | 'tokens' | 'capture'
+/** The sections of a workspace's settings, its general settings first. */
+export type WorkspaceSection = 'general' | SettingsSection
+
+/**
+ * Settings, one place grouped by who a setting applies to: the person (`you`), the people
+ * of a workspace (`w/<workspace>`), whoever opens a project (`w/<workspace>/p/<project>`)
+ * and the whole server (`server`).
+ */
+export const settingsPaths = {
+  root: '/settings',
+  you: (section: YouSection) => `/settings/you/${section}`,
+  /** The guided setup of an agent, under the person's tokens; `workspace` is where it starts. */
+  connectAgent: (workspace?: string) =>
+    `/settings/you/tokens/connect${workspace ? `?workspace=${encodeURIComponent(workspace)}` : ''}`,
+  /** Every workspace of the person, to pick one (a phone's full-screen list). */
+  spaces: '/settings/w',
+  workspace: (workspace: string, section: WorkspaceSection = 'general') =>
+    `/settings/w/${workspace}/${section}`,
+  /** Every project of a workspace whose settings the person may open. */
+  projects: (workspace: string) => `/settings/w/${workspace}/projects`,
+  project: (workspace: string, project: string) => `/settings/w/${workspace}/p/${project}`,
+  server: (section: AdminSection = 'users') => `/settings/server/${section}`,
+}
 
 /**
  * The page to return to after signing in. Only paths of this app are accepted,

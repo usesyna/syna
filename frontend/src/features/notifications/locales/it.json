@@ -120,7 +120,8 @@
       "for": "Avvisami per {{name}}",
       "all": "Ogni messaggio",
       "mentions": "Menzioni",
-      "nothing": "Niente"
+      "nothing": "Niente",
+      "workspace": "Spazio di lavoro delle conversazioni"
     }
   },
   "elsewhere_one": "{{count}} non letta in un altro spazio di lavoro",

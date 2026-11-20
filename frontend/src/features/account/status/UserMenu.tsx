@@ -1,15 +1,12 @@
 import {
   Bell,
   BellOff,
-  Bot,
   ChevronDown,
   LogOut,
-  ServerCog,
   Settings,
   SlidersHorizontal,
   Smile,
-  UserRound,
-  Users,
+  SunMoon,
   X,
 } from 'lucide-react'
 import { useEffect, useState, useSyncExternalStore } from 'react'
@@ -22,6 +19,7 @@ import { useMe } from '@/api/hooks'
 import { Avatar } from '@/components/ui/Avatar'
 import type { Identity } from '@/components/ui/Avatar'
 import { veilClasses } from '@/components/ui/Dialog'
+import { modKeyLabel } from '@/components/ui/Kbd'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -35,25 +33,18 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
   menuItemClasses,
-  menuLabelClasses,
   menuSeparatorClasses,
 } from '@/components/ui/DropdownMenu'
 import { ModalLayer } from '@/components/ui/layer'
 import { SegmentedControl } from '@/components/ui/SegmentedControl'
 import { PresenceDot } from '@/features/conversations/presence/PresenceDot'
 import { useShell } from '@/features/shell/ShellContext'
-import { SUPPORTED_LANGUAGES } from '@/i18n'
-import type { Language } from '@/i18n'
 import { cn } from '@/lib/cn'
 import { paths } from '@/lib/paths'
-import { TEXT_SIZES } from '@/lib/textSize'
-import type { TextSize } from '@/lib/textSize'
 import { useTheme } from '@/lib/theme'
-import type { ThemePreference, TransparencyPreference } from '@/lib/theme'
+import type { ThemePreference } from '@/lib/theme'
 import { useToast } from '@/lib/toast'
 import { PHONE, useMediaQuery } from '@/lib/useMediaQuery'
-import { useChooseLanguage } from '../language'
-import { useTextSize } from '../textSize'
 import { useClearStatus, useMyStatus, usePauseNotifications, useSetAway } from './api'
 import { menuState } from './menuState'
 import { PauseDialog } from './PauseDialog'
@@ -64,11 +55,8 @@ import type { PauseFor } from './time'
 
 export interface UserMenuProps {
   user: { name: string; role: string; identity?: Identity; userId?: string }
+  /** Settings, one place for everyone: opens on the settings of where the person is (⌘,). */
   onOpenSettings?: () => void
-  /** For a member who manages nothing: the people of the workspace and connecting an agent. */
-  onOpenPeople?: () => void
-  onOpenAgents?: () => void
-  onOpenAccount?: () => void
   onSignOut?: () => void
 }
 
@@ -105,7 +93,6 @@ function useAccountMenu(props: UserMenuProps) {
     ...props,
     state,
     loading: shown.isPending && Boolean(me),
-    isInstanceAdmin: Boolean(me?.user.is_instance_admin),
     pausedText,
     dialog,
     setDialog,
@@ -136,7 +123,6 @@ function useAccountMenu(props: UserMenuProps) {
         onSuccess: () => notify({ title: t('menu.resumedToast') }),
         onError: failed(t('menu.pauseFailed')),
       }),
-    openAdministration: () => void navigate(paths.admin()),
     openNotificationSettings: () => void navigate(paths.notificationSettings),
   }
 }
@@ -321,12 +307,9 @@ function EmojiIcon({ emoji }: { emoji: string }) {
 }
 
 function AccountDropdown({ menu }: { menu: AccountMenu }) {
-  const { t, i18n } = useTranslation('account')
+  const { t } = useTranslation('account')
   const { t: tCommon } = useTranslation()
-  const { t: tShell } = useTranslation('shell')
-  const { theme, setTheme, transparency, setTransparency } = useTheme()
-  const chooseLanguage = useChooseLanguage()
-  const [textSize, chooseTextSize] = useTextSize()
+  const { theme, setTheme } = useTheme()
   const line = useStatusLine()
   const { state } = menu
 
@@ -399,18 +382,11 @@ function AccountDropdown({ menu }: { menu: AccountMenu }) {
           </DropdownMenuItem>
         </DropdownMenuSubContent>
       </DropdownMenuSub>
-      <DropdownMenuSeparator />
-      {menu.onOpenAccount ? (
-        <DropdownMenuItem icon={<UserRound aria-hidden />} onSelect={menu.onOpenAccount}>
-          {t('menu.profile')}
-        </DropdownMenuItem>
-      ) : null}
       <DropdownMenuSub>
-        <DropdownMenuSubTrigger icon={<SlidersHorizontal aria-hidden />}>
-          {tCommon('shell.preferences')}
+        <DropdownMenuSubTrigger icon={<SunMoon aria-hidden />}>
+          {tCommon('theme.label')}
         </DropdownMenuSubTrigger>
-        <DropdownMenuSubContent className="w-56">
-          <DropdownMenuLabel>{tCommon('theme.label')}</DropdownMenuLabel>
+        <DropdownMenuSubContent className="w-48">
           <DropdownMenuRadioGroup
             value={theme}
             onValueChange={(value) => setTheme(value as ThemePreference)}
@@ -421,62 +397,16 @@ function AccountDropdown({ menu }: { menu: AccountMenu }) {
               </DropdownMenuRadioItem>
             ))}
           </DropdownMenuRadioGroup>
-          <DropdownMenuSeparator />
-          <DropdownMenuLabel>{tCommon('transparency.label')}</DropdownMenuLabel>
-          <DropdownMenuRadioGroup
-            value={transparency}
-            onValueChange={(value) => setTransparency(value as TransparencyPreference)}
-          >
-            {(['system', 'reduced'] as const).map((option) => (
-              <DropdownMenuRadioItem key={option} value={option}>
-                {tCommon(`transparency.${option}`)}
-              </DropdownMenuRadioItem>
-            ))}
-          </DropdownMenuRadioGroup>
-          <DropdownMenuSeparator />
-          <DropdownMenuLabel>{tCommon('textSize.label')}</DropdownMenuLabel>
-          <DropdownMenuRadioGroup
-            value={String(textSize)}
-            onValueChange={(value) => chooseTextSize(Number(value) as TextSize)}
-          >
-            {TEXT_SIZES.map((option) => (
-              <DropdownMenuRadioItem key={option} value={String(option)}>
-                {tCommon('textSize.option', { percent: option })}
-              </DropdownMenuRadioItem>
-            ))}
-          </DropdownMenuRadioGroup>
-          <DropdownMenuSeparator />
-          <DropdownMenuLabel>{tCommon('language.label')}</DropdownMenuLabel>
-          <DropdownMenuRadioGroup
-            value={i18n.resolvedLanguage ?? 'en'}
-            onValueChange={(value) => chooseLanguage(value as Language)}
-          >
-            {SUPPORTED_LANGUAGES.map((language) => (
-              <DropdownMenuRadioItem key={language} value={language} lang={language}>
-                {tCommon(`language.${language}`)}
-              </DropdownMenuRadioItem>
-            ))}
-          </DropdownMenuRadioGroup>
         </DropdownMenuSubContent>
       </DropdownMenuSub>
+      <DropdownMenuSeparator />
       {menu.onOpenSettings ? (
-        <DropdownMenuItem icon={<Settings aria-hidden />} onSelect={menu.onOpenSettings}>
+        <DropdownMenuItem
+          icon={<Settings aria-hidden />}
+          shortcut={`${modKeyLabel()},`}
+          onSelect={menu.onOpenSettings}
+        >
           {tCommon('shell.settings')}
-        </DropdownMenuItem>
-      ) : null}
-      {menu.onOpenPeople ? (
-        <DropdownMenuItem icon={<Users aria-hidden />} onSelect={menu.onOpenPeople}>
-          {tShell('people')}
-        </DropdownMenuItem>
-      ) : null}
-      {menu.onOpenAgents ? (
-        <DropdownMenuItem icon={<Bot aria-hidden />} onSelect={menu.onOpenAgents}>
-          {tShell('agents')}
-        </DropdownMenuItem>
-      ) : null}
-      {menu.isInstanceAdmin ? (
-        <DropdownMenuItem icon={<ServerCog aria-hidden />} onSelect={menu.openAdministration}>
-          {t('menu.administration')}
         </DropdownMenuItem>
       ) : null}
       {menu.onSignOut ? (
@@ -537,14 +467,11 @@ function AccountSheet({
   open: boolean
   onOpenChange: (open: boolean) => void
 }) {
-  const { t, i18n } = useTranslation('account')
+  const { t } = useTranslation('account')
   const { t: tCommon } = useTranslation()
-  const { t: tShell } = useTranslation('shell')
-  const { theme, setTheme, transparency, setTransparency } = useTheme()
-  const chooseLanguage = useChooseLanguage()
-  const [textSize, chooseTextSize] = useTextSize()
+  const { theme, setTheme } = useTheme()
   const line = useStatusLine()
-  const [section, setSection] = useState<'pause' | 'preferences' | null>(null)
+  const [section, setSection] = useState<'pause' | 'theme' | null>(null)
   const { state } = menu
   // Each choice closes the sheet, as a menu item closes its menu.
   const then = (action: () => void) => () => {
@@ -621,22 +548,15 @@ function AccountSheet({
                 </SheetItem>
               </div>
             ) : null}
-            <div aria-hidden className={menuSeparatorClasses} />
-            {menu.onOpenAccount ? (
-              <SheetItem icon={<UserRound aria-hidden />} onClick={then(menu.onOpenAccount)}>
-                {t('menu.profile')}
-              </SheetItem>
-            ) : null}
             <SheetItem
-              icon={<SlidersHorizontal aria-hidden />}
-              expanded={section === 'preferences'}
-              onClick={() => setSection(section === 'preferences' ? null : 'preferences')}
+              icon={<SunMoon aria-hidden />}
+              expanded={section === 'theme'}
+              onClick={() => setSection(section === 'theme' ? null : 'theme')}
             >
-              {tCommon('shell.preferences')}
+              {tCommon('theme.label')}
             </SheetItem>
-            {section === 'preferences' ? (
+            {section === 'theme' ? (
               <div className="grid gap-3 px-2 py-2">
-                <p className={cn(menuLabelClasses, 'px-0 pb-0')}>{tCommon('theme.label')}</p>
                 <SegmentedControl<ThemePreference>
                   label={tCommon('theme.label')}
                   value={theme}
@@ -646,56 +566,12 @@ function AccountSheet({
                     label: tCommon(`theme.${value}`),
                   }))}
                 />
-                <p className={cn(menuLabelClasses, 'px-0 pb-0')}>{tCommon('transparency.label')}</p>
-                <SegmentedControl<TransparencyPreference>
-                  label={tCommon('transparency.label')}
-                  value={transparency}
-                  onValueChange={setTransparency}
-                  options={(['system', 'reduced'] as const).map((value) => ({
-                    value,
-                    label: tCommon(`transparency.${value}`),
-                  }))}
-                />
-                <p className={cn(menuLabelClasses, 'px-0 pb-0')}>{tCommon('textSize.label')}</p>
-                <SegmentedControl
-                  label={tCommon('textSize.label')}
-                  value={String(textSize)}
-                  onValueChange={(value) => chooseTextSize(Number(value) as TextSize)}
-                  options={TEXT_SIZES.map((value) => ({
-                    value: String(value),
-                    label: tCommon('textSize.option', { percent: value }),
-                  }))}
-                />
-                <p className={cn(menuLabelClasses, 'px-0 pb-0')}>{tCommon('language.label')}</p>
-                <SegmentedControl<Language>
-                  label={tCommon('language.label')}
-                  value={(i18n.resolvedLanguage ?? 'en') as Language}
-                  onValueChange={chooseLanguage}
-                  options={SUPPORTED_LANGUAGES.map((value) => ({
-                    value,
-                    label: <span lang={value}>{tCommon(`language.${value}`)}</span>,
-                  }))}
-                />
               </div>
             ) : null}
+            <div aria-hidden className={menuSeparatorClasses} />
             {menu.onOpenSettings ? (
               <SheetItem icon={<Settings aria-hidden />} onClick={then(menu.onOpenSettings)}>
                 {tCommon('shell.settings')}
-              </SheetItem>
-            ) : null}
-            {menu.onOpenPeople ? (
-              <SheetItem icon={<Users aria-hidden />} onClick={then(menu.onOpenPeople)}>
-                {tShell('people')}
-              </SheetItem>
-            ) : null}
-            {menu.onOpenAgents ? (
-              <SheetItem icon={<Bot aria-hidden />} onClick={then(menu.onOpenAgents)}>
-                {tShell('agents')}
-              </SheetItem>
-            ) : null}
-            {menu.isInstanceAdmin ? (
-              <SheetItem icon={<ServerCog aria-hidden />} onClick={then(menu.openAdministration)}>
-                {t('menu.administration')}
               </SheetItem>
             ) : null}
             {menu.onSignOut ? (

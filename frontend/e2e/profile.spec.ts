@@ -31,21 +31,25 @@ test.afterAll(async () => {
 })
 
 test('the name is changed from the profile', async () => {
-  await page.goto('/account')
+  await page.goto('/settings/you/profile')
   await expect(page.getByRole('main').getByText(eva.email)).toBeVisible()
   await page.getByRole('textbox', { name: 'Name' }).fill('Eva Brown')
   // The meeting link below has its own Save.
   await page.getByRole('region', { name: 'Profile' }).getByRole('button', { name: 'Save' }).click()
   await expect(page.getByText('Name saved', { exact: true })).toBeVisible()
-  await expect(page.getByText('Eva Brown').first()).toBeVisible()
+  await expect(page.getByRole('textbox', { name: 'Name' })).toHaveValue('Eva Brown')
+  const me = await (await context.request.get('/api/v1/auth/me')).json()
+  expect(me.user.name).toBe('Eva Brown')
 })
 
 test('the language is applied at once, kept in the account, and follows to other browsers', async ({
   browser,
 }) => {
+  // Language and theme are in Appearance and language, apart from the profile.
+  await page.goto('/settings/you/appearance')
   await page.getByRole('radio', { name: 'Italiano' }).click()
   await expect(page.getByRole('link', { name: 'Sicurezza' })).toBeVisible()
-  await expect(page.getByRole('heading', { name: 'Lingua' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Lingua', exact: true })).toBeVisible()
 
   // Saved in the account: a browser that has never seen the app opens it in Italian.
   await expect
@@ -53,7 +57,7 @@ test('the language is applied at once, kept in the account, and follows to other
     .toBe('it')
   const elsewhere = await signedIn(browser, eva)
   const other = await elsewhere.newPage()
-  await other.goto('/account')
+  await other.goto('/settings/you/profile')
   await expect(other.getByRole('link', { name: 'Sicurezza' })).toBeVisible()
   await elsewhere.request.post('/api/v1/auth/logout')
   await elsewhere.close()
@@ -62,7 +66,7 @@ test('the language is applied at once, kept in the account, and follows to other
   await expect(page.getByRole('link', { name: 'Security' })).toBeVisible()
 })
 
-test('the theme is chosen in the appearance section', async () => {
+test('the theme is chosen in Appearance and language', async () => {
   await page.getByRole('radio', { name: 'Dark' }).click()
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
   await page.getByRole('radio', { name: 'Light' }).click()
@@ -76,12 +80,12 @@ test('the account is reachable from the command palette', async () => {
   const palette = page.getByRole('dialog', { name: 'Search or jump to' })
   await palette.getByRole('combobox').fill('Security')
   await palette.getByRole('option', { name: 'Security and two-step verification' }).click()
-  await expect(page).toHaveURL(/\/account\/security$/)
+  await expect(page).toHaveURL(/\/settings\/you\/security$/)
 })
 
 test('the password is changed, and the other sessions end', async ({ browser }) => {
   const second = await signedIn(browser, eva)
-  await page.goto('/account/security')
+  await page.goto('/settings/you/security')
   await expect(page.getByRole('listitem').filter({ hasText: 'Signed in' })).toHaveCount(2)
 
   await page.getByLabel('Current password').fill('not-my-password')
@@ -102,7 +106,7 @@ test('the password is changed, and the other sessions end', async ({ browser }) 
 test('sessions are listed, and each one can be ended', async ({ browser }) => {
   const second = await signedIn(browser, eva)
   const third = await signedIn(browser, eva)
-  await page.goto('/account/security')
+  await page.goto('/settings/you/security')
   const rows = page.getByRole('listitem').filter({ hasText: 'Signed in' })
   await expect(rows).toHaveCount(3)
   await expect(rows.filter({ hasText: 'This browser' })).toHaveCount(1)
@@ -130,7 +134,7 @@ test('a pending invitation gets a new link, and the old one stops working', asyn
   const { token: oldToken } = (await invite.json()) as { token: string }
 
   const adminPage = await admin.newPage()
-  await adminPage.goto(`/w/${slug}/people`)
+  await adminPage.goto(`/settings/w/${slug}/people`)
   await adminPage.getByRole('button', { name: 'Create a new link for guest@example.com' }).click()
   const dialog = adminPage.getByRole('dialog')
   await expect(dialog).toContainText('stops working at once')

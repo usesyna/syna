@@ -121,9 +121,6 @@ interface SidebarProps {
   projectsLoading?: boolean
   user: SidebarUser
   onOpenSettings?: () => void
-  onOpenPeople?: () => void
-  onOpenAgents?: () => void
-  onOpenAccount?: () => void
   onSignOut?: () => void
   /** Only the Conversations section, with nothing to arrange (a guest's sidebar). */
   conversationsOnly?: boolean
@@ -168,9 +165,6 @@ export function Sidebar({
   projectsLoading = false,
   user,
   onOpenSettings,
-  onOpenPeople,
-  onOpenAgents,
-  onOpenAccount,
   onSignOut,
   conversationsOnly = false,
   more,
@@ -322,14 +316,7 @@ export function Sidebar({
         {conversationsOnly || arranging?.status === 'pending' ? null : more}
       </div>
 
-      <UserMenu
-        user={user}
-        onOpenSettings={onOpenSettings}
-        onOpenPeople={onOpenPeople}
-        onOpenAgents={onOpenAgents}
-        onOpenAccount={onOpenAccount}
-        onSignOut={onSignOut}
-      />
+      <UserMenu user={user} onOpenSettings={onOpenSettings} onSignOut={onSignOut} />
     </div>
   )
 }

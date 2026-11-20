@@ -12,16 +12,10 @@ import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
 import { FormField } from '@/components/ui/FormField'
 import { Input } from '@/components/ui/Input'
-import { SegmentedControl } from '@/components/ui/SegmentedControl'
 import { usePageTitle } from '@/features/shell/WorkspaceContext'
-import { SUPPORTED_LANGUAGES } from '@/i18n'
-import type { Language } from '@/i18n'
-import { useTheme } from '@/lib/theme'
-import type { ThemePreference } from '@/lib/theme'
 import { useToast } from '@/lib/toast'
 import { MeetingLinkSection } from '@/features/calls/MeetingLinkSection'
 import { PhotoSection } from './avatar/PhotoSection'
-import { useChooseLanguage } from './language'
 import { AccountSection } from './Section'
 
 export function ProfilePage() {
@@ -37,12 +31,6 @@ export function ProfilePage() {
         <ProfileForm key={user.name} user={user} />
       </AccountSection>
       <PhotoSection user={user} />
-      <AccountSection title={t('language.title')} lead={t('language.lead')}>
-        <LanguageChoice user={user} />
-      </AccountSection>
-      <AccountSection title={t('appearance.title')} lead={t('appearance.lead')}>
-        <ThemeChoice />
-      </AccountSection>
       <MeetingLinkSection />
     </div>
   )
@@ -110,46 +98,6 @@ function ProfileForm({ user }: { user: User }) {
           {t('profile.admin')}
         </p>
       ) : null}
-    </div>
-  )
-}
-
-function LanguageChoice({ user }: { user: User }) {
-  const { t, i18n } = useTranslation('account')
-  const { t: tCommon } = useTranslation()
-  const choose = useChooseLanguage()
-  const current = (user.language ?? i18n.resolvedLanguage ?? 'en') as Language
-
-  return (
-    <SegmentedControl<Language>
-      label={t('language.title')}
-      value={SUPPORTED_LANGUAGES.includes(current) ? current : 'en'}
-      onValueChange={choose}
-      options={SUPPORTED_LANGUAGES.map((value) => ({
-        value,
-        label: <span lang={value}>{tCommon(`language.${value}`)}</span>,
-      }))}
-    />
-  )
-}
-
-function ThemeChoice() {
-  const { t } = useTranslation('account')
-  const { t: tCommon } = useTranslation()
-  const { theme, setTheme } = useTheme()
-  return (
-    <div className="grid gap-2">
-      <SegmentedControl<ThemePreference>
-        label={t('appearance.title')}
-        className="justify-self-start"
-        value={theme}
-        onValueChange={setTheme}
-        options={(['light', 'dark', 'system'] as const).map((value) => ({
-          value,
-          label: tCommon(`theme.${value}`),
-        }))}
-      />
-      <p className="text-sm text-fg-subtle">{t('appearance.help')}</p>
     </div>
   )
 }

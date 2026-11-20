@@ -1,4 +1,10 @@
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useWorkspaces } from '@/api/hooks'
+import { Select } from '@/components/ui/Input'
+import { useCurrentWorkspace } from '@/features/shell/WorkspaceContext'
+import { WorkspaceScope } from '@/features/shell/WorkspaceScope'
+import { useWorkspaceLabel } from '@/features/shell/workspaceLabel'
 import { LoadError } from '@/components/LoadError'
 import { ListLoading } from '@/components/ListLoading'
 import { AccountSection } from '@/features/account/Section'
@@ -38,8 +44,43 @@ export function NotificationSettingsPage() {
         <TextSection settings={data} />
       </AccountSection>
       <AccountSection title={t('settings.levels.title')} lead={t('settings.levels.lead')}>
-        <ConversationLevels />
+        <ConversationsOf />
       </AccountSection>
+    </div>
+  )
+}
+
+/**
+ * What each conversation notifies about, one workspace at a time: the same choice as the "…" of
+ * each conversation. Starts from the workspace in use.
+ */
+function ConversationsOf() {
+  const { t } = useTranslation('notifications')
+  const current = useCurrentWorkspace()
+  const label = useWorkspaceLabel()
+  const workspaces = useWorkspaces()
+  const [chosen, setChosen] = useState(current.id)
+  const workspace = workspaces.find((item) => item.id === chosen) ?? current
+  return (
+    <div className="grid gap-4">
+      {workspaces.length > 1 ? (
+        <Select
+          aria-label={t('settings.levels.workspace')}
+          className="w-64 max-w-full"
+          value={workspace.id}
+          onChange={(event) => setChosen(event.target.value)}
+        >
+          {workspaces.map((item) => (
+            <option key={item.id} value={item.id}>
+              {item.icon ? `${item.icon} ` : ''}
+              {label(item)}
+            </option>
+          ))}
+        </Select>
+      ) : null}
+      <WorkspaceScope workspace={workspace} keepTitle>
+        <ConversationLevels key={workspace.id} />
+      </WorkspaceScope>
     </div>
   )
 }

@@ -31,7 +31,7 @@ test.afterAll(async () => {
 })
 
 test('a read-only token limited to one project is described in one sentence', async () => {
-  await page.goto('/account/tokens')
+  await page.goto('/settings/you/tokens')
   await page.getByRole('button', { name: 'Create token' }).first().click()
   const dialog = page.getByRole('dialog', { name: 'Create an access token' })
   await dialog.getByRole('textbox', { name: 'Name' }).fill('Docs reader')
@@ -83,7 +83,7 @@ test('the conversations switch says exactly what off means', async () => {
 test('the connect screen builds the setup with the address of the instance', async ({
   baseURL,
 }) => {
-  await page.goto(`/connect-agent?workspace=${slug}`)
+  await page.goto(`/settings/you/tokens/connect?workspace=${slug}`)
   await expect(page.getByRole('heading', { name: 'Connect an agent', level: 1 })).toBeVisible()
   // Step 2 and 3 wait for a token.
   await expect(page.getByRole('heading', { name: 'Add it to your assistant' })).toBeVisible()
@@ -143,7 +143,7 @@ test('the connect screen builds the setup with the address of the instance', asy
 })
 
 test('an existing token is offered with a placeholder in the setup', async () => {
-  await page.goto('/connect-agent')
+  await page.goto('/settings/you/tokens/connect')
   await page.getByRole('radio', { name: 'Use a token I already have' }).click()
   await page.getByLabel('Token', { exact: true }).selectOption({ label: 'Docs reader' })
   await expect(
@@ -155,7 +155,7 @@ test('an existing token is offered with a placeholder in the setup', async () =>
 })
 
 test('a token is revoked after a confirmation', async () => {
-  await page.goto('/account/tokens')
+  await page.goto('/settings/you/tokens')
   await page.getByRole('button', { name: 'Revoke Docs reader' }).click()
   await page.getByRole('dialog').getByRole('button', { name: 'Revoke token' }).click()
   await expect(page.getByRole('listitem').filter({ hasText: 'Docs reader' })).toHaveCount(0)

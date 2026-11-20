@@ -5,5 +5,5 @@ export const capturePaths = {
   file: (captureId: string) => `/capture?file=${encodeURIComponent(captureId)}`,
   /** The page the bookmarklet and the share target open. */
   new: '/capture/new',
-  settings: '/account/capture',
+  settings: '/settings/you/capture',
 }

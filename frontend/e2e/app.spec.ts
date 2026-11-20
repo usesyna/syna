@@ -75,14 +75,14 @@ test('sign out, refused sign in, and sign in back to the page asked for', async 
   await page.getByRole('menuitem', { name: 'Sign out' }).click()
   await expect(page).toHaveURL(/\/login$/)
 
-  await page.goto('/account/tokens')
-  await expect(page).toHaveURL(/\/login\?next=%2Faccount%2Ftokens$/)
+  await page.goto('/settings/you/tokens')
+  await expect(page).toHaveURL(/\/login\?next=%2Fsettings%2Fyou%2Ftokens$/)
 
   await signIn(page, { email: ada.email, password: 'wrong-password' })
   await expect(page.getByRole('alert')).toContainText("That email and password don't match")
 
   await signIn(page, ada)
-  await expect(page).toHaveURL(/\/account\/tokens$/)
+  await expect(page).toHaveURL(/\/settings\/you\/tokens$/)
   await expect(page.getByRole('heading', { name: 'Access tokens' })).toBeVisible()
   // Signing out and in again logs nothing the app did wrong.
   expect(consoleProblems).toEqual([])
@@ -121,7 +121,7 @@ test('create a company workspace and a project in it', async () => {
 })
 
 async function createInvite(email: string): Promise<string> {
-  await page.goto('/w/acme-corp/people')
+  await page.goto('/settings/w/acme-corp/people')
   await page.getByRole('button', { name: 'Invite people' }).click()
   const dialog = page.getByRole('dialog')
   await dialog.getByRole('textbox', { name: 'Email' }).fill(email)
@@ -170,7 +170,7 @@ test('invite a second person, who joins from another browser', async ({ browser 
 })
 
 test('create an access token, use it, and revoke it', async ({ request }) => {
-  await page.goto('/account/tokens')
+  await page.goto('/settings/you/tokens')
   await expect(page.getByRole('heading', { name: 'No tokens yet' })).toBeVisible()
   await page.getByRole('button', { name: 'Create token' }).click()
 
@@ -237,17 +237,17 @@ async function memberAction(name: string, action: string) {
 test('workspace settings open from the palette, people first', async () => {
   await page.goto('/w/acme-corp')
   await goTo(page, 'Settings')
-  await expect(page).toHaveURL(/\/w\/acme-corp\/settings$/)
+  await expect(page).toHaveURL(/\/settings\/w\/acme-corp\/general$/)
   await expect(page.getByRole('heading', { name: 'General', level: 1 })).toBeVisible()
 
-  const tabs = page.getByRole('navigation', { name: 'Workspace settings' })
-  await tabs.getByRole('link', { name: 'People' }).click()
-  await expect(page).toHaveURL(/\/w\/acme-corp\/people$/)
+  const index = page.getByRole('navigation', { name: 'Settings index' })
+  await index.getByRole('link', { name: 'People' }).click()
+  await expect(page).toHaveURL(/\/settings\/w\/acme-corp\/people$/)
   await expect(page.getByText('What roles and clearances mean')).toBeVisible()
 })
 
 test('change the role and clearance of a member', async () => {
-  await page.goto('/w/acme-corp/people')
+  await page.goto('/settings/w/acme-corp/people')
   await memberAction('Bob Marley', 'Change role or clearance')
   const dialog = page.getByRole('dialog', { name: 'Role and clearance of Bob Marley' })
   // Each role is explained in plain words before it is given.
@@ -301,7 +301,7 @@ test('invite several people at once, then withdraw an invitation', async () => {
 })
 
 test('add a confidentiality level and rename it', async () => {
-  await page.goto('/w/acme-corp/settings/levels')
+  await page.goto('/settings/w/acme-corp/levels')
   await expect(page.getByText(/order of existing levels can't change/)).toBeVisible()
   await page.getByRole('button', { name: 'Add a level' }).click()
   const add = page.getByRole('dialog', { name: 'Add a confidentiality level' })
@@ -321,7 +321,7 @@ test('add a confidentiality level and rename it', async () => {
 })
 
 test('change the settings and the members of a project', async () => {
-  // Projects are listed under "All projects"; their settings are a tab of their page.
+  // Projects are listed under "All projects"; their Settings tab leads to them in Settings.
   await page.goto('/w/acme-corp/projects')
   await page
     .getByRole('list', { name: 'All projects' })
@@ -331,7 +331,7 @@ test('change the settings and the members of a project', async () => {
     .getByRole('navigation', { name: 'Sections of Atlas' })
     .getByRole('link', { name: 'Settings' })
     .click()
-  await expect(page).toHaveURL(/\/p\/atlas\/settings$/)
+  await expect(page).toHaveURL(/\/settings\/w\/acme-corp\/p\/atlas$/)
 
   // Opening a private project shows who gains access before it happens.
   await page.getByRole('radio', { name: /^Everyone in/ }).check()
@@ -362,7 +362,7 @@ test('change the settings and the members of a project', async () => {
 })
 
 test('the access overview answers both questions', async () => {
-  await page.goto('/w/acme-corp/settings/access')
+  await page.goto('/settings/w/acme-corp/access')
   await page
     .getByLabel('Person', { exact: true })
     .selectOption({ label: 'Bob Marley (bob@example.com)' })
@@ -380,7 +380,7 @@ test('the access overview answers both questions', async () => {
 })
 
 test('the activity log reads as sentences and filters by action', async () => {
-  await page.goto('/w/acme-corp/settings/activity')
+  await page.goto('/settings/w/acme-corp/activity')
   await expect(
     page.getByText('Ada Lovelace changed the role of bob@example.com from Editor to Viewer'),
   ).toBeVisible()
@@ -397,7 +397,7 @@ test('the activity log reads as sentences and filters by action', async () => {
 })
 
 test('model settings: the test button explains an unconfigured provider', async () => {
-  await page.goto('/w/acme-corp/settings/models')
+  await page.goto('/settings/w/acme-corp/models')
   const answers = page.getByRole('region', { name: 'Answers model' })
   await answers.getByLabel('Provider').selectOption({ label: 'OpenAI-compatible' })
   await answers.getByRole('textbox', { name: 'Model' }).fill('test-model')
@@ -432,15 +432,20 @@ test('model settings: the test button explains an unconfigured provider', async 
 })
 
 test('rename the workspace', async () => {
-  await page.goto('/w/acme-corp/settings')
+  await page.goto('/settings/w/acme-corp/general')
   await page.getByRole('textbox', { name: 'Workspace name' }).fill('Acme Corporation')
   await page.getByRole('button', { name: 'Save' }).click()
-  await expect(page.getByRole('button', { name: /current: Acme Corporation/ })).toBeVisible()
+  await expect(
+    page.getByRole('navigation', { name: 'Settings index' }).getByRole('link', {
+      name: /^Acme Corporation/,
+    }),
+  ).toBeVisible()
 })
 
 test('instance admin: deactivate and reactivate an account', async () => {
+  await page.goto('/w/acme-corp')
   await goTo(page, 'Instance admin')
-  await expect(page).toHaveURL(/\/admin$/)
+  await expect(page).toHaveURL(/\/settings\/server\/users$/)
   await expect(page.getByRole('heading', { name: 'Users', level: 1 })).toBeVisible()
   await expect(page.getByText(/gives no access to the content of any workspace/)).toBeVisible()
 
@@ -461,7 +466,7 @@ test('instance admin: deactivate and reactivate an account', async () => {
 
 test('instance status says what needs attention', async () => {
   await page
-    .getByRole('navigation', { name: 'Instance administration' })
+    .getByRole('navigation', { name: 'Settings index' })
     .getByRole('link', {
       name: 'Status',
     })

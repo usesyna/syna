@@ -15,7 +15,8 @@ import { EmptyState } from '@/components/ui/EmptyState'
 import { FormField } from '@/components/ui/FormField'
 import { Input } from '@/components/ui/Input'
 import { SettingsPage } from '@/features/settings/SettingsPage'
-import { settingsKeys, useWorkspaceSettings } from '@/features/settings/api'
+import { isAdminRole } from '@/api/hooks'
+import { settingsKeys, useWorkspaceRules, useWorkspaceSettings } from '@/features/settings/api'
 import { useCurrentWorkspace } from '@/features/shell/WorkspaceContext'
 import { formatDateTime } from '@/lib/format'
 import { useToast } from '@/lib/toast'
@@ -67,11 +68,15 @@ export function EmojiSettingsPage() {
   const { t } = useTranslation('conversations')
   const workspace = useCurrentWorkspace()
   const list = useCustomEmojiList(workspace.id)
+  // Owners and admins choose who adds; the other members add when everyone may.
+  const admin = isAdminRole(workspace.role)
+  const rules = useWorkspaceRules(workspace.id, !admin)
+  const mayAdd = admin || rules.data?.custom_emoji === 'everyone'
 
   return (
     <SettingsPage title={t('emojiAdmin.title')} lead={t('emojiAdmin.lead')}>
       <div className="grid max-w-160 gap-10">
-        <AddForm workspaceId={workspace.id} existing={list.data ?? []} />
+        {mayAdd ? <AddForm workspaceId={workspace.id} existing={list.data ?? []} /> : null}
         <section aria-labelledby="emoji-set" className="grid gap-3">
           <h2 id="emoji-set" className="font-display text-xl font-semibold tracking-heading">
             {t('emojiAdmin.setTitle')}
@@ -93,7 +98,7 @@ export function EmojiSettingsPage() {
             <EmojiTable items={list.data} workspaceId={workspace.id} />
           )}
         </section>
-        <WhoMayAdd workspaceId={workspace.id} />
+        {admin ? <WhoMayAdd workspaceId={workspace.id} /> : null}
       </div>
     </SettingsPage>
   )

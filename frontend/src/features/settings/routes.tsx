@@ -1,76 +1,205 @@
+import { Navigate } from 'react-router'
 import type { FeatureRoutes } from '@/app/featureRoutes'
+import { settingsPaths } from '@/lib/paths'
 
+const toSettings = {
+  lazy: async () => ({ Component: (await import('./redirects')).ToSettings }),
+}
+
+/*
+ * Settings, one place grouped by who a setting applies to: `/settings/you/…` for the person,
+ * `/settings/w/<workspace>/…` for the people of a workspace, `…/p/<project>` for whoever opens
+ * a project, `/settings/server/…` for the whole server. Each page is the one each feature
+ * already had; the frame around them is the shell's (`shell/SettingsShell`).
+ */
 export default {
-  workspace: [
+  shell: [
     {
-      path: 'settings',
-      lazy: async () => ({ Component: (await import('./SettingsLayout')).SettingsLayout }),
+      path: '/settings',
+      lazy: async () => ({ Component: (await import('./shell/SettingsShell')).SettingsShell }),
       children: [
         {
           index: true,
+          lazy: async () => ({ Component: (await import('./shell/pages')).SettingsIndexRoute }),
+        },
+        {
+          path: 'you',
+          lazy: async () => ({ Component: (await import('./shell/pages')).YouFrame }),
+          children: [
+            { index: true, element: <Navigate to={settingsPaths.you('profile')} replace /> },
+            {
+              path: 'profile',
+              lazy: async () => ({
+                Component: (await import('@/features/account/ProfilePage')).ProfilePage,
+              }),
+            },
+            {
+              path: 'appearance',
+              lazy: async () => ({
+                Component: (await import('@/features/account/AppearancePage')).AppearancePage,
+              }),
+            },
+            {
+              path: 'notifications',
+              lazy: async () => ({
+                Component: (
+                  await import('@/features/notifications/settings/NotificationSettingsPage')
+                ).NotificationSettingsPage,
+              }),
+            },
+            {
+              path: 'security',
+              lazy: async () => ({
+                Component: (await import('@/features/account/SecurityPage')).SecurityPage,
+              }),
+            },
+            {
+              path: 'tokens',
+              lazy: async () => ({
+                Component: (await import('@/features/account/TokensAndAgentsPage'))
+                  .TokensAndAgentsPage,
+              }),
+            },
+            {
+              path: 'tokens/connect',
+              lazy: async () => ({
+                Component: (await import('@/features/agents/ConnectAgentPage')).ConnectAgentPage,
+              }),
+            },
+            {
+              path: 'capture',
+              lazy: async () => ({
+                Component: (await import('@/features/capture/CapturePage')).CapturePage,
+              }),
+            },
+          ],
+        },
+        {
+          path: 'w',
+          lazy: async () => ({ Component: (await import('./shell/pages')).SpacesPage }),
+        },
+        {
+          path: 'w/:ws',
           lazy: async () => ({ Component: (await import('./GeneralPage')).GeneralPage }),
         },
         {
-          path: 'agents',
+          path: 'w/:ws/general',
+          lazy: async () => ({ Component: (await import('./GeneralPage')).GeneralPage }),
+        },
+        {
+          path: 'w/:ws/people',
           lazy: async () => ({
-            Component: (await import('@/features/agents/ConnectAgentPage')).ConnectAgentPage,
+            Component: (await import('@/features/people/PeoplePage')).PeoplePage,
           }),
         },
         {
-          path: 'access',
+          path: 'w/:ws/access',
           lazy: async () => ({ Component: (await import('./AccessPage')).AccessPage }),
         },
         {
-          path: 'levels',
+          path: 'w/:ws/levels',
           lazy: async () => ({ Component: (await import('./LevelsPage')).LevelsPage }),
         },
         {
-          path: 'models',
+          path: 'w/:ws/models',
           lazy: async () => ({ Component: (await import('./ModelsPage')).ModelsPage }),
         },
         {
-          path: 'activity',
-          lazy: async () => ({ Component: (await import('./ActivityPage')).ActivityPage }),
+          path: 'w/:ws/sharing',
+          lazy: async () => ({
+            Component: (await import('@/features/sharing/PublicLinksPage')).PublicLinksPage,
+          }),
         },
         {
-          path: 'data',
+          path: 'w/:ws/data',
           lazy: async () => ({ Component: (await import('./DataPage')).DataPage }),
         },
         {
-          path: 'calls',
+          path: 'w/:ws/calls',
           lazy: async () => ({
             Component: (await import('@/features/calls/CallsSettingsPage')).CallsSettingsPage,
           }),
         },
         {
-          path: 'emoji',
+          path: 'w/:ws/emoji',
           lazy: async () => ({
             Component: (await import('@/features/conversations/emoji/EmojiSettingsPage'))
               .EmojiSettingsPage,
           }),
         },
         {
-          path: 'bots',
+          path: 'w/:ws/bots',
+          lazy: async () => ({ Component: (await import('@/features/bots/BotsPage')).BotsPage }),
+        },
+        {
+          path: 'w/:ws/activity',
+          lazy: async () => ({ Component: (await import('./ActivityPage')).ActivityPage }),
+        },
+        {
+          path: 'w/:ws/projects',
+          lazy: async () => ({ Component: (await import('./shell/pages')).ProjectsListPage }),
+        },
+        {
+          path: 'w/:ws/p/:project',
+          lazy: async () => ({ Component: (await import('./shell/pages')).ProjectSettingsFrame }),
+        },
+        { path: 'server', element: <Navigate to={settingsPaths.server('users')} replace /> },
+        {
+          path: 'server/users',
+          lazy: async () => ({ Component: (await import('@/features/admin/UsersPage')).UsersPage }),
+        },
+        {
+          path: 'server/sign-in',
           lazy: async () => ({
-            Component: (await import('@/features/bots/BotsPage')).BotsPage,
+            Component: (await import('@/features/admin/ProvidersPage')).ProvidersPage,
           }),
         },
         {
-          path: 'sharing',
+          path: 'server/appearance',
           lazy: async () => ({
-            Component: (await import('@/features/sharing/PublicLinksPage')).PublicLinksPage,
+            Component: (await import('@/features/admin/AppearancePage')).AppearancePage,
           }),
         },
+        {
+          path: 'server/ask',
+          lazy: async () => ({ Component: (await import('@/features/admin/AskPage')).AskPage }),
+        },
+        {
+          path: 'server/status',
+          lazy: async () => ({
+            Component: (await import('@/features/admin/StatusPage')).StatusPage,
+          }),
+        },
+        {
+          path: 'server/usage',
+          lazy: async () => ({ Component: (await import('@/features/admin/UsagePage')).UsagePage }),
+        },
+        {
+          path: 'server/activity',
+          lazy: async () => ({
+            Component: (await import('@/features/admin/ActivityPage')).ActivityPage,
+          }),
+        },
+        {
+          path: 'server/feedback',
+          lazy: async () => ({
+            Component: (await import('@/features/admin/FeedbackPage')).FeedbackPage,
+          }),
+        },
+        { path: '*', element: null },
       ],
     },
-    // Projects have their own page now: the old settings addresses lead there.
+  ],
+  // The addresses of before lead to their place in Settings (the account, the administration,
+  // People and a project's settings tab redirect from their own features).
+  workspace: [
+    { path: 'settings', ...toSettings },
+    { path: 'settings/:section', ...toSettings },
+    // Projects have their own page now: the old list leads there.
     {
       path: 'settings/projects',
       lazy: async () => ({ Component: (await import('./redirects')).ToAllProjects }),
     },
-    {
-      path: 'settings/projects/:project',
-      lazy: async () => ({ Component: (await import('./redirects')).ToProjectSettings }),
-    },
+    { path: 'settings/projects/:project', ...toSettings },
   ],
 } satisfies FeatureRoutes

@@ -22475,6 +22475,74 @@
         "title": "RuleMemoryTriggerOut",
         "type": "object"
       },
+      "RuleModel": {
+        "description": "Which model a slot uses in the workspace: the provider and the model, nothing else.",
+        "properties": {
+          "configured": {
+            "title": "Configured",
+            "type": "boolean"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "provider": {
+            "anyOf": [
+              {
+                "enum": [
+                  "anthropic",
+                  "openai_compatible"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider"
+          },
+          "slot": {
+            "enum": [
+              "chat",
+              "fast",
+              "embedding"
+            ],
+            "title": "Slot",
+            "type": "string"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "enum": [
+                  "workspace",
+                  "instance"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
+          }
+        },
+        "required": [
+          "slot",
+          "configured",
+          "source",
+          "provider",
+          "model"
+        ],
+        "title": "RuleModel",
+        "type": "object"
+      },
       "RuleNotifyAction": {
         "additionalProperties": false,
         "description": "When the rule matches, emit a notification for these people (those who can read the\nitem) and, with ``conversation_id``, post a reference to the item in that channel.\n\nThe message is the rule's (``author_kind`` ``integration``) and carries the item's\nid only; it is posted only when every reader of the channel can read the item.",
@@ -26865,6 +26933,94 @@
           "view_count"
         ],
         "title": "WorkspacePublicLink",
+        "type": "object"
+      },
+      "WorkspaceRules": {
+        "description": "The settings of a workspace that apply to its members, which every member may read.\n\nOnly what a member is bound by or chooses within: no address, key or secret, nothing\nabout other people. Changing them stays with owners and admins.",
+        "properties": {
+          "calls": {
+            "enum": [
+              "off",
+              "rooms",
+              "personal",
+              "both"
+            ],
+            "title": "Calls",
+            "type": "string"
+          },
+          "custom_emoji": {
+            "enum": [
+              "everyone",
+              "admins"
+            ],
+            "title": "Custom Emoji",
+            "type": "string"
+          },
+          "external_processing_max_rank": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "External Processing Max Rank"
+          },
+          "guests": {
+            "enum": [
+              "off",
+              "admins",
+              "managers"
+            ],
+            "title": "Guests",
+            "type": "string"
+          },
+          "index_direct_messages": {
+            "title": "Index Direct Messages",
+            "type": "boolean"
+          },
+          "models": {
+            "items": {
+              "$ref": "#/components/schemas/RuleModel"
+            },
+            "title": "Models",
+            "type": "array"
+          },
+          "notification_text_limit": {
+            "enum": [
+              "summary",
+              "full"
+            ],
+            "title": "Notification Text Limit",
+            "type": "string"
+          },
+          "public_links": {
+            "enum": [
+              "off",
+              "admins",
+              "editors"
+            ],
+            "title": "Public Links",
+            "type": "string"
+          },
+          "require_two_step": {
+            "title": "Require Two Step",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "require_two_step",
+          "notification_text_limit",
+          "external_processing_max_rank",
+          "index_direct_messages",
+          "calls",
+          "custom_emoji",
+          "public_links",
+          "guests",
+          "models"
+        ],
+        "title": "WorkspaceRules",
         "type": "object"
       },
       "WorkspaceSettings": {
@@ -62906,6 +63062,88 @@
         "summary": "Revoke Workspace Public Link",
         "tags": [
           "public links"
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/rules": {
+      "get": {
+        "description": "The settings that apply to the members, for every member to read.\n\nRequired two-step verification, the most e-mails and push may carry, the external\nprocessing ceiling, calls, who adds emoji, publishes pages or invites guests, and which\nmodel each slot uses. No address, key or secret, nothing about other people: the full\nsettings stay with owners and admins (``GET /settings``).",
+        "operationId": "get_workspace_rules",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceRules"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Get Workspace Rules",
+        "tags": [
+          "workspaces"
         ]
       }
     },

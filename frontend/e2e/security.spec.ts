@@ -47,7 +47,7 @@ test.afterAll(async () => {
 })
 
 test('enrol: password, QR code, first code, recovery codes that cannot be skipped', async () => {
-  await page.goto('/account/security')
+  await page.goto('/settings/you/security')
   await page.getByRole('button', { name: 'Turn on' }).click()
 
   const dialog = page.getByRole('dialog', { name: 'Turn on two-step verification' })
@@ -125,7 +125,7 @@ test('sign in with a recovery code, which cannot be used twice', async () => {
   await page.getByRole('button', { name: 'Verify and sign in' }).click()
   await expect(page).not.toHaveURL(/\/login/)
 
-  await page.goto('/account/security')
+  await page.goto('/settings/you/security')
   await expect(page.getByText('9 recovery codes left')).toBeVisible()
 
   await signOut(page)
@@ -148,7 +148,7 @@ test('sign in with a recovery code, which cannot be used twice', async () => {
 
 test('creating a token asks for a fresh code, then goes on by itself', async () => {
   backend('age_confirmation.py', mia.email)
-  await page.goto('/account/tokens')
+  await page.goto('/settings/you/tokens')
   await page.getByRole('button', { name: 'Create token' }).first().click()
   const create = page.getByRole('dialog', { name: 'Create an access token' })
   const review = page.getByRole('dialog', { name: 'Review before you create' })
@@ -181,7 +181,7 @@ test('creating a token asks for a fresh code, then goes on by itself', async () 
 
 test('changing the password asks for a code too', async () => {
   backend('age_confirmation.py', mia.email)
-  await page.goto('/account/security')
+  await page.goto('/settings/you/security')
   await page.getByLabel('Current password').fill(mia.password)
   await page.getByLabel('New password', { exact: true }).fill('second-password-2')
   await page.getByLabel('Repeat the new password').fill('second-password-2')
@@ -196,7 +196,7 @@ test('changing the password asks for a code too', async () => {
 })
 
 test('new recovery codes replace the old ones, and are shown once', async () => {
-  await page.goto('/account/security')
+  await page.goto('/settings/you/security')
   await page.getByRole('button', { name: 'Get new recovery codes' }).click()
   const dialog = page.getByRole('dialog', { name: 'Get new recovery codes' })
   await dialog.getByLabel('Current password').fill(mia.password)
@@ -242,7 +242,7 @@ test('an instance admin resets the two-step verification of a locked-out person'
   const admin = await browser.newContext()
   await signInAdmin(admin.request)
   const adminPage = await admin.newPage()
-  await adminPage.goto('/admin')
+  await adminPage.goto('/settings/server/users')
   const row = adminPage.getByRole('row', { name: /Noor Okafor/ })
   await expect(row).toContainText('Two-step on')
   // The administrator's own row offers no reset.
@@ -317,7 +317,7 @@ test('an administrator with two-step verification adds a code to a reset and to 
   backend('age_confirmation.py', mia.email)
 
   // Her own password and a code: the reset asks for both, and a wrong code is explained.
-  await adminPage.goto('/admin')
+  await adminPage.goto('/settings/server/users')
   await adminPage.getByRole('button', { name: 'Actions for Pia Costa' }).click()
   await adminPage.getByRole('menuitem', { name: 'Reset two-step verification' }).click()
   const dialog = adminPage.getByRole('dialog', { name: /Reset two-step verification for Pia/ })
@@ -333,7 +333,7 @@ test('an administrator with two-step verification adds a code to a reset and to 
 
   // Saving an identity provider asks for a fresh code too, then goes on by itself.
   backend('age_confirmation.py', mia.email)
-  await adminPage.goto('/admin/sign-in')
+  await adminPage.goto('/settings/server/sign-in')
   await adminPage.getByRole('button', { name: 'Add provider' }).click()
   const form = adminPage.getByRole('dialog', { name: 'Add a provider' })
   await form.getByRole('textbox', { name: 'Name' }).fill('Guarded IdP')
@@ -350,7 +350,7 @@ test('an administrator with two-step verification adds a code to a reset and to 
 
   // Granting instance administration asks for a fresh code too, then goes on by itself.
   backend('age_confirmation.py', mia.email)
-  await adminPage.goto('/admin')
+  await adminPage.goto('/settings/server/users')
   await adminPage.getByRole('button', { name: 'Actions for Pia Costa' }).click()
   await adminPage.getByRole('menuitem', { name: 'Make instance admin' }).click()
   const grant = adminPage.getByRole('dialog', { name: /Make Pia Costa an instance admin/ })

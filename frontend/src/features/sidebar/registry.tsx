@@ -14,7 +14,7 @@ import {
 } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import { hasCapability, isAdminRole, useInstance, useMe } from '@/api/hooks'
+import { hasCapability, useInstance, useMe } from '@/api/hooks'
 import type { Workspace } from '@/api/hooks'
 import { Kbd, modKeyLabel } from '@/components/ui/Kbd'
 import { graphPaths } from '@/features/graph/paths'
@@ -176,7 +176,7 @@ export function usePlaceEntries(
       href: paths.connectAgent(ws),
       keywords: ['agent', 'mcp', 'agente'],
     },
-    isAdminRole(workspace.role) && {
+    {
       id: 'settings',
       label: tShell('settings'),
       icon: <Settings aria-hidden />,

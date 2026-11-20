@@ -6,7 +6,7 @@ link the API builds to a screen of the web app (notifications, e-mails, push)
 comes from here, and :func:`reference` reads such a link back.
 
 * the notifications of a person in a workspace: ``/w/<workspace slug>/notifications``, and
-  their settings: ``/account/notifications``;
+  their settings: ``/settings/you/notifications``;
 * a conversation: ``/w/<workspace slug>/c/<conversation id>``, with
   ``?message=<id>`` to point at a message of its timeline;
 * a thread: ``/w/<workspace slug>/c/<conversation id>/t/<thread root id>``, with
@@ -101,7 +101,7 @@ def notifications(workspace_slug: str) -> str:
 
 
 def notification_settings() -> str:
-    return "/account/notifications"
+    return "/settings/you/notifications"
 
 
 def email_unsubscribe(token: str) -> str:

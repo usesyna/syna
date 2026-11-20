@@ -4,13 +4,15 @@ import { guestMay, isGuest, isWorkspaceHome, mayInviteGuests } from './access'
 describe('guestMay', () => {
   const slug = 'acme'
 
-  it('lets a guest into their conversations, notifications and account', () => {
+  it('lets a guest into their conversations, notifications, account and Settings', () => {
     expect(guestMay('/w/acme/c', slug)).toBe(true)
     expect(guestMay('/w/acme/c/0b1c2d3e-aaaa-bbbb-cccc-1234567890ab', slug)).toBe(true)
     expect(guestMay('/w/acme/c/scheduled', slug)).toBe(true)
     expect(guestMay('/w/acme/notifications', slug)).toBe(true)
     expect(guestMay('/account', slug)).toBe(true)
     expect(guestMay('/account/security', slug)).toBe(true)
+    expect(guestMay('/settings', slug)).toBe(true)
+    expect(guestMay('/settings/w/acme/general', slug)).toBe(true)
   })
 
   it('keeps every other area closed', () => {

@@ -1,4 +1,5 @@
 import { Lock, MessageCircle, ShieldCheck } from 'lucide-react'
+import { useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, Outlet, useMatch, useParams } from 'react-router'
 import { useLevels, useProjects } from '@/api/hooks'
@@ -9,6 +10,7 @@ import { DotSeparator } from '@/components/ui/Citation'
 import { iconSm } from '@/components/ui/icon'
 import { Skeleton } from '@/components/ui/Skeleton'
 import { ProjectIcon } from './ProjectIcon'
+import { rememberRecentProject } from '@/features/settings/shell/memory'
 import { NotFoundPage } from '@/features/shell/NotFoundPage'
 import { TopBarSlot, useCurrentWorkspace } from '@/features/shell/WorkspaceContext'
 import { useSourcesTab } from '@/features/sources/scope'
@@ -28,6 +30,10 @@ export function ProjectLayout() {
   const onGraph = Boolean(useMatch('/w/:workspace/p/:project/graph'))
   const project = projects.data?.find((item) => item.slug === slug)
   const sources = useSourcesTab(workspace, project)
+  // Settings lists the projects used last first.
+  useEffect(() => {
+    if (project) rememberRecentProject(workspace.slug, project.slug)
+  }, [project, workspace.slug])
 
   if (projects.isPending) return <HeaderSkeleton />
   if (projects.isError) return <LoadError error={projects.error} onRetry={projects.refetch} />

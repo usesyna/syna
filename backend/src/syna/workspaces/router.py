@@ -32,7 +32,7 @@ from syna.workspaces.schemas import (
     WorkspaceOut,
     WorkspaceUpdate,
 )
-from syna.workspaces.settings import WorkspaceSettings
+from syna.workspaces.settings import RuleModel, WorkspaceRules, WorkspaceSettings
 
 workspaces_router = APIRouter(prefix="/workspaces", tags=["workspaces"])
 
@@ -93,6 +93,32 @@ async def update_workspace(
 async def get_workspace_settings(access: AsAdmin, session: SessionDep) -> WorkspaceSettings:
     workspace = await service.get_workspace(session, access.workspace_id)
     return settings.get_settings(workspace)
+
+
+@workspaces_router.get("/{workspace_id}/rules")
+async def get_workspace_rules(access: AsMember, session: SessionDep) -> WorkspaceRules:
+    """The settings that apply to the members, for every member to read.
+
+    Required two-step verification, the most e-mails and push may carry, the external
+    processing ceiling, calls, who adds emoji, publishes pages or invites guests, and which
+    model each slot uses. No address, key or secret, nothing about other people: the full
+    settings stay with owners and admins (``GET /settings``).
+    """
+    from syna.llm import settings as llm_settings
+
+    workspace = await service.get_workspace(session, access.workspace_id)
+    slots = await llm_settings.describe(session, workspace)
+    models = [
+        RuleModel(
+            slot=slot.slot,
+            configured=slot.configured,
+            source=slot.source,
+            provider=slot.provider,
+            model=slot.model,
+        )
+        for slot in slots
+    ]
+    return settings.rules_of(settings.get_settings(workspace), models)
 
 
 @workspaces_router.patch("/{workspace_id}/settings", responses=responses(409))

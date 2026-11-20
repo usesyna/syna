@@ -74,7 +74,7 @@ test('the page says when it was reviewed, and an editor can confirm it again', a
 test('admins set the threshold, and the list follows it', async () => {
   backend('age_page.py', guideId, '3')
   await context.request.post(`/api/v1/pages/${guideId}/review`)
-  await page.goto(`/w/${WORKSPACE}/settings/data`)
+  await page.goto(`/settings/w/${WORKSPACE}/data`)
   await page.getByLabel('Days before a page needs a review').fill('0')
   await page.getByRole('button', { name: 'Save' }).click()
   await expect(page.getByText('Enter a whole number of days')).toBeVisible()

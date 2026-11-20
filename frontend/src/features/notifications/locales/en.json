@@ -120,7 +120,8 @@
       "for": "Notify me about {{name}}",
       "all": "Every message",
       "mentions": "Mentions",
-      "nothing": "Nothing"
+      "nothing": "Nothing",
+      "workspace": "Workspace of the conversations"
     }
   },
   "elsewhere_one": "{{count}} unread in another workspace",

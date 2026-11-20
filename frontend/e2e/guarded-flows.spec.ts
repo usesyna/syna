@@ -140,7 +140,7 @@ test('the activity log names the channels itself', async () => {
     data: { name: 'launch-room' },
   })
   expect(created.ok()).toBe(true)
-  await page.goto(`/w/${slug}/settings/activity`)
+  await page.goto(`/settings/w/${slug}/activity`)
   await expect(page.getByText(`${ada.name} created #launch-room`)).toBeVisible()
   expect(problems).toEqual([])
 })

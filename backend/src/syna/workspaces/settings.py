@@ -165,6 +165,48 @@ class WorkspaceSettings(BaseModel):
         return value
 
 
+class RuleModel(BaseModel):
+    """Which model a slot uses in the workspace: the provider and the model, nothing else."""
+
+    slot: Literal["chat", "fast", "embedding"]
+    configured: bool
+    source: Literal["workspace", "instance"] | None
+    provider: Literal["anthropic", "openai_compatible"] | None
+    model: str | None
+
+
+class WorkspaceRules(BaseModel):
+    """The settings of a workspace that apply to its members, which every member may read.
+
+    Only what a member is bound by or chooses within: no address, key or secret, nothing
+    about other people. Changing them stays with owners and admins.
+    """
+
+    require_two_step: bool
+    notification_text_limit: Literal["summary", "full"]
+    external_processing_max_rank: int | None
+    index_direct_messages: bool
+    calls: Literal["off", "rooms", "personal", "both"]
+    custom_emoji: Literal["everyone", "admins"]
+    public_links: Literal["off", "admins", "editors"]
+    guests: Literal["off", "admins", "managers"]
+    models: list[RuleModel]
+
+
+def rules_of(current: WorkspaceSettings, models: list[RuleModel]) -> WorkspaceRules:
+    return WorkspaceRules(
+        require_two_step=current.require_two_step,
+        notification_text_limit=current.notification_text_limit,
+        external_processing_max_rank=current.external_processing_max_rank,
+        index_direct_messages=current.index_direct_messages,
+        calls=current.calls,
+        custom_emoji=current.custom_emoji,
+        public_links=current.public_links,
+        guests=current.guests,
+        models=models,
+    )
+
+
 def get_settings(workspace: Workspace) -> WorkspaceSettings:
     defaults = {"public_links": "editors" if workspace.kind is WorkspaceKind.PERSONAL else "off"}
     return WorkspaceSettings.model_validate({**defaults, **workspace.settings})

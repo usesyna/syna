@@ -274,7 +274,7 @@ test('pages and memories show where they are linked from', async () => {
 })
 
 test('model settings show the search index and rebuild it after asking', async () => {
-  await page.goto(`/w/${WORKSPACE}/settings/models`)
+  await page.goto(`/settings/w/${WORKSPACE}/models`)
   await expect(page.getByRole('heading', { name: 'Search index' })).toBeVisible()
   await expect(page.getByText(/Search matches words only/)).toBeVisible()
   await page.getByRole('button', { name: 'Rebuild the index' }).click()

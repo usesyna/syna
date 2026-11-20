@@ -32,10 +32,10 @@ export default {
         },
         ...tools.flatMap((tool) => tool.project),
         {
+          // A project's settings live in Settings now, with every other.
           path: 'settings',
           lazy: async () => ({
-            Component: (await import('@/features/settings/ProjectSettingsPage'))
-              .ProjectSettingsPage,
+            Component: (await import('@/features/settings/redirects')).ToSettings,
           }),
         },
       ],

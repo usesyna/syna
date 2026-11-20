@@ -100,11 +100,14 @@ test('the bookmarklet window saves a link, which waits in the inbox and can be d
 })
 
 test('a capture token is shown once and can be revoked', async () => {
-  await page.goto('/account/capture')
+  await page.goto('/settings/you/capture')
   await expect(page.getByRole('link', { name: 'Capture to Syna' })).toHaveAttribute(
     'href',
     /^javascript:/,
   )
+  // Capture tokens live with the other tokens, under Tokens and agents.
+  await page.getByRole('link', { name: 'Your capture tokens are in Tokens and agents' }).click()
+  await expect(page).toHaveURL(/\/settings\/you\/tokens$/)
   await page.getByRole('button', { name: 'New capture token' }).click()
   const dialog = page.getByRole('dialog', { name: 'New capture token' })
   await dialog.getByLabel('Name').fill('Phone shortcut')

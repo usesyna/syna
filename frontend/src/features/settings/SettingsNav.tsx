@@ -8,7 +8,7 @@ import { cn } from '@/lib/cn'
 import { paths } from '@/lib/paths'
 import type { SettingsSection } from '@/lib/paths'
 
-type Section = 'general' | 'people' | SettingsSection
+type Section = 'general' | 'agents' | SettingsSection
 
 const COMPANY: Section[] = [
   'general',
@@ -54,7 +54,7 @@ export function useSettingsSections(workspace: Workspace): Section[] {
 
 export function sectionPath(workspace: string, section: Section): string {
   if (section === 'general') return paths.settings(workspace)
-  if (section === 'people') return paths.people(workspace)
+  if (section === 'agents') return paths.connectAgent(workspace)
   return paths.settings(workspace, section)
 }
 

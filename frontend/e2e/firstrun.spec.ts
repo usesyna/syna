@@ -43,7 +43,7 @@ test('a fresh workspace says what Syna is and offers three ways to begin', async
   await expect(checklist.getByRole('heading', { name: 'Connect a source' })).toHaveCount(0)
   await expect(checklist.getByRole('link', { name: 'Choose a provider' })).toHaveAttribute(
     'href',
-    '/w/first-run/settings/models',
+    '/settings/w/first-run/models',
   )
 })
 
@@ -114,7 +114,7 @@ test('a screen that needs a model says so once, calmly', async () => {
 })
 
 test('inviting people says when the instance cannot send email', async () => {
-  await page.goto('/w/first-run/people')
+  await page.goto('/settings/w/first-run/people')
   await page.getByRole('button', { name: 'Invite people' }).first().click()
   const dialog = page.getByRole('dialog')
   await expect(dialog.getByRole('note')).toContainText("can't send email yet")
