@@ -43,7 +43,7 @@ export interface TurnView {
   phase: LivePhase | 'done'
   text: string
   sources: AskSource[] | null
-  mode: 'answer' | 'sources_only'
+  mode: AskTurn['mode']
   turn: AskTurn | null
 }
 

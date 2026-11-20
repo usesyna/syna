@@ -13,7 +13,7 @@ export type LivePhase = 'searching' | 'writing' | 'stopped' | 'broken'
 export interface LiveTurn {
   key: string
   question: string
-  mode: 'answer' | 'sources_only'
+  mode: AskTurn['mode']
   phase: LivePhase
   /** What was searched, once known. */
   query: string | null
