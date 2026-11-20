@@ -136,7 +136,9 @@ EXCERPT_LENGTH = 280
 # everything else (``ask``, feedback, channels and members, scheduling, reactions, pins,
 # database structure, purges, moves, restores) does not exist in the chat. Neither do the
 # revisions of a page: one is kept at the level the page had then, which may be above the
-# page's level now, and only the current page is followed in what the turn read.
+# page's level now, and only the current page is followed in what the turn read. Nor do the
+# mentions and threads of the person, which give messages without the conversations they
+# are in.
 READ_TOOLS = frozenset(
     {
         "list_workspaces",
@@ -161,8 +163,6 @@ READ_TOOLS = frozenset(
         "read_thread",
         "get_message",
         "search_messages",
-        "list_mentions",
-        "list_my_threads",
     }
 )
 
@@ -226,8 +226,6 @@ _LABELS = {
     "read_thread": "Reading a thread",
     "get_message": "Reading a message",
     "search_messages": "Searching messages",
-    "list_mentions": "Listing mentions",
-    "list_my_threads": "Listing threads",
 }
 
 _ROW_CLASSES: dict[type, SourceKind] = {

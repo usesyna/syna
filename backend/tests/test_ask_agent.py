@@ -827,6 +827,21 @@ async def test_a_sum_does_not_hold_related_rows_it_did_not_read(
     assert merger["id"] not in {str(row_id) for row_id in stored.item_ids}
 
 
+async def test_mentions_and_threads_are_not_read_in_the_chat(
+    world: World, agent: ScriptedAgent
+) -> None:
+    """They give messages without the conversations they are in: not in the chat."""
+    calls = [("list_mentions", {}), ("list_my_threads", {})]
+    agent.script = [("", calls), "[NOT_COVERED]"]
+
+    events = await ask_stream(world.editor.client, QUESTION, workspace_id=world.acme)
+
+    defined = {tool["function"]["name"] for tool in agent.requests[0]["tools"]}
+    assert not defined & {"list_mentions", "list_my_threads"}
+    outcomes = [step["outcome"] for step in _result(events)["steps"]]
+    assert outcomes == ["tool.not_available", "tool.not_available"]
+
+
 # --- When agent mode does not run ---------------------------------------------------------------
 
 
@@ -1111,4 +1126,5 @@ def test_the_allow_list_has_no_tool_that_changes_access() -> None:
         assert not tools.TOOLS[name].writes, name
     assert not ask_agent.READ_TOOLS & {"ask", "give_feedback"}
     assert not ask_agent.READ_TOOLS & {"list_page_revisions", "get_page_revision"}
+    assert not ask_agent.READ_TOOLS & {"list_mentions", "list_my_threads"}
     assert dataclasses.is_dataclass(ask_agent.AgentTurn)
