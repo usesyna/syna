@@ -253,5 +253,27 @@
     "created": "Sub-page created",
     "open": "Open",
     "failed": "The sub-page couldn't be created"
+  },
+  "cover": {
+    "add": "Add cover",
+    "change": "Change cover",
+    "upload": "Upload an image",
+    "uploadHelp": "PNG, JPEG, GIF or WebP",
+    "colours": "Colours",
+    "remove": "Remove cover",
+    "reposition": "Reposition",
+    "savePosition": "Save position",
+    "cancel": "Cancel",
+    "position": "Position of the cover image. Use the up and down arrows to move it.",
+    "failed": "The cover couldn't be changed",
+    "notImage": "Choose a PNG, JPEG, GIF or WebP image",
+    "tokens": {
+      "pine": "Pine",
+      "rose": "Rose",
+      "ochre": "Ochre",
+      "indigo": "Indigo",
+      "clay": "Clay",
+      "slate": "Slate"
+    }
   }
 }

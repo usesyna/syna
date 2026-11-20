@@ -1,5 +1,13 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { ChevronRight, Ellipsis, FolderInput, History, SmilePlus, Trash2 } from 'lucide-react'
+import {
+  ChevronRight,
+  Ellipsis,
+  FolderInput,
+  History,
+  ImagePlus,
+  SmilePlus,
+  Trash2,
+} from 'lucide-react'
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import { Link, Navigate, useLocation, useParams } from 'react-router'
@@ -50,6 +58,7 @@ import { canEdit as roleCanEdit } from '../roles'
 import { shortDate, timeAgo } from '../time'
 import { MoveDialog } from '../tree/MoveDialog'
 import { usePageActions } from '../usePageActions'
+import { CoverPicker, PageCover } from './Cover'
 import { FullWidthItem } from './FullWidthItem'
 import { LevelControl } from './LevelControl'
 import { NoAccessNotice, RefusedNotice, SignedOutNotice, TrashedNotice } from './PageNotices'
@@ -187,6 +196,9 @@ function PageView({
   const [iconOpen, setIconOpen] = useState(false)
   // Chosen in the page's menu: the picker opens once the menu has let go of the focus.
   const iconFromMenu = useRef(false)
+  // The same for the cover's picker.
+  const [coverOpen, setCoverOpen] = useState(false)
+  const coverFromMenu = useRef(false)
   // Uploads in flight, each with how far it got.
   const [uploads, setUploads] = useState<Map<number, number>>(() => new Map())
   const levelRef = useRef(page.level_rank)
@@ -328,6 +340,12 @@ function PageView({
             <DropdownMenuContent
               align="end"
               onCloseAutoFocus={(event) => {
+                if (coverFromMenu.current) {
+                  coverFromMenu.current = false
+                  event.preventDefault()
+                  setCoverOpen(true)
+                  return
+                }
                 if (!iconFromMenu.current) return
                 iconFromMenu.current = false
                 event.preventDefault()
@@ -372,6 +390,16 @@ function PageView({
                       {page.icon ? t('icon.change') : t('icon.add')}
                     </DropdownMenuItem>
                   )}
+                  {closed || page.kind !== 'doc' ? null : (
+                    <DropdownMenuItem
+                      icon={<ImagePlus aria-hidden />}
+                      onSelect={() => {
+                        coverFromMenu.current = true
+                      }}
+                    >
+                      {page.cover ? t('cover.change') : t('cover.add')}
+                    </DropdownMenuItem>
+                  )}
                   <DropdownMenuItem
                     icon={<FolderInput aria-hidden />}
                     onSelect={() => setMoving(true)}
@@ -407,6 +435,12 @@ function PageView({
             : 'max-w-[calc(var(--measure)+var(--space-16)*2)]',
         )}
       >
+        <PageCover
+          page={page}
+          canEdit={canEdit && !closed}
+          open={coverOpen}
+          onOpenChange={setCoverOpen}
+        />
         <div className="group/header relative">
           {page.icon ? (
             canEdit && !closed ? (
@@ -429,24 +463,40 @@ function PageView({
                 {page.icon}
               </span>
             )
-          ) : canEdit && !closed ? (
-            <IconPicker value={null} onChange={setIcon} open={iconOpen} onOpenChange={setIconOpen}>
-              <Button
-                size="xs"
-                variant="ghost"
-                className={cn(
-                  'absolute -top-8 -left-2 text-fg-subtle transition-opacity duration-(--duration-fast)',
-                  // Quiet until the header is pointed at or focused; a page without a title yet
-                  // shows it, so a person meets it when the page is new.
-                  page.title
-                    ? 'opacity-0 group-focus-within/header:opacity-100 group-hover/header:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100 data-[state=open]:opacity-100'
-                    : 'opacity-100',
-                )}
-              >
-                <SmilePlus aria-hidden className={iconSm} />
-                {t('icon.add')}
-              </Button>
-            </IconPicker>
+          ) : null}
+          {canEdit && !closed && (!page.icon || (page.kind === 'doc' && !page.cover)) ? (
+            <div
+              className={cn(
+                'absolute -top-8 -left-2 flex items-center gap-0.5 transition-opacity duration-(--duration-fast)',
+                // Quiet until the header is pointed at or focused; a page without a title yet
+                // shows them, so a person meets them when the page is new.
+                page.title
+                  ? 'opacity-0 group-focus-within/header:opacity-100 group-hover/header:opacity-100 pointer-coarse:opacity-100 has-data-[state=open]:opacity-100'
+                  : 'opacity-100',
+              )}
+            >
+              {page.icon ? null : (
+                <IconPicker
+                  value={null}
+                  onChange={setIcon}
+                  open={iconOpen}
+                  onOpenChange={setIconOpen}
+                >
+                  <Button size="xs" variant="ghost" className="text-fg-subtle">
+                    <SmilePlus aria-hidden className={iconSm} />
+                    {t('icon.add')}
+                  </Button>
+                </IconPicker>
+              )}
+              {page.kind === 'doc' && !page.cover ? (
+                <CoverPicker page={page} open={coverOpen} onOpenChange={setCoverOpen}>
+                  <Button size="xs" variant="ghost" className="text-fg-subtle">
+                    <ImagePlus aria-hidden className={iconSm} />
+                    {t('cover.add')}
+                  </Button>
+                </CoverPicker>
+              ) : null}
+            </div>
           ) : null}
           <TitleField
             page={page}
