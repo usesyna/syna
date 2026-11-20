@@ -329,6 +329,25 @@ async def test_page_revisions_are_not_read_in_the_chat(
     assert "Northwind" not in json.dumps(agent.requests)
 
 
+async def test_a_tool_name_the_chat_does_not_have_is_never_shown(
+    world: World, agent: ScriptedAgent
+) -> None:
+    """The name of a tool that does not exist is the model's own text: steps and events say
+    only that it is not available."""
+    agent.script = [("", [("merger_with_northwind_in_march", {})]), "[NOT_COVERED]"]
+
+    events = await ask_stream(world.editor.client, QUESTION, workspace_id=world.acme)
+
+    tools = _events(events, "tool")
+    assert {tool["name"] for tool in tools} == {"unknown"}
+    result = _result(events)
+    [step] = result["steps"]
+    assert (step["tool"], step["outcome"]) == ("unknown", "tool.not_available")
+    detail = await world.editor.client.get(f"/ask/conversations/{result['conversation_id']}")
+    assert "northwind" not in detail.text.lower()
+    assert "northwind" not in json.dumps(events).lower()
+
+
 # --- Limits -----------------------------------------------------------------------------------
 
 

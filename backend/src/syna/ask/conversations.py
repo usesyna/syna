@@ -387,10 +387,14 @@ def _readable(turn: AskTurn, references: _References) -> bool:
 
 
 def _steps(turn: AskTurn, hidden: bool) -> list[AskStepOut]:
+    # Imported here: the agent saves its turns through this module.
+    from syna.ask import agent
+
     return [
         AskStepOut(
-            tool=step["tool"],
-            label=step["label"],
+            # A name the chat has no tool for is the model's own text: never shown.
+            tool=step["tool"] if agent.known(step["tool"]) else agent.UNKNOWN_TOOL,
+            label=agent.label(step["tool"]),
             summary=None if hidden else step.get("summary"),
             outcome=step["outcome"],
         )

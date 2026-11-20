@@ -164,6 +164,11 @@ READ_TOOLS = frozenset(
     }
 )
 
+# What a step says of a tool the model named that does not exist in the chat: its name is
+# the model's own text, which may carry what it read.
+UNKNOWN_TOOL = "unknown"
+UNKNOWN_LABEL = "Using a tool that is not available"
+
 LEFT_OUT = (
     "[left out] This result cannot be given to you: part of it may not be processed by this "
     "model. Try a narrower request, or answer without it."
@@ -241,7 +246,14 @@ def _mcp() -> tuple[Any, Any]:
     return invoke, tools
 
 
+def known(name: str) -> bool:
+    """Whether the chat has a tool of this name: one it reads with or one it proposes."""
+    return name in READ_TOOLS or name in proposals.WRITE_TOOLS
+
+
 def label(name: str) -> str:
+    if not known(name):
+        return UNKNOWN_LABEL
     return _LABELS.get(name, f"Using {name.replace('_', ' ')}")
 
 
@@ -670,10 +682,11 @@ class AgentTurn:
         self, call: llm.ToolUse, deadline: float, results: list[llm.ToolResult]
     ) -> AsyncIterator[ToolStep | NewSources | Proposed]:
         name, arguments = call.name, dict(call.input)
+        shown_name = name if known(name) else UNKNOWN_TOOL
         shown_label = label(name)
-        yield ToolStep(name, "start", shown_label)
+        yield ToolStep(shown_name, "start", shown_label)
         await llm.record_tool_call(
-            name,
+            shown_name,
             feature=TOOL_FEATURE,
             workspace_id=self.workspace_id,
             user_id=self.principal.user_id,
@@ -711,7 +724,7 @@ class AgentTurn:
             )
         self.steps.append(
             {
-                "tool": name,
+                "tool": shown_name,
                 "label": shown_label,
                 "summary": _summary(arguments),
                 "outcome": outcome,
@@ -719,7 +732,7 @@ class AgentTurn:
             }
         )
         results.append(llm.ToolResult(call.id, self._wrap(text), is_error=error))
-        yield ToolStep(name, "end", shown_label, outcome)
+        yield ToolStep(shown_name, "end", shown_label, outcome)
 
     # --- The loop -------------------------------------------------------------------------
 
