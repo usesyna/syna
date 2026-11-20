@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { createContext, useContext, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import ReactMarkdown from 'react-markdown'
 import type { Components } from 'react-markdown'
@@ -34,6 +34,50 @@ const prose = cn(
   '[&_table]:block [&_table]:overflow-x-auto [&_table]:text-sm [&_td]:border [&_td]:border-border [&_td]:px-2 [&_td]:py-1 [&_th]:border [&_th]:border-border [&_th]:bg-subtle [&_th]:px-2 [&_th]:py-1 [&_th]:text-left [&_th]:text-xs [&_th]:font-semibold [&_th]:text-fg-muted',
 )
 
+// What the citations of one answer need. Read from context, so that the components given to
+// the Markdown renderer never change: new components would remount every chip, and a chip
+// remounted under the pointer as it is hovered loses the click.
+const CitationContext = createContext<{
+  turnKey: string
+  sources: Map<number, AskSource>
+  active: number | null
+  onActive: (number: number | null) => void
+  onOpen: (source: AskSource) => void
+} | null>(null)
+
+function Citations({ numbers }: { numbers?: string }) {
+  const citations = useContext(CitationContext)!
+  return (
+    // The word joiner keeps a citation on the line of the word it follows.
+    <>
+      {'⁠'}
+      <span className="ml-1 space-x-0.5">
+        {(numbers ?? '')
+          .split(',')
+          .map(Number)
+          .map((number) => (
+            <CitationChip
+              key={number}
+              number={number}
+              turnKey={citations.turnKey}
+              source={citations.sources.get(number)}
+              active={citations.active === number}
+              onActive={citations.onActive}
+              onOpen={citations.onOpen}
+            />
+          ))}
+      </span>
+    </>
+  )
+}
+
+const components = {
+  a: ({ children }) => <>{children}</>,
+  img: () => null,
+  cite: Citations,
+  caret: () => <Caret />,
+} as Components
+
 /**
  * The answer, typeset for reading, with its citations as small numbered chips. Markdown
  * only: raw HTML is dropped, images are not drawn and a link written in the text shows as its words.
@@ -50,50 +94,21 @@ export function AnswerText({
 }: AnswerTextProps) {
   const shown = writing ? settled(text) : text
   const plugins = useMemo(() => [remarkGfm, answerPlugin({ caret: writing })], [writing])
-  const components = useMemo(
-    () =>
-      ({
-        a: ({ children }) => <>{children}</>,
-        img: () => null,
-        cite: ({ numbers }: { numbers?: string }) => (
-          // The word joiner keeps a citation on the line of the word it follows.
-          <>
-            {'\u2060'}
-            <span className="ml-1 space-x-0.5">
-              {(numbers ?? '')
-                .split(',')
-                .map(Number)
-                .map((number) => (
-                  <CitationChip
-                    key={number}
-                    number={number}
-                    turnKey={turnKey}
-                    source={sources.get(number)}
-                    active={active === number}
-                    onActive={onActive}
-                    onOpen={onOpen}
-                  />
-                ))}
-            </span>
-          </>
-        ),
-        caret: () => <Caret />,
-      }) as Components,
-    [turnKey, sources, active, onActive, onOpen],
-  )
 
   return (
-    <div className={cn(prose, className)}>
-      {shown.trim() ? (
-        <ReactMarkdown remarkPlugins={plugins} components={components} skipHtml>
-          {shown}
-        </ReactMarkdown>
-      ) : writing ? (
-        <p>
-          <Caret />
-        </p>
-      ) : null}
-    </div>
+    <CitationContext value={{ turnKey, sources, active, onActive, onOpen }}>
+      <div className={cn(prose, className)}>
+        {shown.trim() ? (
+          <ReactMarkdown remarkPlugins={plugins} components={components} skipHtml>
+            {shown}
+          </ReactMarkdown>
+        ) : writing ? (
+          <p>
+            <Caret />
+          </p>
+        ) : null}
+      </div>
+    </CitationContext>
   )
 }
 
