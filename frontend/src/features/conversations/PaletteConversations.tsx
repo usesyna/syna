@@ -34,11 +34,12 @@ function useConversationResults(query: string): PaletteCommand[] {
   const workspace = useCurrentWorkspace()
   const me = useMe().data!.user
   const company = workspace.kind === 'company'
-  const conversations = useConversations(company ? workspace.id : undefined).data ?? []
+  // A personal workspace lists the conversations of other workspaces shown everywhere.
+  const conversations = useConversations(workspace.id).data ?? []
   const people = usePeople(company ? workspace.id : undefined).data ?? []
   const hrefOf = useConversationHref()
   const text = query.trim().toLowerCase().replace(/^[#@]/, '')
-  if (!company || !text) return []
+  if (!text) return []
   const ws = workspace.slug
   const names = {
     me: me.id,

@@ -1,4 +1,4 @@
-import type { Project } from '@/api/hooks'
+import type { Project, Workspace } from '@/api/hooks'
 import type { Conversation } from '../api'
 
 export interface ConversationGroup {
@@ -14,6 +14,17 @@ export interface ConversationGroup {
 export const DIRECT_GROUP = 'direct'
 /** Channels of projects the person cannot list (a guest knows only the channels they were added to). */
 export const LOOSE_GROUP = 'loose'
+
+/**
+ * Whether a workspace shows the Conversations section: a company workspace always; a
+ * personal one, where nobody else is, while conversations of other workspaces are listed in it.
+ */
+export function showsConversations(
+  workspace: Pick<Workspace, 'kind'>,
+  conversations: Conversation[] | undefined,
+): boolean {
+  return workspace.kind !== 'personal' || Boolean(conversations?.some((item) => !item.archived_at))
+}
 
 /** What is waiting in a conversation for the person. */
 export function unreadOf(conversation: Conversation) {

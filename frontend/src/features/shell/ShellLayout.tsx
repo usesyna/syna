@@ -25,7 +25,9 @@ import { useCaptureShell } from '@/features/capture/useCaptureShell'
 import { ConversationsRuntime } from '@/features/conversations/ConversationsRuntime'
 import { PhotoDirectory } from '@/features/account/avatar/PhotoDirectory'
 import { withConversations } from '@/features/conversations/PaletteConversations'
+import { useConversations } from '@/features/conversations/api'
 import { ConversationsSection } from '@/features/conversations/sidebar/ConversationsSection'
+import { showsConversations } from '@/features/conversations/sidebar/groups'
 import { useConversationCommands } from '@/features/conversations/useConversationCommands'
 import { ActivityDock } from '@/features/files/ActivityDock'
 import { useImportCommands } from '@/features/imports/useImportCommands'
@@ -173,6 +175,10 @@ export function ShellLayout() {
   )
   useSidebarShortcut(!phone, toggleSidebar)
   const conversationCommands = useConversationCommands(workspace)
+  // A personal workspace lists only the conversations of other workspaces shown everywhere.
+  const listedInPersonal = useConversations(
+    workspace?.kind === 'personal' ? workspace.id : undefined,
+  ).data
   const toolEntries = useToolEntries(workspace, { capture: captureShell.navItem })
   const placeEntries = usePlaceEntries(workspace, { automations: automationShell.navItem })
   const withFavourites = workspace && !isGuest(workspace) ? workspace : undefined
@@ -197,6 +203,7 @@ export function ShellLayout() {
   const ws = workspace.slug
   const isPersonal = workspace.kind === 'personal'
   const guest = isGuest(workspace)
+  const withConversations = showsConversations(workspace, listedInPersonal)
 
   const nav: SidebarNavItem[] = toolEntries.map((entry) => ({
     ...entry,
@@ -380,7 +387,7 @@ export function ShellLayout() {
       <FavouritesProvider value={favourites}>
         <SidebarArrangementProvider
           workspace={workspace}
-          sections={isPersonal ? PERSONAL_SECTIONS : SECTIONS}
+          sections={withConversations ? SECTIONS : PERSONAL_SECTIONS}
           tools={toolEntries}
           toolsSettled={instance.isSuccess && projects.isSuccess}
           canDrag={!phone}
@@ -406,7 +413,7 @@ export function ShellLayout() {
                 onCreateWorkspace={() => setCreatingWorkspace(true)}
                 nav={nav}
                 conversations={
-                  isPersonal ? undefined : <ConversationsSection workspace={workspace} />
+                  withConversations ? <ConversationsSection workspace={workspace} /> : undefined
                 }
                 favourites={
                   favourites?.list?.length || favourites?.failed ? (
@@ -463,7 +470,8 @@ export function ShellLayout() {
         onOpenChange={setCreatingProject}
       />
       {captureShell.dialog}
-      {isPersonal ? null : <ConversationsRuntime workspace={workspace} />}
+      {/* In a personal workspace too: it keeps the conversations of other workspaces live. */}
+      <ConversationsRuntime workspace={workspace} />
       <PhotoDirectory workspace={isPersonal ? undefined : workspace} />
     </ShellPageContext.Provider>
   )
