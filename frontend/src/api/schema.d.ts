@@ -11535,8 +11535,13 @@ export interface components {
        */
       clearance_rank?: number | null
       /**
+       * Confirm History
+       * @description Required when a group conversation is named: the guests read everything already said in it (without it: 409 `conversation.confirmation_required`).
+       */
+      confirm_history?: boolean
+      /**
        * Conversation Ids
-       * @description The channels the guests join on acceptance.
+       * @description The channels and group conversations the guests join on acceptance.
        */
       conversation_ids: string[]
       /** Emails */

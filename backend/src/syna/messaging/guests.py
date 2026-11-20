@@ -9,8 +9,11 @@ in an audience of the memory (``syna.audiences``).
 * Who brings guests in follows the workspace setting ``guests``: ``off``
   (nobody), ``admins`` (the default) or ``managers`` (admins, and the managers of
   every channel concerned). A guest never manages a channel.
-* An invitation names the channels; accepting it creates the account without a
-  personal workspace and adds the person to the channels that still exist.
+* An invitation names channels and group conversations; accepting it creates the
+  account without a personal workspace and adds the person to those that still
+  exist. A group has no managers: only those the setting lets bring guests in
+  without managing anything (admins) name one, and they confirm that the guest
+  reads everything already said there, as when a guest is added to it.
 * A guest opens direct conversations only with people they already share a
   conversation with (``conversations.open_direct``).
 * Becoming a member is an explicit admin action that states what the person
@@ -35,9 +38,11 @@ from syna.errors import ApiError
 from syna.messaging import conversations, presence
 from syna.messaging.access import ConversationAccess, require_access
 from syna.messaging.models import (
+    AuthorKind,
     Conversation,
     ConversationKind,
     ConversationMember,
+    Message,
 )
 from syna.messaging.schemas import StatusOut
 from syna.pages.models import Page
@@ -67,12 +72,17 @@ class GuestInvite(BaseModel):
     conversation_ids: list[uuid.UUID] = Field(
         min_length=1,
         max_length=MAX_INVITE_CONVERSATIONS,
-        description="The channels the guests join on acceptance.",
+        description="The channels and group conversations the guests join on acceptance.",
     )
     clearance_rank: int | None = Field(
         default=None,
         description="Highest level of the channels a guest may be added to. Defaults to the "
         "highest level among the named channels.",
+    )
+    confirm_history: bool = Field(
+        default=False,
+        description="Required when a group conversation is named: the guests read everything "
+        "already said in it (without it: 409 `conversation.confirmation_required`).",
     )
 
 
@@ -213,13 +223,23 @@ async def invite_guests(
             raise ApiError(
                 status.HTTP_404_NOT_FOUND, "conversation.not_found", "Conversation not found"
             )
-        if conversation.kind is not ConversationKind.CHANNEL or conversation.archived_at:
+        if conversation.kind is ConversationKind.DIRECT or conversation.archived_at:
             raise _unprocessable(
                 "guest.not_a_channel",
-                "Guests are invited to channels that are not archived; they open direct "
-                "conversations themselves",
+                "Guests are invited to channels and group conversations that are not "
+                "archived; they open direct conversations themselves",
             )
         channels.append(found)
+    groups = [found for found in channels if found.conversation.kind is ConversationKind.GROUP]
+    for found in groups:
+        people = len(found.conversation.participant_ids or ()) + len(set(payload.emails))
+        if people > conversations.MAX_DIRECT_PARTICIPANTS:
+            raise ApiError(
+                status.HTTP_422_UNPROCESSABLE_CONTENT,
+                "conversation.too_many_participants",
+                f"A group conversation has at most {conversations.MAX_DIRECT_PARTICIPANTS} people",
+                params={"max": conversations.MAX_DIRECT_PARTICIPANTS},
+            )
     await _ensure_can_bring_guests(
         session,
         access.workspace_id,
@@ -232,6 +252,23 @@ async def invite_guests(
         raise _unprocessable(
             "guest.clearance_below_channel",
             "The clearance of the guests is below the level of a channel they are invited to",
+        )
+    if groups and not payload.confirm_history:
+        said = await session.scalar(
+            select(func.count())
+            .select_from(Message)
+            .where(
+                Message.conversation_id.in_([found.conversation.id for found in groups]),
+                Message.deleted_at.is_(None),
+                Message.author_kind != AuthorKind.SYSTEM,
+            )
+        )
+        raise ApiError(
+            status.HTTP_409_CONFLICT,
+            "conversation.confirmation_required",
+            "The guests will read everything already said in the group conversations: "
+            "confirm that they should",
+            params={"change": "history", "messages": said or 0},
         )
     return await invites.create_invites(
         session,
@@ -248,12 +285,13 @@ async def invite_guests(
 
 
 async def _still_granted(session: AsyncSession, invite: Invite) -> list[Conversation]:
-    """The channels of a guest invitation it still opens, read again at acceptance.
+    """The conversations of a guest invitation it still opens, read again at acceptance.
 
     Nothing once the workspace has guests switched off or the inviter may no longer bring
     guests in. Otherwise each channel that still exists, is not archived, is within the
     invitation's clearance, is still reachable by the inviter (and managed by them when
-    they are not an admin), and is not private unless it already was when invited.
+    they are not an admin), and is not private unless it already was when invited; and
+    each group conversation the inviter, still an admin, is still in and that is not full.
     """
     if invite.role is not Role.GUEST or invite.invited_by_id is None:
         return []
@@ -274,10 +312,14 @@ async def _still_granted(session: AsyncSession, invite: Invite) -> list[Conversa
         if (
             conversation is None
             or conversation.workspace_id != invite.workspace_id
-            or conversation.kind is not ConversationKind.CHANNEL
+            or conversation.kind is ConversationKind.DIRECT
             or conversation.archived_at is not None
             or (conversation.level_rank or 0) > invite.clearance_rank
             or (conversation.is_private and value not in private_when_invited)
+            or (
+                conversation.kind is ConversationKind.GROUP
+                and len(conversation.participant_ids or ()) >= conversations.MAX_DIRECT_PARTICIPANTS
+            )
         ):
             continue
         try:
@@ -297,7 +339,8 @@ invites.check_on_acceptance(_grants_something)
 
 
 async def _on_invite_accept(session: AsyncSession, event: events.Event) -> None:
-    """A guest who accepts joins the channels of the invitation that are still open to them."""
+    """A guest who accepts joins the channels and groups of the invitation that are still
+    open to them."""
     if event.metadata.get("role") != Role.GUEST or event.actor_user_id is None:
         return
     invite = await session.get(Invite, uuid.UUID(str(event.target_id)))
@@ -313,7 +356,12 @@ async def _on_invite_accept(session: AsyncSession, event: events.Event) -> None:
         )
         if present is not None:
             continue
-        member = await conversations._add_member(session, conversation, user_id)
+        if conversation.kind is ConversationKind.GROUP:
+            member = await conversations.add_invited_guest(session, conversation, user_id)
+            if member is None:
+                continue
+        else:
+            member = await conversations._add_member(session, conversation, user_id)
         await conversations._emit(
             session, conversation, "conversation_member.add", user_id=user_id, via="guest_invite"
         )

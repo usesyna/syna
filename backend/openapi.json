@@ -10639,8 +10639,13 @@
             "description": "Highest level of the channels a guest may be added to. Defaults to the highest level among the named channels.",
             "title": "Clearance Rank"
           },
+          "confirm_history": {
+            "description": "Required when a group conversation is named: the guests read everything already said in it (without it: 409 `conversation.confirmation_required`).",
+            "title": "Confirm History",
+            "type": "boolean"
+          },
           "conversation_ids": {
-            "description": "The channels the guests join on acceptance.",
+            "description": "The channels and group conversations the guests join on acceptance.",
             "items": {
               "format": "uuid",
               "type": "string"

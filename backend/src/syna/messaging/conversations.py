@@ -1222,6 +1222,35 @@ async def _add_participant(
     return member
 
 
+async def add_invited_guest(
+    session: AsyncSession, conversation: Conversation, user_id: uuid.UUID
+) -> ConversationMember | None:
+    """A guest who accepted an invitation joins the group conversation it named.
+
+    Nobody is added when the group is full, or when another conversation of the workspace
+    already has exactly its people with the guest: its people are what identifies it.
+    The caller announces the new member with :func:`publish_member_added`.
+    """
+    _require_group(conversation)
+    # One change of the people at a time, and none while someone posts.
+    await session.refresh(conversation, with_for_update=ROW_LOCK)
+    people = set(conversation.participant_ids or ()) | {user_id}
+    if len(people) > MAX_DIRECT_PARTICIPANTS:
+        return None
+    taken = await session.scalar(
+        select(Conversation.id).where(
+            Conversation.workspace_id == conversation.workspace_id,
+            Conversation.direct_key == direct_key(sorted(people, key=str)),
+        )
+    )
+    if taken is not None:
+        return None
+    member = await _add_member(session, conversation, user_id)
+    await _rekey(session, conversation, people)
+    await record_system(session, conversation, "member.joined", actor_id=user_id, user_id=user_id)
+    return member
+
+
 async def _ensure_not_last_manager(
     session: AsyncSession, conversation: Conversation, member: ConversationMember
 ) -> None:
