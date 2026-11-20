@@ -10,9 +10,20 @@ import { createServer } from 'node:http'
 import type { Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 
+/** A tool the fake asks to call in agent mode. */
+export interface FakeToolCall {
+  name: string
+  arguments: Record<string, unknown>
+}
+
 export interface FakeModel {
   /** `answer`: cite every source; `not_covered`: say the sources are not enough; `fail`: break midway. */
   mode: 'answer' | 'not_covered' | 'fail'
+  /**
+   * Agent mode (a request that offers tools): call these tools one per round, in order, then
+   * write `answer`. Null: such a request is answered like any other.
+   */
+  agent: { calls: FakeToolCall[]; answer: string } | null
   /** The standalone query of a follow-up; null: the question as it is. */
   rewrite: string | null
   /** Pause between streamed pieces, so that streaming can be seen. */
@@ -27,7 +38,15 @@ const QUESTION = /<question-\w+>\n([\s\S]*?)\n<\/question-\w+>/g
 interface ChatBody {
   model: string
   stream?: boolean
+  tools?: unknown[]
   messages: { role: string; content: string }[]
+}
+
+/** The next tool to call in agent mode, after as many rounds as the request has tool results. */
+function nextCall(fake: FakeModel, body: ChatBody): FakeToolCall | null {
+  if (!fake.agent || !body.tools?.length) return null
+  const done = body.messages.filter((message) => message.role === 'tool').length
+  return fake.agent.calls[done] ?? null
 }
 
 function firstSentence(text: string): string {
@@ -41,6 +60,7 @@ function firstSentence(text: string): string {
 
 function reply(fake: FakeModel, body: ChatBody): string {
   const prompt = body.messages.at(-1)?.content ?? ''
+  if (fake.agent && body.tools?.length) return fake.agent.answer
   if (body.model.endsWith('fast')) {
     const questions = [...prompt.matchAll(QUESTION)].map((match) => match[1] ?? '')
     return fake.rewrite ?? questions.at(-1) ?? ''
@@ -59,6 +79,7 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 export async function startFakeModel(port = 0): Promise<FakeModel> {
   const fake: FakeModel = {
     mode: 'answer',
+    agent: null,
     rewrite: null,
     delayMs: 25,
     url: '',
@@ -76,9 +97,33 @@ export async function startFakeModel(port = 0): Promise<FakeModel> {
           return
         }
         const body = JSON.parse(raw || '{}') as ChatBody
-        const text = reply(fake, body)
+        const call = nextCall(fake, body)
+        const text = call ? '' : reply(fake, body)
         const base = { id: 'c1', created: 1, model: body.model }
         const usage = { prompt_tokens: 100, completion_tokens: 20, total_tokens: 120 }
+        const toolCall = call && {
+          id: `call-${body.messages.length}`,
+          type: 'function',
+          function: { name: call.name, arguments: JSON.stringify(call.arguments) },
+        }
+        if (!body.stream && toolCall) {
+          response.writeHead(200, { 'content-type': 'application/json' })
+          response.end(
+            JSON.stringify({
+              ...base,
+              object: 'chat.completion',
+              choices: [
+                {
+                  index: 0,
+                  message: { role: 'assistant', content: null, tool_calls: [toolCall] },
+                  finish_reason: 'tool_calls',
+                },
+              ],
+              usage,
+            }),
+          )
+          return
+        }
         if (!body.stream) {
           response.writeHead(200, { 'content-type': 'application/json' })
           response.end(
@@ -96,6 +141,22 @@ export async function startFakeModel(port = 0): Promise<FakeModel> {
         response.writeHead(200, { 'content-type': 'text/event-stream' })
         const send = (event: unknown) => response.write(`data: ${JSON.stringify(event)}\n\n`)
         const chunk = { ...base, object: 'chat.completion.chunk' }
+        if (toolCall) {
+          send({
+            ...chunk,
+            choices: [
+              {
+                index: 0,
+                delta: { role: 'assistant', tool_calls: [{ index: 0, ...toolCall }] },
+                finish_reason: null,
+              },
+            ],
+          })
+          send({ ...chunk, choices: [{ index: 0, delta: {}, finish_reason: 'tool_calls' }] })
+          send({ ...chunk, choices: [], usage })
+          response.end('data: [DONE]\n\n')
+          return
+        }
         const pieces = text.match(/.{1,6}/gs) ?? []
         for (const [index, piece] of pieces.entries()) {
           if (fake.mode === 'fail' && index === Math.floor(pieces.length / 2)) {
