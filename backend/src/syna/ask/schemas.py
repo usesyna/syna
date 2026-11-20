@@ -1,6 +1,6 @@
 import uuid
 from datetime import datetime
-from typing import Annotated, Literal, Self
+from typing import Annotated, Any, Literal, Self
 
 from pydantic import AwareDatetime, BaseModel, Field, StringConstraints
 
@@ -279,3 +279,120 @@ class AskSuggestions(BaseModel):
     """Recently updated pages of the project, as topics to ask about. No model involved."""
 
     items: list[AskSuggestionOut]
+
+
+# --- Proposals (agent mode) --------------------------------------------------------------
+
+ProposalStatus = Literal[
+    "pending", "applying", "applied", "discarded", "expired", "stale", "failed"
+]
+ProposalField = Literal["project", "level", "title"]
+
+
+class AskProposalNamed(BaseModel):
+    id: uuid.UUID
+    name: str | None
+
+
+class AskProposalTarget(BaseModel):
+    """The existing content the write changes, or where a message goes."""
+
+    kind: Literal["page", "database", "database_row", "whiteboard", "conversation"]
+    id: uuid.UUID
+    title: str | None
+
+
+class AskProposalLevel(BaseModel):
+    rank: int
+    name: str
+
+
+class AskProposalRoleCount(BaseModel):
+    role: str
+    count: int
+
+
+class AskProposalClearanceCount(BaseModel):
+    level_rank: int | None = Field(description="None for owners, whose clearance is unlimited.")
+    level_name: str
+    count: int
+
+
+class AskProposalReaders(BaseModel):
+    """Who will read what is written, counted: never who."""
+
+    total: int
+    by_role: list[AskProposalRoleCount]
+    by_clearance: list[AskProposalClearanceCount]
+
+
+class AskProposalTrashed(BaseModel):
+    """What goes to the trash with the target."""
+
+    pages: int = Field(default=0, description="Sub-pages of the page.")
+    whiteboards: int = Field(default=0, description="Whiteboards under the page.")
+    rows: list[AskProposalNamed] = Field(default_factory=list)
+
+
+class AskProposalPreview(BaseModel):
+    """What the person is shown before confirming. The exact content is in `arguments`."""
+
+    action: Literal["create", "update", "trash", "post"]
+    title: str | None = Field(description="The title of what is created, or of the target.")
+    workspace: AskProposalNamed
+    project: AskProposalNamed | None
+    parent: AskProposalNamed | None = Field(
+        description="The page a new page or whiteboard goes under."
+    )
+    target: AskProposalTarget | None
+    level: AskProposalLevel | None = Field(description="Null for a direct conversation.")
+    readers: AskProposalReaders
+    current_markdown: str | None = Field(
+        default=None, description="`update_page`: the page as it was when proposed."
+    )
+    base_version: int | None = Field(
+        default=None, description="`update_page`: the version it is written over."
+    )
+    trashed: AskProposalTrashed | None = None
+
+
+class AskProposalEdits(BaseModel):
+    """Changes the person makes before confirming; only the fields of `editable`."""
+
+    project_id: uuid.UUID | None = None
+    level_rank: int | None = Field(default=None, ge=0, description="Never below `level_floor`.")
+    title: (
+        Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=255)]
+        | None
+    ) = None
+
+
+class AskProposalApply(BaseModel):
+    edits: AskProposalEdits | None = None
+
+
+class AskProposalOut(BaseModel):
+    id: uuid.UUID
+    conversation_id: uuid.UUID
+    turn_id: uuid.UUID
+    tool: str
+    status: ProposalStatus
+    restricted: bool = Field(
+        description="The asker no longer reads what it was derived from or where it goes: "
+        "only its status is shown."
+    )
+    arguments: dict[str, Any] | None = Field(
+        description="What the tool is called with: the exact content written."
+    )
+    preview: AskProposalPreview | None
+    editable: list[ProposalField]
+    level_floor: int | None = Field(
+        description="The highest level of what it was derived from: the lowest it may take."
+    )
+    result: dict[str, Any] | None = Field(
+        description="`applied`: ids, links and versions of what was written; otherwise the "
+        "`code` of the refusal."
+    )
+    expires_at: datetime
+    decided_at: datetime | None
+    created_at: datetime
