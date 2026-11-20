@@ -633,6 +633,33 @@ async def test_saved_steps_keep_no_content(
     assert turn["sources"][0]["excerpt"].startswith("The falcon nests")
 
 
+async def test_step_summaries_of_any_outcome_follow_what_the_turn_read(
+    world: World, agent: ScriptedAgent
+) -> None:
+    """Search words the model took from what it read are hidden once that is out of reach,
+    whether the turn was answered or not."""
+    page = await create_page(world.editor, world.general, "Plan", level_rank=10)
+    agent.script = [
+        ("", [("get_page", {"id": page["id"]})]),
+        ("", [("search", {"query": "Project Nightingale budget"})]),
+        "[NOT_COVERED]",
+    ]
+    result = _result(
+        await ask_stream(world.editor.client, "What is planned?", workspace_id=world.acme)
+    )
+    assert result["outcome"] == "not_covered"
+    response = await world.owner.client.put(f"/pages/{page['id']}/level", json={"level_rank": 20})
+    assert response.status_code == 200, response.text
+
+    detail = await world.editor.client.get(f"/ask/conversations/{result['conversation_id']}")
+
+    [turn] = detail.json()["turns"]
+    assert turn["outcome"] == "not_covered"
+    assert [step["tool"] for step in turn["steps"]] == ["get_page", "search"]
+    assert [step["summary"] for step in turn["steps"]] == [None, None]
+    assert "Nightingale" not in detail.text
+
+
 async def test_a_follow_up_gets_earlier_answers_but_not_tool_results(
     world: World, agent: ScriptedAgent, falcon: MemoryItem
 ) -> None:

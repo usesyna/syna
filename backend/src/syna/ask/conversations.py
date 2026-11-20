@@ -17,9 +17,10 @@ access (``syna.memory.access.resolve_references``):
 An agent turn (``syna.ask.agent``) depended on every content row its tools gave
 the model: memory items, pages, whiteboards and conversations, all in
 ``item_ids`` and read again the same way (``syna.ask.provenance``). Its steps
-name the tools, never what they returned; their summaries are left out while
-the answer is withheld. The proposals of a turn are shown with it, each checked
-again (``syna.ask.proposals``).
+name the tools, never what they returned; their summaries (ids, search words
+the model may have taken from what it read) are left out while anything the
+turn depended on is out of reach, whatever its outcome. The proposals of a turn
+are shown with it, each checked again (``syna.ask.proposals``).
 
 So a raised level, a trash, a project or workspace membership that ends, all
 apply at once to what was saved. A conversation asked in a workspace that
@@ -385,12 +386,12 @@ def _readable(turn: AskTurn, references: _References) -> bool:
     return all(references.readable(item_id) for item_id in _item_ids(turn))
 
 
-def _steps(turn: AskTurn, withheld: bool) -> list[AskStepOut]:
+def _steps(turn: AskTurn, hidden: bool) -> list[AskStepOut]:
     return [
         AskStepOut(
             tool=step["tool"],
             label=step["label"],
-            summary=None if withheld else step.get("summary"),
+            summary=None if hidden else step.get("summary"),
             outcome=step["outcome"],
         )
         for step in turn.steps
@@ -408,7 +409,8 @@ async def turns_out(
     proposed = await proposals.of_turns(session, principal, [turn.id for turn in turns])
     shown = []
     for turn in turns:
-        withheld = turn.outcome == "answered" and not _readable(turn, references)
+        readable = _readable(turn, references)
+        withheld = turn.outcome == "answered" and not readable
         shown.append(
             AskTurnOut(
                 id=turn.id,
@@ -428,7 +430,7 @@ async def turns_out(
                 query=turn.query,
                 logged_unanswered=turn.logged_unanswered,
                 stopped=turn.stopped,
-                steps=_steps(turn, withheld),
+                steps=_steps(turn, not readable),
                 proposals=[proposals.out(entry) for entry in proposed.get(turn.id, [])],
             )
         )
