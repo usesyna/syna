@@ -13,6 +13,7 @@ The database is ``SYNA_E2E_DATABASE`` (default ``syna_e2e``) on the server of
 """
 
 import os
+import time
 
 import psycopg
 from psycopg import sql
@@ -21,6 +22,7 @@ from sqlalchemy import make_url
 from syna.config import Settings
 
 DATABASE = os.environ.get("SYNA_E2E_DATABASE", "syna_e2e")
+ATTEMPTS = 5
 
 
 def main() -> None:
@@ -38,9 +40,21 @@ def main() -> None:
         db.execute("SET lock_timeout = '20s'")
         # Without the triggers that keep the audit log append-only (the suite's own server).
         db.execute("SET session_replication_role = replica")
-        db.execute(
-            sql.SQL("TRUNCATE {} RESTART IDENTITY CASCADE").format(sql.SQL(", ").join(tables))
+        truncate = sql.SQL("TRUNCATE {} RESTART IDENTITY CASCADE").format(
+            sql.SQL(", ").join(tables)
         )
+        # The worker of the stack may still be running jobs of the failed attempt (the
+        # memory mirror of thousands of rows): locking every table one after the other
+        # can then deadlock with one of them, which PostgreSQL resolves by cancelling
+        # one side. Trying again once that job moved on empties the database all the same.
+        for attempt in range(ATTEMPTS):
+            try:
+                db.execute(truncate)
+                return
+            except psycopg.errors.DeadlockDetected:
+                if attempt == ATTEMPTS - 1:
+                    raise
+                time.sleep(0.5)
 
 
 if __name__ == "__main__":
