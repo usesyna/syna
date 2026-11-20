@@ -19,7 +19,11 @@
     "keySend": "to ask",
     "keyNewline": "new line",
     "keyEdit": "edit last question",
-    "hintScope": "change where to search"
+    "hintScope": "change where to search",
+    "hintMove": "move between answers",
+    "hintSource": "open a source",
+    "hintCopy": "copy",
+    "keyAnswers": "to the answers"
   },
   "scope": {
     "label": "Search in",
@@ -34,6 +38,7 @@
     "reading_one": "Reading {{count}} source…",
     "reading_other": "Reading {{count}} sources…",
     "searchedFor": "Searched for",
+    "answer": "Answer {{index}} of {{count}}",
     "sourcesOnlyAsked": "Sources only, no written answer",
     "model": "Written by {{model}}"
   },

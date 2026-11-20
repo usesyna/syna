@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import { useLevels } from '@/api/hooks'
 import { LevelTag } from '@/components/LevelTag'
+import { Kbd } from '@/components/ui/Kbd'
 import { iconXs } from '@/components/ui/icon'
 import { plainText } from '@/features/memories/describe'
 import { ItemIcon, TrustMark, useSourceName } from '@/features/memories/marks'
@@ -251,6 +252,8 @@ function SourceRow({
         <ItemIcon item={source} className={cn(iconXs, 'shrink-0')} />
         <span className="flex min-h-(--row-height) min-w-0 items-center">{titleNode}</span>
         <span className="flex min-w-0 items-center justify-end gap-1.5 text-xs text-fg-subtle max-sm:hidden">
+          {/* The key that opens it, from the answer the keyboard is on. */}
+          {active && number <= 9 ? <Kbd aria-hidden>{number}</Kbd> : null}
           <span className="truncate">{meta}</span>
           <TrustMark item={source} />
           {source.url ? (

@@ -19,7 +19,11 @@
     "keySend": "per chiedere",
     "keyNewline": "a capo",
     "keyEdit": "modifica l'ultima domanda",
-    "hintScope": "cambia dove cercare"
+    "hintScope": "cambia dove cercare",
+    "hintMove": "passa da una risposta all'altra",
+    "hintSource": "apri una fonte",
+    "hintCopy": "copia",
+    "keyAnswers": "per andare alle risposte"
   },
   "scope": {
     "label": "Cerca in",
@@ -34,6 +38,7 @@
     "reading_one": "Sto leggendo {{count}} fonte…",
     "reading_other": "Sto leggendo {{count}} fonti…",
     "searchedFor": "Cercato:",
+    "answer": "Risposta {{index}} di {{count}}",
     "sourcesOnlyAsked": "Solo fonti, nessuna risposta scritta",
     "model": "Scritta da {{model}}"
   },

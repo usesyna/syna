@@ -49,6 +49,10 @@ interface ComposerProps {
   placeholder: string
   /** Keyboard hints under the field. */
   hints?: ReactNode
+  /** Esc, while no answer is being written, moves the keyboard to the answers. */
+  onLeave?: () => void
+  /** Shows what answers use under the field; it is read to screen readers either way. */
+  note?: boolean
 }
 
 /** Where questions are written. Ready to type as soon as the screen opens. */
@@ -67,6 +71,8 @@ export function Composer({
   onNoticeDone,
   placeholder,
   hints,
+  onLeave,
+  note = true,
 }: ComposerProps) {
   const { t } = useTranslation('ask')
   const waiting = useRateWait(notice, onNoticeDone)
@@ -126,6 +132,9 @@ export function Composer({
             } else if (event.key === 'Escape' && busy) {
               event.preventDefault()
               onStop()
+            } else if (event.key === 'Escape' && onLeave) {
+              event.preventDefault()
+              onLeave()
             }
           }}
           className="block max-h-60 min-h-(--control-sm) min-w-0 flex-1 resize-none bg-transparent px-1.5 py-1 text-md leading-5 outline-none field-sizing-content placeholder:text-fg-subtle"
@@ -168,12 +177,14 @@ export function Composer({
         )}
       </form>
       <div className="mt-2 flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-2xs text-fg-subtle max-md:sr-only">
-        <p id="ask-composer-help">
+        {/* Said once, on a new question; later it stays for screen readers only. */}
+        <p id="ask-composer-help" className={note ? undefined : 'sr-only'}>
           {sourcesOnly ? t('composer.sourcesOnlyOn') : t('composer.honest')}
           <span className="sr-only">
             {' '}
             ↵ {t('composer.keySend')}, ⇧↵ {t('composer.keyNewline')}
             {onEditLast ? `, ↑ ${t('composer.keyEdit')}` : null}
+            {onLeave ? `, esc ${t('composer.keyAnswers')}` : null}
           </span>
         </p>
         {hints}

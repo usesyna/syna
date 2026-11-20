@@ -38,7 +38,7 @@ import {
 import type { Scope } from './scope'
 import { isScopeShortcut } from './shortcut'
 import { useSourceTargets } from './sourceLinks'
-import { Thread, useFollowAnswer } from './Thread'
+import { focusAnswer, Thread, useFollowAnswer } from './Thread'
 import type { TurnContext, TurnView } from './Turn'
 import { useLiveAnswer } from './useLiveAnswer'
 import type { LiveTurn } from './useLiveAnswer'
@@ -285,6 +285,7 @@ export function AskPage() {
   }
 
   const lastQuestion = views.at(-1)?.question
+  const answers = views.length > 0
   const notFound = conversationId && conversation.isError && isApiError(conversation.error, 404)
 
   const list = (
@@ -382,10 +383,21 @@ export function AskPage() {
               />
             }
             hints={
-              conversationId ? null : (
+              <>
+                {answers ? (
+                  <>
+                    <KeyHint keys={['J', 'K']}>{t('composer.hintMove')}</KeyHint>
+                    <KeyHint keys={['1', <span key="to">–</span>, '9']}>
+                      {t('composer.hintSource')}
+                    </KeyHint>
+                    <KeyHint keys={['C']}>{t('composer.hintCopy')}</KeyHint>
+                  </>
+                ) : null}
                 <KeyHint keys={[modKeyLabel().trim(), '/']}>{t('composer.hintScope')}</KeyHint>
-              )
+              </>
             }
+            onLeave={answers ? () => focusAnswer(views.at(-1)!.key) : undefined}
+            note={!answers || sourcesOnly}
           />
         </div>
       </div>

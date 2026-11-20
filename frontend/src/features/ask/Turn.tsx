@@ -62,13 +62,22 @@ export interface TurnContext {
   onOpenSource: (source: AskSource) => void
 }
 
+/** The id of a turn's answer, which the keyboard moves between. */
+export const answerId = (key: string) => `${key}-answer`
+
 export function Turn({
   view,
   context,
+  position,
+  tabbable = false,
   extra,
 }: {
   view: TurnView
   context: TurnContext
+  /** Where the answer is in the thread, for its accessible name. */
+  position: { index: number; count: number }
+  /** The one answer of the thread that Tab reaches; the others are reached with J and K. */
+  tabbable?: boolean
   /** A further row under the answer, such as a change the answer proposes. */
   extra?: ReactNode
 }) {
@@ -109,8 +118,16 @@ export function Turn({
         ) : null}
       </div>
 
-      {/* The answer: on the left, without a frame. */}
-      <div className="-mx-3 mt-3 rounded-md px-3 py-2">
+      {/* The answer: on the left, without a frame; a ring shows the one the keyboard is on. */}
+      <div
+        id={answerId(view.key)}
+        data-answer={view.key}
+        role="group"
+        aria-label={t('turn.answer', position)}
+        aria-keyshortcuts="J K C 1 2 3 4 5 6 7 8 9"
+        tabIndex={tabbable ? 0 : -1}
+        className="-mx-3 mt-3 scroll-mt-6 scroll-mb-40 rounded-md px-3 py-2 outline-none focus-visible:shadow-focus"
+      >
         <TurnBody view={view} context={context} active={active} onActive={setActive} />
         {extra}
       </div>
@@ -448,6 +465,30 @@ function NoModel({
   )
 }
 
+/** Whether an answer has words to copy: answered, and still shown. */
+export function canCopy(turn: AskTurn | null): turn is AskTurn {
+  return turn?.outcome === 'answered' && !turn.withheld && !turn.stopped
+}
+
+/** Copies an answer as plain text, with its sources listed after it. */
+export function useCopyAnswer() {
+  const { t } = useTranslation('ask')
+  const notify = useToast()
+  const { shareLink } = useSourceTargets()
+  return async (turn: AskTurn) => {
+    const text = plainAnswer(turn.answer ?? '', turn.sources, shareLink, {
+      sources: t('sources.title'),
+      untitled: t('sources.untitled'),
+    })
+    try {
+      await navigator.clipboard.writeText(text)
+      notify({ title: t('copy.done') })
+    } catch {
+      notify({ tone: 'error', title: t('copy.failed') })
+    }
+  }
+}
+
 /** The line under an answer: its sources, folded, then copy and the votes. */
 function AnswerFooter({
   turn,
@@ -462,8 +503,7 @@ function AnswerFooter({
   onOpen: (source: AskSource) => void
 }) {
   const { t } = useTranslation('ask')
-  const notify = useToast()
-  const { shareLink } = useSourceTargets()
+  const copy = useCopyAnswer()
   const feedback = useFeedback(turn.conversation_id)
   const [asking, setAsking] = useState(false)
   const [reason, setReason] = useState('')
@@ -475,26 +515,13 @@ function AnswerFooter({
     setThanks(next)
   }
 
-  const copy = async () => {
-    const text = plainAnswer(turn.answer ?? '', turn.sources, shareLink, {
-      sources: t('sources.title'),
-      untitled: t('sources.untitled'),
-    })
-    try {
-      await navigator.clipboard.writeText(text)
-      notify({ title: t('copy.done') })
-    } catch {
-      notify({ tone: 'error', title: t('copy.failed') })
-    }
-  }
-
   const tools = (
     <div className="flex items-center gap-x-0.5 text-fg-subtle anim-fade">
       <IconButton
         size="xs"
         label={t('actions.copy')}
         icon={<Copy aria-hidden className={iconSm} />}
-        onClick={() => void copy()}
+        onClick={() => void copy(turn)}
       />
       <IconButton
         size="xs"
