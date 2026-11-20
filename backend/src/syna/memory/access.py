@@ -6,6 +6,7 @@ trash and minus the facts that are not approved.
 """
 
 import enum
+import itertools
 import uuid
 from collections.abc import Iterable
 from dataclasses import dataclass
@@ -21,6 +22,8 @@ from syna.memory.models import FactEvidence, MemoryItem, MemoryKind, ReviewStatu
 from syna.permissions import Principal, ProjectAccess, Role
 
 EDITOR_ROLES = tuple(role for role in Role if role.at_least(Role.EDITOR))
+# Items resolved at once by id.
+_BATCH = 10_000
 
 # Source items that mirror a conversation (``syna.messaging.mirror``).
 CONVERSATION_SOURCE_TYPE = "messaging"
@@ -203,9 +206,14 @@ async def resolve_references(
     if not ids:
         return {}
     scope = permissions.access_scope_cte(principal, workspace_id=workspace_id)
-    within_reach = await session.scalars(
-        select(MemoryItem).join(scope, reachable(principal, scope)).where(MemoryItem.id.in_(ids))
-    )
+    within_reach: list[MemoryItem] = []
+    # In batches: a statement takes at most 65,535 parameters.
+    for batch in itertools.batched(ids, _BATCH):
+        within_reach += await session.scalars(
+            select(MemoryItem)
+            .join(scope, reachable(principal, scope))
+            .where(MemoryItem.id.in_(batch))
+        )
     references = {}
     for item in within_reach:
         if item.trashed_at is not None:

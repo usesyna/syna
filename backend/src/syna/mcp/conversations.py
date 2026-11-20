@@ -30,7 +30,7 @@ a call gets nothing and writes nothing.
 """
 
 import uuid
-from typing import Annotated
+from typing import Annotated, Any
 
 from pydantic import AwareDatetime, Field, StringConstraints
 from sqlalchemy import func, or_, select
@@ -416,6 +416,8 @@ async def search_messages(call: Call, args: SearchMessages) -> Outcome:
         workspace_ids = [access.workspace_id for access in reached]
     found: list[MessageOut] = []
     more = False
+    # Where the conversation of each message was, read with its text.
+    places: dict[uuid.UUID, dict[str, Any]] = {}
     for workspace_id in workspace_ids:
         page = await search_conversations(
             call.session,
@@ -424,6 +426,7 @@ async def search_messages(call: Call, args: SearchMessages) -> Outcome:
             query=args.query,
             conversation_id=args.conversation_id,
             limit=args.limit,
+            places=places,
         )
         found += page.items
         more = more or page.has_more
@@ -440,6 +443,9 @@ async def search_messages(call: Call, args: SearchMessages) -> Outcome:
         .where(Conversation.id.in_(conversation_ids)),
         [(conversation_id,) for conversation_id in conversation_ids],
     )
+    # Where they were when their messages were read, for what the assistant holds them at.
+    for conversation_id in conversation_ids:
+        call.authorization.see(Conversation, conversation_id, **places[conversation_id])
     hits = await _messages(call, shown)
     await still_authorized(call)
     lines = [_message_line(hit) + f" conversation={hit['conversation_id']}" for hit in hits]

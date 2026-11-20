@@ -7,12 +7,17 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.ask import provenance
 from syna.ask.provenance import InConversation, Place, Provenance, Source, SourceKind
+from syna.audiences import preview as audiences
 from syna.audiences.preview import project_readers
 from syna.connections import service as connections
 from syna.connections.models import Connection
+from syna.mcp import authorization
+from syna.memory import access as memory_access
+from syna.memory.access import ReferenceState
 from syna.memory.models import MemoryItem
 from syna.messaging.models import Conversation
 from syna.pages.models import Page
+from syna.permissions import UNLIMITED_CLEARANCE, Role
 
 from .ask_support import FakeChat, install_models
 from .conftest import Actor, Api, World
@@ -435,3 +440,52 @@ async def test_the_connection_preview_is_unchanged(db: AsyncSession, world: Worl
         shared.by_role,
         shared.by_clearance,
     )
+
+
+async def test_roles_are_listed_from_owner_to_viewer_whatever_order_they_come_in(
+    db: AsyncSession, world: World
+) -> None:
+    rows = [
+        (Role.VIEWER, 0),
+        (Role.EDITOR, 10),
+        (Role.ADMIN, 20),
+        (Role.OWNER, UNLIMITED_CLEARANCE),
+    ]
+
+    for order in (rows, rows[::-1], [rows[1], rows[3], rows[0], rows[2]]):
+        counted = await audiences._counted(db, ws(world), order, None)
+        assert list(counted.by_role) == ["owner", "admin", "editor", "viewer"]
+
+
+async def test_a_turn_holding_more_rows_than_a_statement_takes_is_read_again(
+    db: AsyncSession, world: World
+) -> None:
+    """A turn may hold every row of the databases it counted: read again in batches."""
+    principal = world.editor.principal
+    many = [uuid.uuid4() for _ in range(70_000)]
+    held = Provenance()
+    for row_id in many:
+        held.note(Source(SourceKind.PAGE, row_id, ws(world), uuid.UUID(world.general), 0, None))
+
+    rechecked = await provenance.recheck(db, principal, held)
+    references = await memory_access.resolve_references(db, principal, many)
+
+    assert len(rechecked.unreadable) == len(many)
+    assert {reference.state for reference in references.values()} == {ReferenceState.RESTRICTED}
+    loaded = {(Page, (row_id,)): {"level_rank": 0} for row_id in many}
+    assert await db.run_sync(authorization._current_sync, loaded) == {}
+
+
+def test_what_a_turn_read_never_counts_as_more_widely_readable() -> None:
+    """Read again elsewhere, opened or lowered, a source keeps where it was first read."""
+    workspace, project, audience = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+    first = Source(SourceKind.CONVERSATION, uuid.uuid4(), workspace, project, 20, audience, True)
+    turn = Provenance()
+    turn.note(first)
+    turn.note(Source(SourceKind.CONVERSATION, first.id, workspace, uuid.uuid4(), 0, None))
+
+    [kept] = turn.sources.values()
+    assert (kept.project_id, kept.level_rank, kept.audience_id) == (project, 20, audience)
+    assert kept.project_private
+    assert Provenance.load(turn.dump()).sources == turn.sources
+    assert next(iter(Provenance.load(turn.dump()).sources.values())).project_private

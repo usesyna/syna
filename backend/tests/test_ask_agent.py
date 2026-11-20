@@ -14,14 +14,17 @@ from collections.abc import Callable
 import httpx2
 import pytest
 from pydantic import SecretStr
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.ask import agent as ask_agent
+from syna.ask import proposals
 from syna.ask import router as ask_router
 from syna.ask.models import AskProposal, AskTurn
 from syna.ask.schemas import AskRequest
+from syna.audit.models import AuditEvent
 from syna.auth.principal import SESSION_COOKIE, Principal, principal_from_session_token
+from syna.config import get_settings
 from syna.db import SessionLocal
 from syna.llm import config as llm_config
 from syna.llm import providers
@@ -30,12 +33,15 @@ from syna.mcp import content
 from syna.mcp import invoke as mcp_invoke
 from syna.memory.models import MemoryItem
 from syna.pages.models import Page
+from syna.storage.models import Attachment
 
 from .ask_support import CHAT_MODEL, FAST_MODEL, FakeChat, ask_stream, install_models, sse
 from .conftest import Actor, Api, World
-from .database_support import create_database
+from .database_support import add_property, create_database, create_row, update_row
+from .messaging import create_channel, post
 from .search_support import note, run_jobs
 from .test_pages import create as create_page
+from .test_pages import write as write_page
 
 NEST = "The falcon nests on the north tower of the castle."
 QUESTION = "Where does the falcon nest?"
@@ -301,6 +307,51 @@ async def test_tools_outside_the_chat_are_refused(world: World, agent: ScriptedA
     assert result["outcome"] == "not_covered"
 
 
+async def test_page_revisions_are_not_read_in_the_chat(
+    db: AsyncSession, world: World, agent: ScriptedAgent
+) -> None:
+    """A revision is kept at the level the page had then: it is never given to the model."""
+    page = await create_page(world.admin, world.general, "Merger", level_rank=20)
+    await write_page(world.admin, page, "Acquire Northwind in March.")
+    kept = await world.admin.client.post(f"/pages/{page['id']}/revisions", json={"label": "v1"})
+    assert kept.status_code in (200, 201), kept.text
+    revision_id = kept.json()["id"]
+    await db.execute(update(Page).where(Page.id == uuid.UUID(page["id"])).values(level_rank=0))
+    await db.commit()
+    calls = [
+        ("list_page_revisions", {"id": page["id"]}),
+        ("get_page_revision", {"id": page["id"], "revision_id": revision_id}),
+    ]
+    agent.script = [("", calls), "[NOT_COVERED]"]
+
+    events = await ask_stream(world.admin.client, "What was the merger?", workspace_id=world.acme)
+
+    defined = {tool["function"]["name"] for tool in agent.requests[0]["tools"]}
+    assert not defined & {"list_page_revisions", "get_page_revision"}
+    outcomes = [step["outcome"] for step in _result(events)["steps"]]
+    assert outcomes == ["tool.not_available", "tool.not_available"]
+    assert "Northwind" not in json.dumps(agent.requests)
+
+
+async def test_a_tool_name_the_chat_does_not_have_is_never_shown(
+    world: World, agent: ScriptedAgent
+) -> None:
+    """The name of a tool that does not exist is the model's own text: steps and events say
+    only that it is not available."""
+    agent.script = [("", [("merger_with_northwind_in_march", {})]), "[NOT_COVERED]"]
+
+    events = await ask_stream(world.editor.client, QUESTION, workspace_id=world.acme)
+
+    tools = _events(events, "tool")
+    assert {tool["name"] for tool in tools} == {"unknown"}
+    result = _result(events)
+    [step] = result["steps"]
+    assert (step["tool"], step["outcome"]) == ("unknown", "tool.not_available")
+    detail = await world.editor.client.get(f"/ask/conversations/{result['conversation_id']}")
+    assert "northwind" not in detail.text.lower()
+    assert "northwind" not in json.dumps(events).lower()
+
+
 # --- Limits -----------------------------------------------------------------------------------
 
 
@@ -346,6 +397,43 @@ async def test_proposals_are_limited(db: AsyncSession, world: World, agent: Scri
     outcomes = [step["outcome"] for step in _result(events)["steps"]]
     assert outcomes == ["proposed", "proposed", "proposed", "limit"]
     assert len(list(await db.scalars(select(AskProposal)))) == 3
+
+
+async def test_a_proposal_tells_the_model_only_what_it_may_be_given(
+    db: AsyncSession, world: World, agent: ScriptedAgent
+) -> None:
+    """Proposing resolves a target the model may never have read: the reply names it only
+    within the ceiling, and then the turn holds it like a row a tool returned."""
+    merger = await create_page(world.admin, world.general, "Merger with Northwind", level_rank=20)
+    plan = await create_page(world.admin, world.general, "Launch plan", level_rank=10)
+    response = await world.owner.client.patch(
+        f"/workspaces/{world.acme}/settings", json={"external_processing_max_rank": 10}
+    )
+    assert response.status_code == 200, response.text
+    first = [
+        ("update_page", {"id": merger["id"], "markdown": "Signed.", "mode": "append"}),
+        ("update_page", {"id": merger["id"], "markdown": "x", "base_version": 999}),
+        ("trash_page", {"id": plan["id"]}),
+    ]
+    summary = {"project_id": world.general, "title": "Summary", "level_rank": 0}
+    agent.script = [("", first), ("", [("create_page", summary)]), "Proposed."]
+
+    events = await ask_stream(world.admin.client, "Tidy up", workspace_id=world.acme)
+
+    sent = json.dumps(agent.requests)
+    assert "Northwind" not in sent
+    assert "Launch plan" in sent
+    result = _result(events)
+    outcomes = [step["outcome"] for step in result["steps"]]
+    assert outcomes == ["proposed", "left_out", "proposed", "proposed"]
+    assert result["ceiling_limited"] is True
+    created = next(shown for shown in result["proposals"] if shown["tool"] == "create_page")
+    # The model held the title of a page at level 10: what it writes takes that level.
+    assert (created["level_floor"], created["arguments"]["level_rank"]) == (10, 10)
+    stored = await db.get_one(AskTurn, uuid.UUID(result["id"]))
+    held = {str(row_id) for row_id in stored.item_ids}
+    assert plan["id"] in held
+    assert merger["id"] not in held
 
 
 # --- Checks before every model call ------------------------------------------------------
@@ -401,6 +489,567 @@ async def test_content_above_the_ceiling_is_left_out(world: World, agent: Script
     assert "Merger" not in json.dumps(agent.requests)
 
 
+async def _left_out(agent: ScriptedAgent, actor: Actor, workspace_id: str, call: Call) -> dict:
+    """Ask, with a model that calls ``call`` and is given nothing back."""
+
+    def left_out(body: dict) -> Reply:
+        [result] = tool_results(body)
+        assert ask_agent.LEFT_OUT in result
+        return "[NOT_COVERED]"
+
+    agent.script = [("", [call]), left_out]
+    events = await ask_stream(actor.client, "What is in the database?", workspace_id=workspace_id)
+    assert _events(events, "source") == []
+    result = _result(events)
+    assert (result["outcome"], result["ceiling_limited"]) == ("not_covered", True)
+    assert result["steps"][0]["outcome"] == "left_out"
+    return result
+
+
+async def test_a_calculation_over_rows_above_the_ceiling_is_left_out(
+    db: AsyncSession, world: World, agent: ScriptedAgent
+) -> None:
+    """A database at a level within the ceiling counts rows above it: the count is left out."""
+    database = await create_database(world.admin, world.general, "Deals", level_rank=0)
+    await create_row(world.admin, database, "Renewal")
+    merger = await create_row(world.admin, database, "Merger")
+    await db.execute(update(Page).where(Page.id == uuid.UUID(merger["id"])).values(level_rank=20))
+    await db.commit()
+    response = await world.owner.client.patch(
+        f"/workspaces/{world.acme}/settings", json={"external_processing_max_rank": 10}
+    )
+    assert response.status_code == 200, response.text
+
+    await _left_out(
+        agent, world.admin, world.acme, ("calculate_database", {"database_id": database["id"]})
+    )
+
+    assert "2 rows" not in json.dumps(agent.requests)
+
+
+async def test_a_relation_to_rows_above_the_ceiling_is_left_out(
+    db: AsyncSession, world: World, agent: ScriptedAgent
+) -> None:
+    """A row within the ceiling shows the title of a related row above it: left out."""
+    deals = await create_database(world.admin, world.general, "Deals", level_rank=20)
+    merger = await create_row(world.admin, deals, "Merger with Northwind")
+    tasks = await create_database(world.admin, world.general, "Tasks", level_rank=0)
+    relation = await add_property(world.admin, tasks, "Deal", "relation", database_id=deals["id"])
+    task = await create_row(world.admin, tasks, "Prepare the call")
+    await update_row(world.admin, task, {relation["id"]: [merger["id"]]})
+    response = await world.owner.client.patch(
+        f"/workspaces/{world.acme}/settings", json={"external_processing_max_rank": 10}
+    )
+    assert response.status_code == 200, response.text
+
+    result = await _left_out(
+        agent, world.admin, world.acme, ("query_database", {"database_id": tasks["id"]})
+    )
+
+    assert "Northwind" not in json.dumps(agent.requests)
+    assert "Prepare the call" not in json.dumps(agent.requests)
+    assert result["steps"][0]["outcome"] == "left_out"
+
+
+async def test_the_rows_behind_a_database_answer_are_held_by_the_turn(
+    db: AsyncSession, world: World, agent: ScriptedAgent
+) -> None:
+    """The rows a calculation counted are what the turn depends on, without being cited."""
+    database = await create_database(world.editor, world.general, "Deals", level_rank=0)
+    first = await create_row(world.editor, database, "Renewal")
+    second = await create_row(world.editor, database, "Upsell")
+    agent.script = [
+        ("", [("calculate_database", {"database_id": database["id"]})]),
+        "There are two deals [1].",
+    ]
+
+    events = await ask_stream(world.editor.client, "How many deals?", workspace_id=world.acme)
+
+    result = _result(events)
+    assert [source["page_id"] for source in result["sources"]] == [database["id"]]
+    stored = await db.get_one(AskTurn, uuid.UUID(result["id"]))
+    assert {first["id"], second["id"], database["id"]} <= {str(i) for i in stored.item_ids}
+    # One of the rows counted out of the editor's reach: the answer is withheld.
+    await db.execute(update(Page).where(Page.id == uuid.UUID(second["id"])).values(level_rank=20))
+    await db.commit()
+    detail = await world.editor.client.get(f"/ask/conversations/{result['conversation_id']}")
+    [turn] = detail.json()["turns"]
+    assert (turn["withheld"], turn["answer"]) == (True, None)
+
+
+async def test_a_refusal_quoting_what_is_above_the_ceiling_is_left_out(
+    world: World, agent: ScriptedAgent
+) -> None:
+    """A refusal may quote what the call loaded (a property's name): held and left out like a
+    result."""
+    database = await create_database(world.admin, world.general, "Deals", level_rank=20)
+    price = await add_property(world.admin, database, "Northwind price", "number")
+    await _ceiling(world)
+    bad = {"property": price["id"], "operator": "contains", "value": "x"}
+
+    await _left_out(
+        agent,
+        world.admin,
+        world.acme,
+        ("query_database", {"database_id": database["id"], "filter": bad}),
+    )
+
+    assert "Northwind" not in json.dumps(agent.requests)
+
+
+async def _ceiling(world: World, rank: int = 10) -> None:
+    response = await world.owner.client.patch(
+        f"/workspaces/{world.acme}/settings", json={"external_processing_max_rank": rank}
+    )
+    assert response.status_code == 200, response.text
+
+
+async def test_a_row_lowered_after_it_was_counted_counts_at_its_level_then(
+    db: AsyncSession, world: World, agent: ScriptedAgent, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """What a calculation counted is held at the level it was counted at."""
+    database = await create_database(world.admin, world.general, "Deals", level_rank=0)
+    await create_row(world.admin, database, "Renewal")
+    merger = await create_row(world.admin, database, "Merger")
+    await db.execute(update(Page).where(Page.id == uuid.UUID(merger["id"])).values(level_rank=20))
+    await db.commit()
+    await _ceiling(world)
+    original = mcp_invoke.invoke
+
+    async def then_lowered(*args, **kwargs):
+        invocation = await original(*args, **kwargs)
+        async with SessionLocal() as session:
+            await session.execute(
+                update(Page).where(Page.id == uuid.UUID(merger["id"])).values(level_rank=0)
+            )
+            await session.commit()
+        return invocation
+
+    monkeypatch.setattr(mcp_invoke, "invoke", then_lowered)
+
+    await _left_out(
+        agent, world.admin, world.acme, ("calculate_database", {"database_id": database["id"]})
+    )
+
+    assert "2 rows" not in json.dumps(agent.requests)
+
+
+async def test_rows_an_answer_was_not_made_from_do_not_leave_it_out(
+    db: AsyncSession, world: World, agent: ScriptedAgent
+) -> None:
+    """Only the rows a result was made from count: a row of a related database that nothing
+    shown relates to stays out of it, whatever its level."""
+    deals = await create_database(world.admin, world.general, "Deals", level_rank=0)
+    deal = await create_row(world.admin, deals, "Renewal with Acme")
+    secret = await create_row(world.admin, deals, "Merger with Northwind")
+    await db.execute(update(Page).where(Page.id == uuid.UUID(secret["id"])).values(level_rank=20))
+    await db.commit()
+    tasks = await create_database(world.admin, world.general, "Tasks", level_rank=0)
+    relation = await add_property(world.admin, tasks, "Deal", "relation", database_id=deals["id"])
+    task = await create_row(world.admin, tasks, "Prepare the call")
+    await update_row(world.admin, task, {relation["id"]: [deal["id"]]})
+    await _ceiling(world)
+
+    def cite(body: dict) -> Reply:
+        [result] = tool_results(body)
+        assert "Renewal with Acme" in result
+        return "The call is about the renewal [1]."
+
+    agent.script = [("", [("query_database", {"database_id": tasks["id"]})]), cite]
+    result = _result(await ask_stream(world.admin.client, "What is next?", workspace_id=world.acme))
+
+    assert result["outcome"] == "answered"
+    assert "Northwind" not in json.dumps(agent.requests)
+    stored = await db.get_one(AskTurn, uuid.UUID(result["id"]))
+    held = {str(row_id) for row_id in stored.item_ids}
+    assert {task["id"], deal["id"]} <= held
+    assert secret["id"] not in held
+
+
+async def test_a_row_read_as_a_page_holds_the_rows_it_relates_to(
+    world: World, agent: ScriptedAgent
+) -> None:
+    """A row read with get_page shows the titles of the rows it relates to: left out when
+    one of them is above the ceiling."""
+    deals = await create_database(world.admin, world.general, "Deals", level_rank=20)
+    merger = await create_row(world.admin, deals, "Merger with Northwind")
+    tasks = await create_database(world.admin, world.general, "Tasks", level_rank=0)
+    relation = await add_property(world.admin, tasks, "Deal", "relation", database_id=deals["id"])
+    task = await create_row(world.admin, tasks, "Prepare the call")
+    await update_row(world.admin, task, {relation["id"]: [merger["id"]]})
+    await _ceiling(world)
+
+    await _left_out(agent, world.admin, world.acme, ("get_page", {"id": task["id"]}))
+
+    assert "Northwind" not in json.dumps(agent.requests)
+
+
+async def test_a_file_above_the_ceiling_named_by_a_row_is_left_out(
+    world: World, agent: ScriptedAgent, tmp_path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A row within the ceiling names a file above it: its name never reaches the model."""
+    monkeypatch.setattr(get_settings(), "storage_dir", tmp_path / "blobs")
+    uploaded = await world.admin.client.post(
+        f"/projects/{world.general}/attachments",
+        files={"file": ("northwind-salaries.txt", b"data", "text/plain")},
+        data={"level_rank": "20"},
+    )
+    assert uploaded.status_code == 201, uploaded.text
+    database = await create_database(world.admin, world.general, "Docs", level_rank=0)
+    files = await add_property(world.admin, database, "Files", "files")
+    await create_row(
+        world.admin, database, "Payroll", values={files["id"]: [uploaded.json()["id"]]}
+    )
+    await _ceiling(world)
+
+    await _left_out(
+        agent, world.admin, world.acme, ("query_database", {"database_id": database["id"]})
+    )
+
+    assert "northwind" not in json.dumps(agent.requests).lower()
+
+
+async def test_a_saved_answer_holds_the_files_it_named(
+    db: AsyncSession, world: World, agent: ScriptedAgent, tmp_path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A file a row names is a source of the turn: out of reach, the answer is withheld."""
+    monkeypatch.setattr(get_settings(), "storage_dir", tmp_path / "blobs")
+    uploaded = await world.editor.client.post(
+        f"/projects/{world.general}/attachments",
+        files={"file": ("plan.txt", b"data", "text/plain")},
+        data={"level_rank": "10"},
+    )
+    assert uploaded.status_code == 201, uploaded.text
+    database = await create_database(world.editor, world.general, "Docs", level_rank=0)
+    files = await add_property(world.editor, database, "Files", "files")
+    await create_row(world.editor, database, "Plan", values={files["id"]: [uploaded.json()["id"]]})
+    agent.script = [
+        ("", [("query_database", {"database_id": database["id"]})]),
+        "The plan is attached [1].",
+    ]
+    result = _result(
+        await ask_stream(world.editor.client, "Where is the plan?", workspace_id=world.acme)
+    )
+    assert result["outcome"] == "answered"
+    await db.execute(
+        update(Attachment)
+        .where(Attachment.id == uuid.UUID(uploaded.json()["id"]))
+        .values(level_rank=20)
+    )
+    await db.commit()
+
+    detail = await world.editor.client.get(f"/ask/conversations/{result['conversation_id']}")
+
+    [turn] = detail.json()["turns"]
+    assert (turn["withheld"], turn["answer"]) == (True, None)
+
+
+async def test_a_count_filtered_on_related_rows_holds_them(
+    db: AsyncSession, world: World, agent: ScriptedAgent
+) -> None:
+    """Which rows a condition on a relation's emptiness matches depends on the related rows the
+    reader reads: a count filtered so is left out when one of them is above the ceiling."""
+    deals = await create_database(world.admin, world.general, "Deals", level_rank=20)
+    merger = await create_row(world.admin, deals, "Merger with Northwind")
+    tasks = await create_database(world.admin, world.general, "Tasks", level_rank=0)
+    relation = await add_property(world.admin, tasks, "Deal", "relation", database_id=deals["id"])
+    task = await create_row(world.admin, tasks, "Prepare the call")
+    await create_row(world.admin, tasks, "Book the room")
+    await update_row(world.admin, task, {relation["id"]: [merger["id"]]})
+    await _ceiling(world)
+    related = {"property": relation["id"], "operator": "is_not_empty"}
+
+    await _left_out(
+        agent,
+        world.admin,
+        world.acme,
+        ("calculate_database", {"database_id": tasks["id"], "filter": related}),
+    )
+
+    assert "1 rows" not in json.dumps(agent.requests)
+
+
+async def test_what_a_refusal_loaded_counts_at_the_level_it_was_read_at(
+    db: AsyncSession, world: World, agent: ScriptedAgent, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A refusal quoting a database read at level 20 is left out, even once the database was
+    lowered right after the call."""
+    database = await create_database(world.admin, world.general, "Deals", level_rank=20)
+    price = await add_property(world.admin, database, "Northwind price", "number")
+    await _ceiling(world)
+    original = mcp_invoke.invoke
+
+    async def then_lowered(*args, **kwargs):
+        invocation = await original(*args, **kwargs)
+        async with SessionLocal() as session:
+            await session.execute(
+                update(Page).where(Page.id == uuid.UUID(database["id"])).values(level_rank=0)
+            )
+            await session.commit()
+        return invocation
+
+    monkeypatch.setattr(mcp_invoke, "invoke", then_lowered)
+    bad = {"property": price["id"], "operator": "contains", "value": "x"}
+
+    await _left_out(
+        agent,
+        world.admin,
+        world.acme,
+        ("query_database", {"database_id": database["id"], "filter": bad}),
+    )
+
+    assert "Northwind" not in json.dumps(agent.requests)
+
+
+async def test_a_sum_does_not_hold_related_rows_it_did_not_read(
+    db: AsyncSession, world: World, agent: ScriptedAgent
+) -> None:
+    """A calculation preloads every relation of its rows: only what it used counts."""
+    deals = await create_database(world.admin, world.general, "Deals", level_rank=20)
+    merger = await create_row(world.admin, deals, "Merger with Northwind")
+    tasks = await create_database(world.admin, world.general, "Tasks", level_rank=0)
+    hours = await add_property(world.admin, tasks, "Hours", "number")
+    relation = await add_property(world.admin, tasks, "Deal", "relation", database_id=deals["id"])
+    task = await create_row(world.admin, tasks, "Prepare the call")
+    await update_row(world.admin, task, {hours["id"]: 5, relation["id"]: [merger["id"]]})
+    await _ceiling(world)
+
+    def cite(body: dict) -> Reply:
+        [result] = tool_results(body)
+        assert "Hours sum: 5" in result
+        return "Five hours [1]."
+
+    calculation = {"database_id": tasks["id"], "calculations": {hours["id"]: "sum"}}
+    agent.script = [("", [("calculate_database", calculation)]), cite]
+    result = _result(await ask_stream(world.admin.client, "How long?", workspace_id=world.acme))
+
+    assert result["outcome"] == "answered"
+    assert "Northwind" not in json.dumps(agent.requests)
+    stored = await db.get_one(AskTurn, uuid.UUID(result["id"]))
+    assert merger["id"] not in {str(row_id) for row_id in stored.item_ids}
+
+
+async def test_mentions_and_threads_are_not_read_in_the_chat(
+    world: World, agent: ScriptedAgent
+) -> None:
+    """They give messages without the conversations they are in: not in the chat."""
+    calls = [("list_mentions", {}), ("list_my_threads", {})]
+    agent.script = [("", calls), "[NOT_COVERED]"]
+
+    events = await ask_stream(world.editor.client, QUESTION, workspace_id=world.acme)
+
+    defined = {tool["function"]["name"] for tool in agent.requests[0]["tools"]}
+    assert not defined & {"list_mentions", "list_my_threads"}
+    outcomes = [step["outcome"] for step in _result(events)["steps"]]
+    assert outcomes == ["tool.not_available", "tool.not_available"]
+
+
+async def test_a_search_hit_counts_at_the_level_it_was_found_at(
+    db: AsyncSession, world: World, agent: ScriptedAgent, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A hit above the ceiling, lowered and rewritten right after the search, is still left
+    out: its snippet was read at its level then."""
+    memo = await note(
+        db, world.admin, world.general, "Deal memo", "Northwind acquisition planned", level_rank=20
+    )
+    await run_jobs()
+    await _ceiling(world)
+    original = mcp_invoke.invoke
+
+    async def then_lowered(*args, **kwargs):
+        invocation = await original(*args, **kwargs)
+        async with SessionLocal() as session:
+            await session.execute(
+                update(MemoryItem)
+                .where(MemoryItem.id == memo.id)
+                .values(level_rank=0, body="Nothing planned.")
+            )
+            await session.commit()
+        return invocation
+
+    monkeypatch.setattr(mcp_invoke, "invoke", then_lowered)
+
+    await _left_out(agent, world.admin, world.acme, ("search", {"query": "acquisition"}))
+
+    assert "Northwind" not in json.dumps(agent.requests)
+
+
+async def test_a_message_found_counts_at_the_level_its_conversation_had_then(
+    world: World, agent: ScriptedAgent, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A message of a channel above the ceiling is left out, even when the channel is lowered
+    and the message emptied right after it was found."""
+    from syna.mcp import conversations as mcp_conversations
+    from syna.messaging.models import Conversation, Message
+
+    channel = await create_channel(world.admin, world.general, "deals", level_rank=20)
+    message = await post(world.admin, channel, "Northwind acquisition planned")
+    await _ceiling(world)
+    original = mcp_conversations.search_conversations
+
+    async def then_lowered(*args, **kwargs):
+        found = await original(*args, **kwargs)
+        async with SessionLocal() as session:
+            await session.execute(
+                update(Conversation)
+                .where(Conversation.id == uuid.UUID(channel["id"]))
+                .values(level_rank=0)
+            )
+            await session.execute(
+                update(Message).where(Message.id == uuid.UUID(message["id"])).values(body="")
+            )
+            await session.commit()
+        return found
+
+    monkeypatch.setattr(mcp_conversations, "search_conversations", then_lowered)
+
+    await _left_out(agent, world.admin, world.acme, ("search_messages", {"query": "acquisition"}))
+
+    assert "Northwind" not in json.dumps(agent.requests)
+
+
+async def test_a_message_read_counts_at_the_level_its_conversation_had_then(
+    world: World, agent: ScriptedAgent, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A message is read with where it is: a channel lowered and the message emptied between
+    reading the message and checking access leaves it at the level it was read at."""
+    from syna.messaging import messages as messaging_messages
+    from syna.messaging.models import Conversation, Message
+
+    channel = await create_channel(world.admin, world.general, "deals", level_rank=20)
+    message = await post(world.admin, channel, "Northwind acquisition planned")
+    await _ceiling(world)
+    original = messaging_messages.get_access
+
+    async def lowered_first(*args, **kwargs):
+        async with SessionLocal() as session:
+            await session.execute(
+                update(Conversation)
+                .where(Conversation.id == uuid.UUID(channel["id"]))
+                .values(level_rank=0)
+            )
+            await session.execute(
+                update(Message).where(Message.id == uuid.UUID(message["id"])).values(body="")
+            )
+            await session.commit()
+        return await original(*args, **kwargs)
+
+    monkeypatch.setattr(messaging_messages, "get_access", lowered_first)
+
+    await _left_out(agent, world.admin, world.acme, ("get_message", {"message_id": message["id"]}))
+
+    assert "Northwind" not in json.dumps(agent.requests)
+
+
+async def test_a_row_raised_after_it_was_read_counts_at_its_level_now(
+    db: AsyncSession, world: World, agent: ScriptedAgent, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The titles of the sources a result carries are read when it is given: a page raised
+    above the ceiling and renamed right after the call is left out."""
+    page = await create_page(world.admin, world.general, "Plan", level_rank=0)
+    await _ceiling(world)
+    original = mcp_invoke.invoke
+
+    async def then_raised(*args, **kwargs):
+        invocation = await original(*args, **kwargs)
+        async with SessionLocal() as session:
+            await session.execute(
+                update(Page)
+                .where(Page.id == uuid.UUID(page["id"]))
+                .values(level_rank=20, title="Northwind merger")
+            )
+            await session.commit()
+        return invocation
+
+    monkeypatch.setattr(mcp_invoke, "invoke", then_raised)
+
+    await _left_out(agent, world.admin, world.acme, ("get_page", {"id": page["id"]}))
+
+    assert "Northwind" not in json.dumps(agent.requests)
+
+
+async def test_a_message_read_in_a_private_channel_stays_restricted_once_it_is_opened(
+    db: AsyncSession, world: World, agent: ScriptedAgent, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A message read in a private channel, then deleted and the channel made public before
+    the next model call: what the turn holds of it still belongs to the channel's audience,
+    and a page proposed from it in a project is refused."""
+    from syna.messaging.models import Conversation, Message
+
+    channel = await create_channel(world.editor, world.general, "board", is_private=True)
+    message = await post(world.editor, channel, "Northwind merger in March")
+    original = mcp_invoke.invoke
+
+    async def then_opened(principal, actor, name, *args, **kwargs):
+        invocation = await original(principal, actor, name, *args, **kwargs)
+        if name == "get_message":
+            async with SessionLocal() as session:
+                await session.execute(
+                    update(Message)
+                    .where(Message.id == uuid.UUID(message["id"]))
+                    .values(deleted_at=func.now(), body="")
+                )
+                await session.execute(
+                    update(Conversation)
+                    .where(Conversation.id == uuid.UUID(channel["id"]))
+                    .values(is_private=False)
+                )
+                await session.commit()
+        return invocation
+
+    monkeypatch.setattr(mcp_invoke, "invoke", then_opened)
+    page = {"project_id": world.general, "title": "Merger", "markdown": "Northwind in March."}
+    agent.script = [
+        ("", [("get_message", {"message_id": message["id"]})]),
+        ("", [("create_page", page)]),
+        "Nothing was proposed.",
+    ]
+
+    events = await ask_stream(world.editor.client, "Write it up", workspace_id=world.acme)
+
+    outcomes = [step["outcome"] for step in _result(events)["steps"]]
+    assert outcomes == ["ok", "ask.target_refused"]
+    assert _events(events, "proposal") == []
+    assert list(await db.scalars(select(AskProposal))) == []
+
+
+async def test_a_page_read_in_a_private_project_stays_restricted_once_it_is_opened(
+    db: AsyncSession, world: World, agent: ScriptedAgent, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A page read in a private project, then the project opened to the workspace before the
+    next model call: a page proposed from it elsewhere is refused."""
+    from syna.workspaces.models import Project, ProjectVisibility
+
+    source = await create_page(world.admin, world.secret, "Runbook", level_rank=10)
+    original = mcp_invoke.invoke
+
+    async def then_opened(principal, actor, name, *args, **kwargs):
+        invocation = await original(principal, actor, name, *args, **kwargs)
+        if name == "get_page":
+            async with SessionLocal() as session:
+                await session.execute(
+                    update(Project)
+                    .where(Project.id == uuid.UUID(world.secret))
+                    .values(visibility=ProjectVisibility.WORKSPACE)
+                )
+                await session.commit()
+        return invocation
+
+    page = {"project_id": world.general, "title": "Runbook copy", "level_rank": 10}
+    monkeypatch.setattr(mcp_invoke, "invoke", then_opened)
+    agent.script = [
+        ("", [("get_page", {"id": source["id"]})]),
+        ("", [("create_page", page)]),
+        "Nothing was proposed.",
+    ]
+
+    events = await ask_stream(world.admin.client, "Copy the runbook", workspace_id=world.acme)
+
+    outcomes = [step["outcome"] for step in _result(events)["steps"]]
+    assert outcomes == ["ok", "ask.target_refused"]
+    assert list(await db.scalars(select(AskProposal))) == []
+
+
 # --- When agent mode does not run ---------------------------------------------------------------
 
 
@@ -416,6 +1065,33 @@ async def test_tokens_and_every_workspace_stay_in_answer_mode(
         [start] = _events(events, "start")
         assert start["mode"] == "answer"
         assert _result(events)["mode"] == "answer"
+    assert agent.requests == []
+
+
+async def test_the_instance_admin_can_switch_agent_mode_off(
+    db: AsyncSession, world: World, agent: ScriptedAgent, falcon: MemoryItem
+) -> None:
+    """Off, every question is answered in answer mode, and the answer says why."""
+    response = await world.owner.client.patch("/instance/settings", json={"ask_agent_mode": False})
+    assert response.status_code == 200, response.text
+    assert (await world.editor.client.get("/instance")).json()["ask_agent_mode"] is False
+    refused = await world.admin.client.patch("/instance/settings", json={"ask_agent_mode": True})
+    assert refused.status_code == 403
+    [entry] = await db.scalars(
+        select(AuditEvent).where(AuditEvent.action == "instance.change_settings")
+    )
+    assert entry.details["changes"] == {"ask_agent_mode": False}
+
+    events = await ask_stream(world.editor.client, QUESTION, workspace_id=world.acme)
+
+    [start] = _events(events, "start")
+    assert start["mode"] == "answer"
+    result = _result(events)
+    assert (result["mode"], result["notice"], result["outcome"]) == (
+        "answer",
+        "agent_disabled",
+        "answered",
+    )
     assert agent.requests == []
 
 
@@ -479,6 +1155,33 @@ async def test_saved_steps_keep_no_content(
     [turn] = detail.json()["turns"]
     assert turn["steps"] == result["steps"]
     assert turn["sources"][0]["excerpt"].startswith("The falcon nests")
+
+
+async def test_step_summaries_of_any_outcome_follow_what_the_turn_read(
+    world: World, agent: ScriptedAgent
+) -> None:
+    """Search words the model took from what it read are hidden once that is out of reach,
+    whether the turn was answered or not."""
+    page = await create_page(world.editor, world.general, "Plan", level_rank=10)
+    agent.script = [
+        ("", [("get_page", {"id": page["id"]})]),
+        ("", [("search", {"query": "Project Nightingale budget"})]),
+        "[NOT_COVERED]",
+    ]
+    result = _result(
+        await ask_stream(world.editor.client, "What is planned?", workspace_id=world.acme)
+    )
+    assert result["outcome"] == "not_covered"
+    response = await world.owner.client.put(f"/pages/{page['id']}/level", json={"level_rank": 20})
+    assert response.status_code == 200, response.text
+
+    detail = await world.editor.client.get(f"/ask/conversations/{result['conversation_id']}")
+
+    [turn] = detail.json()["turns"]
+    assert turn["outcome"] == "not_covered"
+    assert [step["tool"] for step in turn["steps"]] == ["get_page", "search"]
+    assert [step["summary"] for step in turn["steps"]] == [None, None]
+    assert "Nightingale" not in detail.text
 
 
 async def test_a_follow_up_gets_earlier_answers_but_not_tool_results(
@@ -599,10 +1302,64 @@ async def test_an_action_needs_an_answer_still_readable(
     assert response.json()["code"] == "ask.answer_unavailable"
 
 
+async def test_an_answer_keeps_the_level_it_was_written_from(
+    db: AsyncSession, world: World, agent: ScriptedAgent
+) -> None:
+    """An answer written from content at level 20 is saved at 20 at least, even once that
+    content was lowered."""
+    item = await note(db, world.admin, world.general, "Falcon nesting", NEST, level_rank=20)
+    await run_jobs()
+    agent.script = [("", [("search", {"query": "falcon nest"})]), _search_then_cite]
+    result = _result(await ask_stream(world.admin.client, QUESTION, workspace_id=world.acme))
+    assert result["outcome"] == "answered"
+    assert (await db.get_one(AskTurn, uuid.UUID(result["id"]))).level_rank == 20
+    await db.execute(update(MemoryItem).where(MemoryItem.id == item.id).values(level_rank=0))
+    await db.commit()
+    database = await create_database(world.admin, world.general, "Tasks", level_rank=0)
+
+    page = await _act(
+        world.admin, result, action="save_page", project_id=world.general, level_rank=0
+    )
+    task = await _act(world.admin, result, action="create_task", database_id=database["id"])
+
+    assert page.status_code == 200, page.text
+    assert (page.json()["level_floor"], page.json()["arguments"]["level_rank"]) == (20, 20)
+    assert task.status_code == 422, task.text
+    assert task.json()["params"]["reason"] == "level"
+
+
+async def test_a_new_proposal_is_shown_through_the_checks_of_every_proposal(
+    world: World, agent: ScriptedAgent, falcon: MemoryItem, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A proposal streamed or made from an answer is shown as a listed one is: only its status
+    once the person no longer reads what it touches."""
+    result = _result(await _answered(world, agent))
+
+    async def out_of_reach(*args, **kwargs) -> bool:
+        return False
+
+    monkeypatch.setattr(proposals, "_targets_readable", out_of_reach)
+    arguments = {"project_id": world.general, "title": "Falcon notes", "markdown": "Up north."}
+    agent.script = [("", [("create_page", arguments)]), "Proposed."]
+    events = await ask_stream(world.editor.client, "Write it down", workspace_id=world.acme)
+    action = await _act(world.editor, result, action="save_page", project_id=world.general)
+
+    [streamed] = _events(events, "proposal")
+    assert (streamed["restricted"], streamed["arguments"], streamed["preview"]) == (
+        True,
+        None,
+        None,
+    )
+    assert action.status_code == 200, action.text
+    assert (action.json()["restricted"], action.json()["arguments"]) == (True, None)
+
+
 def test_the_allow_list_has_no_tool_that_changes_access() -> None:
     from syna.mcp import tools
 
     for name in ask_agent.READ_TOOLS:
         assert not tools.TOOLS[name].writes, name
     assert not ask_agent.READ_TOOLS & {"ask", "give_feedback"}
+    assert not ask_agent.READ_TOOLS & {"list_page_revisions", "get_page_revision"}
+    assert not ask_agent.READ_TOOLS & {"list_mentions", "list_my_threads"}
     assert dataclasses.is_dataclass(ask_agent.AgentTurn)

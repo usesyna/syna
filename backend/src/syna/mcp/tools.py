@@ -32,6 +32,7 @@ from syna.ask import service as ask_service
 from syna.auth.principal import still_valid
 from syna.databases import access as database_access
 from syna.databases import rows as database_rows
+from syna.databases.compute import Used
 from syna.databases.properties import Schema
 from syna.mcp import content
 from syna.mcp.authorization import Authorization
@@ -47,6 +48,7 @@ from syna.pages.realtime import DocumentTooLarge, PageGone, RoomManager, Version
 from syna.permissions import Principal, Role
 from syna.search import service as search_service
 from syna.search.text import SnippetPart
+from syna.storage.models import Attachment
 from syna.whiteboards import cards as board_cards
 from syna.whiteboards import service as whiteboards
 from syna.whiteboards.realtime import rooms as board_rooms
@@ -316,6 +318,24 @@ async def _readable_pages(
         pages.visible_pages(principal).where(Page.id.in_(page_ids), Page.trashed_at.is_(None))
     )
     return {row.Page.id: row.Page for row in rows}
+
+
+def depend_on(call: Call, used: Used, workspace_id: uuid.UUID) -> None:
+    """Note the rows of databases an answer was made from (counted, shown, related, rolled
+    up) and the files it names, where they were when read: what the assistant holds the
+    answer at. A relation stays inside its workspace."""
+    for row_id, (project_id, level_rank) in used.rows.items():
+        call.authorization.depend(
+            Page, row_id, workspace_id=workspace_id, project_id=project_id, level_rank=level_rank
+        )
+    for file_id, (in_workspace, project_id, level_rank) in used.files.items():
+        call.authorization.depend(
+            Attachment,
+            file_id,
+            workspace_id=in_workspace,
+            project_id=project_id,
+            level_rank=level_rank,
+        )
 
 
 def _revoked(call: Call) -> ToolError:
@@ -728,6 +748,15 @@ async def search(call: Call, args: Search) -> Outcome:
     # Hits are not loaded as objects: the person's access as it is right before the answer
     # leaves (project, level, audience, trash, review) is applied to them again then.
     _recheck_items(call, [hit.item_id for hit in results.hits])
+    for hit in results.hits:
+        call.authorization.see(
+            MemoryItem,
+            hit.item_id,
+            workspace_id=hit.workspace_id,
+            project_id=hit.project_id,
+            level_rank=hit.level_rank,
+            audience_id=hit.audience_id,
+        )
     names = await Names.load(call.session, {hit.workspace_id for hit in results.hits})
     hits, lines = [], []
     for number, hit in enumerate(results.hits, start=1):
@@ -1148,9 +1177,12 @@ async def _database_part(call: Call, page: Page) -> tuple[Json, str]:
     """
     if page.kind is PageKind.ROW:
         too_large: list[str] = []
+        used = Used()
         _, values = await database_rows.row_values(
-            call.session, page.id, principal=call.principal, too_large=too_large
+            call.session, page.id, principal=call.principal, too_large=too_large, used=used
         )
+        # Relations and rollups show other rows: the answer is made from them too.
+        depend_on(call, used, page.workspace_id)
         properties = [{"name": name, "value": value} for name, value in values]
         lines = [f"- **{_one_line(name)}:** {_one_line(value)}" for name, value in values]
         # Computed within the budget of the database services: an error, never the text.

@@ -47,7 +47,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.databases import formula
 from syna.databases.access import DatabaseAccess
-from syna.databases.compute import TOO_LARGE, Computer, RowData, fitting_value, row_from
+from syna.databases.compute import TOO_LARGE, Computer, RowData, Used, fitting_value, row_from
 from syna.databases.formula import FormulaError
 from syna.databases.properties import COMPUTED, Property, PropertyType, Schema, invalid
 from syna.databases.query import QuerySpec, groups_of, plan
@@ -310,14 +310,19 @@ async def calculate(
     found: DatabaseAccess,
     spec: QuerySpec,
     calculations: Mapping[str, str] | None = None,
+    *,
+    used: Used | None = None,
 ) -> CalculationResult:
     """The calculations of a view (or the ``calculations`` given) over the rows it matches.
 
     Like a query, only over rows the caller can read, with the view's filter
-    (and ``spec.filter``, see :class:`~syna.databases.query.QuerySpec`).
+    (and ``spec.filter``, see :class:`~syna.databases.query.QuerySpec`). ``used``
+    receives the rows it was made from, as :func:`~syna.databases.query.query` does.
     """
-    compiled = await plan(session, principal, found, spec)
+    compiled = await plan(session, principal, found, spec, track=used is not None)
     schema, computer = compiled.schema, compiled.computer
+    if used is not None:
+        await used.count(session, compiled.matching)
     chosen = (
         clean_calculations(calculations, schema)
         if calculations is not None
@@ -334,6 +339,8 @@ async def calculate(
     for group in groups or []:
         group["results"] = []
     if not props:
+        if used is not None:
+            used.take(computer)
         return CalculationResult(total or 0, results, groups)
 
     records = (await session.execute(compiled.matching.limit(CALCULATION_ROW_LIMIT + 1))).all()
@@ -367,4 +374,6 @@ async def calculate(
                 else await _group_values(computer, values, positions[number])
             )
             group["results"].append(_result(function, prop, picked))
+    if used is not None:
+        used.take(computer)
     return CalculationResult(total or 0, results, groups)

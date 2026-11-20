@@ -856,6 +856,14 @@
             "description": "`update_page`: the page as it was when proposed.",
             "title": "Current Markdown"
           },
+          "evidence": {
+            "description": "`add_fact`: the memory items it rests on.",
+            "items": {
+              "$ref": "#/components/schemas/AskProposalNamed"
+            },
+            "title": "Evidence",
+            "type": "array"
+          },
           "level": {
             "anyOf": [
               {
@@ -901,6 +909,17 @@
               }
             ]
           },
+          "thread": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AskProposalThread"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`post_message`: the thread it replies in."
+          },
           "title": {
             "anyOf": [
               {
@@ -938,7 +957,9 @@
           "readers",
           "current_markdown",
           "base_version",
-          "trashed"
+          "trashed",
+          "evidence",
+          "thread"
         ],
         "title": "AskProposalPreview",
         "type": "object"
@@ -1030,32 +1051,51 @@
         "title": "AskProposalTarget",
         "type": "object"
       },
-      "AskProposalTrashed": {
-        "description": "What goes to the trash with the target.",
+      "AskProposalThread": {
+        "description": "The thread a message replies in: its first message, by whom and when.",
         "properties": {
-          "pages": {
-            "default": 0,
-            "description": "Sub-pages of the page.",
-            "title": "Pages",
-            "type": "integer"
+          "author": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Author"
           },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "author",
+          "created_at"
+        ],
+        "title": "AskProposalThread",
+        "type": "object"
+      },
+      "AskProposalTrashed": {
+        "description": "What goes to the trash with the target: the rows of a database. A page goes with\neverything under it, which is not counted.",
+        "properties": {
           "rows": {
             "items": {
               "$ref": "#/components/schemas/AskProposalNamed"
             },
             "title": "Rows",
             "type": "array"
-          },
-          "whiteboards": {
-            "default": 0,
-            "description": "Whiteboards under the page.",
-            "title": "Whiteboards",
-            "type": "integer"
           }
         },
         "required": [
-          "pages",
-          "whiteboards",
           "rows"
         ],
         "title": "AskProposalTrashed",
@@ -1556,14 +1596,17 @@
           "notice": {
             "anyOf": [
               {
-                "const": "agent_unavailable",
+                "enum": [
+                  "agent_unavailable",
+                  "agent_disabled"
+                ],
                 "type": "string"
               },
               {
                 "type": "null"
               }
             ],
-            "description": "Only in the response that answered it: `agent_unavailable`, the chat model refused tools, so the question was answered in answer mode.",
+            "description": "Only in the response that answered it: `agent_unavailable`, the chat model refused tools, so the question was answered in answer mode; `agent_disabled`, agent mode is switched off on this instance (`ask_agent_mode`).",
             "title": "Notice"
           },
           "outcome": {
@@ -12841,6 +12884,11 @@
       },
       "InstanceInfo": {
         "properties": {
+          "ask_agent_mode": {
+            "description": "Whether Ask Syna may answer in agent mode: the instance admin can switch it off (`ask_agent_mode` of the instance settings).",
+            "title": "Ask Agent Mode",
+            "type": "boolean"
+          },
           "auth_providers": {
             "items": {
               "$ref": "#/components/schemas/AuthProviderOut"
@@ -12963,13 +13011,19 @@
           "push_public_key",
           "palette",
           "font_pair",
-          "can_create_workspace"
+          "can_create_workspace",
+          "ask_agent_mode"
         ],
         "title": "InstanceInfo",
         "type": "object"
       },
       "InstanceSettings": {
         "properties": {
+          "ask_agent_mode": {
+            "default": true,
+            "title": "Ask Agent Mode",
+            "type": "boolean"
+          },
           "font_pair": {
             "default": "syna",
             "enum": [
@@ -13013,13 +13067,18 @@
           "workspace_creation",
           "mcp_enabled",
           "palette",
-          "font_pair"
+          "font_pair",
+          "ask_agent_mode"
         ],
         "title": "InstanceSettings",
         "type": "object"
       },
       "InstanceSettingsInput": {
         "properties": {
+          "ask_agent_mode": {
+            "title": "Ask Agent Mode",
+            "type": "boolean"
+          },
           "font_pair": {
             "enum": [
               "syna",
@@ -27806,7 +27865,7 @@
     },
     "/api/v1/ask/conversations/{conversation_id}/proposals/{proposal_id}/discard": {
       "post": {
-        "description": "Drop a pending proposal; nothing is written. A browser session only (403\n`auth.session_required`).",
+        "description": "Drop a pending proposal; nothing is written. A browser session only (403\n`auth.session_required`). One whose inputs or target the asker no longer reads shows\nonly its status (`restricted`), as when it is listed.",
         "operationId": "discard_ask_proposal",
         "parameters": [
           {

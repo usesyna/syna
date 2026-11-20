@@ -10,7 +10,7 @@ import {
   Trash2,
   TriangleAlert,
 } from 'lucide-react'
-import { useEffect, useId, useRef, useState } from 'react'
+import { Fragment, useEffect, useId, useRef, useState } from 'react'
 import type { KeyboardEvent, ReactNode, Ref } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
@@ -32,17 +32,28 @@ import type { AskProposal, ProposalEdits, ProposalPreview } from './api'
 import {
   diffHunks,
   draftOf,
+  drawnElements,
   editsOf,
   firstLines,
   lineDiff,
   proposalState,
+  proposedDiagram,
+  proposedIcon,
   proposedRows,
   proposedText,
   resultLink,
+  rowChanges,
+  textLines,
   updatedMarkdown,
   withEdits,
 } from './proposals'
-import type { ProposalDraft } from './proposals'
+import type {
+  DrawnElement,
+  ProposalDraft,
+  ProposedDiagram,
+  ProposedRow,
+  RowChange,
+} from './proposals'
 
 type Notice = { kind: 'stale' } | { kind: 'error'; message: string }
 
@@ -225,6 +236,7 @@ export function ProposalCard({
     ? t(`proposal.verb.${proposal.tool}` as 'proposal.verb.create_page')
     : proposal.tool
   const title = preview.title ?? preview.target?.title ?? null
+  const emoji = proposedIcon(proposal)
   const Icon =
     ICONS[proposal.tool] ??
     (preview.action === 'trash' ? Trash2 : preview.action === 'post' ? MessageSquare : FilePlus2)
@@ -242,7 +254,8 @@ export function ProposalCard({
       main={
         <>
           <p id={titleId} className="min-w-0 text-fg">
-            {verb} {title ? <b className="font-semibold">{title}</b> : null}
+            {verb} {emoji ? `${emoji} ` : null}
+            {title ? <b className="font-semibold">{title}</b> : null}
           </p>
           <Meta
             preview={preview}
@@ -464,21 +477,18 @@ function NoticeLine({ notice, preview }: { notice: Notice; preview: ProposalPrev
 
 /** Exactly what is written: the new content, the change of a page, or what goes to the trash. */
 function PreviewBody({ proposal }: { proposal: AskProposal }) {
-  const { t } = useTranslation('ask')
+  const { t, i18n } = useTranslation('ask')
   const preview = proposal.preview!
   if (preview.action === 'trash') {
-    const trashed = preview.trashed
-    const parts = [
-      trashed?.pages ? t('proposal.trashPages', { count: trashed.pages }) : null,
-      trashed?.whiteboards ? t('proposal.trashBoards', { count: trashed.whiteboards }) : null,
-    ].filter(Boolean)
-    const rows = trashed?.rows ?? []
+    const rows = preview.trashed?.rows ?? []
     return (
       <div className="grid gap-1 text-xs text-fg-muted">
         <p>
-          {parts.length
-            ? t('proposal.trashWith', { list: parts.join(', ') })
-            : t('proposal.trashAlone')}
+          {proposal.tool === 'trash_page'
+            ? t('proposal.trashSubtree')
+            : proposal.tool === 'trash_rows'
+              ? t('proposal.trashRows')
+              : t('proposal.trashAlone')}
         </p>
         {rows.length ? (
           <ul className="list-disc pl-4">
@@ -494,26 +504,251 @@ function PreviewBody({ proposal }: { proposal: AskProposal }) {
   if (proposal.tool === 'update_page') {
     return <Diff before={preview.current_markdown ?? ''} after={updatedMarkdown(proposal)} />
   }
-  const rows = proposal.tool === 'create_rows' ? proposedRows(proposal) : []
-  const text = proposedText(proposal)
-  if (!text && !rows.length) {
-    return <p className="text-xs text-fg-subtle">{t('proposal.noText')}</p>
+  const noText = <p className="text-xs text-fg-subtle">{t('proposal.noText')}</p>
+  switch (proposal.tool) {
+    case 'create_rows': {
+      const rows = proposedRows(proposal)
+      return rows.length ? <RowsPreview rows={rows} /> : noText
+    }
+    case 'update_row': {
+      const changes = rowChanges(proposal)
+      return changes.length ? <RowChanges changes={changes} /> : noText
+    }
+    case 'add_whiteboard_elements': {
+      const elements = drawnElements(proposal)
+      return elements.length ? <ElementsPreview elements={elements} /> : noText
+    }
+    case 'add_whiteboard_diagram': {
+      const diagram = proposedDiagram(proposal)
+      return diagram ? <DiagramPreview diagram={diagram} /> : noText
+    }
   }
-  const { lines, more } = firstLines(text ?? '')
+  const text = proposedText(proposal)
+  const thread = preview.thread
+  const evidence = preview.evidence ?? []
+  if (!text) return noText
   return (
     <div className="grid gap-1.5">
-      {rows.length > 1 ? (
-        <ul className="list-disc pl-4 text-xs text-fg-muted">
-          {rows.map((row, index) => (
-            <li key={index}>{row || t('sources.untitled')}</li>
+      {thread ? (
+        <p className="text-xs text-fg-muted">
+          {thread.author
+            ? t('proposal.inThreadOf', {
+                author: thread.author,
+                date: new Date(thread.created_at).toLocaleString(i18n.language),
+              })
+            : t('proposal.inThreadOn', {
+                date: new Date(thread.created_at).toLocaleString(i18n.language),
+              })}
+        </p>
+      ) : null}
+      <TextPreview text={text} />
+      {evidence.length ? (
+        <div className="grid gap-0.5 text-xs text-fg-muted">
+          <p className="font-semibold text-fg-subtle">{t('proposal.evidence')}</p>
+          <ul aria-label={t('proposal.evidence')} className="list-disc pl-4">
+            {evidence.map((item) => (
+              <li key={item.id}>{item.name || t('sources.untitled')}</li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+    </div>
+  )
+}
+
+const BOX =
+  'rounded-sm bg-surface px-2.5 py-2 text-xs leading-relaxed text-fg-muted shadow-[inset_0_0_0_1px_var(--color-border)]'
+
+/** A text that opens on its first lines, and shows all of it on request. */
+function TextPreview({ text }: { text: string }) {
+  const { t } = useTranslation('ask')
+  const [all, setAll] = useState(false)
+  const id = useId()
+  const { lines, more, total } = firstLines(text)
+  return (
+    <div className="grid justify-items-start gap-1">
+      <pre
+        id={id}
+        className={cn(
+          BOX,
+          'w-full overflow-auto font-mono whitespace-pre-wrap',
+          all ? 'max-h-96' : 'max-h-48',
+        )}
+      >
+        {all ? textLines(text).join('\n') : lines.join('\n') + (more ? '\n…' : '')}
+      </pre>
+      {more ? (
+        <button
+          type="button"
+          aria-expanded={all}
+          aria-controls={id}
+          onClick={() => setAll(!all)}
+          className="cursor-pointer rounded-xs text-xs font-semibold text-secondary-text underline-offset-2 hover:underline focus-visible:shadow-focus focus-visible:outline-none"
+        >
+          {all ? t('proposal.showLess') : t('proposal.showAll', { count: total })}
+        </button>
+      ) : null}
+    </div>
+  )
+}
+
+/** Values by the property the proposal names, an emptied one said as such. */
+function Values({ values }: { values: Array<[string, ReactNode]> }) {
+  return (
+    <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-0.5 text-xs">
+      {values.map(([key, value]) => (
+        <Fragment key={key}>
+          <dt className="text-fg-subtle">{key}</dt>
+          <dd className="break-words whitespace-pre-wrap text-fg-muted">{value}</dd>
+        </Fragment>
+      ))}
+    </dl>
+  )
+}
+
+function Empty() {
+  const { t } = useTranslation('ask')
+  return <span className="text-fg-subtle italic">{t('proposal.empty')}</span>
+}
+
+/** Every row added, whole. */
+function RowsPreview({ rows }: { rows: ProposedRow[] }) {
+  const { t } = useTranslation('ask')
+  return (
+    <ol
+      aria-label={t('proposal.rows', { count: rows.length })}
+      className="grid max-h-96 gap-2.5 overflow-auto"
+    >
+      {rows.map((row, index) => (
+        <li key={index} className="grid gap-1 border-l-2 border-border-strong pl-2.5">
+          <p className="text-xs font-semibold text-fg">{row.title ?? t('sources.untitled')}</p>
+          {row.values.length ? (
+            <Values values={row.values.map(([key, value]) => [key, value ?? <Empty />])} />
+          ) : null}
+          {row.body ? <TextPreview text={row.body} /> : null}
+        </li>
+      ))}
+    </ol>
+  )
+}
+
+/** What changes in a row: the title from what it is, and every value set. */
+function RowChanges({ changes }: { changes: RowChange[] }) {
+  const { t } = useTranslation('ask')
+  return (
+    <div className={BOX}>
+      <Values
+        values={changes.map((change) =>
+          change.kind === 'title'
+            ? [
+                t('proposal.title'),
+                <>
+                  {change.before ? (
+                    <>
+                      <del className="text-fg-subtle">{change.before}</del>
+                      {' → '}
+                    </>
+                  ) : null}
+                  <ins className="no-underline">{change.after || <Empty />}</ins>
+                </>,
+              ]
+            : [change.key, change.after ?? <Empty />],
+        )}
+      />
+    </div>
+  )
+}
+
+const ELEMENT_KINDS = [
+  'rectangle',
+  'ellipse',
+  'diamond',
+  'text',
+  'sticky',
+  'arrow',
+  'line',
+  'frame',
+] as const
+
+function useElementKind() {
+  const { t } = useTranslation('ask')
+  return (kind: string) =>
+    (ELEMENT_KINDS as readonly string[]).includes(kind)
+      ? t(`proposal.element.${kind}` as 'proposal.element.rectangle')
+      : kind
+}
+
+/** Every element drawn, with where it goes and how it looks. */
+function ElementsPreview({ elements }: { elements: DrawnElement[] }) {
+  const { t } = useTranslation('ask')
+  const kindName = useElementKind()
+  return (
+    <ul className={cn(BOX, 'grid max-h-96 gap-1 overflow-auto')}>
+      {elements.map((element, index) => {
+        const details = [
+          element.ref ? t('proposal.named', { name: element.ref }) : null,
+          element.at,
+          element.size,
+          element.from && element.to ? `${element.from} → ${element.to}` : null,
+          element.fill ? t('proposal.fill', { colour: element.fill }) : null,
+          element.stroke ? t('proposal.stroke', { colour: element.stroke }) : null,
+          element.textSize ? t('proposal.textSize', { size: element.textSize }) : null,
+          element.frame ? t('proposal.inFrame', { frame: element.frame }) : null,
+          element.contains.length
+            ? t('proposal.contains', { list: element.contains.join(', ') })
+            : null,
+        ].filter(Boolean)
+        return (
+          <li key={index} className="break-words whitespace-pre-wrap">
+            <span className="font-semibold text-fg">{kindName(element.kind)}</span>
+            {element.text ? ` “${element.text}”` : null}
+            {details.length ? (
+              <span className="text-fg-subtle"> · {details.join(' · ')}</span>
+            ) : null}
+          </li>
+        )
+      })}
+    </ul>
+  )
+}
+
+/** Every node and connection of a diagram, and where it is laid out. */
+function DiagramPreview({ diagram }: { diagram: ProposedDiagram }) {
+  const { t } = useTranslation('ask')
+  const kindName = useElementKind()
+  const where = [
+    t(`proposal.direction.${diagram.direction}`),
+    diagram.at ? t('proposal.at', { point: diagram.at }) : null,
+    diagram.nextTo ? t('proposal.nextTo', { element: diagram.nextTo }) : null,
+  ].filter(Boolean)
+  return (
+    <div className={cn(BOX, 'grid max-h-96 gap-2 overflow-auto')}>
+      <p>
+        {t('proposal.nodes', { count: diagram.nodes.length })} ·{' '}
+        {t('proposal.edges', { count: diagram.edges.length })} · {where.join(' · ')}
+      </p>
+      <ul aria-label={t('proposal.nodesLabel')} className="grid gap-0.5">
+        {diagram.nodes.map((node, index) => (
+          <li key={index} className="break-words whitespace-pre-wrap">
+            <span className="font-semibold text-fg">{kindName(node.kind)}</span> “{node.label}”
+            {node.color ? (
+              <span className="text-fg-subtle">
+                {' '}
+                · {t('proposal.fill', { colour: node.color })}
+              </span>
+            ) : null}
+          </li>
+        ))}
+      </ul>
+      {diagram.edges.length ? (
+        <ul aria-label={t('proposal.edgesLabel')} className="grid gap-0.5">
+          {diagram.edges.map((edge, index) => (
+            <li key={index} className="break-words">
+              “{edge.from}” → “{edge.to}”
+              {edge.label ? <span className="text-fg-subtle"> · {edge.label}</span> : null}
+            </li>
           ))}
         </ul>
-      ) : null}
-      {text ? (
-        <pre className="max-h-48 overflow-auto rounded-sm bg-surface px-2.5 py-2 font-mono text-xs leading-relaxed whitespace-pre-wrap text-fg-muted shadow-[inset_0_0_0_1px_var(--color-border)]">
-          {lines.join('\n')}
-          {more ? '\n…' : ''}
-        </pre>
       ) : null}
     </div>
   )

@@ -34,8 +34,9 @@ RequestMode = Literal["agent", "answer", "sources_only"]
 # How a saved turn was answered.
 TurnMode = Literal["answer", "sources_only", "agent"]
 # Told with a turn: ``agent_unavailable``, the model refused tools and it was answered
-# from retrieved passages instead.
-Notice = Literal["agent_unavailable"]
+# from retrieved passages instead; ``agent_disabled``, the instance admin switched agent
+# mode off, so it was answered in answer mode.
+Notice = Literal["agent_unavailable", "agent_disabled"]
 
 
 class AskRequest(BaseModel):
@@ -246,7 +247,8 @@ class AskTurnOut(BaseModel):
     notice: Notice | None = Field(
         default=None,
         description="Only in the response that answered it: `agent_unavailable`, the chat "
-        "model refused tools, so the question was answered in answer mode.",
+        "model refused tools, so the question was answered in answer mode; `agent_disabled`, "
+        "agent mode is switched off on this instance (`ask_agent_mode`).",
     )
 
 
@@ -422,11 +424,18 @@ class AskProposalReaders(BaseModel):
 
 
 class AskProposalTrashed(BaseModel):
-    """What goes to the trash with the target."""
+    """What goes to the trash with the target: the rows of a database. A page goes with
+    everything under it, which is not counted."""
 
-    pages: int = Field(default=0, description="Sub-pages of the page.")
-    whiteboards: int = Field(default=0, description="Whiteboards under the page.")
     rows: list[AskProposalNamed] = Field(default_factory=list)
+
+
+class AskProposalThread(BaseModel):
+    """The thread a message replies in: its first message, by whom and when."""
+
+    id: uuid.UUID
+    author: str | None
+    created_at: datetime
 
 
 class AskProposalPreview(BaseModel):
@@ -449,6 +458,12 @@ class AskProposalPreview(BaseModel):
         default=None, description="`update_page`: the version it is written over."
     )
     trashed: AskProposalTrashed | None = None
+    evidence: list[AskProposalNamed] = Field(
+        default_factory=list, description="`add_fact`: the memory items it rests on."
+    )
+    thread: AskProposalThread | None = Field(
+        default=None, description="`post_message`: the thread it replies in."
+    )
 
 
 class AskProposalEdits(BaseModel):

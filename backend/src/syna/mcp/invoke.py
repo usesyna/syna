@@ -15,7 +15,7 @@ from typing import Any
 
 from fastapi import HTTPException, status
 from pydantic import ValidationError
-from sqlalchemy import update
+from sqlalchemy import select, update
 
 from syna.auth.models import PersonalAccessToken
 from syna.auth.principal import Principal
@@ -29,6 +29,7 @@ from syna.mcp import feedback as _feedback  # noqa: F401
 from syna.mcp import pages as _pages  # noqa: F401
 from syna.mcp import tools
 from syna.mcp import whiteboards as _whiteboards  # noqa: F401
+from syna.workspaces.models import Project, ProjectVisibility
 
 logger = logging.getLogger(__name__)
 
@@ -48,8 +49,15 @@ class Invocation:
     error: tools.ToolError | None = None
     loaded: Loaded = field(default_factory=dict)
     # (class, primary key) of the content rows the outcome shows without loading them
-    # (search hits, the conversations of messages found), read again by the call's checks.
-    shown: frozenset[tuple[type, Any]] = frozenset()
+    # (search hits, the conversations of messages found), read again by the call's checks,
+    # with where they were when read when the tool noted it.
+    shown: Loaded = field(default_factory=dict)
+    # For the assistant: the private projects of the workspace, read before anything else
+    # the call read; what it read in them was read while they were private.
+    private_projects: frozenset[Any] = frozenset()
+    # The rows the outcome was computed from without showing them (the rows of a total, a
+    # calculation, a relation or a rollup), with where they were when it was computed.
+    computed: Loaded = field(default_factory=dict)
 
     @property
     def code(self) -> str | None:
@@ -149,10 +157,20 @@ async def invoke(
         client_name = tools.ASSISTANT_CLIENT_NAME
     outcome: tools.Outcome | None = None
     error: tools.ToolError | None = None
+    private: frozenset[Any] = frozenset()
     async with SessionLocal() as session:
         call = tools.Call(session, principal, client_name, spec.name, actor)
         try:
             await tools.start(call)
+            if isinstance(actor, tools.AssistantActor) and principal.workspace_id is not None:
+                private = frozenset(
+                    await session.scalars(
+                        select(Project.id).where(
+                            Project.workspace_id == principal.workspace_id,
+                            Project.visibility == ProjectVisibility.PRIVATE,
+                        )
+                    )
+                )
             if before is not None:
                 await before(call)
             outcome = await spec.handler(call, args)
@@ -186,7 +204,10 @@ async def invoke(
             # failed after. The answer says so by id and version, nothing else.
             outcome, error = call.committed[-1], None
         loaded = dict(call.authorization.loaded)
-        shown = _shown(call) if error is None else frozenset()
+        shown: Loaded = {}
+        if error is None:
+            shown = {key: {} for key in _shown(call)} | call.authorization.seen
+        computed = dict(call.authorization.depends)
         await session.commit()
         if principal.token_id is not None:
             # After the commit, in a transaction of its own: calls with one token hold
@@ -198,4 +219,4 @@ async def invoke(
                 .values(mcp_calls=PersonalAccessToken.mcp_calls + 1)
             )
             await session.commit()
-    return Invocation(outcome, error, loaded, shown)
+    return Invocation(outcome, error, loaded, shown, computed=computed, private_projects=private)

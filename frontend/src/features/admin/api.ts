@@ -1,11 +1,19 @@
-import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-query'
+import {
+  keepPreviousData,
+  useInfiniteQuery,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query'
 import { api, unwrap } from '@/api/client'
 import type { Schemas } from '@/api/client'
+import { queryKeys } from '@/api/hooks'
 
 export type InstanceUser = Schemas['InstanceUser']
 export type IdentityProvider = Schemas['IdentityProviderOut']
 export type McpFeedback = Schemas['FeedbackOut']
 export type FeedbackKind = Schemas['FeedbackKind']
+export type InstanceSettings = Schemas['InstanceSettings']
 
 export const adminKeys = {
   users: (limit: number) => ['instance', 'users', limit] as const,
@@ -13,6 +21,7 @@ export const adminKeys = {
   status: ['instance', 'status'] as const,
   usage: (days: number) => ['instance', 'usage', days] as const,
   providers: ['instance', 'identity-providers'] as const,
+  settings: ['instance', 'settings'] as const,
   allFeedback: ['instance', 'mcp-feedback'] as const,
   feedback: (kind: FeedbackKind | undefined, done: boolean | undefined) =>
     ['instance', 'mcp-feedback', kind, done] as const,
@@ -38,6 +47,26 @@ export function useInstanceUsage(days: number) {
   return useQuery({
     queryKey: adminKeys.usage(days),
     queryFn: () => unwrap(api.GET('/api/v1/instance/usage', { params: { query: { days } } })),
+  })
+}
+
+export function useInstanceSettings() {
+  return useQuery({
+    queryKey: adminKeys.settings,
+    queryFn: () => unwrap(api.GET('/api/v1/instance/settings')),
+  })
+}
+
+/** Change some instance settings; what the instance tells everyone follows. */
+export function useUpdateInstanceSettings() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (changes: Partial<InstanceSettings>) =>
+      unwrap(api.PATCH('/api/v1/instance/settings', { body: changes })),
+    onSuccess: async (settings) => {
+      queryClient.setQueryData(adminKeys.settings, settings)
+      await queryClient.invalidateQueries({ queryKey: queryKeys.instance })
+    },
   })
 }
 

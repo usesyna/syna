@@ -10,27 +10,185 @@ export function proposalState(proposal: AskProposal, now = Date.now()): AskPropo
 const string = (value: unknown): string | null =>
   typeof value === 'string' && value.trim() ? value : null
 
-/** The Markdown a proposal writes, for its preview: a page, a note, a fact, a row, a message. */
+const number = (value: unknown): number | null =>
+  typeof value === 'number' && Number.isFinite(value) ? value : null
+
+const records = (value: unknown): Record<string, unknown>[] =>
+  Array.isArray(value)
+    ? value.filter((item): item is Record<string, unknown> => !!item && typeof item === 'object')
+    : []
+
+/** The Markdown a proposal writes, for its preview: a page, a note, a fact, a message. */
 export function proposedText(proposal: AskProposal): string | null {
   const args = proposal.arguments ?? {}
-  const direct = string(args.markdown) ?? string(args.text) ?? string(args.body)
-  if (direct) return direct
-  const rows = Array.isArray(args.rows) ? (args.rows as Record<string, unknown>[]) : []
-  return string(rows[0]?.body)
+  return string(args.markdown) ?? string(args.text) ?? string(args.body)
 }
 
-/** The titles of the rows a proposal adds, for its preview. */
-export function proposedRows(proposal: AskProposal): string[] {
-  const rows = proposal.arguments?.rows
-  if (!Array.isArray(rows)) return []
-  return (rows as Record<string, unknown>[]).map((row) => string(row.title) ?? '')
+/** The emoji a new page takes, if the proposal gives one. */
+export function proposedIcon(proposal: AskProposal): string | null {
+  return string(proposal.arguments?.icon)
 }
 
-/** The first lines of a text, for a preview that stays short. */
-export function firstLines(text: string, count = 6): { lines: string[]; more: boolean } {
+/** A value a row or a change sets, as one line of text; null when it empties the value. */
+export function valueText(value: unknown): string | null {
+  if (value === null || value === undefined) return null
+  if (typeof value === 'string') return value.trim() ? value : null
+  if (typeof value === 'number' || typeof value === 'boolean') return String(value)
+  if (Array.isArray(value)) {
+    const items = value.map(valueText).filter((item): item is string => item !== null)
+    return items.length ? items.join(', ') : null
+  }
+  if (typeof value === 'object') {
+    const range = value as Record<string, unknown>
+    if ('start' in range) {
+      const start = valueText(range.start)
+      const end = valueText(range.end)
+      return end ? `${start ?? ''} → ${end}` : start
+    }
+    return JSON.stringify(value)
+  }
+  return String(value)
+}
+
+/** The values a row sets, by the property id or name the proposal gives, in its order. */
+function valuesOf(values: unknown): Array<[string, string | null]> {
+  if (!values || typeof values !== 'object' || Array.isArray(values)) return []
+  return Object.entries(values as Record<string, unknown>).map(([key, value]) => [
+    key,
+    valueText(value),
+  ])
+}
+
+export interface ProposedRow {
+  title: string | null
+  values: Array<[string, string | null]>
+  body: string | null
+}
+
+/** Every row a proposal adds, whole: its title, every value it sets and its body. */
+export function proposedRows(proposal: AskProposal): ProposedRow[] {
+  return records(proposal.arguments?.rows).map((row) => ({
+    title: string(row.title),
+    values: valuesOf(row.values),
+    body: string(row.body),
+  }))
+}
+
+export type RowChange =
+  | { kind: 'title'; before: string | null; after: string }
+  | { kind: 'value'; key: string; after: string | null }
+
+/** What `update_row` changes: its title, from the one it has (an empty one clears it; none
+ * given leaves it), and every value it sets. */
+export function rowChanges(proposal: AskProposal): RowChange[] {
+  const args = proposal.arguments ?? {}
+  const changes: RowChange[] = []
+  if (typeof args.title === 'string') {
+    const before = proposal.preview?.target?.title ?? null
+    changes.push({ kind: 'title', before, after: args.title })
+  }
+  for (const [key, after] of valuesOf(args.values)) changes.push({ kind: 'value', key, after })
+  return changes
+}
+
+/** Where an element sits or points: an element (its id or ref), or a point `(x, y)`. */
+function place(value: unknown): string | null {
+  if (typeof value === 'string') return value.trim() || null
+  if (value && typeof value === 'object') {
+    const { x, y } = value as Record<string, unknown>
+    if (number(x) !== null && number(y) !== null) return `(${x as number}, ${y as number})`
+  }
+  return null
+}
+
+export interface DrawnElement {
+  kind: string
+  ref: string | null
+  text: string | null
+  at: string | null
+  size: string | null
+  from: string | null
+  to: string | null
+  fill: string | null
+  stroke: string | null
+  textSize: string | null
+  frame: string | null
+  contains: string[]
+}
+
+/** Every element `add_whiteboard_elements` draws, with everything the proposal sets on it. */
+export function drawnElements(proposal: AskProposal): DrawnElement[] {
+  return records(proposal.arguments?.elements).map((element) => {
+    const size = [number(element.width), number(element.height)].filter((n) => n !== null)
+    return {
+      kind: string(element.kind) ?? 'element',
+      ref: string(element.ref),
+      text: string(element.text),
+      at: place({ x: element.x, y: element.y }),
+      size: size.length ? size.join(' × ') : null,
+      from: place(element.from),
+      to: place(element.to),
+      fill: string(element.fill),
+      stroke: string(element.stroke),
+      textSize: string(element.text_size),
+      frame: string(element.frame),
+      contains: Array.isArray(element.contains)
+        ? element.contains.map((item) => string(item)).filter((item) => item !== null)
+        : [],
+    }
+  })
+}
+
+export interface ProposedDiagram {
+  nodes: Array<{ id: string; label: string; kind: string; color: string | null }>
+  edges: Array<{ from: string; to: string; label: string | null }>
+  direction: 'down' | 'right'
+  at: string | null
+  nextTo: string | null
+}
+
+/** The diagram `add_whiteboard_diagram` lays out: every node and every connection, by label. */
+export function proposedDiagram(proposal: AskProposal): ProposedDiagram | null {
+  const args = proposal.arguments ?? {}
+  const nodes = records(args.nodes).map((node) => {
+    const id = string(node.id) ?? ''
+    return {
+      id,
+      label: string(node.label) ?? id,
+      kind: string(node.kind) ?? 'rectangle',
+      color: string(node.color),
+    }
+  })
+  if (!nodes.length) return null
+  const labels = new Map(nodes.map((node) => [node.id, node.label]))
+  const named = (id: string) => labels.get(id) ?? id
+  return {
+    nodes,
+    edges: records(args.edges).map((edge) => ({
+      from: named(string(edge.from) ?? string(edge.from_) ?? ''),
+      to: named(string(edge.to) ?? ''),
+      label: string(edge.label),
+    })),
+    direction: args.direction === 'right' ? 'right' : 'down',
+    at: place(args.at),
+    nextTo: string(args.next_to),
+  }
+}
+
+/** The lines of a text, without the blank lines it starts with. */
+export function textLines(text: string): string[] {
   const lines = text.replace(/\r\n?/g, '\n').split('\n')
   while (lines.length && !lines[0]!.trim()) lines.shift()
-  return { lines: lines.slice(0, count), more: lines.length > count }
+  return lines
+}
+
+/** The first lines of a text, for a preview that opens short; `total` counts them all. */
+export function firstLines(
+  text: string,
+  count = 6,
+): { lines: string[]; more: boolean; total: number } {
+  const lines = textLines(text)
+  return { lines: lines.slice(0, count), more: lines.length > count, total: lines.length }
 }
 
 /** The page as `update_page` would leave it: replaced, or with the text added at its end. */

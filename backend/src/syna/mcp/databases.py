@@ -28,6 +28,7 @@ from syna import permissions
 from syna.databases import calculations, csvio, rows, service, views
 from syna.databases.access import DatabaseAccess, Reader, get_database, load_database
 from syna.databases.access import get_row as get_row_access
+from syna.databases.compute import Used
 from syna.databases.models import Database, DatabaseView, DatabaseViewLayout
 from syna.databases.properties import OPTION_TYPES, Property, PropertyType, Schema
 from syna.databases.query import MAX_FILTER_DEPTH, MAX_SORTS, QuerySpec, query
@@ -46,6 +47,7 @@ from syna.mcp.tools import (
     _audit_write,
     _lines,
     _new_state,
+    depend_on,
     tool,
 )
 from syna.pages import service as pages
@@ -323,7 +325,8 @@ async def _fingerprint_rows(call: Call, database_id: uuid.UUID) -> None:
     relation or a rollup), note which rows the caller reads in it and in every database its
     relations lead to, one query each; the final check reads them again and answers
     ``server.busy`` when they differ (a row raised, trashed or added meanwhile): the same
-    call made again computes under the access as it is then."""
+    call made again computes under the access as it is then. They detect a change; what
+    the answer was actually made from is noted apart (``tools.depend_on``)."""
     reader = Reader(call.principal)
     seen: set[uuid.UUID] = set()
     pending = [database_id]
@@ -397,7 +400,9 @@ async def _read_row(call: Call, row_id: uuid.UUID) -> Json:
     found = await get_row_access(call.session, call.principal, row_id, in_trash=None)
     await _fingerprint_rows(call, found.database_id)
     computed: set[uuid.UUID] = set()
-    row, users = await rows.read_row(call.session, call.principal, found, files=computed)
+    used = Used()
+    row, users = await rows.read_row(call.session, call.principal, found, files=computed, used=used)
+    depend_on(call, used, found.page.workspace_id)
     schema = Schema((await load_database(call.session, found.database_id)).properties)
     workspace_id = found.page.workspace_id
     names = await Names.load(call.session, [workspace_id])
@@ -607,8 +612,10 @@ async def query_database(call: Call, args: QueryDatabase) -> Outcome:
             cursor=args.cursor,
             limit=args.limit,
         ),
+        used=(used := Used()),
     )
     workspace_id = found.page.workspace_id
+    depend_on(call, used, workspace_id)
     names = await Names.load(call.session, [workspace_id])
     for row in result.rows:
         # The rows of a query are not loaded as objects: they are followed as they were read.
@@ -732,7 +739,9 @@ async def calculate_database(call: Call, args: CalculateDatabase) -> Outcome:
             group_by=_property_id(schema, args.group_by) if args.group_by else None,
         ),
         chosen,
+        used=(used := Used()),
     )
+    depend_on(call, used, found.page.workspace_id)
 
     def named(results: list[Json]) -> list[Json]:
         return [

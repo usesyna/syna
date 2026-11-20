@@ -207,6 +207,8 @@ class SearchHit:
     score: float
     # The emoji of the page the hit mirrors.
     icon: str | None = None
+    # The private audience it is restricted to, when ``private``.
+    audience_id: uuid.UUID | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -972,6 +974,7 @@ def _hit(
         snippet=snippet(row.body, terms),
         score=score,
         icon=icons.get(mirrored(row).page_id) if mirrored(row).page_id else None,
+        audience_id=row.audience_id,
     )
 
 

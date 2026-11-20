@@ -63,6 +63,7 @@ from syna.databases.access import (
 from syna.databases.compute import (
     TOO_LARGE,
     Computer,
+    Used,
     _uuids,
     fitting_value,
     row_from,
@@ -1162,10 +1163,12 @@ async def read_row(
     found: RowAccess,
     *,
     files: set[uuid.UUID] | None = None,
+    used: Used | None = None,
 ) -> tuple[dict[str, Any], dict[str, str]]:
     """A row with its cells as the caller sees them, and the names of the people it shows.
 
-    ``files`` receives the attachments the cells name, the related rows' ones included."""
+    ``files`` receives the attachments the cells name, the related rows' ones included;
+    ``used`` the rows the cells were made from (the row, related and rolled up ones)."""
     record = (await session.execute(rows_select().where(Page.id == found.id))).one()
     row = row_from(record)
     database = await load_database(session, found.database_id)
@@ -1177,6 +1180,8 @@ async def read_row(
     cells = await computer.cells(row, schema)
     if files is not None:
         files.update(computer.files_read())
+    if used is not None:
+        used.take(computer)
     return row_json(row, cells), {str(key): value for key, value in computer.users.items()}
 
 
@@ -1218,12 +1223,14 @@ async def row_values(
     *,
     principal: Principal | None = None,
     too_large: list[str] | None = None,
+    used: Used | None = None,
 ) -> tuple[str, list[tuple[str, str]]]:
     """The title of the row and its non-empty values as ``(property name, text)``.
 
     Read for a principal or for the row's own audience, as :func:`row_text`. A
     computed cell that fails has no text; the names of those too large to
     compute are added to ``too_large`` for a caller that tells them from empty.
+    ``used`` receives the rows the values were made from (related, rolled up).
     """
     if principal is not None:
         found = await get_row(session, principal, row_id, in_trash=None)
@@ -1258,6 +1265,8 @@ async def row_values(
             except formula.FormulaError as error:
                 if error.code == TOO_LARGE:
                     too_large.append(prop.name)
+    if used is not None:
+        used.take(computer)
     return row.title or "Untitled", values
 
 

@@ -28,7 +28,10 @@ compares:
   The values a row was first loaded with are kept apart from what the call wrote:
   while its writes stand, the database must hold what the call left; after its
   rollback (a refusal), what the call first loaded. A statement that changes a
-  table compares the rows of it the call loaded right before it runs.
+  table compares the rows of it the call loaded right before it runs;
+* the checks the call adds of its own (:meth:`Authorization.guard`), such as those of a
+  write the assistant proposed and the person confirmed: its target, what it was derived
+  from and who reads it, resolved again each time.
 
 The person and the credential answer ``revoked``; the content ``changed``, which the
 caller answers like a target that does not exist. For a write, the person's
@@ -40,9 +43,10 @@ nor a session (background work done for a person) is not checked here.
 
 import dataclasses
 import functools
+import itertools
 import uuid
 from collections import defaultdict
-from collections.abc import Iterable
+from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
@@ -65,6 +69,9 @@ _ACCESS_COLUMNS = (
     "trashed_at",
     "review_status",
 )
+
+# Rows read again at once by id.
+_BATCH = 10_000
 
 # ``busy``: what an answer was computed from changed; the same call can be made again.
 type Refusal = Literal["revoked", "changed", "busy"]
@@ -176,6 +183,15 @@ class Authorization:
     rechecks: list[tuple[Select[Any], frozenset[tuple[Any, ...]], Refusal]] = field(
         default_factory=list
     )
+    # (class, primary key) -> where a row an answer shows without loading it (a search hit,
+    # the conversation of a message found) was when it was read; its readability is checked
+    # again by its recheck, this is what the assistant holds it at.
+    seen: dict[_Key, _Values] = field(default_factory=dict)
+    # (class, primary key) -> where a row an answer was computed from was when it was read
+    # (a row counted, related or rolled up): what the answer depends on, never compared.
+    depends: dict[_Key, _Values] = field(default_factory=dict)
+    # Checks of the call's own, run last by every final check; they refuse by raising.
+    guards: list[Callable[[], Awaitable[None]]] = field(default_factory=list)
 
     async def start(self, session: AsyncSession, principal: Principal) -> Refusal | None:
         """Note what the credential allows now and follow what the session loads from here on."""
@@ -214,6 +230,8 @@ class Authorization:
         for query, rows, refusal in self.rechecks:
             if frozenset(tuple(row) for row in await session.execute(query)) != rows:
                 return refusal
+        for guard in self.guards:
+            await guard()
         return None
 
     def _lost(self, now: _Scope, rolled_back: bool) -> bool:
@@ -245,6 +263,21 @@ class Authorization:
         ``query``, which applies the person's access as it is when it runs, reads exactly
         ``rows`` with the final check."""
         self.rechecks.append((query, frozenset(rows), refusal))
+
+    def see(self, cls: type, identity: Any, **access: Any) -> None:
+        """Note where a row an answer shows without loading it was when it was read."""
+        self.seen[(cls, (identity,))] = access
+
+    def depend(self, cls: type, identity: Any, **access: Any) -> None:
+        """Note a row an answer was computed from without showing it, with where it was
+        when read: what the assistant holds it at. Changes of it are told apart by the
+        fingerprints of :meth:`fingerprint`, not here."""
+        self.depends[(cls, (identity,))] = access
+
+    def guard(self, check: Callable[[], Awaitable[None]]) -> None:
+        """Run ``check`` with every final check from now on: right before a write is stored
+        (under the call's locks) and before its answer leaves. It refuses by raising."""
+        self.guards.append(check)
 
     async def fingerprint(
         self, session: AsyncSession, query: Select[Any], refusal: Refusal = "busy"
@@ -341,12 +374,14 @@ def _current_sync(session: Session, rows: dict[_Key, _Values]) -> dict[_Key, _Va
         mapper = inspect(cls)
         columns = _access_columns(mapper)
         [primary_key] = mapper.primary_key
-        for row in session.execute(
-            select(primary_key, *(mapper.columns[name] for name in columns)).where(
-                primary_key.in_(identities)
-            )
-        ):
-            current[(cls, (row[0],))] = dict(zip(columns, row[1:], strict=True))
+        # In batches: a statement takes at most 65,535 parameters.
+        for batch in itertools.batched(identities, _BATCH):
+            for row in session.execute(
+                select(primary_key, *(mapper.columns[name] for name in columns)).where(
+                    primary_key.in_(batch)
+                )
+            ):
+                current[(cls, (row[0],))] = dict(zip(columns, row[1:], strict=True))
     return current
 
 

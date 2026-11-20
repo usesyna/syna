@@ -3,6 +3,7 @@ of the assistant withheld from the caller is never found."""
 
 import uuid
 from datetime import datetime
+from typing import Any
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -28,16 +29,28 @@ async def search_messages(
     has_attachment: bool | None = None,
     limit: int = 20,
     offset: int = 0,
+    places: dict[uuid.UUID, dict[str, Any]] | None = None,
 ) -> MessageSearchPage:
     """Messages matching the words of ``query`` (quotes, ``or`` and ``-word`` work), newest
-    first. Nothing says how many messages matched in conversations the caller cannot read."""
+    first. Nothing says how many messages matched in conversations the caller cannot read.
+
+    ``places`` receives where the conversation of each message found was (workspace,
+    project, level, audience, privacy), read with its text in one statement."""
     readable = (
         readable_conversations(principal, workspace_id=workspace_id)
         .with_only_columns(Conversation.id)
         .subquery()
     )
     stmt = (
-        select(Message)
+        select(
+            Message,
+            Conversation.workspace_id,
+            Conversation.project_id,
+            Conversation.level_rank,
+            Conversation.audience_id,
+            Conversation.is_private,
+        )
+        .join(Conversation, Conversation.id == Message.conversation_id)
         .where(
             Message.conversation_id.in_(select(readable.c.id)),
             Message.deleted_at.is_(None),
@@ -63,8 +76,18 @@ async def search_messages(
             .exists()
         )
         stmt = stmt.where(attached if has_attachment else ~attached)
-    rows = list(await session.scalars(stmt))
+    found = (await session.execute(stmt)).all()
+    rows = [row.Message for row in found]
     page = rows[:limit]
+    if places is not None:
+        for row in found[:limit]:
+            places[row.Message.conversation_id] = {
+                "workspace_id": row.workspace_id,
+                "project_id": row.project_id,
+                "level_rank": row.level_rank,
+                "audience_id": row.audience_id,
+                "is_private": row.is_private,
+            }
     # An answer withheld from the caller is not found: matching its words would tell them.
     hidden = await withheld(session, page, principal)
     return MessageSearchPage(

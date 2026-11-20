@@ -32,7 +32,9 @@ sources), these come between ``start`` and ``result``, in the order they happen:
 ``result`` then carries the turn's ``steps`` and ``proposals``. When the model
 refuses tools before anything was given to it, a second ``start`` in answer mode
 follows and the turn is answered from retrieved passages (``notice``
-``agent_unavailable`` in ``result``).
+``agent_unavailable`` in ``result``). When the instance admin switched agent mode off
+(``ask_agent_mode``), the question is answered in answer mode with the ``notice``
+``agent_disabled``.
 
 When the client goes away after ``start`` and before ``result`` (the asker
 stopped the answer), the turn is saved with ``stopped`` and the text streamed
@@ -92,6 +94,7 @@ from syna.ask.service import AskResult, AskStart, HistoryTurn
 from syna.auth.principal import PrincipalDep, SessionPrincipalDep
 from syna.db import SessionDep, SessionLocal
 from syna.errors import ApiError
+from syna.instance import settings as instance_settings
 from syna.memory import access
 from syna.memory.models import MemoryItem, MemoryKind, mirrored
 from syna.permissions import Principal, ProjectAccess, require_project_role
@@ -360,6 +363,9 @@ async def ask_question_stream(
         and payload.filters == AskFilters()
         and await agent.available(session, principal, ask.workspace_id)
     )
+    # Switched off by the instance admin: answered in answer mode, and told so.
+    disabled = agent_mode and not (await instance_settings.get_settings(session)).ask_agent_mode
+    agent_mode = agent_mode and not disabled
     await session.commit()
 
     async def body() -> AsyncIterator[bytes]:
@@ -381,7 +387,7 @@ async def ask_question_stream(
             else:
                 events = _events(stream_session, principal, payload, ask)
             start, written, result = None, [], None
-            notice: Notice | None = None
+            notice: Notice | None = "agent_disabled" if disabled else None
             try:
                 while result is None:
                     unavailable = False
@@ -626,7 +632,7 @@ async def apply_ask_proposal(
     """
     edits = payload.edits if payload is not None else None
     proposal = await proposals.apply(session, principal, conversation_id, proposal_id, edits)
-    return _proposal_out(proposals.Shown(proposal, "applied", restricted=False))
+    return _proposal_out(await proposals.view(session, principal, proposal))
 
 
 @router.post(
@@ -640,9 +646,10 @@ async def discard_ask_proposal(
     session: SessionDep,
 ) -> AskProposalOut:
     """Drop a pending proposal; nothing is written. A browser session only (403
-    `auth.session_required`)."""
+    `auth.session_required`). One whose inputs or target the asker no longer reads shows
+    only its status (`restricted`), as when it is listed."""
     proposal = await proposals.discard(session, principal, conversation_id, proposal_id)
-    return _proposal_out(proposals.Shown(proposal, proposal.status, restricted=False))
+    return _proposal_out(await proposals.view(session, principal, proposal))
 
 
 @router.post(

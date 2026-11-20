@@ -13,11 +13,12 @@ Everything is checked again: what the turn read, the target, and who will read i
 must not be wider than the preview the person saw (otherwise ``ask.proposal_stale`` with a
 fresh preview, to confirm again). The tool then runs through ``syna.mcp.invoke`` as the
 assistant: its own checks, its locks, its audit entry (``assistant.write`` with the
-proposal), and inside that call the turn's inputs and the target are checked once more, so
-a change of access up to the write stops it. A page changed since the preview makes the
-proposal stale. :func:`discard` drops one, :func:`discard_pending_of_turn` those of a
-stopped turn. A proposal expires after :data:`EXPIRY`; expiry is read from the clock when a
-proposal is shown or confirmed.
+proposal), and inside that call the turn's inputs, the target and who reads it are resolved
+and checked once more, as they are then: a target that moved or changed level, more readers
+than confirmed or a change of access up to the write stops it. A page changed since the
+preview makes the proposal stale. :func:`discard` drops one, :func:`discard_pending_of_turn`
+those of a stopped turn. A proposal expires after :data:`EXPIRY`; expiry is read from the
+clock when a proposal is shown or confirmed.
 
 :func:`from_answer` makes a proposal from a saved answer without a model: save it as a
 page (``create_page`` with its citations), create a task (``create_rows`` in a database
@@ -34,7 +35,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any, Literal
 
-from fastapi import status
+from fastapi import HTTPException, status
 from pydantic import ValidationError
 from pydantic_core import to_jsonable_python
 from sqlalchemy import func, select, update
@@ -53,6 +54,8 @@ from syna.ask.provenance import (
     audience_preview,
     check_target,
     level_floor,
+    marked,
+    private_projects,
     readable_by_id,
     recheck,
 )
@@ -68,10 +71,12 @@ from syna.ask.schemas import (
     AskProposalReaders,
     AskProposalRoleCount,
     AskProposalTarget,
+    AskProposalThread,
     AskProposalTrashed,
     ProposalField,
     ProposalStatus,
 )
+from syna.auth.models import User
 from syna.databases.access import get_database
 from syna.databases.properties import PropertyType, Schema
 from syna.errors import ApiError
@@ -79,10 +84,11 @@ from syna.mcp import content
 from syna.memory.access import readable_items
 from syna.memory.models import MemoryItem, MemoryKind
 from syna.messaging import access as conversation_access
+from syna.messaging import messages
 from syna.messaging.models import Conversation
 from syna.pages import service as pages
 from syna.pages.models import DOCUMENT_KINDS, Page, PageKind
-from syna.pages.service import _boards_under, _subtree
+from syna.pages.service import _ensure_subtree_reachable
 from syna.permissions import Principal, Role
 from syna.whiteboards import service as whiteboards
 from syna.whiteboards.models import Whiteboard
@@ -108,6 +114,7 @@ __all__ = [
     "of_turns",
     "out",
     "propose",
+    "view",
 ]
 
 # The writes the assistant may propose. Everything else that writes (purges, levels,
@@ -167,6 +174,9 @@ class ProposalRefused(Exception):
         self.code = code
         self.message = message
         self.params = params
+        # The content rows the target was resolved to before it was refused: what the
+        # refusal tells about, given to a model only within its ceiling.
+        self.read: Provenance | None = None
 
 
 def _unreachable() -> ProposalRefused:
@@ -195,6 +205,12 @@ class _Resolved:
     # The existing target: kind, id and title.
     subject: tuple[str, uuid.UUID, str | None] | None = None
     rows: list[Page] = field(default_factory=list)
+    # The content rows it was resolved to (target, parent, rows, evidence): what a reply
+    # about the proposal tells.
+    read: list[ContentRow] = field(default_factory=list)
+    # A fact: the memory items it rests on. A reply: the first message of its thread.
+    evidence: list[MemoryItem] = field(default_factory=list)
+    thread: AskProposalThread | None = None
 
 
 async def _editable_page(
@@ -243,6 +259,7 @@ def _in_place(content: Page | Whiteboard, kind: str) -> _Resolved:
         Place(content.workspace_id, content.project_id, content.level_rank),
         content.level_rank,
         subject=(kind, content.id, content.title),
+        read=[content],
     )
 
 
@@ -264,6 +281,7 @@ async def _new_in_project(
         if parent.project_id != project.id:
             raise _unreachable()
         resolved.parent = parent
+        resolved.read.append(parent)
         resolved.level_rank = resolved.minimum = parent.level_rank
     return resolved
 
@@ -286,6 +304,8 @@ async def _new_fact(session: AsyncSession, principal: Principal, args: Any) -> _
     if args.project_id is not None and args.project_id != project_id:
         raise _unreachable()
     resolved = await _new_in_project(session, principal, project_id)
+    resolved.read += items
+    resolved.evidence = items
     resolved.level_rank = resolved.minimum = max(item.level_rank for item in items)
     return resolved
 
@@ -304,6 +324,17 @@ async def _resolve(session: AsyncSession, principal: Principal, tool: str, args:
             return _in_place(page, "database_row" if page.kind is PageKind.ROW else "page")
         case "trash_page":
             page = await _editable_page(session, principal, args.id)
+            try:
+                # What would go with it, as trashing it checks: the preview counts it.
+                await _ensure_subtree_reachable(
+                    session,
+                    principal,
+                    page,
+                    Page.trashed_at.is_(None),
+                    boards=(Whiteboard.trashed_at.is_(None),),
+                )
+            except HTTPException:
+                raise _unreachable() from None
             return _in_place(page, "database" if page.kind is PageKind.DATABASE else "page")
         case "create_rows":
             database = await _editable_page(
@@ -323,6 +354,7 @@ async def _resolve(session: AsyncSession, principal: Principal, tool: str, args:
                 if row.parent_id != database.id:
                     raise _unreachable()
                 resolved.rows.append(row)
+                resolved.read.append(row)
             return resolved
         case "add_whiteboard_elements" | "add_whiteboard_diagram" | "trash_whiteboard":
             board = await _editable_board(session, principal, args.whiteboard_id)
@@ -338,14 +370,53 @@ async def _resolve(session: AsyncSession, principal: Principal, tool: str, args:
                 InConversation(conversation.id),
                 conversation.level_rank,
                 subject=("conversation", conversation.id, conversation.name),
+                read=[conversation],
+                thread=await _thread(session, conversation, args.thread_root_id),
             )
     raise ProposalRefused("tool.not_proposable", f"{tool} cannot be proposed.")
+
+
+async def _thread(
+    session: AsyncSession, conversation: Conversation, root_id: uuid.UUID | None
+) -> AskProposalThread | None:
+    """The thread a reply goes in, as posting it finds it (``messages.find_thread_root``):
+    the thread of its first message, deleted or not while it has replies. A deleted first
+    message names no author."""
+    if root_id is None:
+        return None
+    message = await messages.find_thread_root(session, conversation, root_id)
+    if message is None:
+        raise _unreachable()
+    author = None
+    if message.author_id is not None and message.deleted_at is None:
+        author = await session.get(User, message.author_id)
+    return AskProposalThread(
+        id=message.id, author=author.name if author else None, created_at=message.created_at
+    )
 
 
 def _placed(resolved: _Resolved, level_rank: int | None) -> Target:
     if isinstance(resolved.target, Place) and level_rank is not None:
         return dataclasses.replace(resolved.target, level_rank=level_rank)
     return resolved.target
+
+
+async def _target(
+    session: AsyncSession, principal: Principal, tool: str, model: Any
+) -> tuple[_Resolved, int | None, Target]:
+    """Where a confirmed write goes, as the person reaches it now, and at which level."""
+    resolved = await _resolve(session, principal, tool, model)
+    level = resolved.level_rank
+    if tool in _LEVEL_TOOLS:
+        level = model.level_rank
+        if level < resolved.minimum:
+            raise ProposalRefused(
+                "ask.target_refused",
+                "The level cannot be lower than the level of the page it goes under.",
+                reason="level",
+                level_floor=resolved.minimum,
+            )
+    return resolved, level, _placed(resolved, level)
 
 
 async def _check(
@@ -444,28 +515,13 @@ async def _named(session: AsyncSession, resolved: _Resolved, level_rank: int | N
     }
 
 
-async def _trashed(session: AsyncSession, tool: str, resolved: _Resolved) -> AskProposalTrashed:
-    """What goes to the trash with the target."""
-    if tool == "trash_rows":
-        return AskProposalTrashed(
-            rows=[AskProposalNamed(id=row.id, name=row.title) for row in resolved.rows]
-        )
-    if tool == "trash_page":
-        assert resolved.subject is not None
-        page_id = resolved.subject[1]
-        subtree = _subtree(page_id)
-        sub_pages = await session.scalar(
-            select(func.count())
-            .select_from(Page)
-            .where(Page.id.in_(select(subtree.c.id)), Page.id != page_id, Page.trashed_at.is_(None))
-        )
-        boards = await session.scalar(
-            select(func.count()).select_from(
-                _boards_under(page_id, Whiteboard.trashed_at.is_(None)).subquery()
-            )
-        )
-        return AskProposalTrashed(pages=sub_pages or 0, whiteboards=boards or 0)
-    return AskProposalTrashed()
+def _trashed(resolved: _Resolved) -> AskProposalTrashed:
+    """What goes to the trash with the target that the preview names: the rows of a
+    database. What is under a page goes with it, and is not counted: a count kept with the
+    proposal would still tell of it once the person no longer reads some of it."""
+    return AskProposalTrashed(
+        rows=[AskProposalNamed(id=row.id, name=row.title) for row in resolved.rows]
+    )
 
 
 _ACTIONS: dict[str, Literal["create", "update", "trash", "post"]] = {
@@ -513,7 +569,7 @@ async def _preview(
             total=readers.total,
             by_role=[
                 AskProposalRoleCount(role=role, count=count)
-                for role, count in sorted(readers.by_role.items())
+                for role, count in readers.by_role.items()
             ],
             by_clearance=[
                 AskProposalClearanceCount(level_rank=rank, level_name=name, count=count)
@@ -522,7 +578,9 @@ async def _preview(
         ),
         current_markdown=current_markdown,
         base_version=base_version,
-        trashed=await _trashed(session, tool, resolved) if tool in TRASH_TOOLS else None,
+        trashed=_trashed(resolved) if tool in TRASH_TOOLS else None,
+        evidence=[AskProposalNamed(id=item.id, name=item.title) for item in resolved.evidence],
+        thread=resolved.thread,
     )
     return {
         **preview.model_dump(mode="json"),
@@ -581,8 +639,12 @@ def _require_session(principal: Principal) -> None:
 @dataclass(frozen=True, slots=True)
 class Proposed:
     proposal: AskProposal
-    # What the model is told.
+    # What the model is told: what, where and at which level.
     text: str
+    # The content rows ``text`` tells about (target, parent, rows, evidence).
+    read: Provenance
+    # What the model is told when ``read`` may not be given to it: nothing but the id.
+    bare: str
 
 
 def _summary(tool: str, preview: Mapping[str, Any], args: Mapping[str, Any]) -> str:
@@ -641,7 +703,15 @@ async def propose(
     stored = Provenance.load(provenance.dump())
     for source in rechecked.current.sources.values():
         stored.note(source)
+    private = (
+        await private_projects(session, principal.workspace_id)
+        if principal.workspace_id is not None
+        else frozenset()
+    )
     resolved = await _resolve(session, principal, tool, model)
+    read = Provenance()
+    read.add(*resolved.read)
+    read = marked(read, private)
     if tool == "add_fact" and model.evidence_ids:
         # A fact is derived from its evidence too, whether the turn read it or not.
         stored.add(
@@ -655,13 +725,18 @@ async def propose(
         given = model.level_rank if model.level_rank is not None else resolved.level_rank
         level = max(given or 0, resolved.minimum, floor or 0)
         args["level_rank"] = level
-    await _check(session, principal, stored, _placed(resolved, level))
     current_markdown, base_version = None, None
-    if tool == "update_page":
-        current_markdown, base_version = await _current_page(
-            principal, conversation.id, model.id, model
-        )
-        args["base_version"] = base_version
+    try:
+        await _check(session, principal, stored, _placed(resolved, level))
+        if tool == "update_page":
+            current_markdown, base_version = await _current_page(
+                principal, conversation.id, model.id, model
+            )
+            args["base_version"] = base_version
+    except ProposalRefused as refused:
+        # It tells about the target, as a reply about the proposal would.
+        refused.read = read
+        raise
     preview = await _preview(
         session,
         tool,
@@ -686,12 +761,16 @@ async def propose(
     )
     session.add(proposal)
     await session.flush()
-    text = (
-        f"Proposed, NOT applied: {_summary(tool, preview, args)}. Proposal id {proposal.id}. "
-        "The person sees a preview and decides; nothing is written unless they confirm it. "
-        "Do not say that it was done."
+    told = (
+        f"Proposal id {proposal.id}. The person sees a preview and decides; nothing is written "
+        "unless they confirm it. Do not say that it was done."
     )
-    return Proposed(proposal, text)
+    return Proposed(
+        proposal,
+        f"Proposed, NOT applied: {_summary(tool, preview, args)}. {told}",
+        read,
+        f"Proposed, NOT applied. {told}",
+    )
 
 
 async def _current_page(
@@ -819,21 +898,76 @@ def _edited(proposal: AskProposal, edits: AskProposalEdits) -> Json:
     return args
 
 
-def _hold(stored: Provenance, target: Target) -> Callable[["tools.Call"], Awaitable[None]]:
-    """Inside the tool's call: the inputs and the target checked once more. The rows this
-    loads are compared again with the call's final check, under its locks."""
+async def _lock_grants(
+    session: AsyncSession, principal: Principal, stored: Provenance, target: Target
+) -> None:
+    """Until the write's call ends, what deciding where it may go rests on: the projects of
+    the inputs, and of a place, against a change of their visibility; then, for a
+    conversation, the person's membership and the conversation, as posting locks them,
+    against a change of its people."""
+    project_ids = {s.project_id for s in stored.sources.values() if s.project_id is not None}
+    if isinstance(target, Place):
+        project_ids.add(target.project_id)
+    if project_ids:
+        await session.execute(
+            select(Project.id)
+            .where(Project.id.in_(project_ids))
+            .order_by(Project.id)
+            .with_for_update(read=True, key_share=True)
+        )
+    if isinstance(target, InConversation):
+        workspace_id = await session.scalar(
+            select(Conversation.workspace_id).where(Conversation.id == target.conversation_id)
+        )
+        if workspace_id is not None:
+            await conversation_access.lock_person(session, principal.user_id, workspace_id)
+            await session.execute(
+                select(Conversation.id)
+                .where(Conversation.id == target.conversation_id)
+                .with_for_update(key_share=True)
+            )
+
+
+def _hold(
+    stored: Provenance, tool: str, model: Any, confirmed: Target, readers: Collection[str]
+) -> Callable[["tools.Call"], Awaitable[None]]:
+    """Inside the tool's call, then again with each of its final checks (in the write's
+    critical section, right before anything is stored, under its locks): the inputs read
+    again, and the target resolved again as it is then, which must be the one confirmed
+    (same place and level), still allowed for the inputs (the visibility of their projects
+    included) and read by nobody the person did not see in the preview. What this rests
+    on is locked first (:func:`_lock_grants`). A trash takes content away from its readers:
+    it is checked once, before the call writes, since the write changes its target."""
     _, tools = _mcp()
 
-    async def before(call: "tools.Call") -> None:
-        rechecked = await recheck(call.session, call.principal, stored)
+    async def check(call: "tools.Call") -> None:
+        session, principal = call.session, call.principal
+        rechecked = await recheck(session, principal, stored)
         if _sources_changed(stored, rechecked):
             raise tools.ToolError(
                 "ask.sources_changed", "What this proposal was made from changed since."
             )
         try:
-            await _check(call.session, call.principal, stored, target)
+            _, level, target = await _target(session, principal, tool, model)
+            if target != confirmed:
+                raise ProposalRefused(
+                    "ask.target_refused", "Where this goes changed since it was confirmed."
+                )
+            await _check(session, principal, stored, target)
         except ProposalRefused as refused:
             raise tools.ToolError(refused.code, refused.message) from None
+        if tool not in TRASH_TOOLS and set(await _reader_ids(session, target, level)) - set(
+            readers
+        ):
+            raise tools.ToolError(
+                "ask.target_refused", "More people would read this than the person confirmed."
+            )
+
+    async def before(call: "tools.Call") -> None:
+        await _lock_grants(call.session, call.principal, stored, confirmed)
+        await check(call)
+        if tool not in TRASH_TOOLS:
+            call.authorization.guard(lambda: check(call))
 
     return before
 
@@ -848,7 +982,6 @@ _RESULT_KEYS = frozenset(
         "conversation_id",
         "row_ids",
         "in_trash",
-        "trashed_pages",
         "review_status",
         "mode",
     }
@@ -911,18 +1044,7 @@ async def apply(
         await _settle(session, proposal, "stale", {"code": "ask.sources_changed"})
         raise _outdated("sources")
     try:
-        resolved = await _resolve(session, principal, proposal.tool, model)
-        level = resolved.level_rank
-        if proposal.tool in _LEVEL_TOOLS:
-            level = model.level_rank
-            if level < resolved.minimum:
-                raise ProposalRefused(
-                    "ask.target_refused",
-                    "The level cannot be lower than the level of the page it goes under.",
-                    reason="level",
-                    level_floor=resolved.minimum,
-                )
-        target = _placed(resolved, level)
+        resolved, level, target = await _target(session, principal, proposal.tool, model)
         await _check(session, principal, stored, target)
     except ProposalRefused as refused:
         if edited:
@@ -962,7 +1084,7 @@ async def apply(
         tools.AssistantActor(conversation_id, proposal.id),
         proposal.tool,
         args,
-        before=_hold(stored, target),
+        before=_hold(stored, proposal.tool, model, target, shown.get("reader_ids", [])),
     )
     if invocation.error is None and invocation.outcome is not None:
         await _settle(session, proposal, "applied", _result(invocation.outcome.data))
@@ -1071,7 +1193,9 @@ async def _targets_readable(
     return True
 
 
-async def _shown(session: AsyncSession, principal: Principal, proposal: AskProposal) -> Shown:
+async def view(session: AsyncSession, principal: Principal, proposal: AskProposal) -> Shown:
+    """A proposal as the person may see it now: restricted when they no longer read what it
+    was derived from or where it goes. Every answer that carries a proposal goes through it."""
     narrowed = dataclasses.replace(principal, workspace_id=proposal.workspace_id)
     rechecked = await recheck(session, narrowed, Provenance.load(proposal.provenance))
     restricted = bool(rechecked.unreadable) or not await _targets_readable(
@@ -1096,7 +1220,7 @@ async def list_proposals(
         )
         .order_by(AskProposal.created_at, AskProposal.id)
     )
-    return [await _shown(session, principal, proposal) for proposal in found]
+    return [await view(session, principal, proposal) for proposal in found]
 
 
 async def of_turns(
@@ -1112,7 +1236,7 @@ async def of_turns(
     )
     shown: dict[uuid.UUID, list[Shown]] = {}
     for proposal in found:
-        shown.setdefault(proposal.turn_id, []).append(await _shown(session, principal, proposal))
+        shown.setdefault(proposal.turn_id, []).append(await view(session, principal, proposal))
     return shown
 
 
@@ -1247,7 +1371,9 @@ async def from_answer(
     """Propose to save an answer as a page, a task or a fact, for the person to confirm with
     :func:`apply`; commits. The proposal belongs to the answer's turn and is derived from
     everything the answer depended on, which the person must still read entirely (409
-    ``ask.answer_unavailable``). A refusal of the write is 422 ``ask.action_refused``."""
+    ``ask.answer_unavailable``), where it is now and at no lower level than the answer was
+    written from (``turn.level_rank``), whatever was lowered since. A refusal of the write
+    is 422 ``ask.action_refused``."""
     _require_session(principal)
     conversation, turn = await conversations.get_turn(session, principal, conversation_id, turn_id)
     if turn.outcome != "answered" or not turn.answer or turn.workspace_id is None:
@@ -1259,6 +1385,14 @@ async def from_answer(
         raise _unavailable_answer()
     provenance = Provenance()
     provenance.add(*rows.values())
+    written_at = turn.level_rank or 0
+    for source in list(provenance.sources.values()):
+        # What the answer was written from was sent at the turn's level: lowered since, it
+        # still counts at that level.
+        if source.workspace_id == turn.workspace_id and source.level_rank is not None:
+            provenance.note(
+                dataclasses.replace(source, level_rank=max(source.level_rank, written_at))
+            )
     sources = [
         (source["number"], rows[uuid.UUID(source["item_id"])])
         for source in sorted(turn.sources, key=lambda source: source["number"])
@@ -1278,6 +1412,6 @@ async def from_answer(
             refused.message,
             params={"code": refused.code, **refused.params},
         ) from None
-    shown = out(Shown(proposed.proposal, "pending", restricted=False))
+    shown = out(await view(session, narrowed, proposed.proposal))
     await session.commit()
     return shown

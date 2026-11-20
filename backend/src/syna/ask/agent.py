@@ -29,12 +29,20 @@ Trust rules
   make the model propose a write, which the person sees and decides on.
 * Every content row a result loaded or showed (``Invocation.loaded`` and
   ``Invocation.shown``) is noted in the turn's provenance
-  (``syna.ask.provenance``). A result with anything the answering workspace's model
-  may not be given (``within_ceiling``: above a ceiling, a direct conversation the
-  memory does not hold) is replaced by :data:`LEFT_OUT`, which names nothing.
+  (``syna.ask.provenance``), and so is every row it was computed from without showing
+  it (``Invocation.computed``: the rows of a database behind a total, a group count, a
+  calculation, a relation or a rollup). A result with anything the answering
+  workspace's model may not be given (``within_ceiling``: above a ceiling, a direct
+  conversation the memory does not hold) is replaced by :data:`LEFT_OUT`, which names
+  nothing. A refusal is a result too: it may quote what the call loaded (the name of a
+  property), so it is held and left out the same way.
 * Before every model call the session must still be valid and everything the model
   holds is read again (``recheck``) and checked against the ceilings: what became
   unreadable, or may no longer be sent, ends the turn as withheld.
+* A proposal, or its refusal, tells the model about the target it was resolved to (its
+  title, its place): only when that may be given to the model too, and then the target is
+  held like a row a tool returned; otherwise the model is told the proposal's id alone, or
+  :data:`LEFT_OUT` for a refusal.
 * Readable rows are numbered as they are given; the answer cites them [n] and goes
   through ``syna.ask.service.clean_answer``. Statements need citations: an answer
   without one is "not covered", unless the turn proposed writes and only reports them.
@@ -45,12 +53,13 @@ Trust rules
   as ``ask.agent.tool``.
 """
 
+import dataclasses
 import logging
 import re
 import secrets
 import time
 import uuid
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncIterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
@@ -63,8 +72,11 @@ from syna.ask.models import AskConversation
 from syna.ask.provenance import (
     ContentRow,
     Provenance,
+    Source,
     SourceKey,
     SourceKind,
+    marked,
+    private_projects,
     readable_by_id,
     recheck,
     source_of,
@@ -91,6 +103,7 @@ from syna.memory.models import MemoryItem
 from syna.messaging.models import Conversation
 from syna.pages.models import Page
 from syna.permissions import Principal
+from syna.storage.models import Attachment
 from syna.whiteboards.models import Whiteboard
 from syna.workspaces.models import Project, Workspace
 from syna.workspaces.settings import get_settings
@@ -123,7 +136,11 @@ EXCERPT_LENGTH = 280
 
 # The tools the assistant reads with. Writes are proposed (``proposals.WRITE_TOOLS``);
 # everything else (``ask``, feedback, channels and members, scheduling, reactions, pins,
-# database structure, purges, moves, restores) does not exist in the chat.
+# database structure, purges, moves, restores) does not exist in the chat. Neither do the
+# revisions of a page: one is kept at the level the page had then, which may be above the
+# page's level now, and only the current page is followed in what the turn read. Nor do the
+# mentions and threads of the person, which give messages without the conversations they
+# are in.
 READ_TOOLS = frozenset(
     {
         "list_workspaces",
@@ -136,8 +153,6 @@ READ_TOOLS = frozenset(
         "recent_changes",
         "list_trash",
         "get_backlinks",
-        "list_page_revisions",
-        "get_page_revision",
         "list_databases",
         "get_database",
         "query_database",
@@ -150,10 +165,13 @@ READ_TOOLS = frozenset(
         "read_thread",
         "get_message",
         "search_messages",
-        "list_mentions",
-        "list_my_threads",
     }
 )
+
+# What a step says of a tool the model named that does not exist in the chat: its name is
+# the model's own text, which may carry what it read.
+UNKNOWN_TOOL = "unknown"
+UNKNOWN_LABEL = "Using a tool that is not available"
 
 LEFT_OUT = (
     "[left out] This result cannot be given to you: part of it may not be processed by this "
@@ -198,8 +216,6 @@ _LABELS = {
     "recent_changes": "Looking at recent changes",
     "list_trash": "Looking in the trash",
     "get_backlinks": "Finding backlinks",
-    "list_page_revisions": "Listing page versions",
-    "get_page_revision": "Reading a page version",
     "list_databases": "Listing databases",
     "get_database": "Reading a database",
     "query_database": "Querying a database",
@@ -212,8 +228,6 @@ _LABELS = {
     "read_thread": "Reading a thread",
     "get_message": "Reading a message",
     "search_messages": "Searching messages",
-    "list_mentions": "Listing mentions",
-    "list_my_threads": "Listing threads",
 }
 
 _ROW_CLASSES: dict[type, SourceKind] = {
@@ -222,6 +236,9 @@ _ROW_CLASSES: dict[type, SourceKind] = {
     Whiteboard: SourceKind.WHITEBOARD,
     Conversation: SourceKind.CONVERSATION,
 }
+# What a result may be computed from without showing it: rows of databases, and the
+# files they name.
+_BEHIND: dict[type, SourceKind] = {Page: SourceKind.PAGE, Attachment: SourceKind.ATTACHMENT}
 _UUID = re.compile(r"[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}")
 _CITATIONS = re.compile(r"\s*\[\s*\d{1,4}(?:\s*[,;]\s*\d{1,4})*\s*\]")
 
@@ -234,7 +251,38 @@ def _mcp() -> tuple[Any, Any]:
     return invoke, tools
 
 
+def known(name: str) -> bool:
+    """Whether the chat has a tool of this name: one it reads with or one it proposes."""
+    return name in READ_TOOLS or name in proposals.WRITE_TOOLS
+
+
+def _as_read(row: ContentRow, loaded: Mapping[tuple[type, Any], Mapping[str, Any]]) -> Source:
+    """The source a row a call loaded or showed stands for, where it was when the call read
+    it (its workspace, project, level and audience then): lowered or opened since, it still
+    counts as read. What is given of it now (its title in the legend) counts too: raised
+    since, it counts at its level now."""
+    source = source_of(row)
+    values = loaded.get((type(row), (row.id,)))
+    if not values:
+        return source
+    changes: dict[str, Any] = {}
+    if "workspace_id" in values:
+        changes["workspace_id"] = values["workspace_id"]
+    if "project_id" in values:
+        changes["project_id"] = values["project_id"]
+    if "level_rank" in values and values["level_rank"] is not None:
+        levels = [values["level_rank"], source.level_rank]
+        changes["level_rank"] = max(level for level in levels if level is not None)
+    if "audience_id" in values:
+        # A channel keeps its audience when made public: it restricts only while private.
+        private = values.get("is_private", True)
+        changes["audience_id"] = (values["audience_id"] if private else None) or source.audience_id
+    return dataclasses.replace(source, **changes)
+
+
 def label(name: str) -> str:
+    if not known(name):
+        return UNKNOWN_LABEL
     return _LABELS.get(name, f"Using {name.replace('_', ' ')}")
 
 
@@ -433,6 +481,7 @@ class AgentTurn:
         """The earlier questions, and the answers this workspace's model may be given again."""
         turns = list(self.history)[-MAX_HISTORY_TURNS:]
         ids = {row_id for turn in turns if turn.answer for row_id in turn.item_ids}
+        private = await private_projects(self.session, self.workspace_id)
         rows = await readable_by_id(self.session, self.principal, ids, in_trash=True)
         ceiling = await self._ceiling()
         lines = []
@@ -450,7 +499,7 @@ class AgentTurn:
             sendable = await within_ceiling(self.session, read, self.workspace_id)
             if sendable.left_out:
                 continue
-            for source in read.sources.values():
+            for source in marked(read, private).sources.values():
                 self.held.note(source)
             self.history_rank = max(self.history_rank, turn.level_rank, sendable.level_rank)
             lines.append(f"Answer: {_CITATIONS.sub('', turn.answer).strip()}")
@@ -510,6 +559,23 @@ class AgentTurn:
             rows += found
         return rows
 
+    def _behind(self, computed: dict[tuple[type, Any], dict[str, Any]]) -> list[Source]:
+        """The rows of a database a result was made from without showing them (counted,
+        related, rolled up), where they were when it was computed: a row lowered since still
+        counts at the level it was read at."""
+        return [
+            Source(
+                _BEHIND[cls],
+                identity[0],
+                values["workspace_id"],
+                values["project_id"],
+                values["level_rank"],
+                None,
+            )
+            for (cls, identity), values in computed.items()
+            if cls in _BEHIND
+        ]
+
     async def _excerpt(self, row: ContentRow) -> str:
         match row:
             case MemoryItem():
@@ -531,22 +597,37 @@ class AgentTurn:
         invocation = await invoke.invoke(
             self.principal, tools.AssistantActor(self.conversation_id), name, arguments
         )
-        if invocation.error is not None or invocation.outcome is None:
-            error = invocation.error
-            assert error is not None
-            return error.code, f"Error {error.code}: {error.message}", True, [], []
+        error = invocation.error if invocation.outcome is None else None
         rows = await self._rows(set(invocation.loaded) | set(invocation.shown))
+        # Where each row was when the call read it: loaded, or shown by a search.
+        read = {**invocation.shown, **invocation.loaded}
+        behind = self._behind(invocation.computed)
         result = Provenance()
-        if rows is not None:
-            result.add(*rows)
+        for row in rows or ():
+            result.note(_as_read(row, read))
+        for source in behind:
+            result.note(source)
         if rows is None or (await within_ceiling(self.session, result, self.workspace_id)).left_out:
             self.ceiling_limited = True
-            return "left_out", LEFT_OUT, False, [], []
+            return "left_out", LEFT_OUT, error is not None, [], []
+        result = marked(result, invocation.private_projects)
+        # Held as read: the rows shown, those computed from (never cited), and those a
+        # refusal may quote.
+        for source in result.sources.values():
+            self.held.note(source)
+        if error is not None:
+            return (
+                error.code,
+                f"Error {error.code}: {error.message}",
+                True,
+                list(result.sources),
+                [],
+            )
+        assert invocation.outcome is not None
         new: list[AskSource] = []
         legend = []
         for row in rows:
-            source = source_of(row)
-            self.held.note(source)
+            source = result.sources[source_of(row).key]
             number = self.numbers.get(source.key)
             if number is None:
                 number = self.numbers[source.key] = len(self.sources) + 1
@@ -576,9 +657,21 @@ class AgentTurn:
             self.conversation_exists = True
         return await self.session.get_one(AskConversation, self.conversation_id)
 
+    async def _given(self, read: Provenance | None) -> list[SourceKey] | None:
+        """Hold what a reply about a proposal tells, when the model may be given it; None
+        when it may not."""
+        if read is None or not read.sources:
+            return []
+        if (await within_ceiling(self.session, read, self.workspace_id)).left_out:
+            self.ceiling_limited = True
+            return None
+        for source in read.sources.values():
+            self.held.note(source)
+        return list(read.sources)
+
     async def _propose(
         self, name: str, arguments: dict[str, Any]
-    ) -> tuple[str, str, bool, AskProposalOut | None]:
+    ) -> tuple[str, str, bool, AskProposalOut | None, list[SourceKey]]:
         try:
             conversation = await self._conversation()
             proposed = await proposals.propose(
@@ -590,22 +683,33 @@ class AgentTurn:
                 arguments,
                 self.held,
             )
-            shown = proposals.out(proposals.Shown(proposed.proposal, "pending", restricted=False))
+            shown = proposals.out(
+                await proposals.view(self.session, self.principal, proposed.proposal)
+            )
             await self.session.commit()
         except proposals.ProposalRefused as refused:
             await self.session.rollback()
-            return refused.code, f"Error {refused.code}: {refused.message}", True, None
+            keys = await self._given(refused.read)
+            await self.session.rollback()
+            if keys is None:
+                return "left_out", LEFT_OUT, True, None, []
+            return refused.code, f"Error {refused.code}: {refused.message}", True, None, keys
         self.proposal_ids.append(shown.id)
-        return "proposed", proposed.text, False, shown
+        keys = await self._given(proposed.read)
+        await self.session.rollback()
+        if keys is None:
+            return "proposed", proposed.bare, False, shown, []
+        return "proposed", proposed.text, False, shown, keys
 
     async def _tool(
         self, call: llm.ToolUse, deadline: float, results: list[llm.ToolResult]
     ) -> AsyncIterator[ToolStep | NewSources | Proposed]:
         name, arguments = call.name, dict(call.input)
+        shown_name = name if known(name) else UNKNOWN_TOOL
         shown_label = label(name)
-        yield ToolStep(name, "start", shown_label)
+        yield ToolStep(shown_name, "start", shown_label)
         await llm.record_tool_call(
-            name,
+            shown_name,
             feature=TOOL_FEATURE,
             workspace_id=self.workspace_id,
             user_id=self.principal.user_id,
@@ -626,7 +730,7 @@ class AgentTurn:
                     True,
                 )
             else:
-                outcome, text, error, proposal = await self._propose(name, arguments)
+                outcome, text, error, proposal, keys = await self._propose(name, arguments)
                 if proposal is not None:
                     yield Proposed(proposal)
         elif name in READ_TOOLS:
@@ -643,7 +747,7 @@ class AgentTurn:
             )
         self.steps.append(
             {
-                "tool": name,
+                "tool": shown_name,
                 "label": shown_label,
                 "summary": _summary(arguments),
                 "outcome": outcome,
@@ -651,7 +755,7 @@ class AgentTurn:
             }
         )
         results.append(llm.ToolResult(call.id, self._wrap(text), is_error=error))
-        yield ToolStep(name, "end", shown_label, outcome)
+        yield ToolStep(shown_name, "end", shown_label, outcome)
 
     # --- The loop -------------------------------------------------------------------------
 

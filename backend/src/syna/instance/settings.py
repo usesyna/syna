@@ -30,6 +30,9 @@ class InstanceSettings(BaseModel):
     palette: Palette = "pine"
     # The typeface pair of the interface, for everyone on the instance.
     font_pair: FontPair = "syna"
+    # Whether Ask Syna may answer in agent mode (``syna.ask.agent``); off, it always answers
+    # in answer mode.
+    ask_agent_mode: bool = True
 
 
 async def get_value(session: AsyncSession, key: str) -> Any | None:

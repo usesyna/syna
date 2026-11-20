@@ -22,6 +22,7 @@ sort last in both directions; ties are broken by the manual order, then by id.
 """
 
 import base64
+import itertools
 import json
 import re
 import uuid
@@ -59,7 +60,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from syna.auth.models import User
 from syna.databases import formula
 from syna.databases.access import DatabaseAccess, Reader, not_found
-from syna.databases.compute import Computer, RowData, row_from, rows_select
+from syna.databases.compute import Computer, RowData, Used, _uuids, row_from, rows_select
 from syna.databases.formula import FormulaError
 from syna.databases.models import DatabaseRow, DatabaseView
 from syna.databases.properties import (
@@ -77,6 +78,8 @@ from syna.storage.models import Attachment
 
 T = PropertyType
 COMPUTED_ROW_LIMIT = 2000
+# Ids a reference condition looks for, read at once.
+REFERENCE_BATCH = 10_000
 MAX_FILTER_DEPTH = 3
 MAX_FILTER_LEAVES = 50
 MAX_SORTS = 10
@@ -935,8 +938,11 @@ async def plan(
     spec: QuerySpec,
     *,
     now: datetime | None = None,
+    track: bool = False,
 ) -> Plan:
-    """Compile a view, or an ad-hoc filter and sorts, for the rows the caller can read."""
+    """Compile a view, or an ad-hoc filter and sorts, for the rows the caller can read. With
+    ``track``, the computer also reads what the conditions on references look for in SQL
+    (:func:`_reference_targets`), for a caller that passes on what a result was made from."""
     schema = Schema(found.database.properties)
     config: dict[str, Any] = {}
     if spec.view_id is not None:
@@ -991,12 +997,49 @@ async def plan(
             for target in relation_targets
             if isinstance(computer.rows.get(uuid.UUID(target)), RowData)
         }
+        for target in ctx.readable_targets:
+            # Which rows contain it depends on it being readable.
+            computer.consume(computer.rows[uuid.UUID(target)])
     ctx.computed, orders = await _computed_inputs(
         session, computer, base, schema, leaves, sorts, ctx.today
     )
+    if track:
+        await _reference_targets(session, computer, base, schema, leaves)
     matching = base.where(compile_filter(tree, ctx))
     keys = _expanded(_sort_keys(sorts, schema, orders))
     return Plan(schema, config, computer, matching, keys, group_prop)
+
+
+async def _reference_targets(
+    session: AsyncSession,
+    computer: Computer,
+    base: Select,
+    schema: Schema,
+    leaves: Sequence[Mapping[str, Any]],
+) -> None:
+    """Whether a relation or files cell is empty is decided in SQL by the rows and files it
+    points to that the reader can read (:func:`_references`): which rows match depends on
+    them. The computer reads them, so that they count among what the result was made from."""
+    for leaf in leaves:
+        prop = schema.get(leaf["property"])
+        if (
+            prop is None
+            or prop.type not in (T.RELATION, T.FILES)
+            or leaf["operator"] not in ("is_empty", "is_not_empty")
+        ):
+            continue
+        ids: set[uuid.UUID] = set()
+        for value in await session.scalars(base.with_only_columns(DatabaseRow.values[prop.id])):
+            ids.update(_uuids(value))
+        for batch in itertools.batched(ids, REFERENCE_BATCH):
+            if prop.type is T.FILES:
+                await computer.load_files(batch)
+                computer.consume_files(batch)
+                continue
+            await computer.load_rows(batch)
+            for row_id in batch:
+                if isinstance(found := computer.rows.get(row_id), RowData):
+                    computer.consume(found)
 
 
 async def query(
@@ -1006,15 +1049,19 @@ async def query(
     spec: QuerySpec,
     *,
     now: datetime | None = None,
+    used: Used | None = None,
 ) -> QueryResult:
     """Run a view, or an ad-hoc filter and sorts, over the rows the caller can read.
 
     Returns one page of rows with their cells (formulas and rollups computed),
     the number of matching rows, the group counts when the rows are grouped,
-    and the names of the people the cells show.
+    and the names of the people the cells show. ``used`` receives the rows all of it
+    was made from: those counted, shown, related, rolled up or filtered on.
     """
-    compiled = await plan(session, principal, found, spec, now=now)
+    compiled = await plan(session, principal, found, spec, now=now, track=used is not None)
     schema, computer, matching = compiled.schema, compiled.computer, compiled.matching
+    if used is not None:
+        await used.count(session, matching)
     groups = None
     if compiled.group_prop is not None:
         groups = await groups_of(session, computer, matching, compiled.group_prop, compiled.config)
@@ -1042,6 +1089,8 @@ async def query(
     computer.remember(rows)
     await computer.prepare(rows, schema)
     output = [row_json(row, await computer.cells(row, schema)) for row in rows]
+    if used is not None:
+        used.take(computer)
     return QueryResult(
         rows=output,
         users={str(user): name for user, name in computer.users.items()},

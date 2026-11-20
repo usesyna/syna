@@ -140,7 +140,8 @@ export interface paths {
     /**
      * Discard Ask Proposal
      * @description Drop a pending proposal; nothing is written. A browser session only (403
-     *     `auth.session_required`).
+     *     `auth.session_required`). One whose inputs or target the asker no longer reads shows
+     *     only its status (`restricted`), as when it is listed.
      */
     post: operations['discard_ask_proposal']
     delete?: never
@@ -7704,6 +7705,11 @@ export interface components {
        * @description `update_page`: the page as it was when proposed.
        */
       current_markdown: string | null
+      /**
+       * Evidence
+       * @description `add_fact`: the memory items it rests on.
+       */
+      evidence: components['schemas']['AskProposalNamed'][]
       /** @description Null for a direct conversation. */
       level: components['schemas']['AskProposalLevel'] | null
       /** @description The page a new page or whiteboard goes under. */
@@ -7711,6 +7717,8 @@ export interface components {
       project: components['schemas']['AskProposalNamed'] | null
       readers: components['schemas']['AskProposalReaders']
       target: components['schemas']['AskProposalTarget'] | null
+      /** @description `post_message`: the thread it replies in. */
+      thread: components['schemas']['AskProposalThread'] | null
       /**
        * Title
        * @description The title of what is created, or of the target.
@@ -7757,24 +7765,31 @@ export interface components {
       title: string | null
     }
     /**
+     * AskProposalThread
+     * @description The thread a message replies in: its first message, by whom and when.
+     */
+    AskProposalThread: {
+      /** Author */
+      author: string | null
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+    }
+    /**
      * AskProposalTrashed
-     * @description What goes to the trash with the target.
+     * @description What goes to the trash with the target: the rows of a database. A page goes with
+     *     everything under it, which is not counted.
      */
     AskProposalTrashed: {
-      /**
-       * Pages
-       * @description Sub-pages of the page.
-       * @default 0
-       */
-      pages: number
       /** Rows */
       rows: components['schemas']['AskProposalNamed'][]
-      /**
-       * Whiteboards
-       * @description Whiteboards under the page.
-       * @default 0
-       */
-      whiteboards: number
     }
     /** AskRequest */
     AskRequest: {
@@ -7961,9 +7976,9 @@ export interface components {
       model: string | null
       /**
        * Notice
-       * @description Only in the response that answered it: `agent_unavailable`, the chat model refused tools, so the question was answered in answer mode.
+       * @description Only in the response that answered it: `agent_unavailable`, the chat model refused tools, so the question was answered in answer mode; `agent_disabled`, agent mode is switched off on this instance (`ask_agent_mode`).
        */
-      notice: 'agent_unavailable' | null
+      notice: ('agent_unavailable' | 'agent_disabled') | null
       /**
        * Outcome
        * @description `answered`, `not_covered` (the knowledge the asker can read does not answer it), `sources_only`, `no_model` (no chat model: the best passages instead), `provider_error` (see `retryable`).
@@ -12637,6 +12652,11 @@ export interface components {
     }
     /** InstanceInfo */
     InstanceInfo: {
+      /**
+       * Ask Agent Mode
+       * @description Whether Ask Syna may answer in agent mode: the instance admin can switch it off (`ask_agent_mode` of the instance settings).
+       */
+      ask_agent_mode: boolean
       /** Auth Providers */
       auth_providers: components['schemas']['AuthProviderOut'][]
       /**
@@ -12691,6 +12711,11 @@ export interface components {
     /** InstanceSettings */
     InstanceSettings: {
       /**
+       * Ask Agent Mode
+       * @default true
+       */
+      ask_agent_mode: boolean
+      /**
        * Font Pair
        * @default syna
        * @enum {string}
@@ -12716,6 +12741,8 @@ export interface components {
     }
     /** InstanceSettings */
     InstanceSettingsInput: {
+      /** Ask Agent Mode */
+      ask_agent_mode?: boolean
       /**
        * Font Pair
        * @enum {string}
