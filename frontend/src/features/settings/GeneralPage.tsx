@@ -13,6 +13,7 @@ import { DirectMessagesSetting } from '@/features/conversations/DirectMessagesSe
 import { OutsideSetting } from '@/features/conversations/OutsideSetting'
 import { useCurrentWorkspace } from '@/features/shell/WorkspaceContext'
 import { useToast } from '@/lib/toast'
+import { IconField } from './IconField'
 import { SettingsPage } from './SettingsPage'
 import { TwoStepRequirement } from './TwoStepRequirement'
 
@@ -48,15 +49,19 @@ function NameForm() {
   const queryClient = useQueryClient()
   const notify = useToast()
   const [name, setName] = useState(workspace.name)
+  const [icon, setIcon] = useState<string | null>(workspace.icon ?? null)
   const [showErrors, setShowErrors] = useState(false)
   const trimmed = name.trim()
 
   const rename = useMutation({
-    mutationFn: (value: string) =>
+    mutationFn: (value: { name: string; icon: string | null }) =>
       unwrap(
         api.PATCH('/api/v1/workspaces/{workspace_id}', {
           params: { path: { workspace_id: workspace.id } },
-          body: { name: value },
+          body: {
+            name: value.name !== workspace.name ? value.name : undefined,
+            icon: value.icon !== (workspace.icon ?? null) ? value.icon : undefined,
+          },
         }),
       ),
     onSuccess: async (updated) => {
@@ -69,7 +74,7 @@ function NameForm() {
     event.preventDefault()
     setShowErrors(true)
     if (!trimmed) return
-    rename.mutate(trimmed)
+    rename.mutate({ name: trimmed, icon })
   }
 
   return (
@@ -87,12 +92,13 @@ function NameForm() {
           onChange={(event) => setName(event.target.value)}
         />
       </FormField>
+      <IconField value={icon} onChange={setIcon} help={t('general.iconHelp')} />
       <div>
         <Button
           type="submit"
           variant="primary"
           loading={rename.isPending}
-          disabled={trimmed === workspace.name}
+          disabled={trimmed === workspace.name && icon === (workspace.icon ?? null)}
         >
           {t('general.save')}
         </Button>

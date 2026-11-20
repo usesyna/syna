@@ -4,11 +4,11 @@ import { Link, Outlet, useMatch, useParams } from 'react-router'
 import { useLevels, useProjects } from '@/api/hooks'
 import { LevelTag } from '@/components/LevelTag'
 import { LoadError } from '@/components/LoadError'
-import { Avatar } from '@/components/ui/Avatar'
 import { Button } from '@/components/ui/Button'
 import { DotSeparator } from '@/components/ui/Citation'
 import { iconSm } from '@/components/ui/icon'
 import { Skeleton } from '@/components/ui/Skeleton'
+import { ProjectIcon } from './ProjectIcon'
 import { NotFoundPage } from '@/features/shell/NotFoundPage'
 import { TopBarSlot, useCurrentWorkspace } from '@/features/shell/WorkspaceContext'
 import { useSourcesTab } from '@/features/sources/scope'
@@ -74,7 +74,7 @@ export function ProjectLayout() {
         </Button>
       </TopBarSlot>
       <ScopeFrame
-        leading={<Avatar name={project.name} shape="square" size="lg" decorative />}
+        leading={<ProjectIcon project={project} />}
         title={project.name}
         meta={meta}
         tabs={projectTabs(workspace, project, sources.shown)}

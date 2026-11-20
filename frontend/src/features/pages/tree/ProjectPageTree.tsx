@@ -291,7 +291,7 @@ export function ProjectPageTree({
           className="-ml-1.5 flex min-w-0 flex-1 items-center gap-2 self-stretch outline-offset-[-2px]"
           {...arrange?.handle}
         >
-          <Avatar name={project.name} size="xs" shape="square" decorative />
+          <Avatar name={project.name} icon={project.icon} size="xs" shape="square" decorative />
           <span className="min-w-0 flex-1 truncate">{project.name}</span>
         </Link>
         {marker}

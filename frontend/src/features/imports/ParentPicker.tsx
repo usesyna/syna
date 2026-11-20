@@ -52,7 +52,15 @@ export function ParentPicker({ project, value, onChoose, onClose }: ParentPicker
             <Option
               value={TOP}
               depth={0}
-              icon={<Avatar name={project.name} size="xs" shape="square" decorative />}
+              icon={
+                <Avatar
+                  name={project.name}
+                  icon={project.icon}
+                  size="xs"
+                  shape="square"
+                  decorative
+                />
+              }
               label={t('parent.top', { project: project.name })}
             />
             <Pages projectId={project.id} parentId={null} depth={1} />

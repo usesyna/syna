@@ -208,6 +208,7 @@ export function ShellLayout() {
     return {
       id: project.id,
       name: project.name,
+      icon: project.icon,
       items: [],
       href,
       current: pathname === href,
@@ -306,7 +307,11 @@ export function ShellLayout() {
       id: `project-${project.id}`,
       label: project.name,
       group: tShell('palette.projects'),
-      icon: <FolderClosed aria-hidden />,
+      icon: project.icon ? (
+        <Avatar name={project.name} icon={project.icon} size="xs" shape="square" decorative />
+      ) : (
+        <FolderClosed aria-hidden />
+      ),
       href: project.href,
       onSelect: () => void navigate(project.href!),
     })),
@@ -316,7 +321,7 @@ export function ShellLayout() {
         id: `workspace-${item.id}`,
         label: tShell('palette.switchTo', { name: label(item) }),
         group: tShell('palette.workspaces'),
-        icon: <Avatar name={label(item)} size="xs" shape="square" decorative />,
+        icon: <Avatar name={label(item)} icon={item.icon} size="xs" shape="square" decorative />,
         onSelect: () => void navigate(paths.workspace(item.slug)),
       })),
     {
@@ -388,8 +393,12 @@ export function ShellLayout() {
             onSidebarCollapsedChange={setSidebarCollapsed}
             sidebar={
               <Sidebar
-                workspace={{ id: workspace.id, name: workspaceName }}
-                workspaces={workspaces.map((item) => ({ id: item.id, name: label(item) }))}
+                workspace={{ id: workspace.id, name: workspaceName, icon: workspace.icon }}
+                workspaces={workspaces.map((item) => ({
+                  id: item.id,
+                  name: label(item),
+                  icon: item.icon,
+                }))}
                 onWorkspaceSelect={(id) => {
                   const target = workspaces.find((item) => item.id === id)
                   if (target) void navigate(paths.workspace(target.slug))

@@ -133,7 +133,15 @@ export function MoveDialog({ workspace, project, page, kind = 'page', onClose }:
                       destination={top}
                       current={current === keyOf(target.id, null)}
                       depth={0}
-                      icon={<Avatar name={target.name} size="xs" shape="square" decorative />}
+                      icon={
+                        <Avatar
+                          name={target.name}
+                          icon={target.icon}
+                          size="xs"
+                          shape="square"
+                          decorative
+                        />
+                      }
                       label={tPages('move.topLevel', { project: target.name })}
                     />
                     <Choices

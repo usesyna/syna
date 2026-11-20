@@ -174,7 +174,7 @@ function useDrawn(item: Favourite, workspace: Workspace): Drawn {
     const href = paths.project(ws, project?.slug ?? '')
     return {
       name: item.title,
-      icon: <Avatar name={item.title} size="xs" shape="square" decorative />,
+      icon: <Avatar name={item.title} icon={item.icon} size="xs" shape="square" decorative />,
       href,
       current: isProjectCurrent(pathname, href),
       kind: t('favourites.kinds.project'),

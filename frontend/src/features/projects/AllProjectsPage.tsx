@@ -120,7 +120,7 @@ function ProjectRow({ project, waiting }: { project: Project; waiting: number | 
   ].filter((note) => note !== null)
   return (
     <li className="group/row relative flex items-center gap-3 border-b border-border py-3.5 transition-colors duration-(--duration-fast) ease-out hover:bg-subtle has-[a:focus-visible]:bg-subtle sm:px-2">
-      <Avatar name={project.name} shape="square" size="lg" decorative />
+      <Avatar name={project.name} icon={project.icon} shape="square" size="lg" decorative />
       <div className="min-w-0 flex-1">
         <p className="flex min-w-0 items-center gap-2">
           <Link
