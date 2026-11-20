@@ -12,6 +12,7 @@ from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from email import message_from_bytes, policy
 from email.message import EmailMessage
+from email.utils import parseaddr
 from urllib.parse import urlsplit
 
 import pytest
@@ -189,7 +190,8 @@ def test_the_test_e_mail_comes_in_both_languages() -> None:
     english, italian = (mail.test_message("a@corp-mail.org", language) for language in ("en", "it"))
     assert (english.subject, italian.subject) == ("Syna test e-mail", "Email di prova di Syna")
     assert "L&#x27;email funziona" in italian.html
-    assert "E-mail works" in english.text and "SMTP" in italian.text
+    assert "E-mail works" in english.text
+    assert "SMTP" in italian.text
 
 
 def test_initials_keep_the_same_color_for_the_same_person() -> None:
@@ -272,6 +274,102 @@ async def test_invitations_are_e_mailed_when_smtp_is_configured(
         json={"email": "new@example.com", "role": "viewer", "clearance_rank": 0},
     )
     assert reserved.json()["emailed"] is False
+
+
+async def invite(world: World, email: str = "new@corp-mail.org", **fields) -> dict:
+    response = await world.owner.client.post(
+        f"/workspaces/{world.acme}/invites",
+        json={"email": email, "role": "editor", "clearance_rank": 0, **fields},
+    )
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
+async def test_an_invitation_is_in_english_by_default(
+    db: AsyncSession, world: World, smtp: Outbox
+) -> None:
+    await world.owner.client.patch(f"/workspaces/{world.acme}", json={"icon": "🚀"})
+    created = await invite(world)
+    [job] = await invitation_jobs(db)
+    assert job["subject"] == "Olivia invited you to 🚀 Acme"
+    assert job["from_name"] == "Olivia Owner"
+    assert "Join 🚀 Acme" in job["html"]
+    assert ">OO<" in job["html"]
+    assert "invited you to work together" in job["text"]
+    assert "You will join as an editor" in job["text"]
+    assert "Accept the invitation →" in job["html"]
+    assert "Did not expect this e-mail?" in job["text"]
+    assert created["link"] in job["text"]
+    assert created["link"] in job["html"]
+    assert 'lang="en"' in job["html"]
+    assert "@media (prefers-color-scheme: dark)" in job["html"]
+    expires = datetime.fromisoformat(created["expires_at"])
+    assert f"The link works until {mail.format_date(expires, 'en')}." in job["text"]
+
+
+async def test_an_invitation_follows_the_invited_person_then_the_inviter(
+    api: Api, db: AsyncSession, world: World, smtp: Outbox
+) -> None:
+    await world.owner.client.patch("/auth/me", json={"language": "it"})
+    await world.owner.client.patch(f"/workspaces/{world.acme}", json={"icon": "🚀"})
+    created = await invite(world)
+    # Someone with an account who chose a language gets it, whatever the inviter chose.
+    english = await api.join(world.owner, world.other, "eng@corp-mail.org")
+    await english.client.patch("/auth/me", json={"language": "en"})
+    await invite(world, english.email.upper(), role="viewer")
+    italian = await api.join(world.owner, world.other, "ita@corp-mail.org")
+    await italian.client.patch("/auth/me", json={"language": "it"})
+    await invite(world, italian.email, role="viewer")
+    # An account that follows the browser has no language: the inviter's.
+    plain = await api.join(world.owner, world.other, "plain@corp-mail.org")
+    await invite(world, plain.email, role="viewer")
+    jobs = [job for job in await invitation_jobs(db) if "Acme" in job["subject"]]
+    first, second, third, fourth = jobs
+    assert first["subject"] == "Olivia ti ha invitato in 🚀 Acme"
+    assert "Entra in 🚀 Acme" in first["html"]
+    assert "ti ha invitato a lavorare insieme" in first["text"]
+    assert "Entrerai come editor" in first["text"]
+    assert "Accetta l&#x27;invito →" in first["html"]
+    expires = datetime.fromisoformat(created["expires_at"])
+    assert f"Il link vale fino al {mail.format_date(expires, 'it')}." in first["text"]
+    assert "Non ti aspettavi questa email?" in first["text"]
+    assert 'lang="it"' in first["html"]
+    assert second["subject"] == "Olivia invited you to 🚀 Acme"
+    assert "Entrerai come lettore" in third["text"]
+    assert fourth["subject"] == "Olivia ti ha invitato in 🚀 Acme"
+
+
+async def test_a_guest_invitation_says_what_a_guest_sees_and_escapes_names(
+    db: AsyncSession, world: World, smtp: Outbox
+) -> None:
+    renamed = await world.owner.client.patch(
+        "/auth/me", json={"name": "<b>Olivia</b> & Co", "language": "it"}
+    )
+    assert renamed.status_code == 200
+    await world.owner.client.patch(
+        f"/workspaces/{world.acme}", json={"name": "Acme <i>&</i>", "icon": "🚀"}
+    )
+    await world.owner.client.patch(f"/workspaces/{world.acme}/settings", json={"guests": "admins"})
+    channel = await create_channel(world.editor, world.general, "project-x")
+    response = await world.owner.client.post(
+        f"/workspaces/{world.acme}/guests",
+        json={"emails": ["gina@corp-mail.org"], "conversation_ids": [channel["id"]]},
+    )
+    assert response.status_code == 201, response.text
+    [job] = await invitation_jobs(db)
+    assert (
+        job["subject"] == "<b>Olivia</b> ti ha invitato ad alcune conversazioni di 🚀 Acme <i>&</i>"
+    )
+    assert "Entrerai come ospite" in job["text"]
+    assert "Vedrai solo le conversazioni a cui vieni aggiunto" in job["text"]
+    assert "ti ha invitato ad alcune conversazioni" in job["text"]
+    for raw in ("<b>Olivia</b>", "<i>&</i>"):
+        assert raw not in job["html"]
+    assert "&lt;b&gt;Olivia&lt;/b&gt; &amp; Co" in job["html"]
+    assert "Acme &lt;i&gt;&amp;&lt;/i&gt;" in job["html"]
+    # The sender name is sanitized when the message is built, the address stays.
+    message = mail._message(mail.Email(**job))
+    assert message["From"] == f"b Olivia /b & Co via Syna <{parseaddr(mail.sender())[1]}>"
 
 
 async def test_without_smtp_an_invitation_keeps_its_copyable_link(

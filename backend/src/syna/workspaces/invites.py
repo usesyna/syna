@@ -71,28 +71,145 @@ def invite_link(token: str) -> str:
     return f"{get_settings().public_base_url.rstrip('/')}/invite/{token}"
 
 
+_TEXT = {
+    "en": {
+        "subject": "{who} invited you to {workspace}",
+        "subject_guest": "{who} invited you to some conversations in {workspace}",
+        "someone": "Someone",
+        "line": "invited you to work together",
+        "line_guest": "invited you to join some conversations",
+        "title": "Join {workspace}",
+        "intro": (
+            "{workspace} uses Syna to keep pages, decisions and conversations in one place, "
+            "and to get answers with their sources cited."
+        ),
+        "preheader": "The team's pages, decisions and conversations, in one place.",
+        "action": "Accept the invitation →",
+        "note": "The link works until {date}. If the button does not work:",
+        "footer": (
+            "Did not expect this e-mail? You can ignore it: nothing happens unless you click."
+        ),
+        "roles": {
+            Role.OWNER: (
+                "You will join as an owner",
+                "You will be able to manage everything in {workspace}, people and settings "
+                "included.",
+            ),
+            Role.ADMIN: (
+                "You will join as an admin",
+                "You will be able to read and write, and to manage the people and settings "
+                "of {workspace}.",
+            ),
+            Role.EDITOR: (
+                "You will join as an editor",
+                "You will be able to read and write in the projects open to the whole workspace. "
+                "The rest is up to the admins of {workspace}.",
+            ),
+            Role.VIEWER: (
+                "You will join as a viewer",
+                "You will be able to read the projects open to the whole workspace. "
+                "The rest is up to the admins of {workspace}.",
+            ),
+            Role.GUEST: (
+                "You will join as a guest",
+                "You will only see the conversations you are added to, nothing else of "
+                "{workspace}.",
+            ),
+        },
+    },
+    "it": {
+        "subject": "{who} ti ha invitato in {workspace}",
+        "subject_guest": "{who} ti ha invitato ad alcune conversazioni di {workspace}",
+        "someone": "Qualcuno",
+        "line": "ti ha invitato a lavorare insieme",
+        "line_guest": "ti ha invitato ad alcune conversazioni",
+        "title": "Entra in {workspace}",
+        "intro": (
+            "{workspace} usa Syna per tenere pagine, decisioni e conversazioni in un posto solo, "
+            "e per avere risposte con le fonti citate."
+        ),
+        "preheader": "Pagine, decisioni e conversazioni del team, in un posto solo.",
+        "action": "Accetta l'invito →",
+        "note": "Il link vale fino al {date}. Se il bottone non funziona:",
+        "footer": (
+            "Non ti aspettavi questa email? Puoi ignorarla: senza il tuo clic non succede niente."
+        ),
+        "roles": {
+            Role.OWNER: (
+                "Entrerai come proprietario",
+                "Potrai gestire tutto in {workspace}, comprese le persone e le impostazioni.",
+            ),
+            Role.ADMIN: (
+                "Entrerai come amministratore",
+                "Potrai leggere e scrivere, e gestire le persone e le impostazioni di {workspace}.",
+            ),
+            Role.EDITOR: (
+                "Entrerai come editor",
+                "Potrai leggere e scrivere nei progetti aperti a tutto lo spazio di lavoro. "
+                "Il resto lo decide chi amministra {workspace}.",
+            ),
+            Role.VIEWER: (
+                "Entrerai come lettore",
+                "Potrai leggere i progetti aperti a tutto lo spazio di lavoro. "
+                "Il resto lo decide chi amministra {workspace}.",
+            ),
+            Role.GUEST: (
+                "Entrerai come ospite",
+                "Vedrai solo le conversazioni a cui vieni aggiunto, nient'altro di {workspace}.",
+            ),
+        },
+    },
+}
+
+
 def invitation_email(
-    invite: Invite, workspace: Workspace, inviter_name: str | None, link: str
+    invite: Invite,
+    workspace: Workspace,
+    inviter: User | None,
+    link: str,
+    *,
+    invitee_language: str | None = None,
 ) -> mail.Email:
-    """The invitation by e-mail, when SMTP is configured: the same link as the copyable one."""
-    who = inviter_name or "Someone"
-    if invite.role is Role.GUEST:
-        subject = f"{who} invited you to conversations in {workspace.name} on Syna"
-        what = f"{who} invited you to take part in some conversations of {workspace.name}."
-    else:
-        subject = f"{who} invited you to {workspace.name} on Syna"
-        what = f"{who} invited you to join the workspace {workspace.name}."
+    """The invitation by e-mail, when SMTP is configured: the same link as the copyable one.
+
+    In the language of the invited person when they have an account and chose one, otherwise
+    of the inviter, otherwise English.
+    """
+    language = mail.language_of(invitee_language, inviter.language if inviter else None)
+    text = _TEXT[language]
+    guest = invite.role is Role.GUEST
+    named = f"{workspace.icon} {workspace.name}" if workspace.icon else workspace.name
+    who = inviter.name.split()[0] if inviter and inviter.name.split() else text["someone"]
+    heading, allows = text["roles"][invite.role]
+    date = mail.format_date(invite.expires_at, language)
     return mail.compose(
         invite.email,
-        subject,
-        title=f"Join {workspace.name}",
-        paragraphs=[what, "Accept with the button below, or open the link in your browser."],
-        action=("Accept the invitation", link),
-        footer=(
-            f"The link works until {invite.expires_at:%d %B %Y}. "
-            "If you did not expect this e-mail, you can ignore it."
+        text["subject_guest" if guest else "subject"].format(who=who, workspace=named),
+        language=language,
+        title=text["title"].format(workspace=named),
+        preheader=text["preheader"],
+        sender=(
+            (mail.Person(inviter.name, str(inviter.id)), text["line_guest" if guest else "line"])
+            if inviter
+            else None
         ),
+        from_name=inviter.name if inviter else "",
+        paragraphs=[text["intro"].format(workspace=named)],
+        info=(heading, allows.format(workspace=named)),
+        action=(text["action"], link),
+        note=text["note"].format(date=date),
+        note_strong=date,
+        note_link=link,
+        footer=text["footer"],
     )
+
+
+async def _languages(session: AsyncSession, emails: Sequence[str]) -> dict[str, str | None]:
+    """The language chosen by the people among ``emails`` who already have an account."""
+    rows = await session.execute(
+        select(User.email, User.language).where(User.email.in_([email.lower() for email in emails]))
+    )
+    return dict(rows.tuples().all())
 
 
 def _already_member() -> ApiError:
@@ -182,7 +299,9 @@ async def create_invites(
             .where(WorkspaceMember.workspace_id == actor.workspace_id, User.email.in_(emails))
         )
     )
-    inviter_name = await session.scalar(select(User.name).where(User.id == actor.user_id))
+    inviter = await session.get(User, actor.user_id)
+    inviter_name = inviter.name if inviter else None
+    languages = await _languages(session, emails)
     expires_at = datetime.now(UTC) + timedelta(days=get_settings().invite_lifetime_days)
     result = InviteBulkResult(invites=[], skipped=[])
     for email in emails:
@@ -226,7 +345,10 @@ async def create_invites(
         )
         link = invite_link(token)
         emailed = await mail.enqueue(
-            session, invitation_email(invite, workspace, inviter_name, link)
+            session,
+            invitation_email(
+                invite, workspace, inviter, link, invitee_language=languages.get(email.lower())
+            ),
         )
         result.invites.append(
             InviteCreated(
@@ -302,14 +424,17 @@ async def regenerate_invite(
         target_id=invite.id,
         metadata={"email": invite.email},
     )
-    inviter_name = (
-        await session.scalar(select(User.name).where(User.id == invite.invited_by_id))
-        if invite.invited_by_id
-        else None
-    )
+    inviter = await session.get(User, invite.invited_by_id) if invite.invited_by_id else None
+    inviter_name = inviter.name if inviter else None
     link = invite_link(token)
     workspace = await session.get_one(Workspace, invite.workspace_id)
-    emailed = await mail.enqueue(session, invitation_email(invite, workspace, inviter_name, link))
+    languages = await _languages(session, [invite.email])
+    emailed = await mail.enqueue(
+        session,
+        invitation_email(
+            invite, workspace, inviter, link, invitee_language=languages.get(invite.email.lower())
+        ),
+    )
     return InviteCreated(
         **_invite_out(invite, inviter_name).model_dump(), token=token, link=link, emailed=emailed
     )
