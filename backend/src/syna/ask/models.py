@@ -159,3 +159,44 @@ class AskPreference(UpdatedAtMixin, Base):
     )
     # Whether the questions this person's answers could not cover feed knowledge health.
     log_questions: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
+
+
+class AskProposal(Base):
+    """A write the assistant proposed in an agent turn: nothing is written until the
+    person who asked confirms it (``syna.ask.proposals``).
+
+    ``arguments`` are those the tool will be called with, the level floor applied and
+    the person's edits included; ``preview`` is what the person was shown (where it
+    goes, at which level, who will read it); ``provenance`` is what the turn had read
+    (``Provenance.dump``), checked again at confirmation. ``turn_id`` is the id the turn
+    is saved with when it ends: a proposal is stored, and may be confirmed, before that.
+    """
+
+    __tablename__ = "ask_proposals"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('pending', 'applying', 'applied', 'discarded', 'expired', 'stale', "
+            "'failed')",
+            name="status",
+        ),
+        Index(None, "conversation_id", "created_at"),
+        Index(None, "turn_id"),
+    )
+
+    conversation_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("ask_conversations.id", ondelete="CASCADE")
+    )
+    turn_id: Mapped[uuid.UUID] = mapped_column(Uuid)
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    workspace_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("workspaces.id", ondelete="CASCADE"))
+    tool: Mapped[str] = mapped_column(String(64))
+    arguments: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    preview: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    provenance: Mapped[list[dict[str, Any]]] = mapped_column(JSONB)
+    # The highest level the turn had read in the workspace: what it writes takes at least it.
+    level_floor: Mapped[int | None] = mapped_column(Integer)
+    status: Mapped[str] = mapped_column(String(16), server_default=text("'pending'"))
+    # Applied: the ids, link and version of what was written; failed: the refusal's code.
+    result: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
