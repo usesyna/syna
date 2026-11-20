@@ -15,6 +15,7 @@ import { PasswordInput } from '@/components/PasswordInput'
 import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
 import { Callout } from '@/components/ui/Callout'
+import { Switch } from '@/components/ui/Checkbox'
 import { FormField } from '@/components/ui/FormField'
 import { Input, Select } from '@/components/ui/Input'
 import { useCurrentWorkspace } from '@/features/shell/WorkspaceContext'
@@ -62,7 +63,7 @@ export function ModelsPage() {
             models.data.map((slot) => (
               <SlotCard
                 // Saving changes the slot: start the form again from what was stored.
-                key={`${slot.slot}:${slot.source}:${slot.provider}:${slot.model}:${slot.base_url}:${slot.has_workspace_key}`}
+                key={`${slot.slot}:${slot.source}:${slot.provider}:${slot.model}:${slot.base_url}:${slot.has_workspace_key}:${slot.tools}`}
                 slot={slot}
               />
             ))
@@ -94,7 +95,7 @@ function SlotStatus({ slot }: { slot: ModelSlot }) {
   )
 }
 
-function SlotCard({ slot }: { slot: ModelSlot }) {
+export function SlotCard({ slot }: { slot: ModelSlot }) {
   const { t } = useTranslation('settings')
   const workspace = useCurrentWorkspace()
   const queryClient = useQueryClient()
@@ -106,6 +107,8 @@ function SlotCard({ slot }: { slot: ModelSlot }) {
   const [baseUrl, setBaseUrl] = useState(slot.base_url ?? '')
   const [model, setModel] = useState(slot.model ?? '')
   const [apiKey, setApiKey] = useState('')
+  // Saving replaces the slot whole: whether the model accepts tools is always sent back.
+  const [tools, setTools] = useState(slot.provider === 'openai_compatible' && slot.tools)
   const [showErrors, setShowErrors] = useState(false)
   const [result, setResult] = useState<TestResult | null>(null)
 
@@ -116,7 +119,8 @@ function SlotCard({ slot }: { slot: ModelSlot }) {
     provider !== (slot.provider ?? provider) ||
     url !== (slot.base_url ?? '') ||
     model.trim() !== (slot.model ?? '') ||
-    apiKey !== ''
+    apiKey !== '' ||
+    (provider === 'openai_compatible' && tools !== slot.tools)
 
   const refresh = (data: ModelSlot[]) => {
     queryClient.setQueryData(settingsKeys.models(workspace.id), data)
@@ -132,6 +136,7 @@ function SlotCard({ slot }: { slot: ModelSlot }) {
             model: model.trim(),
             base_url: url || null,
             api_key: apiKey || undefined,
+            tools: provider === 'openai_compatible' && tools,
           },
         }),
       ),
@@ -240,6 +245,19 @@ function SlotCard({ slot }: { slot: ModelSlot }) {
             onChange={(event) => setApiKey(event.target.value)}
           />
         </FormField>
+        {slot.slot === 'chat' && provider === 'openai_compatible' ? (
+          <div className="grid gap-1 sm:col-span-2">
+            <Switch
+              label={t('models.tools')}
+              checked={tools}
+              onCheckedChange={setTools}
+              aria-describedby={`${titleId}-tools`}
+            />
+            <p id={`${titleId}-tools`} className="text-sm text-fg-muted">
+              {t('models.toolsHelp')}
+            </p>
+          </div>
+        ) : null}
         <div className="flex flex-wrap items-center gap-2 sm:col-span-2">
           <Button type="submit" variant="primary" loading={save.isPending} disabled={!dirty}>
             {t('models.save')}

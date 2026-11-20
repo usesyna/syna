@@ -212,6 +212,8 @@
     "apiKeyHelp": "Leave it empty to use the server's key for this provider, if there is one.",
     "apiKeyKept": "A key is saved for this workspace. Leave the field empty to keep it.",
     "apiKeySaved": "Saved, hidden",
+    "tools": "Tool use (agent mode)",
+    "toolsHelp": "The model can call tools (function calling). Ask Syna needs this to answer in agent mode: turn it on only if the model supports it.",
     "save": "Save",
     "test": "Test",
     "reset": "Use the server default",
