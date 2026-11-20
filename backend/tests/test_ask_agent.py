@@ -14,7 +14,7 @@ from collections.abc import Callable
 import httpx2
 import pytest
 from pydantic import SecretStr
-from sqlalchemy import func, select, update
+from sqlalchemy import func, null, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.ask import agent as ask_agent
@@ -1326,6 +1326,141 @@ async def test_an_answer_keeps_the_level_it_was_written_from(
     assert (page.json()["level_floor"], page.json()["arguments"]["level_rank"]) == (20, 20)
     assert task.status_code == 422, task.text
     assert task.json()["params"]["reason"] == "level"
+
+
+async def test_an_answer_keeps_the_private_audience_it_was_read_in(
+    db: AsyncSession, world: World, agent: ScriptedAgent
+) -> None:
+    """An answer written from a private channel is not saved where the whole project reads
+    it once the channel is made public: it keeps the audience it was read in."""
+    from syna.messaging.models import Conversation
+
+    channel = await create_channel(world.editor, world.general, "board", is_private=True)
+    message = await post(world.editor, channel, "Northwind merger in March")
+    agent.script = [
+        ("", [("get_message", {"message_id": message["id"]})]),
+        "The merger is in March [1].",
+    ]
+    result = _result(
+        await ask_stream(world.editor.client, "When is the merger?", workspace_id=world.acme)
+    )
+    assert result["outcome"] == "answered"
+    await db.execute(
+        update(Conversation)
+        .where(Conversation.id == uuid.UUID(channel["id"]))
+        .values(is_private=False)
+    )
+    await db.commit()
+
+    response = await _act(world.editor, result, action="save_page", project_id=world.general)
+
+    assert response.status_code == 422, response.text
+    assert response.json()["code"] == "ask.action_refused"
+    assert response.json()["params"]["reason"] == "private_audience"
+
+
+async def test_an_answer_read_in_a_private_project_keeps_it_once_it_is_opened(
+    db: AsyncSession, world: World, agent: ScriptedAgent
+) -> None:
+    """In answer mode too: an answer written from a private project, opened to the workspace
+    since, is not saved where the workspace reads it."""
+    from syna.workspaces.models import Project, ProjectVisibility
+
+    await note(db, world.admin, world.secret, "Falcon nesting", NEST, level_rank=0)
+    await run_jobs()
+    result = _result(
+        await ask_stream(world.admin.client, QUESTION, workspace_id=world.acme, mode="answer")
+    )
+    assert (result["mode"], result["outcome"]) == ("answer", "answered")
+    [stored] = (await db.get_one(AskTurn, uuid.UUID(result["id"]))).provenance or []
+    assert (stored["project_id"], stored["project_private"]) == (world.secret, True)
+    await db.execute(
+        update(Project)
+        .where(Project.id == uuid.UUID(world.secret))
+        .values(visibility=ProjectVisibility.WORKSPACE)
+    )
+    await db.commit()
+
+    response = await _act(world.admin, result, action="save_page", project_id=world.general)
+
+    assert response.status_code == 422, response.text
+    assert response.json()["code"] == "ask.action_refused"
+    assert response.json()["params"]["reason"] == "changed"
+
+
+async def _saved_before_provenance(db: AsyncSession, result: dict) -> None:
+    """Make a saved turn look like one saved before where its sources were read was kept."""
+    await db.execute(
+        update(AskTurn).where(AskTurn.id == uuid.UUID(result["id"])).values(provenance=null())
+    )
+    await db.commit()
+
+
+async def test_an_answer_saved_before_its_provenance_was_kept_takes_no_action(
+    db: AsyncSession, world: World, agent: ScriptedAgent
+) -> None:
+    """Nobody can tell how far the sources of a turn saved before that was kept were read: an
+    answer written from a private project, opened since, is not saved where the workspace
+    reads it, nor anywhere else."""
+    from syna.workspaces.models import Project, ProjectVisibility
+
+    await note(db, world.admin, world.secret, "Falcon nesting", NEST, level_rank=0)
+    await run_jobs()
+    agent.script = [("", [("search", {"query": "falcon nest"})]), _search_then_cite]
+    result = _result(await ask_stream(world.admin.client, QUESTION, workspace_id=world.acme))
+    assert result["outcome"] == "answered"
+    await _saved_before_provenance(db, result)
+    await db.execute(
+        update(Project)
+        .where(Project.id == uuid.UUID(world.secret))
+        .values(visibility=ProjectVisibility.WORKSPACE)
+    )
+    await db.commit()
+
+    page = await _act(world.admin, result, action="save_page", project_id=world.general)
+    fact = await _act(world.admin, result, action="add_fact")
+
+    for response in (page, fact):
+        assert response.status_code == 409, response.text
+        assert response.json()["code"] == "ask.answer_provenance_unknown"
+    assert list(await db.scalars(select(AskProposal))) == []
+
+
+@pytest.mark.parametrize("mode", ["agent", "answer"])
+async def test_a_follow_up_of_an_answer_without_provenance_takes_no_action(
+    db: AsyncSession, world: World, agent: ScriptedAgent, mode: str
+) -> None:
+    """A follow-up written from such an answer carries the same uncertainty."""
+    await note(db, world.admin, world.secret, "Falcon nesting", NEST, level_rank=0)
+    await run_jobs()
+    agent.script = [("", [("search", {"query": "falcon nest"})]), _search_then_cite]
+    first = _result(
+        await ask_stream(world.admin.client, QUESTION, workspace_id=world.acme, mode=mode)
+    )
+    assert first["outcome"] == "answered"
+    await _saved_before_provenance(db, first)
+
+    agent.script = [("", [("search", {"query": "falcon nest"})]), _search_then_cite]
+    # Answer mode searches the follow-up made standalone from the earlier answer.
+    agent.fake.rewrite = QUESTION
+    follow_up = _result(
+        await ask_stream(
+            world.admin.client,
+            "And where exactly?",
+            conversation_id=first["conversation_id"],
+            mode=mode,
+        )
+    )
+    assert (follow_up["mode"], follow_up["outcome"]) == (mode, "answered")
+    if mode == "agent":
+        assert "It nests on the north tower" in json.dumps(agent.requests[-1]["messages"])
+    turn = await db.get_one(AskTurn, uuid.UUID(follow_up["id"]), populate_existing=True)
+    assert turn.provenance is None
+
+    response = await _act(world.admin, follow_up, action="save_page", project_id=world.secret)
+
+    assert response.status_code == 409, response.text
+    assert response.json()["code"] == "ask.answer_provenance_unknown"
 
 
 async def test_a_new_proposal_is_shown_through_the_checks_of_every_proposal(

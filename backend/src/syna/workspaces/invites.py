@@ -466,6 +466,13 @@ async def accept_invite(session: AsyncSession, invite: Invite, user: User) -> No
             "invite.email_mismatch",
             "This invite was sent to a different email address",
         )
+    # Someone joining waits for a write of the assistant that holds who reads the workspace's
+    # content (``syna.ask.proposals``), or it waits for them.
+    await session.execute(
+        select(Workspace.id)
+        .where(Workspace.id == invite.workspace_id)
+        .with_for_update(key_share=True)
+    )
     already_member = await session.scalar(
         select(WorkspaceMember.id).where(
             WorkspaceMember.workspace_id == invite.workspace_id, WorkspaceMember.user_id == user.id

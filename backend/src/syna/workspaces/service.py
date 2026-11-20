@@ -935,12 +935,11 @@ def _project_member_out(member: ProjectMember, user: User) -> ProjectMemberOut:
     return ProjectMemberOut(user_id=user.id, email=user.email, name=user.name, role=member.role)
 
 
-async def _get_project_member(
-    session: AsyncSession, actor: ProjectAccess, user_id: uuid.UUID
-) -> ProjectMember:
-    """The member, after their membership of the workspace is locked: what acts for them in
-    a conversation share-locks it first (``syna.messaging.access.lock_person``), so a change
-    of what they reach waits for it, or it for the change."""
+async def _lock_membership(session: AsyncSession, actor: ProjectAccess, user_id: uuid.UUID) -> None:
+    """Lock the person's membership of the workspace before what they reach changes: what
+    acts for them in a conversation (``syna.messaging.access.lock_person``) and a write of
+    the assistant that must not gain readers (``syna.ask.proposals``) share-lock it first,
+    so a change of what they reach waits for it, or it for the change."""
     await session.execute(
         select(WorkspaceMember.id)
         .where(
@@ -949,6 +948,13 @@ async def _get_project_member(
         )
         .with_for_update(key_share=True)
     )
+
+
+async def _get_project_member(
+    session: AsyncSession, actor: ProjectAccess, user_id: uuid.UUID
+) -> ProjectMember:
+    """The member, after their membership of the workspace is locked (:func:`_lock_membership`)."""
+    await _lock_membership(session, actor, user_id)
     project_id = actor.project_id
     member = await session.scalar(
         select(ProjectMember).where(
@@ -982,6 +988,7 @@ async def _record_project_member(
 async def add_project_member(
     session: AsyncSession, actor: ProjectAccess, user_id: uuid.UUID, role: Role | None
 ) -> ProjectMemberOut:
+    await _lock_membership(session, actor, user_id)
     user = await session.scalar(
         select(User)
         .join(WorkspaceMember, WorkspaceMember.user_id == User.id)

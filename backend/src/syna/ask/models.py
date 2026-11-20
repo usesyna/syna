@@ -104,6 +104,11 @@ class AskTurn(Base):
     # short summary of its arguments, an outcome code and the content rows it gave the
     # model (``{"kind", "id"}``), never what they contain.
     steps: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, server_default=text("'[]'"))
+    # Where every content row the answer depends on was when it was read: its level, the
+    # private audience it was restricted to and whether its project was private
+    # (``syna.ask.provenance.Provenance.dump``). What is made of the answer later goes
+    # nowhere more people read than could then. Null for a turn saved before it was kept.
+    provenance: Mapped[list[dict[str, Any]] | None] = mapped_column(JSONB(none_as_null=True))
 
 
 class AskUnanswered(Base):

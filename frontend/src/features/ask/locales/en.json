@@ -232,7 +232,8 @@
     "addFact": "Add as a fact",
     "failed": "This answer could not be saved",
     "unavailable": "This answer relies on something you can no longer read in full.",
-    "refused": "It cannot go there without letting more people read what the answer was written from."
+    "refused": "It cannot go there without letting more people read what the answer was written from.",
+    "provenanceUnknown": "This answer was saved before Syna kept who could read its sources. Ask again to save the new answer."
   },
   "sources": {
     "title": "Sources",

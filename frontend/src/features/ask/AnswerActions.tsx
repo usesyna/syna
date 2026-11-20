@@ -61,6 +61,9 @@ export function AnswerActions({ turn, target }: { turn: AskTurn; target: AnswerA
     if (isApiError(error) && error.code === 'ask.answer_unavailable') {
       return t('answerActions.unavailable')
     }
+    if (isApiError(error) && error.code === 'ask.answer_provenance_unknown') {
+      return t('answerActions.provenanceUnknown')
+    }
     if (isApiError(error) && error.code === 'ask.action_refused') return t('answerActions.refused')
     return errorMessage(error)
   }

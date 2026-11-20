@@ -167,8 +167,10 @@ export interface paths {
      *     session only (403 `auth.session_required`).
      *
      *     Refusals: 409 `ask.answer_unavailable` (not an answer, or one the asker no longer reads
-     *     entirely), 422 `ask.action_invalid` (`params.field`), `ask.action_refused` (`params.code`:
-     *     the target cannot be written, or would widen who reads the sources).
+     *     entirely), `ask.answer_provenance_unknown` (an answer saved before where its sources were
+     *     read was kept with it, or a follow-up written from one), 422 `ask.action_invalid`
+     *     (`params.field`), `ask.action_refused` (`params.code`: the target cannot be written, or
+     *     would widen who read the sources when the answer was written).
      */
     post: operations['act_on_ask_answer']
     delete?: never

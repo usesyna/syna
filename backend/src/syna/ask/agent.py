@@ -388,6 +388,9 @@ class AgentTurn:
     model: str | None = None
     sent_rank: int = 0
     history_rank: int = 0
+    # An earlier answer given to the model was saved before where its sources were read was
+    # kept: neither is this turn's (``AskResult.provenance`` None).
+    provenance_unknown: bool = False
     # The text of the current round shown so far, for a stopped turn.
     written: str = ""
 
@@ -407,6 +410,7 @@ class AgentTurn:
             "ceiling_limited": self.ceiling_limited,
             "model": self.model,
             "steps": tuple(self.steps),
+            "provenance": None if self.provenance_unknown else tuple(self.held.dump()),
         }
 
     def _withheld(self) -> AskResult:
@@ -481,7 +485,7 @@ class AgentTurn:
         """The earlier questions, and the answers this workspace's model may be given again."""
         turns = list(self.history)[-MAX_HISTORY_TURNS:]
         ids = {row_id for turn in turns if turn.answer for row_id in turn.item_ids}
-        private = await private_projects(self.session, self.workspace_id)
+        private = await private_projects(self.session, self.principal.user_id)
         rows = await readable_by_id(self.session, self.principal, ids, in_trash=True)
         ceiling = await self._ceiling()
         lines = []
@@ -494,7 +498,9 @@ class AgentTurn:
                 or (ceiling is not None and turn.level_rank > ceiling)
             ):
                 continue
-            read = Provenance()
+            # Where the earlier turn read what it was written from, when it kept it: a source
+            # keeps where it was first read.
+            read = Provenance.load(turn.provenance or ())
             read.add(*(rows[row_id] for row_id in turn.item_ids))
             sendable = await within_ceiling(self.session, read, self.workspace_id)
             if sendable.left_out:
@@ -502,6 +508,7 @@ class AgentTurn:
             for source in marked(read, private).sources.values():
                 self.held.note(source)
             self.history_rank = max(self.history_rank, turn.level_rank, sendable.level_rank)
+            self.provenance_unknown = self.provenance_unknown or turn.provenance is None
             lines.append(f"Answer: {_CITATIONS.sub('', turn.answer).strip()}")
         return lines
 

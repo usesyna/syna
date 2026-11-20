@@ -1,6 +1,7 @@
 """Writes the assistant proposes in agent mode: nothing is written until the person
 confirms, and everything is checked again when they do (``syna.ask.proposals``)."""
 
+import asyncio
 import dataclasses
 import uuid
 from datetime import UTC, datetime, timedelta
@@ -20,10 +21,12 @@ from syna.memory import service as memory
 from syna.memory.models import MemoryItem
 from syna.messaging.models import ConversationMember, Message, NotifyLevel
 from syna.pages.models import Page, PageRevision, PageRevisionAgent
+from syna.permissions import UNLIMITED_CLEARANCE, ProjectAccess, Role, WorkspaceAccess
 from syna.whiteboards.models import Whiteboard
+from syna.workspaces import service as workspaces
 from syna.workspaces.models import Project, ProjectVisibility
 
-from .conftest import Actor, Api, World
+from .conftest import Actor, Api, World, wait_until_blocked
 from .database_support import create_database, create_row
 from .messaging import create_channel, open_direct, post
 from .test_pages import create as create_page
@@ -720,6 +723,115 @@ async def test_a_message_derived_from_a_project_keeps_it_from_turning_private_un
 
     assert response.status_code == 200, response.text
     assert probed == ["locked"]
+
+
+async def test_a_project_member_added_as_the_write_is_stored_waits_for_it_or_stops_it(
+    db: AsyncSession, world: World
+) -> None:
+    """Who reads the target stays as the write compared it until the write commits: a project
+    membership added in the same instant either waits for the write or is seen by it. Here
+    it is added first and held open: the write waits for it, then sees one more reader and
+    stores nothing."""
+    conversation = await _conversation(db, world.admin, world.acme)
+    proposed = await _propose(
+        world.admin,
+        conversation,
+        "create_page",
+        {"project_id": world.secret, "title": "Board notes", "level_rank": 10},
+    )
+    manager = ProjectAccess(
+        world.owner.id,
+        uuid.UUID(world.acme),
+        uuid.UUID(world.secret),
+        Role.OWNER,
+        UNLIMITED_CLEARANCE,
+    )
+    async with SessionLocal() as adding:
+        await workspaces.add_project_member(adding, manager, world.editor.id, None)
+        applying = asyncio.create_task(_apply(world.admin, conversation, proposed.proposal.id))
+        await wait_until_blocked(applying)
+        assert not applying.done()
+        await adding.commit()
+    response = await applying
+
+    assert response.status_code == 409, response.text
+    assert response.json()["code"] == "ask.proposal_outdated"
+    assert (await _stored(db, proposed.proposal.id)).status == "stale"
+    assert await _page_ids(db, "Board notes") == []
+
+
+async def test_a_clearance_raised_as_the_write_is_stored_waits_for_it_or_stops_it(
+    db: AsyncSession, world: World
+) -> None:
+    """A clearance raised in the same instant as the write, held open: the write waits for
+    it, then sees the reader it adds and stores nothing."""
+    conversation = await _conversation(db, world.editor, world.acme)
+    proposed = await _propose(
+        world.editor,
+        conversation,
+        "create_page",
+        {"project_id": world.general, "title": "Launch plan", "level_rank": 10},
+    )
+    owner = WorkspaceAccess(world.owner.id, uuid.UUID(world.acme), Role.OWNER, UNLIMITED_CLEARANCE)
+    async with SessionLocal() as raising:
+        await workspaces.update_member(
+            raising, owner, world.viewer.id, role=None, clearance_rank=10, status=None
+        )
+        applying = asyncio.create_task(_apply(world.editor, conversation, proposed.proposal.id))
+        await wait_until_blocked(applying)
+        assert not applying.done()
+        await raising.commit()
+    response = await applying
+
+    assert response.status_code == 409, response.text
+    assert response.json()["code"] == "ask.proposal_outdated"
+    assert await _page_ids(db, "Launch plan") == []
+
+
+async def test_a_member_added_after_the_write_took_its_locks_waits_for_it(
+    db: AsyncSession, world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The other way round: the write holds who reads the target, and a project membership
+    added meanwhile waits until the write is stored, with the readers it confirmed."""
+    from syna.mcp import tools
+
+    conversation = await _conversation(db, world.admin, world.acme)
+    proposed = await _propose(
+        world.admin,
+        conversation,
+        "create_page",
+        {"project_id": world.secret, "title": "Board notes", "level_rank": 10},
+    )
+    manager = ProjectAccess(
+        world.owner.id,
+        uuid.UUID(world.acme),
+        uuid.UUID(world.secret),
+        Role.OWNER,
+        UNLIMITED_CLEARANCE,
+    )
+    spec = tools.TOOLS["create_page"]
+    adding: list[asyncio.Task] = []
+
+    async def add_then_write(call, args):
+        async def add() -> None:
+            async with SessionLocal() as session:
+                await workspaces.add_project_member(session, manager, world.editor.id, None)
+                await session.commit()
+
+        adding.append(asyncio.create_task(add()))
+        await wait_until_blocked(adding[0])
+        assert not adding[0].done()
+        return await spec.handler(call, args)
+
+    monkeypatch.setitem(
+        tools.TOOLS, "create_page", dataclasses.replace(spec, handler=add_then_write)
+    )
+
+    response = await _apply(world.admin, conversation, proposed.proposal.id)
+    await adding[0]
+
+    assert response.status_code == 200, response.text
+    assert len(await _page_ids(db, "Board notes")) == 1
 
 
 # --- What the person may change -----------------------------------------------------------

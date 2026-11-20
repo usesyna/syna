@@ -43,7 +43,7 @@ from collections.abc import Collection, Iterable
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
-from sqlalchemy import or_, select
+from sqlalchemy import Select, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import llm, permissions
@@ -70,7 +70,7 @@ from syna.search import service as search
 from syna.storage.models import Attachment
 from syna.whiteboards import service as whiteboards
 from syna.whiteboards.models import Whiteboard
-from syna.workspaces.models import Project, ProjectVisibility, Workspace
+from syna.workspaces.models import Project, ProjectVisibility, Workspace, WorkspaceMember
 from syna.workspaces.settings import get_settings
 
 __all__ = [
@@ -90,6 +90,7 @@ __all__ = [
     "place_of_page",
     "place_of_whiteboard",
     "private_projects",
+    "private_projects_of",
     "readable_by_id",
     "readable_rows",
     "recheck",
@@ -246,17 +247,22 @@ class Provenance:
         return provenance
 
 
-async def private_projects(session: AsyncSession, workspace_id: uuid.UUID) -> frozenset[uuid.UUID]:
-    """The private projects of a workspace, read before what is read in them: content read
-    after it in one of them was read while it was private (:func:`marked`)."""
-    return frozenset(
-        await session.scalars(
-            select(Project.id).where(
-                Project.workspace_id == workspace_id,
-                Project.visibility == ProjectVisibility.PRIVATE,
-            )
-        )
+def private_projects_of(user_id: uuid.UUID) -> Select[tuple[uuid.UUID]]:
+    """The private projects of every workspace the person belongs to: every project they may
+    read, whichever workspace a turn reads it in."""
+    return select(Project.id).where(
+        Project.workspace_id.in_(
+            select(WorkspaceMember.workspace_id).where(WorkspaceMember.user_id == user_id)
+        ),
+        Project.visibility == ProjectVisibility.PRIVATE,
     )
+
+
+async def private_projects(session: AsyncSession, user_id: uuid.UUID) -> frozenset[uuid.UUID]:
+    """The private projects the person may read in (:func:`private_projects_of`), read before
+    what is read in them: content read after it in one of them was read while it was private
+    (:func:`marked`)."""
+    return frozenset(await session.scalars(private_projects_of(user_id)))
 
 
 def marked(provenance: Provenance, private: Collection[uuid.UUID]) -> Provenance:
