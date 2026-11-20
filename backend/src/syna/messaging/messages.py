@@ -255,8 +255,20 @@ async def require_message(
     session: AsyncSession, principal: Principal, message_id: uuid.UUID
 ) -> tuple[Message, ConversationAccess]:
     """A message of a conversation the caller can read; 404 otherwise (also for a bot and
-    what is not for bots)."""
-    message = await session.get(Message, message_id)
+    what is not for bots).
+
+    The message is read with its conversation in one statement, both as they are then (a
+    message already in the session is read again): where its text is kept is the place it
+    was read at, which a change made right after cannot pair with older text."""
+    found = (
+        await session.execute(
+            select(Message, Conversation)
+            .join(Conversation, Conversation.id == Message.conversation_id)
+            .where(Message.id == message_id)
+            .execution_options(populate_existing=True)
+        )
+    ).one_or_none()
+    message = found.Message if found is not None else None
     access = await get_access(session, principal, message.conversation_id) if message else None
     if message is None or access is None:
         raise _not_found()

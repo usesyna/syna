@@ -907,6 +907,39 @@ async def test_a_message_found_counts_at_the_level_its_conversation_had_then(
     assert "Northwind" not in json.dumps(agent.requests)
 
 
+async def test_a_message_read_counts_at_the_level_its_conversation_had_then(
+    world: World, agent: ScriptedAgent, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A message is read with where it is: a channel lowered and the message emptied between
+    reading the message and checking access leaves it at the level it was read at."""
+    from syna.messaging import messages as messaging_messages
+    from syna.messaging.models import Conversation, Message
+
+    channel = await create_channel(world.admin, world.general, "deals", level_rank=20)
+    message = await post(world.admin, channel, "Northwind acquisition planned")
+    await _ceiling(world)
+    original = messaging_messages.get_access
+
+    async def lowered_first(*args, **kwargs):
+        async with SessionLocal() as session:
+            await session.execute(
+                update(Conversation)
+                .where(Conversation.id == uuid.UUID(channel["id"]))
+                .values(level_rank=0)
+            )
+            await session.execute(
+                update(Message).where(Message.id == uuid.UUID(message["id"])).values(body="")
+            )
+            await session.commit()
+        return await original(*args, **kwargs)
+
+    monkeypatch.setattr(messaging_messages, "get_access", lowered_first)
+
+    await _left_out(agent, world.admin, world.acme, ("get_message", {"message_id": message["id"]}))
+
+    assert "Northwind" not in json.dumps(agent.requests)
+
+
 # --- When agent mode does not run ---------------------------------------------------------------
 
 
