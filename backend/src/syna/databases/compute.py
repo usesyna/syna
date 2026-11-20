@@ -30,7 +30,7 @@ error ``too_large``, and so is every cell reading it.
 
 import uuid
 from collections.abc import Iterable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 from typing import Any
 
@@ -234,6 +234,30 @@ def output_size(value: Any) -> int:
 
 def _too_large() -> FormulaError:
     return FormulaError("Too large to compute", code=TOO_LARGE)
+
+
+@dataclass
+class Used:
+    """What a computation for one reader was made from, for a caller that passes on what an
+    answer depends on (the assistant's provenance): every readable row it read the values
+    of or counted, with its project and level as read. Rows hidden from the reader are
+    never in it, since nothing of them reaches the answer."""
+
+    rows: dict[uuid.UUID, tuple[uuid.UUID, int]] = field(default_factory=dict)
+
+    def take(self, computer: "Computer") -> None:
+        """The rows the computer read: those shown, related, rolled up or filtered on."""
+        for row in computer.rows.values():
+            if isinstance(row, RowData):
+                self.rows[row.id] = (row.project_id, row.level_rank)
+
+    async def count(self, session: AsyncSession, matching: Select) -> None:
+        """The rows a total, a group count or a calculation counts."""
+        counted = matching.subquery()
+        for row in await session.execute(
+            select(counted.c.id, counted.c.project_id, counted.c.level_rank)
+        ):
+            self.rows[row.id] = (row.project_id, row.level_rank)
 
 
 class Computer:

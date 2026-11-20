@@ -530,8 +530,9 @@ class AgentTurn:
         return rows
 
     def _behind(self, computed: dict[tuple[type, Any], dict[str, Any]]) -> list[Source]:
-        """The rows of a database a result was computed from, where they were when it was
-        computed: a row lowered since still counts at the level it was read at."""
+        """The rows of a database a result was made from without showing them (counted,
+        related, rolled up), where they were when it was computed: a row lowered since still
+        counts at the level it was read at."""
         return [
             Source(
                 SourceKind.PAGE,

@@ -59,7 +59,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from syna.auth.models import User
 from syna.databases import formula
 from syna.databases.access import DatabaseAccess, Reader, not_found
-from syna.databases.compute import Computer, RowData, row_from, rows_select
+from syna.databases.compute import Computer, RowData, Used, row_from, rows_select
 from syna.databases.formula import FormulaError
 from syna.databases.models import DatabaseRow, DatabaseView
 from syna.databases.properties import (
@@ -1006,15 +1006,19 @@ async def query(
     spec: QuerySpec,
     *,
     now: datetime | None = None,
+    used: Used | None = None,
 ) -> QueryResult:
     """Run a view, or an ad-hoc filter and sorts, over the rows the caller can read.
 
     Returns one page of rows with their cells (formulas and rollups computed),
     the number of matching rows, the group counts when the rows are grouped,
-    and the names of the people the cells show.
+    and the names of the people the cells show. ``used`` receives the rows all of it
+    was made from: those counted, shown, related, rolled up or filtered on.
     """
     compiled = await plan(session, principal, found, spec, now=now)
     schema, computer, matching = compiled.schema, compiled.computer, compiled.matching
+    if used is not None:
+        await used.count(session, matching)
     groups = None
     if compiled.group_prop is not None:
         groups = await groups_of(session, computer, matching, compiled.group_prop, compiled.config)
@@ -1042,6 +1046,8 @@ async def query(
     computer.remember(rows)
     await computer.prepare(rows, schema)
     output = [row_json(row, await computer.cells(row, schema)) for row in rows]
+    if used is not None:
+        used.take(computer)
     return QueryResult(
         rows=output,
         users={str(user): name for user, name in computer.users.items()},

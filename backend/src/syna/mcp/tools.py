@@ -32,6 +32,7 @@ from syna.ask import service as ask_service
 from syna.auth.principal import still_valid
 from syna.databases import access as database_access
 from syna.databases import rows as database_rows
+from syna.databases.compute import Used
 from syna.databases.properties import Schema
 from syna.mcp import content
 from syna.mcp.authorization import Authorization
@@ -316,6 +317,16 @@ async def _readable_pages(
         pages.visible_pages(principal).where(Page.id.in_(page_ids), Page.trashed_at.is_(None))
     )
     return {row.Page.id: row.Page for row in rows}
+
+
+def depend_on(call: Call, used: Used, workspace_id: uuid.UUID) -> None:
+    """Note the rows of databases an answer was made from (counted, shown, related, rolled
+    up), where they were when read: what the assistant holds the answer at. A relation
+    stays inside its workspace."""
+    for row_id, (project_id, level_rank) in used.rows.items():
+        call.authorization.depend(
+            Page, row_id, workspace_id=workspace_id, project_id=project_id, level_rank=level_rank
+        )
 
 
 def _revoked(call: Call) -> ToolError:

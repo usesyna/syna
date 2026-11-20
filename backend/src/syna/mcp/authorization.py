@@ -179,6 +179,9 @@ class Authorization:
     rechecks: list[tuple[Select[Any], frozenset[tuple[Any, ...]], Refusal]] = field(
         default_factory=list
     )
+    # (class, primary key) -> where a row an answer was computed from was when it was read
+    # (a row counted, related or rolled up): what the answer depends on, never compared.
+    depends: dict[_Key, _Values] = field(default_factory=dict)
     # Checks of the call's own, run last by every final check; they refuse by raising.
     guards: list[Callable[[], Awaitable[None]]] = field(default_factory=list)
 
@@ -252,6 +255,12 @@ class Authorization:
         ``query``, which applies the person's access as it is when it runs, reads exactly
         ``rows`` with the final check."""
         self.rechecks.append((query, frozenset(rows), refusal))
+
+    def depend(self, cls: type, identity: Any, **access: Any) -> None:
+        """Note a row an answer was computed from without showing it, with where it was
+        when read: what the assistant holds it at. Changes of it are told apart by the
+        fingerprints of :meth:`fingerprint`, not here."""
+        self.depends[(cls, (identity,))] = access
 
     def guard(self, check: Callable[[], Awaitable[None]]) -> None:
         """Run ``check`` with every final check from now on: right before a write is stored

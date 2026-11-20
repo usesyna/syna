@@ -99,28 +99,12 @@ def _invalid_arguments(exc: ValidationError) -> tools.ToolError:
 def _shown(call: tools.Call) -> frozenset[tuple[type, Any]]:
     """The rows read again by id before the result left: content it shows unloaded."""
     shown: set[tuple[type, Any]] = set()
-    for query, rows, refusal in call.authorization.rechecks:
+    for query, rows, _ in call.authorization.rechecks:
         [*columns] = query.column_descriptions
-        if refusal == "busy" or len(columns) != 1:
-            continue
-        if columns[0]["name"] != "id" or columns[0]["entity"] is None:
+        if len(columns) != 1 or columns[0]["name"] != "id" or columns[0]["entity"] is None:
             continue
         shown.update((columns[0]["entity"], (row[0],)) for row in rows)
     return frozenset(shown)
-
-
-def _computed(call: tools.Call) -> Loaded:
-    """The rows an answer was computed from (``Authorization.fingerprint``, whose change
-    answers ``server.busy``), with the columns read with their ids: where they were then."""
-    computed: Loaded = {}
-    for query, rows, refusal in call.authorization.rechecks:
-        [first, *rest] = query.column_descriptions
-        if refusal != "busy" or first["name"] != "id" or first["entity"] is None:
-            continue
-        names = [column["name"] for column in rest]
-        for row in rows:
-            computed[(first["entity"], (row[0],))] = dict(zip(names, row[1:], strict=True))
-    return computed
 
 
 async def _refusal_unless_revoked(call: tools.Call, refusal: tools.ToolError) -> tools.ToolError:
@@ -206,7 +190,7 @@ async def invoke(
             outcome, error = call.committed[-1], None
         loaded = dict(call.authorization.loaded)
         shown = _shown(call) if error is None else frozenset()
-        computed = _computed(call) if error is None else {}
+        computed = dict(call.authorization.depends)
         await session.commit()
         if principal.token_id is not None:
             # After the commit, in a transaction of its own: calls with one token hold

@@ -630,6 +630,38 @@ async def test_a_row_lowered_after_it_was_counted_counts_at_its_level_then(
     assert "2 rows" not in json.dumps(agent.requests)
 
 
+async def test_rows_an_answer_was_not_made_from_do_not_leave_it_out(
+    db: AsyncSession, world: World, agent: ScriptedAgent
+) -> None:
+    """Only the rows a result was made from count: a row of a related database that nothing
+    shown relates to stays out of it, whatever its level."""
+    deals = await create_database(world.admin, world.general, "Deals", level_rank=0)
+    deal = await create_row(world.admin, deals, "Renewal with Acme")
+    secret = await create_row(world.admin, deals, "Merger with Northwind")
+    await db.execute(update(Page).where(Page.id == uuid.UUID(secret["id"])).values(level_rank=20))
+    await db.commit()
+    tasks = await create_database(world.admin, world.general, "Tasks", level_rank=0)
+    relation = await add_property(world.admin, tasks, "Deal", "relation", database_id=deals["id"])
+    task = await create_row(world.admin, tasks, "Prepare the call")
+    await update_row(world.admin, task, {relation["id"]: [deal["id"]]})
+    await _ceiling(world)
+
+    def cite(body: dict) -> Reply:
+        [result] = tool_results(body)
+        assert "Renewal with Acme" in result
+        return "The call is about the renewal [1]."
+
+    agent.script = [("", [("query_database", {"database_id": tasks["id"]})]), cite]
+    result = _result(await ask_stream(world.admin.client, "What is next?", workspace_id=world.acme))
+
+    assert result["outcome"] == "answered"
+    assert "Northwind" not in json.dumps(agent.requests)
+    stored = await db.get_one(AskTurn, uuid.UUID(result["id"]))
+    held = {str(row_id) for row_id in stored.item_ids}
+    assert {task["id"], deal["id"]} <= held
+    assert secret["id"] not in held
+
+
 # --- When agent mode does not run ---------------------------------------------------------------
 
 
