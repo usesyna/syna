@@ -25,6 +25,7 @@ import { useCurrentWorkspace } from '@/features/shell/WorkspaceContext'
 import { cn } from '@/lib/cn'
 import { paths } from '@/lib/paths'
 import { useToast } from '@/lib/toast'
+import { AgentSteps } from './AgentSteps'
 import { AnswerText } from './AnswerText'
 import { citedNumbers, plainAnswer } from './answer'
 import type { AskSource, AskTurn, Vote } from './api'
@@ -32,6 +33,7 @@ import { useFeedback } from './api'
 import { askPaths } from './paths'
 import { useSourceTargets } from './sourceLinks'
 import { Sources } from './Sources'
+import type { StepView } from './steps'
 import type { LivePhase } from './useLiveAnswer'
 
 /** A turn as the thread shows it: saved, or still being answered. */
@@ -45,6 +47,8 @@ export interface TurnView {
   sources: AskSource[] | null
   mode: AskTurn['mode']
   turn: AskTurn | null
+  /** Agent mode: the tools the assistant called. */
+  steps?: StepView[]
 }
 
 export interface TurnContext {
@@ -128,6 +132,7 @@ export function Turn({
         tabIndex={tabbable ? 0 : -1}
         className="-mx-3 mt-3 scroll-mt-6 scroll-mb-40 rounded-md px-3 py-2 outline-none focus-visible:shadow-focus"
       >
+        {view.steps?.length && !view.turn?.withheld ? <AgentSteps steps={view.steps} /> : null}
         <TurnBody view={view} context={context} active={active} onActive={setActive} />
         {extra}
       </div>
