@@ -4,7 +4,7 @@ import uuid
 from collections.abc import Awaitable, Callable
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Query, WebSocket, status
+from fastapi import APIRouter, Depends, HTTPException, Query, UploadFile, WebSocket, status
 from pycrdt import Doc
 from sqlalchemy import select
 
@@ -12,7 +12,7 @@ from syna import errors
 from syna.auth.principal import PrincipalDep
 from syna.db import SessionDep
 from syna.memory.access import get_readable
-from syna.pages import document, realtime, references, service
+from syna.pages import document, duplicate, realtime, references, service
 from syna.pages.models import DOCUMENT_KINDS, Page, PageRevision, PageRevisionKind
 from syna.pages.realtime import rooms
 from syna.pages.schemas import (
@@ -20,6 +20,8 @@ from syna.pages.schemas import (
     PageContent,
     PageContentUpdate,
     PageCreate,
+    PageDuplicate,
+    PageDuplicated,
     PageLevelChange,
     PageLevelUpdate,
     PageMove,
@@ -30,6 +32,7 @@ from syna.pages.schemas import (
     PageRevisionCreate,
     PageRevisionDetail,
     PageRevisionOut,
+    PageSkipped,
     PageUpdate,
     ReferenceCandidate,
     TrashedPage,
@@ -37,6 +40,7 @@ from syna.pages.schemas import (
 )
 from syna.pages.service import PageAccess
 from syna.permissions import ProjectAccess, require_project_role
+from syna.storage.router import _reject_oversized_body
 from syna.whiteboards import cards
 from syna.workspaces.models import Role
 
@@ -125,12 +129,37 @@ async def list_page_children(
     )
 
 
-@router.patch("/pages/{page_id}")
+@router.patch("/pages/{page_id}", responses=errors.responses(409))
 async def update_page(
     payload: PageUpdate, found: Editable, principal: PrincipalDep, session: SessionDep
 ) -> PageOut:
-    """Rename the page, change its icon or whether it uses the full width of the window."""
+    """Rename the page, change its icon, whether it uses the full width of the window, or its
+    cover: a built-in colour (`cover.token`), a new position for its image (`cover.offset`),
+    or none (`cover` null). Only a doc page has a cover; an image is uploaded with
+    `POST /pages/{page_id}/cover`."""
     await service.update_page(session, found, payload.model_dump(exclude_unset=True))
+    await session.commit()
+    return await service.page_out(session, principal, found.page.id)
+
+
+@router.post(
+    "/pages/{page_id}/cover",
+    dependencies=[Depends(_reject_oversized_body)],
+    responses=errors.responses(409, 413),
+)
+async def upload_page_cover(
+    file: UploadFile, found: Editable, principal: PrincipalDep, session: SessionDep
+) -> PageOut:
+    """Make an uploaded PNG, JPEG, GIF or WebP image the cover of a doc page.
+
+    The image is stored with the attachments of the project, at the level of the page: it
+    is served to the readers of the page only, follows it into the trash and out of it, to
+    another project and to another level, and is deleted with it or when the cover is
+    replaced or removed. Position it with `PATCH /pages/{page_id}` (`cover.offset`).
+    """
+    await service.set_cover_image(
+        session, found, file, file_name=file.filename, content_type=file.content_type
+    )
     await session.commit()
     return await service.page_out(session, principal, found.page.id)
 
@@ -190,6 +219,46 @@ async def move_page(
         rooms.recheck(affected)
     out = await service.page_out(session, principal, page_id)
     return PageMoved(**out.model_dump(), applied=not payload.dry_run, move_change=change)
+
+
+@router.post(
+    "/pages/{page_id}/duplicate",
+    status_code=status.HTTP_201_CREATED,
+    responses=errors.responses(409),
+)
+async def duplicate_page(
+    found: Editable,
+    principal: PrincipalDep,
+    session: SessionDep,
+    payload: PageDuplicate = PageDuplicate(),  # noqa: B008
+) -> PageDuplicated:
+    """Copy a doc page or a database next to the original, titled "Copy of ...".
+
+    The copy is in the same parent, project and level, right after the original, and has its
+    content, icon, width and cover; its history starts empty. Citations, mentions, embedded
+    whiteboards and files keep their ids, so each reader sees in the copy what they see in the
+    original. Needs the editor role.
+
+    `include_subpages` copies the doc pages and databases under it as well, and the rows of a
+    database; refused with 403 when it holds a page the caller cannot open, and with 409
+    `page.duplicate_too_large` beyond 200 pages. A database is copied (schema, views and
+    templates) only when none of its properties leads to another database; otherwise it is
+    listed in `skipped`, and duplicating it directly is refused with 409
+    `page.not_duplicable`. Whiteboards under a page are not copied and are listed too.
+    """
+    done = await duplicate.duplicate_page(
+        session, principal, found, include_subpages=payload.include_subpages
+    )
+    await session.commit()
+    out = await service.page_out(session, principal, done.page.id)
+    return PageDuplicated(
+        **out.model_dump(),
+        copied_pages=done.pages,
+        copied_rows=done.rows,
+        skipped=[
+            PageSkipped(id=item.id, kind=item.kind, reason=item.reason) for item in done.skipped
+        ],
+    )
 
 
 # --- Trash ------------------------------------------------------------------

@@ -1082,7 +1082,8 @@ class GetPage(Arguments):
         "A toggle list is a :::toggle block, a callout a :::callout block (tone=decision or "
         "tone=warning; note by default) and columns a ::::columns block of :::column blocks "
         "(width=<share of the row>), each closed by a line of colons: its first paragraph is "
-        "its own text, the blocks after it are nested in it. "
+        "its own text, the blocks after it are nested in it. The list of a page's sub-pages is "
+        "an empty :::child-pages block (its titles are never written in the page). "
         "Keep those links and blocks when you write the page back with update_page. "
         "'version' is what update_page takes as base_version. A database row starts with its "
         "values, then its body ('body': what update_page writes; values change with "
@@ -1563,7 +1564,8 @@ class CreatePage(Arguments):
         description=(
             "The content. Cite memory items with [title](syna://memory/<id>) and link pages "
             "with [title](syna://page/<id>). Toggle lists, callouts and columns are :::toggle, "
-            ":::callout and ::::columns with :::column blocks, as get_page returns them."
+            ":::callout and ::::columns with :::column blocks, as get_page returns them; "
+            "an empty :::child-pages block lists the sub-pages."
         ),
     )
     parent_id: Id | None = Field(default=None, description="Create it as a sub-page of this page.")
@@ -1638,8 +1640,8 @@ class UpdatePage(Arguments):
         max_length=1_000_000,
         description=(
             "Markdown, as get_page returns it. Keep the syna:// links to keep citations and "
-            "links to pages, and the :::toggle, :::callout and ::::columns blocks to keep "
-            "toggle lists, callouts and columns."
+            "links to pages, and the :::toggle, :::callout, ::::columns and :::child-pages "
+            "blocks to keep toggle lists, callouts, columns and the list of sub-pages."
         ),
     )
     mode: Literal["replace", "append"] = Field(

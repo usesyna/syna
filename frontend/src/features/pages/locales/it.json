@@ -194,7 +194,15 @@
       "twoHelp": "Due blocchi affiancati",
       "three": "3 colonne",
       "threeHelp": "Tre blocchi affiancati"
-    }
+    },
+    "childPages": "Pagine figlie",
+    "childPagesHelp": "Elenca le sottopagine di questa pagina",
+    "childPagesLabel": "Sottopagine",
+    "childPagesEmpty": "Ancora nessuna sottopagina",
+    "childPagesLoading": "Caricamento delle sottopagine",
+    "childPagesPast": "Qui sono elencate le sottopagine della pagina",
+    "subPage": "Sottopagina",
+    "subPageHelp": "Una nuova pagina dentro questa, collegata qui"
   },
   "upload": {
     "failed": "Non è stato possibile caricare «{{name}}»"
@@ -240,5 +248,42 @@
     "fewerReaders_one": "Solo 1 delle {{total}} persone che leggono questa pagina può vederlo; le altre vedono un riferimento riservato.",
     "fewerReaders_other": "Solo {{readers}} delle {{total}} persone che leggono questa pagina possono vederlo; le altre vedono un riferimento riservato.",
     "linkedFrom": "Collegata da"
+  },
+  "subPage": {
+    "created": "Sottopagina creata",
+    "open": "Apri",
+    "failed": "Non è stato possibile creare la sottopagina"
+  },
+  "cover": {
+    "add": "Aggiungi copertina",
+    "change": "Cambia copertina",
+    "upload": "Carica un'immagine",
+    "uploadHelp": "PNG, JPEG, GIF o WebP",
+    "colours": "Colori",
+    "remove": "Rimuovi copertina",
+    "reposition": "Riposiziona",
+    "savePosition": "Salva posizione",
+    "cancel": "Annulla",
+    "position": "Posizione dell'immagine di copertina. Usa le frecce su e giù per spostarla.",
+    "failed": "Non è stato possibile cambiare la copertina",
+    "notImage": "Scegli un'immagine PNG, JPEG, GIF o WebP",
+    "tokens": {
+      "pine": "Pino",
+      "rose": "Rosa",
+      "ochre": "Ocra",
+      "indigo": "Indaco",
+      "clay": "Argilla",
+      "slate": "Ardesia"
+    }
+  },
+  "duplicate": {
+    "action": "Duplica",
+    "withSubpages": "Duplica con le sottopagine",
+    "withRows": "Duplica con le righe",
+    "done": "“{{title}}” creata",
+    "open": "Apri",
+    "failed": "Non è stato possibile duplicare la pagina",
+    "skipped_one": "1 elemento non è stato copiato: le lavagne, e i database collegati ad altri database, non vengono copiati.",
+    "skipped_other": "{{count}} elementi non sono stati copiati: le lavagne, e i database collegati ad altri database, non vengono copiati."
   }
 }

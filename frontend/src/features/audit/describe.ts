@@ -261,6 +261,8 @@ export function describeEvent(
       return t('events.pageCreate', { actor, project: project(meta.project_id) })
     case 'page.rename':
       return t('events.pageRename', { actor })
+    case 'page.change_cover':
+      return t('events.pageCover', { actor })
     case 'page.move':
       return t('events.pageMove', { actor })
     case 'page.change_level':

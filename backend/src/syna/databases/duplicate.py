@@ -1,0 +1,155 @@
+"""Copying a database: its schema, views and templates, and optionally its rows.
+
+A database that leads to another one (a relation, a rollup) cannot be copied on its own:
+the copy would point at the rows of the original, or at nothing. Only a *simple* database
+(see :func:`is_simple`) is copied; the page duplicate leaves the others out and says so.
+
+The copy is a new database page with its own rows, under the parent the caller names, at the
+level of the original. Property, option and view ids are kept, so the views and the values of
+the rows keep their meaning; rows are numbered again from 1. Computed and automatic values are
+computed for the copy as for any database, and a row keeps only the references its copier can
+read (``rows.copyable_values``).
+"""
+
+import copy
+import uuid
+from collections.abc import Mapping
+from typing import Any
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from syna import events
+from syna.databases import rows, views
+from syna.databases.access import DatabaseAccess
+from syna.databases.models import Database, DatabaseRow, DatabaseTemplate, DatabaseView
+from syna.databases.properties import Property, PropertyType, Schema
+from syna.pages import service as pages
+from syna.pages.models import Page, PageKind
+from syna.permissions import Principal, ProjectAccess
+
+# Properties that lead to the rows of another database.
+_LINKING = frozenset({PropertyType.RELATION, PropertyType.ROLLUP})
+
+
+def is_simple(properties: list[dict[str, Any]]) -> bool:
+    """Whether a database stands on its own: none of its properties leads to another database."""
+    return not any(
+        prop.get("type") in _LINKING and not prop.get("deleted_at") for prop in properties
+    )
+
+
+async def copy_database(
+    session: AsyncSession,
+    principal: Principal,
+    source: DatabaseAccess,
+    *,
+    access: ProjectAccess,
+    parent_id: uuid.UUID | None,
+    title: str,
+    with_rows: bool,
+) -> tuple[Page, int, Mapping[str, str]]:
+    """Copy a simple database; returns the new page, how many rows were copied and the new id
+    of each view (by the id of the original).
+
+    The caller checked that the database is simple and that it reads every row it copies.
+    """
+    [page] = await pages.create_pages(
+        session,
+        principal,
+        access,
+        entries=[(title, source.page.icon)],
+        kind=PageKind.DATABASE,
+        parent_id=parent_id,
+        level_rank=source.page.level_rank,
+        full_width=source.page.full_width,
+    )
+    database = Database(
+        id=page.id,
+        description=source.database.description,
+        # Properties deleted and waiting for their restore are not part of the copy.
+        properties=[
+            copy.deepcopy(prop) for prop in source.database.properties if not prop.get("deleted_at")
+        ],
+        next_number=1,
+    )
+    session.add(database)
+    view_ids: dict[str, str] = {}
+    for view in await views.list_views(session, source.id):
+        new = DatabaseView(
+            database_id=page.id,
+            name=view.name,
+            layout=view.layout,
+            position=view.position,
+            config=copy.deepcopy(view.config),
+            created_by_id=access.user_id,
+        )
+        session.add(new)
+        await session.flush()
+        view_ids[str(view.id)] = str(new.id)
+    for template in await rows.list_templates(session, source.id):
+        session.add(
+            DatabaseTemplate(
+                database_id=page.id,
+                name=template.name,
+                title=template.title,
+                icon=template.icon,
+                values=copy.deepcopy(template.values),
+                body=template.body,
+                position=template.position,
+                created_by_id=access.user_id,
+            )
+        )
+    await session.flush()
+    await events.emit(
+        session,
+        "database.create",
+        workspace_id=page.workspace_id,
+        target_type="database",
+        target_id=page.id,
+        metadata={"project_id": page.project_id, "level_rank": page.level_rank},
+        payload={"title": title},
+    )
+    copied = 0
+    if with_rows:
+        copied = await _copy_rows(
+            session, principal, source, DatabaseAccess(page, access, database, principal)
+        )
+    return page, copied, view_ids
+
+
+async def _copy_rows(
+    session: AsyncSession, principal: Principal, source: DatabaseAccess, target: DatabaseAccess
+) -> int:
+    """Copy the rows of a database one after the other, in their order: title, icon, values,
+    level and body."""
+    schema = Schema(target.database.properties)
+    found = await session.execute(
+        select(Page, DatabaseRow)
+        .join(DatabaseRow, DatabaseRow.id == Page.id)
+        .where(Page.parent_id == source.id, Page.trashed_at.is_(None))
+        .order_by(DatabaseRow.position.asc().nulls_last(), Page.id)
+    )
+    count = 0
+    for row_page, row in found.all():
+        values = await rows.copyable_values(session, principal, schema, row.values)
+        row_id = await rows.create_row(
+            session,
+            principal,
+            target,
+            title=row_page.title,
+            icon=row_page.icon,
+            values=values,
+            level_rank=row_page.level_rank,
+            full_width=row_page.full_width,
+        )
+        await pages.copy_content(session, row_page.id, row_id, editor_id=target.access.user_id)
+        count += 1
+    return count
+
+
+def schema_of(found: DatabaseAccess) -> Schema:
+    return Schema(found.database.properties)
+
+
+__all__ = ["Property", "copy_database", "is_simple", "schema_of"]

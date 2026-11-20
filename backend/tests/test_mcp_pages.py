@@ -18,7 +18,7 @@ from .test_whiteboard_cards import board, card, draw
 from .test_whiteboards_nesting import page
 
 READ_TOOLS = {"list_trash", "list_page_revisions", "get_page_revision", "get_backlinks"}
-WRITE_TOOLS = {"set_page_icon", "move_page", "trash_page", "restore_page"}
+WRITE_TOOLS = {"set_page_icon", "move_page", "duplicate_page", "trash_page", "restore_page"}
 
 
 @pytest.fixture(autouse=True)
@@ -214,6 +214,59 @@ async def test_a_move_that_widens_the_audience_is_left_to_a_person(api: Api, wor
     assert (await world.owner.client.get(f"/pages/{root['id']}")).json()["project_id"] == (
         world.secret
     )
+
+
+# --- Duplicating --------------------------------------------------------------
+
+
+async def test_a_page_is_duplicated_with_its_sub_pages_and_audited(api: Api, world: World) -> None:
+    root = await page(world.editor, world.general, "Handbook", level_rank=0)
+    await page(world.editor, world.general, "Intro", parent_id=root["id"], level_rank=0)
+    sketch = await board(world.editor, world.general, "Sketch", parent_page_id=root["id"])
+    async with connect(await token(api, world.editor)) as client:
+        alone = await ok(client, "duplicate_page", id=root["id"])
+        full = await ok(client, "duplicate_page", id=root["id"], include_subpages=True)
+        copy = full.data["page"]
+        read = await ok(client, "get_page", id=copy["id"])
+        children = await ok(client, "list_pages", parent_id=copy["id"])
+    assert alone.data["page"]["title"] == "Copy of Handbook"
+    assert (alone.data["copied_pages"], alone.data["skipped"]) == (1, [])
+    assert (copy["title"], copy["parent_id"], copy["level"]["rank"]) == (
+        "Copy of Handbook",
+        None,
+        0,
+    )
+    assert (full.data["copied_pages"], full.data["copied_rows"]) == (2, 0)
+    assert full.data["skipped"] == [
+        {"id": sketch["id"], "kind": "whiteboard", "reason": "whiteboard", "uri": None}
+    ]
+    assert "1 left out" in full.text
+    assert read.data["page"]["title"] == "Copy of Handbook"
+    assert [n["title"] for n in children.data["pages"]] == ["Intro"]
+    assert await titles(world.editor, f"/projects/{world.general}/pages") == [
+        "Handbook",
+        "Copy of Handbook",
+        "Copy of Handbook",
+    ]
+    events = await api.audit(world.owner, world.acme, action="mcp.write")
+    assert [(e["metadata"]["tool"], e["metadata"]["source_id"]) for e in reversed(events)] == [
+        ("duplicate_page", root["id"]),
+        ("duplicate_page", root["id"]),
+    ]
+    assert [e["target_id"] for e in reversed(events)] == [alone.data["page"]["id"], copy["id"]]
+    assert all(e["metadata"]["token_id"] for e in events)
+
+
+async def test_a_page_the_token_cannot_open_is_not_duplicated(api: Api, world: World) -> None:
+    root = await page(world.owner, world.general, "Handbook", level_rank=0)
+    await page(world.owner, world.general, "Board only", parent_id=root["id"], level_rank=30)
+    async with connect(await token(api, world.editor)) as client:
+        refused = await call(client, "duplicate_page", id=root["id"], include_subpages=True)
+        missing = await call(client, "duplicate_page", id=str(uuid.uuid4()))
+    assert refused.error["code"] == "permission.denied"
+    assert "sub-pages you cannot access" in refused.error["message"]
+    assert missing.error["code"] == "page.not_found"
+    assert await titles(world.owner, f"/projects/{world.general}/pages") == ["Handbook"]
 
 
 # --- Trash --------------------------------------------------------------------
@@ -559,6 +612,7 @@ WRITES = {
         {"icon": "📄"},
     ),
     "move_page": (lambda page_id: {"id": page_id}, "post", "/pages/{}/move", {"parent_id": None}),
+    "duplicate_page": (lambda page_id: {"id": page_id}, "post", "/pages/{}/duplicate", {}),
     "trash_page": (lambda page_id: {"id": page_id}, "delete", "/pages/{}", None),
     "restore_page": (lambda page_id: {"id": page_id}, "post", "/pages/{}/restore", None),
 }
@@ -638,6 +692,7 @@ async def test_a_token_revoked_during_a_write_changes_nothing(
     attempts = {
         "set_page_icon": {"id": sample["id"], "icon": "📄"},
         "move_page": {"id": sample["id"], "parent_id": parent["id"]},
+        "duplicate_page": {"id": sample["id"], "include_subpages": True},
         "trash_page": {"id": sample["id"]},
     }
     for name, arguments in attempts.items():

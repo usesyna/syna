@@ -2,7 +2,7 @@ import uuid
 from datetime import datetime
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, Field, StringConstraints
+from pydantic import BaseModel, Field, StringConstraints, model_validator
 
 from syna.memory.access import ReferenceState
 from syna.memory.models import MemoryKind
@@ -11,6 +11,7 @@ from syna.pages.models import PageKind, PageRevisionAgent, PageRevisionKind, Ref
 from syna.workspaces.models import Role
 from syna.workspaces.schemas import ContentMoveChange, Icon
 
+CoverToken = Literal["pine", "rose", "ochre", "indigo", "clay", "slate"]
 Title = Annotated[str, StringConstraints(strip_whitespace=True, max_length=255)]
 Label = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
 
@@ -59,6 +60,24 @@ class PageBreadcrumb(BaseModel):
     icon: str | None
 
 
+class PageCover(BaseModel):
+    """The cover of a doc page, shown above its title."""
+
+    kind: Literal["image", "token"]
+    attachment_id: uuid.UUID | None = Field(
+        description="An image cover: the attachment, read from /attachments/{id}/content "
+        "with the session of a reader of the page."
+    )
+    token: CoverToken | None = Field(
+        description="A built-in cover: the name of one of the colours the client draws."
+    )
+    offset: int = Field(
+        ge=0,
+        le=100,
+        description="Where an image sits in its frame, from the top (0) to the bottom (100).",
+    )
+
+
 class PageOut(PageNode):
     workspace_id: uuid.UUID
     version: int = Field(description="Version of the stored content.")
@@ -71,6 +90,9 @@ class PageOut(PageNode):
     full_width: bool = Field(
         description="Whether the page uses the whole width of the window instead of the "
         "reading column. Editors choose it; everyone who opens the page sees it."
+    )
+    cover: PageCover | None = Field(
+        description="The cover of the page, null when it has none. Only doc pages have one."
     )
 
 
@@ -85,12 +107,36 @@ class PageCreate(BaseModel):
     )
 
 
+class PageCoverChange(BaseModel):
+    """A built-in cover, or a new position for an image cover (give one of the two)."""
+
+    token: CoverToken | None = Field(
+        default=None, description="Make the cover this built-in colour; an image is removed."
+    )
+    offset: int | None = Field(
+        default=None,
+        ge=0,
+        le=100,
+        description="Move the image of the cover: from the top (0) to the bottom (100).",
+    )
+
+    @model_validator(mode="after")
+    def _one_change(self) -> "PageCoverChange":
+        if (self.token is None) == (self.offset is None):
+            raise ValueError("Give either a token or an offset")
+        return self
+
+
 class PageUpdate(BaseModel):
-    """Only the fields present in the body change. A null icon removes it."""
+    """Only the fields present in the body change. A null icon or cover removes it.
+
+    An image cover is uploaded with `POST /pages/{page_id}/cover`.
+    """
 
     title: Title | None = None
     icon: Icon | None = None
     full_width: bool | None = None
+    cover: PageCoverChange | None = None
 
 
 class PageMoved(PageOut):
@@ -100,6 +146,34 @@ class PageMoved(PageOut):
     move_change: ContentMoveChange | None = Field(
         description="Who gains access, for a move to another project; null otherwise."
     )
+
+
+class PageDuplicate(BaseModel):
+    include_subpages: bool = Field(
+        default=False,
+        description="Copy the doc pages and databases under the page too (with the rows of "
+        "a database). A database that leads to another one (a relation or a rollup) is not "
+        "copied; the answer says so.",
+    )
+
+
+class PageSkipped(BaseModel):
+    """Something under the duplicated page that its copy does not have."""
+
+    id: uuid.UUID
+    kind: Literal["database", "whiteboard"]
+    reason: Literal["linked_database", "whiteboard"] = Field(
+        description="`linked_database`: a database with a relation or a rollup, which stands "
+        "on other databases. `whiteboard`: whiteboards are not copied."
+    )
+
+
+class PageDuplicated(PageOut):
+    """The copy of a page."""
+
+    copied_pages: int = Field(description="Pages created, the copy included; rows not counted.")
+    copied_rows: int = Field(description="Rows of databases copied with it.")
+    skipped: list[PageSkipped] = Field(description="What was left out of the copy.")
 
 
 class PageMove(BaseModel):

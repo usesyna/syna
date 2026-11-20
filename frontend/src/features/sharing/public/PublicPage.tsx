@@ -11,8 +11,9 @@ import type { paths } from '@/api/schema'
 import { iconSm } from '@/components/ui/icon'
 import { Mark } from '@/components/ui/Mark'
 import { Skeleton } from '@/components/ui/Skeleton'
+import { coverBackground } from '@/features/pages/coverTokens'
 import { cn } from '@/lib/cn'
-import { PublicDocument } from './Document'
+import { listsSubpages, PublicDocument } from './Document'
 import type { DocNode } from './Document'
 import './public.css'
 
@@ -156,6 +157,7 @@ function SharedView({ token, data }: { token: string; data: PublicPageData }) {
     >
       <DocumentTitle value={data.workspace_name ? `${title} · ${data.workspace_name}` : title} />
       <article>
+        {data.cover ? <PublicCover cover={data.cover} /> : null}
         {data.workspace_name || trail.length ? (
           <nav
             aria-label={t('public.breadcrumb')}
@@ -183,10 +185,11 @@ function SharedView({ token, data }: { token: string; data: PublicPageData }) {
               doc={data.content as unknown as DocNode}
               pageHref={href}
               pageTitle={(id) => known.get(id)?.title ?? null}
+              subpages={subpages.map((page) => page.id)}
             />
           ) : null}
         </div>
-        {subpages.length ? (
+        {subpages.length && !listsSubpages(data.content as unknown as DocNode) ? (
           <section aria-labelledby="public-subpages" className="mt-14 border-t border-border pt-5">
             <h2 id="public-subpages" className="mb-2 text-xs font-semibold text-fg-subtle">
               {t('public.subpages')}
@@ -208,6 +211,27 @@ function SharedView({ token, data }: { token: string; data: PublicPageData }) {
         ) : null}
       </article>
     </Frame>
+  )
+}
+
+/** The cover above the page: a built-in colour, or the image the link serves. */
+function PublicCover({ cover }: { cover: NonNullable<PublicPageData['cover']> }) {
+  return (
+    <div
+      aria-hidden
+      className="mb-6 h-36 overflow-hidden rounded-lg border border-border bg-muted sm:h-52"
+      style={cover.token ? { background: coverBackground(cover.token) } : undefined}
+    >
+      {cover.url ? (
+        <img
+          src={cover.url}
+          alt=""
+          draggable={false}
+          className="size-full object-cover"
+          style={{ objectPosition: `50% ${cover.offset}%` }}
+        />
+      ) : null}
+    </div>
   )
 }
 

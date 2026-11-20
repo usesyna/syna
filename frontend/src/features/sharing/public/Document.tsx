@@ -19,6 +19,8 @@ interface RenderContext {
   /** The address of a page of the link, or null when it is not part of it. */
   pageHref: (pageId: string) => string | null
   pageTitle: (pageId: string) => string | null
+  /** The sub-pages of this page that the link serves, for the block that lists them. */
+  subpages: string[]
 }
 
 const LIST_TYPES = new Set(['bulletListItem', 'numberedListItem', 'checkListItem'])
@@ -65,10 +67,20 @@ export function PublicDocument({
   doc,
   pageHref,
   pageTitle,
-}: { doc: DocNode | null } & RenderContext) {
+  subpages = [],
+}: { doc: DocNode | null } & Omit<RenderContext, 'subpages'> &
+  Partial<Pick<RenderContext, 'subpages'>>) {
   const group = doc?.content?.find((node) => node.type === 'blockGroup')
   if (!group) return null
-  return <div className="syna-public-doc">{renderGroup(group, { pageHref, pageTitle })}</div>
+  return (
+    <div className="syna-public-doc">{renderGroup(group, { pageHref, pageTitle, subpages })}</div>
+  )
+}
+
+/** Whether the page lists its sub-pages in its body: the list under it is then not repeated. */
+export function listsSubpages(doc: DocNode | null | undefined): boolean {
+  if (!doc) return false
+  return doc.type === 'childPages' || (doc.content ?? []).some(listsSubpages)
 }
 
 /** The share of the row a column takes, as the editor writes it; 1 when it is not a usable number. */
@@ -274,6 +286,28 @@ function Block({ container, context }: { container: DocNode; context: RenderCont
           </p>
         )
       }
+      break
+    }
+    case 'childPages': {
+      // Only the sub-pages the link serves; with none, nothing at all.
+      if (context.subpages.length === 0) return null
+      element = (
+        <nav aria-label={t('public.subpages')}>
+          <ul className="grid gap-px">
+            {context.subpages.map((id) => (
+              <li key={id}>
+                <Link
+                  to={context.pageHref(id) ?? '#'}
+                  className="-mx-2 flex min-h-8 items-center gap-2 rounded-sm px-2 py-1 font-medium text-fg no-underline hover:bg-subtle"
+                >
+                  <FileText aria-hidden className={cn(iconSm, 'text-fg-subtle')} />
+                  <span className="min-w-0 truncate">{context.pageTitle(id) || t('untitled')}</span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </nav>
+      )
       break
     }
     case 'callout': {

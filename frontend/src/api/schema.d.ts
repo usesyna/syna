@@ -4769,7 +4769,10 @@ export interface paths {
     head?: never
     /**
      * Update Page
-     * @description Rename the page, change its icon or whether it uses the full width of the window.
+     * @description Rename the page, change its icon, whether it uses the full width of the window, or its
+     *     cover: a built-in colour (`cover.token`), a new position for its image (`cover.offset`),
+     *     or none (`cover` null). Only a doc page has a cover; an image is uploaded with
+     *     `POST /pages/{page_id}/cover`.
      */
     patch: operations['update_page']
     trace?: never
@@ -4839,6 +4842,63 @@ export interface paths {
      */
     put: operations['update_page_content']
     post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/pages/{page_id}/cover': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Upload Page Cover
+     * @description Make an uploaded PNG, JPEG, GIF or WebP image the cover of a doc page.
+     *
+     *     The image is stored with the attachments of the project, at the level of the page: it
+     *     is served to the readers of the page only, follows it into the trash and out of it, to
+     *     another project and to another level, and is deleted with it or when the cover is
+     *     replaced or removed. Position it with `PATCH /pages/{page_id}` (`cover.offset`).
+     */
+    post: operations['upload_page_cover']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/pages/{page_id}/duplicate': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Duplicate Page
+     * @description Copy a doc page or a database next to the original, titled "Copy of ...".
+     *
+     *     The copy is in the same parent, project and level, right after the original, and has its
+     *     content, icon, width and cover; its history starts empty. Citations, mentions, embedded
+     *     whiteboards and files keep their ids, so each reader sees in the copy what they see in the
+     *     original. Needs the editor role.
+     *
+     *     `include_subpages` copies the doc pages and databases under it as well, and the rows of a
+     *     database; refused with 403 when it holds a page the caller cannot open, and with 409
+     *     `page.duplicate_too_large` beyond 200 pages. A database is copied (schema, views and
+     *     templates) only when none of its properties leads to another database; otherwise it is
+     *     listed in `skipped`, and duplicating it directly is refused with 409
+     *     `page.not_duplicable`. Whiteboards under a page are not copied and are listed too.
+     */
+    post: operations['duplicate_page']
     delete?: never
     options?: never
     head?: never
@@ -8786,6 +8846,11 @@ export interface components {
     }
     /** Body_upload_message_attachment */
     Body_upload_message_attachment: {
+      /** File */
+      file: string
+    }
+    /** Body_upload_page_cover */
+    Body_upload_page_cover: {
       /** File */
       file: string
     }
@@ -14429,6 +14494,48 @@ export interface components {
        */
       text: string
     }
+    /**
+     * PageCover
+     * @description The cover of a doc page, shown above its title.
+     */
+    PageCover: {
+      /**
+       * Attachment Id
+       * @description An image cover: the attachment, read from /attachments/{id}/content with the session of a reader of the page.
+       */
+      attachment_id: string | null
+      /**
+       * Kind
+       * @enum {string}
+       */
+      kind: 'image' | 'token'
+      /**
+       * Offset
+       * @description Where an image sits in its frame, from the top (0) to the bottom (100).
+       */
+      offset: number
+      /**
+       * Token
+       * @description A built-in cover: the name of one of the colours the client draws.
+       */
+      token: ('pine' | 'rose' | 'ochre' | 'indigo' | 'clay' | 'slate') | null
+    }
+    /**
+     * PageCoverChange
+     * @description A built-in cover, or a new position for an image cover (give one of the two).
+     */
+    PageCoverChange: {
+      /**
+       * Offset
+       * @description Move the image of the cover: from the top (0) to the bottom (100).
+       */
+      offset?: number | null
+      /**
+       * Token
+       * @description Make the cover this built-in colour; an image is removed.
+       */
+      token?: ('pine' | 'rose' | 'ochre' | 'indigo' | 'clay' | 'slate') | null
+    }
     /** PageCreate */
     PageCreate: {
       /** Icon */
@@ -14443,6 +14550,109 @@ export interface components {
       parent_id?: string | null
       /** Title */
       title?: string
+    }
+    /** PageDuplicate */
+    PageDuplicate: {
+      /**
+       * Include Subpages
+       * @description Copy the doc pages and databases under the page too (with the rows of a database). A database that leads to another one (a relation or a rollup) is not copied; the answer says so.
+       */
+      include_subpages?: boolean
+    }
+    /**
+     * PageDuplicated
+     * @description The copy of a page.
+     */
+    PageDuplicated: {
+      /**
+       * Breadcrumbs
+       * @description Ancestors, from the root down.
+       */
+      breadcrumbs: components['schemas']['PageBreadcrumb'][]
+      /**
+       * Copied Pages
+       * @description Pages created, the copy included; rows not counted.
+       */
+      copied_pages: number
+      /**
+       * Copied Rows
+       * @description Rows of databases copied with it.
+       */
+      copied_rows: number
+      /** @description The cover of the page, null when it has none. Only doc pages have one. */
+      cover: components['schemas']['PageCover'] | null
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string
+      /** Created By Id */
+      created_by_id: string | null
+      /**
+       * Full Width
+       * @description Whether the page uses the whole width of the window instead of the reading column. Editors choose it; everyone who opens the page sees it.
+       */
+      full_width: boolean
+      /**
+       * Has Children
+       * @description Whether the page has children the caller can open, sub-pages or whiteboards; load them lazily.
+       */
+      has_children: boolean
+      /** Icon */
+      icon: string | null
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      kind: components['schemas']['PageKind']
+      /** Level Rank */
+      level_rank: number
+      /**
+       * Node
+       * @description What the node is: a page, or a whiteboard under a page.
+       * @default page
+       * @constant
+       */
+      node: 'page'
+      /** Parent Id */
+      parent_id: string | null
+      /**
+       * Project Id
+       * Format: uuid
+       */
+      project_id: string
+      /** @description Role of the caller: viewers open the page read-only. */
+      role: components['schemas']['Role']
+      /**
+       * Skipped
+       * @description What was left out of the copy.
+       */
+      skipped: components['schemas']['PageSkipped'][]
+      /**
+       * Title
+       * @description May be empty: the page is untitled.
+       */
+      title: string
+      /** Trashed At */
+      trashed_at: string | null
+      /**
+       * Updated At
+       * Format: date-time
+       */
+      updated_at: string
+      /** Updated By Id */
+      updated_by_id: string | null
+      /**
+       * Version
+       * @description Version of the stored content.
+       */
+      version: number
+      /**
+       * Workspace Id
+       * Format: uuid
+       */
+      workspace_id: string
     }
     /**
      * PageKind
@@ -14563,6 +14773,8 @@ export interface components {
        * @description Ancestors, from the root down.
        */
       breadcrumbs: components['schemas']['PageBreadcrumb'][]
+      /** @description The cover of the page, null when it has none. Only doc pages have one. */
+      cover: components['schemas']['PageCover'] | null
       /**
        * Created At
        * Format: date-time
@@ -14683,6 +14895,8 @@ export interface components {
        * @description Ancestors, from the root down.
        */
       breadcrumbs: components['schemas']['PageBreadcrumb'][]
+      /** @description The cover of the page, null when it has none. Only doc pages have one. */
+      cover: components['schemas']['PageCover'] | null
       /**
        * Created At
        * Format: date-time
@@ -14872,10 +15086,35 @@ export interface components {
       title: string
     }
     /**
+     * PageSkipped
+     * @description Something under the duplicated page that its copy does not have.
+     */
+    PageSkipped: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      /**
+       * Kind
+       * @enum {string}
+       */
+      kind: 'database' | 'whiteboard'
+      /**
+       * Reason
+       * @description `linked_database`: a database with a relation or a rollup, which stands on other databases. `whiteboard`: whiteboards are not copied.
+       * @enum {string}
+       */
+      reason: 'linked_database' | 'whiteboard'
+    }
+    /**
      * PageUpdate
-     * @description Only the fields present in the body change. A null icon removes it.
+     * @description Only the fields present in the body change. A null icon or cover removes it.
+     *
+     *     An image cover is uploaded with `POST /pages/{page_id}/cover`.
      */
     PageUpdate: {
+      cover?: components['schemas']['PageCoverChange'] | null
       /** Full Width */
       full_width?: boolean | null
       /** Icon */
@@ -15306,6 +15545,27 @@ export interface components {
       user_id: string | null
     }
     /**
+     * PublicCover
+     * @description The cover of a page read through a public link.
+     */
+    PublicCover: {
+      /**
+       * Offset
+       * @description Where an image sits in its frame, from 0 (top) to 100.
+       */
+      offset: number
+      /**
+       * Token
+       * @description A built-in cover: the name of one of the colours the client draws.
+       */
+      token: ('pine' | 'rose' | 'ochre' | 'indigo' | 'clay' | 'slate') | null
+      /**
+       * Url
+       * @description An image cover served by the link: /public/shares/{token}/attachments/{id}.
+       */
+      url: string | null
+    }
+    /**
      * PublicLinkCreate
      * @description The four fields of the preview are required (422 ``public_link.scope_required``).
      */
@@ -15581,6 +15841,8 @@ export interface components {
       content: {
         [key: string]: unknown
       } | null
+      /** @description The cover of the page; null when it has none, or when its image is a file the link does not serve. */
+      cover: components['schemas']['PublicCover'] | null
       /**
        * Full Width
        * @description Whether the page is shown across the whole width of the window.
@@ -33991,6 +34253,15 @@ export interface operations {
           'application/json': components['schemas']['ErrorResponse']
         }
       }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
       /** @description The request is not valid. */
       422: {
         headers: {
@@ -34159,6 +34430,139 @@ export interface operations {
       }
       /** @description The caller is not allowed to do this. */
       403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  upload_page_cover: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        page_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'multipart/form-data': components['schemas']['Body_upload_page_cover']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['PageOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The content is too large. */
+      413: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  duplicate_page: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        page_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: {
+      content: {
+        'application/json': components['schemas']['PageDuplicate']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['PageDuplicated']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
         headers: {
           [name: string]: unknown
         }

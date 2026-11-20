@@ -79,6 +79,7 @@
     "attachmentTrash": "{{actor}} ha spostato nel cestino un file del progetto {{project}}",
     "pageCreate": "{{actor}} ha creato una pagina nel progetto {{project}}",
     "pageRename": "{{actor}} ha rinominato una pagina",
+    "pageCover": "{{actor}} ha cambiato la copertina di una pagina",
     "pageMove": "{{actor}} ha spostato una pagina",
     "pageLevel": "{{actor}} ha cambiato il livello di una pagina: ora è {{to}}, prima era {{from}}",
     "pageTrash": "{{actor}} ha spostato una pagina nel cestino",

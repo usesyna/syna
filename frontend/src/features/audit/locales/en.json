@@ -79,6 +79,7 @@
     "attachmentTrash": "{{actor}} moved a file of {{project}} to the trash",
     "pageCreate": "{{actor}} created a page in {{project}}",
     "pageRename": "{{actor}} renamed a page",
+    "pageCover": "{{actor}} changed the cover of a page",
     "pageMove": "{{actor}} moved a page",
     "pageLevel": "{{actor}} changed the level of a page from {{from}} to {{to}}",
     "pageTrash": "{{actor}} moved a page to the trash",

@@ -30,6 +30,7 @@ import { slashMenuItems, suggestionMenus } from './suggestionMenus'
 import { editorTheme } from './theme'
 import type { CollaborativeEditorProps, PagePerson } from './types'
 import { collaborativeUndo } from './undo'
+import { useCreateSubPage } from './useCreateSubPage'
 
 // The XML fragment of the Yjs document the server reads (backend pages/document.py).
 const FRAGMENT = 'document-store'
@@ -146,6 +147,8 @@ function BoundEditor({
     [session, language, user.id, user.name, canEdit, uploadFile],
   )
 
+  const createSubPage = useCreateSubPage(editor as unknown as PageEditor, pageId)
+
   // Connection, saving and presence, reported to the page around the editor.
   useEffect(() => {
     const sync = watchSync(provider, doc, onStatus)
@@ -211,7 +214,7 @@ function BoundEditor({
         <SuggestionMenuController
           triggerCharacter="/"
           getItems={async (query) =>
-            filterSuggestionItems(slashMenuItems(editor, t, pageId), query)
+            filterSuggestionItems(slashMenuItems(editor, t, pageId, createSubPage), query)
           }
           suggestionMenuComponent={SlashMenu}
         />

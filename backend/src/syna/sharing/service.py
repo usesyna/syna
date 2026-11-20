@@ -859,6 +859,7 @@ async def _qualifying(
     if link.confirmed_attachment_ids:
         stored = await content.snapshots(session, served.page_ids)
         shown = {i for snapshot in stored.values() for i in content.attachment_ids(snapshot)}
+        shown |= content.cover_images(served.pages, served.page_ids)
         files = await content.qualifying_attachments(
             session,
             shown & set(link.confirmed_attachment_ids),

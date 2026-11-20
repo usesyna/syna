@@ -31,7 +31,7 @@ from syna.mcp.tools import (
     _render,
     tool,
 )
-from syna.pages import document, service
+from syna.pages import document, duplicate, service
 from syna.pages import references as page_references
 from syna.pages.models import DOCUMENT_KINDS, Page
 from syna.pages.realtime import rooms
@@ -168,6 +168,78 @@ async def move_page(call: Call, args: MovePage) -> Outcome:
     names = await _names(call, page)
     return Outcome(
         {"page": _page_summary(page, names)}, f"Moved the page: {_page_line(page, names)}"
+    )
+
+
+# --- Duplicating ---------------------------------------------------------------
+
+
+class DuplicatePage(Arguments):
+    id: Id
+    include_subpages: bool = Field(
+        default=False,
+        description=(
+            "Copy the doc pages and databases under the page too, with the rows of a database."
+        ),
+    )
+
+
+@tool(
+    "duplicate_page",
+    DuplicatePage,
+    target="page",
+    writes=True,
+    description=(
+        "Copy a doc page or a database you can edit, next to the original (same parent, "
+        "project and level, right after it), titled 'Copy of ...'. The copy has the content, "
+        "icon, width and cover of the page; citations, links, embedded whiteboards and files "
+        "keep their ids, so each reader sees in it what they see in the original; comments, "
+        "living blocks and history are not copied. With include_subpages the doc pages and "
+        "databases under it are copied too (at most 200 pages, rows included; it is refused "
+        "when you cannot open all of them). A database is copied only when it does not lead "
+        "to another one (no relation or rollup); otherwise it is listed in 'skipped', as are "
+        "the whiteboards under the page, which are never copied."
+    ),
+)
+async def duplicate_page(call: Call, args: DuplicatePage) -> Outcome:
+    found = await service.get_page(
+        call.session, call.principal, args.id, Role.EDITOR, in_trash=False
+    )
+    done = await duplicate.duplicate_page(
+        call.session, call.principal, found, include_subpages=args.include_subpages
+    )
+    await _audit_write(
+        call,
+        workspace_id=found.page.workspace_id,
+        target_type="page",
+        target_id=done.page.id,
+        source_id=args.id,
+        include_subpages=args.include_subpages,
+        pages=done.pages,
+        rows=done.rows,
+        skipped=len(done.skipped),
+    )
+    page = await _fresh(call, done.page.id)
+    names = await _names(call, page)
+    skipped = [
+        {
+            "id": item.id,
+            "kind": item.kind,
+            "reason": item.reason,
+            "uri": content.page_uri(item.id) if item.kind == "database" else None,
+        }
+        for item in done.skipped
+    ]
+    left_out = f", {len(skipped)} left out" if skipped else ""
+    return Outcome(
+        {
+            "page": _page_summary(page, names),
+            "copied_pages": done.pages,
+            "copied_rows": done.rows,
+            "skipped": skipped,
+        },
+        f"Copied the page: {_page_line(page, names)} "
+        f"({done.pages} pages, {done.rows} rows{left_out})",
     )
 
 

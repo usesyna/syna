@@ -17,10 +17,11 @@ from syna.errors import ApiError, responses
 from syna.pages import service as pages
 from syna.pages.service import PageAccess
 from syna.permissions import Principal, Role, WorkspaceAccess, require_workspace_role
-from syna.sharing import service
+from syna.sharing import content, service
 from syna.sharing.limits import public_limiter
 from syna.sharing.models import PublicLink
 from syna.sharing.schemas import (
+    PublicCover,
     PublicLinkCreate,
     PublicLinkPreview,
     PublicLinkPreviewRequest,
@@ -258,6 +259,10 @@ def _uuid(value: str) -> uuid.UUID:
         raise _gone() from None
 
 
+def _cover(shown: dict | None) -> PublicCover | None:
+    return PublicCover(**shown) if shown is not None else None
+
+
 async def _read(session: AsyncSession, token: str, page_id: str | None) -> PublicPage:
     opened = await service.open_link(session, token)
     if opened is None:
@@ -278,6 +283,7 @@ async def _read(session: AsyncSession, token: str, page_id: str | None) -> Publi
         kind=page.kind,
         full_width=page.full_width,
         content=rendered.get(page.id),
+        cover=_cover(content.public_cover(page, token, publication.attachments)),
         workspace_name=opened.workspace_name,
         pages=[
             PublicPageNode(

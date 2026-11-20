@@ -10,6 +10,9 @@ export type TreeNode = PageNode | WhiteboardNode
 
 export const isPageNode = (node: TreeNode): node is PageNode => node.node === 'page'
 export type PageOut = Schemas['PageOut']
+export type PageCover = Schemas['PageCover']
+export type PageDuplicated = Schemas['PageDuplicated']
+export type CoverToken = NonNullable<PageCover['token']>
 export type PageKind = Schemas['PageKind']
 export type TrashedPage = Schemas['TrashedPage']
 export type PageLevelChange = Schemas['PageLevelChange']
@@ -46,12 +49,19 @@ export async function fetchChildren(
 }
 
 /** Root pages of a project (`parentId` null) or the children of a page, loaded on demand. */
-export function usePageChildren(projectId: string, parentId: string | null, enabled = true) {
+export function usePageChildren(
+  projectId: string,
+  parentId: string | null,
+  enabled = true,
+  /** Asks again this often (ms) while the list is shown. */
+  refetchInterval?: number,
+) {
   return useQuery({
     queryKey: pageKeys.children(projectId, parentId),
     queryFn: () => fetchChildren(projectId, parentId),
     enabled,
     staleTime: 30_000,
+    refetchInterval,
   })
 }
 
@@ -158,10 +168,32 @@ export function useUpdatePage() {
       unwrap(api.PATCH('/api/v1/pages/{page_id}', { params: { path: { page_id: pageId } }, body })),
     onMutate: async ({ pageId, ...body }) => {
       await queryClient.cancelQueries({ queryKey: pageKeys.all })
-      patchNode(queryClient, pageId, body as Partial<PageNode>)
+      // The cover is sent as a change, not as what it becomes: the answer brings it.
+      const shown = Object.fromEntries(Object.entries(body).filter(([key]) => key !== 'cover'))
+      patchNode(queryClient, pageId, shown as Partial<PageNode>)
     },
     onSuccess: (page) => queryClient.setQueryData(pageKeys.page(page.id), page),
     onSettled: () => invalidatePages(queryClient),
+  })
+}
+
+/** Uploads an image as the cover of a doc page; the answer is the page with its new cover. */
+export function useUploadCover(pageId: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (file: File) =>
+      unwrap(
+        api.POST('/api/v1/pages/{page_id}/cover', {
+          params: { path: { page_id: pageId } },
+          body: { file: '' },
+          bodySerializer: () => {
+            const form = new FormData()
+            form.set('file', file)
+            return form
+          },
+        }),
+      ),
+    onSuccess: (page) => queryClient.setQueryData(pageKeys.page(pageId), page),
   })
 }
 
@@ -247,6 +279,24 @@ export function useMovePage() {
       moveTreeNode(queryClient, pageId, target)
     },
     onSettled: () => invalidatePages(queryClient),
+  })
+}
+
+/** Copies a page (a doc or a database) next to the original, optionally with what is under it. */
+export function useDuplicatePage() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ pageId, includeSubpages }: { pageId: string; includeSubpages: boolean }) =>
+      unwrap(
+        api.POST('/api/v1/pages/{page_id}/duplicate', {
+          params: { path: { page_id: pageId } },
+          body: { include_subpages: includeSubpages },
+        }),
+      ),
+    onSuccess: (copy) => {
+      queryClient.setQueryData(pageKeys.page(copy.id), copy)
+      void invalidatePages(queryClient)
+    },
   })
 }
 

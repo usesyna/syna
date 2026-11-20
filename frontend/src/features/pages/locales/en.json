@@ -194,7 +194,15 @@
       "twoHelp": "Two blocks side by side",
       "three": "3 columns",
       "threeHelp": "Three blocks side by side"
-    }
+    },
+    "childPages": "Child pages",
+    "childPagesHelp": "List the sub-pages of this page",
+    "childPagesLabel": "Sub-pages",
+    "childPagesEmpty": "No sub-pages yet",
+    "childPagesLoading": "Loading the sub-pages",
+    "childPagesPast": "The sub-pages of the page are listed here",
+    "subPage": "Sub-page",
+    "subPageHelp": "A new page inside this one, linked here"
   },
   "upload": {
     "failed": "“{{name}}” couldn't be uploaded"
@@ -240,5 +248,42 @@
     "fewerReaders_one": "Only 1 of the {{total}} readers of this page can see this; the others see a restricted reference.",
     "fewerReaders_other": "Only {{readers}} of the {{total}} readers of this page can see this; the others see a restricted reference.",
     "linkedFrom": "Linked from"
+  },
+  "subPage": {
+    "created": "Sub-page created",
+    "open": "Open",
+    "failed": "The sub-page couldn't be created"
+  },
+  "cover": {
+    "add": "Add cover",
+    "change": "Change cover",
+    "upload": "Upload an image",
+    "uploadHelp": "PNG, JPEG, GIF or WebP",
+    "colours": "Colours",
+    "remove": "Remove cover",
+    "reposition": "Reposition",
+    "savePosition": "Save position",
+    "cancel": "Cancel",
+    "position": "Position of the cover image. Use the up and down arrows to move it.",
+    "failed": "The cover couldn't be changed",
+    "notImage": "Choose a PNG, JPEG, GIF or WebP image",
+    "tokens": {
+      "pine": "Pine",
+      "rose": "Rose",
+      "ochre": "Ochre",
+      "indigo": "Indigo",
+      "clay": "Clay",
+      "slate": "Slate"
+    }
+  },
+  "duplicate": {
+    "action": "Duplicate",
+    "withSubpages": "Duplicate with sub-pages",
+    "withRows": "Duplicate with rows",
+    "done": "“{{title}}” created",
+    "open": "Open",
+    "failed": "The page couldn't be duplicated",
+    "skipped_one": "1 item was left out of the copy: whiteboards, and databases that lead to other databases, are not copied.",
+    "skipped_other": "{{count}} items were left out of the copy: whiteboards, and databases that lead to other databases, are not copied."
   }
 }

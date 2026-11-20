@@ -23,15 +23,17 @@ what is served.
   block is left out with everything it holds: it is derived from memory that
   the page's signed-in readers can open, never for anonymous readers. An
   embedded whiteboard or database is left out with its block: no id, title,
-  preview or rows. Columns keep their layout and are made safe like the rest:
+  preview or rows. The list of child pages goes through as an empty block: the reader
+  shows in its place the sub-pages the link serves (the pages of the publication), never
+  a title from the document. Columns keep their layout and are made safe like the rest:
   a column left with nothing (it held only blocks that are left out or
   emptied) is dropped, a column list left without columns too, and a width
   that is not a positive number is removed. A link or
   a media address goes through only with an ``http``, ``https`` or ``mailto``
   scheme (a link mark keeps nothing but its ``href``); any other address is
   emptied and a link without a safe address keeps only its text.
-* The attachments: those referenced by the pages above, in the trash of
-  nobody, in the same project and not above the level of the shared page; for
+* The attachments: those referenced by the pages above, and the images of their covers,
+  in the trash of nobody, in the same project and not above the level of the shared page; for
   a link, only those that were confirmed. Any other file keeps its block with
   an empty address, whatever the reason, so the reader cannot tell why.
 """
@@ -74,6 +76,7 @@ NODE_TYPES = frozenset(
         "blockContainer",
         document.COLUMN_LIST,
         document.COLUMN,
+        document.CHILD_PAGES_BLOCK,
         "paragraph",
         "heading",
         "quote",
@@ -122,6 +125,9 @@ class SharedPage:
     kind: PageKind
     position: int
     full_width: bool
+    cover_attachment_id: uuid.UUID | None
+    cover_token: str | None
+    cover_offset: int
 
 
 @dataclass(slots=True)
@@ -393,6 +399,9 @@ async def publication(
         Page.kind,
         Page.position,
         Page.full_width,
+        Page.cover_attachment_id,
+        Page.cover_token,
+        Page.cover_offset,
     )
     tree = (
         select(Page.id, Page.parent_id)
@@ -448,6 +457,31 @@ async def snapshots(
     return {row.id: row.content_json for row in rows}
 
 
+def cover_images(pages: Collection[SharedPage], page_ids: Collection[uuid.UUID]) -> set[uuid.UUID]:
+    """The images of the covers of some pages: files a link shows, like the ones in the content."""
+    return {
+        page.cover_attachment_id
+        for page in pages
+        if page.id in page_ids and page.cover_attachment_id is not None
+    }
+
+
+def public_cover(page: SharedPage, token: str, attachments: Collection[uuid.UUID]) -> Json | None:
+    """The cover of a page of a link: a built-in colour, or its image when the link serves it
+    (else no cover, whatever the reason)."""
+    if page.cover_attachment_id is not None:
+        if page.cover_attachment_id not in attachments:
+            return None
+        return {
+            "token": None,
+            "url": public_attachment_path(token, page.cover_attachment_id),
+            "offset": page.cover_offset,
+        }
+    if page.cover_token is not None:
+        return {"token": page.cover_token, "url": None, "offset": page.cover_offset}
+    return None
+
+
 async def qualifying_attachments(
     session: AsyncSession,
     referenced: set[uuid.UUID],
@@ -493,6 +527,7 @@ async def render(
     """
     stored = await snapshots(session, page_ids)
     referenced = {i for snapshot in stored.values() for i in attachment_ids(snapshot)}
+    referenced |= cover_images(publication.pages, page_ids)
     allowed = await qualifying_attachments(
         session, referenced, workspace_id=workspace_id, project_id=project_id, ceiling=ceiling
     )

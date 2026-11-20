@@ -6,8 +6,8 @@ ProseMirror JSON of a doc page, the layout described in ``syna.pages.document``:
 ``document.replace_content(doc, content)`` writes it into a Yjs document.
 :func:`page_content_to_markdown` goes the other way, for export.
 
-Toggle lists, callouts and columns have no Markdown of their own, so they travel as
-fenced directives, one per block, closed by a line of at least as many colons::
+Toggle lists, callouts, columns and the list of child pages have no Markdown of their own,
+so they travel as fenced directives, one per block, closed by a line of at least as many colons::
 
     :::toggle
     Title of the toggle, with **marks**
@@ -28,15 +28,22 @@ fenced directives, one per block, closed by a line of at least as many colons::
     :::
     ::::
 
+    :::child-pages
+    :::
+
 The first paragraph of a toggle or a callout is its own text and the blocks after it are
 nested in it; ``empty`` in the opening line (``:::toggle empty``) says it has no text of its own.
 A directive that holds others opens with more colons than they do. ``width`` is the share of
 the row a column takes (1 by default). The parser always reads directives; the writer produces
 them only when asked (``directives=True``, which is what keeps a page lossless for agents):
 otherwise the blocks of columns are written one column after the other, in reading order,
-and a toggle or a callout is written as its plain text. A directive that does not parse (an
-unknown name, no closing line, fewer than two columns) leaves its blocks in the page as
-plain blocks.
+a toggle or a callout is written as its plain text and the list of child pages, which holds
+no text of its own, is left out. ``:::child-pages`` stands for the block that lists the
+sub-pages of the page (``childPages``, see ``syna.pages.document``): it holds nothing, so it
+is written as the opening line and the closing line, and read as well from its opening line
+alone when the next line is not a closing line of the same length. A directive that does
+not parse (an unknown name, no closing line, fewer than two columns) leaves its blocks in
+the page as plain blocks.
 
 Markdown is untrusted input: raw HTML is kept as text, link and image targets go
 through resolvers, and only ``http``, ``https``, ``mailto`` and relative
@@ -45,8 +52,8 @@ targets are kept by default.
 Blocks produced: ``paragraph``, ``heading`` (levels 1 to 3; deeper headings
 become level 3), ``bulletListItem``, ``numberedListItem``, ``checkListItem``,
 ``quote``, ``codeBlock``, ``table``, ``image`` and ``divider``, and from directives
-``toggleListItem``, ``callout`` and ``columnList`` with its ``column`` blocks. Marks: ``bold``,
-``italic``, ``strike``, ``code`` and ``link``.
+``toggleListItem``, ``callout``, ``childPages`` and ``columnList`` with its ``column`` blocks.
+Marks: ``bold``, ``italic``, ``strike``, ``code`` and ``link``.
 """
 
 import re
@@ -78,13 +85,15 @@ COLUMN_LIST = "columnList"
 COLUMN = "column"
 TOGGLE = "toggleListItem"
 CALLOUT = "callout"
+CHILD_PAGES = "childPages"
 CALLOUT_TONES = ("note", "decision", "warning")
 
 _BLOCK_ATTRIBUTES = {"backgroundColor": "default", "textColor": "default", "textAlignment": "left"}
 _SAFE_SCHEMES = ("http:", "https:", "mailto:")
 _SCHEME = re.compile(r"^[a-zA-Z][a-zA-Z0-9+.-]*:")
 _DIRECTIVE_OPEN = re.compile(
-    r"^(:{3,})[ \t]*(toggle|callout|columns|column)((?:[ \t]+[a-z]+(?:=[\w.-]+)?)*)[ \t]*$"
+    r"^(:{3,})[ \t]*(toggle|callout|columns|column|child-pages)"
+    r"((?:[ \t]+[a-z]+(?:=[\w.-]+)?)*)[ \t]*$"
 )
 _DIRECTIVE_CLOSE = re.compile(r"^(:{3,})[ \t]*$")
 _TASK = re.compile(r"^\[([ xX])\](?:\s+|$)")
@@ -150,6 +159,8 @@ def _directive_rule(state: StateBlock, start: int, end: int, silent: bool) -> bo
     opening = _DIRECTIVE_OPEN.match(first)
     if opening is None:
         return False
+    if opening.group(2) == "child-pages":
+        return _child_pages_rule(state, start, end, silent, len(opening.group(1)))
     closing = None
     for line in range(start + 1, end):
         begin, stop = state.bMarks[line] + state.tShift[line], state.eMarks[line]
@@ -180,6 +191,26 @@ def _directive_rule(state: StateBlock, start: int, end: int, silent: bool) -> bo
     state.push("directive_close", "div", -1).block = True
     state.parentType, state.lineMax = parent, last_line
     state.line = closing + 1
+    return True
+
+
+def _child_pages_rule(state: StateBlock, start: int, end: int, silent: bool, colons: int) -> bool:
+    """``:::child-pages``, a directive that holds nothing: alone on its line, or followed by
+    a closing line of the same number of colons."""
+    last = start
+    if start + 1 < end:
+        begin, stop = state.bMarks[start + 1] + state.tShift[start + 1], state.eMarks[start + 1]
+        match = _DIRECTIVE_CLOSE.match(state.src[begin:stop])
+        if match and len(match.group(1)) == colons and state.sCount[start + 1] >= state.blkIndent:
+            last = start + 1
+    if silent:
+        return True
+    token = state.push("directive_open", "div", 1)
+    token.block = True
+    token.map = [start, last]
+    token.meta = {"name": "child-pages", "attributes": {}}
+    state.push("directive_close", "div", -1).block = True
+    state.line = last + 1
     return True
 
 
@@ -346,6 +377,8 @@ class _Converter:
     def _directive(self, node: SyntaxTreeNode) -> list[Json]:
         name, attributes = node.meta["name"], node.meta["attributes"]
         children = list(node.children)
+        if name == "child-pages":
+            return [_container({"type": CHILD_PAGES})]
         if name in ("toggle", "callout"):
             inline: list[Json] = []
             if "empty" not in attributes and children and children[0].type == "paragraph":
@@ -755,6 +788,14 @@ def _text_directive(block: Json, nested: Json | None) -> str:
     return _directive_markdown(" ".join(header), body)
 
 
+def _child_pages_markdown(nested: Json | None, directives: bool) -> str:
+    """The block that lists the sub-pages: a directive of its own, or nothing when directives
+    are not written. Blocks nested under it come after it, at the same level."""
+    inner = _group_markdown(nested, directives) if nested is not None else ""
+    text = _directive_markdown("child-pages", "") if directives else ""
+    return "\n\n".join(part for part in (text, inner) if part)
+
+
 def _columns_markdown(columns: Json) -> str:
     parts = []
     for column in columns.get("content", []):
@@ -792,7 +833,9 @@ def _group_markdown(group: Json, directives: bool = False) -> str:
             continue
         kind = block.get("type")
         number = number + 1 if kind == "numberedListItem" and previous == kind else 1
-        if directives and kind in (TOGGLE, CALLOUT):
+        if kind == CHILD_PAGES:
+            text = _child_pages_markdown(nested, directives)
+        elif directives and kind in (TOGGLE, CALLOUT):
             text = _text_directive(block, nested)
         else:
             text, indent = _block_markdown(block, number)
@@ -805,7 +848,7 @@ def _group_markdown(group: Json, directives: bool = False) -> str:
                     )
                     separator = "\n" if all_items else "\n\n"
                     text = text + separator + _indent(inner, indent or 4)
-        if not text.strip() and kind in ("paragraph", *_EMBEDS):
+        if not text.strip() and kind in ("paragraph", CHILD_PAGES, *_EMBEDS):
             previous = kind
             continue
         # Items of one list stay together; a list of another kind starts after a blank line.

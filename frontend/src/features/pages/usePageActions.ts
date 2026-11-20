@@ -5,7 +5,14 @@ import { errorMessage } from '@/api/errors'
 import type { Project, Workspace } from '@/api/hooks'
 import { paths } from '@/lib/paths'
 import { useToast } from '@/lib/toast'
-import { fetchChildren, pageKeys, useCreatePage, useRestorePage, useTrashPage } from './api'
+import {
+  fetchChildren,
+  pageKeys,
+  useCreatePage,
+  useDuplicatePage,
+  useRestorePage,
+  useTrashPage,
+} from './api'
 import type { PageOut } from './api'
 import { pagePaths } from './paths'
 
@@ -24,6 +31,7 @@ export function usePageActions(workspace: Workspace, project: Project) {
   const create = useCreatePage(project.id)
   const trash = useTrashPage()
   const restore = useRestorePage()
+  const duplicate = useDuplicatePage()
 
   const open = (pageId: string, state?: { created: boolean }) =>
     navigate(pagePaths.page(workspace.slug, project.slug, pageId), { state })
@@ -101,5 +109,35 @@ export function usePageActions(workspace: Workspace, project: Project) {
     })
   }
 
-  return { createPage, creating: create.isPending, trashPage, openPage: open }
+  /** Copies a page next to the original; the toast offers to open the copy. */
+  function duplicatePage(page: { id: string }, includeSubpages = false) {
+    duplicate.mutate(
+      { pageId: page.id, includeSubpages },
+      {
+        onSuccess: (copy) =>
+          notify({
+            title: t('duplicate.done', { title: copy.title }),
+            description: copy.skipped.length
+              ? t('duplicate.skipped', { count: copy.skipped.length })
+              : undefined,
+            action: { label: t('duplicate.open'), onClick: () => void open(copy.id) },
+          }),
+        onError: (error) =>
+          notify({
+            tone: 'error',
+            title: t('duplicate.failed'),
+            description: errorMessage(error),
+          }),
+      },
+    )
+  }
+
+  return {
+    createPage,
+    creating: create.isPending,
+    trashPage,
+    duplicatePage,
+    duplicating: duplicate.isPending,
+    openPage: open,
+  }
 }
