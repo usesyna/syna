@@ -23,6 +23,7 @@ from syna import cli, crypto, mail
 from syna.config import get_settings
 from syna.notifications import email as notification_email
 from syna.notifications.models import Notification
+from syna.palette_colors import COLOURS
 from syna.realtime.models import RealtimeConnection
 
 from .conftest import Actor, Api, World
@@ -642,3 +643,34 @@ async def test_the_mail_test_command(smtp: Outbox) -> None:
     assert len(smtp.messages) == 1
     with pytest.raises(cli.CommandError):
         await cli.mail_test("ops@example.com")
+
+
+async def test_e_mails_take_the_colours_of_the_instance_palette(world: World, smtp: Outbox) -> None:
+    email = mail.compose(
+        "ops@corp-mail.org",
+        "Hello",
+        title="Hello",
+        band="Acme",
+        sender=(mail.Person("Marco", "1"), "wrote"),
+        items=[mail.Item(mail.Person("Rita", "2"), "replied", quote="Hi", link=("Open", "/x"))],
+        action=("Open", "https://syna.corp-mail.org/x"),
+    )
+    assert await mail.send(email)
+    pine = smtp.html()
+    assert pine == email.html
+    assert "#0D5C4B" in pine
+
+    for palette in COLOURS:
+        changed = await world.owner.client.patch("/instance/settings", json={"palette": palette})
+        assert changed.status_code == 200
+        assert await mail.send(email)
+        painted = smtp.html()
+        assert COLOURS[palette]["#0D5C4B"] in painted
+        assert "#0D5C4B" not in painted
+        assert "#1B7F65" not in painted
+        # The coral of the second avatar is not part of the palette.
+        assert "#B93A1B" in painted
+
+    await world.owner.client.patch("/instance/settings", json={"palette": "pine"})
+    assert await mail.send(email)
+    assert smtp.html() == pine

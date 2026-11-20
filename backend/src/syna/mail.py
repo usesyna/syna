@@ -31,7 +31,7 @@ import re
 import smtplib
 import ssl
 from collections.abc import Sequence
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from datetime import date
 from email.message import EmailMessage
 from email.utils import formataddr, make_msgid, parseaddr
@@ -43,7 +43,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import crypto, jobs
 from syna.config import get_settings
+from syna.db import SessionLocal
 from syna.instance import services
+from syna.instance import settings as instance_settings
+from syna.palette_colors import COLOURS
 
 __all__ = [
     "Email",
@@ -57,6 +60,7 @@ __all__ = [
     "enqueue",
     "format_date",
     "language_of",
+    "paint",
     "send",
     "set_transport",
     "test_message",
@@ -618,10 +622,28 @@ def set_transport(transport: Transport) -> Transport:
     return previous
 
 
+def paint(html_text: str, palette: str) -> str:
+    """The HTML of an e-mail with the colours of ``palette``; pine is the template as it is."""
+    colours = COLOURS.get(palette)
+    if not colours:
+        return html_text
+    return re.sub(
+        r"#[0-9A-Fa-f]{6}\b",
+        lambda match: colours.get(match.group(0).upper(), match.group(0)),
+        html_text,
+    )
+
+
+async def _palette() -> str:
+    async with SessionLocal() as session:
+        return (await instance_settings.get_settings(session)).palette
+
+
 async def send(email: Email) -> bool:
     """Send now. False when e-mail is off or the address never receives e-mail."""
     if not configured() or not deliverable(email.to):
         return False
+    email = replace(email, html=paint(email.html, await _palette()))
     await _transport.deliver(_message(email))
     return True
 
