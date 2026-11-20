@@ -52,6 +52,9 @@
     "lead": "The language Syna speaks to you. It follows you to every browser you sign in from.",
     "notSaved": "Couldn't save your language"
   },
+  "textSize": {
+    "notSaved": "Couldn't save your text size"
+  },
   "appearance": {
     "title": "Appearance",
     "lead": "Light, dark, or the same as your device.",

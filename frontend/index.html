@@ -28,6 +28,10 @@
         // The instance font pair of the last visit, confirmed from /instance once the app loads.
         var f = localStorage.getItem('syna.font')
         if (f && /^[a-z]+$/.test(f)) document.documentElement.dataset.font = f
+        // The text size of the last visit, as a percentage of the default, confirmed from the account.
+        var z = localStorage.getItem('syna.textSize')
+        if (z === '90' || z === '110' || z === '125')
+          document.documentElement.style.fontSize = z + '%'
         var c = localStorage.getItem('syna.themeColor')
         if (c && /^#[0-9a-f]{6}$/i.test(c)) {
           document.querySelector('meta[name="theme-color"]').setAttribute('content', c)

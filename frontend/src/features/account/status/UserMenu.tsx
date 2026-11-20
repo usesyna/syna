@@ -46,11 +46,14 @@ import { SUPPORTED_LANGUAGES } from '@/i18n'
 import type { Language } from '@/i18n'
 import { cn } from '@/lib/cn'
 import { paths } from '@/lib/paths'
+import { TEXT_SIZES } from '@/lib/textSize'
+import type { TextSize } from '@/lib/textSize'
 import { useTheme } from '@/lib/theme'
 import type { ThemePreference, TransparencyPreference } from '@/lib/theme'
 import { useToast } from '@/lib/toast'
 import { PHONE, useMediaQuery } from '@/lib/useMediaQuery'
 import { useChooseLanguage } from '../language'
+import { useTextSize } from '../textSize'
 import { useClearStatus, useMyStatus, usePauseNotifications, useSetAway } from './api'
 import { menuState } from './menuState'
 import { PauseDialog } from './PauseDialog'
@@ -323,6 +326,7 @@ function AccountDropdown({ menu }: { menu: AccountMenu }) {
   const { t: tShell } = useTranslation('shell')
   const { theme, setTheme, transparency, setTransparency } = useTheme()
   const chooseLanguage = useChooseLanguage()
+  const [textSize, chooseTextSize] = useTextSize()
   const line = useStatusLine()
   const { state } = menu
 
@@ -430,6 +434,18 @@ function AccountDropdown({ menu }: { menu: AccountMenu }) {
             ))}
           </DropdownMenuRadioGroup>
           <DropdownMenuSeparator />
+          <DropdownMenuLabel>{tCommon('textSize.label')}</DropdownMenuLabel>
+          <DropdownMenuRadioGroup
+            value={String(textSize)}
+            onValueChange={(value) => chooseTextSize(Number(value) as TextSize)}
+          >
+            {TEXT_SIZES.map((option) => (
+              <DropdownMenuRadioItem key={option} value={String(option)}>
+                {tCommon('textSize.option', { percent: option })}
+              </DropdownMenuRadioItem>
+            ))}
+          </DropdownMenuRadioGroup>
+          <DropdownMenuSeparator />
           <DropdownMenuLabel>{tCommon('language.label')}</DropdownMenuLabel>
           <DropdownMenuRadioGroup
             value={i18n.resolvedLanguage ?? 'en'}
@@ -526,6 +542,7 @@ function AccountSheet({
   const { t: tShell } = useTranslation('shell')
   const { theme, setTheme, transparency, setTransparency } = useTheme()
   const chooseLanguage = useChooseLanguage()
+  const [textSize, chooseTextSize] = useTextSize()
   const line = useStatusLine()
   const [section, setSection] = useState<'pause' | 'preferences' | null>(null)
   const { state } = menu
@@ -637,6 +654,16 @@ function AccountSheet({
                   options={(['system', 'reduced'] as const).map((value) => ({
                     value,
                     label: tCommon(`transparency.${value}`),
+                  }))}
+                />
+                <p className={cn(menuLabelClasses, 'px-0 pb-0')}>{tCommon('textSize.label')}</p>
+                <SegmentedControl
+                  label={tCommon('textSize.label')}
+                  value={String(textSize)}
+                  onValueChange={(value) => chooseTextSize(Number(value) as TextSize)}
+                  options={TEXT_SIZES.map((value) => ({
+                    value: String(value),
+                    label: tCommon('textSize.option', { percent: value }),
                   }))}
                 />
                 <p className={cn(menuLabelClasses, 'px-0 pb-0')}>{tCommon('language.label')}</p>

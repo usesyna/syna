@@ -13,6 +13,10 @@
     "system": "Follow system",
     "reduced": "Reduced"
   },
+  "textSize": {
+    "label": "Text size",
+    "option": "{{percent}}%"
+  },
   "language": {
     "label": "Language",
     "en": "English",

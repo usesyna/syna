@@ -13,6 +13,10 @@
     "system": "Come il sistema",
     "reduced": "Ridotta"
   },
+  "textSize": {
+    "label": "Dimensione testo",
+    "option": "{{percent}}%"
+  },
   "language": {
     "label": "Lingua",
     "en": "English",

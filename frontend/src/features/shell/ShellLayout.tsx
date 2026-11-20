@@ -36,6 +36,7 @@ import { ProjectPageTree } from '@/features/pages/tree/ProjectPageTree'
 import { usePageCommands } from '@/features/pages/usePageCommands'
 import { CreateProjectDialog } from '@/features/projects/CreateProjectDialog'
 import { UserMenuSheet } from '@/features/account/status/UserMenu'
+import { useSyncTextSize } from '@/features/account/textSize'
 import { useSyncLanguage } from '@/features/account/useSyncLanguage'
 import { WorkspaceUnavailable } from '@/features/account/WorkspaceUnavailable'
 import { PaletteSearch } from '@/features/search/PaletteSearch'
@@ -113,6 +114,7 @@ export function ShellLayout() {
   const label = useWorkspaceLabel()
   const signOut = useSignOut()
   useSyncLanguage()
+  useSyncTextSize()
   const [creatingWorkspace, setCreatingWorkspace] = useState(false)
   const [creatingProject, setCreatingProject] = useState(false)
   const [crumbs, setCrumbs] = useState<Crumb[]>([])
