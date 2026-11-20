@@ -23,6 +23,7 @@ from syna.ask import router as ask_router
 from syna.ask.models import AskProposal, AskTurn
 from syna.ask.schemas import AskRequest
 from syna.auth.principal import SESSION_COOKIE, Principal, principal_from_session_token
+from syna.config import get_settings
 from syna.db import SessionLocal
 from syna.llm import config as llm_config
 from syna.llm import providers
@@ -31,6 +32,7 @@ from syna.mcp import content
 from syna.mcp import invoke as mcp_invoke
 from syna.memory.models import MemoryItem
 from syna.pages.models import Page
+from syna.storage.models import Attachment
 
 from .ask_support import CHAT_MODEL, FAST_MODEL, FakeChat, ask_stream, install_models, sse
 from .conftest import Actor, Api, World
@@ -678,6 +680,66 @@ async def test_a_row_read_as_a_page_holds_the_rows_it_relates_to(
     await _left_out(agent, world.admin, world.acme, ("get_page", {"id": task["id"]}))
 
     assert "Northwind" not in json.dumps(agent.requests)
+
+
+async def test_a_file_above_the_ceiling_named_by_a_row_is_left_out(
+    world: World, agent: ScriptedAgent, tmp_path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A row within the ceiling names a file above it: its name never reaches the model."""
+    monkeypatch.setattr(get_settings(), "storage_dir", tmp_path / "blobs")
+    uploaded = await world.admin.client.post(
+        f"/projects/{world.general}/attachments",
+        files={"file": ("northwind-salaries.txt", b"data", "text/plain")},
+        data={"level_rank": "20"},
+    )
+    assert uploaded.status_code == 201, uploaded.text
+    database = await create_database(world.admin, world.general, "Docs", level_rank=0)
+    files = await add_property(world.admin, database, "Files", "files")
+    await create_row(
+        world.admin, database, "Payroll", values={files["id"]: [uploaded.json()["id"]]}
+    )
+    await _ceiling(world)
+
+    await _left_out(
+        agent, world.admin, world.acme, ("query_database", {"database_id": database["id"]})
+    )
+
+    assert "northwind" not in json.dumps(agent.requests).lower()
+
+
+async def test_a_saved_answer_holds_the_files_it_named(
+    db: AsyncSession, world: World, agent: ScriptedAgent, tmp_path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A file a row names is a source of the turn: out of reach, the answer is withheld."""
+    monkeypatch.setattr(get_settings(), "storage_dir", tmp_path / "blobs")
+    uploaded = await world.editor.client.post(
+        f"/projects/{world.general}/attachments",
+        files={"file": ("plan.txt", b"data", "text/plain")},
+        data={"level_rank": "10"},
+    )
+    assert uploaded.status_code == 201, uploaded.text
+    database = await create_database(world.editor, world.general, "Docs", level_rank=0)
+    files = await add_property(world.editor, database, "Files", "files")
+    await create_row(world.editor, database, "Plan", values={files["id"]: [uploaded.json()["id"]]})
+    agent.script = [
+        ("", [("query_database", {"database_id": database["id"]})]),
+        "The plan is attached [1].",
+    ]
+    result = _result(
+        await ask_stream(world.editor.client, "Where is the plan?", workspace_id=world.acme)
+    )
+    assert result["outcome"] == "answered"
+    await db.execute(
+        update(Attachment)
+        .where(Attachment.id == uuid.UUID(uploaded.json()["id"]))
+        .values(level_rank=20)
+    )
+    await db.commit()
+
+    detail = await world.editor.client.get(f"/ask/conversations/{result['conversation_id']}")
+
+    [turn] = detail.json()["turns"]
+    assert (turn["withheld"], turn["answer"]) == (True, None)
 
 
 # --- When agent mode does not run ---------------------------------------------------------------

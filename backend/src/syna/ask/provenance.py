@@ -2,9 +2,9 @@
 
 In agent mode the assistant calls tools with the asker's access. Every content
 row a turn loads (a memory item; a page, databases and their rows included; a
-whiteboard; a conversation, for the messages read in it) is noted in the turn's
-:class:`Provenance` with where it lives: workspace, project, level and private
-audience. From it:
+whiteboard; a conversation, for the messages read in it; a file a database names)
+is noted in the turn's :class:`Provenance` with where it lives: workspace,
+project, level and private audience. From it:
 
 * :func:`level_floor`: the highest level read in each workspace. What the turn
   writes takes at least that level.
@@ -54,6 +54,7 @@ from syna.automations.actions import (
     page_scope,
     within_connection_audience,
 )
+from syna.databases.access import Reader
 from syna.llm import settings as llm_settings
 from syna.memory.access import readable_items
 from syna.memory.models import MemoryItem
@@ -65,6 +66,7 @@ from syna.pages import service as pages
 from syna.pages.models import Page
 from syna.permissions import Principal
 from syna.search import service as search
+from syna.storage.models import Attachment
 from syna.whiteboards import service as whiteboards
 from syna.whiteboards.models import Whiteboard
 from syna.workspaces.models import Workspace
@@ -101,10 +103,12 @@ class SourceKind(enum.StrEnum):
     PAGE = "page"
     WHITEBOARD = "whiteboard"
     CONVERSATION = "conversation"
+    # A file of a project, named by a database: its name, type and size are given.
+    ATTACHMENT = "attachment"
 
 
 type SourceKey = tuple[SourceKind, uuid.UUID]
-type ContentRow = MemoryItem | Page | Whiteboard | Conversation
+type ContentRow = MemoryItem | Page | Whiteboard | Conversation | Attachment
 
 
 @dataclass(frozen=True, slots=True)
@@ -144,6 +148,15 @@ def source_of(row: ContentRow) -> Source:
         case Whiteboard():
             return Source(
                 SourceKind.WHITEBOARD,
+                row.id,
+                row.workspace_id,
+                row.project_id,
+                row.level_rank,
+                None,
+            )
+        case Attachment():
+            return Source(
+                SourceKind.ATTACHMENT,
                 row.id,
                 row.workspace_id,
                 row.project_id,
@@ -510,6 +523,16 @@ async def readable_rows(
             .execution_options(populate_existing=True)
         )
         rows += [row[0] for row in found]
+    if ids.get(SourceKind.ATTACHMENT):
+        rows += await session.scalars(
+            select(Attachment)
+            .where(
+                Attachment.id.in_(list(ids[SourceKind.ATTACHMENT])),
+                Attachment.trashed_at.is_(None),
+                Reader(principal).can_read(Attachment.project_id, Attachment.level_rank),
+            )
+            .execution_options(populate_existing=True)
+        )
     return rows
 
 

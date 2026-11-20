@@ -315,7 +315,12 @@ def _item_ids(turn: AskTurn) -> set[uuid.UUID]:
 
 
 # The content rows an agent turn may depend on besides memory items.
-_ROW_KINDS = (SourceKind.PAGE, SourceKind.WHITEBOARD, SourceKind.CONVERSATION)
+_ROW_KINDS = (
+    SourceKind.PAGE,
+    SourceKind.WHITEBOARD,
+    SourceKind.CONVERSATION,
+    SourceKind.ATTACHMENT,
+)
 
 
 @dataclass(frozen=True, slots=True)

@@ -100,6 +100,7 @@ from syna.memory.models import MemoryItem
 from syna.messaging.models import Conversation
 from syna.pages.models import Page
 from syna.permissions import Principal
+from syna.storage.models import Attachment
 from syna.whiteboards.models import Whiteboard
 from syna.workspaces.models import Project, Workspace
 from syna.workspaces.settings import get_settings
@@ -234,6 +235,9 @@ _ROW_CLASSES: dict[type, SourceKind] = {
     Whiteboard: SourceKind.WHITEBOARD,
     Conversation: SourceKind.CONVERSATION,
 }
+# What a result may be computed from without showing it: rows of databases, and the
+# files they name.
+_BEHIND: dict[type, SourceKind] = {Page: SourceKind.PAGE, Attachment: SourceKind.ATTACHMENT}
 _UUID = re.compile(r"[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}")
 _CITATIONS = re.compile(r"\s*\[\s*\d{1,4}(?:\s*[,;]\s*\d{1,4})*\s*\]")
 
@@ -535,7 +539,7 @@ class AgentTurn:
         counts at the level it was read at."""
         return [
             Source(
-                SourceKind.PAGE,
+                _BEHIND[cls],
                 identity[0],
                 values["workspace_id"],
                 values["project_id"],
@@ -543,7 +547,7 @@ class AgentTurn:
                 None,
             )
             for (cls, identity), values in computed.items()
-            if cls is Page
+            if cls in _BEHIND
         ]
 
     async def _excerpt(self, row: ContentRow) -> str:

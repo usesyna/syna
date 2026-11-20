@@ -48,6 +48,7 @@ from syna.pages.realtime import DocumentTooLarge, PageGone, RoomManager, Version
 from syna.permissions import Principal, Role
 from syna.search import service as search_service
 from syna.search.text import SnippetPart
+from syna.storage.models import Attachment
 from syna.whiteboards import cards as board_cards
 from syna.whiteboards import service as whiteboards
 from syna.whiteboards.realtime import rooms as board_rooms
@@ -321,11 +322,19 @@ async def _readable_pages(
 
 def depend_on(call: Call, used: Used, workspace_id: uuid.UUID) -> None:
     """Note the rows of databases an answer was made from (counted, shown, related, rolled
-    up), where they were when read: what the assistant holds the answer at. A relation
-    stays inside its workspace."""
+    up) and the files it names, where they were when read: what the assistant holds the
+    answer at. A relation stays inside its workspace."""
     for row_id, (project_id, level_rank) in used.rows.items():
         call.authorization.depend(
             Page, row_id, workspace_id=workspace_id, project_id=project_id, level_rank=level_rank
+        )
+    for file_id, (in_workspace, project_id, level_rank) in used.files.items():
+        call.authorization.depend(
+            Attachment,
+            file_id,
+            workspace_id=in_workspace,
+            project_id=project_id,
+            level_rank=level_rank,
         )
 
 

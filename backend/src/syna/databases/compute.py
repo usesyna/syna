@@ -240,16 +240,22 @@ def _too_large() -> FormulaError:
 class Used:
     """What a computation for one reader was made from, for a caller that passes on what an
     answer depends on (the assistant's provenance): every readable row it read the values
-    of or counted, with its project and level as read. Rows hidden from the reader are
-    never in it, since nothing of them reaches the answer."""
+    of or counted, with its project and level as read, and every file it named (by name,
+    type and size), with its workspace, project and level. Rows and files hidden from the
+    reader are never in it, since nothing of them reaches the answer."""
 
     rows: dict[uuid.UUID, tuple[uuid.UUID, int]] = field(default_factory=dict)
+    files: dict[uuid.UUID, tuple[uuid.UUID, uuid.UUID | None, int | None]] = field(
+        default_factory=dict
+    )
 
     def take(self, computer: "Computer") -> None:
-        """The rows the computer read: those shown, related, rolled up or filtered on."""
+        """What the computer read: the rows shown, related, rolled up or filtered on, and
+        the files it named."""
         for row in computer.rows.values():
             if isinstance(row, RowData):
                 self.rows[row.id] = (row.project_id, row.level_rank)
+        self.files.update(computer.file_places)
 
     async def count(self, session: AsyncSession, matching: Select) -> None:
         """The rows a total, a group count or a calculation counts."""
@@ -273,6 +279,8 @@ class Computer:
         self.schemas: dict[uuid.UUID, Schema] = {}
         self.users: dict[uuid.UUID, str] = {}
         self.files: dict[uuid.UUID, dict[str, Any] | None] = {}
+        # Where each readable file is: workspace, project and level.
+        self.file_places: dict[uuid.UUID, tuple[uuid.UUID, uuid.UUID | None, int | None]] = {}
         self.results: dict[tuple[uuid.UUID, str], tuple[bool, Any]] = {}
         self.parsed: dict[str, formula.Node | FormulaError] = {}
         self.budget = EVALUATION_BUDGET
@@ -330,6 +338,9 @@ class Computer:
                 Attachment.file_name,
                 Attachment.content_type,
                 Attachment.size_bytes,
+                Attachment.workspace_id,
+                Attachment.project_id,
+                Attachment.level_rank,
             ).where(
                 Attachment.id.in_(missing),
                 Attachment.trashed_at.is_(None),
@@ -343,6 +354,7 @@ class Computer:
                 "content_type": row.content_type,
                 "size_bytes": row.size_bytes,
             }
+            self.file_places[row.id] = (row.workspace_id, row.project_id, row.level_rank)
         for file_id in missing:
             self.files.setdefault(file_id, None)
 
