@@ -1,6 +1,16 @@
 import { describe, expect, it } from 'vitest'
 import type { AskProposal } from './api'
-import { diffHunks, lineDiff, resultLink, updatedMarkdown } from './proposals'
+import {
+  diffHunks,
+  firstLines,
+  lineDiff,
+  proposedDiagram,
+  proposedRows,
+  resultLink,
+  rowChanges,
+  updatedMarkdown,
+  valueText,
+} from './proposals'
 
 const applied = (tool: string, result: Record<string, unknown>) =>
   ({ tool, status: 'applied', result }) as unknown as AskProposal
@@ -24,6 +34,71 @@ describe('proposals', () => {
       preview: { current_markdown: 'Old' },
     } as unknown as AskProposal
     expect(updatedMarkdown(proposal)).toBe('Old\n\nNew line')
+  })
+
+  it('says every kind of value a row takes', () => {
+    expect(valueText('Done')).toBe('Done')
+    expect(valueText(3.5)).toBe('3.5')
+    expect(valueText(true)).toBe('true')
+    expect(valueText(['a', 'b'])).toBe('a, b')
+    expect(valueText({ start: '2026-01-01', end: '2026-01-05' })).toBe('2026-01-01 → 2026-01-05')
+    expect(valueText({ start: '2026-01-01' })).toBe('2026-01-01')
+    expect(valueText(null)).toBeNull()
+    expect(valueText('  ')).toBeNull()
+    expect(valueText([])).toBeNull()
+  })
+
+  it('keeps every row a proposal adds, not only the first', () => {
+    const proposal = {
+      arguments: {
+        rows: [
+          { title: 'One', body: 'First' },
+          { title: 'Two', values: { Status: 'Done' } },
+        ],
+      },
+    } as unknown as AskProposal
+    expect(proposedRows(proposal)).toEqual([
+      { title: 'One', values: [], body: 'First' },
+      { title: 'Two', values: [['Status', 'Done']], body: null },
+    ])
+  })
+
+  it('tells the title a row had apart from the values it sets', () => {
+    const proposal = {
+      arguments: { title: 'New', values: { Owner: null } },
+      preview: { target: { title: 'Old' } },
+    } as unknown as AskProposal
+    expect(rowChanges(proposal)).toEqual([
+      { kind: 'title', before: 'Old', after: 'New' },
+      { kind: 'value', key: 'Owner', after: null },
+    ])
+  })
+
+  it('names the connections of a diagram by the labels of their nodes', () => {
+    const proposal = {
+      arguments: {
+        nodes: [
+          { id: 'a', label: 'Start' },
+          { id: 'b', label: 'End' },
+        ],
+        edges: [{ from: 'a', to: 'b' }],
+        next_to: 'shape-1',
+      },
+    } as unknown as AskProposal
+    expect(proposedDiagram(proposal)).toEqual({
+      nodes: [
+        { id: 'a', label: 'Start', kind: 'rectangle', color: null },
+        { id: 'b', label: 'End', kind: 'rectangle', color: null },
+      ],
+      edges: [{ from: 'Start', to: 'End', label: null }],
+      direction: 'down',
+      at: null,
+      nextTo: 'shape-1',
+    })
+  })
+
+  it('counts every line of a text it opens short', () => {
+    expect(firstLines('\n\na\nb\nc', 2)).toEqual({ lines: ['a', 'b'], more: true, total: 3 })
   })
 
   it('links to what an applied proposal wrote', () => {
