@@ -25,13 +25,17 @@ import { useCurrentWorkspace } from '@/features/shell/WorkspaceContext'
 import { cn } from '@/lib/cn'
 import { paths } from '@/lib/paths'
 import { useToast } from '@/lib/toast'
+import { AgentSteps } from './AgentSteps'
+import { AnswerActions } from './AnswerActions'
+import type { AnswerActionsTarget } from './AnswerActions'
 import { AnswerText } from './AnswerText'
 import { citedNumbers, plainAnswer } from './answer'
-import type { AskSource, AskTurn, Vote } from './api'
+import type { AskProposal, AskSource, AskTurn, Vote } from './api'
 import { useFeedback } from './api'
 import { askPaths } from './paths'
 import { useSourceTargets } from './sourceLinks'
 import { Sources } from './Sources'
+import type { StepView } from './steps'
 import type { LivePhase } from './useLiveAnswer'
 
 /** A turn as the thread shows it: saved, or still being answered. */
@@ -45,6 +49,10 @@ export interface TurnView {
   sources: AskSource[] | null
   mode: AskTurn['mode']
   turn: AskTurn | null
+  /** Agent mode: the tools the assistant called. */
+  steps?: StepView[]
+  /** The changes proposed in this turn, by the assistant or from the answer's actions. */
+  proposals?: AskProposal[]
 }
 
 export interface TurnContext {
@@ -56,6 +64,8 @@ export interface TurnContext {
   seesHealth: boolean
   /** Whether a question that ends unanswered here is logged. */
   logs: boolean
+  /** Where an answer can be saved as a page, a task or a fact; null when it cannot. */
+  answerActions: AnswerActionsTarget | null
   onAskAgain: (question: string) => void
   onRephrase: (question: string) => void
   onWiden: (question: string) => void
@@ -128,6 +138,7 @@ export function Turn({
         tabIndex={tabbable ? 0 : -1}
         className="-mx-3 mt-3 scroll-mt-6 scroll-mb-40 rounded-md px-3 py-2 outline-none focus-visible:shadow-focus"
       >
+        {view.steps?.length && !view.turn?.withheld ? <AgentSteps steps={view.steps} /> : null}
         <TurnBody view={view} context={context} active={active} onActive={setActive} />
         {extra}
       </div>
@@ -371,9 +382,16 @@ function Notice({ icon: Icon, title, children, actions, className }: NoticeProps
 /** Quiet explanations: what could not be used, without saying what it was. */
 function QuietNotes({ turn }: { turn: AskTurn }) {
   const { t } = useTranslation('ask')
-  if (!turn.ceiling_limited && !turn.workspaces_left_out) return null
+  const fellBack = turn.notice === 'agent_unavailable'
+  if (!turn.ceiling_limited && !turn.workspaces_left_out && !fellBack) return null
   return (
     <div className="mt-3 grid gap-1 text-xs text-fg-subtle">
+      {fellBack ? (
+        <p className="flex gap-1.5">
+          <Info aria-hidden className={cn(iconXs, 'mt-0.5 shrink-0')} />
+          {t('agent.fellBack')}
+        </p>
+      ) : null}
       {turn.ceiling_limited ? (
         <p className="flex gap-1.5">
           <Info aria-hidden className={cn(iconXs, 'mt-0.5 shrink-0')} />
@@ -517,6 +535,9 @@ function AnswerFooter({
 
   const tools = (
     <div className="flex items-center gap-x-0.5 text-fg-subtle anim-fade">
+      {context.answerActions && canCopy(turn) ? (
+        <AnswerActions turn={turn} target={context.answerActions} />
+      ) : null}
       <IconButton
         size="xs"
         label={t('actions.copy')}

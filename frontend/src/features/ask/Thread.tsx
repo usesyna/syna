@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { RefObject } from 'react'
+import { ProposalCard } from './ProposalCard'
 import { answerId, canCopy, Turn, useCopyAnswer } from './Turn'
 import type { TurnContext, TurnView } from './Turn'
 
@@ -104,6 +105,13 @@ export function Thread({ views, context }: { views: TurnView[]; context: TurnCon
           context={context}
           position={{ index: index + 1, count: views.length }}
           tabbable={view.key === current}
+          extra={
+            view.proposals?.length
+              ? view.proposals.map((proposal) => (
+                  <ProposalCard key={proposal.id} proposal={proposal} locked={!view.turn} />
+                ))
+              : null
+          }
         />
       ))}
     </div>

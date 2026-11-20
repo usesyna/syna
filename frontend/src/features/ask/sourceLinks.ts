@@ -20,7 +20,20 @@ export function useSourceTargets() {
   const projects = useProjects(workspace.id).data
 
   const target = (source: AskSource): SourceTarget => {
-    if (source.state !== 'available' || !source.item_id) return { kind: 'none' }
+    if (source.state !== 'available') return { kind: 'none' }
+    if (!source.item_id) {
+      // Agent mode: what a tool read without a memory item, a page, a whiteboard or a
+      // conversation; the short links find its workspace and project.
+      if (source.page_id) return { kind: 'link', href: `/pages/${source.page_id}` }
+      if (source.whiteboard_id) {
+        return { kind: 'link', href: `/whiteboards/${source.whiteboard_id}` }
+      }
+      if (source.conversation_id) {
+        const home = workspaces.find((item) => item.id === source.workspace_id) ?? workspace
+        return { kind: 'link', href: paths.conversation(home.slug, source.conversation_id) }
+      }
+      return { kind: 'none' }
+    }
     if (source.workspace_id && source.workspace_id !== workspace.id) {
       const other = workspaces.find((item) => item.id === source.workspace_id)
       return other

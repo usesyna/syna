@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { isApiError } from '@/api/client'
-import type { AskRequest, AskSource, AskTurn } from './api'
+import type { AskProposal, AskRequest, AskSource, AskTurn } from './api'
 import { askStream, StreamBroken } from './stream'
+import type { AskStart, AskToolEvent } from './stream'
 
 /**
  * `searching` until the sources are known, `writing` while the text arrives,
@@ -20,6 +21,77 @@ export interface LiveTurn {
   /** The numbered sources given to the model; null until they are known. */
   sources: AskSource[] | null
   text: string
+  /** Agent mode: the tools called so far, in order; `outcome` is null while one runs. */
+  steps: LiveStep[]
+  /** Agent mode: the changes proposed so far. */
+  proposals: AskProposal[]
+}
+
+export interface LiveStep {
+  tool: string
+  label: string
+  outcome: string | null
+}
+
+/** The answer starts: what was searched, its sources and how it is answered. */
+export function withStart(turn: LiveTurn, start: AskStart): LiveTurn {
+  return {
+    ...turn,
+    phase: 'writing',
+    query: start.query,
+    sources: start.sources,
+    mode: start.mode ?? turn.mode,
+    // A second start (the model refused tools) begins the answer again.
+    text: '',
+    steps: [],
+    proposals: [],
+  }
+}
+
+/**
+ * A tool starts or ends. What was written before a tool is a note of the model, not
+ * the answer: the answer starts again after it.
+ */
+export function withTool(turn: LiveTurn, tool: AskToolEvent): LiveTurn {
+  if (tool.phase === 'start') {
+    return {
+      ...turn,
+      text: '',
+      steps: [...turn.steps, { tool: tool.name, label: tool.label, outcome: null }],
+    }
+  }
+  const index = turn.steps.findLastIndex((step) => step.tool === tool.name && !step.outcome)
+  const ended = { tool: tool.name, label: tool.label, outcome: tool.outcome ?? 'ok' }
+  return {
+    ...turn,
+    steps:
+      index === -1
+        ? [...turn.steps, ended]
+        : turn.steps.map((step, at) => (at === index ? ended : step)),
+  }
+}
+
+/** Content newly given to the model, with the numbers the answer cites. */
+export function withSources(turn: LiveTurn, sources: AskSource[]): LiveTurn {
+  const known = new Set((turn.sources ?? []).map((source) => source.number))
+  return {
+    ...turn,
+    sources: [
+      ...(turn.sources ?? []),
+      ...sources.filter((source) => source.number === null || !known.has(source.number)),
+    ],
+  }
+}
+
+/** A change proposed for the person to confirm; the same one again replaces it. */
+export function withProposal(turn: LiveTurn, proposal: AskProposal): LiveTurn {
+  const known = turn.proposals.some((item) => item.id === proposal.id)
+  return {
+    ...turn,
+    proposals: known
+      ? turn.proposals.map((item) => (item.id === proposal.id ? proposal : item))
+      : [...turn.proposals, proposal],
+  }
 }
 
 /** Something that kept the question from being asked: it goes back to the composer. */
@@ -77,11 +149,13 @@ export function useLiveAnswer({ onResult, onRestore }: Options) {
       const turn: LiveTurn = {
         key,
         question: request.question,
-        mode: request.mode ?? 'answer',
+        mode: request.mode === 'sources_only' ? 'sources_only' : 'answer',
         phase: 'searching',
         query: null,
         sources: null,
         text: '',
+        steps: [],
+        proposals: [],
       }
       setLive(turn)
       let started = false
@@ -100,16 +174,27 @@ export function useLiveAnswer({ onResult, onRestore }: Options) {
               started = true
               query = start.query
               if (!mine()) return
-              update(key, (live) => ({
-                ...live,
-                phase: 'writing',
-                query: start.query,
-                sources: start.sources,
-              }))
+              cancelFrame()
+              pending.current = ''
+              update(key, (live) => withStart(live, start))
             },
             onToken: (text) => {
               pending.current += text
               frame.current ??= requestAnimationFrame(flush)
+            },
+            onTool: (tool) => {
+              if (!mine()) return
+              if (tool.phase === 'start') {
+                cancelFrame()
+                pending.current = ''
+              }
+              update(key, (live) => withTool(live, tool))
+            },
+            onSources: (sources) => {
+              if (mine()) update(key, (live) => withSources(live, sources))
+            },
+            onProposal: (proposal) => {
+              if (mine()) update(key, (live) => withProposal(live, proposal))
             },
           },
           abort.signal,

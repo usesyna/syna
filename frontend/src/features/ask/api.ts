@@ -10,6 +10,11 @@ export type ConversationDetail = Schemas['AskConversationDetail']
 export type Unanswered = Schemas['AskUnansweredOut']
 export type UnansweredStatus = Schemas['AskUnansweredOut']['status']
 export type Vote = 'up' | 'down'
+export type AskStep = Schemas['AskStepOut']
+export type AskProposal = Schemas['AskProposalOut']
+export type ProposalPreview = Schemas['AskProposalPreview']
+export type ProposalEdits = Schemas['AskProposalEdits']
+export type AnswerAction = Schemas['AskAnswerAction']
 
 export const askKeys = {
   all: ['ask'] as const,
@@ -131,6 +136,80 @@ export function useFeedback(conversationId: string) {
     },
     onError: () =>
       void queryClient.invalidateQueries({ queryKey: askKeys.conversation(conversationId) }),
+  })
+}
+
+/** Puts a proposal where its conversation is cached: replaced, or added to its turn. */
+export function storeProposal(
+  queryClient: ReturnType<typeof useQueryClient>,
+  proposal: AskProposal,
+) {
+  queryClient.setQueryData<ConversationDetail>(
+    askKeys.conversation(proposal.conversation_id),
+    (detail) =>
+      detail
+        ? {
+            ...detail,
+            turns: detail.turns.map((turn) => {
+              if (turn.id !== proposal.turn_id) return turn
+              const known = turn.proposals.some((item) => item.id === proposal.id)
+              return {
+                ...turn,
+                proposals: known
+                  ? turn.proposals.map((item) => (item.id === proposal.id ? proposal : item))
+                  : [...turn.proposals, proposal],
+              }
+            }),
+          }
+        : detail,
+  )
+}
+
+/** Confirms a proposal, with the changes the person made to it. */
+export function useApplyProposal() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ proposal, edits }: { proposal: AskProposal; edits: ProposalEdits | null }) =>
+      unwrap(
+        api.POST('/api/v1/ask/conversations/{conversation_id}/proposals/{proposal_id}/apply', {
+          params: {
+            path: { conversation_id: proposal.conversation_id, proposal_id: proposal.id },
+          },
+          body: { edits },
+        }),
+      ),
+    onSuccess: (proposal) => storeProposal(queryClient, proposal),
+  })
+}
+
+/** Drops a proposal: nothing is written. */
+export function useDiscardProposal() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (proposal: AskProposal) =>
+      unwrap(
+        api.POST('/api/v1/ask/conversations/{conversation_id}/proposals/{proposal_id}/discard', {
+          params: {
+            path: { conversation_id: proposal.conversation_id, proposal_id: proposal.id },
+          },
+        }),
+      ),
+    onSuccess: (proposal) => storeProposal(queryClient, proposal),
+  })
+}
+
+/** Turns a saved answer into a proposal: a page, a task or a fact, confirmed like the others. */
+export function useAnswerAction(conversationId: string, turnId: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (action: AnswerAction) =>
+      unwrap(
+        api.POST('/api/v1/ask/conversations/{conversation_id}/turns/{turn_id}/actions', {
+          params: { path: { conversation_id: conversationId, turn_id: turnId } },
+          body: action,
+        }),
+      ),
+    onSuccess: (proposal) => storeProposal(queryClient, proposal),
   })
 }
 

@@ -15,6 +15,7 @@ const mary = {
 
 const WORKSPACE = 'ask-lab'
 const BARE = 'ask-bare'
+const AGENT = 'ask-agent'
 const INTERNAL = 10
 const CONFIDENTIAL = 30
 
@@ -375,4 +376,121 @@ test('too many questions in a short time: the wait is shown and the question kep
     /You've asked a lot of questions in a short time\. You can ask again in \d+ (seconds|minutes?)/,
   )
   await expect(composer).toHaveValue('Where do visitors park?')
+})
+
+// Agent mode: a workspace whose chat model accepts tools. The fake calls the tools it is told
+// to, one per round, then writes its answer; a write is only proposed until it is confirmed.
+test('agent mode reads with tools and proposes a page, written only once confirmed', async () => {
+  const request = adaContext.request
+  const workspace = await json<{ id: string }>(
+    request.post('/api/v1/workspaces', { data: { name: 'Ask Agent', slug: AGENT } }),
+  )
+  const project = await json<{ id: string }>(
+    request.post(`/api/v1/workspaces/${workspace.id}/projects`, {
+      data: { name: 'Atlas', default_level_rank: INTERNAL },
+    }),
+  )
+  await json(
+    request.post('/api/v1/memory/items', {
+      data: {
+        kind: 'note',
+        project_id: project.id,
+        title: 'Release process',
+        body: 'Releases ship every second Tuesday. The release manager tags the build.',
+      },
+    }),
+  )
+  for (const [slot, model] of [
+    ['chat', 'fake-chat'],
+    ['fast', 'fake-fast'],
+  ]) {
+    await json(
+      request.put(`/api/v1/workspaces/${workspace.id}/models/${slot}`, {
+        data: {
+          provider: 'openai_compatible',
+          model,
+          base_url: fake.url,
+          api_key: 'sk-fake',
+          tools: slot === 'chat',
+        },
+      }),
+    )
+  }
+
+  fake.agent = {
+    calls: [
+      { name: 'search', arguments: { query: 'release process' } },
+      {
+        name: 'create_page',
+        arguments: {
+          project_id: project.id,
+          title: 'Release summary',
+          markdown: '# Release summary\n\nReleases ship every second Tuesday.',
+        },
+      },
+    ],
+    answer: 'I proposed a page with the release process: it waits for your confirmation.',
+  }
+  await page.goto(`/w/${AGENT}/ask?project=atlas`)
+  await expect(page.getByRole('switch', { name: 'Agent' })).toHaveAttribute('aria-checked', 'true')
+  const turn = await ask(page, 'Make a page about the release process')
+  fake.agent = null
+
+  // The steps fold into one line; opened, they name the tools and nothing they read.
+  const steps = turn.getByRole('button', { name: /Searched, proposed 1 change/ })
+  await steps.click()
+  await expect(turn.getByRole('listitem').filter({ hasText: 'Proposed a page' })).toBeVisible()
+
+  const proposal = turn.getByRole('group', { name: /Create page Release summary/ })
+  await expect(proposal).toContainText('in Atlas')
+  await expect(proposal).toContainText(/readable by \d+ (person|people)/)
+  await expect(proposal).toContainText('Internal')
+  await proposal.getByRole('button', { name: 'Preview and edit' }).click()
+  await expect(proposal).toContainText('Releases ship every second Tuesday.')
+  // It was made from an Internal note: Public is not offered.
+  const levels = proposal.getByRole('combobox', { name: 'Level' }).getByRole('option')
+  await expect(levels).not.toContainText(['Public'])
+
+  await proposal.getByRole('button', { name: /Confirm/ }).click()
+  await expect(proposal).toContainText('Done', { timeout: 30_000 })
+  const open = proposal.getByRole('link', { name: 'Open' })
+  await expect(open).toHaveAttribute('href', /\/pages\/[0-9a-f-]{36}$/)
+
+  // Reopened, the conversation keeps its steps and the proposal with its status.
+  await page.reload()
+  const saved = page.getByRole('article', { name: 'Make a page about the release process' })
+  await expect(saved.getByRole('button', { name: /Searched, proposed 1 change/ })).toBeVisible()
+  await expect(saved.getByRole('group', { name: /Create page Release summary/ })).toContainText(
+    'Done',
+  )
+  await saved.getByRole('link', { name: 'Open' }).click()
+  await expect(page.getByRole('heading', { name: 'Release summary' }).first()).toBeVisible()
+})
+
+test('an answer becomes a page proposal from its footer, and can be discarded', async () => {
+  await page.goto(`/w/${AGENT}/ask?project=atlas`)
+  // Off, the question is answered from passages.
+  const toggle = page.getByRole('switch', { name: 'Agent' })
+  await toggle.click()
+  await expect(toggle).toHaveAttribute('aria-checked', 'false')
+  const turn = await ask(page, 'When do releases ship?')
+  await expect(turn).toContainText('Releases ship every second Tuesday')
+  await expect(turn.getByRole('button', { name: /Searched/ })).toHaveCount(0)
+
+  await turn.getByRole('button', { name: 'Save as a page, task or fact' }).click()
+  await page.getByRole('menuitem', { name: 'Save as page' }).click()
+  const proposal = turn.getByRole('group', { name: /Create page When do releases ship\?/ })
+  await expect(proposal).toBeFocused()
+  await expect(proposal).toContainText('Internal')
+  await proposal.getByRole('button', { name: 'Discard' }).click()
+  await expect(proposal).toContainText('Discarded')
+  await expect(proposal.getByRole('button', { name: /Confirm/ })).toHaveCount(0)
+})
+
+test('agent mode is off for questions of every workspace, and says why', async () => {
+  await page.goto(`/w/${AGENT}/ask?scope=all`)
+  const toggle = page.getByRole('switch', { name: 'Agent' })
+  await expect(toggle).toHaveAttribute('aria-checked', 'false')
+  await expect(toggle).toHaveAttribute('aria-disabled', 'true')
+  await expect(page.getByText(/Agent mode works in one workspace or project/)).toBeVisible()
 })

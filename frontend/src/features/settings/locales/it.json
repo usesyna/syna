@@ -212,6 +212,8 @@
     "apiKeyHelp": "Lasciala vuota per usare la chiave del server per questo fornitore, se c'è.",
     "apiKeyKept": "Per questo spazio di lavoro è salvata una chiave. Lascia il campo vuoto per mantenerla.",
     "apiKeySaved": "Salvata, nascosta",
+    "tools": "Uso degli strumenti (modalità agente)",
+    "toolsHelp": "Il modello può chiamare strumenti (function calling). Ask Syna ne ha bisogno per rispondere in modalità agente: attivalo solo se il modello lo supporta.",
     "save": "Salva",
     "test": "Prova",
     "reset": "Usa l'impostazione del server",

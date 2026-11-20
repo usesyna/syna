@@ -11,6 +11,7 @@ import {
 import { useEffect, useLayoutEffect, useState } from 'react'
 import type { ReactNode, RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
 import { errorMessage } from '@/api/errors'
 import type { Project } from '@/api/hooks'
 import { Avatar } from '@/components/ui/Avatar'
@@ -28,6 +29,7 @@ import { Kbd, modKeyLabel } from '@/components/ui/Kbd'
 import { Tooltip } from '@/components/ui/Tooltip'
 import { iconSm, iconXs } from '@/components/ui/icon'
 import { cn } from '@/lib/cn'
+import type { AgentUnavailable } from './agentMode'
 import type { Scope } from './scope'
 import type { AskNotice } from './useLiveAnswer'
 
@@ -53,6 +55,19 @@ interface ComposerProps {
   onLeave?: () => void
   /** Shows what answers use under the field; it is read to screen readers either way. */
   note?: boolean
+  /** The agent mode switch; without it, the composer has none. */
+  agent?: AgentControl
+}
+
+export interface AgentControl {
+  on: boolean
+  onChange: (on: boolean) => void
+  /** Why agent mode cannot answer here, or null when it can. */
+  unavailable: AgentUnavailable | null
+  /** Says why above the field (a new question): the switch alone says it on hover. */
+  explain: boolean
+  /** For admins, where the chat model is set. */
+  settingsHref?: string
 }
 
 /** Where questions are written. Ready to type as soon as the screen opens. */
@@ -73,6 +88,7 @@ export function Composer({
   hints,
   onLeave,
   note = true,
+  agent,
 }: ComposerProps) {
   const { t } = useTranslation('ask')
   const waiting = useRateWait(notice, onNoticeDone)
@@ -96,6 +112,9 @@ export function Composer({
             ? t('rate.body', { time: formatWait(waiting ?? 0, t) })
             : errorMessage(notice.error)}
         </p>
+      ) : null}
+      {agent?.unavailable && agent.explain && !sourcesOnly ? (
+        <AgentNotice reason={agent.unavailable} settingsHref={agent.settingsHref} />
       ) : null}
       {/* One floating line of glass: the scope is its first token, the thread scrolls under it. */}
       <form
@@ -139,6 +158,13 @@ export function Composer({
           }}
           className="block max-h-60 min-h-(--control-sm) min-w-0 flex-1 resize-none bg-transparent px-1.5 py-1 text-md leading-5 outline-none field-sizing-content placeholder:text-fg-subtle"
         />
+        {agent ? (
+          <AgentSwitch
+            agent={agent}
+            disabled={sourcesOnly}
+            onDone={() => inputRef.current?.focus()}
+          />
+        ) : null}
         <Tooltip content={t('composer.sourcesOnlyHelp')}>
           <IconButton
             tooltip={false}
@@ -190,6 +216,92 @@ export function Composer({
         {hints}
       </div>
     </div>
+  )
+}
+
+/**
+ * Agent mode on or off: on, the assistant may use Syna's tools and propose changes; off, it
+ * answers from what it finds. Off and disabled where agent mode cannot answer.
+ */
+function AgentSwitch({
+  agent,
+  disabled,
+  onDone,
+}: {
+  agent: AgentControl
+  disabled: boolean
+  onDone: () => void
+}) {
+  const { t } = useTranslation('ask')
+  const available = agent.unavailable === null
+  const on = agent.on && available && !disabled
+  return (
+    <Tooltip content={available ? t('agent.help') : t(`agent.unavailable.${agent.unavailable!}`)}>
+      <button
+        type="button"
+        role="switch"
+        aria-checked={on}
+        aria-disabled={!available || disabled || undefined}
+        onClick={() => {
+          if (!available || disabled) return
+          agent.onChange(!agent.on)
+          onDone()
+        }}
+        className={cn(
+          'inline-flex h-(--control-sm) shrink-0 cursor-pointer items-center gap-1.5 rounded-sm px-2 text-sm font-semibold',
+          'transition-colors duration-(--duration-fast) ease-out hover:bg-glass-hover focus-visible:shadow-focus focus-visible:outline-none',
+          on ? 'text-secondary-text' : 'text-fg-subtle',
+          'aria-disabled:cursor-not-allowed aria-disabled:hover:bg-transparent',
+        )}
+      >
+        <span
+          aria-hidden
+          className={cn(
+            'relative h-3 w-5 rounded-full transition-colors duration-(--duration-fast)',
+            on ? 'bg-secondary' : 'bg-border-control',
+          )}
+        >
+          <span
+            className={cn(
+              'absolute top-0.5 left-0.5 size-2 rounded-full bg-on-secondary transition-[translate] duration-(--duration-fast)',
+              on && 'translate-x-2',
+            )}
+          />
+        </span>
+        {t('agent.label')}
+      </button>
+    </Tooltip>
+  )
+}
+
+/** Why agent mode cannot answer here; for admins, where the chat model is changed. */
+function AgentNotice({
+  reason,
+  settingsHref,
+}: {
+  reason: AgentUnavailable
+  settingsHref?: string
+}) {
+  const { t } = useTranslation('ask')
+  return (
+    <p className="mb-2 px-1 text-center text-xs text-fg-subtle">
+      {t(`agent.unavailable.${reason}`)}
+      {reason === 'model' ? (
+        settingsHref ? (
+          <>
+            {' '}
+            <Link
+              to={settingsHref}
+              className="rounded-xs font-semibold text-secondary-text underline-offset-2 hover:underline focus-visible:shadow-focus focus-visible:outline-none"
+            >
+              {t('agent.settings')}
+            </Link>
+          </>
+        ) : (
+          ` ${t('agent.askAdmin')}`
+        )
+      ) : null}
+    </p>
   )
 }
 
