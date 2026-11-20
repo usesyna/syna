@@ -442,6 +442,12 @@ test('share a page with its preview, read it without signing in, then stop shari
   await page.keyboard.press('Escape')
   await expect(page.getByRole('button', { name: 'Public', exact: true })).toBeVisible()
 
+  // The look of the instance reaches the visitor with the page, not from the instance.
+  const look = await adaContext.request.patch('/api/v1/instance/settings', {
+    data: { palette: 'indigo' },
+  })
+  expect(look.ok()).toBeTruthy()
+
   // A fresh browser, no cookies: the page reads, with its image and its sub-page.
   const anonymous = await browser.newContext({ viewport: WIDE })
   const visitor = await anonymous.newPage()
@@ -455,6 +461,7 @@ test('share a page with its preview, read it without signing in, then stop shari
   await expect(visitor.getByRole('heading', { level: 1, name: 'Release checklist' })).toBeVisible()
   await expect(visitor).toHaveTitle('Release checklist')
   await expect(visitor.locator('meta[name="robots"]')).toHaveAttribute('content', /noindex/)
+  await expect(visitor.locator('html')).toHaveAttribute('data-palette', 'indigo')
   await expect(visitor.getByText('First: Freeze the branch')).toBeVisible()
   const image = visitor.locator('main img')
   await expect(image).toHaveAttribute('src', /\/api\/v1\/public\/shares\/.+\/attachments\//)
@@ -472,6 +479,7 @@ test('share a page with its preview, read it without signing in, then stop shari
   expect(calls.length).toBeGreaterThan(0)
   expect(calls.filter((path) => !path.startsWith('/api/v1/public/'))).toEqual([])
   expect(consoleProblems).toEqual([])
+  await adaContext.request.patch('/api/v1/instance/settings', { data: { palette: 'pine' } })
 
   // A sub-page added after publishing stays private until someone reviews it.
   const later = await (
