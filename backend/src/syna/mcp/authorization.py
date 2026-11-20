@@ -43,6 +43,7 @@ nor a session (background work done for a person) is not checked here.
 
 import dataclasses
 import functools
+import itertools
 import uuid
 from collections import defaultdict
 from collections.abc import Awaitable, Callable, Iterable
@@ -68,6 +69,9 @@ _ACCESS_COLUMNS = (
     "trashed_at",
     "review_status",
 )
+
+# Rows read again at once by id.
+_BATCH = 10_000
 
 # ``busy``: what an answer was computed from changed; the same call can be made again.
 type Refusal = Literal["revoked", "changed", "busy"]
@@ -362,12 +366,14 @@ def _current_sync(session: Session, rows: dict[_Key, _Values]) -> dict[_Key, _Va
         mapper = inspect(cls)
         columns = _access_columns(mapper)
         [primary_key] = mapper.primary_key
-        for row in session.execute(
-            select(primary_key, *(mapper.columns[name] for name in columns)).where(
-                primary_key.in_(identities)
-            )
-        ):
-            current[(cls, (row[0],))] = dict(zip(columns, row[1:], strict=True))
+        # In batches: a statement takes at most 65,535 parameters.
+        for batch in itertools.batched(identities, _BATCH):
+            for row in session.execute(
+                select(primary_key, *(mapper.columns[name] for name in columns)).where(
+                    primary_key.in_(batch)
+                )
+            ):
+                current[(cls, (row[0],))] = dict(zip(columns, row[1:], strict=True))
     return current
 
 

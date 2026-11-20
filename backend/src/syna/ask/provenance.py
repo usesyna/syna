@@ -37,6 +37,7 @@ domains, built on ``syna.permissions``.
 
 import dataclasses
 import enum
+import itertools
 import uuid
 from collections.abc import Collection, Iterable
 from dataclasses import dataclass, field
@@ -481,6 +482,11 @@ class Rechecked:
         return bool(self.unreadable or self.moved)
 
 
+# Ids looked up at once: a statement takes at most 65,535 parameters, and a turn may hold
+# every row of the databases it counted.
+LOOKUP_BATCH = 10_000
+
+
 async def readable_rows(
     session: AsyncSession,
     principal: Principal,
@@ -489,7 +495,22 @@ async def readable_rows(
     in_trash: bool = False,
 ) -> list[ContentRow]:
     """The rows among ``ids`` the person reads now, as they are now: pages and whiteboards
-    in the trash only with ``in_trash`` (an agent turn may read the trash)."""
+    in the trash only with ``in_trash`` (an agent turn may read the trash). Looked up in
+    batches of :data:`LOOKUP_BATCH` ids."""
+    rows: list[ContentRow] = []
+    for kind, wanted in ids.items():
+        for batch in itertools.batched(dict.fromkeys(wanted), LOOKUP_BATCH):
+            rows += await _readable_batch(session, principal, {kind: batch}, in_trash=in_trash)
+    return rows
+
+
+async def _readable_batch(
+    session: AsyncSession,
+    principal: Principal,
+    ids: dict[SourceKind, Collection[uuid.UUID]],
+    *,
+    in_trash: bool,
+) -> list[ContentRow]:
     rows: list[ContentRow] = []
     if ids.get(SourceKind.ITEM):
         rows += await session.scalars(

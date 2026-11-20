@@ -11,6 +11,9 @@ from syna.audiences import preview as audiences
 from syna.audiences.preview import project_readers
 from syna.connections import service as connections
 from syna.connections.models import Connection
+from syna.mcp import authorization
+from syna.memory import access as memory_access
+from syna.memory.access import ReferenceState
 from syna.memory.models import MemoryItem
 from syna.messaging.models import Conversation
 from syna.pages.models import Page
@@ -452,3 +455,22 @@ async def test_roles_are_listed_from_owner_to_viewer_whatever_order_they_come_in
     for order in (rows, rows[::-1], [rows[1], rows[3], rows[0], rows[2]]):
         counted = await audiences._counted(db, ws(world), order, None)
         assert list(counted.by_role) == ["owner", "admin", "editor", "viewer"]
+
+
+async def test_a_turn_holding_more_rows_than_a_statement_takes_is_read_again(
+    db: AsyncSession, world: World
+) -> None:
+    """A turn may hold every row of the databases it counted: read again in batches."""
+    principal = world.editor.principal
+    many = [uuid.uuid4() for _ in range(70_000)]
+    held = Provenance()
+    for row_id in many:
+        held.note(Source(SourceKind.PAGE, row_id, ws(world), uuid.UUID(world.general), 0, None))
+
+    rechecked = await provenance.recheck(db, principal, held)
+    references = await memory_access.resolve_references(db, principal, many)
+
+    assert len(rechecked.unreadable) == len(many)
+    assert {reference.state for reference in references.values()} == {ReferenceState.RESTRICTED}
+    loaded = {(Page, (row_id,)): {"level_rank": 0} for row_id in many}
+    assert await db.run_sync(authorization._current_sync, loaded) == {}
