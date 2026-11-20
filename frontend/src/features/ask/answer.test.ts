@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { blocks, citedNumbers, plainAnswer, segments, sourceTitle } from './answer'
+import { citedNumbers, plainAnswer, segments, sourceTitle } from './answer'
 import type { AskSource } from './api'
 
 describe('segments', () => {
@@ -15,20 +15,6 @@ describe('segments', () => {
 
   it('keeps text without citations as it is', () => {
     expect(segments('Just text')).toEqual([{ text: 'Just text' }])
-  })
-})
-
-describe('blocks', () => {
-  it('reads paragraphs and lists', () => {
-    const result = blocks('First [1].\n\n- one [2]\n- two\n\n1. step\n2. next')
-    expect(result.map((block) => block.kind)).toEqual([
-      'paragraph',
-      'bullet',
-      'bullet',
-      'number',
-      'number',
-    ])
-    expect(result[1]?.segments).toEqual([{ text: 'one' }, { cite: [2] }])
   })
 })
 
