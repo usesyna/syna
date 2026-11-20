@@ -291,6 +291,21 @@ async def test_a_page_goes_to_the_trash_with_what_is_under_it(
     assert (shown["status"], shown["restricted"]) == ("applied", False)
 
 
+async def test_a_page_with_what_the_person_cannot_open_under_it_is_not_proposed(
+    db: AsyncSession, world: World, conversation: AskConversation
+) -> None:
+    """The preview would count what is under the page: nothing of it may be out of reach."""
+    page = await create_page(world.editor, world.general, "Old", level_rank=10)
+    await create_page(world.admin, world.general, "Hidden", parent_id=page["id"], level_rank=20)
+
+    with pytest.raises(proposals.ProposalRefused) as refused:
+        await _propose(world.editor, conversation, "trash_page", {"id": page["id"]})
+
+    assert refused.value.code == "ask.target_refused"
+    assert refused.value.message == "The target does not exist or you cannot edit it."
+    assert list(await db.scalars(select(AskProposal))) == []
+
+
 async def test_rows_and_whiteboards_go_to_the_trash(
     db: AsyncSession, world: World, conversation: AskConversation
 ) -> None:

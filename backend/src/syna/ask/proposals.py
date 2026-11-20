@@ -35,7 +35,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any, Literal
 
-from fastapi import status
+from fastapi import HTTPException, status
 from pydantic import ValidationError
 from pydantic_core import to_jsonable_python
 from sqlalchemy import Select, func, select, update
@@ -83,7 +83,7 @@ from syna.messaging import access as conversation_access
 from syna.messaging.models import Conversation
 from syna.pages import service as pages
 from syna.pages.models import DOCUMENT_KINDS, Page, PageKind
-from syna.pages.service import _boards_under, _subtree
+from syna.pages.service import _boards_under, _ensure_subtree_reachable, _subtree
 from syna.permissions import Principal, Role
 from syna.whiteboards import service as whiteboards
 from syna.whiteboards.models import Whiteboard
@@ -315,6 +315,17 @@ async def _resolve(session: AsyncSession, principal: Principal, tool: str, args:
             return _in_place(page, "database_row" if page.kind is PageKind.ROW else "page")
         case "trash_page":
             page = await _editable_page(session, principal, args.id)
+            try:
+                # What would go with it, as trashing it checks: the preview counts it.
+                await _ensure_subtree_reachable(
+                    session,
+                    principal,
+                    page,
+                    Page.trashed_at.is_(None),
+                    boards=(Whiteboard.trashed_at.is_(None),),
+                )
+            except HTTPException:
+                raise _unreachable() from None
             return _in_place(page, "database" if page.kind is PageKind.DATABASE else "page")
         case "create_rows":
             database = await _editable_page(
