@@ -600,6 +600,36 @@ async def _ceiling(world: World, rank: int = 10) -> None:
     assert response.status_code == 200, response.text
 
 
+async def test_a_row_lowered_after_it_was_counted_counts_at_its_level_then(
+    db: AsyncSession, world: World, agent: ScriptedAgent, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """What a calculation counted is held at the level it was counted at."""
+    database = await create_database(world.admin, world.general, "Deals", level_rank=0)
+    await create_row(world.admin, database, "Renewal")
+    merger = await create_row(world.admin, database, "Merger")
+    await db.execute(update(Page).where(Page.id == uuid.UUID(merger["id"])).values(level_rank=20))
+    await db.commit()
+    await _ceiling(world)
+    original = mcp_invoke.invoke
+
+    async def then_lowered(*args, **kwargs):
+        invocation = await original(*args, **kwargs)
+        async with SessionLocal() as session:
+            await session.execute(
+                update(Page).where(Page.id == uuid.UUID(merger["id"])).values(level_rank=0)
+            )
+            await session.commit()
+        return invocation
+
+    monkeypatch.setattr(mcp_invoke, "invoke", then_lowered)
+
+    await _left_out(
+        agent, world.admin, world.acme, ("calculate_database", {"database_id": database["id"]})
+    )
+
+    assert "2 rows" not in json.dumps(agent.requests)
+
+
 # --- When agent mode does not run ---------------------------------------------------------------
 
 

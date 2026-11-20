@@ -529,24 +529,20 @@ class AgentTurn:
             rows += found
         return rows
 
-    async def _behind(self, keys: frozenset[tuple[type, Any]]) -> list[Source] | None:
-        """The rows of a database a result was computed from, as they are; None when one is
-        gone. Only where they are is read: they are not shown."""
-        ids = {identity[0] for cls, identity in keys if cls is Page}
-        if not ids:
-            return []
-        found = (
-            await self.session.execute(
-                select(Page.id, Page.workspace_id, Page.project_id, Page.level_rank).where(
-                    Page.id.in_(ids)
-                )
-            )
-        ).all()
-        if len(found) != len(ids):
-            return None
+    def _behind(self, computed: dict[tuple[type, Any], dict[str, Any]]) -> list[Source]:
+        """The rows of a database a result was computed from, where they were when it was
+        computed: a row lowered since still counts at the level it was read at."""
         return [
-            Source(SourceKind.PAGE, row.id, row.workspace_id, row.project_id, row.level_rank, None)
-            for row in found
+            Source(
+                SourceKind.PAGE,
+                identity[0],
+                values["workspace_id"],
+                values["project_id"],
+                values["level_rank"],
+                None,
+            )
+            for (cls, identity), values in computed.items()
+            if cls is Page
         ]
 
     async def _excerpt(self, row: ContentRow) -> str:
@@ -572,17 +568,13 @@ class AgentTurn:
         )
         error = invocation.error if invocation.outcome is None else None
         rows = await self._rows(set(invocation.loaded) | set(invocation.shown))
-        behind = await self._behind(invocation.computed)
+        behind = self._behind(invocation.computed)
         result = Provenance()
         if rows is not None:
             result.add(*rows)
-        for source in behind or ():
+        for source in behind:
             result.note(source)
-        if (
-            rows is None
-            or behind is None
-            or (await within_ceiling(self.session, result, self.workspace_id)).left_out
-        ):
+        if rows is None or (await within_ceiling(self.session, result, self.workspace_id)).left_out:
             self.ceiling_limited = True
             return "left_out", LEFT_OUT, error is not None, [], []
         for source in behind:

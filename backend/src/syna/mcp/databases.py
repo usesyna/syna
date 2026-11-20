@@ -322,8 +322,9 @@ async def _fingerprint_rows(call: Call, database_id: uuid.UUID) -> None:
     relation or a rollup), note which rows the caller reads in it and in every database its
     relations lead to, one query each; the final check reads them again and answers
     ``server.busy`` when they differ (a row raised, trashed or added meanwhile): the same
-    call made again computes under the access as it is then. They are noted by id, as the
-    rows the answer was computed from (``Invocation.computed``)."""
+    call made again computes under the access as it is then. They are noted with where
+    they were when read (workspace, project, level), as the rows the answer was computed
+    from (``Invocation.computed``)."""
     reader = Reader(call.principal)
     seen: set[uuid.UUID] = set()
     pending = [database_id]
@@ -343,7 +344,7 @@ async def _fingerprint_rows(call: Call, database_id: uuid.UUID) -> None:
     for current in sorted(seen):
         await call.authorization.fingerprint(
             call.session,
-            select(Page.id).where(
+            select(Page.id, Page.workspace_id, Page.project_id, Page.level_rank).where(
                 Page.parent_id == current,
                 Page.kind == PageKind.ROW,
                 Page.trashed_at.is_(None),

@@ -50,9 +50,9 @@ class Invocation:
     # (class, primary key) of the content rows the outcome shows without loading them
     # (search hits, the conversations of messages found), read again by the call's checks.
     shown: frozenset[tuple[type, Any]] = frozenset()
-    # (class, primary key) of the rows the outcome was computed from without showing them
-    # (the rows of a total, a calculation, a relation or a rollup), read again too.
-    computed: frozenset[tuple[type, Any]] = frozenset()
+    # The rows the outcome was computed from without showing them (the rows of a total, a
+    # calculation, a relation or a rollup), with where they were when it was computed.
+    computed: Loaded = field(default_factory=dict)
 
     @property
     def code(self) -> str | None:
@@ -96,19 +96,31 @@ def _invalid_arguments(exc: ValidationError) -> tools.ToolError:
     )
 
 
-def _shown(call: tools.Call, *, computed: bool = False) -> frozenset[tuple[type, Any]]:
-    """The rows read again by id before the result left: content it shows unloaded, or with
-    ``computed`` the rows it was computed from (``Authorization.fingerprint``, whose change
-    answers ``server.busy``)."""
+def _shown(call: tools.Call) -> frozenset[tuple[type, Any]]:
+    """The rows read again by id before the result left: content it shows unloaded."""
     shown: set[tuple[type, Any]] = set()
     for query, rows, refusal in call.authorization.rechecks:
-        if (refusal == "busy") is not computed:
-            continue
         [*columns] = query.column_descriptions
-        if len(columns) != 1 or columns[0]["name"] != "id" or columns[0]["entity"] is None:
+        if refusal == "busy" or len(columns) != 1:
+            continue
+        if columns[0]["name"] != "id" or columns[0]["entity"] is None:
             continue
         shown.update((columns[0]["entity"], (row[0],)) for row in rows)
     return frozenset(shown)
+
+
+def _computed(call: tools.Call) -> Loaded:
+    """The rows an answer was computed from (``Authorization.fingerprint``, whose change
+    answers ``server.busy``), with the columns read with their ids: where they were then."""
+    computed: Loaded = {}
+    for query, rows, refusal in call.authorization.rechecks:
+        [first, *rest] = query.column_descriptions
+        if refusal != "busy" or first["name"] != "id" or first["entity"] is None:
+            continue
+        names = [column["name"] for column in rest]
+        for row in rows:
+            computed[(first["entity"], (row[0],))] = dict(zip(names, row[1:], strict=True))
+    return computed
 
 
 async def _refusal_unless_revoked(call: tools.Call, refusal: tools.ToolError) -> tools.ToolError:
@@ -194,7 +206,7 @@ async def invoke(
             outcome, error = call.committed[-1], None
         loaded = dict(call.authorization.loaded)
         shown = _shown(call) if error is None else frozenset()
-        computed = _shown(call, computed=True) if error is None else frozenset()
+        computed = _computed(call) if error is None else {}
         await session.commit()
         if principal.token_id is not None:
             # After the commit, in a transaction of its own: calls with one token hold
