@@ -92,6 +92,9 @@ when you write a page back.
 Whiteboards: list_whiteboards for the boards of a project, get_whiteboard for the elements \
 and the text of one; with a read-write token you also create and organise boards and draw \
 on them (add_whiteboard_elements, add_whiteboard_diagram).
+Workspaces and projects: with a read-write token you also set the icon of the workspaces \
+and projects you administer (set_workspace_icon, set_project_icon: a standard emoji, or none \
+to remove it).
 Conversations, only with a token created with the conversations option: list_conversations \
 (unread_only for what its person missed), read_conversation, search_messages; with a \
 read-write token you take part as that person: post, edit and delete their own messages, \

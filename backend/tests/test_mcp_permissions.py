@@ -275,6 +275,8 @@ INTERNAL_TOOLS = {
     "duplicate_page",
     "trash_page",
     "restore_page",
+    "set_workspace_icon",
+    "set_project_icon",
     "list_trash",
     "get_backlinks",
     "give_feedback",
