@@ -940,6 +940,33 @@ async def test_a_message_read_counts_at_the_level_its_conversation_had_then(
     assert "Northwind" not in json.dumps(agent.requests)
 
 
+async def test_a_row_raised_after_it_was_read_counts_at_its_level_now(
+    db: AsyncSession, world: World, agent: ScriptedAgent, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The titles of the sources a result carries are read when it is given: a page raised
+    above the ceiling and renamed right after the call is left out."""
+    page = await create_page(world.admin, world.general, "Plan", level_rank=0)
+    await _ceiling(world)
+    original = mcp_invoke.invoke
+
+    async def then_raised(*args, **kwargs):
+        invocation = await original(*args, **kwargs)
+        async with SessionLocal() as session:
+            await session.execute(
+                update(Page)
+                .where(Page.id == uuid.UUID(page["id"]))
+                .values(level_rank=20, title="Northwind merger")
+            )
+            await session.commit()
+        return invocation
+
+    monkeypatch.setattr(mcp_invoke, "invoke", then_raised)
+
+    await _left_out(agent, world.admin, world.acme, ("get_page", {"id": page["id"]}))
+
+    assert "Northwind" not in json.dumps(agent.requests)
+
+
 # --- When agent mode does not run ---------------------------------------------------------------
 
 

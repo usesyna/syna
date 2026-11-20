@@ -257,7 +257,8 @@ def known(name: str) -> bool:
 def _as_read(row: ContentRow, loaded: Mapping[tuple[type, Any], Mapping[str, Any]]) -> Source:
     """The source a row a call loaded or showed stands for, where it was when the call read
     it (its workspace, project, level and audience then): lowered or opened since, it still
-    counts as read."""
+    counts as read. What is given of it now (its title in the legend) counts too: raised
+    since, it counts at its level now."""
     source = source_of(row)
     values = loaded.get((type(row), (row.id,)))
     if not values:
@@ -267,12 +268,13 @@ def _as_read(row: ContentRow, loaded: Mapping[tuple[type, Any], Mapping[str, Any
         changes["workspace_id"] = values["workspace_id"]
     if "project_id" in values:
         changes["project_id"] = values["project_id"]
-    if "level_rank" in values:
-        changes["level_rank"] = values["level_rank"]
+    if "level_rank" in values and values["level_rank"] is not None:
+        levels = [values["level_rank"], source.level_rank]
+        changes["level_rank"] = max(level for level in levels if level is not None)
     if "audience_id" in values:
         # A channel keeps its audience when made public: it restricts only while private.
         private = values.get("is_private", True)
-        changes["audience_id"] = values["audience_id"] if private else None
+        changes["audience_id"] = (values["audience_id"] if private else None) or source.audience_id
     return dataclasses.replace(source, **changes)
 
 
