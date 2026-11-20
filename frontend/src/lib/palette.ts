@@ -1,4 +1,5 @@
 import type { Schemas } from '@/api/client'
+import { applyFavicon } from './favicon'
 
 /** The colour palette of the instance, chosen by the instance admin. */
 export type Palette = Schemas['InstanceInfo']['palette']
@@ -12,7 +13,7 @@ const THEME_COLOR_KEY = 'syna.themeColor'
 
 /**
  * Puts the palette on the root (pine is the bare tokens), remembers it for the
- * next load, and tints the browser chrome of the installed app with it.
+ * next load, and tints the browser chrome and the favicon with it.
  */
 export function applyPalette(palette: Palette): void {
   const root = document.documentElement
@@ -21,6 +22,7 @@ export function applyPalette(palette: Palette): void {
   const themeColor = getComputedStyle(root).getPropertyValue('--color-mark-tile').trim()
   const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')
   if (meta && themeColor) meta.content = themeColor
+  applyFavicon(palette, palette === DEFAULT_PALETTE)
   try {
     if (palette === DEFAULT_PALETTE) {
       localStorage.removeItem(PALETTE_KEY)
