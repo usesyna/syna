@@ -199,7 +199,7 @@ def test_markdown_writes_one_column_after_the_other_in_reading_order() -> None:
     )
 
 
-def test_agents_read_embedded_blocks_inside_columns_as_links() -> None:
+def test_agents_read_columns_as_directives_with_embedded_blocks_as_links() -> None:
     board_id, database = str(uuid.uuid4()), str(uuid.uuid4())
     _, snapshot = document.derive(
         loaded(columns([paragraph("Left"), embed(board_id)], [view_block(database)]))
@@ -209,8 +209,10 @@ def test_agents_read_embedded_blocks_inside_columns_as_links() -> None:
     )
 
     assert markdown == (
-        f"Left\n\n[restricted](syna://whiteboard/{board_id})\n\n"
-        f"[Customers](syna://database/{database})\n"
+        "::::columns\n"
+        f":::column\nLeft\n\n[restricted](syna://whiteboard/{board_id})\n:::\n"
+        f":::column\n[Customers](syna://database/{database})\n:::\n"
+        "::::\n"
     )
 
 
@@ -594,9 +596,30 @@ async def test_agents_read_and_write_pages_laid_out_in_columns(world: World, api
     async with connect(created["token"]) as client:
         read = await ok(client, "get_page", id=host["id"])
         assert read.data["markdown"] == (
-            f"Above\n\nLeft\n\n[Sketch](syna://whiteboard/{sketch['id']})\n\nRight"
+            "Above\n\n::::columns\n"
+            f":::column\nLeft\n\n[Sketch](syna://whiteboard/{sketch['id']})\n:::\n"
+            ":::column\nRight\n:::\n::::"
         )
-        appended = await ok(client, "update_page", id=host["id"], markdown="Added", mode="append")
+        # Written back as it was read, the columns stay.
+        written = await ok(
+            client,
+            "update_page",
+            id=host["id"],
+            markdown=read.data["markdown"],
+            base_version=read.data["page"]["version"],
+        )
+        content = (await world.owner.client.get(f"/pages/{host['id']}/content")).json()
+        assert column_texts(content["content"]) == [["Left", ""], ["Right"]]
+        assert document.embedded_whiteboards(content["content"]) == [uuid.UUID(sketch["id"])]
+
+        appended = await ok(
+            client,
+            "update_page",
+            id=host["id"],
+            markdown="Added",
+            mode="append",
+            base_version=written.data["page"]["version"],
+        )
         content = (await world.owner.client.get(f"/pages/{host['id']}/content")).json()
         assert content["text"] == "Above\nLeft\nRight\nAdded"
         assert column_texts(content["content"]) == [["Left", ""], ["Right"]]

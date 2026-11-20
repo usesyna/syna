@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { Ellipsis, FolderInput, History, SmilePlus, Trash2 } from 'lucide-react'
+import { ChevronRight, Ellipsis, FolderInput, History, SmilePlus, Trash2 } from 'lucide-react'
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import { Link, Navigate, useLocation, useParams } from 'react-router'
@@ -40,6 +40,7 @@ import { pageKeys, usePage, useRestorePage, useUpdatePage } from '../api'
 import type { PageOut } from '../api'
 import { EmbeddedList } from '@/features/embeds/EmbeddedList'
 import { BacklinkList, usePageBacklinks } from '../Backlinks'
+import { useBacklinksCollapsed } from '../backlinksPreference'
 import { PageReferencesProvider } from '../editor/references'
 import type { EditorControls, PagePerson } from '../editor/types'
 import { IconPicker } from '../IconPicker'
@@ -568,17 +569,43 @@ function PageView({
   )
 }
 
-/** The pages that link here, under the text: only when there are some the reader can open. */
+/**
+ * The pages that link here, under the text: only when there are some the reader can open.
+ * The title folds the list away, and each person's choice is kept for every page.
+ */
 function PageBacklinks({ workspace, pageId }: { workspace: Workspace; pageId: string }) {
   const { t } = useTranslation('pages')
+  const me = useMe().data!
   const backlinks = usePageBacklinks(pageId)
+  const [collapsed, setCollapsed] = useBacklinksCollapsed(me.user.id)
   if (!backlinks.data?.length) return null
   return (
     <section aria-labelledby="page-backlinks" className="mt-16 border-t border-border pt-4">
-      <h2 id="page-backlinks" className="mb-2 text-xs font-semibold text-fg-subtle">
-        {t('references.linkedFrom')}
+      <h2 id="page-backlinks" className="mb-1 text-xs font-semibold text-fg-subtle">
+        <button
+          type="button"
+          aria-expanded={!collapsed}
+          aria-controls="page-backlinks-list"
+          onClick={() => setCollapsed(!collapsed)}
+          className={cn(
+            '-mx-1 inline-flex cursor-pointer items-center gap-1 rounded-xs px-1 py-1 font-semibold',
+            'hover:text-fg focus-visible:shadow-focus focus-visible:outline-none',
+          )}
+        >
+          <ChevronRight
+            aria-hidden
+            className={cn(
+              'size-3.5 transition-transform duration-(--duration-fast) ease-out motion-reduce:transition-none',
+              !collapsed && 'rotate-90',
+            )}
+          />
+          {t('references.linkedFrom')}
+          <span className="font-normal tabular-nums">{backlinks.data.length}</span>
+        </button>
       </h2>
-      <BacklinkList workspace={workspace} backlinks={backlinks} />
+      <div id="page-backlinks-list" hidden={collapsed}>
+        <BacklinkList workspace={workspace} backlinks={backlinks} />
+      </div>
     </section>
   )
 }

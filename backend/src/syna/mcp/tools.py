@@ -979,10 +979,14 @@ class GetPage(Arguments):
         "paragraph [title](syna://whiteboard/<id>), a database shown in it [title]"
         "(syna://database/<id>) (with /views/<view id> for a saved view); one you cannot read "
         "shows 'restricted'. "
-        "Keep those links when you write the page back with update_page. 'version' is what "
-        "update_page takes as base_version. A database row starts with its values, then its "
-        "body ('body': what update_page writes; values change with update_row); a database "
-        "shows its description and properties."
+        "A toggle list is a :::toggle block, a callout a :::callout block (tone=decision or "
+        "tone=warning; note by default) and columns a ::::columns block of :::column blocks "
+        "(width=<share of the row>), each closed by a line of colons: its first paragraph is "
+        "its own text, the blocks after it are nested in it. "
+        "Keep those links and blocks when you write the page back with update_page. "
+        "'version' is what update_page takes as base_version. A database row starts with its "
+        "values, then its body ('body': what update_page writes; values change with "
+        "update_row); a database shows its description and properties."
     ),
 )
 async def get_page(call: Call, args: GetPage) -> Outcome:
@@ -1458,7 +1462,8 @@ class CreatePage(Arguments):
         max_length=1_000_000,
         description=(
             "The content. Cite memory items with [title](syna://memory/<id>) and link pages "
-            "with [title](syna://page/<id>)."
+            "with [title](syna://page/<id>). Toggle lists, callouts and columns are :::toggle, "
+            ":::callout and ::::columns with :::column blocks, as get_page returns them."
         ),
     )
     parent_id: Id | None = Field(default=None, description="Create it as a sub-page of this page.")
@@ -1528,7 +1533,8 @@ class UpdatePage(Arguments):
         max_length=1_000_000,
         description=(
             "Markdown, as get_page returns it. Keep the syna:// links to keep citations and "
-            "links to pages."
+            "links to pages, and the :::toggle, :::callout and ::::columns blocks to keep "
+            "toggle lists, callouts and columns."
         ),
     )
     mode: Literal["replace", "append"] = Field(
@@ -1557,8 +1563,7 @@ class UpdatePage(Arguments):
     description=(
         "Change a page you can edit, from Markdown. 'replace' needs the base_version you read "
         "with get_page and fails with page.version_conflict when someone changed the page "
-        "since: read it again and retry. 'append' adds to the end. Markdown has no columns: "
-        "'replace' turns a page laid out in columns into one column, 'append' keeps them. "
+        "since: read it again and retry. 'append' adds to the end, after the current content. "
         "People editing the page at the same time receive the change; its history records "
         "that an agent wrote it. On a database row it writes the row's body, never its "
         "values (see update_row)."

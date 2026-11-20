@@ -97,6 +97,9 @@ write is marked as written by an agent.
 Databases: list_databases, get_database for the properties and views, query_database for \
 the rows; with a read-write token you also change rows, properties and views. The body of a \
 row is a page: get_page reads it, update_page writes it.
+Pages are Markdown; toggle lists, callouts and columns are :::toggle, :::callout and \
+::::columns blocks with :::column blocks inside, each closed by a line of colons: keep them \
+when you write a page back.
 Whiteboards: list_whiteboards for the boards of a project, get_whiteboard for the elements \
 and the text of one; with a read-write token you also create and organise boards and draw \
 on them (add_whiteboard_elements, add_whiteboard_diagram).

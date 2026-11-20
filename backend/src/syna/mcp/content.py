@@ -8,7 +8,8 @@ database shown in it ``[title](syna://database/<id>)`` or, with a saved view,
 keeps its address but shows ``restricted`` instead of its title. Markdown written
 by an agent turns those links back into citations, mentions and embedded blocks (a
 paragraph holding nothing but the link), so reading a page and writing it back
-keeps them.
+keeps them. Toggle lists, callouts and columns are written as ``:::`` directives (see
+``syna.pages.markdown``), so a page read and written back keeps them.
 """
 
 import re
@@ -169,7 +170,7 @@ def to_markdown(
             return {"type": "text", "text": text, "marks": [_link_mark(href)]}
         return node
 
-    return page_content_to_markdown(_map_inline(content, link))
+    return page_content_to_markdown(_map_inline(content, link), directives=True)
 
 
 def from_markdown(markdown: str) -> Json:
