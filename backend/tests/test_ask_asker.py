@@ -150,3 +150,25 @@ async def test_the_block_without_a_time_zone_or_language_says_so(world: World) -
     assert "Current date and time: 2026-11-20 23:30 (Friday)" in text
     assert 'Role in the workspace "Acme": viewer' in text
     assert "@" not in text
+
+
+async def test_the_profile_mark_never_spares_content_from_a_citation(
+    world: World, fake: FakeChat, falcon: None
+) -> None:
+    fake.reply = "[ABOUT_YOU] The falcon nests on the north tower."
+
+    turn = await ask(world.editor.client, "Where does the falcon nest?", workspace_id=world.acme)
+
+    assert turn["outcome"] == "not_covered"
+    assert turn["answer"] == service.NOT_COVERED_TEXT
+
+
+async def test_a_question_of_every_workspace_names_no_workspace_role(
+    world: World, fake: FakeChat, falcon: None
+) -> None:
+    fake.reply = "It nests on the north tower [1]."
+
+    await ask(world.editor.client, "Where does the falcon nest?")
+
+    [body] = fake.calls()
+    assert "Role in the workspace" not in block_of(body)

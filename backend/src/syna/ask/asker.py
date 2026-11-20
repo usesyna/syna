@@ -93,9 +93,15 @@ async def about(
         f"Time zone: {zone_name}",
         f"Current date and time: {moment:%Y-%m-%d %H:%M} ({moment:%A})",
     ]
-    access = await permissions.list_workspace_access(session, principal)
-    if workspace_ids is not None:
-        access = [item for item in access if item.workspace_id in set(workspace_ids)]
+    # Only the role in the one workspace that answers: the block goes to that workspace's
+    # model provider, which must learn nothing about the person's other workspaces.
+    access = []
+    if workspace_ids is not None and len(set(workspace_ids)) == 1:
+        access = [
+            item
+            for item in await permissions.list_workspace_access(session, principal)
+            if item.workspace_id in set(workspace_ids)
+        ]
     roles = []
     for item in access:
         workspace = await session.get(Workspace, item.workspace_id)
