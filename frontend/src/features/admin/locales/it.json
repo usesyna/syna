@@ -6,7 +6,8 @@
     "signIn": "Accesso unico",
     "status": "Stato",
     "usage": "Consumi",
-    "activity": "Attività"
+    "activity": "Attività",
+    "feedback": "Feedback degli agenti"
   },
   "noContent": "L'amministrazione dell'istanza riguarda gli account e il server. Non dà accesso ai contenuti di nessuno spazio di lavoro: per quello bisogna farne parte.",
   "forbidden": {
@@ -240,5 +241,45 @@
       "add": "Aggiungi provider",
       "save": "Salva le modifiche"
     }
+  },
+  "feedback": {
+    "title": "Feedback degli agenti",
+    "lead": "Ciò che gli agenti collegati tramite MCP segnalano su questo server: uno strumento che mancava, qualcosa che non ha funzionato, istruzioni poco chiare. Lo hanno scritto gli agenti, quindi è mostrato come semplice testo e non viene mai eseguito.",
+    "filters": "Filtri",
+    "kind": "Tipo",
+    "anyKind": "Qualsiasi tipo",
+    "state": "Stato",
+    "kinds": {
+      "missing_tool": "Strumento mancante",
+      "bug": "Errore",
+      "unclear_instructions": "Istruzioni poco chiare",
+      "other": "Altro"
+    },
+    "states": {
+      "open": "Aperte",
+      "done": "Chiuse",
+      "all": "Tutte"
+    },
+    "tool": "Strumento",
+    "attempt": "Cercava di",
+    "client": "Client",
+    "person": "Persona",
+    "token": "Token",
+    "unknownClient": "Client sconosciuto",
+    "removedPerson": "Account rimosso",
+    "removedToken": "Token eliminato",
+    "sent": "Inviata {{when}}",
+    "doneAt": "Chiusa {{when}}",
+    "markDone": "Segna come chiusa",
+    "markDoneLabel": "Segna come chiusa la segnalazione: {{text}}",
+    "reopen": "Riapri",
+    "reopenLabel": "Riapri la segnalazione: {{text}}",
+    "marked": "Segnalazione chiusa",
+    "reopened": "Segnalazione riaperta",
+    "more": "Mostra altre",
+    "emptyOpenTitle": "Niente in attesa",
+    "emptyOpenBody": "Nessuna segnalazione aperta. Gli agenti ne inviano una con give_feedback quando manca uno strumento che serve o non si comporta come descritto.",
+    "emptyTitle": "Nessuna segnalazione corrisponde",
+    "emptyBody": "Cambia i filtri per vederne altre."
   }
 }
