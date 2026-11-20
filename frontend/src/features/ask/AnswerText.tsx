@@ -1,10 +1,12 @@
-import { Fragment } from 'react'
-import type { ReactNode } from 'react'
+import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
+import ReactMarkdown from 'react-markdown'
+import type { Components } from 'react-markdown'
+import remarkGfm from 'remark-gfm'
 import { cn } from '@/lib/cn'
-import { blocks, sourceTitle } from './answer'
-import type { Block, Segment } from './answer'
+import { sourceTitle } from './answer'
 import type { AskSource } from './api'
+import { answerPlugin, settled } from './markdown'
 
 interface AnswerTextProps {
   text: string
@@ -19,7 +21,23 @@ interface AnswerTextProps {
   className?: string
 }
 
-/** The answer, typeset for reading, with its citations as small numbered chips. */
+// The same marks as a chat message, at the size of an answer.
+const prose = cn(
+  'text-lg leading-relaxed text-fg break-words [overflow-wrap:anywhere]',
+  '[&>*:first-child]:mt-0 [&_p]:mt-3 [&_ul]:mt-3 [&_ol]:mt-3 [&_pre]:mt-3 [&_blockquote]:mt-3 [&_table]:mt-3',
+  '[&_ul]:list-disc [&_ol]:list-decimal [&_ul]:pl-5 [&_ol]:pl-5 [&_li]:mt-1.5 [&_li::marker]:text-fg-subtle [&_li_ul]:mt-1.5 [&_li_ol]:mt-1.5',
+  '[&_strong]:font-semibold [&_del]:text-fg-muted',
+  '[&_code]:rounded-xs [&_code]:bg-muted [&_code]:px-1 [&_code]:py-px [&_code]:font-mono [&_code]:text-[0.88em]',
+  '[&_pre]:overflow-x-auto [&_pre]:rounded-sm [&_pre]:border [&_pre]:border-border [&_pre]:bg-subtle [&_pre]:px-3 [&_pre]:py-2 [&_pre]:text-sm [&_pre_code]:bg-transparent [&_pre_code]:p-0',
+  '[&_blockquote]:border-l-2 [&_blockquote]:border-border-strong [&_blockquote]:pl-3 [&_blockquote]:text-fg-muted',
+  '[&_h1,&_h2,&_h3,&_h4,&_h5,&_h6]:mt-4 [&_h1,&_h2,&_h3,&_h4,&_h5,&_h6]:font-semibold [&_h1,&_h2,&_h3,&_h4,&_h5,&_h6]:text-lg',
+  '[&_table]:block [&_table]:overflow-x-auto [&_table]:text-base [&_td]:border [&_td]:border-border [&_td]:px-2 [&_td]:py-1 [&_th]:border [&_th]:border-border [&_th]:bg-subtle [&_th]:px-2 [&_th]:py-1 [&_th]:text-left [&_th]:font-semibold',
+)
+
+/**
+ * The answer, typeset for reading, with its citations as small numbered chips. Markdown
+ * only: raw HTML is dropped, images are not drawn and a link written in the text shows as its words.
+ */
 export function AnswerText({
   text,
   turnKey,
@@ -30,85 +48,47 @@ export function AnswerText({
   writing = false,
   className,
 }: AnswerTextProps) {
-  const parsed = blocks(text)
-  const groups: Block[][] = []
-  for (const block of parsed) {
-    const last = groups.at(-1)
-    if (last && block.kind !== 'paragraph' && last[0]?.kind === block.kind) last.push(block)
-    else groups.push([block])
-  }
-
-  const chips = (cite: number[]) => (
-    <span className="ml-1 space-x-0.5">
-      {cite.map((number) => (
-        <CitationChip
-          key={number}
-          number={number}
-          turnKey={turnKey}
-          source={sources.get(number)}
-          active={active === number}
-          onActive={onActive}
-          onOpen={onOpen}
-        />
-      ))}
-    </span>
-  )
-
-  // A citation stays on the line of the word it follows: never alone at the start of a line.
-  const render = (segments: Segment[], isLast: boolean): ReactNode => (
-    <>
-      {segments.map((segment, index) => {
-        if ('cite' in segment) {
-          return 'text' in (segments[index - 1] ?? {}) ? null : (
-            <Fragment key={index}>{chips(segment.cite)}</Fragment>
-          )
-        }
-        const next = segments[index + 1]
-        if (!next || !('cite' in next)) return <Fragment key={index}>{segment.text}</Fragment>
-        const found = segment.text.search(/\S+$/)
-        const cut = found === -1 ? segment.text.length : found
-        return (
-          <Fragment key={index}>
-            {segment.text.slice(0, cut)}
-            <span className="whitespace-nowrap">
-              {segment.text.slice(cut)}
-              {chips(next.cite)}
+  const shown = writing ? settled(text) : text
+  const plugins = useMemo(() => [remarkGfm, answerPlugin({ caret: writing })], [writing])
+  const components = useMemo(
+    () =>
+      ({
+        a: ({ children }) => <>{children}</>,
+        img: () => null,
+        cite: ({ numbers }: { numbers?: string }) => (
+          // The word joiner keeps a citation on the line of the word it follows.
+          <>
+            {'\u2060'}
+            <span className="ml-1 space-x-0.5">
+              {(numbers ?? '')
+                .split(',')
+                .map(Number)
+                .map((number) => (
+                  <CitationChip
+                    key={number}
+                    number={number}
+                    turnKey={turnKey}
+                    source={sources.get(number)}
+                    active={active === number}
+                    onActive={onActive}
+                    onOpen={onOpen}
+                  />
+                ))}
             </span>
-          </Fragment>
-        )
-      })}
-      {isLast && writing ? <Caret /> : null}
-    </>
+          </>
+        ),
+        caret: () => <Caret />,
+      }) as Components,
+    [turnKey, sources, active, onActive, onOpen],
   )
 
   return (
-    <div className={cn('grid gap-3 text-lg leading-relaxed text-fg', className)}>
-      {groups.map((group, groupIndex) => {
-        const lastGroup = groupIndex === groups.length - 1
-        const first = group[0]!
-        if (first.kind === 'paragraph') {
-          return (
-            <p key={groupIndex} className="whitespace-pre-line">
-              {render(first.segments, lastGroup)}
-            </p>
-          )
-        }
-        const List = first.kind === 'number' ? 'ol' : 'ul'
-        return (
-          <List
-            key={groupIndex}
-            className={cn(
-              'grid gap-1.5 pl-5',
-              first.kind === 'number' ? 'list-decimal' : 'list-disc marker:text-fg-subtle',
-            )}
-          >
-            {group.map((block, index) => (
-              <li key={index}>{render(block.segments, lastGroup && index === group.length - 1)}</li>
-            ))}
-          </List>
-        )
-      })}
-      {groups.length === 0 && writing ? (
+    <div className={cn(prose, className)}>
+      {shown.trim() ? (
+        <ReactMarkdown remarkPlugins={plugins} components={components} skipHtml>
+          {shown}
+        </ReactMarkdown>
+      ) : writing ? (
         <p>
           <Caret />
         </p>
