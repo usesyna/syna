@@ -1190,3 +1190,92 @@ async def test_which_models_support_tools(world: World, environment) -> None:
         workspace = await session.get(Workspace, uuid.UUID(world.acme))
         chat = await llm_settings.resolve(session, workspace, "chat")
     assert (chat.tools, llm.supports_tools(chat)) == (True, True)
+
+
+async def test_a_tool_call_is_recorded_in_the_ledger_without_tokens(
+    world: World,
+    fake: FakeProviders,
+    environment,
+    db: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    environment(anthropic_api_key="sk-ant")
+    seen: list[tuple] = []
+
+    class Observer:
+        async def before(self, call: LlmCall) -> None:
+            seen.append(("before", call.operation))
+
+        async def after(self, call: LlmCall, usage: Usage) -> None:
+            seen.append(("after", call.operation, usage.model))
+
+    monkeypatch.setattr(registry, "llm_middlewares", [])
+    registry.add_llm_middleware(Observer())
+
+    await llm.record_tool_call(
+        "search",
+        feature="ask.agent.tool",
+        workspace_id=uuid.UUID(world.acme),
+        user_id=world.editor.id,
+    )
+
+    assert fake.requests == []
+    assert seen == [("after", "tool", "search")]
+    [row] = await ledger(db)
+    assert (row.workspace_id, row.user_id, row.feature) == (
+        uuid.UUID(world.acme),
+        world.editor.id,
+        "ask.agent.tool",
+    )
+    assert (row.operation, row.slot, row.provider, row.model) == (
+        "tool",
+        "chat",
+        "anthropic",
+        "search",
+    )
+    assert (row.input_tokens, row.output_tokens, row.cost_usd) == (0, 0, Decimal(0))
+    report = (await world.admin.client.get(f"/workspaces/{world.acme}/usage")).json()
+    assert report["total"]["calls"] == 1
+    assert report["total"]["unpriced_calls"] == 0
+
+
+async def test_requests_with_tools_stay_under_the_ceiling(
+    world: World, fake: FakeProviders, environment, db: AsyncSession
+) -> None:
+    environment(anthropic_api_key="sk-ant")
+    await set_ceiling(world, 10)
+    messages = [
+        llm.Message("user", [llm.TextBlock("x")]),
+        llm.Message("assistant", [llm.ToolUse("toolu_1", "search", {"query": "x"})]),
+        llm.Message("user", [llm.ToolResult("toolu_1", "secret")]),
+    ]
+
+    for call in (
+        llm.complete(
+            messages,
+            feature="ask.agent",
+            max_level_rank=20,
+            workspace_id=uuid.UUID(world.acme),
+            tools=[SEARCH],
+        ),
+        llm.stream(
+            messages,
+            feature="ask.agent",
+            max_level_rank=20,
+            workspace_id=uuid.UUID(world.acme),
+            tools=[SEARCH],
+        ),
+    ):
+        with pytest.raises(llm.CeilingExceeded):
+            await call
+
+    assert fake.requests == []
+    assert await ledger(db) == []
+    await llm.complete(
+        messages,
+        feature="ask.agent",
+        max_level_rank=10,
+        workspace_id=uuid.UUID(world.acme),
+        tools=[SEARCH],
+    )
+    assert len(fake.requests) == 1

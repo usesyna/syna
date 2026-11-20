@@ -28,7 +28,7 @@ from syna.workspaces.models import Workspace
 from syna.workspaces.settings import get_settings
 
 
-async def _prepare(
+async def _call(
     operation: Operation,
     slot: Slot,
     *,
@@ -52,6 +52,26 @@ async def _prepare(
         provider=model_config.provider,
         model=model_config.model,
         ceiling_rank=(get_settings(workspace).external_processing_max_rank if workspace else None),
+    )
+    return call, model_config
+
+
+async def _prepare(
+    operation: Operation,
+    slot: Slot,
+    *,
+    feature: str,
+    max_level_rank: int,
+    workspace_id: uuid.UUID | None,
+    user_id: uuid.UUID | None,
+) -> tuple[LlmCall, ModelConfig]:
+    call, model_config = await _call(
+        operation,
+        slot,
+        feature=feature,
+        max_level_rank=max_level_rank,
+        workspace_id=workspace_id,
+        user_id=user_id,
     )
     for item in middleware.chain():
         await item.before(call)
@@ -190,6 +210,31 @@ async def stream(
     )
     request = CompletionRequest(messages, system, max_tokens, tools=tools, tool_choice=tool_choice)
     return CompletionStream(_stream_events(call, model_config, request))
+
+
+async def record_tool_call(
+    tool: str,
+    *,
+    feature: str,
+    workspace_id: uuid.UUID | None = None,
+    user_id: uuid.UUID | None = None,
+    slot: Slot = "chat",
+) -> None:
+    """Record a tool the model of ``slot`` had run: a ledger row without tokens.
+
+    The row goes through the ``after`` hooks of the middlewares like a model
+    call, with the operation ``tool`` and the tool's name as the model; nothing
+    is sent to a provider, so the ``before`` hooks do not run.
+    """
+    call, _ = await _call(
+        "tool",
+        slot,
+        feature=feature,
+        max_level_rank=0,
+        workspace_id=workspace_id,
+        user_id=user_id,
+    )
+    await _record(call, Usage(tool, 0, 0))
 
 
 async def embed(

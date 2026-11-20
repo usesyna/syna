@@ -41,6 +41,9 @@ a job should try again) and its subclass :class:`ToolsUnsupported` (the
 provider refused the tools of the request: answer without them).
 
 :func:`supports_tools` tells whether the model of a configuration accepts tools.
+:func:`record_tool_call` records a tool the model had run in the usage ledger
+(``await record_tool_call("search", feature="ask.agent.tool", workspace_id=...,
+user_id=...)``): operation ``tool``, the tool's name as the model, no tokens.
 
 Slots: ``chat`` (answers), ``fast`` (automations), ``embedding``. Instance
 defaults come from the environment (``syna.llm.config``); a workspace can
@@ -52,7 +55,7 @@ Extensions add middlewares with ``registry.add_llm_middleware`` (see
 
 from syna.instance import services
 from syna.llm.config import instance_config
-from syna.llm.gateway import CompletionStream, complete, embed, stream
+from syna.llm.gateway import CompletionStream, complete, embed, record_tool_call, stream
 from syna.llm.settings import supports_tools
 from syna.llm.types import (
     SLOTS,
@@ -93,6 +96,7 @@ __all__ = [
     "ToolsUnsupported",
     "complete",
     "embed",
+    "record_tool_call",
     "stream",
     "supports_tools",
 ]

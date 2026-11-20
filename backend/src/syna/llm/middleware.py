@@ -6,9 +6,12 @@ provider is called and refuses the call by raising an ``LlmError``.
 stream, when it ends; once too when it fails midway or its reader stops it,
 with an estimate of the tokens when the provider gave no count). The chain is:
 the external processing ceiling, the middlewares extensions added with
-``registry.add_llm_middleware``, the usage ledger.
+``registry.add_llm_middleware``, the usage ledger. A tool the model had run
+(``syna.llm.gateway.record_tool_call``) goes through ``after`` only, with the
+operation ``tool``, the tool's name as the model and no tokens.
 """
 
+from decimal import Decimal
 from typing import Protocol
 
 from syna.db import SessionLocal
@@ -62,7 +65,12 @@ class LedgerMiddleware:
                     model=usage.model,
                     input_tokens=usage.input_tokens,
                     output_tokens=usage.output_tokens,
-                    cost_usd=estimate_cost(usage.model, usage.input_tokens, usage.output_tokens),
+                    # A tool runs in Syna: it costs nothing at the provider.
+                    cost_usd=(
+                        Decimal(0)
+                        if call.operation == "tool"
+                        else estimate_cost(usage.model, usage.input_tokens, usage.output_tokens)
+                    ),
                 )
             )
             await session.commit()
