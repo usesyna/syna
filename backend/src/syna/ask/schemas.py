@@ -422,10 +422,9 @@ class AskProposalReaders(BaseModel):
 
 
 class AskProposalTrashed(BaseModel):
-    """What goes to the trash with the target."""
+    """What goes to the trash with the target: the rows of a database. A page goes with
+    everything under it, which is not counted."""
 
-    pages: int = Field(default=0, description="Sub-pages of the page.")
-    whiteboards: int = Field(default=0, description="Whiteboards under the page.")
     rows: list[AskProposalNamed] = Field(default_factory=list)
 
 

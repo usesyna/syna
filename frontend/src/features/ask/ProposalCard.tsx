@@ -480,18 +480,15 @@ function PreviewBody({ proposal }: { proposal: AskProposal }) {
   const { t } = useTranslation('ask')
   const preview = proposal.preview!
   if (preview.action === 'trash') {
-    const trashed = preview.trashed
-    const parts = [
-      trashed?.pages ? t('proposal.trashPages', { count: trashed.pages }) : null,
-      trashed?.whiteboards ? t('proposal.trashBoards', { count: trashed.whiteboards }) : null,
-    ].filter(Boolean)
-    const rows = trashed?.rows ?? []
+    const rows = preview.trashed?.rows ?? []
     return (
       <div className="grid gap-1 text-xs text-fg-muted">
         <p>
-          {parts.length
-            ? t('proposal.trashWith', { list: parts.join(', ') })
-            : t('proposal.trashAlone')}
+          {proposal.tool === 'trash_page'
+            ? t('proposal.trashSubtree')
+            : proposal.tool === 'trash_rows'
+              ? t('proposal.trashRows')
+              : t('proposal.trashAlone')}
         </p>
         {rows.length ? (
           <ul className="list-disc pl-4">

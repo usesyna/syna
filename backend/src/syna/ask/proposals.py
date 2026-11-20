@@ -83,7 +83,7 @@ from syna.messaging import access as conversation_access
 from syna.messaging.models import Conversation
 from syna.pages import service as pages
 from syna.pages.models import DOCUMENT_KINDS, Page, PageKind
-from syna.pages.service import _boards_under, _ensure_subtree_reachable, _subtree
+from syna.pages.service import _ensure_subtree_reachable
 from syna.permissions import Principal, Role
 from syna.whiteboards import service as whiteboards
 from syna.whiteboards.models import Whiteboard
@@ -486,28 +486,13 @@ async def _named(session: AsyncSession, resolved: _Resolved, level_rank: int | N
     }
 
 
-async def _trashed(session: AsyncSession, tool: str, resolved: _Resolved) -> AskProposalTrashed:
-    """What goes to the trash with the target."""
-    if tool == "trash_rows":
-        return AskProposalTrashed(
-            rows=[AskProposalNamed(id=row.id, name=row.title) for row in resolved.rows]
-        )
-    if tool == "trash_page":
-        assert resolved.subject is not None
-        page_id = resolved.subject[1]
-        subtree = _subtree(page_id)
-        sub_pages = await session.scalar(
-            select(func.count())
-            .select_from(Page)
-            .where(Page.id.in_(select(subtree.c.id)), Page.id != page_id, Page.trashed_at.is_(None))
-        )
-        boards = await session.scalar(
-            select(func.count()).select_from(
-                _boards_under(page_id, Whiteboard.trashed_at.is_(None)).subquery()
-            )
-        )
-        return AskProposalTrashed(pages=sub_pages or 0, whiteboards=boards or 0)
-    return AskProposalTrashed()
+def _trashed(resolved: _Resolved) -> AskProposalTrashed:
+    """What goes to the trash with the target that the preview names: the rows of a
+    database. What is under a page goes with it, and is not counted: a count kept with the
+    proposal would still tell of it once the person no longer reads some of it."""
+    return AskProposalTrashed(
+        rows=[AskProposalNamed(id=row.id, name=row.title) for row in resolved.rows]
+    )
 
 
 _ACTIONS: dict[str, Literal["create", "update", "trash", "post"]] = {
@@ -564,7 +549,7 @@ async def _preview(
         ),
         current_markdown=current_markdown,
         base_version=base_version,
-        trashed=await _trashed(session, tool, resolved) if tool in TRASH_TOOLS else None,
+        trashed=_trashed(resolved) if tool in TRASH_TOOLS else None,
     )
     return {
         **preview.model_dump(mode="json"),

@@ -287,7 +287,7 @@ async def test_a_page_goes_to_the_trash_with_what_is_under_it(
     proposed = await _propose(world.editor, conversation, "trash_page", {"id": page["id"]})
     preview = proposed.proposal.preview
     assert preview["action"] == "trash"
-    assert preview["trashed"]["pages"] == 1
+    assert preview["trashed"] == {"rows": []}
     assert (await db.get_one(Page, uuid.UUID(page["id"]))).trashed_at is None
 
     response = await _apply(world.editor, conversation, proposed.proposal.id)
@@ -304,6 +304,23 @@ async def test_a_page_goes_to_the_trash_with_what_is_under_it(
         await world.editor.client.get(f"/ask/conversations/{conversation.id}/proposals")
     ).json()
     assert (shown["status"], shown["restricted"]) == ("applied", False)
+
+
+async def test_a_trash_preview_counts_nothing_that_may_later_be_out_of_reach(
+    world: World, conversation: AskConversation
+) -> None:
+    page = await create_page(world.editor, world.general, "Old", level_rank=10)
+    child = await create_page(world.editor, world.general, "Older", parent_id=page["id"])
+    await _propose(world.editor, conversation, "trash_page", {"id": page["id"]})
+    raised = await world.owner.client.put(f"/pages/{child['id']}/level", json={"level_rank": 20})
+    assert raised.status_code == 200, raised.text
+
+    [shown] = (
+        await world.editor.client.get(f"/ask/conversations/{conversation.id}/proposals")
+    ).json()
+
+    assert (shown["status"], shown["restricted"]) == ("pending", False)
+    assert shown["preview"]["trashed"] == {"rows": []}
 
 
 async def test_a_page_with_what_the_person_cannot_open_under_it_is_not_proposed(

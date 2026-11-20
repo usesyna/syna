@@ -383,6 +383,27 @@ describe('ProposalCard', () => {
     expect(edges).toHaveTextContent('“Login” → “Dashboard” · success')
   })
 
+  it('says what goes to the trash with a page without counting it', () => {
+    renderCard(
+      proposal({
+        tool: 'trash_page',
+        editable: [],
+        arguments: { id: 'page-1' },
+        preview: {
+          ...preview(),
+          action: 'trash',
+          title: 'Old plans',
+          target: { kind: 'page', id: 'page-1', title: 'Old plans' },
+          trashed: { rows: [] },
+        },
+      }),
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Preview' }))
+    const row = screen.getByRole('group', { name: /Move to the trash/ })
+    expect(row).toHaveTextContent('Everything under it goes to the trash with it.')
+    expect(row).not.toHaveTextContent(/sub-page/)
+  })
+
   it('previews an edit of a page as a line diff', () => {
     renderCard(
       proposal({

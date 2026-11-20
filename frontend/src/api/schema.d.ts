@@ -7699,23 +7699,12 @@ export interface components {
     }
     /**
      * AskProposalTrashed
-     * @description What goes to the trash with the target.
+     * @description What goes to the trash with the target: the rows of a database. A page goes with
+     *     everything under it, which is not counted.
      */
     AskProposalTrashed: {
-      /**
-       * Pages
-       * @description Sub-pages of the page.
-       * @default 0
-       */
-      pages: number
       /** Rows */
       rows: components['schemas']['AskProposalNamed'][]
-      /**
-       * Whiteboards
-       * @description Whiteboards under the page.
-       * @default 0
-       */
-      whiteboards: number
     }
     /** AskRequest */
     AskRequest: {

@@ -1031,31 +1031,17 @@
         "type": "object"
       },
       "AskProposalTrashed": {
-        "description": "What goes to the trash with the target.",
+        "description": "What goes to the trash with the target: the rows of a database. A page goes with\neverything under it, which is not counted.",
         "properties": {
-          "pages": {
-            "default": 0,
-            "description": "Sub-pages of the page.",
-            "title": "Pages",
-            "type": "integer"
-          },
           "rows": {
             "items": {
               "$ref": "#/components/schemas/AskProposalNamed"
             },
             "title": "Rows",
             "type": "array"
-          },
-          "whiteboards": {
-            "default": 0,
-            "description": "Whiteboards under the page.",
-            "title": "Whiteboards",
-            "type": "integer"
           }
         },
         "required": [
-          "pages",
-          "whiteboards",
           "rows"
         ],
         "title": "AskProposalTrashed",
