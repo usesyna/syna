@@ -46,6 +46,7 @@ import { ConvertDialog } from '../properties/ConvertDialog'
 import { PropertyDialog } from '../properties/PropertyDialog'
 import { PropertyMenu } from '../properties/PropertyMenu'
 import { useViewControls } from '../viewContext'
+import { offerTime, takeOffer } from '../undoOffer'
 import { GridStore, parseSlice, useRowSlice } from './gridStore'
 import { planRedo, remember } from './history'
 import type { HistoryEntry, HistoryStep } from './history'
@@ -575,6 +576,13 @@ export function TableView({ scroller }: { scroller: HTMLElement | null }) {
   }
 
   function undo() {
+    const offered = offerTime(database.id)
+    const last = undoStack.current.at(-1)
+    // The latest action wins: a trash or a deletion with its toast still there, or the last edit.
+    if (offered !== null && (!last || offered > last.at)) {
+      takeOffer(database.id)
+      return
+    }
     const step = undoStack.current.pop()
     if (!step) return
     write(

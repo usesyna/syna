@@ -5,7 +5,7 @@ import { api, isApiError, unwrap } from '@/api/client'
 import type { Schemas } from '@/api/client'
 import { errorMessage } from '@/api/errors'
 import { invalidatePages } from '@/features/pages/api'
-import { useToast } from '@/lib/toast'
+import { useToast, useToastHandle } from '@/lib/toast'
 import { bulkRestoreMessage, bulkRestoreRows } from './bulkRestore'
 import {
   databaseKeys,
@@ -18,6 +18,7 @@ import {
 } from './api'
 import type { Database, Layout, Property, Row, SelectOption, View, ViewConfig } from './model/types'
 import { optionsOf, viewConfig } from './model/types'
+import { offerUndo, settleOffer } from './undoOffer'
 
 type NewProperty = Schemas['DatabasePropertyCreate']
 
@@ -26,6 +27,7 @@ export function useDatabaseActions(database: Database) {
   const { t } = useTranslation('databases')
   const queryClient = useQueryClient()
   const notify = useToast()
+  const { show, dismiss } = useToastHandle()
   const id = database.id
   // Rows already reported as out of reach, so that queued changes say it once.
   const gone = useRef(new Set<string>())
@@ -38,6 +40,20 @@ export function useDatabaseActions(database: Database) {
     const failed = (title: string) => (error: unknown) => {
       notify({ tone: 'error', title, description: errorMessage(error) })
       void invalidateDatabase(queryClient, id)
+    }
+    /** A toast with Undo, which Cmd/Ctrl+Z in the table presses too while it is there. */
+    const notifyUndo = (message: { title: string; description?: string }, restore: () => void) => {
+      const toast = show({
+        ...message,
+        action: {
+          label: t('undo'),
+          onClick: () => {
+            settleOffer(restore)
+            restore()
+          },
+        },
+      })
+      offerUndo(id, restore, () => dismiss(toast))
     }
     const setProperty = (prop: Property) =>
       setDetail((db) => ({
@@ -202,11 +218,13 @@ export function useDatabaseActions(database: Database) {
           }),
         )
         void invalidateDatabase(queryClient, id)
-        notify({
-          title: t('property.deleted', { name: prop.name }),
-          description: t('property.deletedHelp'),
-          action: { label: t('undo'), onClick: () => void restoreProperty(prop) },
-        })
+        notifyUndo(
+          {
+            title: t('property.deleted', { name: prop.name }),
+            description: t('property.deletedHelp'),
+          },
+          () => void restoreProperty(prop),
+        )
       } catch (error) {
         failed(t('errors.deleteProperty'))(error)
       }
@@ -326,19 +344,16 @@ export function useDatabaseActions(database: Database) {
             params: { path: { view_id: view.id } },
           }),
         )
-        notify({
-          title: t('view.deleted', { name: view.name }),
-          action: {
-            label: t('undo'),
-            onClick: () =>
-              void (async () => {
-                const again = await createView(view.name, view.layout, viewConfig(view))
-                if (!again) return
-                await moveView(again.id, nextId)
-                onRestored?.(again)
-              })(),
-          },
-        })
+        notifyUndo(
+          { title: t('view.deleted', { name: view.name }) },
+          () =>
+            void (async () => {
+              const again = await createView(view.name, view.layout, viewConfig(view))
+              if (!again) return
+              await moveView(again.id, nextId)
+              onRestored?.(again)
+            })(),
+        )
       } catch (error) {
         failed(t('errors.deleteView'))(error)
       }
@@ -445,14 +460,16 @@ export function useDatabaseActions(database: Database) {
           }
         }
         void invalidatePages(queryClient)
-        notify({
-          title:
-            rows.length === 1
-              ? t('rows.trashedOne', { title: rows[0]!.title || t('untitled') })
-              : t('rows.trashed', { count: rows.length }),
-          description: t('rows.trashedHelp'),
-          action: { label: t('undo'), onClick: () => void restoreRows(rows) },
-        })
+        notifyUndo(
+          {
+            title:
+              rows.length === 1
+                ? t('rows.trashedOne', { title: rows[0]!.title || t('untitled') })
+                : t('rows.trashed', { count: rows.length }),
+            description: t('rows.trashedHelp'),
+          },
+          () => void restoreRows(rows),
+        )
       } catch (error) {
         void invalidateRows(queryClient, id)
         if (isApiError(error, 404)) {
@@ -558,7 +575,7 @@ export function useDatabaseActions(database: Database) {
       duplicateRow,
       moveRow,
     }
-  }, [id, queryClient, notify, t])
+  }, [id, queryClient, notify, show, dismiss, t])
 }
 
 export type DatabaseActions = ReturnType<typeof useDatabaseActions>

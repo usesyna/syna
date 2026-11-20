@@ -594,6 +594,37 @@ test('redo takes a cell edit back again, and a new edit clears it', async () => 
   await expect(cell(page, 'Book the venue', 4)).toContainText('88')
 })
 
+test('Cmd/Ctrl+Z restores trashed rows and a deleted property while their toast is up', async () => {
+  await page.goto(databaseUrl)
+  const rows = grid(page).locator('[role=row][data-row-id]')
+  await expect(rows).toHaveCount(6)
+  for (const title of ['Book the venue', 'Record the demo']) {
+    const row = rows.filter({ hasText: title })
+    await row.hover()
+    await row.getByRole('checkbox').click()
+  }
+  await page
+    .getByRole('toolbar', { name: '2 rows selected' })
+    .getByRole('button', { name: 'Move to trash' })
+    .click()
+  await expect(rows).toHaveCount(4)
+  await expect(page.getByRole('button', { name: 'Undo' })).toBeVisible()
+  await cell(page, 'Write the press kit', 0).click()
+  await page.keyboard.press('ControlOrMeta+z')
+  await expect(rows).toHaveCount(6)
+  await expect(page.getByText('2 rows restored').first()).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Undo' })).toHaveCount(0)
+
+  await addProperty('Scratch', 'Text')
+  await page.getByRole('columnheader', { name: 'Scratch' }).getByRole('button').click()
+  await page.getByRole('menuitem', { name: 'Delete property' }).click()
+  await expect(page.getByRole('columnheader', { name: 'Scratch' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Undo' })).toBeVisible()
+  await cell(page, 'Write the press kit', 0).click()
+  await page.keyboard.press('ControlOrMeta+z')
+  await expect(page.getByRole('columnheader', { name: 'Scratch' })).toBeVisible()
+})
+
 test('a calculation under a column is saved with the view, and a reader cannot change it', async ({
   browser,
 }) => {
