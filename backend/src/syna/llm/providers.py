@@ -29,6 +29,7 @@ from syna.llm.types import (
     TextBlock,
     ToolChoice,
     ToolDefinition,
+    ToolResult,
     ToolsUnsupported,
     ToolUse,
 )
@@ -209,7 +210,10 @@ _OPENAI_STOP: dict[str | None, StopReason] = {
     "stop": "end",
     "length": "max_tokens",
     "content_filter": "refusal",
+    "tool_calls": "tool_use",
+    "function_call": "tool_use",
 }
+_OPENAI_TOOL_CHOICE: dict[ToolChoice, str] = {"auto": "auto", "any": "required", "none": "none"}
 
 
 def _openai(config: ModelConfig) -> openai.AsyncOpenAI:
@@ -221,9 +225,44 @@ def _openai(config: ModelConfig) -> openai.AsyncOpenAI:
     )
 
 
+def _openai_messages(message: Message) -> list[dict[str, Any]]:
+    """A message in the chat format: tool results become messages of the ``tool`` role."""
+    if isinstance(message.content, str):
+        return [{"role": message.role, "content": message.content}]
+    text = "\n\n".join(block.text for block in message.content if isinstance(block, TextBlock))
+    if message.role == "assistant":
+        calls = [
+            {
+                "id": block.id,
+                "type": "function",
+                "function": {"name": block.name, "arguments": json.dumps(block.input)},
+            }
+            for block in message.content
+            if isinstance(block, ToolUse)
+        ]
+        if not calls:
+            return [{"role": "assistant", "content": text}]
+        return [{"role": "assistant", "content": text or None, "tool_calls": calls}]
+    # The results answer the calls of the previous message, so they come first.
+    messages: list[dict[str, Any]] = [
+        {
+            "role": "tool",
+            "tool_call_id": block.tool_use_id,
+            # The chat format has no error flag.
+            "content": f"Error: {block.content}" if block.is_error else block.content,
+        }
+        for block in message.content
+        if isinstance(block, ToolResult)
+    ]
+    if text or not messages:
+        messages.append({"role": "user", "content": text})
+    return messages
+
+
 def _openai_params(config: ModelConfig, request: CompletionRequest) -> dict[str, Any]:
     messages = [{"role": "system", "content": request.system}] if request.system else []
-    messages += [{"role": m.role, "content": m.content} for m in request.messages]
+    for message in request.messages:
+        messages += _openai_messages(message)
     params: dict[str, Any] = {"model": config.model, "messages": messages}
     if request.max_tokens:
         params["max_completion_tokens"] = request.max_tokens
@@ -232,7 +271,40 @@ def _openai_params(config: ModelConfig, request: CompletionRequest) -> dict[str,
             "type": "json_schema",
             "json_schema": {"name": "output", "schema": request.json_schema, "strict": True},
         }
+    if request.tools:
+        params["tools"] = [
+            {
+                "type": "function",
+                "function": {
+                    "name": tool.name,
+                    "description": tool.description,
+                    "parameters": tool.input_schema,
+                },
+            }
+            for tool in request.tools
+        ]
+        if request.tool_choice:
+            params["tool_choice"] = _OPENAI_TOOL_CHOICE[request.tool_choice]
     return params
+
+
+def _openai_tool_use(index: int, id: str | None, name: str, arguments: str) -> ToolUse:
+    try:
+        data = json.loads(arguments or "{}")
+    except json.JSONDecodeError:
+        data = None
+    if not isinstance(data, dict):
+        raise ProviderError(
+            "The model returned tool arguments that are not a JSON object", retryable=True
+        )
+    # Some servers give no id: the results still need one to answer the call.
+    return ToolUse(id or f"call_{index}", name, data)
+
+
+def _openai_stop(finish: str | None, tool_calls: tuple[ToolUse, ...]) -> StopReason:
+    stop = _OPENAI_STOP.get(finish, "other")
+    # Some servers end a turn of tool calls with "stop".
+    return "tool_use" if tool_calls and stop == "end" else stop
 
 
 # --- Operations -------------------------------------------------------------
@@ -250,12 +322,18 @@ async def complete(config: ModelConfig, request: CompletionRequest) -> Completio
             async with _openai(config) as client:
                 response = await client.chat.completions.create(**_openai_params(config, request))
             choice = response.choices[0]
+            tool_calls = tuple(
+                _openai_tool_use(index, call.id, call.function.name, call.function.arguments)
+                for index, call in enumerate(choice.message.tool_calls or ())
+                if getattr(call, "function", None) is not None
+            )
             completion = Completion(
                 text=choice.message.content or "",
                 model=response.model,
                 input_tokens=response.usage.prompt_tokens if response.usage else 0,
                 output_tokens=response.usage.completion_tokens if response.usage else 0,
-                stop_reason=_OPENAI_STOP.get(choice.finish_reason, "other"),
+                stop_reason=_openai_stop(choice.finish_reason, tool_calls),
+                tool_calls=tool_calls,
             )
     except _SDK_ERRORS as exc:
         raise _error(exc, request) from exc
@@ -280,6 +358,8 @@ async def stream(
             yield _anthropic_completion(message)
             return
         model, finish, usage = config.model, None, None
+        # Tool calls arrive in pieces, each piece with the index of its call.
+        calls: dict[int, dict[str, str]] = {}
         async with _openai(config) as client:
             chunks = await client.chat.completions.create(
                 **_openai_params(config, request),
@@ -293,14 +373,27 @@ async def stream(
                     finish = choice.finish_reason or finish
                     if choice.delta.content:
                         yield choice.delta.content
+                    for piece in choice.delta.tool_calls or ():
+                        call = calls.setdefault(
+                            piece.index, {"id": "", "name": "", "arguments": ""}
+                        )
+                        call["id"] = call["id"] or piece.id or ""
+                        if piece.function is not None:
+                            call["name"] = call["name"] or piece.function.name or ""
+                            call["arguments"] += piece.function.arguments or ""
     except _SDK_ERRORS as exc:
         raise _error(exc, request) from exc
+    tool_calls = tuple(
+        _openai_tool_use(index, call["id"], call["name"], call["arguments"])
+        for index, call in sorted(calls.items())
+    )
     yield Completion(
         text="",  # the gateway assembles the text from the deltas
         model=model,
         input_tokens=usage.prompt_tokens if usage else 0,
         output_tokens=usage.completion_tokens if usage else 0,
-        stop_reason=_OPENAI_STOP.get(finish, "other"),
+        stop_reason=_openai_stop(finish, tool_calls),
+        tool_calls=tool_calls,
     )
 
 
