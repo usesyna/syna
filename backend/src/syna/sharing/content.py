@@ -25,7 +25,8 @@ what is served.
   embedded whiteboard or database is left out with its block: no id, title,
   preview or rows. The list of child pages goes through as an empty block: the reader
   shows in its place the sub-pages the link serves (the pages of the publication), never
-  a title from the document. Columns keep their layout and are made safe like the rest:
+  a title from the document. A callout keeps its text and its tone (note, decision or
+  warning), no other attribute. Columns keep their layout and are made safe like the rest:
   a column left with nothing (it held only blocks that are left out or
   emptied) is dropped, a column list left without columns too, and a width
   that is not a positive number is removed. A link or
@@ -52,6 +53,7 @@ from sqlalchemy.orm import aliased
 
 from syna.auth.models import User
 from syna.pages import document
+from syna.pages.markdown import CALLOUT, CALLOUT_TONES
 from syna.pages.models import Page, PageKind
 from syna.storage.models import Attachment
 
@@ -84,6 +86,7 @@ NODE_TYPES = frozenset(
         "numberedListItem",
         "checkListItem",
         "toggleListItem",
+        CALLOUT,
         "codeBlock",
         "divider",
         "pageBreak",
@@ -305,7 +308,11 @@ def _node(node: Json, context: _Context) -> Json | None:
     result: Json = {"type": node_type}
     if node_type == "text":
         result["text"] = node.get("text") if isinstance(node.get("text"), str) else ""
-    if attrs:
+    if node_type == CALLOUT:
+        # Its tone and nothing else: the one prop of the block.
+        tone = attrs.get("tone")
+        result["attrs"] = {"tone": tone if tone in CALLOUT_TONES else CALLOUT_TONES[0]}
+    elif attrs:
         result["attrs"] = _attrs(attrs, context)
     marks = [kept for mark in node.get("marks") or [] if (kept := _mark(mark, context))]
     if marks:
