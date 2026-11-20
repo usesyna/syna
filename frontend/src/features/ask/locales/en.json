@@ -25,6 +25,17 @@
     "hintCopy": "copy",
     "keyAnswers": "to the answers"
   },
+  "agent": {
+    "label": "Agent",
+    "help": "Agent mode: Syna can search, open pages and databases, and propose changes for you to confirm. Off: it answers from the passages it finds.",
+    "unavailable": {
+      "scope": "Agent mode works in one workspace or project: questions of every workspace get answers from passages.",
+      "model": "Agent mode needs a chat model that accepts tools: answers come from passages."
+    },
+    "settings": "Models settings",
+    "askAdmin": "An admin can turn it on.",
+    "fellBack": "The chat model refused tools, so this was answered from passages."
+  },
   "scope": {
     "label": "Search in",
     "change": "Search in: {{name}}. Change",

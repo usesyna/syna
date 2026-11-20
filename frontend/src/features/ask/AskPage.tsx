@@ -13,6 +13,7 @@ import { Mark } from '@/components/ui/Mark'
 import { Skeleton } from '@/components/ui/Skeleton'
 import { Tooltip } from '@/components/ui/Tooltip'
 import { MemoryDetail } from '@/features/memories/MemoryDetail'
+import { useModels } from '@/features/settings/api'
 import { ServiceNotice } from '@/features/notices/ServiceNotice'
 import { canEdit } from '@/features/pages/roles'
 import { DockedPanel } from '@/features/shell/DockedPanel'
@@ -27,6 +28,7 @@ import type { AskRequest, AskSource, AskTurn, ConversationDetail } from './api'
 import { Composer, KeyHint, SCOPE_ID, ScopeMenu } from './Composer'
 import { Conversations } from './Conversations'
 import { askPaths } from './paths'
+import { agentUnavailable, learnedTools, requestMode } from './agentMode'
 import { PrivacyDialog } from './PrivacyDialog'
 import {
   logsUnanswered,
@@ -75,6 +77,15 @@ export function AskPage() {
 
   const [draft, setDraft] = useState('')
   const [sourcesOnly, setSourcesOnly] = useState(false)
+  // Agent mode is on by default where it can answer; the switch goes back to answer mode.
+  const [agentOn, setAgentOn] = useState(true)
+  // Whether the chat model of a workspace accepts tools, as the latest answer there told.
+  const [learned, setLearned] = useState<Record<string, boolean>>({})
+  // Admins know it before asking, from the workspace's models.
+  const chatSlot = useModels(workspace.id, isAdminRole(workspace.role)).data?.find(
+    (slot) => slot.slot === 'chat',
+  )
+  const chatTools = learned[workspace.id] ?? (chatSlot ? chatSlot.tools : undefined)
   // The conversations column: open beside the thread on wide screens unless hidden, on demand below.
   const [listChoice, setListChoice] = useState<boolean | null>(null)
   const [privacyOpen, setPrivacyOpen] = useState(false)
@@ -105,6 +116,8 @@ export function AskPage() {
 
   const onResult = (turn: AskTurn, live: LiveTurn, request: AskRequest) => {
     setKept((current) => ({ ...current, [turn.id]: { key: live.key, query: live.query } }))
+    const tools = learnedTools(scope, request, turn)
+    if (tools !== undefined) setLearned((current) => ({ ...current, [workspace.id]: tools }))
     const id = turn.conversation_id
     queryClient.setQueryData<ConversationDetail>(askKeys.conversation(id), (detail) =>
       detail
@@ -191,7 +204,7 @@ export function AskPage() {
     setAnnouncement(t('live.asking'))
     void live.ask({
       question,
-      mode: sourcesOnly ? 'sources_only' : 'answer',
+      mode: requestMode(sourcesOnly, agentOn, agentUnavailable(target, chatTools)),
       // A conversation keeps its own scope: only new ones say where to search.
       ...(fresh ? scopeRequest(target, workspace) : { conversation_id: conversationId }),
     })
@@ -407,6 +420,13 @@ export function AskPage() {
             }
             onLeave={answers ? () => focusAnswer(views.at(-1)!.key) : undefined}
             note={!answers || sourcesOnly}
+            agent={{
+              on: agentOn,
+              onChange: setAgentOn,
+              unavailable: agentUnavailable(scope, chatTools),
+              explain: !answers,
+              settingsHref: isAdmin ? paths.settings(workspace.slug, 'models') : undefined,
+            }}
           />
         </div>
       </div>

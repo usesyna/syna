@@ -25,6 +25,17 @@
     "hintCopy": "copia",
     "keyAnswers": "per andare alle risposte"
   },
+  "agent": {
+    "label": "Agente",
+    "help": "Modalità agente: Syna può cercare, aprire pagine e database e proporre modifiche da confermare. Spenta: risponde dai passaggi che trova.",
+    "unavailable": {
+      "scope": "La modalità agente funziona in uno spazio o in un progetto: le domande su tutti i tuoi spazi ricevono risposte dai passaggi trovati.",
+      "model": "La modalità agente richiede un modello di chat che accetti strumenti: le risposte arrivano dai passaggi."
+    },
+    "settings": "Impostazioni dei modelli",
+    "askAdmin": "Un amministratore può attivarla.",
+    "fellBack": "Il modello di chat ha rifiutato gli strumenti, quindi questa risposta arriva dai passaggi."
+  },
   "scope": {
     "label": "Cerca in",
     "change": "Cerca in: {{name}}. Cambia",

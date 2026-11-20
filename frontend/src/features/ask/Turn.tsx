@@ -382,9 +382,16 @@ function Notice({ icon: Icon, title, children, actions, className }: NoticeProps
 /** Quiet explanations: what could not be used, without saying what it was. */
 function QuietNotes({ turn }: { turn: AskTurn }) {
   const { t } = useTranslation('ask')
-  if (!turn.ceiling_limited && !turn.workspaces_left_out) return null
+  const fellBack = turn.notice === 'agent_unavailable'
+  if (!turn.ceiling_limited && !turn.workspaces_left_out && !fellBack) return null
   return (
     <div className="mt-3 grid gap-1 text-xs text-fg-subtle">
+      {fellBack ? (
+        <p className="flex gap-1.5">
+          <Info aria-hidden className={cn(iconXs, 'mt-0.5 shrink-0')} />
+          {t('agent.fellBack')}
+        </p>
+      ) : null}
       {turn.ceiling_limited ? (
         <p className="flex gap-1.5">
           <Info aria-hidden className={cn(iconXs, 'mt-0.5 shrink-0')} />
