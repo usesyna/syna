@@ -36,7 +36,7 @@ from syna.auth.models import User, avatar_url
 from syna.auth.principal import principal_of_user
 from syna.errors import ApiError
 from syna.messaging import conversations, presence
-from syna.messaging.access import ConversationAccess, require_access
+from syna.messaging.access import ConversationAccess, lock_person, require_access
 from syna.messaging.models import (
     AuthorKind,
     Conversation,
@@ -295,7 +295,7 @@ async def _still_granted(session: AsyncSession, invite: Invite) -> list[Conversa
     """
     if invite.role is not Role.GUEST or invite.invited_by_id is None:
         return []
-    workspace = await session.get(Workspace, invite.workspace_id)
+    workspace = await session.get(Workspace, invite.workspace_id, populate_existing=True)
     setting = workspace_settings.get_settings(workspace).guests if workspace else "off"
     role = await _role(session, invite.workspace_id, invite.invited_by_id)
     active = await session.scalar(select(User.is_active).where(User.id == invite.invited_by_id))
@@ -338,6 +338,36 @@ async def _grants_something(session: AsyncSession, invite: Invite) -> bool:
 invites.check_on_acceptance(_grants_something)
 
 
+async def _hold_grant(session: AsyncSession, invite: Invite) -> None:
+    """Hold what a guest invitation grants until the acceptance ends, before reading it again.
+
+    The inviter first (account and membership, as whatever acts for a person locks them),
+    then the conversations in id order, as every change of their members locks them: a
+    removal, a suspension, a demotion or a departure that started meanwhile is seen once it
+    is done, and one that starts later waits for the acceptance. What was read before is
+    read again.
+    """
+    if invite.invited_by_id is None:
+        return
+    await lock_person(session, invite.invited_by_id, invite.workspace_id)
+    conversation_ids = sorted({uuid.UUID(value) for value in invite.conversation_ids})
+    await session.execute(
+        select(Conversation)
+        .where(Conversation.id.in_(conversation_ids))
+        .order_by(Conversation.id)
+        .with_for_update(**conversations.ROW_LOCK)
+        .execution_options(populate_existing=True)
+    )
+    await session.execute(
+        select(ConversationMember)
+        .where(
+            ConversationMember.conversation_id.in_(conversation_ids),
+            ConversationMember.user_id == invite.invited_by_id,
+        )
+        .execution_options(populate_existing=True)
+    )
+
+
 async def _on_invite_accept(session: AsyncSession, event: events.Event) -> None:
     """A guest who accepts joins the channels and groups of the invitation that are still
     open to them."""
@@ -347,7 +377,13 @@ async def _on_invite_accept(session: AsyncSession, event: events.Event) -> None:
     if invite is None:
         return
     user_id = event.actor_user_id
-    for conversation in await _still_granted(session, invite):
+    await _hold_grant(session, invite)
+    granted = await _still_granted(session, invite)
+    if not granted:
+        raise ApiError(
+            status.HTTP_404_NOT_FOUND, "invite.not_found", "This invitation is no longer valid"
+        )
+    for conversation in granted:
         present = await session.scalar(
             select(ConversationMember.id).where(
                 ConversationMember.conversation_id == conversation.id,
