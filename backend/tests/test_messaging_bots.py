@@ -437,7 +437,7 @@ async def test_frames_waiting_for_a_removed_bot_are_not_sent(
     slow = Connection(Principal(user_id=user_id, is_bot=True), "hash")
     await realtime.hub.attach(slow)
     try:
-        await post(world.editor, channel, "the deploy key is 1234")
+        await post(world.editor, channel, "the deploy key is kumquat-zygote")
         await _waiting(slow, "message.created")
         removed = await world.editor.client.delete(
             f"/conversations/{channel['id']}/bots/{bot['id']}"
@@ -449,7 +449,7 @@ async def test_frames_waiting_for_a_removed_bot_are_not_sent(
         slow.queue.put_nowait(None)
         recorder = _Recorder()
         await _write(recorder, slow)
-        assert "1234" not in str(recorder.sent)
+        assert "kumquat-zygote" not in str(recorder.sent)
         assert "test.end" in [json.loads(text)["type"] for text in recorder.sent]
     finally:
         await realtime.hub.detach(slow)
