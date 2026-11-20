@@ -4,6 +4,7 @@ import dataclasses
 import uuid
 
 import pytest
+from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.ask import provenance
@@ -22,6 +23,7 @@ from syna.memory.models import MemoryItem
 from syna.messaging.models import Conversation
 from syna.pages.models import Page
 from syna.permissions import UNLIMITED_CLEARANCE, Role
+from syna.workspaces.models import Project, ProjectVisibility
 
 from .ask_support import FakeChat, install_models
 from .conftest import Actor, Api, World
@@ -523,4 +525,46 @@ async def test_privacy_is_recorded_for_every_project_a_turn_reads(
     read = Provenance()
     read.add(await db.get_one(Page, uuid.UUID(plan["id"])))
     [source] = provenance.marked(read, unnarrowed.private_projects).sources.values()
+    assert source.project_private
+
+
+async def test_a_project_made_private_while_a_call_reads_it_is_recorded_private(
+    db: AsyncSession, api: Api, world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The private projects are read before the call and again after it: a project made
+    private between the first read and the call's own read counts as private."""
+    ops = await api.create_project(world.owner, world.acme, "Ops")
+    await add_to_project(world.owner, ops["id"], world.editor)
+    runbook = await create_page(world.owner, ops["id"], "Runbook", level_rank=0)
+    spec = tools.TOOLS["get_page"]
+
+    async def made_private_first(call, args):
+        async with SessionLocal() as session:
+            await session.execute(
+                update(Project)
+                .where(Project.id == uuid.UUID(ops["id"]))
+                .values(visibility=ProjectVisibility.PRIVATE)
+            )
+            await session.commit()
+        return await spec.handler(call, args)
+
+    monkeypatch.setitem(
+        tools.TOOLS, "get_page", dataclasses.replace(spec, handler=made_private_first)
+    )
+    async with SessionLocal() as session:
+        principal = await principal_from_session_token(
+            session, world.editor.client.cookies[SESSION_COOKIE]
+        )
+    assert principal is not None
+    narrowed = dataclasses.replace(principal, workspace_id=ws(world))
+
+    invocation = await invoke(
+        narrowed, tools.AssistantActor(uuid.uuid4()), "get_page", {"id": runbook["id"]}
+    )
+
+    assert invocation.error is None, invocation.error and invocation.error.message
+    assert uuid.UUID(ops["id"]) in invocation.private_projects
+    read = Provenance()
+    read.add(await db.get_one(Page, uuid.UUID(runbook["id"]), populate_existing=True))
+    [source] = provenance.marked(read, invocation.private_projects).sources.values()
     assert source.project_private

@@ -53,7 +53,8 @@ class Invocation:
     # with where they were when read when the tool noted it.
     shown: Loaded = field(default_factory=dict)
     # For the assistant: the private projects of every workspace of the person, read before
-    # anything else the call read; what it read in them was read while they were private.
+    # anything else the call read and again after it; what it read in them was read while
+    # they were private (a project private at either read counts).
     private_projects: frozenset[Any] = frozenset()
     # The rows the outcome was computed from without showing them (the rows of a total, a
     # calculation, a relation or a rollup), with where they were when it was computed.
@@ -192,6 +193,10 @@ async def invoke(
                 error = _tool_error(
                     "server.error", "Something went wrong on the server; try again later."
                 )
+        if isinstance(actor, tools.AssistantActor):
+            # Read again once the call has read what it read: a project made private while
+            # it ran counts as private, whichever of the two reads saw it so.
+            private |= frozenset(await session.scalars(private_projects_of(principal.user_id)))
         if error is not None and call.committed:
             # A room committed the change with its audit entry: it happened, whatever
             # failed after. The answer says so by id and version, nothing else.
