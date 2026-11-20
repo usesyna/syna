@@ -275,5 +275,15 @@
       "clay": "Clay",
       "slate": "Slate"
     }
+  },
+  "duplicate": {
+    "action": "Duplicate",
+    "withSubpages": "Duplicate with sub-pages",
+    "withRows": "Duplicate with rows",
+    "done": "“{{title}}” created",
+    "open": "Open",
+    "failed": "The page couldn't be duplicated",
+    "skipped_one": "1 item was left out of the copy: whiteboards, and databases that lead to other databases, are not copied.",
+    "skipped_other": "{{count}} items were left out of the copy: whiteboards, and databases that lead to other databases, are not copied."
   }
 }

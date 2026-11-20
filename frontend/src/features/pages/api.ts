@@ -11,6 +11,7 @@ export type TreeNode = PageNode | WhiteboardNode
 export const isPageNode = (node: TreeNode): node is PageNode => node.node === 'page'
 export type PageOut = Schemas['PageOut']
 export type PageCover = Schemas['PageCover']
+export type PageDuplicated = Schemas['PageDuplicated']
 export type CoverToken = NonNullable<PageCover['token']>
 export type PageKind = Schemas['PageKind']
 export type TrashedPage = Schemas['TrashedPage']
@@ -278,6 +279,24 @@ export function useMovePage() {
       moveTreeNode(queryClient, pageId, target)
     },
     onSettled: () => invalidatePages(queryClient),
+  })
+}
+
+/** Copies a page (a doc or a database) next to the original, optionally with what is under it. */
+export function useDuplicatePage() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ pageId, includeSubpages }: { pageId: string; includeSubpages: boolean }) =>
+      unwrap(
+        api.POST('/api/v1/pages/{page_id}/duplicate', {
+          params: { path: { page_id: pageId } },
+          body: { include_subpages: includeSubpages },
+        }),
+      ),
+    onSuccess: (copy) => {
+      queryClient.setQueryData(pageKeys.page(copy.id), copy)
+      void invalidatePages(queryClient)
+    },
   })
 }
 

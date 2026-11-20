@@ -51,6 +51,7 @@ import {
   useUpdatePage,
 } from '../api'
 import type { MoveTarget, PageNode, WhiteboardNode } from '../api'
+import { DuplicateItems } from '../DuplicateItems'
 import { PageIcon } from '../PageIcon'
 import { pagePaths } from '../paths'
 import { pageIdIn, usePageActions } from '../usePageActions'
@@ -856,6 +857,10 @@ function PageRow({
                     >
                       {t('tree.rename')}
                     </DropdownMenuItem>
+                    <DuplicateItems
+                      page={page}
+                      onDuplicate={(all) => actions.duplicatePage(page, all)}
+                    />
                     <DropdownMenuSeparator />
                     <DropdownMenuItem
                       icon={<ArrowUp aria-hidden />}

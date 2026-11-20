@@ -28,6 +28,7 @@ import { iconSm } from '@/components/ui/icon'
 import { Skeleton } from '@/components/ui/Skeleton'
 import { pageKeys, useUpdatePage } from '@/features/pages/api'
 import type { PageOut } from '@/features/pages/api'
+import { DuplicateItems } from '@/features/pages/DuplicateItems'
 import { IconPicker } from '@/features/pages/IconPicker'
 import { FullWidthItem } from '@/features/pages/page/FullWidthItem'
 import { LevelControl } from '@/features/pages/page/LevelControl'
@@ -390,6 +391,10 @@ function DatabaseView({
                 {canEdit ? (
                   <>
                     <DropdownMenuSeparator />
+                    <DuplicateItems
+                      page={page}
+                      onDuplicate={(all) => pageActions.duplicatePage(page, all)}
+                    />
                     <DropdownMenuItem
                       icon={<FolderInput aria-hidden />}
                       onSelect={() => setMoving(true)}

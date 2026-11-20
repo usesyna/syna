@@ -58,6 +58,7 @@ import { canEdit as roleCanEdit } from '../roles'
 import { shortDate, timeAgo } from '../time'
 import { MoveDialog } from '../tree/MoveDialog'
 import { usePageActions } from '../usePageActions'
+import { DuplicateItems } from '../DuplicateItems'
 import { CoverPicker, PageCover } from './Cover'
 import { FullWidthItem } from './FullWidthItem'
 import { LevelControl } from './LevelControl'
@@ -400,6 +401,10 @@ function PageView({
                       {page.cover ? t('cover.change') : t('cover.add')}
                     </DropdownMenuItem>
                   )}
+                  <DuplicateItems
+                    page={page}
+                    onDuplicate={(all) => actions.duplicatePage(page, all)}
+                  />
                   <DropdownMenuItem
                     icon={<FolderInput aria-hidden />}
                     onSelect={() => setMoving(true)}
