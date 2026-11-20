@@ -674,3 +674,30 @@ async def test_e_mails_take_the_colours_of_the_instance_palette(world: World, sm
     await world.owner.client.patch("/instance/settings", json={"palette": "pine"})
     assert await mail.send(email)
     assert smtp.html() == pine
+
+
+async def test_a_colour_written_in_a_message_is_not_taken_for_one_of_the_template(
+    world: World, smtp: Outbox
+) -> None:
+    palette = next(name for name in COLOURS if name != "pine")
+    changed = await world.owner.client.patch("/instance/settings", json={"palette": palette})
+    assert changed.status_code == 200
+    email = mail.compose(
+        "ops@corp-mail.org",
+        "Hello",
+        title="Use #0D5C4B for the logo",
+        paragraphs=["The button is #1b7f65 and the text #17221E"],
+        sender=(mail.Person("Marco", "1"), "wrote"),
+        items=[mail.Item(mail.Person("Rita", "2"), "replied", quote='Try style="color:#0D5C4B"')],
+        action=("Open", "https://syna.corp-mail.org/x#1B7F65"),
+    )
+
+    assert await mail.send(email)
+
+    painted = smtp.html()
+    assert "Use #0D5C4B for the logo" in painted
+    assert "The button is #1b7f65 and the text #17221E" in painted
+    assert "Try style=&quot;color:#0D5C4B&quot;" in painted
+    assert "https://syna.corp-mail.org/x#1B7F65" in painted
+    # The colours of the template itself are those of the palette.
+    assert f"background:{COLOURS[palette]['#0D5C4B']};" in painted

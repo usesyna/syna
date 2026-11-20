@@ -622,16 +622,24 @@ def set_transport(transport: Transport) -> Transport:
     return previous
 
 
+_HEX = re.compile(r"#[0-9A-Fa-f]{6}\b")
+# The colours of the template are in ``style`` attributes and in its ``<style>`` block; what people
+# wrote is escaped and never is one of them, so a hex code in a text stays what it was.
+_STYLED = re.compile(r'<style\b[^>]*>.*?</style>|\sstyle="[^"]*"', re.DOTALL | re.IGNORECASE)
+
+
 def paint(html_text: str, palette: str) -> str:
     """The HTML of an e-mail with the colours of ``palette``; pine is the template as it is."""
     colours = COLOURS.get(palette)
     if not colours:
         return html_text
-    return re.sub(
-        r"#[0-9A-Fa-f]{6}\b",
-        lambda match: colours.get(match.group(0).upper(), match.group(0)),
-        html_text,
-    )
+
+    def recolour(styled: re.Match[str]) -> str:
+        return _HEX.sub(
+            lambda hex_: colours.get(hex_.group(0).upper(), hex_.group(0)), styled.group(0)
+        )
+
+    return _STYLED.sub(recolour, html_text)
 
 
 async def _palette() -> str:
