@@ -1,0 +1,617 @@
+"""What an agent turn of Ask Syna has read, and where what it writes may go.
+
+In agent mode the assistant calls tools with the asker's access. Every content
+row a turn loads (a memory item; a page, databases and their rows included; a
+whiteboard; a conversation, for the messages read in it) is noted in the turn's
+:class:`Provenance` with where it lives: workspace, project, level and private
+audience. From it:
+
+* :func:`level_floor`: the highest level read in each workspace. What the turn
+  writes takes at least that level.
+* :func:`check_target`: whether a proposed write may land somewhere. Derived
+  content never widens the audience, so everyone who will read the target must
+  already read every input: the same workspace, a level at or above each
+  input's, and
+
+  - in a project (:class:`Place`): inputs of that project or of projects the
+    whole workspace reads, never content of a private audience, as for a living
+    block (``automations.actions.page_scope``);
+  - in a channel: what every reader of the channel reads, as for a rule posting
+    there (``automations.actions.channel_reads``), the channel's own content
+    included;
+  - in a direct conversation: its own content, and what every participant reads,
+    as for an answer of the assistant there (``search.readable_now_shared``).
+
+  It judges the provenance it is given: pass the one :func:`recheck` returns to
+  judge the rows as they are now. Memory items are checked as they are now too.
+* :func:`recheck`: every row read again with the person's current access: what
+  they can no longer read is withheld, and what moved (project, level, audience)
+  is told apart.
+* :func:`within_ceiling`: the rows that may be sent to the answering workspace's
+  model, under the external processing ceiling, as Ask's retrieval does.
+* :func:`audience_preview`: who will read a target, counted by role and clearance.
+
+Access is never decided here: every read goes through the functions of the
+domains, built on ``syna.permissions``.
+"""
+
+import dataclasses
+import enum
+import uuid
+from collections.abc import Iterable
+from dataclasses import dataclass, field
+from typing import Any, Literal
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from syna import llm, permissions
+from syna.audiences.preview import Readers, people_readers, project_readers
+from syna.automations.actions import (
+    channel_has_guests,
+    channel_reads,
+    inputs_in_scope,
+    page_scope,
+    within_connection_audience,
+)
+from syna.llm import settings as llm_settings
+from syna.memory.access import readable_items
+from syna.memory.models import MemoryItem
+from syna.messaging import access as conversation_access
+from syna.messaging.assistant import reader_principals
+from syna.messaging.mirror import _placement as memory_placement
+from syna.messaging.models import Conversation, ConversationKind
+from syna.pages import service as pages
+from syna.pages.models import Page
+from syna.permissions import Principal
+from syna.search import service as search
+from syna.whiteboards import service as whiteboards
+from syna.whiteboards.models import Whiteboard
+from syna.workspaces.models import Workspace
+from syna.workspaces.settings import get_settings
+
+__all__ = [
+    "Ceiling",
+    "InConversation",
+    "Place",
+    "Provenance",
+    "Rechecked",
+    "Refusal",
+    "Source",
+    "SourceKind",
+    "audience_preview",
+    "check_target",
+    "level_floor",
+    "place_of_page",
+    "place_of_whiteboard",
+    "recheck",
+    "source_of",
+    "within_ceiling",
+]
+
+
+# --- What a turn read -------------------------------------------------------------
+
+
+class SourceKind(enum.StrEnum):
+    ITEM = "memory_item"
+    PAGE = "page"
+    WHITEBOARD = "whiteboard"
+    CONVERSATION = "conversation"
+
+
+type SourceKey = tuple[SourceKind, uuid.UUID]
+type ContentRow = MemoryItem | Page | Whiteboard | Conversation
+
+
+@dataclass(frozen=True, slots=True)
+class Source:
+    """A content row a turn read, and where it lives."""
+
+    kind: SourceKind
+    id: uuid.UUID
+    workspace_id: uuid.UUID
+    # None for a direct or group conversation: it has no project and no level.
+    project_id: uuid.UUID | None
+    level_rank: int | None
+    # Set for content of a private audience: a private channel, a direct conversation.
+    audience_id: uuid.UUID | None
+
+    @property
+    def key(self) -> SourceKey:
+        return self.kind, self.id
+
+
+def source_of(row: ContentRow) -> Source:
+    """The source a loaded row stands for, as the row is."""
+    match row:
+        case MemoryItem():
+            return Source(
+                SourceKind.ITEM,
+                row.id,
+                row.workspace_id,
+                row.project_id,
+                row.level_rank,
+                row.audience_id,
+            )
+        case Page():
+            return Source(
+                SourceKind.PAGE, row.id, row.workspace_id, row.project_id, row.level_rank, None
+            )
+        case Whiteboard():
+            return Source(
+                SourceKind.WHITEBOARD,
+                row.id,
+                row.workspace_id,
+                row.project_id,
+                row.level_rank,
+                None,
+            )
+        case Conversation():
+            # A channel made public again keeps its audience, which no longer restricts it.
+            audience_id = row.audience_id if row.is_private else None
+            return Source(
+                SourceKind.CONVERSATION,
+                row.id,
+                row.workspace_id,
+                row.project_id,
+                row.level_rank,
+                audience_id,
+            )
+    raise TypeError(f"Not a content row: {type(row).__name__}")
+
+
+@dataclass
+class Provenance:
+    """The content rows a turn has read, built up as its tools return."""
+
+    sources: dict[SourceKey, Source] = field(default_factory=dict)
+
+    def add(self, *rows: ContentRow) -> None:
+        for row in rows:
+            self.note(source_of(row))
+
+    def note(self, source: Source) -> None:
+        """Record a source; read again, it keeps the highest level it was read at."""
+        earlier = self.sources.get(source.key)
+        if (
+            earlier is not None
+            and earlier.level_rank is not None
+            and source.level_rank is not None
+            and earlier.level_rank > source.level_rank
+        ):
+            source = dataclasses.replace(source, level_rank=earlier.level_rank)
+        self.sources[source.key] = source
+
+    def dump(self) -> list[dict[str, Any]]:
+        """JSON for storage (a proposal keeps what it was derived from)."""
+        return [
+            {
+                "kind": source.kind.value,
+                "id": str(source.id),
+                "workspace_id": str(source.workspace_id),
+                "project_id": _text(source.project_id),
+                "level_rank": source.level_rank,
+                "audience_id": _text(source.audience_id),
+            }
+            for source in self.sources.values()
+        ]
+
+    @classmethod
+    def load(cls, data: Iterable[dict[str, Any]]) -> "Provenance":
+        provenance = cls()
+        for entry in data:
+            provenance.note(
+                Source(
+                    SourceKind(entry["kind"]),
+                    uuid.UUID(entry["id"]),
+                    uuid.UUID(entry["workspace_id"]),
+                    _uuid(entry["project_id"]),
+                    entry["level_rank"],
+                    _uuid(entry["audience_id"]),
+                )
+            )
+        return provenance
+
+
+def _text(value: uuid.UUID | None) -> str | None:
+    return None if value is None else str(value)
+
+
+def _uuid(value: str | None) -> uuid.UUID | None:
+    return None if value is None else uuid.UUID(value)
+
+
+def level_floor(provenance: Provenance) -> dict[uuid.UUID, int]:
+    """The highest level read in each workspace: the lowest level what is written there may
+    take. Direct conversations have no level: their content goes nowhere but back to them."""
+    floor: dict[uuid.UUID, int] = {}
+    for source in provenance.sources.values():
+        if source.level_rank is not None:
+            floor[source.workspace_id] = max(
+                floor.get(source.workspace_id, source.level_rank), source.level_rank
+            )
+    return floor
+
+
+# --- Where a write goes -------------------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class Place:
+    """Content written into a project at a level: a page (new, under a parent, or changed),
+    a database or its rows, a whiteboard, a fact, a note. Its readers are those of the
+    project at that level, wherever it sits in the tree."""
+
+    workspace_id: uuid.UUID
+    project_id: uuid.UUID
+    level_rank: int
+
+
+@dataclass(frozen=True, slots=True)
+class InConversation:
+    """A message posted in a channel or a direct conversation, in a thread or not."""
+
+    conversation_id: uuid.UUID
+
+
+type Target = Place | InConversation
+
+
+async def place_of_page(
+    session: AsyncSession, principal: Principal, page_id: uuid.UUID
+) -> Place | None:
+    """Where a page, a database or a row is, when the person reads it and it is not trashed;
+    a new page under it is placed in its project, at the level chosen for it."""
+    found = await pages.find_page(session, principal, page_id)
+    if found is None or found.page.trashed_at is not None:
+        return None
+    return Place(found.page.workspace_id, found.page.project_id, found.page.level_rank)
+
+
+async def place_of_whiteboard(
+    session: AsyncSession, principal: Principal, whiteboard_id: uuid.UUID
+) -> Place | None:
+    found = await whiteboards.find_whiteboard(session, principal, whiteboard_id)
+    if found is None or found.whiteboard.trashed_at is not None:
+        return None
+    board = found.whiteboard
+    return Place(board.workspace_id, board.project_id, board.level_rank)
+
+
+# Why a target is refused:
+# ``target``: the person cannot read it (or place content there at that level);
+# ``workspace``: an input belongs to another workspace;
+# ``private_audience``: an input is restricted to an audience the target does not have;
+# ``level``: an input is above the target's level (``level_floor`` is the lowest allowed);
+# ``project``: an input is in a project not every reader of the target reaches;
+# ``readers``: someone who reads the target does not read an input (a guest, a participant);
+# ``changed``: a memory item is no longer where it was read; read it again.
+type RefusalReason = Literal[
+    "target", "workspace", "private_audience", "level", "project", "readers", "changed"
+]
+
+
+@dataclass(frozen=True, slots=True)
+class Refusal:
+    reason: RefusalReason
+    # The inputs that cause it; empty for ``target``.
+    sources: frozenset[SourceKey] = frozenset()
+    level_floor: int | None = None
+
+
+async def check_target(
+    session: AsyncSession, principal: Principal, provenance: Provenance, target: Target
+) -> Refusal | None:
+    """Why what a turn derived from ``provenance`` may not be written to ``target``; None
+    when it may (the trust rule "derived content never widens the audience")."""
+    if isinstance(target, Place):
+        access = await permissions.get_project_access(session, principal, target.project_id)
+        if (
+            access is None
+            or access.workspace_id != target.workspace_id
+            or access.clearance_rank < target.level_rank
+        ):
+            return Refusal("target")
+        return await _check_place(session, provenance, target)
+    found = await conversation_access.get_access(session, principal, target.conversation_id)
+    if found is None or found.conversation.archived_at is not None:
+        return Refusal("target")
+    if found.conversation.kind is ConversationKind.CHANNEL:
+        return await _check_channel(session, provenance, found.conversation)
+    return await _check_direct(session, provenance, found.conversation)
+
+
+def _keys(sources: Iterable[Source]) -> frozenset[SourceKey]:
+    return frozenset(source.key for source in sources)
+
+
+def _common(
+    sources: list[Source],
+    workspace_id: uuid.UUID,
+    audience_id: uuid.UUID | None,
+    level_rank: int | None,
+) -> Refusal | None:
+    """The workspace, the private audience and the level of every input."""
+    elsewhere = [source for source in sources if source.workspace_id != workspace_id]
+    if elsewhere:
+        return Refusal("workspace", _keys(elsewhere))
+    private = [source for source in sources if source.audience_id not in (None, audience_id)]
+    if private:
+        return Refusal("private_audience", _keys(private))
+    if level_rank is not None:
+        above = [
+            source
+            for source in sources
+            if source.level_rank is not None and source.level_rank > level_rank
+        ]
+        if above:
+            floor = max(source.level_rank for source in above if source.level_rank is not None)
+            return Refusal("level", _keys(above), floor)
+    return None
+
+
+# ``page_scope`` leaves out the memory item of the page a block is on; a target has none.
+_NO_PAGE = uuid.UUID(int=0)
+
+
+async def _check_place(
+    session: AsyncSession, provenance: Provenance, target: Place
+) -> Refusal | None:
+    sources = list(provenance.sources.values())
+    refusal = _common(sources, target.workspace_id, None, target.level_rank)
+    if refusal is not None:
+        return refusal
+    scope = await page_scope(
+        session, target.workspace_id, target.project_id, target.level_rank, _NO_PAGE
+    )
+    wider = [source for source in sources if source.project_id not in scope.project_ids]
+    if wider:
+        return Refusal("project", _keys(wider))
+    items = [source for source in sources if source.kind is SourceKind.ITEM]
+    if items and not await inputs_in_scope(session, [item.id for item in items], scope):
+        return Refusal("changed", _keys(items))
+    return None
+
+
+async def _check_channel(
+    session: AsyncSession, provenance: Provenance, channel: Conversation
+) -> Refusal | None:
+    assert channel.project_id is not None
+    sources = list(provenance.sources.values())
+    audience_id = channel.audience_id if channel.is_private else None
+    refusal = _common(sources, channel.workspace_id, audience_id, channel.level_rank)
+    if refusal is not None:
+        return refusal
+    wider = [
+        source
+        for source in sources
+        if source.project_id is not None
+        and not await within_connection_audience(session, channel.project_id, source.project_id)
+    ]
+    if wider:
+        return Refusal("project", _keys(wider))
+    # Guests read the channel and nothing else.
+    others = [source for source in sources if source.key != (SourceKind.CONVERSATION, channel.id)]
+    if others and await channel_has_guests(session, channel):
+        return Refusal("readers", _keys(others))
+    items = [source for source in sources if source.kind is SourceKind.ITEM]
+    if items and not await channel_reads(session, channel, [item.id for item in items]):
+        return Refusal("readers", _keys(items))
+    return None
+
+
+async def _check_direct(
+    session: AsyncSession, provenance: Provenance, conversation: Conversation
+) -> Refusal | None:
+    sources = list(provenance.sources.values())
+    audience_id = conversation.audience_id
+    refusal = _common(sources, conversation.workspace_id, audience_id, None)
+    if refusal is not None:
+        return refusal
+    # What is not the conversation's own content must be read by every participant.
+    shared = [source for source in sources if source.audience_id is None]
+    if not shared:
+        return None
+    readers = await conversation_access.readers_now(session, conversation)
+    unread: list[Source] = []
+    items = [source for source in shared if source.kind is SourceKind.ITEM]
+    if items:
+        readable = await search.readable_now_shared(
+            session,
+            await reader_principals(session, conversation),
+            [item.id for item in items],
+            workspace_id=conversation.workspace_id,
+            audience_id=audience_id,
+        )
+        unread += [item for item in items if item.id not in readable]
+    for source in shared:
+        if source.kind is SourceKind.ITEM:
+            continue
+        if source.kind is SourceKind.CONVERSATION:
+            channel = await session.get(Conversation, source.id, populate_existing=True)
+            reads = (
+                set()
+                if channel is None
+                else await conversation_access.readers(session, channel, readers)
+            )
+        else:
+            assert source.project_id is not None
+            assert source.level_rank is not None
+            reads = await permissions.readers_of(
+                session, source.workspace_id, source.project_id, source.level_rank, readers
+            )
+        if reads != readers:
+            unread.append(source)
+    if unread:
+        return Refusal("readers", _keys(unread))
+    return None
+
+
+# --- Read again ---------------------------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class Rechecked:
+    # Rows the person can no longer read (gone, trashed, out of reach): withhold them.
+    unreadable: frozenset[SourceKey]
+    # Rows still read that changed project, level or audience since they were read.
+    moved: frozenset[SourceKey]
+    # The rows still read, as they are now.
+    current: Provenance
+
+    @property
+    def changed(self) -> bool:
+        return bool(self.unreadable or self.moved)
+
+
+async def recheck(session: AsyncSession, principal: Principal, provenance: Provenance) -> Rechecked:
+    """Every row read again with the person's access as it is now."""
+    ids: dict[SourceKind, list[uuid.UUID]] = {kind: [] for kind in SourceKind}
+    for kind, row_id in provenance.sources:
+        ids[kind].append(row_id)
+    rows: list[ContentRow] = []
+    if ids[SourceKind.ITEM]:
+        rows += await session.scalars(
+            readable_items(principal)
+            .where(MemoryItem.id.in_(ids[SourceKind.ITEM]))
+            .execution_options(populate_existing=True)
+        )
+    if ids[SourceKind.PAGE]:
+        found = await session.execute(
+            pages.visible_pages(principal)
+            .where(Page.id.in_(ids[SourceKind.PAGE]), Page.trashed_at.is_(None))
+            .execution_options(populate_existing=True)
+        )
+        rows += [row.Page for row in found]
+    if ids[SourceKind.WHITEBOARD]:
+        found = await session.execute(
+            whiteboards.visible_whiteboards(principal)
+            .where(Whiteboard.id.in_(ids[SourceKind.WHITEBOARD]), Whiteboard.trashed_at.is_(None))
+            .execution_options(populate_existing=True)
+        )
+        rows += [row.Whiteboard for row in found]
+    if ids[SourceKind.CONVERSATION]:
+        found = await session.execute(
+            conversation_access.readable_conversations(principal)
+            .where(Conversation.id.in_(ids[SourceKind.CONVERSATION]))
+            .execution_options(populate_existing=True)
+        )
+        rows += [row[0] for row in found]
+    current = Provenance()
+    for row in rows:
+        current.note(source_of(row))
+    moved = frozenset(
+        key for key, source in current.sources.items() if provenance.sources[key] != source
+    )
+    unreadable = frozenset(provenance.sources.keys() - current.sources.keys())
+    return Rechecked(unreadable, moved, current)
+
+
+# --- External processing --------------------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class Ceiling:
+    # The rows that may be sent to the answering workspace's model, with their level.
+    sendable: dict[SourceKey, int]
+    # The others: above a ceiling, from a workspace with another provider, or a direct
+    # conversation the memory does not hold.
+    left_out: frozenset[SourceKey]
+
+    @property
+    def level_rank(self) -> int:
+        """The level of what is sent, for the gateway's own ceiling check."""
+        return max(self.sendable.values(), default=0)
+
+
+async def within_ceiling(
+    session: AsyncSession, provenance: Provenance, workspace_id: uuid.UUID
+) -> Ceiling:
+    """What may be sent to the model of ``workspace_id``, as Ask's retrieval decides it.
+
+    A row is sent at its level when that level is within the current ceiling of its
+    own workspace and of the answering one. A row of another workspace only when both
+    workspaces use the instance's own chat model. The content of a direct conversation
+    is classified as the memory classifies it (``syna.messaging.mirror``): the default
+    level of the workspace's default project; when the memory does not hold it
+    (excluded, direct messages not indexed), it is never sent.
+    """
+    sources = list(provenance.sources.values())
+    found = await session.scalars(
+        select(Workspace)
+        .where(Workspace.id.in_({workspace_id, *(source.workspace_id for source in sources)}))
+        .execution_options(populate_existing=True)
+    )
+    workspaces = {workspace.id: workspace for workspace in found}
+    ceilings = {
+        workspace.id: get_settings(workspace).external_processing_max_rank
+        for workspace in workspaces.values()
+    }
+    shared = await _sharing_the_model(session, workspaces, workspace_id)
+    sendable: dict[SourceKey, int] = {}
+    for source in sources:
+        if source.workspace_id not in shared:
+            continue
+        level = source.level_rank
+        if source.project_id is None:
+            level = await _direct_level(session, source.id)
+        if level is None:
+            continue
+        own, answering = ceilings[source.workspace_id], ceilings[workspace_id]
+        if all(ceiling is None or level <= ceiling for ceiling in (own, answering)):
+            sendable[source.key] = level
+    return Ceiling(sendable, frozenset(provenance.sources.keys() - sendable.keys()))
+
+
+async def _sharing_the_model(
+    session: AsyncSession, workspaces: dict[uuid.UUID, Workspace], answering: uuid.UUID
+) -> set[uuid.UUID]:
+    """The workspaces whose content may reach the answering workspace's model: itself, and
+    the others when both use the instance's own model."""
+
+    async def instance_model(workspace: Workspace) -> bool:
+        try:
+            model = await llm_settings.resolve(session, workspace, "chat")
+        except llm.NotConfigured:
+            return False
+        return model.source == "instance"
+
+    if answering not in workspaces:
+        return set()
+    shared = {answering}
+    if await instance_model(workspaces[answering]):
+        for workspace in workspaces.values():
+            if workspace.id != answering and await instance_model(workspace):
+                shared.add(workspace.id)
+    return shared
+
+
+async def _direct_level(session: AsyncSession, conversation_id: uuid.UUID) -> int | None:
+    conversation = await session.get(Conversation, conversation_id, populate_existing=True)
+    if conversation is None:
+        return None
+    placement = await memory_placement(session, conversation)
+    return None if placement is None else placement.level_rank
+
+
+# --- Who will read it ---------------------------------------------------------------
+
+
+async def audience_preview(
+    session: AsyncSession, target: Target, level_rank: int | None = None
+) -> Readers:
+    """Who will read what is written to ``target``, counted by role and clearance.
+
+    For a place, at ``level_rank`` (its own level when None: the person may choose
+    another before confirming). For a conversation, who reads it now; a message takes
+    the conversation's level, so ``level_rank`` does not apply.
+    """
+    if isinstance(target, Place):
+        level = target.level_rank if level_rank is None else level_rank
+        return await project_readers(session, target.workspace_id, target.project_id, level)
+    conversation = await session.get_one(Conversation, target.conversation_id)
+    readers = await conversation_access.readers_now(session, conversation)
+    return await people_readers(
+        session, conversation.workspace_id, readers, project_id=conversation.project_id
+    )
