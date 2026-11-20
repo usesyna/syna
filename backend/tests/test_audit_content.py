@@ -268,12 +268,14 @@ async def test_entries_naming_a_page_purged_since_say_nothing_to_who_could_not_r
 
 # --- Every key an audited event stores is classified -----------------------------
 
-# Keys that name no content: people, projects, levels, audiences, settings, counts...
+# Keys that name no content: people, projects, levels, audiences, settings, counts... (the
+# conversation and proposal of an ``assistant.write`` are the asker's own Ask Syna ones).
 NAMES_NO_CONTENT = {
     "action", "added", "allowed_domains", "api_key", "archive", "attachments",
     "audience_after", "audience_before", "audience_id", "auth", "bot_id", "bot_user_id",
     "cause", "changed", "changes", "channels", "clearance_rank", "client_name", "code",
-    "columns", "connector", "converted", "count", "created_at", "default_level_rank",
+    "columns", "connector", "conversation_id", "converted", "count", "created_at",
+    "default_level_rank",
     "degraded", "detail", "edited", "elements", "email", "embeddings", "enabled", "ended_sessions",
     "error_code", "exclude_from_memory", "expires_at", "failures", "fields", "file_as",
     "files", "format", "from", "from_project_id", "full", "gained", "gained_access",
@@ -282,10 +284,11 @@ NAMES_NO_CONTENT = {
     "item_type", "items", "kind", "language", "layout", "level_rank", "lost", "lost_access",
     "max_level_rank", "method", "mode", "model_calls", "name", "names", "origin", "own", "pages",
     "passkey_id", "presented_sign_count", "previous", "previous_host", "previous_owner_id",
-    "private", "project_id", "project_ids", "projects", "provider", "purged",
+    "private", "project_id", "project_ids", "projects", "proposal_id", "provider", "purged",
     "raised_descendants", "rank", "read", "read_only",
     "reason", "recovery_codes_left", "removed", "resolution", "review_status", "revision",
-    "revoked", "revoked_tokens", "role", "rows", "run_id", "scope", "secrets", "size_bytes",
+    "revoked", "revoked_tokens", "role", "rows", "run_id", "scope", "secrets",
+    "session_id", "size_bytes",
     "skipped", "slot", "source_type", "status", "stored_sign_count", "subpages", "synced",
     "target_type", "thread_deleted", "to",
     "token_id", "token_name", "tool", "trigger", "two_step", "type", "unsent_scheduled_messages",
