@@ -46,6 +46,7 @@ import { ConvertDialog } from '../properties/ConvertDialog'
 import { PropertyDialog } from '../properties/PropertyDialog'
 import { PropertyMenu } from '../properties/PropertyMenu'
 import { useViewControls } from '../viewContext'
+import { useCellDrag } from './cellDrag'
 import { GridStore, parseSlice, useRowSlice } from './gridStore'
 import { CalculationsRow } from './CalculationsRow'
 import { SelectionBar } from './SelectionBar'
@@ -101,7 +102,7 @@ interface TableApi {
   canEdit: boolean
   wrap: boolean
   onCellDown: (event: MouseEvent, row: number, col: number) => void
-  onCellEnter: (row: number, col: number) => void
+  onCellEnter: (event: MouseEvent, row: number, col: number) => void
   onCellDouble: (row: number, col: number) => void
   commit: (
     row: number,
@@ -212,12 +213,12 @@ export function TableView({ scroller }: { scroller: HTMLElement | null }) {
   // --- Grid state ------------------------------------------------------------
 
   const store = useMemo(() => new GridStore(), [])
+  const drag = useCellDrag(store)
   const gridRef = useRef<HTMLDivElement>(null)
   const bodyRef = useRef<HTMLDivElement>(null)
   const [selected, setSelected] = useState<Set<string>>(() => new Set())
   const lastSelected = useRef<number | null>(null)
   const undoStack = useRef<UndoEntry[][]>([])
-  const dragging = useRef(false)
   const [menuCell, setMenuCell] = useState<CellPos | null>(null)
 
   // Rows and columns that went away take the cursor with them.
@@ -446,9 +447,14 @@ export function TableView({ scroller }: { scroller: HTMLElement | null }) {
       wrap: config.wrap_cells,
       onCellDown: (event, row, col) => {
         if (event.button !== 0) return
+        // A press in a picker (a portal bubbles here too) or in the open editor is no selection.
+        if (!event.currentTarget.contains(event.target as Node)) return
+        const { editing } = store.get()
+        if (editing?.row === row && editing.col === col) return
         const { cursor } = store.get()
+        // No native text selection across cells while a range is picked.
+        event.preventDefault()
         if (event.shiftKey && cursor) {
-          event.preventDefault()
           store.set({ anchor: store.get().anchor ?? cursor, cursor: { row, col }, editing: null })
         } else {
           store.set({
@@ -459,15 +465,11 @@ export function TableView({ scroller }: { scroller: HTMLElement | null }) {
                 ? store.get().editing
                 : null,
           })
-          dragging.current = true
+          drag.start()
         }
         focusGrid()
       },
-      onCellEnter: (row, col) => {
-        if (!dragging.current) return
-        const { cursor, anchor } = store.get()
-        store.set({ anchor: anchor ?? cursor, cursor: { row, col } })
-      },
+      onCellEnter: (event, row, col) => drag.enter(event, row, col),
       onCellDouble: (row, col) => {
         const column = columns[col]
         if (column?.prop.type === 'checkbox') return
@@ -482,6 +484,7 @@ export function TableView({ scroller }: { scroller: HTMLElement | null }) {
     }),
     [
       store,
+      drag,
       columns,
       template,
       canEdit,
@@ -495,14 +498,6 @@ export function TableView({ scroller }: { scroller: HTMLElement | null }) {
       toggleCheckbox,
     ],
   )
-
-  useEffect(() => {
-    const up = () => {
-      dragging.current = false
-    }
-    window.addEventListener('mouseup', up)
-    return () => window.removeEventListener('mouseup', up)
-  }, [])
 
   // --- New rows --------------------------------------------------------------
 
@@ -1372,7 +1367,7 @@ const TableRow = memo(function TableRow({
             data-col={col}
             data-cursor={isCursor || undefined}
             onMouseDown={(event) => api.onCellDown(event, index, col)}
-            onMouseEnter={() => api.onCellEnter(index, col)}
+            onMouseEnter={(event) => api.onCellEnter(event, index, col)}
             onDoubleClick={() => api.onCellDouble(index, col)}
             onClick={(event) => {
               if (prop.type === 'checkbox' && canEdit && !event.shiftKey)
@@ -1387,6 +1382,7 @@ const TableRow = memo(function TableRow({
               isCursor && 'z-[11] shadow-[inset_0_0_0_2px_var(--color-focus)]',
               isCursor && pinned && 'shadow-[inset_0_0_0_2px_var(--color-focus)]',
               prop.type === 'checkbox' && canEdit && 'cursor-pointer',
+              !isEditing && 'select-none',
             )}
             style={pinned ? { left: GUTTER } : undefined}
           >
