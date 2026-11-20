@@ -997,6 +997,9 @@ async def plan(
             for target in relation_targets
             if isinstance(computer.rows.get(uuid.UUID(target)), RowData)
         }
+        for target in ctx.readable_targets:
+            # Which rows contain it depends on it being readable.
+            computer.consume(computer.rows[uuid.UUID(target)])
     ctx.computed, orders = await _computed_inputs(
         session, computer, base, schema, leaves, sorts, ctx.today
     )
@@ -1031,8 +1034,12 @@ async def _reference_targets(
         for batch in itertools.batched(ids, REFERENCE_BATCH):
             if prop.type is T.FILES:
                 await computer.load_files(batch)
-            else:
-                await computer.load_rows(batch)
+                computer.consume_files(batch)
+                continue
+            await computer.load_rows(batch)
+            for row_id in batch:
+                if isinstance(found := computer.rows.get(row_id), RowData):
+                    computer.consume(found)
 
 
 async def query(

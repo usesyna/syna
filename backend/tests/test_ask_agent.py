@@ -799,6 +799,34 @@ async def test_what_a_refusal_loaded_counts_at_the_level_it_was_read_at(
     assert "Northwind" not in json.dumps(agent.requests)
 
 
+async def test_a_sum_does_not_hold_related_rows_it_did_not_read(
+    db: AsyncSession, world: World, agent: ScriptedAgent
+) -> None:
+    """A calculation preloads every relation of its rows: only what it used counts."""
+    deals = await create_database(world.admin, world.general, "Deals", level_rank=20)
+    merger = await create_row(world.admin, deals, "Merger with Northwind")
+    tasks = await create_database(world.admin, world.general, "Tasks", level_rank=0)
+    hours = await add_property(world.admin, tasks, "Hours", "number")
+    relation = await add_property(world.admin, tasks, "Deal", "relation", database_id=deals["id"])
+    task = await create_row(world.admin, tasks, "Prepare the call")
+    await update_row(world.admin, task, {hours["id"]: 5, relation["id"]: [merger["id"]]})
+    await _ceiling(world)
+
+    def cite(body: dict) -> Reply:
+        [result] = tool_results(body)
+        assert "Hours sum: 5" in result
+        return "Five hours [1]."
+
+    calculation = {"database_id": tasks["id"], "calculations": {hours["id"]: "sum"}}
+    agent.script = [("", [("calculate_database", calculation)]), cite]
+    result = _result(await ask_stream(world.admin.client, "How long?", workspace_id=world.acme))
+
+    assert result["outcome"] == "answered"
+    assert "Northwind" not in json.dumps(agent.requests)
+    stored = await db.get_one(AskTurn, uuid.UUID(result["id"]))
+    assert merger["id"] not in {str(row_id) for row_id in stored.item_ids}
+
+
 # --- When agent mode does not run ---------------------------------------------------------------
 
 

@@ -250,12 +250,11 @@ class Used:
     )
 
     def take(self, computer: "Computer") -> None:
-        """What the computer read: the rows shown, related, rolled up or filtered on, and
-        the files it named."""
-        for row in computer.rows.values():
-            if isinstance(row, RowData):
-                self.rows[row.id] = (row.project_id, row.level_rank)
-        self.files.update(computer.file_places)
+        """What the computer used: the rows whose cells or values it gave, those related and
+        rolled up, those filtered on, and the files it named; not what it only preloaded."""
+        for row in computer.consumed.values():
+            self.rows[row.id] = (row.project_id, row.level_rank)
+        self.files.update(computer.consumed_files)
 
     async def count(self, session: AsyncSession, matching: Select) -> None:
         """The rows a total, a group count or a calculation counts."""
@@ -281,6 +280,10 @@ class Computer:
         self.files: dict[uuid.UUID, dict[str, Any] | None] = {}
         # Where each readable file is: workspace, project and level.
         self.file_places: dict[uuid.UUID, tuple[uuid.UUID, uuid.UUID | None, int | None]] = {}
+        # What a result was made from, apart from what was only preloaded for it: the rows
+        # whose cells or values were given, related or rolled up, and the files named.
+        self.consumed: dict[uuid.UUID, RowData] = {}
+        self.consumed_files: dict[uuid.UUID, tuple[uuid.UUID, uuid.UUID | None, int | None]] = {}
         self.results: dict[tuple[uuid.UUID, str], tuple[bool, Any]] = {}
         self.parsed: dict[str, formula.Node | FormulaError] = {}
         self.budget = EVALUATION_BUDGET
@@ -377,16 +380,29 @@ class Computer:
         await self.load_files(files)
         await self.load_rows(related)
 
+    def consume(self, row: RowData) -> None:
+        """Note a row a result is made from (see :class:`Used`)."""
+        self.consumed[row.id] = row
+
+    def consume_files(self, ids: Iterable[uuid.UUID]) -> None:
+        """Note the readable files among ``ids`` a result names."""
+        for file_id in ids:
+            if self.files.get(file_id):
+                self.consumed_files[file_id] = self.file_places[file_id]
+
     async def related(self, row: RowData, relation: Property) -> list[RowData]:
         """The readable rows a relation cell points to; hidden ones are left out silently."""
         ids = _uuids(row.values.get(relation.id))
         await self.load_rows(ids)
         target = relation.config.get("database_id")
-        return [
+        rows = [
             found
             for found in (self.rows.get(row_id) for row_id in ids)
             if isinstance(found, RowData) and str(found.database_id) == str(target)
         ]
+        for found in rows:
+            self.consume(found)
+        return rows
 
     def files_read(self) -> frozenset[uuid.UUID]:
         """The attachments whose names, types or sizes this computer handed out so far."""
@@ -395,6 +411,7 @@ class Computer:
     async def readable_files(self, value: Any) -> list[dict[str, Any]]:
         ids = _uuids(value)
         await self.load_files(ids)
+        self.consume_files(ids)
         return [file for file in (self.files.get(file_id) for file_id in ids) if file]
 
     async def names(self, value: Any) -> list[str]:
@@ -417,6 +434,7 @@ class Computer:
         return {prop.id: await self.cell(row, schema, prop) for prop in props or schema.active}
 
     async def cell(self, row: RowData, schema: Schema, prop: Property) -> Any:
+        self.consume(row)
         stored = fitting_value(row, prop)
         kind = prop.type
         if kind is T.TITLE:
@@ -457,6 +475,7 @@ class Computer:
 
     async def text(self, row: RowData, schema: Schema, prop: Property) -> str:
         """A cell as plain text, for export and indexing."""
+        self.consume(row)
         kind = prop.type
         stored = fitting_value(row, prop)
         if kind is T.TITLE:
@@ -524,6 +543,7 @@ class Computer:
         chain: tuple[tuple[uuid.UUID, str], ...] = (),
     ) -> formula.Value:
         """The value of a property as a formula reads it; raises :class:`FormulaError`."""
+        self.consume(row)
         if prop.type not in COMPUTED:
             return await self._stored_value(row, prop)
         key = (row.id, prop.id)
