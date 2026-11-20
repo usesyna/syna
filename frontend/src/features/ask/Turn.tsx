@@ -8,8 +8,9 @@ import {
   ThumbsDown,
   ThumbsUp,
   Unplug,
-  CircleSlash,
+  CirclePause,
   CloudOff,
+  Globe,
 } from 'lucide-react'
 import { useState } from 'react'
 import type { ReactNode } from 'react'
@@ -195,19 +196,29 @@ function TurnBody({
     return (
       <>
         {text ? <AnswerText text={text} className="text-fg-muted" {...answerProps} /> : null}
-        <Notice
-          icon={stopped ? CircleSlash : CloudOff}
-          title={stopped ? t('stopped.title') : t('broken.title')}
-          className={text ? 'mt-5' : undefined}
-          actions={
-            <Button size="sm" onClick={() => context.onAskAgain(view.question)}>
-              <RotateCcw aria-hidden />
-              {t('actions.askAgain')}
-            </Button>
-          }
+        {/* What was written stays; one quiet line says what happened and offers to ask again. */}
+        <div
+          className={cn(
+            'flex flex-wrap items-center gap-x-2 gap-y-1.5 text-xs text-fg-subtle',
+            text && 'mt-2 border-t border-dashed border-border-strong pt-2',
+          )}
         >
-          {stopped ? (text ? t('stopped.bodyKept') : t('stopped.body')) : t('broken.body')}
-        </Notice>
+          {stopped ? (
+            <CirclePause aria-hidden className={cn(iconSm, 'shrink-0')} />
+          ) : (
+            <CloudOff aria-hidden className={cn(iconSm, 'shrink-0')} />
+          )}
+          <p className="min-w-0 flex-1">
+            <span className="font-semibold text-fg-muted">
+              {stopped ? t('stopped.title') : t('broken.title')}.
+            </span>{' '}
+            {stopped ? (text ? t('stopped.bodyKept') : t('stopped.body')) : t('broken.body')}
+          </p>
+          <Button size="sm" variant="ghost" onClick={() => context.onAskAgain(view.question)}>
+            <RotateCcw aria-hidden />
+            {t('actions.askAgain')}
+          </Button>
+        </div>
         {savedStop?.sources.length ? (
           <Sources sources={savedStop.sources} {...sourcesProps} />
         ) : null}
@@ -279,7 +290,7 @@ function TurnBody({
       title={t('providerError.title')}
       actions={
         <>
-          <Button size="sm" variant="primary" onClick={() => context.onAskAgain(turn.question)}>
+          <Button size="sm" onClick={() => context.onAskAgain(turn.question)}>
             <RotateCcw aria-hidden />
             {t('actions.tryAgain')}
           </Button>
@@ -308,12 +319,12 @@ function Writing({ label }: { label: string }) {
   )
 }
 
+/** Where the line of sources will be. */
 function SourcesSkeleton() {
   return (
-    <div aria-hidden className="mt-6 grid gap-3 border-t border-border pt-4">
+    <div aria-hidden className="mt-2.5 flex h-(--control-xs) items-center gap-3">
       <Skeleton className="w-16" />
-      <Skeleton className="w-2/3" />
-      <Skeleton className="w-1/2" />
+      <Skeleton className="w-24" />
     </div>
   )
 }
@@ -329,14 +340,12 @@ interface NoticeProps {
 /** An outcome that is not an answer: what happened, and what to do next. */
 function Notice({ icon: Icon, title, children, actions, className }: NoticeProps) {
   return (
-    <div className={cn('grid grid-cols-[1.25rem_minmax(0,1fr)] gap-x-3', className)}>
-      <Icon aria-hidden className="mt-0.5 size-5 stroke-[1.5] text-fg-subtle" />
+    <div className={cn('grid grid-cols-[1rem_minmax(0,1fr)] gap-x-2.5', className)}>
+      <Icon aria-hidden className="mt-0.5 size-4 text-fg-subtle" />
       <div>
-        <p className="font-display text-lg leading-snug font-semibold tracking-heading text-fg">
-          {title}
-        </p>
-        <div className="mt-1 max-w-(--measure) text-fg-muted">{children}</div>
-        {actions ? <div className="mt-3 flex flex-wrap gap-2">{actions}</div> : null}
+        <p className="leading-snug font-semibold text-fg">{title}</p>
+        <div className="mt-0.5 max-w-(--measure) text-sm text-fg-muted">{children}</div>
+        {actions ? <div className="mt-2.5 flex flex-wrap gap-1.5">{actions}</div> : null}
       </div>
     </div>
   )
@@ -347,16 +356,16 @@ function QuietNotes({ turn }: { turn: AskTurn }) {
   const { t } = useTranslation('ask')
   if (!turn.ceiling_limited && !turn.workspaces_left_out) return null
   return (
-    <div className="mt-4 grid gap-1 text-sm text-fg-subtle">
+    <div className="mt-3 grid gap-1 text-xs text-fg-subtle">
       {turn.ceiling_limited ? (
         <p className="flex gap-1.5">
-          <Info aria-hidden className={cn(iconSm, 'mt-0.75 shrink-0')} />
+          <Info aria-hidden className={cn(iconXs, 'mt-0.5 shrink-0')} />
           {t('notes.ceiling')}
         </p>
       ) : null}
       {turn.workspaces_left_out ? (
         <p className="flex gap-1.5">
-          <Info aria-hidden className={cn(iconSm, 'mt-0.75 shrink-0')} />
+          <Info aria-hidden className={cn(iconXs, 'mt-0.5 shrink-0')} />
           {t('notes.leftOut')}
         </p>
       ) : null}
@@ -377,7 +386,8 @@ function NotCovered({ turn, context }: { turn: AskTurn; context: TurnContext }) 
             {t('notCovered.rephrase')}
           </Button>
           {context.canWiden ? (
-            <Button size="sm" onClick={() => context.onWiden(turn.question)}>
+            <Button size="sm" variant="ghost" onClick={() => context.onWiden(turn.question)}>
+              <Globe aria-hidden />
               {t('notCovered.widen')}
             </Button>
           ) : null}
@@ -386,11 +396,11 @@ function NotCovered({ turn, context }: { turn: AskTurn; context: TurnContext }) 
     >
       <p>{t('notCovered.body')}</p>
       {context.logs && context.seesHealth ? (
-        <p className="mt-2 text-sm">
+        <p className="mt-1.5 text-xs text-fg-subtle">
           {t('notCovered.logged')}{' '}
           <Link
             to={askPaths.unanswered(workspace.slug)}
-            className="font-semibold text-secondary-text underline-offset-2 hover:underline"
+            className="rounded-xs font-semibold text-secondary-text underline-offset-2 hover:underline focus-visible:shadow-focus focus-visible:outline-none"
           >
             {t('notCovered.seeList')}
           </Link>
