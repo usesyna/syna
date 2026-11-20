@@ -42,7 +42,7 @@ from syna.memory.models import FactOrigin, MemoryItem, MemoryKind, mirrored
 from syna.pages import document
 from syna.pages import references as page_references
 from syna.pages import service as pages
-from syna.pages.models import DOCUMENT_KINDS, Page, PageKind
+from syna.pages.models import DOCUMENT_KINDS, Page, PageKind, PageRevisionAgent
 from syna.pages.realtime import DocumentTooLarge, PageGone, RoomManager, VersionConflict, rooms
 from syna.permissions import Principal, Role
 from syna.search import service as search_service
@@ -53,20 +53,46 @@ from syna.whiteboards.realtime import rooms as board_rooms
 from syna.workspaces import service as workspaces
 from syna.workspaces.models import ConfidentialityLevel, Project, Workspace
 
-# What an MCP note or fact records as its source: an agent wrote it.
+# What a note or fact records as its source: an agent wrote it through MCP, or the assistant.
 MCP_SOURCE_TYPE = "mcp"
+ASSISTANT_SOURCE_TYPE = "assistant"
+# The client the assistant's calls are recorded with.
+ASSISTANT_CLIENT_NAME = "Ask Syna"
 
 type Json = dict[str, Any]
 
 
 @dataclass(frozen=True, slots=True)
+class McpActor:
+    """An agent of the person's, connected to the MCP server with one of their tokens."""
+
+
+@dataclass(frozen=True, slots=True)
+class AssistantActor:
+    """The assistant (Ask Syna) calling for the person who asked it, with their browser
+    session: in ``conversation_id``, and for a write the proposal they confirmed."""
+
+    conversation_id: uuid.UUID
+    proposal_id: uuid.UUID | None = None
+
+
+# Who a call is made for. It decides how what the call writes is recorded: the source of a
+# note or fact, the revision of a page, the client name and the audit action.
+type Actor = McpActor | AssistantActor
+
+MCP = McpActor()
+
+
+@dataclass(frozen=True, slots=True)
 class Call:
-    """A tool call: the database session, the token's principal and the client that called."""
+    """A tool call: the database session, the principal (a token's, or the browser session's
+    of the person the assistant answers), the client that called and who the call is for."""
 
     session: AsyncSession
     principal: Principal
     client_name: str | None
     tool: str
+    actor: Actor = MCP
     # What the call was allowed when it started (``syna.mcp.authorization``).
     authorization: Authorization = field(default_factory=Authorization, compare=False)
     # What the call has committed in a transaction of its own (a room's), as the answer it
@@ -292,10 +318,22 @@ async def _readable_pages(
     return {row.Page.id: row.Page for row in rows}
 
 
+def _revoked(call: Call) -> ToolError:
+    """The refusal of a call whose credential no longer allows what it started with: a
+    token's ``auth.token_revoked``, a browser session's ``auth.session_revoked``."""
+    if call.principal.token_id is None and call.principal.session_id is not None:
+        return ToolError(
+            "auth.session_revoked",
+            "This session no longer authenticates, or its access changed while the call ran.",
+        )
+    return ToolError("auth.token_revoked", "This token no longer authenticates.")
+
+
 async def start(call: Call) -> None:
-    """Note what the token allows as the call starts; refused when it no longer authenticates."""
+    """Note what the credential allows as the call starts; refused when it no longer
+    authenticates."""
     if await call.authorization.start(call.session, call.principal) is not None:
-        raise ToolError("auth.token_revoked", "This token no longer authenticates.")
+        raise _revoked(call)
 
 
 async def still_authorized(call: Call, *, writes: bool = False, rolled_back: bool = False) -> None:
@@ -304,7 +342,8 @@ async def still_authorized(call: Call, *, writes: bool = False, rolled_back: boo
 
     A call may outlast the moment its request was authenticated: a token revoked or
     expired meanwhile, an owner deactivated, suspended, moved to a lower clearance or out
-    of a project or a channel gets a ``auth.token_revoked`` tool error; content it loaded
+    of a project or a channel gets a ``auth.token_revoked`` tool error (a browser session
+    signed out or expired, or whose person changed so, ``auth.session_revoked``); content it loaded
     that moved, changed level or audience or went to the trash answers like a target that
     does not exist. What it wrote is rolled back. For a write the person's memberships and
     the token's row stay locked until the commit, so a change of access either comes first
@@ -315,7 +354,7 @@ async def still_authorized(call: Call, *, writes: bool = False, rolled_back: boo
         call.session, call.principal, lock=writes, rolled_back=rolled_back
     )
     if refusal == "revoked":
-        raise ToolError("auth.token_revoked", "This token no longer authenticates.")
+        raise _revoked(call)
     if refusal == "changed":
         target = TOOLS[call.tool].target if call.tool in TOOLS else "item"
         raise ToolError(f"{target}.not_found", f"{target.replace('_', ' ').capitalize()} not found")
@@ -348,7 +387,9 @@ async def _audit_write(
     target_id: uuid.UUID,
     **metadata: Any,
 ) -> None:
-    """Record a write made through MCP: who (the token's user), with which token and tool.
+    """Record a write made through MCP (``mcp.write``: the token's user, the token and the
+    tool) or by the assistant (``assistant.write``: the person, their session, the
+    conversation, the proposal and the tool).
 
     Every write ends here, before its commit: the token is read again first
     (:func:`still_authorized`), so a write of a token revoked meanwhile is rolled back."""
@@ -372,19 +413,47 @@ async def _audit_entry(
     target_id: uuid.UUID,
     **metadata: Any,
 ) -> None:
-    await events.emit(
-        session,
-        "mcp.write",
-        workspace_id=workspace_id,
-        target_type=target_type,
-        target_id=target_id,
-        metadata={
+    # The person, whichever request or room transaction records it; an MCP write keeps the
+    # caller of its request.
+    actor_user_id = None
+    if isinstance(call.actor, AssistantActor):
+        action = "assistant.write"
+        actor_user_id = call.principal.user_id
+        recorded: Json = {
+            "tool": call.tool,
+            "session_id": call.principal.session_id,
+            "conversation_id": call.actor.conversation_id,
+            "proposal_id": call.actor.proposal_id,
+            "client_name": call.client_name,
+        }
+    else:
+        action = "mcp.write"
+        recorded = {
             "tool": call.tool,
             "token_id": call.principal.token_id,
             "client_name": call.client_name,
-            **metadata,
-        },
+        }
+    await events.emit(
+        session,
+        action,
+        workspace_id=workspace_id,
+        target_type=target_type,
+        target_id=target_id,
+        metadata={**recorded, **metadata},
+        actor_user_id=actor_user_id,
     )
+
+
+def source_type(call: Call) -> str:
+    """The source a note or fact the call writes records."""
+    return ASSISTANT_SOURCE_TYPE if isinstance(call.actor, AssistantActor) else MCP_SOURCE_TYPE
+
+
+def revision_agent(call: Call) -> PageRevisionAgent:
+    """Who a page revision the call saves says wrote it for the person."""
+    if isinstance(call.actor, AssistantActor):
+        return PageRevisionAgent.ASSISTANT
+    return PageRevisionAgent.MCP
 
 
 async def _room_write(
@@ -404,7 +473,7 @@ async def _room_write(
     The room stores the change in a transaction of its own and sends it to the people who
     have it open, which the rollback of this call does not undo. So the call is checked
     again inside the room's critical section, after every wait (the token stays locked
-    until the call ends), and its ``mcp.write`` entry is committed in the room's
+    until the call ends), and its audit entry is committed in the room's
     transaction, with the change. From then on the call answers that the change happened,
     whatever comes after: by id and version only, when what follows fails, since the
     target may be out of reach by then (``syna.mcp.server``). ``metadata`` gives what the
@@ -491,14 +560,18 @@ class ListWorkspaces(Arguments):
     pass
 
 
+def _with_icon(icon: str | None, name: str) -> str:
+    return f"{icon} {name}" if icon else name
+
+
 @tool(
     "list_workspaces",
     ListWorkspaces,
     target="workspace",
     description=(
-        "List the workspaces this access token reaches, with your role, your clearance and the "
-        "confidentiality levels you can read and assign there. Start here to learn the ids "
-        "other tools take."
+        "List the workspaces this access token reaches, with their icon, your role, your "
+        "clearance and the confidentiality levels you can read and assign there. Start here to "
+        "learn the ids other tools take."
     ),
 )
 async def list_workspaces(call: Call, args: ListWorkspaces) -> Outcome:
@@ -515,6 +588,7 @@ async def list_workspaces(call: Call, args: ListWorkspaces) -> Outcome:
             {
                 "id": workspace.id,
                 "name": workspace.name,
+                "icon": workspace.icon,
                 "kind": workspace.kind,
                 "role": workspace.role,
                 "clearance_rank": workspace.clearance_rank,
@@ -523,7 +597,8 @@ async def list_workspaces(call: Call, args: ListWorkspaces) -> Outcome:
         )
         level_names = ", ".join(f"{level['name']} ({level['rank']})" for level in levels)
         lines.append(
-            f"- {workspace.name} ({workspace.kind}) id={workspace.id} role={workspace.role}; "
+            f"- {_with_icon(workspace.icon, workspace.name)} ({workspace.kind}) "
+            f"id={workspace.id} role={workspace.role}; "
             f"levels: {level_names}"
         )
     mode = "read-only" if call.principal.read_only else "read-write"
@@ -544,7 +619,7 @@ class ListProjects(Arguments):
     ListProjects,
     target="workspace",
     description=(
-        "List the projects this token reaches, with your role in each, its default "
+        "List the projects this token reaches, with their icon, your role in each, its default "
         "confidentiality level and whether you can write there (role editor or above and a "
         "read-write token)."
     ),
@@ -569,6 +644,7 @@ async def list_projects(call: Call, args: ListProjects) -> Outcome:
             {
                 "id": project.id,
                 "name": project.name,
+                "icon": project.icon,
                 "workspace": {
                     "id": project.workspace_id,
                     "name": names.workspaces.get(project.workspace_id),
@@ -581,7 +657,8 @@ async def list_projects(call: Call, args: ListProjects) -> Outcome:
             }
         )
         lines.append(
-            f"- {names.workspaces.get(project.workspace_id)} / {project.name} id={project.id} "
+            f"- {names.workspaces.get(project.workspace_id)} / "
+            f"{_with_icon(project.icon, project.name)} id={project.id} "
             f"role={project.role}{' (can write)' if can_write else ''}; default level "
             f"{names.level_name(project.workspace_id, project.default_level_rank)}"
         )
@@ -1411,7 +1488,7 @@ async def create_note(call: Call, args: CreateNote) -> Outcome:
         body=args.text,
         level_rank=args.level_rank,
         client_name=call.client_name,
-        source_type=MCP_SOURCE_TYPE,
+        source_type=source_type(call),
     )
     await _audit_write(
         call, workspace_id=note.workspace_id, target_type="memory_item", target_id=note.id
@@ -1462,7 +1539,7 @@ async def add_fact(call: Call, args: AddFact) -> Outcome:
         project_id=args.project_id,
         level_rank=args.level_rank,
         origin=FactOrigin.AUTO,
-        source_type=MCP_SOURCE_TYPE,
+        source_type=source_type(call),
         client_name=call.client_name,
     )
     await _audit_write(
@@ -1511,6 +1588,8 @@ def _new_state(page_content: Json) -> tuple[bytes, str, Json | None]:
 
 
 def _agent_label(call: Call) -> str:
+    if isinstance(call.actor, AssistantActor):
+        return f"Written by {ASSISTANT_CLIENT_NAME}, as confirmed by the person"
     return f"Written by an agent through MCP ({call.client_name or 'unknown client'})"[:120]
 
 
@@ -1544,7 +1623,7 @@ async def create_page(call: Call, args: CreatePage) -> Outcome:
         call.session, page.id, state=state, text=text, snapshot=snapshot, editor_id=access.user_id
     )
     found = await pages.get_page(call.session, call.principal, page.id, Role.EDITOR)
-    await pages.save_version(call.session, found, _agent_label(call))
+    await pages.save_version(call.session, found, _agent_label(call), revision_agent(call))
     await _audit_write(call, workspace_id=page.workspace_id, target_type="page", target_id=page.id)
     names = await Names.load(call.session, [page.workspace_id], [page.project_id])
     return Outcome(
@@ -1638,7 +1717,7 @@ async def update_page(call: Call, args: UpdatePage) -> Outcome:
         raise ToolError("page.not_found", "Page not found") from None
     if args.title is not None:
         await pages.update_page(call.session, found, {"title": args.title})
-    await pages.save_version(call.session, found, _agent_label(call))
+    await pages.save_version(call.session, found, _agent_label(call), revision_agent(call))
     page = found.page
     names = await Names.load(call.session, [page.workspace_id], [page.project_id])
     verb = "Appended to" if args.mode == "append" else "Replaced the content of"

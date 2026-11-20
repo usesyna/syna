@@ -143,27 +143,58 @@ async def is_guest_only(session: AsyncSession, user_id: uuid.UUID) -> bool:
     return roles == {Role.GUEST}
 
 
+def _session_principal_row() -> Select:
+    """The sessions of active people, with what their principal needs (expiry aside)."""
+    return (
+        select(
+            UserSession.id,
+            UserSession.user_id,
+            or_(
+                UserSession.method == SessionMethod.OIDC,
+                User.two_step_enabled_at.is_not(None),
+            ).label("two_step_verified"),
+        )
+        .join(User, User.id == UserSession.user_id)
+        .where(
+            User.is_active,
+            # A bot never has a session, whatever was done to its account.
+            User.kind == UserKind.PERSON,
+        )
+    )
+
+
 async def principal_from_session_token(session: AsyncSession, token: str) -> Principal | None:
     row = (
         await session.execute(
-            select(
-                UserSession.id,
-                UserSession.user_id,
-                or_(
-                    UserSession.method == SessionMethod.OIDC,
-                    User.two_step_enabled_at.is_not(None),
-                ).label("two_step_verified"),
-            )
-            .join(User, User.id == UserSession.user_id)
-            .where(
+            _session_principal_row().where(
                 UserSession.token_hash == hash_token(token),
                 UserSession.expires_at > func.now(),
-                User.is_active,
-                # A bot never has a session, whatever was done to its account.
-                User.kind == UserKind.PERSON,
             )
         )
     ).one_or_none()
+    if row is None:
+        return None
+    return Principal(
+        user_id=row.user_id, session_id=row.id, two_step_verified=row.two_step_verified
+    )
+
+
+async def principal_of_session(
+    session: AsyncSession, session_id: uuid.UUID, *, lock: bool = False
+) -> Principal | None:
+    """The principal of a browser session for work done on its behalf after its request was
+    authenticated (a tool the assistant calls), or None when it no longer authenticates:
+    signed out, expired by the clock or its person deactivated.
+
+    With ``lock`` the session's row stays share-locked until the transaction ends, as a
+    token's does (:func:`principal_of_token`): a sign-out either came first and is seen
+    here, or waits for the transaction."""
+    stmt = _session_principal_row().where(
+        UserSession.id == session_id, UserSession.expires_at > func.clock_timestamp()
+    )
+    if lock:
+        stmt = stmt.with_for_update(read=True, of=UserSession)
+    row = (await session.execute(stmt)).one_or_none()
     if row is None:
         return None
     return Principal(

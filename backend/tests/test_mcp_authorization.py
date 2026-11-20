@@ -13,13 +13,20 @@ from collections.abc import Awaitable, Callable
 from pathlib import Path
 
 import pytest
+from fastapi import HTTPException
 from mcp.shared.exceptions import MCPError
 from sqlalchemy import delete, event, func, select, text, update
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.audit.models import AuditEvent
-from syna.auth.models import PersonalAccessToken
+from syna.auth.models import PersonalAccessToken, User, UserSession
+from syna.auth.principal import (
+    SESSION_COOKIE,
+    Principal,
+    principal_from_session_token,
+    principal_of_token,
+)
 from syna.db import SessionLocal
 from syna.mcp import tools
 from syna.memory.models import MemoryItem
@@ -31,7 +38,7 @@ from syna.pages.realtime import RoomManager, rooms
 from syna.storage.models import Attachment
 from syna.workspaces.models import WorkspaceMember
 
-from .conftest import Api, World, wait_until_blocked
+from .conftest import Actor, Api, World, wait_until_blocked
 from .database_support import add_property, create_database, create_row
 from .mcp_support import call, connect, ok
 from .messaging import create_channel, post
@@ -962,3 +969,274 @@ async def test_a_file_a_rollup_names_is_checked_before_the_answer_leaves(
     async with connect(created["token"]) as client:
         again = await ok(client, name, **arguments)
     assert SECRET not in again.dump()
+
+
+# --- Browser sessions --------------------------------------------------------
+#
+# The assistant calls the tools for the person who asked, with the principal of their
+# browser session: it is checked like a token's, the session's row in place of the token's.
+
+
+async def _session_of(actor: Actor) -> Principal:
+    async with SessionLocal() as session:
+        principal = await principal_from_session_token(
+            session, actor.client.cookies[SESSION_COOKIE]
+        )
+    assert principal is not None
+    return principal
+
+
+async def _run(
+    principal: Principal,
+    name: str,
+    meanwhile: Callable[[], Awaitable[None]] | None = None,
+    **arguments: object,
+) -> tools.Outcome | tools.ToolError:
+    """A tool call made as the server makes one, with ``principal``: its result or its
+    refusal. ``meanwhile`` happens once the tool has its result, before the final check."""
+    spec = tools.TOOLS[name]
+    args = spec.arguments.model_validate(arguments)
+    async with SessionLocal() as session:
+        call = tools.Call(session, principal, "test", name)
+        try:
+            await tools.start(call)
+            outcome = await spec.handler(call, args)
+            if meanwhile is not None:
+                await meanwhile()
+            await tools.still_authorized(call, writes=spec.writes)
+        except tools.ToolError as exc:
+            await session.rollback()
+            return exc
+        except HTTPException as exc:
+            # As the server answers a service's 404.
+            await session.rollback()
+            code = f"{spec.target}.not_found" if exc.status_code == 404 else str(exc.status_code)
+            return tools.ToolError(code, str(exc.detail))
+        await session.commit()
+    return outcome
+
+
+async def _secret_page(api: Api, world: World) -> dict:
+    """A page of the private project Secret, which the editor reads as one of its members."""
+    added = await world.owner.client.post(
+        f"/projects/{world.secret}/members", json={"user_id": str(world.editor.id)}
+    )
+    assert added.status_code == 201, added.text
+    _, created = await api.token(world.owner)
+    async with connect(created["token"]) as client:
+        return (
+            await ok(
+                client,
+                "create_page",
+                project_id=world.secret,
+                title=f"{SECRET} plan",
+                level_rank=10,
+                markdown=f"The {SECRET} plan.",
+            )
+        ).data["page"]
+
+
+def _session_changes(world: World, page: dict) -> dict[str, Callable[[], Awaitable[None]]]:
+    """What can happen to the editor's session and access while a call of theirs runs."""
+
+    async def signed_out() -> None:
+        async with SessionLocal() as other:
+            await other.execute(delete(UserSession).where(UserSession.user_id == world.editor.id))
+            await other.commit()
+
+    async def expired() -> None:
+        await _set(
+            UserSession,
+            UserSession.user_id == world.editor.id,
+            expires_at=func.clock_timestamp(),
+        )
+
+    async def deactivated() -> None:
+        await _set(User, User.id == world.editor.id, is_active=False)
+
+    async def suspended() -> None:
+        response = await world.owner.client.patch(
+            f"/workspaces/{world.acme}/members/{world.editor.id}", json={"status": "suspended"}
+        )
+        assert response.status_code == 200, response.text
+
+    async def clearance_lowered() -> None:
+        response = await world.owner.client.patch(
+            f"/workspaces/{world.acme}/members/{world.editor.id}", json={"clearance_rank": 0}
+        )
+        assert response.status_code == 200, response.text
+
+    async def removed_from_project() -> None:
+        response = await world.owner.client.delete(
+            f"/projects/{world.secret}/members/{world.editor.id}"
+        )
+        assert response.status_code == 204, response.text
+
+    async def page_raised() -> None:
+        await _set(Page, Page.id == uuid.UUID(page["id"]), level_rank=30)
+
+    return {
+        "signed_out": signed_out,
+        "expired": expired,
+        "deactivated": deactivated,
+        "suspended": suspended,
+        "clearance_lowered": clearance_lowered,
+        "removed_from_project": removed_from_project,
+        "page_raised": page_raised,
+    }
+
+
+SESSION_REFUSALS = {
+    "signed_out": "auth.session_revoked",
+    "expired": "auth.session_revoked",
+    "deactivated": "auth.session_revoked",
+    "suspended": "auth.session_revoked",
+    "clearance_lowered": "auth.session_revoked",
+    "removed_from_project": "auth.session_revoked",
+    "page_raised": "page.not_found",
+}
+
+
+async def test_a_session_call_answers_while_nothing_changed(api: Api, world: World) -> None:
+    page = await _secret_page(api, world)
+    principal = await _session_of(world.editor)
+
+    result = await _run(principal, "get_page", id=page["id"])
+
+    assert isinstance(result, tools.Outcome)
+    assert SECRET in result.text
+
+
+@pytest.mark.parametrize("change", list(SESSION_REFUSALS))
+async def test_a_session_read_returns_nothing_once_access_changed_while_it_ran(
+    api: Api, world: World, change: str
+) -> None:
+    page = await _secret_page(api, world)
+    principal = await _session_of(world.editor)
+    happen = _session_changes(world, page)[change]
+
+    result = await _run(principal, "get_page", happen, id=page["id"])
+
+    assert isinstance(result, tools.ToolError)
+    assert result.code == SESSION_REFUSALS[change]
+    assert SECRET not in result.message
+
+
+@pytest.mark.parametrize("change", list(SESSION_REFUSALS))
+async def test_a_session_write_stores_nothing_once_access_changed_while_it_ran(
+    api: Api, world: World, db: AsyncSession, monkeypatch: pytest.MonkeyPatch, change: str
+) -> None:
+    """update_page passes its checks, then its person's session or access changes before
+    the room stores the edit: it is checked again there, and nothing is stored."""
+    from syna.pages import service as pages_service
+
+    page = await _secret_page(api, world)
+    principal = await _session_of(world.editor)
+    happen = _session_changes(world, page)[change]
+    lock = pages_service.lock_for_content
+
+    async def changed_meanwhile(*args, **kwargs):
+        found = await lock(*args, **kwargs)
+        await happen()
+        return found
+
+    monkeypatch.setattr(pages_service, "lock_for_content", changed_meanwhile)
+    result = await _run(principal, "update_page", id=page["id"], markdown="Late", mode="append")
+
+    assert isinstance(result, tools.ToolError)
+    assert result.code == SESSION_REFUSALS[change]
+    await rooms.flush(uuid.UUID(page["id"]))
+    text, version = (
+        await db.execute(
+            select(Page.content_text, Page.version).where(Page.id == uuid.UUID(page["id"]))
+        )
+    ).one()
+    assert (text, version) == (f"The {SECRET} plan.", page["version"])
+
+
+async def test_a_session_signed_out_before_the_call_starts_is_refused(
+    api: Api, world: World
+) -> None:
+    page = await _secret_page(api, world)
+    principal = await _session_of(world.editor)
+    response = await world.editor.client.post("/auth/logout")
+    assert response.status_code == 204, response.text
+
+    result = await _run(principal, "get_page", id=page["id"])
+
+    assert isinstance(result, tools.ToolError)
+    assert result.code == "auth.session_revoked"
+
+
+async def test_a_session_write_holds_the_sessions_row_until_it_ends(world: World) -> None:
+    """A sign-out waits for a write in progress, as a revocation waits for a token's."""
+    principal = await _session_of(world.editor)
+    async with SessionLocal() as session:
+        call = tools.Call(session, principal, "test", "create_note")
+        await tools.start(call)
+        await tools.still_authorized(call, writes=True)
+        async with SessionLocal() as other:
+            await other.execute(text("SET LOCAL lock_timeout = '200ms'"))
+            with pytest.raises(OperationalError):
+                await other.execute(
+                    delete(UserSession).where(UserSession.id == principal.session_id)
+                )
+            await other.rollback()
+        await session.commit()
+
+
+async def test_a_principal_narrowed_to_a_workspace_is_compared_as_its_credential(
+    api: Api, world: World
+) -> None:
+    """The assistant narrows the person's session to the workspace of the conversation:
+    the narrowed principal answers there, reaches nothing elsewhere, and is still
+    refused once the session ends."""
+    page = await _secret_page(api, world)
+    session_principal = await _session_of(world.editor)
+    narrowed = dataclasses.replace(session_principal, workspace_id=uuid.UUID(world.acme))
+    elsewhere = dataclasses.replace(session_principal, workspace_id=uuid.UUID(world.other))
+
+    here = await _run(narrowed, "get_page", id=page["id"])
+    assert isinstance(here, tools.Outcome)
+    assert SECRET in here.text
+
+    there = await _run(elsewhere, "get_page", id=page["id"])
+    assert isinstance(there, tools.ToolError)
+    assert there.code == "page.not_found"
+
+    async def expired() -> None:
+        await _set(
+            UserSession,
+            UserSession.id == session_principal.session_id,
+            expires_at=func.clock_timestamp(),
+        )
+
+    late = await _run(narrowed, "get_page", expired, id=page["id"])
+    assert isinstance(late, tools.ToolError)
+    assert late.code == "auth.session_revoked"
+
+
+async def test_a_token_is_narrowed_only_within_its_own_scope(api: Api, world: World) -> None:
+    """A token that reaches every workspace may be narrowed to one; a token scoped to a
+    workspace never stands for another."""
+    page = await _secret_page(api, world)
+    _, everywhere = await api.token(world.editor)
+    _, other_only = await api.token(world.editor, workspace_id=world.other)
+    async with SessionLocal() as session:
+        unscoped = await principal_of_token(session, uuid.UUID(everywhere["id"]))
+        scoped = await principal_of_token(session, uuid.UUID(other_only["id"]))
+    assert unscoped is not None
+    assert scoped is not None
+    acme = uuid.UUID(world.acme)
+
+    narrowed = await _run(
+        dataclasses.replace(unscoped, workspace_id=acme), "get_page", id=page["id"]
+    )
+    assert isinstance(narrowed, tools.Outcome)
+    assert SECRET in narrowed.text
+
+    elsewhere = await _run(
+        dataclasses.replace(scoped, workspace_id=acme), "get_page", id=page["id"]
+    )
+    assert isinstance(elsewhere, tools.ToolError)
+    assert elsewhere.code == "auth.token_revoked"
