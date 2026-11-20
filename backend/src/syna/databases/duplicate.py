@@ -52,6 +52,10 @@ async def copy_database(
     """Copy a simple database; returns the new page, the new id of each row copied (by the id
     of the original, in order) and the new id of each view (by the id of the original).
 
+    The body of a row is not copied here: it can show a database or a view that is copied in
+    the same go, and must point at its copy. The caller copies the bodies once it has every
+    mapping (:func:`syna.pages.service.copy_content`).
+
     The caller checked that the database is simple and that it reads every row it copies.
     """
     [page] = await pages.create_pages(
@@ -121,8 +125,8 @@ async def copy_database(
 async def _copy_rows(
     session: AsyncSession, principal: Principal, source: DatabaseAccess, target: DatabaseAccess
 ) -> dict[uuid.UUID, uuid.UUID]:
-    """Copy the rows of a database one after the other, in their order: title, icon, values,
-    level and body. Returns the new id of each row by the id of the original."""
+    """Copy the rows of a database one after the other, in their order: title, icon, values
+    and level, without the body. Returns the new id of each row by the id of the original."""
     schema = Schema(target.database.properties)
     found = await session.execute(
         select(Page, DatabaseRow)
@@ -143,7 +147,6 @@ async def _copy_rows(
             level_rank=row_page.level_rank,
             full_width=row_page.full_width,
         )
-        await pages.copy_content(session, row_page.id, row_id, editor_id=target.access.user_id)
         copied[row_page.id] = row_id
     return copied
 

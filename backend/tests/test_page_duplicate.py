@@ -426,6 +426,62 @@ async def test_what_hangs_under_the_rows_of_a_database_is_copied_by_the_same_rul
     assert "sub-pages you cannot access" in forbidden["detail"]
 
 
+async def test_the_body_of_a_row_shows_the_copy_of_a_database_copied_with_it(
+    world: World,
+) -> None:
+    root = await create(world.owner, world.general, "Handbook", level_rank=0)
+    shown = await simple_database(world.owner, world.general, root["id"])
+    # Created after the database it shows: it is copied after it, and before it, both ways.
+    holder = await create_database(
+        world.owner, world.general, "Holder", level_rank=0, parent_id=root["id"]
+    )
+    kept = await simple_database(world.owner, world.general)
+    row = await create_row(world.owner, holder, "Row")
+    view = shown["views"][0]["id"]
+    await store(row["id"], view_block(shown["id"], view), view_block(kept["id"]))
+    [first, _] = (await run_query(world.owner, shown))["rows"]
+    await store(first["id"], view_block(shown["id"], view))
+
+    copy = await duplicate_of(world.owner, root["id"], include_subpages=True)
+    copies = {
+        node["title"]: node["id"]
+        for node in (await world.owner.client.get(f"/pages/{copy['id']}/children")).json()
+    }
+    assert set(copies) == {"Tasks", "Holder"}
+    new_views = (await world.owner.client.get(f"/databases/{copies['Tasks']}")).json()["views"]
+
+    def shown_by(content: dict) -> list[dict]:
+        found = []
+        pending = [content]
+        while pending:
+            node = pending.pop()
+            if isinstance(node, dict):
+                if node.get("type") == "databaseView":
+                    found.append(node["attrs"])
+                pending.extend(node.get("content") or [])
+        return found
+
+    [held] = (await run_query(world.owner, {"id": copies["Holder"]}))["rows"]
+    inside = sorted(
+        shown_by((await content_of(world.owner, held["id"]))["content"]),
+        key=lambda attrs: attrs["databaseId"] == kept["id"],
+    )
+    # The database copied with the page is shown through its copy, the one kept elsewhere is not.
+    assert [attrs["databaseId"] for attrs in inside] == [copies["Tasks"], kept["id"]]
+    assert inside[0]["viewId"] == new_views[0]["id"] != view
+    # So are the rows of the copied database itself.
+    rows = (await run_query(world.owner, {"id": copies["Tasks"]}))["rows"]
+    [own] = shown_by(
+        (await content_of(world.owner, next(r["id"] for r in rows if r["title"] == "First")))[
+            "content"
+        ]
+    )
+    assert (own["databaseId"], own["viewId"]) == (copies["Tasks"], new_views[0]["id"])
+    # The original rows still show the original.
+    [original] = shown_by((await content_of(world.owner, first["id"]))["content"])
+    assert original["databaseId"] == shown["id"]
+
+
 async def test_a_database_that_leads_to_another_is_not_copied_and_the_answer_says_so(
     world: World,
 ) -> None:

@@ -233,7 +233,9 @@ async def duplicate_page(
 
     title = copy_title(source.title)
     result: Duplicated
-    contents: list[tuple[Page, Page]] = []
+    # The pages whose content is copied last, once every database and view has its copy: the
+    # original and the copy.
+    contents: list[tuple[uuid.UUID, uuid.UUID]] = []
     new_databases: dict[str, str] = {}
     new_views: dict[str, str] = {}
 
@@ -255,8 +257,9 @@ async def duplicate_page(
         result.rows += len(copied)
         new_databases[str(original.id)] = str(page.id)
         new_views.update(views)
-        # What hangs under a row is copied with the rows, by the same rules.
         for old_row, new_row in copied.items():
+            contents.append((old_row, new_row))
+            # What hangs under a row is copied with the rows, by the same rules.
             await walk(old_row, new_row)
         return page
 
@@ -269,7 +272,7 @@ async def duplicate_page(
                     session, principal, access, item, parent_id=new_parent_id, title=item.title
                 )
                 result.pages += 1
-                contents.append((item, page))
+                contents.append((item.id, page.id))
                 await walk(item.id, page.id)
             elif item.kind is PageKind.DATABASE:
                 page = await copy_database(
@@ -298,14 +301,14 @@ async def duplicate_page(
             session, principal, access, source, parent_id=source.parent_id, title=title
         )
         result = Duplicated(page=root)
-        contents.append((source, root))
+        contents.append((source.id, root.id))
         await walk(source.id, root.id)
     result.page = root
-    for original, copy in contents:
+    for original_id, copy_id in contents:
         await service.copy_content(
             session,
-            original.id,
-            copy.id,
+            original_id,
+            copy_id,
             editor_id=access.user_id,
             databases=new_databases,
             views=new_views,
