@@ -11,6 +11,8 @@ Public API
 * :func:`deliverable`: whether an address may receive e-mail at all. Reserved
   domains (``.example``, ``.test``, ``.invalid``, ``.localhost``, ``example.com``
   and its siblings) never do.
+* :func:`language_of` and :func:`format_date`: the language of an e-mail (English or
+  Italian) and dates written in it.
 * :func:`compose`: an :class:`Email` from the one template: a title, a few
   paragraphs, an optional button and a footer, as plain text and as minimal
   HTML. No remote image, no tracking.
@@ -28,6 +30,7 @@ import re
 import smtplib
 import ssl
 from dataclasses import asdict, dataclass, field
+from datetime import date
 from email.message import EmailMessage
 from email.utils import formataddr, make_msgid, parseaddr
 from typing import Protocol
@@ -47,6 +50,8 @@ __all__ = [
     "configured",
     "deliverable",
     "enqueue",
+    "format_date",
+    "language_of",
     "send",
     "set_transport",
     "test_message",
@@ -99,6 +104,61 @@ def sender() -> str:
         return settings.smtp_sender
     host = urlsplit(settings.public_base_url).hostname or "localhost"
     return formataddr(("Syna", f"no-reply@{host}"))
+
+
+# --- Language -------------------------------------------------------------------
+
+LANGUAGES = ("en", "it")
+DEFAULT_LANGUAGE = "en"
+
+_MONTHS = {
+    "en": [
+        "January",
+        "February",
+        "March",
+        "April",
+        "May",
+        "June",
+        "July",
+        "August",
+        "September",
+        "October",
+        "November",
+        "December",
+    ],
+    "it": [
+        "gennaio",
+        "febbraio",
+        "marzo",
+        "aprile",
+        "maggio",
+        "giugno",
+        "luglio",
+        "agosto",
+        "settembre",
+        "ottobre",
+        "novembre",
+        "dicembre",
+    ],
+}
+
+
+def language_of(*preferred: str | None) -> str:
+    """The first language of the list that e-mails are written in (``it``, ``it-IT``),
+    English when none is."""
+    for value in preferred:
+        code = re.split(r"[-_]", (value or "").strip().lower())[0]
+        if code in LANGUAGES:
+            return code
+    return DEFAULT_LANGUAGE
+
+
+def format_date(value: date, language: str) -> str:
+    """``27 novembre``, ``November 27``."""
+    month = _MONTHS[language_of(language)][value.month - 1]
+    if language_of(language) == "it":
+        return f"{value.day} {month}"
+    return f"{month} {value.day}"
 
 
 # --- The template ---------------------------------------------------------------

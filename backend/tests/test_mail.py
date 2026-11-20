@@ -138,6 +138,21 @@ def test_the_template_escapes_and_loads_nothing_remote() -> None:
     assert email.text.startswith("<b>Title</b>")
 
 
+def test_the_language_of_an_e_mail_is_the_first_one_it_is_written_in() -> None:
+    assert mail.language_of("it") == "it"
+    assert mail.language_of(None, "IT-it", "en") == "it"
+    assert mail.language_of("fr", "en") == "en"
+    assert mail.language_of(None, "fr") == "en"
+    assert mail.language_of() == "en"
+
+
+def test_dates_are_written_in_the_language_of_the_e_mail() -> None:
+    day = datetime(2026, 11, 27, tzinfo=UTC)
+    assert mail.format_date(day, "it") == "27 novembre"
+    assert mail.format_date(day, "en") == "November 27"
+    assert mail.format_date(day, "fr") == "November 27"
+
+
 def test_reserved_domains_never_receive_e_mail() -> None:
     for address in (
         "a@example.com",
