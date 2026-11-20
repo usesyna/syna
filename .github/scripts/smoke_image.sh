@@ -82,7 +82,7 @@ case "$kind" in
         [ "$(docker exec "$name-web" id -u)" != 0 ] || fail "the web server runs as root"
         get / | grep -q '<div id="root">' || fail "/ is not the app"
         get /some/page/of/the/app | grep -q '<div id="root">' || fail "app routes do not fall back to the app"
-        script=$(get / | grep -o '/assets/[^"]*\.js' | head -n 1)
+        script=$(get / | grep -o -m 1 '/assets/[^"]*\.js' | head -n 1 || true)
         if [ -z "$script" ] || ! get "$script" >/dev/null; then
             fail "the app's script is not served"
         fi
