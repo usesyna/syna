@@ -14240,6 +14240,12 @@ export interface components {
        */
       reviewed_by_name: string | null
     }
+    /**
+     * PageRevisionAgent
+     * @description Who wrote a revision for its author, when the person did not write it by hand.
+     * @enum {string}
+     */
+    PageRevisionAgent: 'mcp' | 'assistant'
     /** PageRevisionCreate */
     PageRevisionCreate: {
       /** Label */
@@ -14247,6 +14253,8 @@ export interface components {
     }
     /** PageRevisionDetail */
     PageRevisionDetail: {
+      /** @description Set when an agent wrote the version for its author, null for their own hand. */
+      agent: components['schemas']['PageRevisionAgent'] | null
       /** Content */
       content: {
         [key: string]: unknown
@@ -14285,6 +14293,8 @@ export interface components {
     PageRevisionKind: 'auto' | 'manual' | 'restore'
     /** PageRevisionOut */
     PageRevisionOut: {
+      /** @description Set when an agent wrote the version for its author, null for their own hand. */
+      agent: components['schemas']['PageRevisionAgent'] | null
       /**
        * Created At
        * Format: date-time
