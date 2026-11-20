@@ -17679,6 +17679,16 @@
             "$ref": "#/components/schemas/Role",
             "description": "Role of the caller: viewers open the page read-only."
           },
+          "show_backlinks": {
+            "description": "Whether the page lists the pages that link to it under the text. Editors choose it; everyone who opens the page sees it.",
+            "title": "Show Backlinks",
+            "type": "boolean"
+          },
+          "show_subpages": {
+            "description": "Whether the page lists its sub-pages under the text. Editors choose it; everyone who opens the page sees it.",
+            "title": "Show Subpages",
+            "type": "boolean"
+          },
           "skipped": {
             "description": "What was left out of the copy.",
             "items": {
@@ -17752,6 +17762,8 @@
           "breadcrumbs",
           "role",
           "full_width",
+          "show_subpages",
+          "show_backlinks",
           "cover",
           "copied_pages",
           "copied_rows",
@@ -18106,6 +18118,16 @@
             "$ref": "#/components/schemas/Role",
             "description": "Role of the caller: viewers open the page read-only."
           },
+          "show_backlinks": {
+            "description": "Whether the page lists the pages that link to it under the text. Editors choose it; everyone who opens the page sees it.",
+            "title": "Show Backlinks",
+            "type": "boolean"
+          },
+          "show_subpages": {
+            "description": "Whether the page lists its sub-pages under the text. Editors choose it; everyone who opens the page sees it.",
+            "title": "Show Subpages",
+            "type": "boolean"
+          },
           "title": {
             "description": "May be empty: the page is untitled.",
             "title": "Title",
@@ -18171,6 +18193,8 @@
           "breadcrumbs",
           "role",
           "full_width",
+          "show_subpages",
+          "show_backlinks",
           "cover",
           "applied",
           "move_change"
@@ -18358,6 +18382,16 @@
             "$ref": "#/components/schemas/Role",
             "description": "Role of the caller: viewers open the page read-only."
           },
+          "show_backlinks": {
+            "description": "Whether the page lists the pages that link to it under the text. Editors choose it; everyone who opens the page sees it.",
+            "title": "Show Backlinks",
+            "type": "boolean"
+          },
+          "show_subpages": {
+            "description": "Whether the page lists its sub-pages under the text. Editors choose it; everyone who opens the page sees it.",
+            "title": "Show Subpages",
+            "type": "boolean"
+          },
           "title": {
             "description": "May be empty: the page is untitled.",
             "title": "Title",
@@ -18423,6 +18457,8 @@
           "breadcrumbs",
           "role",
           "full_width",
+          "show_subpages",
+          "show_backlinks",
           "cover"
         ],
         "title": "PageOut",
@@ -18838,6 +18874,28 @@
               }
             ],
             "title": "Icon"
+          },
+          "show_backlinks": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Show Backlinks"
+          },
+          "show_subpages": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Show Subpages"
           },
           "title": {
             "anyOf": [
@@ -20484,6 +20542,11 @@
             "title": "Pages",
             "type": "array"
           },
+          "show_subpages": {
+            "description": "Whether the page lists its sub-pages (`pages`) under the text; editors can turn the section off.",
+            "title": "Show Subpages",
+            "type": "boolean"
+          },
           "title": {
             "title": "Title",
             "type": "string"
@@ -20505,6 +20568,7 @@
           "title",
           "kind",
           "full_width",
+          "show_subpages",
           "content",
           "cover",
           "workspace_name",
@@ -50138,7 +50202,7 @@
         ]
       },
       "patch": {
-        "description": "Rename the page, change its icon, whether it uses the full width of the window, or its\ncover: a built-in colour (`cover.token`), a new position for its image (`cover.offset`),\nor none (`cover` null). Only a doc page has a cover; an image is uploaded with\n`POST /pages/{page_id}/cover`.",
+        "description": "Rename the page, change its icon, whether it uses the full width of the window, whether\nit shows its sub-pages and its backlinks under the text, or its cover: a built-in colour\n(`cover.token`), a new position for its image (`cover.offset`), or none (`cover` null).\nOnly a doc page has a cover; an image is uploaded with `POST /pages/{page_id}/cover`.",
         "operationId": "update_page",
         "parameters": [
           {

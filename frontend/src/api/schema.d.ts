@@ -4770,10 +4770,10 @@ export interface paths {
     head?: never
     /**
      * Update Page
-     * @description Rename the page, change its icon, whether it uses the full width of the window, or its
-     *     cover: a built-in colour (`cover.token`), a new position for its image (`cover.offset`),
-     *     or none (`cover` null). Only a doc page has a cover; an image is uploaded with
-     *     `POST /pages/{page_id}/cover`.
+     * @description Rename the page, change its icon, whether it uses the full width of the window, whether
+     *     it shows its sub-pages and its backlinks under the text, or its cover: a built-in colour
+     *     (`cover.token`), a new position for its image (`cover.offset`), or none (`cover` null).
+     *     Only a doc page has a cover; an image is uploaded with `POST /pages/{page_id}/cover`.
      */
     patch: operations['update_page']
     trace?: never
@@ -14686,6 +14686,16 @@ export interface components {
       /** @description Role of the caller: viewers open the page read-only. */
       role: components['schemas']['Role']
       /**
+       * Show Backlinks
+       * @description Whether the page lists the pages that link to it under the text. Editors choose it; everyone who opens the page sees it.
+       */
+      show_backlinks: boolean
+      /**
+       * Show Subpages
+       * @description Whether the page lists its sub-pages under the text. Editors choose it; everyone who opens the page sees it.
+       */
+      show_subpages: boolean
+      /**
        * Skipped
        * @description What was left out of the copy.
        */
@@ -14882,6 +14892,16 @@ export interface components {
       /** @description Role of the caller: viewers open the page read-only. */
       role: components['schemas']['Role']
       /**
+       * Show Backlinks
+       * @description Whether the page lists the pages that link to it under the text. Editors choose it; everyone who opens the page sees it.
+       */
+      show_backlinks: boolean
+      /**
+       * Show Subpages
+       * @description Whether the page lists its sub-pages under the text. Editors choose it; everyone who opens the page sees it.
+       */
+      show_subpages: boolean
+      /**
        * Title
        * @description May be empty: the page is untitled.
        */
@@ -15001,6 +15021,16 @@ export interface components {
       project_id: string
       /** @description Role of the caller: viewers open the page read-only. */
       role: components['schemas']['Role']
+      /**
+       * Show Backlinks
+       * @description Whether the page lists the pages that link to it under the text. Editors choose it; everyone who opens the page sees it.
+       */
+      show_backlinks: boolean
+      /**
+       * Show Subpages
+       * @description Whether the page lists its sub-pages under the text. Editors choose it; everyone who opens the page sees it.
+       */
+      show_subpages: boolean
       /**
        * Title
        * @description May be empty: the page is untitled.
@@ -15180,6 +15210,10 @@ export interface components {
       full_width?: boolean | null
       /** Icon */
       icon?: string | null
+      /** Show Backlinks */
+      show_backlinks?: boolean | null
+      /** Show Subpages */
+      show_subpages?: boolean | null
       /** Title */
       title?: string | null
     }
@@ -15925,6 +15959,11 @@ export interface components {
        * @description The pages of the link, the shared page first: open them with /public/shares/{token}/pages/{page_id}.
        */
       pages: components['schemas']['PublicPageNode'][]
+      /**
+       * Show Subpages
+       * @description Whether the page lists its sub-pages (`pages`) under the text; editors can turn the section off.
+       */
+      show_subpages: boolean
       /** Title */
       title: string
       /** Workspace Name */
