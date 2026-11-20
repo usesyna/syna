@@ -92,7 +92,7 @@ from syna.pages.service import _ensure_subtree_reachable
 from syna.permissions import Principal, Role
 from syna.whiteboards import service as whiteboards
 from syna.whiteboards.models import Whiteboard
-from syna.workspaces.models import ConfidentialityLevel, Project, Workspace
+from syna.workspaces.models import ConfidentialityLevel, Project, Workspace, WorkspaceMember
 
 if TYPE_CHECKING:
     from syna.mcp import tools
@@ -898,16 +898,40 @@ def _edited(proposal: AskProposal, edits: AskProposalEdits) -> Json:
     return args
 
 
-async def _lock_grants(
-    session: AsyncSession, principal: Principal, stored: Provenance, target: Target
-) -> None:
-    """Until the write's call ends, what deciding where it may go rests on: the projects of
-    the inputs, and of a place, against a change of their visibility; then, for a
-    conversation, the person's membership and the conversation, as posting locks them,
-    against a change of its people."""
+async def _lock_grants(session: AsyncSession, stored: Provenance, target: Target) -> None:
+    """Until the write's call ends, what deciding where it may go and who reads it rests on,
+    in the order changes of access take it, so that one waits for the other and none crosses:
+
+    * the target's workspace, against someone joining it (accepting an invitation locks it
+      first, ``syna.workspaces.invites.accept_invite``);
+    * the projects of the inputs and of the target, against a change of their visibility;
+    * the accounts, then the memberships, of the workspace's people, against an account
+      reactivated, a clearance or a role raised, a membership resumed, a guest made a
+      member or a project membership added (each locks the membership it changes first,
+      ``syna.workspaces.service``): who reads the target, compared with the confirmed
+      preview inside the call (:func:`_hold`), stays so until it commits;
+    * for a conversation, the conversation, as posting locks it, against a change of its
+      people.
+    """
     project_ids = {s.project_id for s in stored.sources.values() if s.project_id is not None}
     if isinstance(target, Place):
+        workspace_id: uuid.UUID | None = target.workspace_id
         project_ids.add(target.project_id)
+    else:
+        found = (
+            await session.execute(
+                select(Conversation.workspace_id, Conversation.project_id).where(
+                    Conversation.id == target.conversation_id
+                )
+            )
+        ).one_or_none()
+        workspace_id = None if found is None else found.workspace_id
+        if found is not None and found.project_id is not None:
+            project_ids.add(found.project_id)
+    if workspace_id is not None:
+        await session.execute(
+            select(Workspace.id).where(Workspace.id == workspace_id).with_for_update(read=True)
+        )
     if project_ids:
         await session.execute(
             select(Project.id)
@@ -915,17 +939,23 @@ async def _lock_grants(
             .order_by(Project.id)
             .with_for_update(read=True, key_share=True)
         )
-    if isinstance(target, InConversation):
-        workspace_id = await session.scalar(
-            select(Conversation.workspace_id).where(Conversation.id == target.conversation_id)
+    if workspace_id is not None:
+        people = select(WorkspaceMember.user_id).where(WorkspaceMember.workspace_id == workspace_id)
+        await session.execute(
+            select(User.id).where(User.id.in_(people)).order_by(User.id).with_for_update(read=True)
         )
-        if workspace_id is not None:
-            await conversation_access.lock_person(session, principal.user_id, workspace_id)
-            await session.execute(
-                select(Conversation.id)
-                .where(Conversation.id == target.conversation_id)
-                .with_for_update(key_share=True)
-            )
+        await session.execute(
+            select(WorkspaceMember.id)
+            .where(WorkspaceMember.workspace_id == workspace_id)
+            .order_by(WorkspaceMember.id)
+            .with_for_update(read=True)
+        )
+    if isinstance(target, InConversation):
+        await session.execute(
+            select(Conversation.id)
+            .where(Conversation.id == target.conversation_id)
+            .with_for_update(key_share=True)
+        )
 
 
 def _hold(
@@ -964,7 +994,7 @@ def _hold(
             )
 
     async def before(call: "tools.Call") -> None:
-        await _lock_grants(call.session, call.principal, stored, confirmed)
+        await _lock_grants(call.session, stored, confirmed)
         await check(call)
         if tool not in TRASH_TOOLS:
             call.authorization.guard(lambda: check(call))
