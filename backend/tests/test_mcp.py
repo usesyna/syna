@@ -42,6 +42,8 @@ WRITE_TOOLS = {
     "restore_page",
     "set_workspace_icon",
     "set_project_icon",
+    "approve_fact",
+    "reject_fact",
     "create_rows",
     "update_row",
     "trash_rows",
@@ -89,6 +91,7 @@ READ_TOOLS = {
     "calculate_database",
     "list_whiteboards",
     "get_whiteboard",
+    "list_review_items",
 }
 INITIALIZE = {
     "jsonrpc": "2.0",
@@ -337,6 +340,9 @@ async def test_no_tool_reaches_a_privilege_path(
             "set_workspace_icon": {"workspace_id": world.acme, "icon": "🚀"},
             "set_project_icon": {"project_id": world.general, "icon": "📚"},
             "list_trash": {"project_id": world.general},
+            "list_review_items": {"project_id": world.general},
+            "approve_fact": {"id": str(uuid.uuid4())},
+            "reject_fact": {"id": str(uuid.uuid4())},
             "get_backlinks": {"id": page_id},
             "give_feedback": {"kind": "other", "description": "Nothing to report."},
             "list_page_revisions": {"id": page_id},

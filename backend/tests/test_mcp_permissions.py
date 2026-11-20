@@ -277,6 +277,10 @@ INTERNAL_TOOLS = {
     "restore_page",
     "set_workspace_icon",
     "set_project_icon",
+    # Syna's own review inbox.
+    "list_review_items",
+    "approve_fact",
+    "reject_fact",
     "list_trash",
     "get_backlinks",
     "give_feedback",

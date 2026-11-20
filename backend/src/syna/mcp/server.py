@@ -95,6 +95,10 @@ on them (add_whiteboard_elements, add_whiteboard_diagram).
 Workspaces and projects: with a read-write token you also set the icon of the workspaces \
 and projects you administer (set_workspace_icon, set_project_icon: a standard emoji, or none \
 to remove it).
+Review inbox: list_review_items shows the facts that wait for approval in the projects \
+where you can edit, with the sources they rest on; with a read-write token you approve or \
+reject them (approve_fact, reject_fact). An approved fact stays unverified: only a person \
+verifies a fact.
 Conversations, only with a token created with the conversations option: list_conversations \
 (unread_only for what its person missed), read_conversation, search_messages; with a \
 read-write token you take part as that person: post, edit and delete their own messages, \
