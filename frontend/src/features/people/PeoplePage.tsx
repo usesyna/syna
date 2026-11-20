@@ -90,9 +90,9 @@ function CompanyPeople() {
 
   if (!isAdmin) {
     return (
-      <Page title={t('title')} lead={t('lead', { workspace: label })}>
+      <SettingsPage title={t('title')} lead={t('lead', { workspace: label })}>
         {content}
-      </Page>
+      </SettingsPage>
     )
   }
   // For owners and admins, People is where members are invited and managed.

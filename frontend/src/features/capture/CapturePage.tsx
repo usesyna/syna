@@ -2,6 +2,7 @@ import { KeyRound, Plus } from 'lucide-react'
 import { useState } from 'react'
 import type { FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
 import { errorMessage } from '@/api/errors'
 import { CopyField } from '@/components/CopyField'
 import { FormAlert } from '@/components/FormAlert'
@@ -25,6 +26,7 @@ import { isCancelled } from '@/features/account/confirmation'
 import { AccountSection } from '@/features/account/Section'
 import { usePageTitle } from '@/features/shell/WorkspaceContext'
 import { formatDate } from '@/lib/format'
+import { settingsPaths } from '@/lib/paths'
 import { useToast } from '@/lib/toast'
 import { useCaptureTokens, useCreateCaptureToken, useRevokeCaptureToken } from './api'
 import type { CaptureToken } from './api'
@@ -41,9 +43,26 @@ export function CapturePage() {
         <Bookmarklet />
       </AccountSection>
       <AccountSection title={t('tokens.title')} lead={t('tokens.lead')}>
-        <Tokens />
+        <p className="text-sm text-fg-muted">
+          <Link
+            to={settingsPaths.you('tokens')}
+            className="font-semibold text-secondary-text underline-offset-2 hover:underline"
+          >
+            {t('tokens.moved')}
+          </Link>
+        </p>
       </AccountSection>
     </div>
+  )
+}
+
+/** Capture tokens, among the person's other tokens: each can only add to their captures. */
+export function CaptureTokensSection() {
+  const { t } = useTranslation('capture')
+  return (
+    <AccountSection title={t('tokens.title')} lead={t('tokens.lead')}>
+      <Tokens />
+    </AccountSection>
   )
 }
 

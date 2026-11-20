@@ -447,5 +447,14 @@
     "lead": "Fino ad allora non arriva nulla sui tuoi dispositivi né per e-mail. In Syna trovi comunque tutto.",
     "until": "Fino a",
     "save": "Sospendi"
+  },
+  "appearancePage": {
+    "themeLead": "Chiaro, scuro, oppure come il tuo dispositivo. Vale in questo browser.",
+    "textSizeLead": "Ingrandisce testi e controlli. Ti segue su ogni dispositivo.",
+    "transparencyLead": "Ridotta, i pannelli diventano pieni. Utile se il vetro ti distrae. Vale in questo browser.",
+    "serverTitle": "Colori e caratteri",
+    "serverLead": "Sono gli stessi per tutti su questo server.",
+    "serverOpen": "Apri Colori e caratteri",
+    "serverAdmins": "Li scelgono gli amministratori del server."
   }
 }

@@ -1,9 +1,7 @@
 import type { ReactNode } from 'react'
-import { useTranslation } from 'react-i18next'
-import { isAdminRole } from '@/api/hooks'
 import { Page } from '@/components/Page'
-import { useCurrentWorkspace, usePageTitle } from '@/features/shell/WorkspaceContext'
-import { SettingsNav } from './SettingsNav'
+import { usePageTitle } from '@/features/shell/WorkspaceContext'
+import { useSettingsFrame } from './shell/frame'
 
 interface SettingsPageProps {
   title: string
@@ -15,27 +13,16 @@ interface SettingsPageProps {
 }
 
 /**
- * A page of the workspace settings: the section tabs, then the page itself. For a member who
- * manages nothing it is a plain page, as People is: two tabs would make a settings area of it.
+ * A page of a workspace's settings. Inside Settings it carries where it lives above the
+ * title, and who it applies to and who changes it under the lead; Settings names it in
+ * the top bar. Outside Settings it is a plain page.
  */
 export function SettingsPage({ title, lead, actions, crumbs = [], children }: SettingsPageProps) {
-  const { t } = useTranslation('settings')
-  const workspace = useCurrentWorkspace()
-  const plain = !isAdminRole(workspace.role)
-  usePageTitle(...(plain ? [title] : [t('title'), ...crumbs, title]))
-  if (plain) {
-    return (
-      <Page title={title} lead={lead} actions={actions}>
-        {children}
-      </Page>
-    )
-  }
+  const frame = useSettingsFrame()
+  usePageTitle(...crumbs, title)
   return (
-    <>
-      <SettingsNav workspace={workspace} />
-      <Page title={title} lead={lead} actions={actions} className="pt-6 sm:pt-8">
-        {children}
-      </Page>
-    </>
+    <Page eyebrow={frame?.eyebrow} title={title} lead={lead} actions={actions} below={frame?.scope}>
+      {children}
+    </Page>
   )
 }

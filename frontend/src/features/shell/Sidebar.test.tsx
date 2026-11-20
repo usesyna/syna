@@ -59,27 +59,28 @@ describe('Sidebar', () => {
     await i18n.changeLanguage('en')
   })
 
-  it('switches between light and dark from the preferences of the user menu', async () => {
+  it('switches between light and dark from the theme of the user menu', async () => {
     const user = userEvent.setup()
     renderSidebar()
     expect(document.documentElement.dataset.theme).toBe('light')
 
     await user.click(screen.getByRole('button', { name: /^Account menu: Gabriele/ }))
-    await user.click(screen.getByRole('menuitem', { name: 'Preferences' }))
+    await user.click(screen.getByRole('menuitem', { name: 'Theme' }))
     // A submenu item, chosen without moving the pointer out of the submenu's path.
     fireEvent.click(await screen.findByRole('menuitemradio', { name: 'Dark' }))
     expect(document.documentElement.dataset.theme).toBe('dark')
     expect(localStorage.getItem('syna.theme')).toBe('dark')
   })
 
-  it('changes language from the preferences of the user menu', async () => {
+  it('opens Settings, one entry for everyone, from the user menu', async () => {
     const user = userEvent.setup()
-    renderSidebar()
+    const opened: string[] = []
+    renderSidebar({ onOpenSettings: () => opened.push('settings') })
     await user.click(screen.getByRole('button', { name: /^Account menu: Gabriele/ }))
-    await user.click(screen.getByRole('menuitem', { name: 'Preferences' }))
-    fireEvent.click(await screen.findByRole('menuitemradio', { name: 'Italiano' }))
-    expect(i18n.resolvedLanguage).toBe('it')
-    expect(await screen.findByRole('heading', { name: 'Progetti' })).toBeInTheDocument()
+    expect(screen.queryByRole('menuitem', { name: 'Preferences' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('menuitem', { name: 'Profile' })).not.toBeInTheDocument()
+    await user.click(screen.getByRole('menuitem', { name: /^Settings/ }))
+    expect(opened).toEqual(['settings'])
   })
 
   it('marks the current page and collapses a project', async () => {

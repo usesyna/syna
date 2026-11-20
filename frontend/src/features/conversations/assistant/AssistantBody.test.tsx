@@ -95,7 +95,7 @@ describe('AssistantBody', () => {
     expect(screen.getByText(/A workspace admin can add one/)).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Open Models' })).toHaveAttribute(
       'href',
-      '/w/acme/settings/models',
+      '/settings/w/acme/models',
     )
     unmount()
     render(wrap(<AssistantBody body={body} me="u1" />, 'viewer'))

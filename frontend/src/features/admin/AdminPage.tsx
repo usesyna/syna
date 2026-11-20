@@ -1,13 +1,12 @@
 import { Lock } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import { NavLink, Outlet } from 'react-router'
+import { Outlet } from 'react-router'
 import { useMe } from '@/api/hooks'
 import { Page } from '@/components/Page'
 import { EmptyState } from '@/components/ui/EmptyState'
+import { useSettingsFrame } from '@/features/settings/shell/frame'
 import { usePageTitle } from '@/features/shell/WorkspaceContext'
-import { navTabClasses } from '@/components/ui/Tabs'
-import { paths } from '@/lib/paths'
 
 /** Instance administration: only for instance admins. */
 export function AdminLayout() {
@@ -38,53 +37,27 @@ interface AdminPageProps {
   children?: ReactNode
 }
 
-/** A page of instance administration: the section tabs, the page, and what the role does not give. */
+/**
+ * A page of the server's settings: where it lives, who it applies to, and what the role does
+ * not give. The navigation of Settings leads between them.
+ */
 export function AdminPage({ title, lead, actions, children }: AdminPageProps) {
   const { t } = useTranslation('admin')
+  const frame = useSettingsFrame()
   usePageTitle(t('title'), title)
   return (
-    <>
-      <div className="mx-auto w-full max-w-200 px-5 pt-4 sm:px-10 sm:pt-6">
-        <nav
-          aria-label={t('nav.label')}
-          className="flex gap-5 overflow-x-auto border-b border-border"
-        >
-          <NavLink to={paths.admin()} end className={navTabClasses}>
-            {t('nav.users')}
-          </NavLink>
-          <NavLink to={paths.admin('sign-in')} className={navTabClasses}>
-            {t('nav.signIn')}
-          </NavLink>
-          <NavLink to={paths.admin('appearance')} className={navTabClasses}>
-            {t('nav.appearance')}
-          </NavLink>
-          <NavLink to={paths.admin('status')} className={navTabClasses}>
-            {t('nav.status')}
-          </NavLink>
-          <NavLink to={paths.admin('usage')} className={navTabClasses}>
-            {t('nav.usage')}
-          </NavLink>
-          <NavLink to={paths.admin('activity')} className={navTabClasses}>
-            {t('nav.activity')}
-          </NavLink>
-          <NavLink to={paths.admin('feedback')} className={navTabClasses}>
-            {t('nav.feedback')}
-          </NavLink>
-        </nav>
-      </div>
-      <Page
-        eyebrow={<span>{t('title')}</span>}
-        title={title}
-        lead={lead}
-        actions={actions}
-        className="pt-6 sm:pt-8"
-      >
-        <p className="mb-8 flex items-start gap-2 rounded-md border border-border bg-subtle px-3 py-2.5 text-sm text-fg-muted">
-          <Lock aria-hidden className="mt-0.5 text-fg-subtle" />
-          {t('noContent')}
-        </p>
-        {children}
-      </Page>
-    </>
+    <Page
+      eyebrow={frame?.eyebrow ?? <span>{t('title')}</span>}
+      title={title}
+      lead={lead}
+      actions={actions}
+      below={frame?.scope}
+    >
+      <p className="mb-8 flex items-start gap-2 rounded-md border border-border bg-subtle px-3 py-2.5 text-sm text-fg-muted">
+        <Lock aria-hidden className="mt-0.5 text-fg-subtle" />
+        {t('noContent')}
+      </p>
+      {children}
+    </Page>
   )
 }

@@ -109,7 +109,8 @@
     "revokeTitle": "Revoke “{{name}}”?",
     "revokeBody": "Anything still using this token will stop being able to add captures. This can't be undone.",
     "revokeConfirm": "Revoke token",
-    "revoked": "“{{name}}” revoked"
+    "revoked": "“{{name}}” revoked",
+    "moved": "Your capture tokens are in Tokens and agents"
   },
   "popup": {
     "app": "Syna",

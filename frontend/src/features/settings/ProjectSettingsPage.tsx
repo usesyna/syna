@@ -77,11 +77,20 @@ export function ProjectSettingsPage() {
     <div className="px-4 pt-6 pb-16 sm:px-8">
       <div className="max-w-200">
         <p className="mb-8 max-w-(--measure) text-fg-muted">{t('project.lead')}</p>
-        <SettingsForm key={project.id} project={project} />
-        <ProjectMembers project={project} />
-        <ExportSection workspaceId={project.workspace_id} project={project} />
+        <ProjectSettingsBody project={project} />
       </div>
     </div>
+  )
+}
+
+/** What the people who manage a project change in it: its settings, members and export. */
+export function ProjectSettingsBody({ project }: { project: Project }) {
+  return (
+    <>
+      <SettingsForm key={project.id} project={project} />
+      <ProjectMembers project={project} />
+      <ExportSection workspaceId={project.workspace_id} project={project} />
+    </>
   )
 }
 

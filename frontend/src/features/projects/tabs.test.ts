@@ -86,7 +86,7 @@ describe('tabPath', () => {
   it('puts a project tab under the project', () => {
     expect(tabPath('acme', 'overview', 'launch')).toBe('/w/acme/p/launch')
     expect(tabPath('acme', 'review', 'launch')).toBe('/w/acme/p/launch/review')
-    expect(tabPath('acme', 'settings', 'launch')).toBe('/w/acme/p/launch/settings')
+    expect(tabPath('acme', 'settings', 'launch')).toBe('/settings/w/acme/p/launch')
   })
 
   it('keeps the workspace-wide tools at their addresses', () => {

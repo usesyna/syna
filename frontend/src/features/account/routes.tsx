@@ -1,37 +1,15 @@
 import type { FeatureRoutes } from '@/app/featureRoutes'
 
+const toSettings = {
+  lazy: async () => ({
+    Component: (await import('@/features/settings/redirects')).ToSettings,
+  }),
+}
+
+/** The account pages live in Settings, under You: the old addresses lead there. */
 export default {
   shell: [
-    {
-      path: '/account',
-      lazy: async () => ({ Component: (await import('./AccountLayout')).AccountLayout }),
-      children: [
-        {
-          index: true,
-          lazy: async () => ({ Component: (await import('./ProfilePage')).ProfilePage }),
-        },
-        {
-          path: 'security',
-          lazy: async () => ({ Component: (await import('./SecurityPage')).SecurityPage }),
-        },
-        {
-          path: 'capture',
-          lazy: async () => ({
-            Component: (await import('@/features/capture/CapturePage')).CapturePage,
-          }),
-        },
-        {
-          path: 'notifications',
-          lazy: async () => ({
-            Component: (await import('@/features/notifications/settings/NotificationSettingsPage'))
-              .NotificationSettingsPage,
-          }),
-        },
-        {
-          path: 'tokens',
-          lazy: async () => ({ Component: (await import('./TokensPage')).TokensPage }),
-        },
-      ],
-    },
+    { path: '/account', ...toSettings },
+    { path: '/account/:section', ...toSettings },
   ],
 } satisfies FeatureRoutes

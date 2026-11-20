@@ -62,6 +62,7 @@ export function workspaceTabs(
 /** Where a tab lives: under the project, or at the workspace-wide address of the tool. */
 export function tabPath(workspace: string, tab: ScopeTab, project?: string): string {
   if (project) {
+    if (tab === 'settings') return paths.projectSettings(workspace, project)
     return tab === 'overview'
       ? paths.project(workspace, project)
       : paths.projectTab(workspace, project, tab)

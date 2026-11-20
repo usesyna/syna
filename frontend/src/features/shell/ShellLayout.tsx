@@ -15,7 +15,7 @@ import type { ComponentProps } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Outlet, useLocation, useNavigate, useParams } from 'react-router'
 import { errorMessage } from '@/api/errors'
-import { hasCapability, isAdminRole, useInstance, useMe, useProjects } from '@/api/hooks'
+import { isAdminRole, useInstance, useMe, useProjects } from '@/api/hooks'
 import type { Workspace } from '@/api/hooks'
 import { useSignOut } from '@/api/session'
 import { Avatar } from '@/components/ui/Avatar'
@@ -62,6 +62,9 @@ import { WhiteboardRows } from '@/features/whiteboards/tree/WhiteboardRows'
 import { useWhiteboardCreator } from '@/features/whiteboards/useWhiteboardActions'
 import { useWhiteboardCommands } from '@/features/whiteboards/useWhiteboardCommands'
 import { paths, rememberWorkspace } from '@/lib/paths'
+import { rememberRecentWorkspace } from '@/features/settings/shell/memory'
+import { SettingsSidebar } from '@/features/settings/shell/SettingsIndex'
+import { useSettingsShortcut } from '@/features/settings/shell/shortcut'
 import { useToast } from '@/lib/toast'
 import { PHONE, useMediaQuery } from '@/lib/useMediaQuery'
 import { AppShell } from './AppShell'
@@ -128,8 +131,12 @@ export function ShellLayout() {
   const unknownWorkspace = Boolean(slug) && !fromUrl
 
   useEffect(() => {
-    if (fromUrl) rememberWorkspace(fromUrl.slug)
+    if (!fromUrl) return
+    rememberWorkspace(fromUrl.slug)
+    rememberRecentWorkspace(fromUrl.slug)
   }, [fromUrl])
+  const inSettings = pathname === '/settings' || pathname.startsWith('/settings/')
+  const openSettings = useSettingsShortcut()
 
   const workspaceName = workspace ? label(workspace) : t('app.name')
   useEffect(() => {
@@ -363,24 +370,15 @@ export function ShellLayout() {
     },
   ]
 
-  // The account row in the sidebar, and its sheet on a phone.
-  const manager = isAdminRole(workspace.role)
-  const member = !guest && !manager
+  // The account row in the sidebar, and its sheet on a phone. Settings, one place for
+  // everyone (⌘,), opens on the settings of where the person is.
   const account = {
     user: {
       name: me.user.name,
       userId: me.user.id,
       role: isPersonal ? me.user.email : t(`roles.${workspace.role}`),
     },
-    onOpenAccount: () => void navigate(paths.account),
-    // Owners and admins manage the settings; every other member finds the people of the
-    // workspace and connecting an agent, two plain pages, by name.
-    onOpenSettings: manager ? () => void navigate(paths.settings(ws)) : undefined,
-    onOpenPeople: member && !isPersonal ? () => void navigate(paths.people(ws)) : undefined,
-    onOpenAgents:
-      member && hasCapability(instance.data, 'mcp')
-        ? () => void navigate(paths.connectAgent(ws))
-        : undefined,
+    onOpenSettings: openSettings,
     onSignOut: doSignOut,
   }
 
@@ -401,41 +399,45 @@ export function ShellLayout() {
             sidebarCollapsed={sidebarCollapsed}
             onSidebarCollapsedChange={setSidebarCollapsed}
             sidebar={
-              <Sidebar
-                workspace={{ id: workspace.id, name: workspaceName, icon: workspace.icon }}
-                workspaces={workspaces.map((item) => ({
-                  id: item.id,
-                  name: label(item),
-                  icon: item.icon,
-                }))}
-                onWorkspaceSelect={(id) => {
-                  const target = workspaces.find((item) => item.id === id)
-                  if (target) void navigate(paths.workspace(target.slug))
-                }}
-                onCreateWorkspace={() => setCreatingWorkspace(true)}
-                nav={nav}
-                conversations={
-                  withConversations ? <ConversationsSection workspace={workspace} /> : undefined
-                }
-                favourites={
-                  favourites?.list?.length || favourites?.failed ? (
-                    <FavouritesSection workspace={workspace} />
-                  ) : undefined
-                }
-                allProjects={{
-                  href: placePaths.allProjects(ws),
-                  current: isAllProjectsCurrent(pathname, ws),
-                  count: reviews ? reviewCount : undefined,
-                }}
-                projects={sidebarProjects}
-                onCreateProject={
-                  isAdminRole(workspace.role) ? () => setCreatingProject(true) : undefined
-                }
-                projectsLoading={projects.isPending}
-                conversationsOnly={guest}
-                {...account}
-                more={<MoreGroup workspaceSlug={ws} />}
-              />
+              inSettings ? (
+                <SettingsSidebar appWorkspace={workspace} />
+              ) : (
+                <Sidebar
+                  workspace={{ id: workspace.id, name: workspaceName, icon: workspace.icon }}
+                  workspaces={workspaces.map((item) => ({
+                    id: item.id,
+                    name: label(item),
+                    icon: item.icon,
+                  }))}
+                  onWorkspaceSelect={(id) => {
+                    const target = workspaces.find((item) => item.id === id)
+                    if (target) void navigate(paths.workspace(target.slug))
+                  }}
+                  onCreateWorkspace={() => setCreatingWorkspace(true)}
+                  nav={nav}
+                  conversations={
+                    withConversations ? <ConversationsSection workspace={workspace} /> : undefined
+                  }
+                  favourites={
+                    favourites?.list?.length || favourites?.failed ? (
+                      <FavouritesSection workspace={workspace} />
+                    ) : undefined
+                  }
+                  allProjects={{
+                    href: placePaths.allProjects(ws),
+                    current: isAllProjectsCurrent(pathname, ws),
+                    count: reviews ? reviewCount : undefined,
+                  }}
+                  projects={sidebarProjects}
+                  onCreateProject={
+                    isAdminRole(workspace.role) ? () => setCreatingProject(true) : undefined
+                  }
+                  projectsLoading={projects.isPending}
+                  conversationsOnly={guest}
+                  {...account}
+                  more={<MoreGroup workspaceSlug={ws} />}
+                />
+              )
             }
             topBar={
               <TopBar
