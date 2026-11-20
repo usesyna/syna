@@ -28,6 +28,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from syna_connector_sdk import Capability, Connector, Estimate, Resource, Target
 
 from syna import events, jobs, permissions
+from syna.audiences.preview import project_readers
 from syna.audiences.service import create_audience
 from syna.config import get_settings
 from syna.connections import engine, registry, tasks
@@ -57,7 +58,7 @@ from syna.memory import service as memory
 from syna.memory.errors import ItemNotFound
 from syna.memory.models import MemoryItem
 from syna.permissions import Principal, ProjectAccess, Role
-from syna.workspaces.models import ConfidentialityLevel, Project
+from syna.workspaces.models import Project
 from syna.workspaces.service import ensure_level_exists
 
 __all__ = [
@@ -556,49 +557,30 @@ async def preview_audience(
     project_id = project_id or connection.project_id
     level_rank = connection.level_rank if level_rank is None else level_rank
     private = (connection.audience_id is not None) if private is None else private
-    overview = permissions.workspace_access_overview(connection.workspace_id).subquery()
-    rows = (
-        await session.execute(
-            select(overview.c.user_id, overview.c.role, overview.c.clearance_rank).where(
-                overview.c.project_id == project_id
-            )
-        )
-    ).all()
-    if private:
-        rows = [row for row in rows if row.user_id == connection.owner_id]
-    names = dict(
-        (
-            await session.execute(
-                select(ConfidentialityLevel.rank, ConfidentialityLevel.name).where(
-                    ConfidentialityLevel.workspace_id == connection.workspace_id
-                )
-            )
-        ).all()
+    readers = await project_readers(
+        session,
+        connection.workspace_id,
+        project_id,
+        level_rank,
+        among={connection.owner_id} if private else None,
     )
-    top = max(names)
-    readers = [row for row in rows if row.clearance_rank >= level_rank]
-    by_role = Counter(str(row.role) for row in readers)
-    by_clearance = Counter(
-        None if row.clearance_rank == permissions.UNLIMITED_CLEARANCE else row.clearance_rank
-        for row in readers
-    )
-    restricted = sum(1 for row in rows if row.clearance_rank >= top)
     return AudiencePreview(
         project_id=project_id,
         level_rank=level_rank,
         private=private,
-        total=len(readers),
-        by_role=dict(by_role),
-        by_clearance=[
-            (rank, names.get(rank, "Unlimited") if rank is not None else "Unlimited", count)
-            for rank, count in sorted(
-                by_clearance.items(), key=lambda entry: (entry[0] is None, entry[0] or 0)
-            )
-        ],
-        top_level_rank=top,
-        top_level_name=names[top],
-        restricted_total=restricted,
-        sentence=_audience_sentence(private, len(readers), by_role, names[top], restricted),
+        total=readers.total,
+        by_role=readers.by_role,
+        by_clearance=readers.by_clearance,
+        top_level_rank=readers.top_level_rank,
+        top_level_name=readers.top_level_name,
+        restricted_total=readers.restricted_total,
+        sentence=_audience_sentence(
+            private,
+            readers.total,
+            readers.by_role,
+            readers.top_level_name,
+            readers.restricted_total,
+        ),
     )
 
 
@@ -607,7 +589,7 @@ def _people(count: int) -> str:
 
 
 def _audience_sentence(
-    private: bool, total: int, by_role: Counter, top_name: str, restricted: int
+    private: bool, total: int, by_role: Mapping[str, int], top_name: str, restricted: int
 ) -> str:
     if private:
         if total:
