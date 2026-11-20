@@ -37,6 +37,7 @@ from syna.storage.models import Attachment
 from .ask_support import CHAT_MODEL, FAST_MODEL, FakeChat, ask_stream, install_models, sse
 from .conftest import Actor, Api, World
 from .database_support import add_property, create_database, create_row, update_row
+from .messaging import create_channel, post
 from .search_support import note, run_jobs
 from .test_pages import create as create_page
 from .test_pages import write as write_page
@@ -868,6 +869,40 @@ async def test_a_search_hit_counts_at_the_level_it_was_found_at(
     monkeypatch.setattr(mcp_invoke, "invoke", then_lowered)
 
     await _left_out(agent, world.admin, world.acme, ("search", {"query": "acquisition"}))
+
+    assert "Northwind" not in json.dumps(agent.requests)
+
+
+async def test_a_message_found_counts_at_the_level_its_conversation_had_then(
+    world: World, agent: ScriptedAgent, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A message of a channel above the ceiling is left out, even when the channel is lowered
+    and the message emptied right after it was found."""
+    from syna.mcp import conversations as mcp_conversations
+    from syna.messaging.models import Conversation, Message
+
+    channel = await create_channel(world.admin, world.general, "deals", level_rank=20)
+    message = await post(world.admin, channel, "Northwind acquisition planned")
+    await _ceiling(world)
+    original = mcp_conversations.search_conversations
+
+    async def then_lowered(*args, **kwargs):
+        found = await original(*args, **kwargs)
+        async with SessionLocal() as session:
+            await session.execute(
+                update(Conversation)
+                .where(Conversation.id == uuid.UUID(channel["id"]))
+                .values(level_rank=0)
+            )
+            await session.execute(
+                update(Message).where(Message.id == uuid.UUID(message["id"])).values(body="")
+            )
+            await session.commit()
+        return found
+
+    monkeypatch.setattr(mcp_conversations, "search_conversations", then_lowered)
+
+    await _left_out(agent, world.admin, world.acme, ("search_messages", {"query": "acquisition"}))
 
     assert "Northwind" not in json.dumps(agent.requests)
 
