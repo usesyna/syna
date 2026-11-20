@@ -232,7 +232,8 @@
     "addFact": "Aggiungi come fatto",
     "failed": "Non è stato possibile salvare questa risposta",
     "unavailable": "Questa risposta si basa su contenuti che non puoi più leggere per intero.",
-    "refused": "Non può andare lì senza far leggere a più persone ciò da cui è stata scritta la risposta."
+    "refused": "Non può andare lì senza far leggere a più persone ciò da cui è stata scritta la risposta.",
+    "provenanceUnknown": "Questa risposta è stata salvata prima che Syna tenesse traccia di chi poteva leggerne le fonti. Fai di nuovo la domanda per salvare la nuova risposta."
   },
   "sources": {
     "title": "Fonti",

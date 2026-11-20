@@ -388,6 +388,9 @@ class AgentTurn:
     model: str | None = None
     sent_rank: int = 0
     history_rank: int = 0
+    # An earlier answer given to the model was saved before where its sources were read was
+    # kept: neither is this turn's (``AskResult.provenance`` None).
+    provenance_unknown: bool = False
     # The text of the current round shown so far, for a stopped turn.
     written: str = ""
 
@@ -407,7 +410,7 @@ class AgentTurn:
             "ceiling_limited": self.ceiling_limited,
             "model": self.model,
             "steps": tuple(self.steps),
-            "provenance": tuple(self.held.dump()),
+            "provenance": None if self.provenance_unknown else tuple(self.held.dump()),
         }
 
     def _withheld(self) -> AskResult:
@@ -505,6 +508,7 @@ class AgentTurn:
             for source in marked(read, private).sources.values():
                 self.held.note(source)
             self.history_rank = max(self.history_rank, turn.level_rank, sendable.level_rank)
+            self.provenance_unknown = self.provenance_unknown or turn.provenance is None
             lines.append(f"Answer: {_CITATIONS.sub('', turn.answer).strip()}")
         return lines
 

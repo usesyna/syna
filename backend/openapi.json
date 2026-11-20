@@ -27967,7 +27967,7 @@
     },
     "/api/v1/ask/conversations/{conversation_id}/turns/{turn_id}/actions": {
       "post": {
-        "description": "Save an answer as a page, create a task or add it as a fact: a proposal, confirmed\nwith `/apply` like those of the assistant. It takes at least the highest level of what\nthe answer was written from and never goes where more people would read it. A browser\nsession only (403 `auth.session_required`).\n\nRefusals: 409 `ask.answer_unavailable` (not an answer, or one the asker no longer reads\nentirely), 422 `ask.action_invalid` (`params.field`), `ask.action_refused` (`params.code`:\nthe target cannot be written, or would widen who read the sources when the answer was\nwritten; `ask.answer_audience_unknown`: an answer saved before that was kept, whose\nsources are now outside the scope of its conversation).",
+        "description": "Save an answer as a page, create a task or add it as a fact: a proposal, confirmed\nwith `/apply` like those of the assistant. It takes at least the highest level of what\nthe answer was written from and never goes where more people would read it. A browser\nsession only (403 `auth.session_required`).\n\nRefusals: 409 `ask.answer_unavailable` (not an answer, or one the asker no longer reads\nentirely), `ask.answer_provenance_unknown` (an answer saved before where its sources were\nread was kept with it, or a follow-up written from one), 422 `ask.action_invalid`\n(`params.field`), `ask.action_refused` (`params.code`: the target cannot be written, or\nwould widen who read the sources when the answer was written).",
         "operationId": "act_on_ask_answer",
         "parameters": [
           {

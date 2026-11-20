@@ -632,14 +632,17 @@ def _read(
     passages: Sequence[RetrievedChunk],
     query: _Query,
     history: Sequence[HistoryTurn],
-) -> tuple[dict[str, Any], ...]:
+) -> tuple[dict[str, Any], ...] | None:
     """Where what the model is given was when it was read, right before the call: the
     passages and the items of the earlier answers a follow-up was written from, those as
-    their own turns kept them too (a source keeps where it was first read)."""
+    their own turns kept them too (a source keeps where it was first read). None when one
+    of those turns did not keep it: neither can this one."""
     read = Provenance()
     used = set(query.items)
     for turn in history:
-        if turn.answer and turn.provenance and used and set(turn.item_ids) <= used:
+        if turn.answer and used and set(turn.item_ids) <= used:
+            if turn.provenance is None:
+                return None
             for source in Provenance.load(turn.provenance).sources.values():
                 read.note(source)
     for item_id in dict.fromkeys([*(passage.item_id for passage in passages), *query.items]):
@@ -669,7 +672,7 @@ async def _generate(
     answerer: _Answerer,
     ceiling_limited: bool,
     user_id: uuid.UUID | None,
-    read: tuple[dict[str, Any], ...] = (),
+    read: tuple[dict[str, Any], ...] | None = (),
 ) -> AsyncIterator[str | AskResult]:
     sources = _numbered(answerer.passages)
     level_rank = max(source.passage.level_rank for source in sources)

@@ -1387,36 +1387,13 @@ def _action_invalid(field_name: str, message: str) -> ApiError:
     )
 
 
-async def _as_read_before(
-    session: AsyncSession,
-    principal: Principal,
-    conversation: AskConversation,
-    provenance: Provenance,
-) -> Provenance:
-    """The sources of a turn saved before where they were read was kept with it, as they
-    are now (at no lower level than the answer was written from): only while none of them
-    is outside the scope the conversation reads (its workspace, its project), so that their
-    audience now is no wider than the narrowest one known of then. Their projects private
-    now are marked as read while private."""
-    beyond = [
-        source
-        for source in provenance.sources.values()
-        if (
-            conversation.workspace_id is not None
-            and source.workspace_id != conversation.workspace_id
-        )
-        or (conversation.project_id is not None and source.project_id != conversation.project_id)
-    ]
-    if beyond:
-        raise ApiError(
-            status.HTTP_422_UNPROCESSABLE_CONTENT,
-            "ask.action_refused",
-            "This answer was saved before where its sources were read was kept with it, and "
-            "some of them are now outside what the conversation was asked about: ask again to "
-            "save the new answer.",
-            params={"code": "ask.answer_audience_unknown", "reason": "unknown"},
-        )
-    return marked(provenance, await private_projects(session, principal.user_id))
+def _provenance_unknown() -> ApiError:
+    return ApiError(
+        status.HTTP_409_CONFLICT,
+        "ask.answer_provenance_unknown",
+        "This answer was saved before where its sources were read was kept with it: ask "
+        "again to save the new answer",
+    )
 
 
 async def from_answer(
@@ -1435,15 +1412,15 @@ async def from_answer(
     (``turn.level_rank``), whatever was lowered or opened since. A refusal of the write is
     422 ``ask.action_refused``.
 
-    A turn saved before that was kept (``provenance`` null) is judged by where its sources
-    are now, marked with the projects private now, only while each of them is still within
-    the scope of the conversation it was asked in (its workspace, its project): otherwise
-    nobody can tell how far it was read, and it is refused with 422 ``ask.action_refused``
-    (``params.code`` ``ask.answer_audience_unknown``)."""
+    A turn saved before that was kept, or written from such a turn (``provenance`` null):
+    nobody can tell how far what it was written from was read, and it is refused with 409
+    ``ask.answer_provenance_unknown``."""
     _require_session(principal)
     conversation, turn = await conversations.get_turn(session, principal, conversation_id, turn_id)
     if turn.outcome != "answered" or not turn.answer or turn.workspace_id is None:
         raise _unavailable_answer()
+    if turn.provenance is None:
+        raise _provenance_unknown()
     narrowed = dataclasses.replace(principal, workspace_id=turn.workspace_id)
     ids = {*turn.item_ids, *(uuid.UUID(source["item_id"]) for source in turn.sources)}
     rows = await readable_by_id(session, narrowed, ids)
@@ -1451,7 +1428,7 @@ async def from_answer(
         raise _unavailable_answer()
     # Each source as it was read when the answer was written; read again since, it never
     # counts as more widely readable than then (``Provenance.note``).
-    provenance = Provenance.load(turn.provenance or ())
+    provenance = Provenance.load(turn.provenance)
     provenance.add(*rows.values())
     written_at = turn.level_rank or 0
     for source in list(provenance.sources.values()):
@@ -1461,8 +1438,6 @@ async def from_answer(
             provenance.note(
                 dataclasses.replace(source, level_rank=max(source.level_rank, written_at))
             )
-    if turn.provenance is None:
-        provenance = await _as_read_before(session, narrowed, conversation, provenance)
     sources = [
         (source["number"], rows[uuid.UUID(source["item_id"])])
         for source in sorted(turn.sources, key=lambda source: source["number"])
