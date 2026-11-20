@@ -273,7 +273,7 @@ async def test_entries_naming_a_page_purged_since_say_nothing_to_who_could_not_r
 NAMES_NO_CONTENT = {
     "action", "added", "allowed_domains", "api_key", "archive", "attachments",
     "audience_after", "audience_before", "audience_id", "auth", "bot_id", "bot_user_id",
-    "cause", "changed", "changes", "channels", "clearance_rank", "client_name", "code",
+    "cause", "changed", "changes", "decision", "channels", "clearance_rank", "client_name", "code",
     "columns", "connector", "conversation_id", "converted", "count", "created_at",
     "default_level_rank",
     "degraded", "detail", "edited", "elements", "email", "embeddings", "enabled", "ended_sessions",
