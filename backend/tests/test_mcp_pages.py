@@ -5,14 +5,16 @@ import uuid
 
 import pytest
 
+from syna.mcp import pages as pages_tools
 from syna.mcp.server import rate_limit
 
 from .conftest import Actor, Api, World
 from .mcp_support import call, connect, ok
+from .test_mcp_conversations import revoke
 from .test_whiteboards_nesting import page
 
 READ_TOOLS: set[str] = set()
-WRITE_TOOLS = {"set_page_icon"}
+WRITE_TOOLS = {"set_page_icon", "move_page"}
 
 
 @pytest.fixture(autouse=True)
@@ -101,37 +103,210 @@ async def test_the_emoji_of_the_picker_are_accepted(api: Api, world: World, icon
     assert done.data["page"]["icon"] == icon
 
 
+# --- Moving -------------------------------------------------------------------
+
+
+async def titles(actor: Actor, url: str) -> list[str]:
+    response = await actor.client.get(url)
+    assert response.status_code == 200, response.text
+    return [node["title"] for node in response.json()]
+
+
+async def test_pages_are_moved_reordered_and_audited(api: Api, world: World) -> None:
+    a, b, c = [await page(world.editor, world.general, title, level_rank=0) for title in "ABC"]
+    roots = f"/projects/{world.general}/pages"
+    async with connect(await token(api, world.editor)) as client:
+        first = await ok(client, "move_page", id=c["id"], before_id=a["id"])
+        listed = await ok(client, "list_pages", project_id=world.general)
+        await ok(client, "move_page", id=c["id"])
+        under = await ok(client, "move_page", id=a["id"], parent_id=b["id"])
+        children = await ok(client, "list_pages", parent_id=b["id"])
+        not_a_sibling = await call(client, "move_page", id=c["id"], before_id=a["id"])
+        inside = await call(client, "move_page", id=b["id"], parent_id=a["id"])
+        itself = await call(client, "move_page", id=b["id"], parent_id=b["id"])
+    assert first.data["page"]["parent_id"] is None
+    assert [(n["title"], n["order"]) for n in listed.data["pages"]] == [
+        ("C", 0),
+        ("A", 1),
+        ("B", 2),
+    ]
+    assert await titles(world.editor, roots) == ["B", "C"]
+    assert under.data["page"]["parent_id"] == b["id"]
+    assert [n["title"] for n in children.data["pages"]] == ["A"]
+    assert not_a_sibling.error["code"] == inside.error["code"] == itself.error["code"]
+    assert not_a_sibling.error["code"] == "request.conflict"
+    events = await api.audit(world.owner, world.acme, action="mcp.write")
+    assert [(e["metadata"]["tool"], e["target_id"]) for e in reversed(events)] == [
+        ("move_page", c["id"]),
+        ("move_page", c["id"]),
+        ("move_page", a["id"]),
+    ]
+    assert all(e["metadata"]["token_id"] for e in events)
+    # Titles are content: never in the audit metadata.
+    assert not {"A", "B", "C"} & {str(v) for e in events for v in e["metadata"].values()}
+
+
+async def test_a_page_moved_under_a_more_confidential_one_takes_its_level(
+    api: Api, world: World
+) -> None:
+    notes = await page(world.owner, world.general, "Notes", level_rank=0)
+    vault = await page(world.owner, world.general, "Vault", level_rank=20)
+    async with connect(await token(api, world.owner)) as client:
+        moved = await ok(client, "move_page", id=notes["id"], parent_id=vault["id"])
+    assert moved.data["page"]["level"]["rank"] == 20
+    assert (await world.owner.client.get(f"/pages/{notes['id']}")).json()["level_rank"] == 20
+
+
+async def test_a_row_stays_in_its_database(api: Api, world: World) -> None:
+    from .database_support import create_database, create_row
+
+    database = await create_database(world.owner, world.general, "Pumps", level_rank=0)
+    row = await create_row(world.owner, database, "Pump A")
+    async with connect(await token(api, world.owner)) as client:
+        refused = await call(client, "move_page", id=row["id"])
+    assert refused.error["code"] == "request.conflict"
+
+
+async def test_a_move_to_another_project_follows_the_api(api: Api, world: World) -> None:
+    lab = await api.create_project(world.owner, world.acme, "Lab")
+    idea = await page(world.owner, world.general, "Idea", level_rank=10)
+    detail = await page(world.owner, world.general, "Detail", level_rank=10, parent_id=idea["id"])
+    async with connect(await token(api, world.owner)) as client:
+        moved = await ok(client, "move_page", id=idea["id"], project_id=lab["id"])
+        elsewhere = await call(client, "move_page", id=idea["id"], project_id=world.other_general)
+    assert moved.data["page"]["project"]["id"] == lab["id"]
+    assert (await world.owner.client.get(f"/pages/{detail['id']}")).json()["project_id"] == lab[
+        "id"
+    ]
+    assert elsewhere.error["code"] == "request.conflict"
+    assert "another workspace" in elsewhere.error["message"]
+
+
+async def test_a_move_that_widens_the_audience_is_left_to_a_person(api: Api, world: World) -> None:
+    root = await page(world.owner, world.secret, "Plans", level_rank=10)
+    await page(world.owner, world.secret, "Numbers", parent_id=root["id"], level_rank=20)
+    rest, created = await api.token(world.owner)
+    into_general = {"project_id": world.general, "parent_id": None}
+    by_api = await rest.post(f"/pages/{root['id']}/move", json=into_general)
+    confirmed = await rest.post(
+        f"/pages/{root['id']}/move", json={**into_general, "confirm_widening": True}
+    )
+    async with connect(created["token"]) as client:
+        refused = await call(client, "move_page", id=root["id"], project_id=world.general)
+        tools = {tool.name: tool for tool in (await client.list_tools()).tools}
+        # Moving to a project with fewer readers widens nothing.
+        general_root = await page(world.owner, world.general, "Open", level_rank=10)
+        narrowed = await ok(client, "move_page", id=general_root["id"], project_id=world.secret)
+    assert by_api.status_code == 409
+    assert confirmed.json()["code"] == "auth.session_required"
+    assert refused.error["code"] == by_api.json()["code"]
+    assert refused.error["code"] == "page.widening_confirmation_required"
+    assert refused.error["params"]["move_change"] == by_api.json()["params"]["move_change"]
+    assert refused.error["params"]["move_change"]["widening"] is True
+    assert narrowed.data["page"]["project"]["id"] == world.secret
+    # Nothing that changes who reads a page is offered.
+    assert "confirm_widening" not in tools["move_page"].input_schema["properties"]
+    assert "dry_run" not in tools["move_page"].input_schema["properties"]
+    assert (await world.owner.client.get(f"/pages/{root['id']}")).json()["project_id"] == (
+        world.secret
+    )
+
+
 # --- Scope --------------------------------------------------------------------
 
+# Each write tool: its arguments for a page, and the request of the API that does the same.
+WRITES = {
+    "set_page_icon": (
+        lambda page_id: {"id": page_id, "icon": "📄"},
+        "patch",
+        "/pages/{}",
+        {"icon": "📄"},
+    ),
+    "move_page": (lambda page_id: {"id": page_id}, "post", "/pages/{}/move", {"parent_id": None}),
+}
 
-async def test_what_is_out_of_reach_cannot_be_changed(api: Api, world: World) -> None:
-    """A page of a project the token is not limited to, one above its level cap, and one that
-    does not exist all answer alike."""
+
+async def scope_pages(world: World, name: str) -> tuple[dict, dict]:
+    """A page of General at level 10 and one of Secret at level 0, in the state the tool needs."""
     internal = await page(world.owner, world.general, "Roadmap", level_rank=10)
     secret = await page(world.owner, world.secret, "Payroll", level_rank=0)
-    missing = str(uuid.uuid4())
+    if name == "restore_page":
+        for sample in (internal, secret):
+            assert (await world.owner.client.delete(f"/pages/{sample['id']}")).status_code == 204
+    return internal, secret
+
+
+@pytest.mark.parametrize("name", sorted(WRITES))
+async def test_what_is_out_of_reach_cannot_be_changed(api: Api, world: World, name: str) -> None:
+    """A page of a project the token is not limited to, one above its level cap, one of a
+    project nobody reaches and one that does not exist all answer alike."""
+    internal, secret = await scope_pages(world, name)
+    arguments = WRITES[name][0]
     capped = await token(api, world.editor, max_level_rank=0)
     limited = await token(api, world.owner, project_ids=[world.secret])
     async with connect(await token(api, world.editor)) as client:
-        baseline = (await call(client, "set_page_icon", id=missing, icon="📄")).error
-        hidden = await call(client, "set_page_icon", id=secret["id"], icon="📄")
+        baseline = (await call(client, name, **arguments(str(uuid.uuid4())))).error
+        hidden = await call(client, name, **arguments(secret["id"]))
     async with connect(capped) as client:
-        above_cap = await call(client, "set_page_icon", id=internal["id"], icon="📄")
+        above_cap = await call(client, name, **arguments(internal["id"]))
     async with connect(limited) as client:
-        outside = await call(client, "set_page_icon", id=internal["id"], icon="📄")
-        inside = await ok(client, "set_page_icon", id=secret["id"], icon="📄")
+        outside = await call(client, name, **arguments(internal["id"]))
+        inside = await call(client, name, **arguments(secret["id"]))
     assert baseline["code"] == "page.not_found"
     assert hidden.error == above_cap.error == outside.error == baseline
-    assert inside.data["page"]["icon"] == "📄"
-    assert (await world.owner.client.get(f"/pages/{internal['id']}")).json()["icon"] is None
+    assert not inside.is_error, inside.text
 
 
-async def test_a_viewer_is_refused_like_the_api_refuses_them(api: Api, world: World) -> None:
-    sample = await page(world.owner, world.general, "Handbook", level_rank=0)
+@pytest.mark.parametrize("name", sorted(WRITES))
+async def test_a_viewer_is_refused_like_the_api_refuses_them(
+    api: Api, world: World, name: str
+) -> None:
+    arguments, method, path, body = WRITES[name]
     rest, created = await api.token(world.viewer)
-    response = await rest.patch(f"/pages/{sample['id']}", json={"icon": "📄"})
+    sample = await page(world.owner, world.general, "Open", level_rank=0)
+    if name == "restore_page":
+        assert (await world.owner.client.delete(f"/pages/{sample['id']}")).status_code == 204
+    response = await rest.request(method, path.format(sample["id"]), json=body)
     async with connect(created["token"]) as client:
-        refused = await call(client, "set_page_icon", id=sample["id"], icon="📄")
+        refused = await call(client, name, **arguments(sample["id"]))
     assert response.status_code == 403
     assert refused.error["code"] == response.json()["code"] == "permission.role_required"
-    assert (await world.owner.client.get(f"/pages/{sample['id']}")).json()["icon"] is None
+    stored = (await world.owner.client.get(f"/pages/{sample['id']}")).json()
+    assert (stored["icon"], stored["parent_id"]) == (None, None)
+
+
+# --- A token revoked while the call runs ----------------------------------------
+
+
+async def test_a_token_revoked_during_a_write_changes_nothing(
+    api: Api, world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Every write ends with the audit entry, where the call is checked again: a token
+    revoked before that rolls back what the call did, whichever tool it is."""
+    parent = await page(world.owner, world.general, "Parent", level_rank=0)
+    sample = await page(world.owner, world.general, "Handbook", level_rank=0)
+    current: dict = {}
+    audit = pages_tools._audit_write
+
+    async def revoked_meanwhile(*args, **kwargs):
+        await revoke(current["id"])
+        return await audit(*args, **kwargs)
+
+    monkeypatch.setattr(pages_tools, "_audit_write", revoked_meanwhile)
+    before = {
+        p["id"]: (await world.owner.client.get(f"/pages/{p['id']}")).json()
+        for p in (parent, sample)
+    }
+    attempts = {
+        "set_page_icon": {"id": sample["id"], "icon": "📄"},
+        "move_page": {"id": sample["id"], "parent_id": parent["id"]},
+    }
+    for name, arguments in attempts.items():
+        _, current = await api.token(world.editor)
+        async with connect(current["token"]) as client:
+            await client.list_tools()
+            late = await call(client, name, **arguments)
+        assert late.error["code"] == "auth.token_revoked", name
+    for page_id, stored in before.items():
+        assert (await world.owner.client.get(f"/pages/{page_id}")).json() == stored
+    assert await api.audit(world.owner, world.acme, action="mcp.write") == []

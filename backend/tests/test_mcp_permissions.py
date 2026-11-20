@@ -271,6 +271,7 @@ INTERNAL_TOOLS = {
     "create_page",
     "update_page",
     "set_page_icon",
+    "move_page",
     # Syna's own databases.
     "list_databases",
     "get_database",

@@ -87,3 +87,70 @@ async def set_page_icon(call: Call, args: SetPageIcon) -> Outcome:
         f"{'Set the icon of' if args.icon else 'Removed the icon of'} the page: "
         f"{_page_line(page, names)}",
     )
+
+
+# --- Moving --------------------------------------------------------------------
+
+
+class MovePage(Arguments):
+    id: Id
+    parent_id: Id | None = Field(
+        default=None,
+        description=(
+            "The page to put it under, in the target project. Omit it for the top level: to "
+            "reorder a sub-page among its siblings, give its current parent again."
+        ),
+    )
+    project_id: Id | None = Field(
+        default=None, description="Another project of the same workspace. Omit to stay."
+    )
+    before_id: Id | None = Field(
+        default=None,
+        description=(
+            "The sibling (a page, or a whiteboard under the parent) to place it before. Omit to "
+            "place it last."
+        ),
+    )
+
+
+@tool(
+    "move_page",
+    MovePage,
+    target="page",
+    writes=True,
+    description=(
+        "Move a page with its sub-pages under another page or to the top level, in its project "
+        "or another one of the workspace where you can write, or reorder it among its siblings "
+        "(before_id). Under a more confidential page it takes the page's level. A move to "
+        "another project that lets more people read the page or its sub-pages is refused with "
+        "page.widening_confirmation_required: only a person can confirm it, in Syna. A row "
+        "stays in its database."
+    ),
+)
+async def move_page(call: Call, args: MovePage) -> Outcome:
+    found = await service.get_page(
+        call.session, call.principal, args.id, Role.EDITOR, in_trash=False
+    )
+    origin = (found.page.project_id, found.page.parent_id)
+    affected, _ = await service.move_page(
+        call.session,
+        call.principal,
+        found,
+        project_id=args.project_id,
+        parent_id=args.parent_id,
+        before_id=args.before_id,
+    )
+    _recheck_after_commit(call, affected)
+    await _audit_write(
+        call,
+        workspace_id=found.page.workspace_id,
+        target_type="page",
+        target_id=args.id,
+        from_project_id=origin[0],
+        from_parent_page_id=origin[1],
+    )
+    page = await _fresh(call, args.id)
+    names = await _names(call, page)
+    return Outcome(
+        {"page": _page_summary(page, names)}, f"Moved the page: {_page_line(page, names)}"
+    )
