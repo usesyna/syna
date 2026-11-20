@@ -85,6 +85,10 @@ class Page(Base):
             name="fk_pages_level",
         ),
         CheckConstraint("parent_id <> id", name="not_own_parent"),
+        CheckConstraint(
+            "cover_token IS NULL OR cover_attachment_id IS NULL", name="cover_one_kind"
+        ),
+        CheckConstraint("cover_offset BETWEEN 0 AND 100", name="cover_offset_range"),
         Index(None, "project_id", "parent_id", "position"),
         Index(None, "trashed_at", postgresql_where=text("trashed_at IS NOT NULL")),
         Index(
@@ -103,6 +107,15 @@ class Page(Base):
     icon: Mapped[str | None] = mapped_column(String(64))
     # Shown across the whole window instead of the reading column; chosen by editors.
     full_width: Mapped[bool] = mapped_column(server_default=text("false"))
+    # The cover of a doc page: an image (an attachment owned by the page, which follows it into
+    # the trash, to another project, to another level and out of existence) or the name of a
+    # built-in colour (``CoverToken`` in the schemas, drawn by the client). Neither: no cover.
+    cover_attachment_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("attachments.id", ondelete="SET NULL")
+    )
+    cover_token: Mapped[str | None] = mapped_column(String(32))
+    # Where an image cover sits in its frame, from the top (0) to the bottom (100).
+    cover_offset: Mapped[int] = mapped_column(Integer, server_default=text("50"))
     level_rank: Mapped[int] = mapped_column(Integer)
     # Order among siblings; ties are broken by id.
     position: Mapped[int] = mapped_column(Integer, server_default=text("0"))

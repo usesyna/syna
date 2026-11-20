@@ -4,7 +4,7 @@ import uuid
 from collections.abc import Awaitable, Callable
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Query, WebSocket, status
+from fastapi import APIRouter, Depends, HTTPException, Query, UploadFile, WebSocket, status
 from pycrdt import Doc
 from sqlalchemy import select
 
@@ -37,6 +37,7 @@ from syna.pages.schemas import (
 )
 from syna.pages.service import PageAccess
 from syna.permissions import ProjectAccess, require_project_role
+from syna.storage.router import _reject_oversized_body
 from syna.whiteboards import cards
 from syna.workspaces.models import Role
 
@@ -125,12 +126,37 @@ async def list_page_children(
     )
 
 
-@router.patch("/pages/{page_id}")
+@router.patch("/pages/{page_id}", responses=errors.responses(409))
 async def update_page(
     payload: PageUpdate, found: Editable, principal: PrincipalDep, session: SessionDep
 ) -> PageOut:
-    """Rename the page, change its icon or whether it uses the full width of the window."""
+    """Rename the page, change its icon, whether it uses the full width of the window, or its
+    cover: a built-in colour (`cover.token`), a new position for its image (`cover.offset`),
+    or none (`cover` null). Only a doc page has a cover; an image is uploaded with
+    `POST /pages/{page_id}/cover`."""
     await service.update_page(session, found, payload.model_dump(exclude_unset=True))
+    await session.commit()
+    return await service.page_out(session, principal, found.page.id)
+
+
+@router.post(
+    "/pages/{page_id}/cover",
+    dependencies=[Depends(_reject_oversized_body)],
+    responses=errors.responses(409, 413),
+)
+async def upload_page_cover(
+    file: UploadFile, found: Editable, principal: PrincipalDep, session: SessionDep
+) -> PageOut:
+    """Make an uploaded PNG, JPEG, GIF or WebP image the cover of a doc page.
+
+    The image is stored with the attachments of the project, at the level of the page: it
+    is served to the readers of the page only, follows it into the trash and out of it, to
+    another project and to another level, and is deleted with it or when the cover is
+    replaced or removed. Position it with `PATCH /pages/{page_id}` (`cover.offset`).
+    """
+    await service.set_cover_image(
+        session, found, file, file_name=file.filename, content_type=file.content_type
+    )
     await session.commit()
     return await service.page_out(session, principal, found.page.id)
 

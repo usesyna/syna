@@ -675,7 +675,26 @@ async def _write_rows(session: AsyncSession, content: _Content, archive: _Zip, p
     return path
 
 
-async def _write_pages(session: AsyncSession, content: _Content, archive: _Zip, progress) -> int:
+def _cover_fields(page: Page, exported: dict[uuid.UUID, str]) -> dict[str, Any]:
+    """The cover of a page for its front matter: a built-in colour, or the file of its image
+    when the export holds it (the requester reads both: covers are served to readers only)."""
+    if page.cover_attachment_id is not None and page.cover_attachment_id in exported:
+        return {
+            "cover": exported[page.cover_attachment_id],
+            "cover_offset": page.cover_offset,
+        }
+    if page.cover_token is not None:
+        return {"cover": page.cover_token}
+    return {}
+
+
+async def _write_pages(
+    session: AsyncSession,
+    content: _Content,
+    archive: _Zip,
+    progress,
+    exported: dict[uuid.UUID, str],
+) -> int:
     total = len(content.pages)
     for start in range(0, total, _BATCH):
         batch = content.pages[start : start + _BATCH]
@@ -720,6 +739,7 @@ async def _write_pages(session: AsyncSession, content: _Content, archive: _Zip, 
                     "updated_at": page.updated_at.isoformat(),
                     "citations": citations,
                     "mentions": mentions,
+                    **_cover_fields(page, exported),
                     **fields,
                 }
             )
@@ -1004,8 +1024,10 @@ async def _manifest(
         "members": people,
         "layout": {
             "pages": "pages/<project>/<page>.md, children in a folder named after the page; "
-            "front matter in YAML. A citation links to memory:<item id>. The rows of a "
-            "database are its children, and also <database>.csv next to it (rows_file).",
+            "front matter in YAML (a cover is `cover`: a built-in colour, or the path of its "
+            "image in attachments/ with `cover_offset`, 0 top to 100 bottom). A citation links "
+            "to memory:<item id>. The rows of a database are its children, and also "
+            "<database>.csv next to it (rows_file).",
             "whiteboards": "whiteboards/<project>/<title>.json, or <title>.json in the folder "
             "of the page a whiteboard is kept under (parent_page_id): Excalidraw elements, "
             "and images as paths of attachments/. A whiteboard or a database shown in a page "
@@ -1100,13 +1122,13 @@ async def build(session: AsyncSession, export_id: uuid.UUID) -> ExportStatus | N
                 for attachment, item_id in attachments
                 if item_id is not None
             }
-            counts = {"pages": await _write_pages(session, content, archive, progress)}
-            counts["databases"] = sum(page.kind is PageKind.DATABASE for page in content.pages)
-            counts.update(await _write_items(session, content, archive, files, progress))
             exported = {
                 attachment.id: f"attachments/{attachment.id}/{attachment.file_name}"
                 for attachment, _ in attachments
             }
+            counts = {"pages": await _write_pages(session, content, archive, progress, exported)}
+            counts["databases"] = sum(page.kind is PageKind.DATABASE for page in content.pages)
+            counts.update(await _write_items(session, content, archive, files, progress))
             counts["whiteboards"] = await _write_whiteboards(session, content, archive, exported)
             await _write_attachments(archive, attachments, progress)
             counts["attachments"] = len(attachments)

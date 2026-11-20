@@ -3877,6 +3877,20 @@
         "title": "Body_upload_message_attachment",
         "type": "object"
       },
+      "Body_upload_page_cover": {
+        "properties": {
+          "file": {
+            "contentMediaType": "application/octet-stream",
+            "title": "File",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file"
+        ],
+        "title": "Body_upload_page_cover",
+        "type": "object"
+      },
       "Body_upload_whiteboard_image": {
         "properties": {
           "file": {
@@ -17258,6 +17272,108 @@
         "title": "PageContentUpdate",
         "type": "object"
       },
+      "PageCover": {
+        "description": "The cover of a doc page, shown above its title.",
+        "properties": {
+          "attachment_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "An image cover: the attachment, read from /attachments/{id}/content with the session of a reader of the page.",
+            "title": "Attachment Id"
+          },
+          "kind": {
+            "enum": [
+              "image",
+              "token"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "offset": {
+            "description": "Where an image sits in its frame, from the top (0) to the bottom (100).",
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Offset",
+            "type": "integer"
+          },
+          "token": {
+            "anyOf": [
+              {
+                "enum": [
+                  "pine",
+                  "rose",
+                  "ochre",
+                  "indigo",
+                  "clay",
+                  "slate"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A built-in cover: the name of one of the colours the client draws.",
+            "title": "Token"
+          }
+        },
+        "required": [
+          "kind",
+          "attachment_id",
+          "token",
+          "offset"
+        ],
+        "title": "PageCover",
+        "type": "object"
+      },
+      "PageCoverChange": {
+        "description": "A built-in cover, or a new position for an image cover (give one of the two).",
+        "properties": {
+          "offset": {
+            "anyOf": [
+              {
+                "maximum": 100.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Move the image of the cover: from the top (0) to the bottom (100).",
+            "title": "Offset"
+          },
+          "token": {
+            "anyOf": [
+              {
+                "enum": [
+                  "pine",
+                  "rose",
+                  "ochre",
+                  "indigo",
+                  "clay",
+                  "slate"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Make the cover this built-in colour; an image is removed.",
+            "title": "Token"
+          }
+        },
+        "title": "PageCoverChange",
+        "type": "object"
+      },
       "PageCreate": {
         "properties": {
           "icon": {
@@ -17555,6 +17671,17 @@
             "title": "Breadcrumbs",
             "type": "array"
           },
+          "cover": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PageCover"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The cover of the page, null when it has none. Only doc pages have one."
+          },
           "created_at": {
             "format": "date-time",
             "title": "Created At",
@@ -17709,6 +17836,7 @@
           "breadcrumbs",
           "role",
           "full_width",
+          "cover",
           "applied",
           "move_change"
         ],
@@ -17805,6 +17933,17 @@
             },
             "title": "Breadcrumbs",
             "type": "array"
+          },
+          "cover": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PageCover"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The cover of the page, null when it has none. Only doc pages have one."
           },
           "created_at": {
             "format": "date-time",
@@ -17948,7 +18087,8 @@
           "trashed_at",
           "breadcrumbs",
           "role",
-          "full_width"
+          "full_width",
+          "cover"
         ],
         "title": "PageOut",
         "type": "object"
@@ -18294,8 +18434,18 @@
         "type": "object"
       },
       "PageUpdate": {
-        "description": "Only the fields present in the body change. A null icon removes it.",
+        "description": "Only the fields present in the body change. A null icon or cover removes it.\n\nAn image cover is uploaded with `POST /pages/{page_id}/cover`.",
         "properties": {
+          "cover": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PageCoverChange"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "full_width": {
             "anyOf": [
               {
@@ -19288,6 +19438,55 @@
         "title": "ProvenanceOut",
         "type": "object"
       },
+      "PublicCover": {
+        "description": "The cover of a page read through a public link.",
+        "properties": {
+          "offset": {
+            "description": "Where an image sits in its frame, from 0 (top) to 100.",
+            "title": "Offset",
+            "type": "integer"
+          },
+          "token": {
+            "anyOf": [
+              {
+                "enum": [
+                  "pine",
+                  "rose",
+                  "ochre",
+                  "indigo",
+                  "clay",
+                  "slate"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A built-in cover: the name of one of the colours the client draws.",
+            "title": "Token"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "An image cover served by the link: /public/shares/{token}/attachments/{id}.",
+            "title": "Url"
+          }
+        },
+        "required": [
+          "token",
+          "url",
+          "offset"
+        ],
+        "title": "PublicCover",
+        "type": "object"
+      },
       "PublicLinkCreate": {
         "description": "The four fields of the preview are required (422 ``public_link.scope_required``).",
         "properties": {
@@ -19866,6 +20065,17 @@
             "description": "ProseMirror JSON, limited to the node types and marks of the editor. Memory citations read `citationPlaceholder`, pages outside the link `mentionPlaceholder`, people `personPlaceholder` or plain text (never an id); files point at /public/shares/{token}/attachments/{id}. A file the link does not serve (not confirmed, above the level, elsewhere) keeps its block with an empty `url`: show a neutral placeholder. Links and media addresses are http, https or mailto; a link mark carries only `href`.",
             "title": "Content"
           },
+          "cover": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PublicCover"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The cover of the page; null when it has none, or when its image is a file the link does not serve."
+          },
           "full_width": {
             "description": "Whether the page is shown across the whole width of the window.",
             "title": "Full Width",
@@ -19909,6 +20119,7 @@
           "kind",
           "full_width",
           "content",
+          "cover",
           "workspace_name",
           "pages"
         ],
@@ -49528,7 +49739,7 @@
         ]
       },
       "patch": {
-        "description": "Rename the page, change its icon or whether it uses the full width of the window.",
+        "description": "Rename the page, change its icon, whether it uses the full width of the window, or its\ncover: a built-in colour (`cover.token`), a new position for its image (`cover.offset`),\nor none (`cover` null). Only a doc page has a cover; an image is uploaded with\n`POST /pages/{page_id}/cover`.",
         "operationId": "update_page",
         "parameters": [
           {
@@ -49582,6 +49793,16 @@
               }
             },
             "description": "The caller is not allowed to do this."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state."
           },
           "422": {
             "content": {
@@ -49891,6 +50112,108 @@
           }
         ],
         "summary": "Update Page Content",
+        "tags": [
+          "pages"
+        ]
+      }
+    },
+    "/api/v1/pages/{page_id}/cover": {
+      "post": {
+        "description": "Make an uploaded PNG, JPEG, GIF or WebP image the cover of a doc page.\n\nThe image is stored with the attachments of the project, at the level of the page: it\nis served to the readers of the page only, follows it into the trash and out of it, to\nanother project and to another level, and is deleted with it or when the cover is\nreplaced or removed. Position it with `PATCH /pages/{page_id}` (`cover.offset`).",
+        "operationId": "upload_page_cover",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Page Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_upload_page_cover"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The content is too large."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Upload Page Cover",
         "tags": [
           "pages"
         ]

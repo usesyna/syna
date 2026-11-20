@@ -49,12 +49,14 @@ from syna.audit import router as audit
 from syna.audit.models import AuditEvent
 from syna.auth.models import User
 from syna.config import get_settings
+from syna.errors import ApiError
 from syna.memory import access as memory_access
 from syna.memory.models import MemoryItem, MemoryKind, ReviewStatus
 from syna.pages.models import Page, PageKind, PageRevision, PageRevisionAgent, PageRevisionKind
 from syna.pages.schemas import (
     PageAudienceMember,
     PageBreadcrumb,
+    PageCover,
     PageLevelChange,
     PageNode,
     PageOut,
@@ -63,6 +65,8 @@ from syna.pages.schemas import (
     WhiteboardNode,
 )
 from syna.permissions import Principal, ProjectAccess
+from syna.storage import service as storage
+from syna.storage.download import INLINE_TYPES
 from syna.storage.models import Attachment
 from syna.whiteboards.models import Whiteboard
 from syna.workspaces.models import ConfidentialityLevel, Project, Role
@@ -285,6 +289,25 @@ async def path_to(
     return [PageBreadcrumb(id=row.id, title=row.title, icon=row.icon) for row in rows]
 
 
+def cover_out(page: Page) -> PageCover | None:
+    """The cover of a page as the API shows it."""
+    if page.cover_attachment_id is not None:
+        return PageCover(
+            kind="image",
+            attachment_id=page.cover_attachment_id,
+            token=None,
+            offset=page.cover_offset,
+        )
+    if page.cover_token is not None:
+        return PageCover(
+            kind="token",
+            attachment_id=None,
+            token=page.cover_token,
+            offset=page.cover_offset,
+        )
+    return None
+
+
 async def page_out(session: AsyncSession, principal: Principal, page_id: uuid.UUID) -> PageOut:
     """The page as the API returns it, read again so that it reflects the last change."""
     found = await get_page(session, principal, page_id)
@@ -300,6 +323,7 @@ async def page_out(session: AsyncSession, principal: Principal, page_id: uuid.UU
         breadcrumbs=await breadcrumbs(session, principal, page),
         role=found.access.role,
         full_width=page.full_width,
+        cover=cover_out(page),
     )
 
 
@@ -636,8 +660,133 @@ async def create_pages(
     return created
 
 
+# Where an image sits in the frame of a cover until someone moves it.
+DEFAULT_COVER_OFFSET = 50
+
+
+def _cover_kind(page: Page) -> str | None:
+    if page.cover_attachment_id is not None:
+        return "image"
+    return "token" if page.cover_token is not None else None
+
+
+def _cover_images(page_ids: Sequence[uuid.UUID] | Select) -> Select:
+    """Ids of the attachments that are the image cover of some pages."""
+    return select(Page.cover_attachment_id).where(
+        Page.id.in_(page_ids), Page.cover_attachment_id.is_not(None)
+    )
+
+
+async def _follow_covers(session: AsyncSession, page_ids: Sequence[uuid.UUID]) -> None:
+    """Bring the image covers of pages whose project or level just changed in step: an image
+    is in the project of its page and exactly as confidential as it."""
+    if not page_ids:
+        return
+    rows = (
+        await session.execute(
+            select(Page.cover_attachment_id, Page.project_id, Page.level_rank).where(
+                Page.id.in_(page_ids), Page.cover_attachment_id.is_not(None)
+            )
+        )
+    ).all()
+    for attachment_id, project_id, level_rank in rows:
+        await storage.align_attachments(
+            session, [attachment_id], project_id=project_id, level_rank=level_rank
+        )
+        await storage.set_attachment_level(session, [attachment_id], level_rank=level_rank)
+
+
+async def _drop_cover_image(session: AsyncSession, page: Page) -> None:
+    """Let go of the image of the cover: the page owns its attachment, which goes with it."""
+    if page.cover_attachment_id is not None:
+        await storage.purge_attachments(session, [page.cover_attachment_id])
+        page.cover_attachment_id = None
+
+
+async def _change_cover(
+    session: AsyncSession, page: Page, change: dict[str, Any] | None
+) -> dict[str, Any] | None:
+    """Set a built-in cover, move the image of the cover, or remove the cover (``change`` None).
+
+    Returns what to record when the cover changed, nothing else.
+    """
+    before = (_cover_kind(page), page.cover_token, page.cover_offset)
+    if change is not None and "offset" in change:
+        if page.cover_attachment_id is None:
+            raise _conflict("Only the image of a cover can be moved")
+        page.cover_offset = change["offset"]
+    else:
+        if page.kind is not PageKind.DOC:
+            if change is None:
+                return None
+            raise _conflict("Only a doc page has a cover")
+        await _drop_cover_image(session, page)
+        page.cover_token = change["token"] if change is not None else None
+        page.cover_offset = DEFAULT_COVER_OFFSET
+    after = (_cover_kind(page), page.cover_token, page.cover_offset)
+    if after == before:
+        return None
+    return {"from": before[0], "to": after[0], **({"token": after[1]} if after[1] else {})}
+
+
+async def set_cover_image(
+    session: AsyncSession,
+    found: PageAccess,
+    upload: storage.Readable,
+    *,
+    file_name: str | None,
+    content_type: str | None,
+) -> Page:
+    """Make an uploaded image the cover of a doc page, in its project and at its level.
+
+    The image is stored through the attachments of the project, with the type check of
+    the images a page shows; the previous image of the cover goes away.
+    """
+    found = await lock_for_content(session, found)
+    page = found.page
+    if page.kind is not PageKind.DOC:
+        raise _conflict("Only a doc page has a cover")
+    kind = storage.safe_content_type(content_type)
+    if kind not in INLINE_TYPES:
+        raise ApiError(
+            status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+            "page.cover_not_image",
+            "The cover is a PNG, JPEG, GIF or WebP image",
+        )
+    attachment = await storage.create_attachment(
+        session,
+        found.access,
+        upload,
+        file_name=file_name,
+        content_type=kind,
+        level_rank=page.level_rank,
+    )
+    before = _cover_kind(page)
+    await _drop_cover_image(session, page)
+    page.cover_attachment_id = attachment.id
+    page.cover_token = None
+    page.cover_offset = DEFAULT_COVER_OFFSET
+    page.updated_at = datetime.now(UTC)
+    page.updated_by_id = found.access.user_id
+    await session.flush()
+    await _record_cover(session, page, {"from": before, "to": "image"})
+    return page
+
+
+async def _record_cover(session: AsyncSession, page: Page, metadata: dict[str, Any]) -> None:
+    await events.emit(
+        session,
+        "page.change_cover",
+        workspace_id=page.workspace_id,
+        target_type="page",
+        target_id=page.id,
+        metadata=metadata,
+    )
+
+
 async def update_page(session: AsyncSession, found: PageAccess, changes: dict[str, Any]) -> None:
-    """Rename, change the icon or the width. ``changes`` holds only the fields to change."""
+    """Rename, change the icon, the width or the cover. ``changes`` holds only the fields to
+    change; a ``cover`` that is None removes it (see :func:`_change_cover`)."""
     found = await lock_for_content(session, found)
     page = found.page
     title = changes.get("title")
@@ -648,11 +797,14 @@ async def update_page(session: AsyncSession, found: PageAccess, changes: dict[st
         page.icon = changes["icon"]
     if changes.get("full_width") is not None:
         page.full_width = changes["full_width"]
+    cover = await _change_cover(session, page, changes["cover"]) if "cover" in changes else None
     if not session.is_modified(page):
         return
     page.updated_at = datetime.now(UTC)
     page.updated_by_id = found.access.user_id
     await session.flush()
+    if cover is not None:
+        await _record_cover(session, page, cover)
     if renamed:
         await events.emit(
             session,
@@ -846,6 +998,7 @@ async def move_page(
         raised = [page.id, *await _raise_descendants(session, page)]
         boards_raised = await _raise_whiteboards(session, page)
 
+    await _follow_covers(session, affected or raised)
     if origin != {"project_id": target_project, "parent_id": parent_id}:
         await events.emit(
             session,
@@ -958,6 +1111,7 @@ async def change_level(
         await session.flush()
         changed = [page.id, *await _raise_descendants(session, page)]
         boards_raised = await _raise_whiteboards(session, page)
+        await _follow_covers(session, changed)
         await events.emit(
             session,
             "page.change_level",
@@ -1017,6 +1171,13 @@ async def trash_page(session: AsyncSession, found: PageAccess) -> list[uuid.UUID
             .execution_options(synchronize_session=False)
         )
     )
+    # So do the images of their covers.
+    await session.execute(
+        update(Attachment)
+        .where(Attachment.id.in_(_cover_images(trashed)), Attachment.trashed_at.is_(None))
+        .values(trashed_at=now)
+        .execution_options(synchronize_session=False)
+    )
     # The whiteboards under the subtree go with it, as one batch with the pages.
     boards = list(
         await session.scalars(
@@ -1072,6 +1233,12 @@ async def restore_page(session: AsyncSession, found: PageAccess) -> list[uuid.UU
             .returning(Page.id)
             .execution_options(synchronize_session=False)
         )
+    )
+    await session.execute(
+        update(Attachment)
+        .where(Attachment.id.in_(_cover_images(restored)), Attachment.trashed_at == batch)
+        .values(trashed_at=None)
+        .execution_options(synchronize_session=False)
     )
     # The whiteboards trashed with the subtree come back with it; the others stay.
     boards = list(
@@ -1148,7 +1315,9 @@ async def purge_page(session: AsyncSession, found: PageAccess) -> list[uuid.UUID
     await _ensure_subtree_reachable(session, found.principal, page)
     purged = list(await session.scalars(select(_subtree(page.id).c.id)))
     boards = list(await session.scalars(_boards_under(page.id)))
+    covers = list(await session.scalars(_cover_images(purged)))
     await session.execute(delete(Page).where(Page.id == page.id))
+    await storage.purge_attachments(session, covers)
     await _record_purge(session, page.workspace_id, page.id, "manual", purged, boards)
     return purged
 
@@ -1167,11 +1336,13 @@ async def purge_expired_trash(session: AsyncSession, *, now: datetime | None = N
             select(Whiteboard.id).where(Whiteboard.parent_page_id.in_(select(expired.c.id)))
         )
     )
+    covers = list(await session.scalars(_cover_images(select(expired.c.id))))
     rows = (
         await session.execute(
             delete(Page).where(Page.trashed_at < cutoff).returning(Page.id, Page.workspace_id)
         )
     ).all()
+    await storage.purge_attachments(session, covers)
     for index, row in enumerate(rows):
         # The whiteboards detached by this purge, wherever they were in the subtrees.
         detached = boards if index == 0 else []

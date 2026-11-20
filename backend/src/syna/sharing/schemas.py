@@ -5,6 +5,7 @@ from typing import Any, Literal
 from pydantic import AwareDatetime, BaseModel, Field
 
 from syna.pages.models import PageKind
+from syna.pages.schemas import CoverToken
 from syna.sharing.models import SuspendReason
 
 LinkStatus = Literal["active", "suspended", "expired", "unavailable"]
@@ -193,6 +194,18 @@ class PublicPageNode(BaseModel):
     kind: PageKind
 
 
+class PublicCover(BaseModel):
+    """The cover of a page read through a public link."""
+
+    token: CoverToken | None = Field(
+        description="A built-in cover: the name of one of the colours the client draws."
+    )
+    url: str | None = Field(
+        description="An image cover served by the link: /public/shares/{token}/attachments/{id}."
+    )
+    offset: int = Field(description="Where an image sits in its frame, from 0 (top) to 100.")
+
+
 class PublicPage(BaseModel):
     """A page read through a public link."""
 
@@ -210,6 +223,10 @@ class PublicPage(BaseModel):
         "(not confirmed, above the level, elsewhere) keeps its block with an empty `url`: "
         "show a neutral placeholder. Links and media addresses are http, https or mailto; "
         "a link mark carries only `href`."
+    )
+    cover: PublicCover | None = Field(
+        description="The cover of the page; null when it has none, or when its image is a file "
+        "the link does not serve."
     )
     workspace_name: str | None
     pages: list[PublicPageNode] = Field(

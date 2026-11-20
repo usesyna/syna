@@ -40,6 +40,7 @@ BODY_LIMITS = (
     (rf"{API_PREFIX}/projects/[^/]+/attachments", _upload_limit),
     (rf"{API_PREFIX}/conversations/[^/]+/attachments", _upload_limit),
     (rf"{API_PREFIX}/whiteboards/[^/]+/images", _upload_limit),
+    (rf"{API_PREFIX}/pages/[^/]+/cover", _upload_limit),
     (rf"{API_PREFIX}/workspaces/[^/]+/emoji", lambda: EMOJI_MAX_BYTES + MULTIPART_ENVELOPE),
     (rf"{API_PREFIX}/auth/me/avatar", lambda: AVATAR_MAX_BYTES + MULTIPART_ENVELOPE),
     (rf"{API_PREFIX}/hooks/channels/[^/]+", lambda: INCOMING_WEBHOOK_MAX_BYTES),
