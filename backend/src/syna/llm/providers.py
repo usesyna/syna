@@ -8,6 +8,7 @@ only at the addresses ``syna.net`` allows.
 
 import dataclasses
 import json
+import re
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from typing import Any
@@ -20,12 +21,16 @@ from syna import net
 from syna.llm import config as llm_config
 from syna.llm.types import (
     Completion,
+    ContentBlock,
     Message,
     ModelConfig,
     ProviderError,
     StopReason,
+    TextBlock,
     ToolChoice,
     ToolDefinition,
+    ToolsUnsupported,
+    ToolUse,
 )
 
 # Tests replace the HTTP transport of both SDKs to answer without a network.
@@ -50,19 +55,33 @@ class CompletionRequest:
     tool_choice: ToolChoice | None = None
 
 
-def _error(exc: Exception) -> ProviderError:
+# How model servers refuse tools ("does not support tools", "tools are not supported",
+# "requires --enable-auto-tool-choice", "requires --jinja").
+_TOOLS_WORD = re.compile(r"\b(tools?|tool_choice|function[ _]?call(ing|s)?)\b", re.IGNORECASE)
+_UNSUPPORTED = re.compile(r"not support|n't support|unsupported|requires? --", re.IGNORECASE)
+
+
+def _error(exc: Exception, request: CompletionRequest | None = None) -> ProviderError:
     if isinstance(exc.__cause__, net.BlockedDestination):
         return ProviderError(str(exc.__cause__), retryable=False)
     if isinstance(exc, anthropic.APIConnectionError | openai.APIConnectionError):
         return ProviderError("The provider cannot be reached", retryable=True)
     status = getattr(exc, "status_code", None)
+    detail = getattr(exc, "message", None) or str(exc)
+    if (
+        request is not None
+        and request.tools
+        and status in (400, 404, 422, 501)
+        and _TOOLS_WORD.search(detail)
+        and _UNSUPPORTED.search(detail)
+    ):
+        return ToolsUnsupported(status_code=status)
     known = {
         401: "The provider rejected the API key",
         403: "The API key is not allowed to use this model",
         404: "The model or the endpoint does not exist",
         429: "The provider is limiting the rate of requests",
     }
-    detail = getattr(exc, "message", None) or str(exc)
     message = known.get(status) or f"The provider returned an error ({status}): {detail}"
     return ProviderError(
         message, status_code=status, retryable=status == 429 or (status or 0) >= 500
@@ -106,6 +125,7 @@ _ANTHROPIC_STOP: dict[str | None, StopReason] = {
     "stop_sequence": "end",
     "max_tokens": "max_tokens",
     "refusal": "refusal",
+    "tool_use": "tool_use",
 }
 
 
@@ -118,13 +138,33 @@ def _anthropic(config: ModelConfig) -> anthropic.AsyncAnthropic:
     )
 
 
+def _anthropic_block(block: ContentBlock) -> dict[str, Any]:
+    if isinstance(block, TextBlock):
+        return {"type": "text", "text": block.text}
+    if isinstance(block, ToolUse):
+        return {"type": "tool_use", "id": block.id, "name": block.name, "input": block.input}
+    return {
+        "type": "tool_result",
+        "tool_use_id": block.tool_use_id,
+        "content": block.content,
+        "is_error": block.is_error,
+    }
+
+
+def _anthropic_message(message: Message) -> dict[str, Any]:
+    content = message.content
+    if not isinstance(content, str):
+        content = [_anthropic_block(block) for block in content]
+    return {"role": message.role, "content": content}
+
+
 def _anthropic_params(
     config: ModelConfig, request: CompletionRequest, max_tokens: int
 ) -> dict[str, Any]:
     params: dict[str, Any] = {
         "model": config.model,
         "max_tokens": request.max_tokens or max_tokens,
-        "messages": [{"role": m.role, "content": m.content} for m in request.messages],
+        "messages": [_anthropic_message(m) for m in request.messages],
         "betas": ANTHROPIC_BETAS,
         "fallbacks": "default",
     }
@@ -132,6 +172,13 @@ def _anthropic_params(
         params["system"] = request.system
     if request.json_schema is not None:
         params["output_config"] = {"format": {"type": "json_schema", "schema": request.json_schema}}
+    if request.tools:
+        params["tools"] = [
+            {"name": tool.name, "description": tool.description, "input_schema": tool.input_schema}
+            for tool in request.tools
+        ]
+        if request.tool_choice:
+            params["tool_choice"] = {"type": request.tool_choice}
     return params
 
 
@@ -148,6 +195,11 @@ def _anthropic_completion(message: Any) -> Completion:
         input_tokens=input_tokens,
         output_tokens=usage.output_tokens,
         stop_reason=_ANTHROPIC_STOP.get(message.stop_reason, "other"),
+        tool_calls=tuple(
+            ToolUse(block.id, block.name, block.input)
+            for block in message.content
+            if block.type == "tool_use"
+        ),
     )
 
 
@@ -206,7 +258,7 @@ async def complete(config: ModelConfig, request: CompletionRequest) -> Completio
                 stop_reason=_OPENAI_STOP.get(choice.finish_reason, "other"),
             )
     except _SDK_ERRORS as exc:
-        raise _error(exc) from exc
+        raise _error(exc, request) from exc
     return _parse_json(completion, request.json_schema)
 
 
@@ -242,7 +294,7 @@ async def stream(
                     if choice.delta.content:
                         yield choice.delta.content
     except _SDK_ERRORS as exc:
-        raise _error(exc) from exc
+        raise _error(exc, request) from exc
     yield Completion(
         text="",  # the gateway assembles the text from the deltas
         model=model,

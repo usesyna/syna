@@ -44,8 +44,11 @@ class FakeProviders:
     def __init__(self) -> None:
         self.requests: list[httpx2.Request] = []
         self.status = 200
+        self.error = "no"
         self.reply = "Hello there"
         self.dimensions = DIMENSIONS
+        # Tool calls of the next answers, as (id, name, input).
+        self.tool_calls: list[tuple[str, str, dict]] = []
 
     def bodies(self) -> list[dict]:
         return [json.loads(request.content) for request in self.requests]
@@ -53,7 +56,7 @@ class FakeProviders:
     def handle(self, request: httpx2.Request) -> httpx2.Response:
         self.requests.append(request)
         if self.status != 200:
-            error = {"type": "error", "error": {"type": "authentication_error", "message": "no"}}
+            error = {"type": "error", "error": {"type": "invalid_request", "message": self.error}}
             return httpx2.Response(self.status, json=error)
         body = json.loads(request.content)
         path = request.url.path
@@ -80,13 +83,17 @@ class FakeProviders:
 
     def _anthropic(self, body: dict) -> httpx2.Response:
         text = json.dumps({"answer": "ok"}) if "output_config" in body else self.reply
+        uses = [
+            {"type": "tool_use", "id": id, "name": name, "input": input}
+            for id, name, input in self.tool_calls
+        ]
         message = {
             "id": "msg_1",
             "type": "message",
             "role": "assistant",
             "model": body["model"],
-            "content": [{"type": "text", "text": text}],
-            "stop_reason": "end_turn",
+            "content": [{"type": "text", "text": text}, *uses],
+            "stop_reason": "tool_use" if uses else "end_turn",
             "stop_sequence": None,
             "usage": {"input_tokens": 1000, "output_tokens": 500},
         }
@@ -110,9 +117,30 @@ class FakeProviders:
                 for part in ("Hello", " there")
             ),
             {"type": "content_block_stop", "index": 0},
+        ]
+        for index, use in enumerate(uses, start=1):
+            # The input arrives as fragments of JSON.
+            arguments = json.dumps(use["input"])
+            events += [
+                {
+                    "type": "content_block_start",
+                    "index": index,
+                    "content_block": {**use, "input": {}},
+                },
+                *(
+                    {
+                        "type": "content_block_delta",
+                        "index": index,
+                        "delta": {"type": "input_json_delta", "partial_json": part},
+                    }
+                    for part in (arguments[:5], arguments[5:])
+                ),
+                {"type": "content_block_stop", "index": index},
+            ]
+        events += [
             {
                 "type": "message_delta",
-                "delta": {"stop_reason": "end_turn", "stop_sequence": None},
+                "delta": {"stop_reason": message["stop_reason"], "stop_sequence": None},
                 "usage": {"output_tokens": 500},
             },
             {"type": "message_stop"},
@@ -782,3 +810,141 @@ async def test_a_stream_its_reader_cancels_records_its_usage(
     [row] = await ledger(db)
     assert row.input_tokens >= 75
     assert row.output_tokens >= 1
+
+
+# --- Tools ------------------------------------------------------------------------
+
+SEARCH = llm.ToolDefinition(
+    "search",
+    "Search the memory",
+    {"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"]},
+)
+
+
+async def test_anthropic_streams_tool_calls_and_takes_their_results_back(
+    world: World, fake: FakeProviders, environment, db: AsyncSession
+) -> None:
+    environment(anthropic_api_key="sk-ant")
+    fake.tool_calls = [("toolu_1", "search", {"query": "risks"}), ("toolu_2", "search", {})]
+
+    stream = await llm.stream(
+        [llm.Message("user", "Open risks?")],
+        feature="ask.agent",
+        max_level_rank=0,
+        workspace_id=uuid.UUID(world.acme),
+        tools=[SEARCH],
+        tool_choice="auto",
+    )
+    parts = [text async for text in stream]
+
+    assert parts == ["Hello", " there"]
+    completion = stream.completion
+    assert (completion.text, completion.stop_reason) == ("Hello there", "tool_use")
+    assert completion.tool_calls == (
+        llm.ToolUse("toolu_1", "search", {"query": "risks"}),
+        llm.ToolUse("toolu_2", "search", {}),
+    )
+    body = fake.bodies()[0]
+    assert body["tools"] == [
+        {
+            "name": "search",
+            "description": "Search the memory",
+            "input_schema": SEARCH.input_schema,
+        }
+    ]
+    assert body["tool_choice"] == {"type": "auto"}
+
+    fake.tool_calls = []
+    final = await llm.complete(
+        [
+            llm.Message("user", "Open risks?"),
+            llm.Message("assistant", [llm.TextBlock("Hello there"), *completion.tool_calls]),
+            llm.Message(
+                "user",
+                [
+                    llm.ToolResult("toolu_1", "Two open risks"),
+                    llm.ToolResult("toolu_2", "query is required", is_error=True),
+                ],
+            ),
+        ],
+        feature="ask.agent",
+        max_level_rank=0,
+        workspace_id=uuid.UUID(world.acme),
+        tools=[SEARCH],
+    )
+
+    assert (final.stop_reason, final.tool_calls) == ("end", ())
+    body = fake.bodies()[1]
+    assert "tool_choice" not in body
+    assert body["messages"] == [
+        {"role": "user", "content": "Open risks?"},
+        {
+            "role": "assistant",
+            "content": [
+                {"type": "text", "text": "Hello there"},
+                {
+                    "type": "tool_use",
+                    "id": "toolu_1",
+                    "name": "search",
+                    "input": {"query": "risks"},
+                },
+                {"type": "tool_use", "id": "toolu_2", "name": "search", "input": {}},
+            ],
+        },
+        {
+            "role": "user",
+            "content": [
+                {
+                    "type": "tool_result",
+                    "tool_use_id": "toolu_1",
+                    "content": "Two open risks",
+                    "is_error": False,
+                },
+                {
+                    "type": "tool_result",
+                    "tool_use_id": "toolu_2",
+                    "content": "query is required",
+                    "is_error": True,
+                },
+            ],
+        },
+    ]
+    assert [row.operation for row in await ledger(db)] == ["completion", "completion"]
+
+
+async def test_anthropic_completion_without_tools_sends_none(
+    world: World, fake: FakeProviders, environment
+) -> None:
+    environment(anthropic_api_key="sk-ant")
+
+    completion = await llm.complete(
+        [llm.Message("user", "hi")], feature="chat.answer", max_level_rank=0
+    )
+
+    assert (completion.stop_reason, completion.tool_calls) == ("end", ())
+    body = fake.bodies()[0]
+    assert "tools" not in body
+    assert body["messages"] == [{"role": "user", "content": "hi"}]
+
+
+async def test_a_refusal_of_tools_raises_a_typed_error(
+    world: World, fake: FakeProviders, environment
+) -> None:
+    environment(anthropic_api_key="sk-ant")
+    fake.status, fake.error = 400, "This model does not support tools"
+
+    with pytest.raises(llm.ToolsUnsupported) as error:
+        await llm.complete(
+            [llm.Message("user", "hi")], feature="ask.agent", max_level_rank=0, tools=[SEARCH]
+        )
+    assert (error.value.status_code, error.value.retryable) == (400, False)
+    assert isinstance(error.value, llm.ProviderError)
+
+    # Without tools in the request, or about something else, it stays a provider error.
+    for tools, message in ((None, "This model does not support tools"), ([SEARCH], "Bad JSON")):
+        fake.error = message
+        with pytest.raises(llm.ProviderError) as other:
+            await llm.complete(
+                [llm.Message("user", "hi")], feature="ask.agent", max_level_rank=0, tools=tools
+            )
+        assert not isinstance(other.value, llm.ToolsUnsupported)
