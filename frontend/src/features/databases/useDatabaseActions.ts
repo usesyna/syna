@@ -315,10 +315,16 @@ export function useDatabaseActions(database: Database) {
 
     async function updateView(
       viewId: string,
-      body: { name?: string; layout?: Layout; config?: Partial<ViewConfig> },
+      body: {
+        name?: string
+        layout?: Layout
+        config?: Partial<ViewConfig>
+        filter_revision?: number
+      },
     ): Promise<View | null> {
+      const savesFilter = body.config?.filter !== undefined
       const before = current()?.views.find((view) => view.id === viewId)
-      if (before) {
+      if (before && !savesFilter) {
         setView({
           ...before,
           name: body.name ?? before.name,
@@ -334,7 +340,9 @@ export function useDatabaseActions(database: Database) {
           }),
         )
         setView(view)
-        if (view.layout === 'chart') {
+        if (savesFilter) {
+          void invalidateRows(queryClient, id)
+        } else if (view.layout === 'chart') {
           void queryClient.invalidateQueries({ queryKey: databaseKeys.charts(id) })
         }
         return view

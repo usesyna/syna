@@ -85,6 +85,7 @@ class DatabaseViewOut(BaseModel):
     layout: DatabaseViewLayout
     position: int
     config: dict[str, Any] = Field(description="See the view options in the API description.")
+    filter_revision: int
     created_at: datetime
     updated_at: datetime
 
@@ -311,7 +312,7 @@ class DatabaseQuery(BaseModel):
         default=None, description="Replaces the sorts of the view when given."
     )
     group_by: str | None = Field(
-        default=None, description="Replaces the grouping of the view when given."
+        default=None, description="Omit to inherit the view grouping. Null disables grouping."
     )
     group: DatabaseGroupKey | None = Field(
         default=None, description="Return only the rows of this group (counts cover all)."
@@ -353,7 +354,7 @@ class DatabaseCalculationQuery(BaseModel):
     filter_mode: Literal["and", "replace"] = "and"
     search: str | None = Field(default=None, max_length=200, description="Matches titles.")
     group_by: str | None = Field(
-        default=None, description="Replaces the grouping of the view when given."
+        default=None, description="Omit to inherit the view grouping. Null disables grouping."
     )
     calculations: dict[str, str] | None = Field(
         default=None,
@@ -411,6 +412,9 @@ class DatabaseViewUpdate(BaseModel):
     layout: DatabaseViewLayout | None = None
     config: dict[str, Any] | None = Field(
         default=None, description="Only the keys given are replaced."
+    )
+    filter_revision: int | None = Field(
+        default=None, ge=0, strict=True, description="The revision the filter change is based on."
     )
 
 

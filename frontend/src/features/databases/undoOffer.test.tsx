@@ -4,7 +4,8 @@ import type { ReactNode } from 'react'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import i18n from '@/i18n'
 import { Toaster } from '@/lib/toast'
-import type { Database, Property, Row } from './model/types'
+import { databaseKeys } from './api'
+import type { Database, Property, Row, View } from './model/types'
 import { clearOffer, OFFER_MS, offerTime, offerUndo, settleOffer, takeOffer } from './undoOffer'
 
 // The API client keeps the fetch it was made with: replace it before anything is imported.
@@ -76,17 +77,58 @@ function answer(body: unknown, status = 200) {
       })
 }
 
-function setup() {
+function setup(current = database([property('p1', 'Notes')])) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  const current = database([property('p1', 'Notes')])
-  client.setQueryData(['databases', 'db'], current)
+  client.setQueryData(databaseKeys.detail(current.id), current)
   const wrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={client}>
       <Toaster>{children}</Toaster>
     </QueryClientProvider>
   )
-  return renderHook(() => useDatabaseActions(current), { wrapper })
+  return { ...renderHook(() => useDatabaseActions(current), { wrapper }), client }
 }
+
+it('invalidates cached rows and calculations only after a filter save commits', async () => {
+  vi.useFakeTimers()
+  const repaired = { property: 'title', operator: 'contains', value: 'Plan' }
+  const view = {
+    id: 'view',
+    database_id: 'db',
+    layout: 'table',
+    name: 'Table',
+    position: 0,
+    config: { filter: { ...repaired, needs_repair: true } },
+    filter_revision: 1,
+    created_at: '2026-11-21T12:00:00Z',
+    updated_at: '2026-11-21T12:01:00Z',
+  } satisfies View
+  const { result, client } = setup({ ...database([]), views: [view] })
+  const spec = { view_id: view.id, filter: repaired }
+  const rowsKey = databaseKeys.query('db', spec, undefined, 100)
+  const calculationsKey = [...databaseKeys.calculations('db'), spec, { title: 'count_all' }]
+  let finishSave!: (response: Response) => void
+  fetchMock.mockReturnValueOnce(new Promise((resolve) => (finishSave = resolve)))
+  const save = result.current.updateView(view.id, {
+    config: { filter: repaired },
+    filter_revision: view.filter_revision,
+  })
+  client.setQueryData(rowsKey, { total: 0, rows: [] })
+  client.setQueryData(calculationsKey, { total: 0, results: [] })
+  await vi.advanceTimersByTimeAsync(1000)
+  expect(client.getQueryState(rowsKey)?.isInvalidated).toBe(false)
+  expect(client.getQueryState(calculationsKey)?.isInvalidated).toBe(false)
+
+  const updated = { ...view, config: { filter: repaired }, filter_revision: 2 }
+  await act(async () => {
+    finishSave(answer(updated))
+    expect(await save).toEqual(updated)
+  })
+  const [request] = fetchMock.mock.calls[0]!
+  expect(await request.json()).toEqual({ config: { filter: repaired }, filter_revision: 1 })
+  expect(client.getQueryState(rowsKey)?.isInvalidated).toBe(true)
+  await vi.advanceTimersByTimeAsync(1000)
+  expect(client.getQueryState(calculationsKey)?.isInvalidated).toBe(true)
+})
 
 describe('Cmd/Ctrl+Z after an action with an Undo toast', () => {
   it('restores the trashed rows through the same call as the toast button', async () => {

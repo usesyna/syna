@@ -314,15 +314,31 @@ test('an embedded view keeps a suspended condition when another filter is saved'
 
   const views = await request.get(`${base}/views`)
   expect(views.ok()).toBe(true)
-  const listedViews = (await views.json()) as { id: string }[]
+  const listedViews = (await views.json()) as { id: string; filter_revision: number }[]
   expect(listedViews).toHaveLength(1)
   const viewId = listedViews[0]!.id
   const viewUrl = `/api/v1/database-views/${viewId}`
   const open = { property: stage.id, operator: 'equals', value: stage.config.options[0]!.id }
   const high = { property: priority.id, operator: 'equals', value: priority.config.options[0]!.id }
   expect(
-    (await request.patch(viewUrl, { data: { config: { filter: { or: [open, high] } } } })).ok(),
+    (
+      await request.patch(viewUrl, {
+        data: {
+          config: { filter: { or: [open, high] } },
+          filter_revision: listedViews[0]!.filter_revision,
+        },
+      })
+    ).ok(),
   ).toBe(true)
+  await page.reload()
+  const grid = block.locator('[data-database-grid]')
+  await expect(grid.getByText('High work')).toBeVisible()
+  const detailUrl = (url: URL) => url.pathname === base
+  const detail = await request.get(base)
+  expect(detail.ok()).toBe(true)
+  const beforeConversion = await detail.json()
+  await page.route(detailUrl, (route) => route.fulfill({ json: beforeConversion }))
+
   const me = await request.get('/api/v1/auth/me')
   expect(me.ok()).toBe(true)
   const { user } = (await me.json()) as { user: { id: string } }
@@ -331,16 +347,38 @@ test('an embedded view keeps a suspended condition when another filter is saved'
   })
   expect(converted.ok(), await converted.text()).toBe(true)
 
+  // Edit in the embed while its database detail still has the old property and filter.
+  await block.getByRole('button', { name: 'Filter 2' }).click()
+  const filter = page.getByRole('group', { name: 'Filter', exact: true })
+  await filter.getByRole('button', { name: 'Remove this condition' }).first().click()
+  const urgent = { ...high, value: priority.config.options[1]!.id }
+  const trial = page.waitForResponse((response) => {
+    const sent = response.request()
+    return (
+      response.url().endsWith(`${base}/query`) &&
+      sent.method() === 'POST' &&
+      JSON.stringify(sent.postDataJSON().filter ?? null).includes(urgent.value)
+    )
+  })
+  await filter
+    .getByRole('combobox', { name: 'Value', exact: true })
+    .last()
+    .selectOption({ label: 'Urgent' })
+  const trialResponse = await trial
+  expect(trialResponse.request().postDataJSON().view_id).toBe(viewId)
+  expect(trialResponse.ok(), await trialResponse.text()).toBe(true)
+  expect((await trialResponse.json()).rows).toEqual([])
+  await expect(grid.locator('[role=row][data-row-id]')).toHaveCount(0)
+  await page.unroute(detailUrl)
+
   await page.reload()
   const banner = block
     .getByRole('alert')
     .filter({ hasText: 'The filter uses a property that changed' })
-  const grid = block.locator('[data-database-grid]')
   await expect(grid).toBeVisible()
   await expect(banner).toBeVisible()
   await expect(grid.locator('[role=row][data-row-id]')).toHaveCount(0)
   await banner.getByRole('button', { name: 'Repair filter' }).click()
-  const filter = page.getByRole('group', { name: 'Filter', exact: true })
   await filter
     .getByRole('combobox', { name: 'Value', exact: true })
     .selectOption({ label: 'Urgent' })
@@ -355,19 +393,21 @@ test('an embedded view keeps a suspended condition when another filter is saved'
     expect(response.ok(), await response.text()).toBe(true)
     return (await response.json()).config.filter
   }
-  const urgent = { ...high, value: priority.config.options[1]!.id }
   expect(await saveFilter()).toEqual({ or: [{ ...open, needs_repair: true }, urgent] })
   await page.reload()
   await expect(banner).toBeVisible()
   await expect(grid.locator('[role=row][data-row-id]')).toHaveCount(0)
 
   await banner.getByRole('button', { name: 'Repair filter' }).click()
-  await filter.getByRole('button', { name: 'Remove this condition' }).first().click()
+  await filter.getByRole('combobox', { name: 'Condition' }).first().selectOption('contains')
+  await expect(filter.getByRole('combobox', { name: 'Value' }).first()).toHaveValue('me')
   await page.keyboard.press('Escape')
-  expect(await saveFilter()).toEqual({ or: [urgent] })
+  expect(await saveFilter()).toEqual({
+    or: [{ property: stage.id, operator: 'contains', value: 'me' }, urgent],
+  })
   await expect(banner).toBeHidden()
   await expect(grid.getByText('Urgent work')).toBeVisible()
-  await expect(grid.getByText('High work')).toHaveCount(0)
+  await expect(grid.getByText('High work')).toBeVisible()
 })
 
 test('builds a chart in an embedded database and opens only readable rows', async ({ browser }) => {

@@ -882,7 +882,8 @@ class QuerySpec:
     ``filter`` is AND-ed with the filter of the view, or with ``filter_mode``
     ``"replace"`` it takes its place for this query (the view is not changed):
     no filter then means no condition at all. ``sorts`` and ``group_by``
-    replace those of the view when given. ``group`` limits the rows (not the
+    replace those of the view when given. ``use_view_group`` controls whether an
+    absent ``group_by`` inherits the saved grouping. ``group`` limits the rows (not the
     group counts) to one group: ``{"key": <option id, user id or null>}``.
     """
 
@@ -891,6 +892,7 @@ class QuerySpec:
     filter_mode: str = "and"
     sorts: list[Mapping[str, Any]] | None = None
     group_by: str | None = None
+    use_view_group: bool = True
     group: Mapping[str, Any] | None = None
     search: str | None = None
     cursor: str | None = None
@@ -1002,7 +1004,9 @@ async def plan_for_reader(
         sorts = (
             clean_sorts(spec.sorts, schema) if spec.sorts is not None else config.get("sorts", [])
         )
-    group_by = spec.group_by if spec.group_by is not None else config.get("group_by")
+    group_by = spec.group_by
+    if group_by is None and spec.use_view_group:
+        group_by = config.get("group_by")
     group_prop = schema.get(group_by) if group_by else None
     if (
         group_by

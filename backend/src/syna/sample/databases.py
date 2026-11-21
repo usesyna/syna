@@ -126,7 +126,11 @@ async def _build(context: SampleContext, spec: Json) -> uuid.UUID:
             session,
             found,
             first,
-            {"name": table["name"], "config": _view_config(schema, table.get("config", {}))},
+            {
+                "name": table["name"],
+                "config": _view_config(schema, table.get("config", {})),
+                "filter_revision": first.filter_revision,
+            },
         )
     for view in spec.get("views", []):
         config = _view_config(schema, view.get("config", {}))

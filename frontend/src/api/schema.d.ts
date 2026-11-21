@@ -10943,7 +10943,7 @@ export interface components {
       filter_mode?: 'and' | 'replace'
       /**
        * Group By
-       * @description Replaces the grouping of the view when given.
+       * @description Omit to inherit the view grouping. Null disables grouping.
        */
       group_by?: string | null
       /**
@@ -11333,7 +11333,7 @@ export interface components {
       group?: components['schemas']['DatabaseGroupKey'] | null
       /**
        * Group By
-       * @description Replaces the grouping of the view when given.
+       * @description Omit to inherit the view grouping. Null disables grouping.
        */
       group_by?: string | null
       /** Limit */
@@ -11708,6 +11708,8 @@ export interface components {
        * Format: uuid
        */
       database_id: string
+      /** Filter Revision */
+      filter_revision: number
       /**
        * Id
        * Format: uuid
@@ -11733,6 +11735,11 @@ export interface components {
       config?: {
         [key: string]: unknown
       } | null
+      /**
+       * Filter Revision
+       * @description The revision the filter change is based on.
+       */
+      filter_revision?: number | null
       layout?: components['schemas']['DatabaseViewLayout'] | null
       /** Name */
       name?: string | null
@@ -29401,6 +29408,15 @@ export interface operations {
       }
       /** @description The caller is not allowed to do this. */
       403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
         headers: {
           [name: string]: unknown
         }

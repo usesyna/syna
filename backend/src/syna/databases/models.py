@@ -100,6 +100,7 @@ class DatabaseView(UpdatedAtMixin, Base):
     layout: Mapped[DatabaseViewLayout] = mapped_column(string_enum(DatabaseViewLayout, "layout"))
     position: Mapped[int] = mapped_column(Integer, server_default=text("0"))
     config: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
+    filter_revision: Mapped[int] = mapped_column(Integer, server_default=text("0"))
     created_by_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL")
     )

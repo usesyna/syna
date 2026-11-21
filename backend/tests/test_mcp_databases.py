@@ -1001,8 +1001,17 @@ async def test_views_are_saved_changed_and_deleted(api: Api, world: World, tasks
             database_id=database_id,
             view_id=view_id,
             name="Large",
-            config={"card_size": "large"},
+            config={"card_size": "large", "filter": board.data["view"]["config"]["filter"]},
+            filter_revision=board.data["view"]["filter_revision"],
             move_before_view_id=board.data["views"][0]["id"],
+        )
+        stale = await call(
+            client,
+            "update_view",
+            database_id=database_id,
+            view_id=view_id,
+            config={"filter": None},
+            filter_revision=board.data["view"]["filter_revision"],
         )
         table_id = changed.data["views"][1]["id"]
         invalid = await call(
@@ -1042,6 +1051,8 @@ async def test_views_are_saved_changed_and_deleted(api: Api, world: World, tasks
     assert [view["name"] for view in changed.data["views"]] == ["Large", "Table"]
     assert changed.data["view"]["config"]["card_size"] == "large"
     assert changed.data["view"]["config"]["group_by"] == tasks["status"]["id"]
+    assert changed.data["view"]["filter_revision"] == board.data["view"]["filter_revision"] + 1
+    assert stale.error["code"] == "database_view.filter_revision_conflict"
     assert invalid.error["code"] == "database.invalid"
     assert missing_view.error["code"] == "database_view.not_found"
     same_refusal(foreign_view, missing_view)

@@ -39,6 +39,7 @@ from syna.databases.access import DatabaseAccess, conflict, load_database, not_f
 from syna.databases.charts import clean_chart
 from syna.databases.models import DatabaseView, DatabaseViewLayout
 from syna.databases.properties import PropertyType, Schema, invalid
+from syna.errors import ApiError
 from syna.workspaces.models import Role
 
 T = PropertyType
@@ -135,13 +136,22 @@ def clean_config(
     return result
 
 
-def _suspend_filter(node: dict[str, Any], property_id: str) -> dict[str, Any]:
+def _suspend_filter(node: dict[str, Any], property_id: str) -> dict[str, Any] | None:
+    """Return the suspended tree when it references the property."""
     for join in ("and", "or"):
         if join in node:
-            return {join: [_suspend_filter(child, property_id) for child in node[join]]}
+            replacements = [_suspend_filter(child, property_id) for child in node[join]]
+            if any(replacement is not None for replacement in replacements):
+                return {
+                    join: [
+                        replacement if replacement is not None else child
+                        for child, replacement in zip(node[join], replacements, strict=True)
+                    ]
+                }
+            return None
     if node["property"] == property_id:
         return {**node, "needs_repair": True}
-    return node
+    return None
 
 
 async def suspend_property_filters(
@@ -174,10 +184,12 @@ async def suspend_property_filters(
             after = previous["filter"]
         else:
             after = _suspend_filter(before, property_id)
-        if before != after:
-            view.config = {**view.config, "filter": after}
-            view.updated_at = changed_at
-            changes[str(view.id)] = {"filter": before, "updated_at": changed_at.isoformat()}
+            if after is None:
+                continue
+        view.config = {**view.config, "filter": after}
+        view.filter_revision += 1
+        view.updated_at = changed_at
+        changes[str(view.id)] = {"filter": before, "updated_at": changed_at.isoformat()}
     return changes
 
 
@@ -265,6 +277,14 @@ async def update_view(
     if config is not None:
         database = await load_database(session, found.id, for_share=True)
         view = await get_view(session, found, view.id, for_update=True)
+        if "filter" in config:
+            if changes.get("filter_revision") != view.filter_revision:
+                raise ApiError(
+                    409,
+                    "database_view.filter_revision_conflict",
+                    "The saved filter has changed. Reload the view and try again.",
+                )
+            view.filter_revision += 1
         view.config = clean_config(config, Schema(database.properties), view.config)
     if changes.get("name") is not None:
         view.name = _name(changes["name"])

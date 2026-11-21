@@ -157,18 +157,15 @@ function DatabaseView({
   const view: View = views.find((item) => item.id === params.get('v')) ?? views[0]!
   const saved = useMemo(() => viewConfig(view), [view])
   const adhoc = useMemo(
-    () => normalizeAdhoc(saved, decodeAdhoc(params.get('a')), view.updated_at),
-    [saved, params, view.updated_at],
+    () => normalizeAdhoc(saved, decodeAdhoc(params.get('a')), view.filter_revision),
+    [saved, params, view.filter_revision],
   )
   const config = useMemo(() => effectiveConfig(saved, adhoc), [saved, adhoc])
   const search = params.get('q') ?? ''
-  // Rows are read for the view, so that a filter being tried gives what saving it would. Ungrouping
-  // a grouped view is the one thing the view cannot be told, so then the rows are read without it.
   const suspended = filterNeedsRepair(saved.filter)
-  const viewScope = !suspended && adhoc.group_by === null && saved.group_by ? undefined : view.id
   const spec = useMemo(
-    () => querySpec(config, database.properties, search, viewScope, suspended),
-    [config, database.properties, search, viewScope, suspended],
+    () => querySpec(config, database.properties, search, view.id, suspended),
+    [config, database.properties, search, view.id, suspended],
   )
   const visible = useMemo(
     () => visibleProperties(database.properties, config),
@@ -192,10 +189,17 @@ function DatabaseView({
     // Merged with the link as it is now, so that quick changes in a row never undo each other.
     const setAdhoc = (patch: Adhoc) =>
       updateParams((next) => {
-        const encoded = updateAdhoc(saved, next.get('a'), patch, view.updated_at)
+        const encoded = updateAdhoc(saved, next.get('a'), patch, view.filter_revision)
         if (encoded) next.set('a', encoded)
         else next.delete('a')
       })
+    const saveConfig = (patch: Partial<ViewConfig>) => {
+      if (!canEdit) return
+      return actions.updateView(view.id, {
+        config: patch,
+        ...(patch.filter !== undefined ? { filter_revision: view.filter_revision } : {}),
+      })
+    }
     return {
       view,
       saved,
@@ -205,10 +209,7 @@ function DatabaseView({
       visible,
       search,
       setAdhoc,
-      saveConfig: (patch: Partial<ViewConfig>) => {
-        if (!canEdit) return
-        void actions.updateView(view.id, { config: patch })
-      },
+      saveConfig,
       setSorts: (sorts: Sort[]) => setAdhoc({ sorts }),
       setFilter: (filter: FilterNode | null) => setAdhoc({ filter }),
       addFilter: (propertyId: string) => {
@@ -229,14 +230,15 @@ function DatabaseView({
       setFilterOpen,
       saveAdhoc: () => {
         // The link is updated at once, the render that follows a change only later.
-        const patch = adhocPatch(
-          saved,
-          new URLSearchParams(window.location.search).get('a'),
-          view.updated_at,
-        )
+        const { pathname, search } = window.location
+        const encoded = new URLSearchParams(search).get('a')
+        const patch = adhocPatch(saved, encoded, view.filter_revision)
         if (!patch) return
-        void actions.updateView(view.id, { config: patch })
-        setAdhoc({ filter: undefined, sorts: undefined, group_by: undefined })
+        void saveConfig(patch)?.then((updated) => {
+          if (!updated || window.location.pathname !== pathname) return
+          const current = new URLSearchParams(window.location.search)
+          if (current.get('a') === encoded) updateParams((next) => next.delete('a'))
+        })
       },
     }
   }, [

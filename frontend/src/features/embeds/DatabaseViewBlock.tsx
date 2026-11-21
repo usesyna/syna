@@ -294,15 +294,14 @@ export function EmbeddedView({
   const view = views.find((item) => item.id === wanted) ?? views[0]!
   const saved = useMemo(() => viewConfig(view), [view])
   const adhoc = useMemo(
-    () => normalizeAdhoc(saved, decodeAdhoc(ui.adhoc || null), view.updated_at),
-    [saved, ui.adhoc, view.updated_at],
+    () => normalizeAdhoc(saved, decodeAdhoc(ui.adhoc || null), view.filter_revision),
+    [saved, ui.adhoc, view.filter_revision],
   )
   const config = useMemo(() => effectiveConfig(saved, adhoc), [saved, adhoc])
   const search = ui.search
   const suspended = filterNeedsRepair(saved.filter)
   const spec = useMemo(
-    () =>
-      querySpec(config, database.properties, search, suspended ? view.id : undefined, suspended),
+    () => querySpec(config, database.properties, search, view.id, suspended),
     [config, database.properties, search, suspended, view.id],
   )
   const visible = useMemo(
@@ -316,8 +315,15 @@ export function EmbeddedView({
 
   const controls = useMemo<ViewControls>(() => {
     const setAdhoc = (patch: Adhoc) => {
-      latest.current = updateAdhoc(saved, latest.current || null, patch, view.updated_at) ?? ''
+      latest.current = updateAdhoc(saved, latest.current || null, patch, view.filter_revision) ?? ''
       setUi({ adhoc: latest.current })
+    }
+    const saveConfig = (patch: Partial<ViewConfig>) => {
+      if (!canEdit) return
+      return actions.updateView(view.id, {
+        config: patch,
+        ...(patch.filter !== undefined ? { filter_revision: view.filter_revision } : {}),
+      })
     }
     return {
       view,
@@ -328,10 +334,7 @@ export function EmbeddedView({
       visible,
       search,
       setAdhoc,
-      saveConfig: (patch: Partial<ViewConfig>) => {
-        if (!canEdit) return
-        void actions.updateView(view.id, { config: patch })
-      },
+      saveConfig,
       setSorts: (sorts: Sort[]) => setAdhoc({ sorts }),
       setFilter: (filter: FilterNode | null) => setAdhoc({ filter }),
       addFilter: (propertyId: string) => {
@@ -351,10 +354,15 @@ export function EmbeddedView({
       filterOpen,
       setFilterOpen,
       saveAdhoc: () => {
-        const patch = adhocPatch(saved, latest.current || null, view.updated_at)
+        const encoded = latest.current || null
+        const patch = adhocPatch(saved, encoded, view.filter_revision)
         if (!patch) return
-        void actions.updateView(view.id, { config: patch })
-        setAdhoc({ filter: undefined, sorts: undefined, group_by: undefined })
+        void saveConfig(patch)?.then((updated) => {
+          if (updated && latest.current === encoded) {
+            latest.current = ''
+            setUi({ adhoc: '' })
+          }
+        })
       },
     }
   }, [

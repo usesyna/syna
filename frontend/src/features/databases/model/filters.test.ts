@@ -82,6 +82,16 @@ describe('the filter model', () => {
     })
   })
 
+  it('saves the person picker default when repairing a condition', () => {
+    const obsolete = { property: 'o', operator: 'equals', value: 'open', needs_repair: true }
+    const repaired = withOperator(owner, obsolete, 'contains')
+    expect(toApiFilter(repaired, 'save')).toEqual({
+      property: 'o',
+      operator: 'contains',
+      value: 'me',
+    })
+  })
+
   it('gives new rows the values a filter asks for', () => {
     const filter = {
       and: [

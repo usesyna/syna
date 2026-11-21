@@ -159,11 +159,17 @@ export function defaultLeaf(prop: Property): FilterLeaf {
 
 /** A condition with the operator changed, keeping the value when it still fits. */
 export function withOperator(prop: Property, leaf: FilterLeaf, operator: string): FilterLeaf {
+  const before = valueKind(prop.type, leaf.operator)
+  const after = valueKind(prop.type, operator)
+  if (
+    after === 'person' &&
+    (leaf.needs_repair || before !== after || typeof leaf.value !== 'string')
+  ) {
+    return { property: leaf.property, operator, value: 'me' }
+  }
   if (leaf.needs_repair) {
     return { property: leaf.property, operator }
   }
-  const before = valueKind(prop.type, leaf.operator)
-  const after = valueKind(prop.type, operator)
   if (before === after) return { ...leaf, operator }
   if (after === 'options' && before === 'option' && leaf.value !== undefined) {
     return { property: leaf.property, operator, value: [leaf.value] }

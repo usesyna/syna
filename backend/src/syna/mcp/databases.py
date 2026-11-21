@@ -337,6 +337,7 @@ def _view(view: DatabaseView) -> Json:
         "layout": view.layout,
         "position": view.position,
         "config": view.config,
+        "filter_revision": view.filter_revision,
     }
 
 
@@ -1592,6 +1593,9 @@ class UpdateView(Arguments):
     name: ViewName | None = None
     layout: DatabaseViewLayout | None = None
     config: dict[str, Any] | None = Field(default=None, max_length=20, description=VIEW_CONFIG_HELP)
+    filter_revision: int | None = Field(
+        default=None, ge=0, strict=True, description="The revision the filter change is based on."
+    )
     move_before_view_id: Id | None = Field(
         default=None,
         description="Place it before this view; before the first one makes it the default.",
@@ -1617,6 +1621,7 @@ async def update_view(call: Call, args: UpdateView) -> Outcome:
     view = await views.get_view(call.session, found, args.view_id)
     if "config" in changes:
         changes["config"] = _view_config(changes["config"], Schema(found.database.properties))
+        changes["filter_revision"] = args.filter_revision
     if changes:
         await views.update_view(call.session, found, view, changes)
     if args.move_before_view_id is not None:

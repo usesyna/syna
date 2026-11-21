@@ -8614,7 +8614,7 @@
                 "type": "null"
               }
             ],
-            "description": "Replaces the grouping of the view when given.",
+            "description": "Omit to inherit the view grouping. Null disables grouping.",
             "title": "Group By"
           },
           "search": {
@@ -9573,7 +9573,7 @@
                 "type": "null"
               }
             ],
-            "description": "Replaces the grouping of the view when given.",
+            "description": "Omit to inherit the view grouping. Null disables grouping.",
             "title": "Group By"
           },
           "limit": {
@@ -10503,6 +10503,10 @@
             "title": "Database Id",
             "type": "string"
           },
+          "filter_revision": {
+            "title": "Filter Revision",
+            "type": "integer"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -10532,6 +10536,7 @@
           "layout",
           "position",
           "config",
+          "filter_revision",
           "created_at",
           "updated_at"
         ],
@@ -10552,6 +10557,19 @@
             ],
             "description": "Only the keys given are replaced.",
             "title": "Config"
+          },
+          "filter_revision": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The revision the filter change is based on.",
+            "title": "Filter Revision"
           },
           "layout": {
             "anyOf": [
@@ -42896,6 +42914,16 @@
               }
             },
             "description": "The caller is not allowed to do this."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state."
           },
           "422": {
             "content": {

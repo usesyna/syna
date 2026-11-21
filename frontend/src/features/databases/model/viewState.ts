@@ -9,7 +9,7 @@ import { GROUPABLE_TYPES, NOT_SORTABLE } from './types'
  */
 export interface Adhoc {
   filter?: FilterNode | null
-  filterRevision?: string
+  filterRevision?: number
   sorts?: Sort[]
   group_by?: string | null
 }
@@ -44,7 +44,13 @@ export function decodeAdhoc(text: string | null): Adhoc {
     const adhoc: Adhoc = {}
     if (filter === null || (filter && typeof filter === 'object')) {
       adhoc.filter = filter as FilterNode | null
-      if (typeof filterRevision === 'string') adhoc.filterRevision = filterRevision
+      if (
+        typeof filterRevision === 'number' &&
+        Number.isSafeInteger(filterRevision) &&
+        filterRevision >= 0
+      ) {
+        adhoc.filterRevision = filterRevision
+      }
     }
     if (Array.isArray(sorts)) adhoc.sorts = sorts as Sort[]
     if (group_by === null || typeof group_by === 'string') adhoc.group_by = group_by
@@ -65,15 +71,15 @@ export function effectiveConfig(config: ViewConfig, adhoc: Adhoc): ViewConfig {
 }
 
 /** Drops from the unsaved changes what equals the saved view, so that "Reset" only shows when needed. */
-export function normalizeAdhoc(config: ViewConfig, adhoc: Adhoc, updatedAt?: string): Adhoc {
+export function normalizeAdhoc(config: ViewConfig, adhoc: Adhoc, filterRevision: number): Adhoc {
   const next: Adhoc = {}
-  if (adhoc.filter !== undefined && !sameJson(adhoc.filter, config.filter)) {
-    const revision = filterNeedsRepair(config.filter) ? updatedAt : undefined
-    // A draft from before the suspension cannot replace the conditions now awaiting repair.
-    if (adhoc.filterRevision === revision) {
-      next.filter = adhoc.filter
-      if (revision !== undefined) next.filterRevision = revision
-    }
+  if (
+    adhoc.filter !== undefined &&
+    adhoc.filterRevision === filterRevision &&
+    !sameJson(adhoc.filter, config.filter)
+  ) {
+    next.filter = adhoc.filter
+    next.filterRevision = filterRevision
   }
   if (adhoc.sorts !== undefined && !sameJson(adhoc.sorts, config.sorts)) next.sorts = adhoc.sorts
   if (adhoc.group_by !== undefined && adhoc.group_by !== config.group_by) {
@@ -86,14 +92,14 @@ export function updateAdhoc(
   config: ViewConfig,
   encoded: string | null,
   patch: Adhoc,
-  updatedAt: string,
+  filterRevision: number,
 ): string | null {
-  const current = normalizeAdhoc(config, decodeAdhoc(encoded), updatedAt)
+  const current = normalizeAdhoc(config, decodeAdhoc(encoded), filterRevision)
   const merged = { ...current, ...patch }
-  if (patch.filter !== undefined && filterNeedsRepair(config.filter)) {
-    merged.filterRevision = updatedAt
+  if (patch.filter !== undefined) {
+    merged.filterRevision = filterRevision
   }
-  return encodeAdhoc(normalizeAdhoc(config, merged, updatedAt))
+  return encodeAdhoc(normalizeAdhoc(config, merged, filterRevision))
 }
 
 export function hasIncompleteRepair(config: ViewConfig, adhoc: Adhoc): boolean {
@@ -108,9 +114,9 @@ export function hasIncompleteRepair(config: ViewConfig, adhoc: Adhoc): boolean {
 export function adhocPatch(
   config: ViewConfig,
   encoded: string | null,
-  updatedAt: string,
+  filterRevision: number,
 ): Partial<ViewConfig> | null {
-  const adhoc = normalizeAdhoc(config, decodeAdhoc(encoded), updatedAt)
+  const adhoc = normalizeAdhoc(config, decodeAdhoc(encoded), filterRevision)
   if (isAdhocEmpty(adhoc) || hasIncompleteRepair(config, adhoc)) return null
   return {
     ...(adhoc.filter !== undefined ? { filter: toApiFilter(adhoc.filter, 'save') } : {}),
@@ -145,7 +151,7 @@ export function querySpec(
   config: ViewConfig,
   properties: Property[],
   search: string,
-  viewId?: string,
+  viewId: string,
   suspended = false,
 ): QuerySpec {
   const known = new Map(properties.map((prop) => [prop.id, prop]))
@@ -167,7 +173,7 @@ export function querySpec(
     }),
     group_by: groupProp && GROUPABLE_TYPES.has(groupProp.type) ? groupProp.id : null,
     search: search.trim(),
-    ...(viewId ? { view_id: viewId } : {}),
+    view_id: viewId,
     ...(suspended ? { filter_suspended: true } : {}),
   }
 }

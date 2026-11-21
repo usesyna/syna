@@ -506,6 +506,36 @@ def embedded_buckets(response) -> list[dict]:
     return chart["attrs"]["chart"]["buckets"]
 
 
+async def test_public_chart_bucket_uses_the_signed_in_drill_down_order(
+    world: World, anonymous: AsyncClient
+) -> None:
+    await allow(world)
+    owner = world.owner
+    host = await page(owner, world.general, "Dashboard", level_rank=0)
+    tasks = await create_database(owner, world.general, level_rank=0, parent_id=host["id"])
+    rows = sorted(
+        [await create_row(owner, tasks, title, level_rank=0) for title in ("First", "Second")],
+        key=lambda row: row["id"],
+        reverse=True,
+    )
+    first, second = rows
+    move = await owner.client.post(
+        f"/database-rows/{first['id']}/move", json={"before_id": second["id"]}
+    )
+    assert move.status_code == 200, move.text
+    view = await chart_view(owner, tasks)
+    await store(host["id"], view_block(tasks["id"], view["id"]))
+    published = await publish(owner, host["id"], include_subpages=True)
+    [bucket] = embedded_buckets(await anonymous.get(f"/public/shares/{published['link']['token']}"))
+    drill = await run_query(
+        owner,
+        tasks,
+        view_id=view["id"],
+        chart_bucket={"axis": bucket["axis"], "series": bucket["series"]},
+    )
+    assert bucket["row_ids"] == [row["id"] for row in drill["rows"]] == [first["id"], second["id"]]
+
+
 async def test_public_chart_uses_the_snapshot_that_validated_the_link(
     world: World, anonymous: AsyncClient, monkeypatch
 ) -> None:

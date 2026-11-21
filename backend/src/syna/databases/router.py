@@ -60,7 +60,7 @@ from syna.databases.schemas import (
     DatabaseViewUpdate,
 )
 from syna.db import SessionDep
-from syna.errors import ApiError
+from syna.errors import ApiError, responses
 from syna.pages import display
 from syna.pages import service as pages
 from syna.pages.realtime import rooms
@@ -418,7 +418,7 @@ async def create_database_view(
     return _view(view)
 
 
-@router.patch("/database-views/{view_id}")
+@router.patch("/database-views/{view_id}", responses=responses(409))
 async def update_database_view(
     view_id: uuid.UUID, payload: DatabaseViewUpdate, principal: PrincipalDep, session: SessionDep
 ) -> DatabaseViewOut:
@@ -467,6 +467,7 @@ async def _run_query(
             if payload.sorts is not None
             else None,
             group_by=payload.group_by,
+            use_view_group="group_by" not in payload.model_fields_set,
             group=payload.group.model_dump() if payload.group is not None else None,
             search=payload.search,
             cursor=payload.cursor,
@@ -539,6 +540,7 @@ async def _run_calculations(
             filter_mode=payload.filter_mode,
             search=payload.search,
             group_by=payload.group_by,
+            use_view_group="group_by" not in payload.model_fields_set,
         ),
         payload.calculations,
     )

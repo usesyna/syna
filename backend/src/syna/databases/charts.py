@@ -209,7 +209,8 @@ async def calculate(
     if value and value.type is T.NUMBER and config.aggregation != "count_unique":
         result.number_format = value.config.get("format")
         result.precision = value.config.get("precision")
-    records = (await session.execute(compiled.matching.limit(ROW_LIMIT + 1))).all()
+    matching = compiled.ordered() if public else compiled.matching
+    records = (await session.execute(matching.limit(ROW_LIMIT + 1))).all()
     run = Calculation(result, len(records))
     rows = [row_from(record) for record in records] if track or run.total <= ROW_LIMIT else []
     if track:
@@ -292,6 +293,7 @@ async def calculate(
 
     cumulative: int | float | None = None
     cumulative_members: set[uuid.UUID] = set()
+    row_order = {row.id: index for index, row in enumerate(rows)} if public else {}
     for key in sorted(
         labels,
         key=lambda key: (
@@ -322,7 +324,7 @@ async def calculate(
                 series_label=group[1],
                 color=group[2] if split else x[2],
                 value=amount,
-                row_ids=sorted(member_ids) if public else None,
+                row_ids=sorted(member_ids, key=row_order.__getitem__) if public else None,
             )
         )
     if compare_on is not None:

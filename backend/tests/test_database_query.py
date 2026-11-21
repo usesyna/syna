@@ -644,9 +644,13 @@ async def test_conversion_undo_restores_only_an_unedited_view_filter(
     assert conversion.status_code == 200, conversion.text
     repair = {**stage_leaf, "needs_repair": True}
     suspended = {"or": [repair, high]}
+    revision = view.json()["filter_revision"] + 1
     if edit == "filter":
         suspended = {"or": [repair, urgent]}
-        updated = await actor.client.patch(view_url, json={"config": {"filter": suspended}})
+        updated = await actor.client.patch(
+            view_url, json={"config": {"filter": suspended}, "filter_revision": revision}
+        )
+        revision += 1
         assert updated.status_code == 200, updated.text
         assert updated.json()["config"]["filter"] == suspended
     elif edit == "rename":
@@ -662,16 +666,79 @@ async def test_conversion_undo_restores_only_an_unedited_view_filter(
     views = (await actor.client.get(f"{base}/views")).json()
     saved = next(item for item in views if item["id"] == view_id)
     assert saved["config"]["filter"] == (original if edit == "none" else suspended)
+    assert saved["filter_revision"] == revision + 1
     if edit == "none":
         assert set(await titles(actor, database, view_id=view_id)) == {"Open work", "High work"}
     else:
         assert await titles(actor, database, view_id=view_id) == []
         fixed = {"or": [stage_leaf, urgent]} if edit == "filter" else high
-        updated = await actor.client.patch(view_url, json={"config": {"filter": fixed}})
+        updated = await actor.client.patch(
+            view_url,
+            json={"config": {"filter": fixed}, "filter_revision": saved["filter_revision"]},
+        )
         assert updated.status_code == 200, updated.text
         assert set(await titles(actor, database, view_id=view_id)) == (
             {"Open work", "Urgent work"} if edit == "filter" else {"High work"}
         )
+
+
+async def test_filter_saves_require_the_current_revision_after_a_type_conversion(
+    world: World, catalog: dict
+) -> None:
+    database = catalog["database"]
+    base = f"/databases/{database['id']}"
+    editor = world.editor.client
+    owner = world.owner.client
+    site = leaf(catalog, "Site", "equals", "https://dune.example")
+    title = leaf(catalog, "Name", "contains", "Dun")
+    created = await editor.post(
+        f"{base}/views", json={"name": "Dune", "config": {"filter": {"and": [site, title]}}}
+    )
+    assert created.status_code == 201, created.text
+    view = created.json()
+    view_url = f"/database-views/{view['id']}"
+    conversion = await owner.post(
+        f"{base}/properties/{site['property']}/convert", json={"type": "text"}
+    )
+    assert conversion.status_code == 200, conversion.text
+
+    # The old URL equality also validates for Text, so schema validation alone accepts it.
+    stale_filter = {"and": [site, {**title, "value": "Dune"}]}
+    for revision in ({}, {"filter_revision": view["filter_revision"]}):
+        response = await editor.patch(
+            view_url, json={"config": {"filter": stale_filter}, **revision}
+        )
+        assert response.status_code == 409, response.text
+        assert response.json()["code"] == "database_view.filter_revision_conflict"
+
+    renamed = await owner.patch(view_url, json={"name": "Links"})
+    assert renamed.status_code == 200, renamed.text
+    assert renamed.json()["config"]["filter"] == {"and": [{**site, "needs_repair": True}, title]}
+    revision = renamed.json()["filter_revision"]
+    assert revision == view["filter_revision"] + 1
+    resized = await editor.patch(view_url, json={"config": {"property_widths": {"title": 240}}})
+    assert resized.status_code == 200, resized.text
+    assert resized.json()["filter_revision"] == revision
+    assert (
+        await titles(
+            world.editor, database, view_id=view["id"], filter_mode="replace", filter=title
+        )
+        == []
+    )
+
+    fixed = {"and": [{**site, "operator": "contains", "value": "dune.example"}, title]}
+    repaired = await editor.patch(
+        view_url, json={"config": {"filter": fixed}, "filter_revision": revision}
+    )
+    assert repaired.status_code == 200, repaired.text
+    assert repaired.json()["filter_revision"] == revision + 1
+    assert await titles(world.editor, database, view_id=view["id"]) == ["Dune"]
+
+    stale_clear = await owner.patch(
+        view_url, json={"config": {"filter": None}, "filter_revision": revision}
+    )
+    assert stale_clear.status_code == 409, stale_clear.text
+    assert await titles(world.editor, database, view_id=view["id"]) == ["Dune"]
 
 
 async def test_search_matches_titles(world: World, catalog: dict) -> None:
@@ -685,7 +752,13 @@ async def test_a_filter_can_replace_the_one_of_the_view(world: World, catalog: d
     view = (
         await world.editor.client.post(
             f"/databases/{database['id']}/views",
-            json={"name": "Films", "config": {"filter": leaf(catalog, "Kind", "equals", "Film")}},
+            json={
+                "name": "Films",
+                "config": {
+                    "filter": leaf(catalog, "Kind", "equals", "Film"),
+                    "group_by": catalog["props"]["Kind"]["id"],
+                },
+            },
         )
     ).json()
     expensive = leaf(catalog, "Price", "greater_than", 6)
@@ -704,6 +777,12 @@ async def test_a_filter_can_replace_the_one_of_the_view(world: World, catalog: d
     # Replacing with no filter looks at every row; the saved view is left as it was.
     everything = await titles(world.editor, database, view_id=view["id"], filter_mode="replace")
     assert len(everything) == 4
+    assert (await run_query(world.editor, database, view_id=view["id"]))["groups"] is not None
+    ungrouped = await run_query(
+        world.editor, database, view_id=view["id"], filter_mode="replace", group_by=None
+    )
+    assert ungrouped["groups"] is None
+    assert len(ungrouped["rows"]) == 4
     assert await titles(world.editor, database, view_id=view["id"]) == ["Alien", "Contact"]
     stored = (await world.editor.client.get(f"/databases/{database['id']}/views")).json()
     saved = next(v for v in stored if v["id"] == view["id"])
