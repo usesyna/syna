@@ -67,6 +67,11 @@ function documentText(target: Page): Promise<string> {
 
 /** Puts the caret at the very end of a block, whatever the line it wraps on. */
 async function caretAtEnd(block: Locator) {
+  // The editor opens read-only until its live session can write.
+  await expect(block.locator('xpath=ancestor::*[@contenteditable][1]')).toHaveAttribute(
+    'contenteditable',
+    'true',
+  )
   await block.click()
   await block.evaluate((element) => {
     const range = document.createRange()

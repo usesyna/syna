@@ -249,7 +249,7 @@ test('cite a memory and link a page with @, and each reader sees what they may',
     `/w/${WORKSPACE}/memories/${payrollId}`,
   )
 
-  // Mae may read the page but not the Internal note: no title, only the placeholder.
+  // Mae may read the page but not the Internal note: the citation is left out entirely.
   const maeContext = await browser.newContext()
   const login = await maeContext.request.post('/api/v1/auth/login', {
     data: { email: mae.email, password: mae.password },
@@ -258,7 +258,6 @@ test('cite a memory and link a page with @, and each reader sees what they may',
   const maePage = await maeContext.newPage()
   await maePage.goto(`/w/${WORKSPACE}/p/${projectSlug}/pages/${checklistId}`)
   const maeEditor = maePage.locator('.bn-editor')
-  await expect(maeEditor.getByText('Not available to you')).toBeVisible()
   await expect(maeEditor.getByRole('link', { name: 'Key rotation runbook' })).toBeVisible()
   await expect(maePage.getByText('Payroll export runbook')).toHaveCount(0)
   await maeContext.close()
