@@ -114,6 +114,7 @@ describe('the results of a group', () => {
     const calculations = {
       total: 3,
       results: [],
+      filter_revision: null,
       groups: [
         { key: 'a', count: 1, hidden: false, results: [result({ value: 1 })] },
         { key: null, count: 2, hidden: false, results: [result({ value: 2 })] },
