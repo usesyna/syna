@@ -60,6 +60,7 @@ class AutomationRule(UpdatedAtMixin, Base):
     project_id: Mapped[uuid.UUID | None] = mapped_column()
     name: Mapped[str] = mapped_column(String(120))
     enabled: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
+    revision: Mapped[int] = mapped_column(Integer, server_default=text("1"))
     trigger: Mapped[dict[str, Any]] = mapped_column(JSONB)
     conditions: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
     action: Mapped[dict[str, Any]] = mapped_column(JSONB)
@@ -105,6 +106,9 @@ class AutomationRun(Base):
     )
     workspace_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("workspaces.id", ondelete="CASCADE"))
     trigger: Mapped[str] = mapped_column(String(16))
+    # Runs from before rule revisions were recorded have no revision.
+    revision: Mapped[int | None] = mapped_column(Integer)
+    scheduled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     dedupe_key: Mapped[str] = mapped_column(String(200))
     status: Mapped[RunStatus] = mapped_column(string_enum(RunStatus, "status"))
     target_type: Mapped[str | None] = mapped_column(String(16))

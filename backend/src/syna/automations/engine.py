@@ -44,7 +44,7 @@ from syna.automations.models import (
     RunStatus,
 )
 from syna.automations.origin import imported_echo
-from syna.automations.schedule import matches_weekly_slot
+from syna.automations.schedule import matches_slot
 from syna.automations.schemas import (
     ITEM_ACTIONS,
     MODEL_ACTIONS,
@@ -63,6 +63,7 @@ from syna.memory.models import MemoryItem, MemoryKind
 from syna.pages.models import Page
 from syna.permissions import Principal, Role
 from syna.workspaces.models import Workspace
+from syna.workspaces.service import lock_workspace_of
 from syna.workspaces.settings import get_settings
 
 logger = logging.getLogger("syna.automations")
@@ -312,23 +313,42 @@ async def _batch(ctx: RunContext) -> list[MemoryItem]:
 # --- Running --------------------------------------------------------------------
 
 
-def job_key(
+async def enqueue_rule(
+    session: AsyncSession,
     rule: AutomationRule,
     trigger: str,
     *,
     item_id: uuid.UUID | None = None,
     page_id: uuid.UUID | None = None,
     key: str | None = None,
-) -> str:
-    """The idempotency key of a waiting job: one per rule and target."""
+    scheduled_at: datetime | None = None,
+    delay: timedelta | None = None,
+) -> int | None:
+    """Queue work for this revision, coalescing waiting jobs for the same target."""
+    queueing_key = f"automation:{rule.id}:{rule.revision}"
     if trigger == "memory_item":
-        per_item = rule.action["type"] in ITEM_ACTIONS
-        return f"automation:{rule.id}:" + (f"item:{item_id}" if per_item else "refresh")
-    if trigger == "page":
-        return f"automation:{rule.id}:page:{page_id}"
-    if trigger == "schedule":
-        return f"automation:{rule.id}:schedule:{key}"
-    return f"automation:{rule.id}:manual"
+        target = f"item:{item_id}" if rule.action["type"] in ITEM_ACTIONS else "refresh"
+    elif trigger == "page":
+        target = f"page:{page_id}"
+    elif key is not None and key.startswith("continue:"):
+        target = key
+    elif scheduled_at is not None:
+        target = f"schedule:{scheduled_at.astimezone(UTC).isoformat()}"
+    else:
+        target = "manual"
+    return await jobs.enqueue(
+        session,
+        RUN_TASK,
+        idempotency_key=f"{queueing_key}:{target}",
+        delay=delay,
+        rule_id=rule.id,
+        revision=rule.revision,
+        trigger=trigger,
+        item_id=item_id,
+        page_id=page_id,
+        key=key,
+        scheduled_at=scheduled_at,
+    )
 
 
 async def _claim(
@@ -337,6 +357,7 @@ async def _claim(
     *,
     trigger: str,
     dedupe_key: str,
+    scheduled_at: datetime | None,
     target_type: str | None,
     target_id: uuid.UUID | None,
 ) -> AutomationRun | None:
@@ -347,6 +368,8 @@ async def _claim(
             rule_id=rule.id,
             workspace_id=rule.workspace_id,
             trigger=trigger,
+            revision=rule.revision,
+            scheduled_at=scheduled_at,
             dedupe_key=dedupe_key[:200],
             status=RunStatus.RUNNING,
             target_type=target_type,
@@ -369,6 +392,8 @@ async def _claim(
         if existing.status is not RunStatus.FAILED and not stale:
             return None
         existing.status = RunStatus.RUNNING
+        existing.revision = rule.revision
+        existing.scheduled_at = scheduled_at
         existing.attempts += 1
         existing.error = None
         existing.lease_until = datetime.now(UTC) + RUN_LEASE
@@ -433,6 +458,7 @@ class RetryLater(Exception):
 async def _context(
     session: AsyncSession,
     rule: AutomationRule,
+    definition: RuleDefinition,
     principal: Principal,
     workspace: Workspace,
     *,
@@ -443,7 +469,7 @@ async def _context(
     return RunContext(
         session=session,
         rule=rule,
-        definition=definition_of(rule),
+        definition=definition,
         principal=principal,
         workspace=workspace,
         ceiling=get_settings(workspace).external_processing_max_rank,
@@ -490,44 +516,45 @@ async def _act(ctx: RunContext, items: list[MemoryItem] | None, batch: bool) -> 
 async def run_rule(
     *,
     rule_id: uuid.UUID,
+    revision: int,
     trigger: str,
     item_id: uuid.UUID | None = None,
     page_id: uuid.UUID | None = None,
     key: str | None = None,
+    scheduled_at: datetime | None = None,
 ) -> None:
     """The job: run a rule once for an event, a scheduled time or a request."""
     async with SessionLocal() as session:
-        rule = await session.get(AutomationRule, rule_id)
-        if rule is not None and trigger == "schedule" and rule.action["type"] == "living_block":
-            # Read the schedule again under the lock held through the run claim.
-            rule = await session.get(
-                AutomationRule, rule_id, populate_existing=True, with_for_update=True
-            )
-        if rule is None or not rule.enabled or rule.paused_at is not None:
+        if not await lock_workspace_of(
+            session, select(AutomationRule.workspace_id).where(AutomationRule.id == rule_id)
+        ):
             return
-        principal, code, reason = await owner_access(session, rule)
-        if principal is None:
-            await pause(session, rule, code, reason)
-            await session.commit()
+        rule = await session.get(AutomationRule, rule_id, with_for_update={"key_share": True})
+        if (
+            rule is None
+            or rule.revision != revision
+            or not rule.enabled
+            or rule.paused_at is not None
+        ):
             return
         workspace = await session.get(Workspace, rule.workspace_id)
         assert workspace is not None
         definition = definition_of(rule)
         action = definition.action.type
-        if trigger == "schedule" and action == "living_block":
-            # A scheduled refresh can still be queued after its trigger changes.
+        if trigger == "schedule":
             schedule = definition.trigger
-            if schedule.type != "schedule":
+            if (
+                schedule.type != "schedule"
+                or scheduled_at is None
+                or not matches_slot(schedule, get_settings(workspace).time_zone, scheduled_at)
+            ):
                 return
-            if schedule.every == "weekly":
-                if key is None:
-                    return
-                try:
-                    slot = datetime.fromisoformat(key)
-                except ValueError:
-                    return
-                if not matches_weekly_slot(schedule, get_settings(workspace).time_zone, slot):
-                    return
+            key = key or scheduled_at.astimezone(UTC).isoformat()
+        principal, code, reason = await owner_access(session, rule)
+        if principal is None:
+            await pause(session, rule, code, reason)
+            await session.commit()
+            return
         ready = await model_ready(session, workspace)
         if action in MODEL_ACTIONS and not ready:
             return  # Waiting for a model: shown on the rule, nothing recorded.
@@ -562,16 +589,15 @@ async def run_rule(
                 return
 
         if await _rate_limited(session, rule):
-            await jobs.enqueue(
+            await enqueue_rule(
                 session,
-                RUN_TASK,
-                idempotency_key=job_key(rule, trigger, item_id=item_id, page_id=page_id, key=key),
+                rule,
+                trigger,
                 delay=RATE_LIMIT_DELAY,
-                rule_id=rule.id,
-                trigger=trigger,
                 item_id=item_id,
                 page_id=page_id,
                 key=key,
+                scheduled_at=scheduled_at,
             )
             await session.commit()
             return
@@ -581,15 +607,17 @@ async def run_rule(
             rule,
             trigger=trigger,
             dedupe_key=dedupe_key,
+            scheduled_at=scheduled_at,
             target_type=target_type,
             target_id=target_id,
         )
         if run is None:
             return
         run_id = run.id
-        rule = await session.get(AutomationRule, rule_id, populate_existing=True)
-        assert rule is not None
-        ctx = await _context(session, rule, principal, workspace, ready=ready, dry_run=False)
+        # The claim commits with expire_on_commit=False, leaving the validated snapshot intact.
+        ctx = await _context(
+            session, rule, definition, principal, workspace, ready=ready, dry_run=False
+        )
         ctx.run_id, ctx.lease = run_id, RUN_LEASE
         batch, exhausted = False, False
         try:
@@ -607,15 +635,12 @@ async def run_rule(
         except BlockRemoved:
             await session.rollback()
             await _failed(
-                session, run_id, rule_id, ctx, "The block of this rule was removed from its page."
-            )
-            rule = await session.get(AutomationRule, rule_id, populate_existing=True)
-            assert rule is not None
-            await pause(
                 session,
-                rule,
-                PAUSE_BLOCK,
-                "The block this rule kept up to date was removed from its page.",
+                run_id,
+                revision,
+                ctx,
+                "The block of this rule was removed from its page.",
+                block_removed=True,
             )
             await session.commit()
             return
@@ -624,11 +649,11 @@ async def run_rule(
             if not isinstance(exc, ActionFailed | llm.LlmError):
                 logger.exception("Rule %s failed", rule_id)
             await session.rollback()
-            paused = await _failed(session, run_id, rule_id, ctx, message)
+            stop_retrying = await _failed(session, run_id, revision, ctx, message)
             await session.commit()
-            if retry and not paused:
+            if retry and not stop_retrying:
                 raise RetryLater(message) from exc
-            await _mark_blocks_failed(session, rule_id)
+            await _mark_blocks_failed(session, rule_id, revision)
             return
         status = (
             RunStatus.SKIPPED
@@ -637,43 +662,69 @@ async def run_rule(
         )
         run = await session.get(AutomationRun, run_id, populate_existing=True)
         assert run is not None
-        rule.consecutive_failures = 0
-        if batch and ctx.checkpoint is not None:
-            rule.batch_cursor_at, rule.batch_cursor_id = ctx.checkpoint
-        if batch and ctx.more and not exhausted:
-            # The rest of the items, in a batch of its own.
-            follow = f"continue:{uuid.uuid4()}"
-            await jobs.enqueue(
-                session,
-                RUN_TASK,
-                idempotency_key=job_key(rule, "schedule", key=follow),
-                rule_id=rule.id,
-                trigger=trigger,
-                key=follow,
-            )
+        if run.revision != revision:
+            return
+        current = await session.get(
+            AutomationRule, rule_id, populate_existing=True, with_for_update={"key_share": True}
+        )
+        if current is not None and current.revision == revision:
+            current.consecutive_failures = 0
+            if batch and ctx.checkpoint is not None:
+                current.batch_cursor_at, current.batch_cursor_id = ctx.checkpoint
+            if batch and ctx.more and not exhausted:
+                # The rest of the items, in a batch of its own.
+                await enqueue_rule(
+                    session,
+                    current,
+                    trigger,
+                    key=f"continue:{uuid.uuid4()}",
+                    scheduled_at=scheduled_at,
+                )
         await _finish(session, run, ctx, status, None)
         await session.commit()
 
 
-async def _mark_blocks_failed(session: AsyncSession, rule_id: uuid.UUID) -> None:
+async def _mark_blocks_failed(session: AsyncSession, rule_id: uuid.UUID, revision: int) -> None:
     """The refresh failed for good: the blocks of the rule say so."""
     page_ids = await session.scalars(
-        select(AutomationPageBlock.page_id).where(AutomationPageBlock.rule_id == rule_id)
+        select(AutomationPageBlock.page_id)
+        .join(AutomationRule, AutomationRule.id == AutomationPageBlock.rule_id)
+        .where(AutomationRule.id == rule_id, AutomationRule.revision == revision)
     )
     for page_id in list(page_ids):
         await living.mark_failed(page_id, rule_id)
 
 
 async def _failed(
-    session: AsyncSession, run_id: uuid.UUID, rule_id: uuid.UUID, ctx: RunContext, message: str
+    session: AsyncSession,
+    run_id: uuid.UUID,
+    revision: int,
+    ctx: RunContext,
+    message: str,
+    *,
+    block_removed: bool = False,
 ) -> bool:
-    """Record a failed run; returns whether the rule got paused for failing too often."""
+    """Record a failure and decide whether retries should stop."""
     run = await session.get(AutomationRun, run_id, populate_existing=True)
-    rule = await session.get(AutomationRule, rule_id, populate_existing=True, with_for_update=True)
     assert run is not None
+    if run.revision != revision:
+        return True
+    rule = await session.get(
+        AutomationRule, run.rule_id, populate_existing=True, with_for_update={"key_share": True}
+    )
     assert rule is not None
     await _finish(session, run, ctx, RunStatus.FAILED, message)
+    if rule.revision != revision:
+        return True
     rule.consecutive_failures += 1
+    if block_removed:
+        await pause(
+            session,
+            rule,
+            PAUSE_BLOCK,
+            "The block this rule kept up to date was removed from its page.",
+        )
+        return True
     if rule.consecutive_failures >= PAUSE_AFTER_FAILURES and rule.paused_at is None:
         await pause(
             session,
@@ -687,11 +738,11 @@ async def _failed(
 
 # --- Abandoned runs ---------------------------------------------------------------
 
-ABANDONED = "The run stopped before it finished (its worker ended): it is run again."
+ABANDONED = "The run stopped before it finished because its worker ended."
 
 
 async def recover_abandoned(session: AsyncSession) -> int:
-    """Fail the runs whose worker died, and queue each of them again; returns how many.
+    """Fail runs whose worker died and requeue those still on the current rule revision.
 
     The new attempt takes the run over (``_claim``). An outward action it had
     sent without knowing the answer is not sent again (``actions.connection_action``).
@@ -714,22 +765,21 @@ async def recover_abandoned(session: AsyncSession) -> int:
         run.error = ABANDONED
         run.finished_at = datetime.now(UTC)
         rule = await session.get(AutomationRule, run.rule_id)
-        if rule is None:
+        if rule is None or rule.revision != run.revision:
             continue
         item_id = run.target_id if run.target_type == "memory_item" else None
         page_id = run.target_id if run.target_type == "page" else None
         key = None
         if run.trigger in ("schedule", "manual"):
             key = run.dedupe_key.split(":", 1)[1]
-        await jobs.enqueue(
+        await enqueue_rule(
             session,
-            RUN_TASK,
-            idempotency_key=job_key(rule, run.trigger, item_id=item_id, page_id=page_id, key=key),
-            rule_id=rule.id,
-            trigger=run.trigger,
+            rule,
+            run.trigger,
             item_id=item_id,
             page_id=page_id,
             key=key,
+            scheduled_at=run.scheduled_at,
         )
     await session.flush()
     return len(runs)
@@ -828,7 +878,7 @@ async def dry_run(
             params={"retry_after": wait},
             headers={"Retry-After": str(wait)},
         )
-    ctx = await _context(session, rule, principal, workspace, ready=ready, dry_run=True)
+    ctx = await _context(session, rule, definition, principal, workspace, ready=ready, dry_run=True)
     ctx.caller = caller
     if action in ITEM_ACTIONS:
         if item_id is None:

@@ -421,7 +421,7 @@ def parse_statements(
 
 
 def _citation_url(url: str) -> tuple[str, ...] | None:
-    """Normalize the origin while preserving paths, queries and source anchors."""
+    """Normalize the origin and path, preserving queries and source anchors."""
     try:
         parts = urlsplit(url.strip())
         host, port = parts.hostname, parts.port
@@ -435,10 +435,25 @@ def _citation_url(url: str) -> tuple[str, ...] | None:
         host,
         str(default_port if port is None else port),
         parts.netloc.rpartition("@")[0],
-        parts.path or "/",
+        _citation_path(parts.path),
         parts.query,
         parts.fragment,
     )
+
+
+def _citation_path(path: str) -> str:
+    # HTTP URLs resolve literal and percent-encoded dot segments, retaining empty segments.
+    segments = path.split("/")[1:]
+    resolved = []
+    for index, segment in enumerate(segments):
+        dots = segment.lower().replace("%2e", ".")
+        if dots == ".." and resolved:
+            resolved.pop()
+        if dots not in {".", ".."}:
+            resolved.append(segment)
+        elif index == len(segments) - 1:
+            resolved.append("")
+    return "/" + "/".join(resolved)
 
 
 def _distinct_statement_sources(

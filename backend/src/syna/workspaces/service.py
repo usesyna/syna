@@ -307,8 +307,15 @@ def workspace_out(workspace: Workspace, role: Role, clearance_rank: int) -> Work
     )
 
 
-async def get_workspace(session: AsyncSession, workspace_id: uuid.UUID) -> Workspace:
-    workspace = await session.get(Workspace, workspace_id)
+async def get_workspace(
+    session: AsyncSession, workspace_id: uuid.UUID, *, lock: bool = False
+) -> Workspace:
+    workspace = await session.get(
+        Workspace,
+        workspace_id,
+        populate_existing=lock,
+        with_for_update={"key_share": True} if lock else None,
+    )
     if workspace is None:
         raise _not_found("workspace.not_found", "Workspace not found")
     return workspace

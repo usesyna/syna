@@ -140,7 +140,7 @@ async def update_workspace_settings(
             "settings.two_step_not_set_up",
             "Turn on two-step verification for your own account before requiring it",
         )
-    workspace = await service.get_workspace(session, access.workspace_id)
+    workspace = await service.get_workspace(session, access.workspace_id, lock=True)
     if settings.indexes_more_messages(settings.get_settings(workspace), payload):
         permissions.ensure_browser_session(principal)
     turning_off = "require_two_step" in payload.model_fields_set and not payload.require_two_step
