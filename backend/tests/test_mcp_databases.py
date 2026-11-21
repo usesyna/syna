@@ -528,11 +528,16 @@ async def test_assign_people_to_empty_person_properties(api: Api, world: World) 
     ]
 
 
-@pytest.mark.parametrize("matches_member_id", [False, True], ids=["unused-uuid", "member-id"])
-async def test_assign_person_with_uuid_display_name(
-    api: Api, world: World, matches_member_id: bool
-) -> None:
-    name = str(world.admin.id if matches_member_id else uuid.uuid4())
+@pytest.mark.parametrize("id_status", ["unused", "active", "suspended"])
+async def test_assign_person_with_uuid_display_name(api: Api, world: World, id_status: str) -> None:
+    member = world.admin
+    if id_status == "suspended":
+        member = await api.join(world.owner, world.acme, "suspended@example.com")
+        suspended = await world.owner.client.patch(
+            f"/workspaces/{world.acme}/members/{member.id}", json={"status": "suspended"}
+        )
+        assert suspended.status_code == 200, suspended.text
+    name = str(uuid.uuid4() if id_status == "unused" else member.id)
     renamed = await world.viewer.client.patch("/auth/me", json={"name": name})
     assert renamed.status_code == 200, renamed.text
     database = await create_database(world.editor, world.general, "Assignments")
@@ -545,6 +550,8 @@ async def test_assign_person_with_uuid_display_name(
             member for member in roster.data["members"] if member["id"] == str(world.viewer.id)
         )
         assert viewer["name"] == name
+        if id_status == "suspended":
+            assert name not in {entry["id"] for entry in roster.data["members"]}
         updated = await ok(
             client,
             "update_row",
@@ -553,15 +560,10 @@ async def test_assign_person_with_uuid_display_name(
             values={"Owner": [viewer["name"]]},
         )
 
-    expected = (
-        {"id": str(world.admin.id), "name": "Admin"}
-        if matches_member_id
-        else {
-            "id": viewer["id"],
-            "name": name,
-        }
-    )
-    assert updated.data["row"]["values"][owner["id"]]["value"] == [expected]
+    [assigned] = updated.data["row"]["values"][owner["id"]]["value"]
+    assert assigned["id"] == (viewer["id"] if id_status == "unused" else name)
+    if id_status != "suspended":
+        assert assigned["name"] == (name if id_status == "unused" else "Admin")
 
 
 async def test_update_row_checks_the_version_it_read(api: Api, world: World, tasks: dict) -> None:

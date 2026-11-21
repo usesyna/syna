@@ -120,7 +120,7 @@ async def _row_values(
         {_property_id(schema, key): value for key, value in entry.items()} for entry in entries
     ]
     by_name: dict[str, list[str]] | None = None
-    member_ids: set[uuid.UUID] = set()
+    member_ids: set[uuid.UUID] | None = None
     for entry in values:
         for key, value in entry.items():
             prop = schema.get(key)
@@ -137,16 +137,20 @@ async def _row_values(
                 if by_name is None:
                     by_name = {}
                     for member_id, name, _ in await pickable_members(call.session, workspace_id):
-                        member_ids.add(member_id)
                         by_name.setdefault(name.strip().casefold(), []).append(str(member_id))
                 try:
                     user_id = uuid.UUID(item)
                 except ValueError:
                     user_id = None
-                if user_id in member_ids:
-                    resolved.append(item)
-                    continue
                 matches = by_name.get(item.strip().casefold(), [])
+                if user_id is not None and matches:
+                    if member_ids is None:
+                        member_ids = set(
+                            await call.session.scalars(rows.person_reference_ids(workspace_id))
+                        )
+                    if user_id in member_ids:
+                        resolved.append(item)
+                        continue
                 if not matches and user_id is None:
                     raise invalid(f"{prop.name}: unknown person {item!r}")
                 if len(matches) > 1:

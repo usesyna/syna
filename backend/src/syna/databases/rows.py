@@ -44,7 +44,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from fastapi import HTTPException, status
-from sqlalchemy import func, select, text, update
+from sqlalchemy import Select, func, select, text, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -123,6 +123,11 @@ def clean_input(
     return cleaned, title
 
 
+def person_reference_ids(workspace_id: uuid.UUID) -> Select[tuple[uuid.UUID]]:
+    """User IDs accepted by person properties, including suspended members."""
+    return select(WorkspaceMember.user_id).where(WorkspaceMember.workspace_id == workspace_id)
+
+
 async def check_references(
     session: AsyncSession,
     principal: Principal,
@@ -157,9 +162,8 @@ async def check_all_references(
         for start in range(0, len(ordered), REFERENCE_CHUNK):
             chunk = ordered[start : start + REFERENCE_CHUNK]
             if prop.type is T.PERSON:
-                statement = select(WorkspaceMember.user_id).where(
-                    WorkspaceMember.workspace_id == workspace_id,
-                    WorkspaceMember.user_id.in_(chunk),
+                statement = person_reference_ids(workspace_id).where(
+                    WorkspaceMember.user_id.in_(chunk)
                 )
             elif prop.type is T.FILES:
                 statement = select(Attachment.id).where(
