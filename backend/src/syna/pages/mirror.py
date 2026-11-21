@@ -34,14 +34,13 @@ from sqlalchemy import String, and_, cast, delete, exists, func, or_, select, up
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from syna import derived, events, jobs
+from syna import derived, events, jobs, permissions
 from syna.memory import service as memory
 from syna.memory.models import MemoryItem, MemoryItemInputs, MemoryKind
 from syna.pages import references
 from syna.pages.models import Page, PageKind
 from syna.pages.service import _subtree
 from syna.workspaces import service as workspaces
-from syna.workspaces.models import Project
 
 __all__ = ["MIRROR_DELAY", "backfill", "sync_page"]
 
@@ -131,21 +130,21 @@ async def sync_page(session: AsyncSession, page_id: uuid.UUID) -> bool:
 
     The job of ``page.change_content``; the caller commits. The page row is
     locked, so an edit stored meanwhile waits and marks the page again.
-    Returns False when the page no longer exists.
+    Returns False when the page is gone or its tenancy is inactive.
 
     The workspace row is locked first, as the removal of a workspace does
     (``lock_workspace_of``): one waits for the other, instead of the removal
     deleting the mirror while this holds the page it cascades to next.
     """
-    of_page = (
-        select(Project.workspace_id)
-        .join(Page, Page.project_id == Project.id)
-        .where(Page.id == page_id)
-    )
+    of_page = select(Page.workspace_id).where(Page.id == page_id)
     if not await workspaces.lock_workspace_of(session, of_page):
         return False
     page = (
-        await session.execute(select(*_COLUMNS).where(Page.id == page_id).with_for_update())
+        await session.execute(
+            select(*_COLUMNS)
+            .where(Page.id == page_id, permissions.active_project(Page.project_id))
+            .with_for_update()
+        )
     ).one_or_none()
     if page is None:
         return False
@@ -172,10 +171,11 @@ async def backfill(session: AsyncSession, *, limit: int = 100) -> int:
     ids = await session.scalars(
         select(Page.id)
         .where(
+            permissions.active_project(Page.project_id),
             or_(
                 Page.memory_sync_requested_at.is_not(None),
                 and_(Page.trashed_at.is_(None), ~has_mirror),
-            )
+            ),
         )
         .order_by(Page.id)
         .limit(limit)
@@ -184,6 +184,21 @@ async def backfill(session: AsyncSession, *, limit: int = 100) -> int:
     for page_id in list(ids):
         count += await sync_page(session, page_id)
     return count
+
+
+async def resume_pending(session: AsyncSession, event: events.Event) -> None:
+    pending = select(Page.id).where(
+        Page.workspace_id == event.workspace_id,
+        permissions.active_project(Page.project_id),
+        Page.memory_sync_requested_at.is_not(None),
+    )
+    if event.action == "project.restore":
+        pending = pending.where(Page.project_id == event.target_id)
+    for page_id in await session.scalars(pending):
+        await jobs.enqueue(session, SYNC_TASK, idempotency_key=sync_key(page_id), page_id=page_id)
+
+
+events.subscribe(resume_pending, actions=("workspace.restore", "project.restore"))
 
 
 # --- Event subscribers ------------------------------------------------------

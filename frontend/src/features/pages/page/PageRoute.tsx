@@ -167,6 +167,7 @@ function PageView({
       },
     )
   const phone = useMediaQuery(PHONE)
+  const offlineUpdates = useRef<Uint8Array[]>([])
   const controlsRef = useRef<EditorControls | null>(null)
   // Enter in the title before the editor has loaded still lands in the text.
   // Enter in the title before the text was ready: what was typed since, for the text.
@@ -599,6 +600,7 @@ function PageView({
               <RedactedDocument pageId={page.id} onRestored={resumeEditing} />
             ) : undefined
           }
+          offlineUpdates={offlineUpdates}
           pageId={page.id}
           user={{ id: me.user.id, name: me.user.name }}
           canEdit={canEdit}

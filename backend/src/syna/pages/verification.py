@@ -242,14 +242,23 @@ def expiry_notice_id(
     return uuid.uuid5(assignment_id or page_id, verified_at.isoformat())
 
 
+EXPIRY_BATCH = 100
+
+
 async def notify_expired(session: AsyncSession) -> int:
     """Send one notice per expiry, in the same transaction as recording delivery."""
     # Imported here: the notification centre imports the page service through its sources.
     from syna.notifications import registry
+    from syna.notifications.models import Notification
 
+    owner = Principal(user_id=Page.owner_id, two_step_verified=True)
+    scope = permissions.access_scope(owner).correlate(Page).lateral()
     pages = list(
         await session.scalars(
             select(Page)
+            .join(
+                scope, permissions.content_visible(owner, scope, Page.project_id, Page.level_rank)
+            )
             .options(undefer(Page.owner_assignment_id))
             .where(
                 expired(),
@@ -259,11 +268,13 @@ async def notify_expired(session: AsyncSession) -> int:
                 permissions.active_project(Page.project_id),
             )
             .order_by(Page.verification_expires_at, Page.id)
-            .limit(100)
-            .with_for_update(skip_locked=True)
+            .limit(EXPIRY_BATCH)
+            .with_for_update(of=Page, skip_locked=True)
         )
     )
+    delivered = 0
     for page in pages:
+        target_id = expiry_notice_id(page.id, page.verified_at, page.owner_assignment_id)
         notices = await registry.create(
             session,
             registry.Notice(
@@ -271,12 +282,18 @@ async def notify_expired(session: AsyncSession) -> int:
                 workspace_id=page.workspace_id,
                 user_ids=[page.owner_id],
                 source=registry.Ref("page", page.id),
-                target=registry.Ref(
-                    "page_verification",
-                    expiry_notice_id(page.id, page.verified_at, page.owner_assignment_id),
-                ),
+                target=registry.Ref("page_verification", target_id),
             ),
         )
-        page.verification_notified_at = datetime.now(UTC)
-        await registry.publish(session, notices)
-    return len(pages)
+        if notices or await session.scalar(
+            select(Notification.id).where(
+                Notification.kind == "page_verification_expired",
+                Notification.user_id == page.owner_id,
+                Notification.source_id == page.id,
+                Notification.target_id == target_id,
+            )
+        ):
+            page.verification_notified_at = datetime.now(UTC)
+            delivered += 1
+            await registry.publish(session, notices)
+    return delivered

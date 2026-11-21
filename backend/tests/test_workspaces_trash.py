@@ -410,3 +410,63 @@ async def test_expired_trash_sweeps_and_purges_files_even_after_a_lost_job(
         await db.scalars(select(AuditEvent).where(AuditEvent.action == f"{kind}.purge"))
     ).all()
     assert event.details == {}
+
+
+@pytest.mark.parametrize("kind", ["project", "workspace"])
+async def test_pending_page_board_and_preview_resume_after_restore(
+    world: World, db: AsyncSession, kind: str
+) -> None:
+    from syna.pages import mirror
+    from syna.whiteboards import service as boards
+    from syna.whiteboards.models import MirrorState, Whiteboard
+
+    from .test_pages import create, write
+    from .test_whiteboards import create as create_board
+    from .test_whiteboards import label, put_scene
+
+    document = await create(world.owner, world.general, "Guide")
+    await write(world.owner, document, "Pending text")
+    board = await create_board(world.owner, world.general)
+    await put_scene(world.owner, board, [label("text", "Pending drawing")])
+    page_id, board_id = uuid.UUID(document["id"]), uuid.UUID(board["id"])
+    name, target = ("General", world.general) if kind == "project" else ("Acme", world.acme)
+    path = f"/trash/{kind}/{target}"
+    assert (await world.owner.client.post(path, json={"name": name})).is_success
+    await db.execute(
+        text(
+            "DELETE FROM procrastinate_jobs WHERE task_name IN "
+            "('pages.sync_memory','whiteboards.mirror','whiteboards.render_preview')"
+        )
+    )
+    assert not await mirror.sync_page(db, page_id)
+    assert not await boards.refresh_mirror(db, board_id)
+    await boards.refresh_preview(db, board_id)
+    assert await db.scalar(select(Page.memory_sync_requested_at).where(Page.id == page_id))
+    assert (
+        await db.execute(
+            select(Whiteboard.mirror_state, Whiteboard.preview_type).where(
+                Whiteboard.id == board_id
+            )
+        )
+    ).one() == (MirrorState.PENDING, None)
+    assert not any(
+        await db.scalars(
+            select(MemoryItem.body).where(MemoryItem.external_id.in_([str(page_id), str(board_id)]))
+        )
+    )
+    await db.commit()
+    assert (await world.owner.client.post(path + "/restore")).is_success
+    for task, args in (
+        ("pages.sync_memory", {"page_id": str(page_id)}),
+        ("whiteboards.mirror", {"whiteboard_id": str(board_id)}),
+        ("whiteboards.render_preview", {"whiteboard_id": str(board_id)}),
+    ):
+        assert any(job["args"] == args for job in await waiting_jobs(task))
+    await run_jobs()
+    assert set(
+        await db.scalars(
+            select(MemoryItem.body).where(MemoryItem.external_id.in_([str(page_id), str(board_id)]))
+        )
+    ) == {"Pending drawing", "Pending text"}
+    assert await db.scalar(select(Whiteboard.preview_type).where(Whiteboard.id == board_id))
+    assert await db.scalar(select(Page.memory_sync_requested_at).where(Page.id == page_id)) is None

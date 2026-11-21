@@ -89,6 +89,18 @@ class AutomationBatchCursor(Base):
     cursor_id: Mapped[uuid.UUID]
 
 
+class AutomationDeferredItem(Base):
+    """An item skipped by a batch while one of its source projects was in trash."""
+
+    __tablename__ = "automation_deferred_items"
+    __table_args__ = (UniqueConstraint("rule_id", "item_id"),)
+
+    rule_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("automation_rules.id", ondelete="CASCADE")
+    )
+    item_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("memory_items.id", ondelete="CASCADE"))
+
+
 class RunStatus(enum.StrEnum):
     RUNNING = "running"
     SUCCEEDED = "succeeded"

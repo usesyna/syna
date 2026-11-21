@@ -88,8 +88,8 @@ def _level_name_taken() -> ApiError:
 
 
 async def lock_workspace_of(session: AsyncSession, content: Select[tuple[uuid.UUID]]) -> bool:
-    """Lock ``FOR KEY SHARE`` the workspace that ``content`` (a select of one workspace id)
-    belongs to; False when the content or the workspace is gone.
+    """Lock ``FOR SHARE`` the active workspace that ``content`` (a select of one workspace id)
+    belongs to. Return False when the content is gone or its workspace is inactive.
 
     The first step of a job that writes the memory items of some content (a mirror), before
     it locks that content: the removal of a workspace locks it ``FOR UPDATE`` before it
@@ -98,8 +98,8 @@ async def lock_workspace_of(session: AsyncSession, content: Select[tuple[uuid.UU
     """
     locked = await session.scalar(
         select(Workspace.id)
-        .where(Workspace.id == content.scalar_subquery())
-        .with_for_update(read=True, key_share=True)
+        .where(Workspace.id == content.scalar_subquery(), Workspace.trashed_at.is_(None))
+        .with_for_update(read=True)
     )
     return locked is not None
 

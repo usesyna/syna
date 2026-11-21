@@ -16,13 +16,13 @@ living blocks, so a change of a living block alone finds its run done.
 import uuid
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import exists, select
+from sqlalchemy import exists, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from syna import events, jobs, permissions
+from syna import derived, events, jobs, permissions
 from syna.automations.defaults import ensure_defaults
 from syna.automations.engine import RUN_TASK, deferred_key_prefix, definition_of, job_key
-from syna.automations.models import AutomationRule
+from syna.automations.models import AutomationDeferredItem, AutomationRule
 from syna.automations.origin import imported_echo, written_by_rule
 from syna.automations.schedule import next_run_at
 from syna.automations.schemas import RuleMemoryTrigger, RulePageTrigger
@@ -205,6 +205,34 @@ async def _resume_schedule(session: AsyncSession, event: events.Event) -> None:
         ]
     for project_id in project_ids:
         await jobs.resume_deferred(session, RUN_TASK, deferred_key_prefix(workspace_id, project_id))
+    pending = (
+        select(AutomationDeferredItem.rule_id)
+        .join(MemoryItem, AutomationDeferredItem.item_id == MemoryItem.id)
+        .where(
+            MemoryItem.workspace_id == workspace_id,
+            derived.active_item(MemoryItem.id),
+            permissions.active_project(MemoryItem.project_id),
+        )
+    )
+    if event.action == "project.restore":
+        deps = derived.item_inputs
+        pending = pending.where(
+            or_(
+                MemoryItem.project_id == event.target_id,
+                MemoryItem.id.in_(
+                    select(deps.c.item_id).where(deps.c.project_id == event.target_id)
+                ),
+            )
+        )
+    for rule_id in await session.scalars(pending.distinct()):
+        await jobs.enqueue(
+            session,
+            RUN_TASK,
+            idempotency_key=f"automation:{rule_id}:restore",
+            rule_id=rule_id,
+            trigger="manual",
+            key=str(uuid.uuid4()),
+        )
     await enqueue_due(session, workspace_id=workspace_id)
 
 

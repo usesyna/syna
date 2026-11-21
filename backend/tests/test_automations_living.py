@@ -287,12 +287,15 @@ async def test_source_tenancy_gates_blocks_mirrors_answers_and_archives(
         revision = script.get_revision("ee6734709538")
         latest = script.get_revision("e47cf5cdfbd7")
         fix = script.get_revision("53845049b3b1")
+        facts = script.get_revision("fad6561e1dc0")
+        assert facts
         assert fix
         assert revision
         assert latest
         await db.rollback()
         async with database_engine.begin() as connection:
             with Operations.context(MigrationContext.configure(connection.sync_connection)):
+                await connection.run_sync(lambda _: facts.module.downgrade())
                 await connection.run_sync(lambda _: fix.module.downgrade())
                 await connection.run_sync(lambda _: latest.module.downgrade())
                 await connection.run_sync(lambda _: revision.module.downgrade())
@@ -309,6 +312,7 @@ async def test_source_tenancy_gates_blocks_mirrors_answers_and_archives(
                 revision.module.upgrade()
                 latest.module.upgrade()
                 fix.module.upgrade()
+                facts.module.upgrade()
             await connection.exec_driver_sql(buffer.getvalue())
     else:
         moved = await world.owner.client.post(path, json={"name": "Vendors"})
@@ -1453,3 +1457,89 @@ async def test_a_public_link_serves_nothing_a_rule_generated(
     # The name written only by the rule does not make a mention readable either.
     assert "Editor" not in body
     assert placeholders(served.json()["content"])["personPlaceholder"] == 1
+
+
+async def test_legacy_fact_and_batch_keep_the_generation_of_a_page_mirror(
+    api: Api, world: World, model: FakeModel, db: AsyncSession
+) -> None:
+    await only_defaults(world.acme)
+    source = await api.create_project(world.owner, world.acme, "Vendors")
+    await note(db, world.owner, source["id"], "Contract", "vendor risk: exclusive supplier")
+    page = await create(world.owner, world.general, "Risk register")
+    await write(world.owner, page, "Risk assessment.")
+    await add_block(world.owner, page)
+    await run_due()
+    page_id = uuid.UUID(page["id"])
+    mirror = await engine.page_mirror(db, page_id)
+    assert "Everything is on track." in mirror.body
+    older = await memory_service.create_fact(
+        db, world.owner.principal, body="Earlier conclusion", evidence_ids=[mirror.id]
+    )
+    await db.commit()
+    renamed = await world.owner.client.patch(
+        f"/pages/{page_id}", json={"title": "Current risk register"}
+    )
+    assert renamed.is_success
+    await db.refresh(mirror)
+    fact = await memory_service.create_fact(
+        db, world.owner.principal, body="Approved conclusion", evidence_ids=[mirror.id]
+    )
+    await db.commit()
+    script = ScriptDirectory.from_config(Config(BACKEND_DIR / "alembic.ini"))
+    revisions = [
+        script.get_revision(key).module for key in ("e47cf5cdfbd7", "53845049b3b1", "fad6561e1dc0")
+    ]
+    async with database_engine.begin() as connection:
+
+        def upgrade(conn):
+            with Operations.context(MigrationContext.configure(conn)):
+                for revision in reversed(revisions):
+                    revision.downgrade()
+                for revision in revisions:
+                    revision.upgrade()
+
+        await connection.run_sync(upgrade)
+
+    async def fact_status(item):
+        return (await world.owner.client.get(f"/memory/items/{item.id}")).status_code
+
+    assert await fact_status(fact) == 200
+    assert await fact_status(older) == 404
+    # A later matching item in the mirror's own project advances its checkpoint.
+    newer = await note(db, world.owner, world.general, "Risk register", "Latest assessment.")
+    batch = await create_rule(
+        world.owner,
+        world.acme,
+        name="Notify on risks",
+        trigger={"type": "memory_item"},
+        conditions={"text_contains": "Risk register"},
+        action={"type": "notify", "user_ids": [str(world.owner.id)]},
+    )
+    rule_id = uuid.UUID(batch["id"])
+    path = f"/trash/project/{source['id']}"
+    assert (await world.owner.client.post(path, json={"name": "Vendors"})).is_success
+    await engine.run_rule(rule_id=rule_id, trigger="manual", key="initial")
+    [first] = await runs_of(rule_id)
+    assert first.input_ids == [newer.id]
+    assert await fact_status(fact) == 404
+    assert (await world.owner.client.post(path + "/restore")).is_success
+    assert any(job["args"]["rule_id"] == str(rule_id) for job in await waiting_jobs())
+    await engine.run_rule(rule_id=rule_id, trigger="manual", key="after-restore")
+    assert (await runs_of(rule_id))[-1].input_ids == [mirror.id]
+    await engine.run_rule(rule_id=rule_id, trigger="manual", key="again")
+    assert (await runs_of(rule_id))[-1].written_count == 0
+    assert await fact_status(fact) == 200
+
+    # Regenerate the mirror from local inputs only. The legacy fact still
+    # carries the vendor input of its original generation.
+    await db.execute(
+        sa_update(AutomationPageBlock)
+        .where(AutomationPageBlock.page_id == page_id)
+        .values(input_ids=[], source_ids=[])
+    )
+    await page_mirror.sync_page(db, page_id)
+    await db.commit()
+    assert (await world.owner.client.post(path, json={"name": "Vendors"})).is_success
+    assert (await world.owner.client.get(f"/memory/items/{mirror.id}")).is_success
+    assert await fact_status(fact) == 404
+    assert await fact_status(older) == 404

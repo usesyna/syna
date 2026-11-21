@@ -1,5 +1,5 @@
 import type { WebsocketProvider } from 'y-websocket'
-import type * as Y from 'yjs'
+import * as Y from 'yjs'
 import { CLOSE_CODES, initialSnapshot, SETTLE_MS, syncStatus } from './syncStatus'
 import type { SyncSnapshot, SyncStatus } from './syncStatus'
 
@@ -17,9 +17,11 @@ export function watchSync(
   provider: WebsocketProvider,
   doc: Y.Doc,
   onStatus: (status: SyncStatus) => void,
+  offlineUpdates?: Uint8Array[],
 ): SyncWatch {
   const snapshot: SyncSnapshot = {
     ...initialSnapshot,
+    unsent: Boolean(offlineUpdates?.length),
     connection: provider.wsconnected ? 'connected' : 'connecting',
     synced: provider.synced,
     everSynced: provider.synced,
@@ -44,6 +46,12 @@ export function watchSync(
     if (synced) {
       snapshot.everSynced = true
       snapshot.closed = null
+      if (offlineUpdates?.length) {
+        // Sync has supplied the server document. Reapplying local Yjs updates
+        // also works when a snapshot outlived the previous editor session.
+        Y.applyUpdate(doc, Y.mergeUpdates(offlineUpdates))
+        offlineUpdates.length = 0
+      }
       if (snapshot.unsent) {
         // What was done offline has just been sent: the server stores it shortly.
         snapshot.unsent = false
@@ -60,11 +68,14 @@ export function watchSync(
     }
     report()
   }
-  const onUpdate = (_update: Uint8Array, origin: unknown) => {
+  const onUpdate = (update: Uint8Array, origin: unknown) => {
     // Updates coming from the server are not this person's work.
     if (origin === provider) return
     snapshot.lastLocalChange = Date.now()
-    if (snapshot.connection !== 'connected' || !snapshot.synced) snapshot.unsent = true
+    if (snapshot.connection !== 'connected' || !snapshot.synced) {
+      snapshot.unsent = true
+      offlineUpdates?.push(update)
+    }
     report()
   }
 
@@ -72,7 +83,8 @@ export function watchSync(
   provider.on('sync', onSync)
   provider.on('closed', onClosed)
   doc.on('update', onUpdate)
-  report()
+  if (provider.synced) onSync(true)
+  else report()
 
   return {
     reconnect: () => {

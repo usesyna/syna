@@ -5,7 +5,7 @@ from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock
 
 import pytest
-from sqlalchemy import update
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.pages import service, verification
@@ -256,3 +256,34 @@ async def test_search_ask_and_mcp_use_current_verification(
     assert result.data["unverified_sources_only"] is True
     assert result.data["sources"][0]["verification_state"] == "expired"
     assert "relies only on unverified or expired sources" in result.text
+
+
+async def test_ineligible_owner_leaves_expiry_pending_without_starving_next_page(
+    db: AsyncSession, world: World, monkeypatch
+) -> None:
+    monkeypatch.setattr(verification, "EXPIRY_BATCH", 1)
+    first = await create(world.owner, world.general, "Earlier policy", level_rank=0)
+    second = await create(world.owner, world.general, "Later policy", level_rank=0)
+    for page, owner in ((first, world.editor), (second, world.viewer)):
+        path = f"/pages/{page['id']}"
+        assert (
+            await world.owner.client.put(path + "/owner", json={"owner_id": str(owner.id)})
+        ).is_success
+        assert (await world.owner.client.post(path + "/verification")).is_success
+        await expire(db, page["id"])
+    first_id = uuid.UUID(first["id"])
+    await db.execute(update(Page).where(Page.id == first_id).values(level_rank=30))
+    assert await verification.notify_expired(db) == 1
+    await db.commit()
+    assert await total(world.viewer) == 1
+    assert await db.scalar(select(Page.verification_notified_at).where(Page.id == first_id)) is None
+    await db.execute(update(Page).where(Page.id == first_id).values(level_rank=0))
+    assert await verification.notify_expired(db) == 1
+    await db.commit()
+    assert await total(world.editor) == 1
+    # Recover if the delivery already exists but its marker is missing.
+    await db.execute(update(Page).where(Page.id == first_id).values(verification_notified_at=None))
+    assert await verification.notify_expired(db) == 1
+    await db.commit()
+    assert await verification.notify_expired(db) == 0
+    assert await total(world.editor) == 1

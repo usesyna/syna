@@ -271,7 +271,11 @@ async def refresh_mirror(session: AsyncSession, whiteboard_id: uuid.UUID) -> boo
         return False
     board = (
         await session.execute(
-            select(Whiteboard).where(Whiteboard.id == whiteboard_id).with_for_update()
+            select(Whiteboard)
+            .where(
+                Whiteboard.id == whiteboard_id, permissions.active_project(Whiteboard.project_id)
+            )
+            .with_for_update()
         )
     ).scalar_one_or_none()
     if board is None or board.mirror_state is not MirrorState.PENDING:
@@ -290,6 +294,7 @@ async def stale_mirrors(session: AsyncSession, *, limit: int = 500) -> list[uuid
     rows = await session.scalars(
         select(Whiteboard.id)
         .where(
+            permissions.active_project(Whiteboard.project_id),
             Whiteboard.mirror_state == MirrorState.PENDING,
             Whiteboard.mirror_requested_at < func.now() - MIRROR_STALE_AFTER,
         )
@@ -1061,6 +1066,32 @@ async def enqueue_preview(
     )
 
 
+def missing_preview():
+    return (
+        Whiteboard.preview_type.is_(None),
+        Whiteboard.trashed_at.is_(None),
+        Whiteboard.has_preview_content,
+    )
+
+
+async def resume_pending(session: AsyncSession, event: events.Event) -> None:
+    scope = [
+        Whiteboard.workspace_id == event.workspace_id,
+        permissions.active_project(Whiteboard.project_id),
+    ]
+    if event.action == "project.restore":
+        scope.append(Whiteboard.project_id == event.target_id)
+    mirrors = select(Whiteboard.id).where(*scope, Whiteboard.mirror_state == MirrorState.PENDING)
+    for board_id in await session.scalars(mirrors):
+        await enqueue_mirror(session, board_id)
+    previews = select(Whiteboard.id).where(*scope, *missing_preview())
+    for board_id in await session.scalars(previews):
+        await enqueue_preview(session, board_id)
+
+
+events.subscribe(resume_pending, actions=("workspace.restore", "project.restore"))
+
+
 async def set_preview(
     session: AsyncSession,
     found: WhiteboardAccess,
@@ -1089,7 +1120,11 @@ async def set_preview(
 
 async def refresh_preview(session: AsyncSession, whiteboard_id: uuid.UUID) -> None:
     """Fill a missing preview for the latest stored scene."""
+    of_board = select(Whiteboard.workspace_id).where(Whiteboard.id == whiteboard_id)
+    if not await lock_workspace_of(session, of_board):
+        return
     pending = (
+        permissions.active_project(Whiteboard.project_id),
         Whiteboard.id == whiteboard_id,
         Whiteboard.preview_type.is_(None),
         Whiteboard.trashed_at.is_(None),

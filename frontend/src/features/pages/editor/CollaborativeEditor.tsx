@@ -117,6 +117,7 @@ export default function CollaborativeEditor(props: CollaborativeEditorProps) {
 
 function BoundEditor({
   session,
+  offlineUpdates,
   pageId,
   user,
   canEdit,
@@ -152,7 +153,7 @@ function BoundEditor({
 
   // Connection, saving and presence, reported to the page around the editor.
   useEffect(() => {
-    const sync = watchSync(provider, doc, onStatus)
+    const sync = watchSync(provider, doc, onStatus, canEdit ? offlineUpdates?.current : undefined)
     const onAwareness = () => {
       const people = new Map<string, PagePerson>()
       for (const [clientId, state] of provider.awareness.getStates()) {
@@ -194,7 +195,18 @@ function BoundEditor({
       provider.awareness.off('change', onAwareness)
       controlsRef.current = null
     }
-  }, [doc, provider, editor, user.id, onStatus, onPeople, controlsRef, onReady])
+  }, [
+    doc,
+    provider,
+    editor,
+    user.id,
+    onStatus,
+    onPeople,
+    controlsRef,
+    onReady,
+    offlineUpdates,
+    canEdit,
+  ])
 
   return (
     <BlockNoteView

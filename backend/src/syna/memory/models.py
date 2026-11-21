@@ -251,6 +251,7 @@ class MemoryItemInputs(Base):
         ForeignKey("memory_items.id", ondelete="CASCADE"), primary_key=True
     )
     input_ids: Mapped[list[uuid.UUID]] = mapped_column(ARRAY(Uuid))
+    unknown: Mapped[bool] = mapped_column(server_default=text("false"))
 
 
 class FactEvidence(Base):

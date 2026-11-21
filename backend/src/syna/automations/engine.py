@@ -27,7 +27,7 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import and_, delete, func, or_, select, tuple_
+from sqlalchemy import and_, delete, func, literal, or_, select, tuple_
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -38,6 +38,7 @@ from syna.automations.actions import ActionFailed, BlockRemoved, BudgetExhausted
 from syna.automations.living import human_hash
 from syna.automations.models import (
     AutomationBatchCursor,
+    AutomationDeferredItem,
     AutomationPageBlock,
     AutomationPreviewCount,
     AutomationRule,
@@ -54,12 +55,14 @@ from syna.automations.schemas import (
     RuleConditions,
     RuleDefinition,
 )
+from syna.connections.models import Connection
 from syna.db import SessionLocal
 from syna.errors import ApiError
 from syna.llm import settings as llm_settings
-from syna.memory.access import get_readable, readable_items
+from syna.memory.access import get_readable, readable_items, shown, within_conversations_option
 from syna.memory.errors import ItemNotFound
 from syna.memory.models import MemoryItem, MemoryKind
+from syna.messaging.models import Conversation
 from syna.pages.models import Page
 from syna.permissions import Principal, Role
 from syna.workspaces.models import Project, Workspace
@@ -294,20 +297,53 @@ async def _batch(ctx: RunContext) -> list[MemoryItem]:
         )
         at, after_id = last or datetime.now(UTC) - BATCH_WINDOW, uuid.UUID(int=0)
     stmt = readable_items(ctx.principal, workspace_id=ctx.workspace.id, project_id=rule.project_id)
+    inputs = derived.item_inputs
+    scope = permissions.access_scope_cte(
+        ctx.principal, workspace_id=ctx.workspace.id, project_id=rule.project_id
+    )
+    hidden = (
+        select(literal(rule.id), MemoryItem.id)
+        .join(
+            scope,
+            permissions.content_visible(
+                ctx.principal,
+                scope,
+                MemoryItem.project_id,
+                MemoryItem.level_rank,
+                audience_id=MemoryItem.audience_id,
+            ),
+        )
+        .where(
+            shown(),
+            within_conversations_option(ctx.principal),
+            select(inputs.c.item_id)
+            .join(Project, Project.id == inputs.c.project_id)
+            .where(inputs.c.item_id == MemoryItem.id, Project.trashed_at.is_not(None))
+            .exists(),
+        )
+    )
     if rule.project_id is None:
         # Keep the initial lower bound for projects first seen after a restore.
         rule.batch_cursor_at, rule.batch_cursor_id = at, after_id
         cursor = AutomationBatchCursor
-        stmt = stmt.outerjoin(
-            cursor, and_(cursor.rule_id == rule.id, cursor.project_id == MemoryItem.project_id)
-        )
+        cursor_match = and_(cursor.rule_id == rule.id, cursor.project_id == MemoryItem.project_id)
+        stmt = stmt.outerjoin(cursor, cursor_match)
+        hidden = hidden.outerjoin(cursor, cursor_match)
         lower = tuple_(
             func.coalesce(cursor.cursor_at, at), func.coalesce(cursor.cursor_id, after_id)
         )
     else:
         lower = tuple_(at, after_id)
+    ahead = tuple_(MemoryItem.updated_at, MemoryItem.id) > lower
+    deferred = AutomationDeferredItem
+    await ctx.session.execute(
+        insert(deferred)
+        .from_select(["rule_id", "item_id"], hidden.where(ahead))
+        .on_conflict_do_nothing()
+    )
+    pending = select(deferred.item_id).where(deferred.rule_id == rule.id)
     stmt = (
-        stmt.where(tuple_(MemoryItem.updated_at, MemoryItem.id) > lower)
+        stmt.where(or_(ahead, MemoryItem.id.in_(pending)))
         .order_by(MemoryItem.updated_at, MemoryItem.id)
         .limit(BATCH_SCAN)
     )
@@ -477,7 +513,7 @@ async def _act(ctx: RunContext, items: list[MemoryItem] | None, batch: bool) -> 
         position = (item.updated_at, item.id)
         if batch:
             if not matches(ctx.rule, ctx.definition.conditions, item):
-                ctx.checkpoints[item.project_id] = position
+                ctx.checkpoint(item.project_id, position)
                 continue
             if matched >= BATCH_LIMIT:
                 ctx.more = True
@@ -488,14 +524,14 @@ async def _act(ctx: RunContext, items: list[MemoryItem] | None, batch: bool) -> 
             await get_readable(ctx.session, ctx.principal, item.id)
         except (ItemNotFound, ApiError):
             ctx.skip("no_access")
-            ctx.checkpoints[item.project_id] = position
+            ctx.checkpoint(item.project_id, position)
             continue
         if batch and (reason := actions.precondition(ctx.definition, item)) is not None:
             ctx.skip(reason)
-            ctx.checkpoints[item.project_id] = position
+            ctx.checkpoint(item.project_id, position)
             continue
         await actions.ITEM_ACTIONS[action](ctx, item)
-        ctx.checkpoints[item.project_id] = position
+        ctx.checkpoint(item.project_id, position)
 
 
 async def _inactive_project(
@@ -519,6 +555,10 @@ async def _inactive_project(
         select(MemoryItem.project_id).where(MemoryItem.id == item_id),
         select(derived.item_inputs.c.project_id).where(derived.item_inputs.c.item_id == item_id),
         select(Page.project_id).where(Page.id.in_([page_id, rule.action.get("page_id")])),
+        select(Conversation.project_id).where(
+            Conversation.id == rule.action.get("conversation_id")
+        ),
+        select(Connection.project_id).where(Connection.id == rule.action.get("connection_id")),
         select(inputs.c.project_id).where(inputs.c.page_id == page_id),
     )
     return await session.scalar(
@@ -610,6 +650,17 @@ async def run_rule(
             if action in ITEM_ACTIONS and actions.precondition(definition, item) is not None:
                 return
 
+        if action in ITEM_ACTIONS and item is None:
+            # Restore and a manual/scheduled run may both find the same pending
+            # item. Serialize their batch reads across the action's internal commits.
+            await tenancy.execute(
+                select(
+                    func.pg_advisory_xact_lock(
+                        func.hashtextextended(f"automations.batch:{rule.id}", 0)
+                    )
+                )
+            )
+
         if await _rate_limited(session, rule):
             await jobs.enqueue(
                 session,
@@ -694,9 +745,24 @@ async def run_rule(
         run = await session.get(AutomationRun, run_id, populate_existing=True)
         assert run is not None
         rule.consecutive_failures = 0
-        if batch and rule.project_id is not None and rule.project_id in ctx.checkpoints:
+        if batch and ctx.checkpoints:
+            await session.execute(
+                delete(AutomationDeferredItem).where(
+                    AutomationDeferredItem.rule_id == rule.id,
+                    AutomationDeferredItem.item_id.in_(ctx.completed),
+                )
+            )
+        if (
+            batch
+            and rule.project_id is not None
+            and rule.project_id in ctx.checkpoints
+            and (
+                rule.batch_cursor_at is None
+                or ctx.checkpoints[rule.project_id] > (rule.batch_cursor_at, rule.batch_cursor_id)
+            )
+        ):
             rule.batch_cursor_at, rule.batch_cursor_id = ctx.checkpoints[rule.project_id]
-        elif batch and ctx.checkpoints:
+        elif batch and rule.project_id is None and ctx.checkpoints:
             for project, (at, item_id) in sorted(ctx.checkpoints.items()):
                 cursor = AutomationBatchCursor
                 await session.execute(

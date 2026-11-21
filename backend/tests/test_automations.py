@@ -1493,3 +1493,50 @@ async def test_workspace_batch_resumes_each_projects_checkpoint(
     await engine.run_rule(rule_id=uuid.UUID(rule["id"]), trigger="manual", key="after")
     assert (await item_of(older.id)).summary
     assert [run.written_count for run in await runs_of(rule["id"])] == [1, 1]
+
+
+@pytest.mark.parametrize("destination", ["channel", "connector"])
+async def test_workspace_batch_waits_for_destination_project(
+    api: Api, world: World, scenario: Scenario, db: AsyncSession, destination: str
+) -> None:
+    from .messaging import create_channel
+    from .test_automations_channels import rule_messages
+    from .test_connections_api import activate
+    from .test_connections_api import create as create_connection
+
+    await only_defaults(world.acme)
+    source = await api.create_project(world.owner, world.acme, "Shared")
+    if destination == "channel":
+        channel = await create_channel(world.owner, world.general, "announcements", level_rank=10)
+        action = {"type": "notify", "conversation_id": channel["id"]}
+    else:
+        connection = await activate(world.owner, await create_connection(world.owner, world.acme))
+        action = {
+            "type": "connection_action",
+            "connection_id": connection["id"],
+            "action": "create_note",
+            "inputs": {"title": "{{item.title}}"},
+        }
+    item = await note(db, world.owner, source["id"], "Release", level_rank=0)
+    rule = await create_rule(
+        world.owner,
+        world.acme,
+        name="Publish",
+        trigger={"type": "memory_item"},
+        conditions={"text_contains": "Release"},
+        action=action,
+    )
+    path = f"/trash/project/{world.general}"
+    assert (await world.owner.client.post(path, json={"name": "General"})).is_success
+    rule_id = uuid.UUID(rule["id"])
+    await engine.run_rule(rule_id=rule_id, trigger="manual", key="publish")
+    assert await runs_of(rule_id) == []
+    assert (await world.owner.client.post(path + "/restore")).is_success
+    await run_due()
+    [run] = await runs_of(rule_id)
+    assert run.written_count == 1
+    if destination == "channel":
+        [message] = await rule_messages(db, channel)
+        assert message.body == f"[[memory:{item.id}]]"
+    else:
+        assert scenario.actions_run == ["Release"]

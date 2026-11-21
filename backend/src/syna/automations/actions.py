@@ -135,6 +135,7 @@ class RunContext:
     run_id: uuid.UUID | None = None
     lease: timedelta = timedelta(minutes=15)
     # A batch: the last item looked at, and whether items remain after it.
+    completed: set[uuid.UUID] = field(default_factory=set)
     checkpoints: dict[uuid.UUID, tuple[datetime, uuid.UUID]] = field(default_factory=dict)
     more: bool = False
     # Every item the run looked at, kept with the run for its history.
@@ -143,6 +144,10 @@ class RunContext:
     @property
     def action(self) -> Any:
         return self.definition.action
+
+    def checkpoint(self, project_id: uuid.UUID, position: tuple[datetime, uuid.UUID]) -> None:
+        self.checkpoints[project_id] = position
+        self.completed.add(position[1])
 
     def skip(self, reason: str, count: int = 1) -> None:
         if count:

@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, test, type WebSocketRoute } from '@playwright/test'
 import { createWorkspace, signInAdmin } from './support'
 
 test('an owner moves a project and workspace to the trash and restores them', async ({ page }) => {
@@ -50,7 +50,7 @@ test('an owner moves a project and workspace to the trash and restores them', as
   await expect(page.getByRole('heading', { name: 'Release Notes', exact: true })).toBeVisible()
 })
 
-test('a redacted document opens read-only and reconnects after restore', async ({ page }) => {
+test('offline edits survive the read-only snapshot and sync after restore', async ({ page }) => {
   await signInAdmin(page.request)
   const workspace = await createWorkspace(page.request, 'Snapshot Exercise', 'snapshot-exercise')
   const project = await (
@@ -63,21 +63,48 @@ test('a redacted document opens read-only and reconnects after restore', async (
       data: { title: 'Procedures' },
     })
   ).json()
+  const seed = await page.request.put(`/api/v1/pages/${doc.id}/content`, {
+    data: { base_version: 0, text: 'Procedures for reviewers' },
+  })
+  expect(seed.ok()).toBe(true)
   await page.clock.install()
-  let hidden = true
+  let mode: 'online' | 'offline' | 'snapshot' = 'online'
+  const connected: WebSocketRoute[] = []
   await page.routeWebSocket(`**/realtime/pages/${doc.id}`, (socket) => {
-    if (hidden) socket.close({ code: 4409 })
-    else socket.connectToServer()
+    if (mode === 'online') {
+      connected.push(socket)
+      socket.connectToServer()
+    } else void socket.close({ code: mode === 'snapshot' ? 4409 : 4000 })
   })
   await page.route(`**/pages/${doc.id}/content`, (route) =>
-    route.fulfill({
-      json: { version: 1, text: 'Visible instructions', content: null, snapshot_only: hidden },
-    }),
+    mode === 'snapshot'
+      ? route.fulfill({
+          json: { version: 1, text: 'Visible instructions', content: null, snapshot_only: true },
+        })
+      : route.continue(),
   )
   await page.goto(`/w/${workspace.slug}/p/${project.slug}/pages/${doc.id}`)
+  const editor = page.locator('.syna-editor [contenteditable=true]').first()
+  await expect(page.getByText('Saved', { exact: true })).toBeVisible()
+  mode = 'offline'
+  for (const socket of connected) await socket.close({ code: 4000 })
+  await expect(page.getByText('Offline, reconnecting', { exact: true })).toBeVisible()
+  await editor.click()
+  await page.keyboard.type('Keep this offline edit')
+  await expect(editor).toContainText('Keep this offline edit')
+  mode = 'snapshot'
+  await page.clock.fastForward(5_000)
   await expect(page.getByText('Visible instructions', { exact: true })).toBeVisible()
-  await expect(page.locator('.syna-editor [contenteditable=true]')).toHaveCount(0)
-  hidden = false
+  await expect(editor).toHaveCount(0)
+  await expect(page.getByText('Keep this offline edit', { exact: true })).toHaveCount(0)
+  await page.clock.fastForward(5_000)
+  mode = 'online'
   await page.clock.fastForward(21_000)
-  await expect(page.locator('.syna-editor [contenteditable=true]').first()).toBeVisible()
+  await expect(editor).toContainText('Keep this offline edit')
+  await expect
+    .poll(async () => {
+      const response = await page.request.get(`/api/v1/pages/${doc.id}/content`)
+      return (await response.json()).text
+    })
+    .toContain('Keep this offline edit')
 })

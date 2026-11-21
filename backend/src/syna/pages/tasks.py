@@ -7,7 +7,7 @@ from datetime import timedelta
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from syna import jobs
+from syna import jobs, permissions
 from syna.db import SessionLocal
 from syna.pages import mirror, service, verification
 from syna.pages.models import Page
@@ -30,7 +30,10 @@ async def sweep_memory_sync(session: AsyncSession) -> int:
     """Enqueue again the pages still marked after a job should have run."""
     stale = await session.scalars(
         select(Page.id)
-        .where(Page.memory_sync_requested_at < func.now() - STALE_AFTER)
+        .where(
+            permissions.active_project(Page.project_id),
+            Page.memory_sync_requested_at < func.now() - STALE_AFTER,
+        )
         .order_by(Page.memory_sync_requested_at)
         .limit(SWEEP_BATCH)
     )

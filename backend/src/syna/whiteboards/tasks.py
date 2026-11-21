@@ -6,7 +6,7 @@ from datetime import timedelta
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from syna import jobs
+from syna import jobs, permissions
 from syna.db import SessionLocal
 from syna.whiteboards import service
 from syna.whiteboards.models import Whiteboard
@@ -25,10 +25,9 @@ async def sweep_previews(session: AsyncSession) -> int:
     missing = await session.scalars(
         select(Whiteboard.id)
         .where(
-            Whiteboard.preview_type.is_(None),
-            Whiteboard.trashed_at.is_(None),
+            permissions.active_project(Whiteboard.project_id),
+            *service.missing_preview(),
             Whiteboard.updated_at < func.now() - timedelta(minutes=5),
-            Whiteboard.has_preview_content,
         )
         .order_by(Whiteboard.updated_at, Whiteboard.id)
         .limit(100)
