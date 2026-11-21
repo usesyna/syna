@@ -488,6 +488,27 @@ async def test_exports_expire_and_their_file_is_removed(
     assert (await download(world.admin, export, 409))["code"] == "export.expired"
 
 
+async def test_expired_export_hides_captured_totals_while_a_project_is_trashed(
+    db: AsyncSession, world: World
+) -> None:
+    await create(world.owner, world.general, "Retained in export totals", level_rank=0)
+    export = await build(await request(world.owner, world.acme))
+    await db.execute(
+        update(Export)
+        .where(Export.id == uuid.UUID(export["id"]))
+        .values(expires_at=datetime.now(UTC) - timedelta(minutes=1))
+    )
+    await db.commit()
+    await tasks.expire_exports.func()
+    expired = await status_of(world.owner, export)
+    assert expired["status"] == "expired"
+    trash = f"/trash/project/{world.general}"
+    assert (await world.owner.client.post(trash, json={"name": "General"})).status_code == 200
+    assert (await world.owner.client.get(f"/exports/{export['id']}")).status_code == 404
+    assert (await world.owner.client.post(f"{trash}/restore")).status_code == 204
+    assert await status_of(world.owner, export) == expired
+
+
 async def test_a_project_admin_exports_their_project(
     api: Api, db: AsyncSession, world: World
 ) -> None:

@@ -5,15 +5,17 @@ from datetime import UTC, datetime, timedelta
 from typing import Literal
 
 from pydantic import BaseModel
-from sqlalchemy import delete, func, or_, select, update
+from sqlalchemy import delete, func, literal, or_, select, union_all, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, jobs, mail, permissions, realtime
 from syna.ask import conversations as ask_conversations
-from syna.auth.models import User, UserKind
+from syna.auth.models import PersonalAccessToken, User, UserKind
+from syna.automations.models import AutomationRule
 from syna.config import get_settings
 from syna.connections.models import Connection
 from syna.connections.service import list_connections
+from syna.db import Base
 from syna.errors import ApiError
 from syna.exports import service as exports
 from syna.exports.models import Export
@@ -110,7 +112,10 @@ async def _authorize(
     if kind == "workspace":
         await permissions.require_workspace_access(session, principal, target_id, Role.OWNER)
     else:
-        await permissions.require_project_access(session, principal, target_id, Role.ADMIN)
+        project = await permissions.require_project_access(session, principal, target_id)
+        await permissions.require_workspace_access(
+            session, principal, project.workspace_id, Role.OWNER
+        )
 
 
 async def _active_target(
@@ -367,6 +372,7 @@ async def move_to_trash(
                 fact_review_mode=FactReviewMode.AUTO,
             )
             replacement.is_default = True
+            target.trash_replacement_id = replacement.id
     # Clear just the running lease. States, schedules and delivery payloads survive restore.
     await session.execute(connections.values(lease_token=None, lease_until=None))
     await _record(session, target, kind, "trash")
@@ -434,6 +440,47 @@ async def list_server_trash(session: AsyncSession) -> list[ServerTrashEntry]:
     ]
 
 
+async def _retire_replacement(session: AsyncSession, target: Project) -> None:
+    replacement_id = target.trash_replacement_id
+    target.trash_replacement_id = None
+    if replacement_id is None:
+        return
+    replacement = await session.scalar(
+        select(Project.id)
+        .where(
+            Project.id == replacement_id,
+            Project.workspace_id == target.workspace_id,
+            Project.trashed_at.is_(None),
+            Project.is_default,
+            Project.updated_at == Project.created_at,
+        )
+        .with_for_update()
+    )
+    if replacement is None:
+        return
+    # Any dependent row makes the replacement worth keeping, even if it is hidden.
+    references = {
+        key.parent
+        for table in Base.metadata.tables.values()
+        for key in table.foreign_keys
+        if key.target_fullname == "projects.id"
+    }
+    project_ids = [str(replacement)]
+    used = union_all(
+        *(select(literal(1)).where(column == replacement) for column in references),
+        select(literal(1)).where(PersonalAccessToken.project_ids.contains([replacement])),
+        select(literal(1)).where(Export.contents["project_ids"].contains(project_ids)),
+        select(literal(1)).where(
+            or_(
+                AutomationRule.conditions["project_ids"].contains(project_ids),
+                AutomationRule.action["project_ids"].contains(project_ids),
+            )
+        ),
+    )
+    if await session.scalar(used.limit(1)) is None:
+        await session.execute(delete(Project).where(Project.id == replacement))
+
+
 async def restore(
     session: AsyncSession,
     principal: permissions.Principal,
@@ -468,6 +515,7 @@ async def restore(
     if target.trashed_at <= (datetime.now(UTC) - RETENTION):
         raise ApiError(409, "trash.expired", "The restore period has ended")
     if isinstance(target, Project) and target.was_default_when_trashed:
+        await _retire_replacement(session, target)
         await session.execute(
             update(Project)
             .where(
@@ -512,8 +560,6 @@ async def sweep(session: AsyncSession) -> int:
     for kind in ("workspace", "project"):
         model = _model(kind)
         expired = select(model.id).where(model.trashed_at <= cutoff)
-        if kind == "project":
-            expired = expired.where(permissions.active_workspace(Project.workspace_id))
         for target_id in await session.scalars(expired.order_by(model.trashed_at).limit(100)):
             await enqueue_purge(session, kind, target_id)
             count += 1
@@ -523,16 +569,15 @@ async def sweep(session: AsyncSession) -> int:
 async def purge(session: AsyncSession, kind: TrashKind, target_id: uuid.UUID) -> bool:
     model = _model(kind)
     if kind == "project":
-        active_parent = await session.scalar(
+        parent = await session.scalar(
             select(Workspace.id)
             .where(
-                Workspace.trashed_at.is_(None),
                 Workspace.id
                 == select(Project.workspace_id).where(Project.id == target_id).scalar_subquery(),
             )
             .with_for_update()
         )
-        if active_parent is None:
+        if parent is None:
             return False
     target = await session.scalar(
         select(model)
@@ -587,7 +632,6 @@ async def purge(session: AsyncSession, kind: TrashKind, target_id: uuid.UUID) ->
             stmt = stmt.where(content.project_id == project_id)
         references.extend(await session.scalars(stmt))
     await ask_conversations.forget_items(session, references)
-    await _record(session, target, kind, "purge", server=kind == "workspace")
     if project_id is None:
         await session.execute(
             delete(User).where(
@@ -598,4 +642,5 @@ async def purge(session: AsyncSession, kind: TrashKind, target_id: uuid.UUID) ->
         # Children refer to levels and audiences as well as to their workspace.
         await session.execute(delete(Project).where(Project.workspace_id == workspace_id))
     await session.execute(delete(model).where(model.id == target_id))
+    await _record(session, target, kind, "purge", server=kind == "workspace")
     return True

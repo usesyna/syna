@@ -23,6 +23,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, jobs
+from syna.automations import living
 from syna.automations.actions import inputs_in_scope, page_scope
 from syna.automations.engine import RUN_TASK, job_key
 from syna.automations.models import AutomationPageBlock, AutomationRule
@@ -49,12 +50,28 @@ SCOPE_EVENTS = (
     "page.trash",
     "page.purge",
     "project.change_visibility",
+    "project.trash",
+    "project.restore",
+    "project.purge",
+    "workspace.restore",
 )
 
 
-async def _still_in_scope(session: AsyncSession, binding: AutomationPageBlock, page: Page) -> bool:
-    scope = await page_scope(session, page.workspace_id, page.project_id, page.level_rank, page.id)
-    return await inputs_in_scope(session, binding.input_ids, scope)
+async def _store(session: AsyncSession, page_id: uuid.UUID, doc: document.Doc) -> None:
+    text, snapshot = document.derive(doc)
+    with rule_writes():
+        await pages.store_content(
+            session, page_id, state=doc.get_update(), text=text, snapshot=snapshot, editor_id=None
+        )
+    # The page may be open elsewhere. Its old mirror and derived index leave at commit.
+    await session.execute(select(func.pg_notify(STORED_CHANNEL, str(page_id))))
+    await memory.remove_page_mirror(session, page_id, purge=True)
+
+
+async def _document(session: AsyncSession, page_id: uuid.UUID) -> document.Doc:
+    return document.load(
+        await session.scalar(select(Page.state).where(Page.id == page_id).with_for_update())
+    )
 
 
 async def _blank(session: AsyncSession, binding: AutomationPageBlock) -> None:
@@ -63,27 +80,10 @@ async def _blank(session: AsyncSession, binding: AutomationPageBlock) -> None:
     binding.content_hash = None
     binding.generated_at = None
     binding.state = "pending"
-    state = await session.scalar(
-        select(Page.state).where(Page.id == binding.page_id).with_for_update()
-    )
-    if state:
-        doc = document.load(state)
-        if document.blank_living_blocks(doc, {str(binding.rule_id)}):
-            text, snapshot = document.derive(doc)
-            with rule_writes():
-                await pages.store_content(
-                    session,
-                    binding.page_id,
-                    state=doc.get_update(),
-                    text=text,
-                    snapshot=snapshot,
-                    editor_id=None,
-                )
-            # Delivered at commit, to every process that may hold the page open.
-            await session.execute(select(func.pg_notify(STORED_CHANNEL, str(binding.page_id))))
-            # The mirror held the generated text (body, chunks, summary, derived facts): it
-            # leaves the memory now, and the sync queued by the store writes what remains.
-            await memory.remove_page_mirror(session, binding.page_id, purge=True)
+    binding.suspended_content = None
+    doc = await _document(session, binding.page_id)
+    if document.blank_living_blocks(doc, {str(binding.rule_id)}):
+        await _store(session, binding.page_id, doc)
     rule = await session.get(AutomationRule, binding.rule_id)
     if rule is not None:
         await jobs.enqueue(
@@ -97,15 +97,38 @@ async def _blank(session: AsyncSession, binding: AutomationPageBlock) -> None:
     await session.flush()
 
 
-async def recheck(session: AsyncSession, bindings: list[AutomationPageBlock]) -> None:
+async def recheck(
+    session: AsyncSession, bindings: list[AutomationPageBlock], *, source_purged: bool = False
+) -> None:
     """Blank the blocks whose content came from something their page may no longer show."""
     for binding in bindings:
         if not binding.input_ids:
             continue
         page = await session.get(Page, binding.page_id, populate_existing=True)
-        if page is None or await _still_in_scope(session, binding, page):
+        if page is None:
             continue
-        await _blank(session, binding)
+        if source_purged:
+            await _blank(session, binding)
+            continue
+        place = (page.workspace_id, page.project_id, page.level_rank, page.id)
+        scope = await page_scope(session, *place)
+        if await inputs_in_scope(session, binding.input_ids, scope):
+            if binding.suspended_content is not None:
+                doc = await _document(session, page.id)
+                content = binding.suspended_content
+                binding.suspended_content = None
+                if living.restore_content(doc, binding.rule_id, content):
+                    await _store(session, page.id, doc)
+            continue
+        retained_scope = await page_scope(session, *place, include_trashed_projects=True)
+        if not await inputs_in_scope(session, binding.input_ids, retained_scope):
+            await _blank(session, binding)
+        elif scope.project_ids and binding.suspended_content is None:
+            # A readable page hides the block until its sources return.
+            doc = await _document(session, page.id)
+            binding.suspended_content = living.suspend_content(doc, binding.rule_id)
+            if binding.suspended_content is not None:
+                await _store(session, page.id, doc)
 
 
 async def on_source_change(session: AsyncSession, event: events.Event) -> None:
@@ -118,19 +141,22 @@ async def on_source_change(session: AsyncSession, event: events.Event) -> None:
             AutomationPageBlock.input_ids.contains([item_id]),
         )
     )
-    await recheck(session, list(bindings))
+    await recheck(session, list(bindings), source_purged=event.action == "memory_item.purge")
 
 
-async def on_scope_change(session: AsyncSession, event: events.Event) -> None:
-    if event.workspace_id is None:
-        return
+async def recheck_workspace(session: AsyncSession, workspace_id: uuid.UUID) -> None:
     bindings = await session.scalars(
         select(AutomationPageBlock).where(
-            AutomationPageBlock.workspace_id == event.workspace_id,
+            AutomationPageBlock.workspace_id == workspace_id,
             func.cardinality(AutomationPageBlock.input_ids) > 0,
         )
     )
     await recheck(session, list(bindings))
+
+
+async def on_scope_change(session: AsyncSession, event: events.Event) -> None:
+    if event.workspace_id is not None:
+        await recheck_workspace(session, event.workspace_id)
 
 
 events.subscribe(on_source_change, actions=SOURCE_EVENTS)

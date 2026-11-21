@@ -1832,7 +1832,7 @@
             "type": "boolean"
           },
           "withheld": {
-            "description": "The answer relied on sources the asker can no longer access: only the question is shown.",
+            "description": "The answer relied on sources the asker can no longer access.",
             "title": "Withheld",
             "type": "boolean"
           },

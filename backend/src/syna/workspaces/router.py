@@ -307,14 +307,14 @@ async def list_tenancy_trash(
     return await trash.list_trash(session, principal)
 
 
-@trash_router.get("/trash/{kind}/{target_id}/summary", responses=responses(404, 409))
+@trash_router.get("/trash/{kind}/{target_id}/summary", responses=responses(403, 404, 409))
 async def tenancy_trash_summary(
     kind: trash.TrashKind, target_id: uuid.UUID, principal: SessionPrincipalDep, session: SessionDep
 ) -> trash.TrashSummary:
     return await trash.summary(session, principal, kind, target_id)
 
 
-@trash_router.post("/trash/{kind}/{target_id}", responses=responses(404, 409))
+@trash_router.post("/trash/{kind}/{target_id}", responses=responses(403, 404, 409))
 async def trash_tenancy(
     kind: trash.TrashKind,
     target_id: uuid.UUID,

@@ -157,6 +157,7 @@ class Project(UpdatedAtMixin, Base):
     is_default: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
     trashed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     was_default_when_trashed: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    trash_replacement_id: Mapped[uuid.UUID | None] = mapped_column()
 
 
 class ProjectMember(Base):

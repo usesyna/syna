@@ -1013,6 +1013,8 @@ async def page_scope(
     project_id: uuid.UUID,
     level_rank: int,
     page_id: uuid.UUID,
+    *,
+    include_trashed_projects: bool = False,
 ) -> PageScope:
     """The page's project and the projects open to the whole workspace, up to the page's level.
 
@@ -1020,13 +1022,16 @@ async def page_scope(
     they all reach those projects at that level. Content restricted to an
     audience never qualifies.
     """
-    open_projects = await session.scalars(
-        select(Project.id).where(
-            Project.workspace_id == workspace_id,
-            Project.visibility == ProjectVisibility.WORKSPACE,
-        )
+    stmt = select(Project.id).where(
+        Project.workspace_id == workspace_id,
+        or_(Project.id == project_id, Project.visibility == ProjectVisibility.WORKSPACE),
     )
-    return PageScope(frozenset({project_id, *open_projects}), level_rank, page_id)
+    if not include_trashed_projects:
+        stmt = stmt.where(
+            Project.trashed_at.is_(None), permissions.active_workspace(Project.workspace_id)
+        )
+    projects = frozenset(await session.scalars(stmt))
+    return PageScope(projects if project_id in projects else frozenset(), level_rank, page_id)
 
 
 def in_scope(item: MemoryItem, scope: PageScope) -> bool:
@@ -1143,6 +1148,11 @@ async def _record_write(
     their level or audience takes them before it blanks the block.
     """
     chosen_for = (page.project_id, page.level_rank)
+    if not await permissions.lock_active_tenancy(ctx.session, page.workspace_id, page.project_id):
+        return ctx.skip("page_unavailable")
+    await ctx.session.refresh(binding)
+    if binding.suspended_content is not None:
+        return ctx.skip("outside_page_scope")
     scope = await page_scope(
         ctx.session, page.workspace_id, page.project_id, page.level_rank, page.id
     )
@@ -1183,10 +1193,17 @@ async def _record_pending(
 ) -> None:
     """Record the inputs of a generation before the model is called: a change of one of
     them meanwhile finds the block (``provenance``), even before its first write."""
+    if not await permissions.lock_active_tenancy(
+        ctx.session, ctx.rule.workspace_id, ctx.rule.project_id
+    ):
+        raise SourcesChanged()
+    await ctx.session.refresh(binding)
+    if binding.suspended_content is not None:
+        raise SourcesChanged()
     pending = list(dict.fromkeys([*binding.input_ids, *inputs]))
     if pending != list(binding.input_ids):
         binding.input_ids = pending
-        await ctx.session.commit()
+    await ctx.session.commit()
 
 
 class BlockRemoved(Exception):

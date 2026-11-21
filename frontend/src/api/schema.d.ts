@@ -8883,7 +8883,7 @@ export interface components {
       stopped: boolean
       /**
        * Withheld
-       * @description The answer relied on sources the asker can no longer access: only the question is shown.
+       * @description The answer relied on sources the asker can no longer access.
        */
       withheld: boolean
       /**

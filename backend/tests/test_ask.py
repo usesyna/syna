@@ -2,18 +2,23 @@
 
 import asyncio
 import uuid
+from datetime import UTC, datetime, timedelta
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events
 from syna.ask import router as ask_router
 from syna.ask import service
+from syna.ask.models import AskTurn
+from syna.ask.schemas import AskRequest
 from syna.llm import middleware
 from syna.llm.models import LlmUsage
 from syna.llm.types import LlmCall
 from syna.memory import service as memory
+from syna.workspaces import trash
+from syna.workspaces.models import Project
 
 from .ask_support import CHAT_MODEL, FAST_MODEL, FakeChat, ask, ask_stream, install_models
 from .conftest import World
@@ -177,6 +182,28 @@ async def test_the_stream_sends_start_tokens_then_the_saved_result(
     assert [turn["id"] for turn in saved.json()["turns"]] == [result["id"]]
 
 
+async def test_a_stream_stops_when_a_source_project_is_trashed_after_retrieval(
+    db: AsyncSession, world: World, fake: FakeChat, falcon: dict[str, uuid.UUID]
+) -> None:
+    fake.reply = "The falcon's north tower is the nesting site [1]."
+    request = AskRequest(
+        question="Where does the falcon nest?", workspace_id=uuid.UUID(world.acme), mode="answer"
+    )
+    response = await ask_router.ask_question_stream(request, world.editor.principal, db)
+    body = response.body_iterator
+    start = await anext(body)
+    assert start.startswith(b"event: start")
+    assert b"Falcon nesting" in start
+    moved = await world.owner.client.post(
+        f"/trash/project/{world.general}", json={"name": "General"}
+    )
+    assert moved.status_code == 200, moved.text
+    remaining = [chunk async for chunk in body]
+    [error] = remaining
+    assert error.startswith(b"event: error")
+    assert (await world.editor.client.get("/ask/conversations")).json()["total"] == 0
+
+
 async def test_a_failure_in_the_middle_of_the_stream_ends_cleanly(
     world: World, fake: FakeChat, falcon: dict[str, uuid.UUID]
 ) -> None:
@@ -233,6 +260,44 @@ async def test_a_follow_up_is_rewritten_then_retrieved_again(
         "Where does the falcon nest?",
         "And what does it eat?",
     ]
+
+
+@pytest.mark.parametrize("query", ["Where is the falcon north tower?", "Cryptonym Zygomorph"])
+async def test_project_trash_hides_rewritten_queries_and_purge_scrubs_them(
+    db: AsyncSession, world: World, fake: FakeChat, falcon: dict[str, uuid.UUID], query: str
+) -> None:
+    fake.reply = "It nests on the north tower [1]."
+    first = await ask(world.owner.client, "Where does the falcon nest?", workspace_id=world.acme)
+    fake.rewrite = query
+    follow_up = await ask(
+        world.owner.client, "Anything else?", conversation_id=first["conversation_id"]
+    )
+    assert follow_up["query"] == query
+    project_id = uuid.UUID(world.general)
+    path = f"/trash/project/{project_id}"
+    history = f"/ask/conversations/{first['conversation_id']}"
+    assert (await world.owner.client.post(path, json={"name": "General"})).status_code == 200
+    first_hidden, follow_up_hidden = (await world.owner.client.get(history)).json()["turns"]
+    assert first_hidden["withheld"]
+    assert first_hidden["answer"] is None
+    assert first_hidden["sources"] == []
+    assert follow_up_hidden["question"] == "Anything else?"
+    assert follow_up_hidden["query"] == "Anything else?"
+    assert follow_up_hidden["sources"] == []
+    assert (await world.owner.client.post(f"{path}/restore")).status_code == 204
+    assert (await world.owner.client.get(history)).json()["turns"][1]["query"] == query
+
+    assert (await world.owner.client.post(path, json={"name": "General"})).status_code == 200
+    await db.execute(
+        update(Project)
+        .where(Project.id == project_id)
+        .values(trashed_at=datetime.now(UTC) - timedelta(days=31))
+    )
+    assert await trash.purge(db, "project", project_id)
+    await db.commit()
+    stored = await db.get_one(AskTurn, uuid.UUID(follow_up["id"]))
+    assert stored.query == "Anything else?"
+    assert (await world.owner.client.get(history)).json()["turns"][1]["query"] == "Anything else?"
 
 
 async def test_a_conversation_keeps_its_scope(

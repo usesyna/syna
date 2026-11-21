@@ -59,7 +59,7 @@ from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import errors, events, permissions
-from syna.ask import agent, conversations, health, proposals, service
+from syna.ask import agent, conversations, health, proposals, provenance, service
 from syna.ask.models import AskConversation
 from syna.ask.schemas import (
     AskAnswerAction,
@@ -94,11 +94,12 @@ from syna.ask.schemas import (
 )
 from syna.ask.service import AskResult, AskStart, HistoryTurn
 from syna.auth.models import User
-from syna.auth.principal import PrincipalDep, SessionPrincipalDep
+from syna.auth.principal import PrincipalDep, SessionPrincipalDep, still_valid
 from syna.db import SessionDep, SessionLocal
 from syna.errors import ApiError
 from syna.instance import settings as instance_settings
 from syna.permissions import Principal, ProjectAccess, require_project_role
+from syna.search.service import readable_now
 
 router = APIRouter(tags=["ask"])
 logger = logging.getLogger(__name__)
@@ -343,6 +344,10 @@ def _sse(event: str, data: BaseModel) -> bytes:
     return f"event: {event}\ndata: {data.model_dump_json()}\n\n".encode()
 
 
+class _StreamRevoked(Exception):
+    """The asker lost access to content the stream was using."""
+
+
 @router.post(
     "/ask/stream",
     response_class=StreamingResponse,
@@ -398,6 +403,45 @@ async def ask_question_stream(
                 events = _events(stream_session, principal, payload, ask)
             start, written, result = None, [], None
             notice: Notice | None = "agent_disabled" if disabled else None
+
+            async def readable() -> bool:
+                # Read in a fresh transaction, including changes committed while the model wrote.
+                try:
+                    if not await still_valid(stream_session, principal):
+                        return False
+                    if (
+                        ask.workspace_id is not None
+                        and await permissions.get_workspace_access(
+                            stream_session, principal, ask.workspace_id
+                        )
+                        is None
+                    ):
+                        return False
+                    if (
+                        ask.project_id is not None
+                        and await permissions.get_project_access(
+                            stream_session, principal, ask.project_id
+                        )
+                        is None
+                    ):
+                        return False
+                    if turn is not None:
+                        checked = await provenance.recheck(
+                            stream_session, turn.principal, turn.held, in_trash=True
+                        )
+                        return not checked.unreadable
+                    assert start is not None
+                    ids = {
+                        *start.history_items,
+                        *(source.passage.item_id for source in start.sources),
+                    }
+                    return (
+                        not ids
+                        or (await readable_now(stream_session, principal, ids)).keys() == ids
+                    )
+                finally:
+                    await stream_session.rollback()
+
             try:
                 while result is None:
                     unavailable = False
@@ -408,6 +452,8 @@ async def ask_question_stream(
                                 # model writes.
                                 await stream_session.rollback()
                                 start, written = event, []
+                                if not await readable():
+                                    raise _StreamRevoked
                                 sources = [AskSourceOut.of(source) for source in event.sources]
                                 mode = "agent" if turn is not None else payload.answer_mode()
                                 yield _sse(
@@ -415,6 +461,8 @@ async def ask_question_stream(
                                     AskStartEvent(query=event.query, sources=sources, mode=mode),
                                 )
                             case str():
+                                if not await readable():
+                                    raise _StreamRevoked
                                 written.append(event)
                                 yield _sse("token", AskTokenEvent(text=event))
                             case agent.ToolStep():
@@ -428,13 +476,17 @@ async def ask_question_stream(
                                     ),
                                 )
                             case agent.NewSources():
-                                sources = [AskSourceOut.of(source) for source in event.sources]
-                                yield _sse("source", AskSourceEvent(sources=sources))
+                                if await readable():
+                                    sources = [AskSourceOut.of(source) for source in event.sources]
+                                    yield _sse("source", AskSourceEvent(sources=sources))
                             case agent.Proposed():
-                                yield _sse("proposal", event.proposal)
+                                if await readable():
+                                    yield _sse("proposal", event.proposal)
                             case agent.Unavailable():
                                 unavailable = True
                             case AskResult():
+                                if turn is None and not await readable():
+                                    raise _StreamRevoked
                                 result = event
                     if unavailable:
                         # The model refused tools: answered from retrieved passages instead.
@@ -446,6 +498,12 @@ async def ask_question_stream(
                 with anyio.CancelScope(shield=True):
                     shown = await _save(stream_session, principal, ask, result, saved, notice)
                     await stream_session.commit()
+            except _StreamRevoked:
+                await events.aclose()
+                if turn is not None:
+                    await _discard_failed(stream_session, principal, turn.turn_id)
+                yield _sse("error", AskStreamError())
+                return
             except Exception:
                 logger.exception("Answering a question failed")
                 if turn is not None:

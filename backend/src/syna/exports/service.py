@@ -256,6 +256,11 @@ async def get_own(session: AsyncSession, principal: Principal, export_id: uuid.U
         await ensure_can_export(session, principal, export.workspace_id, export.project_id)
     except ApiError as exc:
         raise _not_found() from exc
+    captured = [uuid.UUID(value) for value in (export.contents or {}).get("project_ids", ())]
+    if captured and await session.scalar(
+        select(Project.id).where(Project.id.in_(captured), Project.trashed_at.is_not(None)).limit(1)
+    ):
+        raise _not_found()
     if export.status is ExportStatus.READY and not await still_covered(session, principal, export):
         raise _not_found()
     return export

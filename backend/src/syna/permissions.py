@@ -284,7 +284,38 @@ def active_project(project_id: ColumnElement[uuid.UUID]) -> ColumnElement[bool]:
     )
 
 
-def _reachable_projects(stmt: Select, *, trash: bool = False) -> Select:
+def active_tenancy(
+    workspace_id: ColumnElement[uuid.UUID], project_id: ColumnElement[uuid.UUID]
+) -> ColumnElement[bool]:
+    return active_workspace(workspace_id) & (project_id.is_(None) | active_project(project_id))
+
+
+async def lock_active_tenancy(
+    session: AsyncSession, workspace_id: uuid.UUID, project_id: uuid.UUID | None
+) -> bool:
+    """Keep a background state change ordered with trash and restore."""
+    workspace = (
+        await session.execute(
+            select(Workspace.trashed_at)
+            .where(Workspace.id == workspace_id)
+            .with_for_update(read=True)
+        )
+    ).one_or_none()
+    if workspace is None or workspace.trashed_at is not None:
+        return False
+    if project_id is None:
+        return True
+    project = (
+        await session.execute(
+            select(Project.trashed_at)
+            .where(Project.id == project_id, Project.workspace_id == workspace_id)
+            .with_for_update(read=True)
+        )
+    ).one_or_none()
+    return project is not None and project.trashed_at is None
+
+
+def _reachable_projects(stmt: Select) -> Select:
     """Join every membership that gives access to the projects it reaches."""
     return (
         stmt.select_from(WorkspaceMember)
@@ -298,7 +329,7 @@ def _reachable_projects(stmt: Select, *, trash: bool = False) -> Select:
         )
         .where(
             _HAS_ACCESS,
-            Project.trashed_at.is_not(None) if trash else Project.trashed_at.is_(None),
+            Project.trashed_at.is_(None),
             active_workspace(Project.workspace_id),
             # A guest reaches no project, whatever the project memberships say.
             _NOT_GUEST,
@@ -434,9 +465,10 @@ def owned_workspaces(principal: Principal) -> Select:
 
 def managed_trashed_projects(principal: Principal) -> Select:
     """Projects this browser session can restore while their workspace is active."""
-    ensure_browser_session(principal)
-    return _reachable_projects(select(Project.id), trash=True).where(
-        *_memberships(principal, None), _PROJECT_ROLE.in_((Role.OWNER, Role.ADMIN))
+    return select(Project.id).where(
+        Project.workspace_id.in_(owned_workspaces(principal)),
+        active_workspace(Project.workspace_id),
+        Project.trashed_at.is_not(None),
     )
 
 

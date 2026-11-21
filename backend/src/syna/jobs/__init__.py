@@ -77,7 +77,7 @@ from procrastinate import App, JobContext, PsycopgConnector, RetryStrategy
 from procrastinate.exceptions import AlreadyEnqueued
 from procrastinate.jobs import Job
 from pydantic_core import to_jsonable_python
-from sqlalchemy import make_url
+from sqlalchemy import make_url, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import domains
@@ -241,3 +241,15 @@ async def enqueue(
             return await defer()
     except AlreadyEnqueued:
         return None
+
+
+async def resume_deferred(session: AsyncSession, task_name: str, lock_prefix: str) -> None:
+    """Make the waiting jobs with this queueing-lock prefix due now."""
+    await session.execute(
+        text(
+            "UPDATE procrastinate_jobs SET scheduled_at = now() "
+            "WHERE task_name = :task AND status = 'todo' AND scheduled_at > now() "
+            "AND starts_with(queueing_lock, :prefix)"
+        ),
+        {"task": task_name, "prefix": lock_prefix},
+    )

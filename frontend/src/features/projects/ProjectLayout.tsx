@@ -88,7 +88,7 @@ export function ProjectLayout() {
           isAdminRole(project.role) ? (
             <div key={project.id} className="flex items-center gap-1">
               <ProjectRename project={project} />
-              <ProjectTrashMenu project={project} />
+              {workspace.role === 'owner' && <ProjectTrashMenu project={project} />}
             </div>
           ) : undefined
         }

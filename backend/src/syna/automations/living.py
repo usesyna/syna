@@ -131,13 +131,48 @@ def find_block(doc: Doc, rule_id: uuid.UUID) -> XmlElement | None:
     return found[3] if found else None
 
 
+def suspend_content(doc: Doc, rule_id: uuid.UUID) -> Json | None:
+    found = _find(doc.get(document.FRAGMENT, type=XmlFragment), str(rule_id))
+    if found is None:
+        return None
+    _, _, container, block = found
+    group = next((child for _, child in _children(container) if child.tag == GROUP), None)
+    content = {
+        "attrs": dict(block.attributes),
+        "blocks": [document.node_json(child) for _, child in _children(group)] if group else [],
+    }
+    document.blank_living_blocks(doc, {str(rule_id)})
+    return content
+
+
+def restore_content(doc: Doc, rule_id: uuid.UUID, content: Json) -> bool:
+    found = _find(doc.get(document.FRAGMENT, type=XmlFragment), str(rule_id))
+    if found is None:
+        return False
+    _, _, container, block = found
+    group = next((child for _, child in _children(container) if child.tag == GROUP), None)
+    with doc.transaction():
+        if group is None:
+            group = container.children.append(XmlElement(GROUP))
+        for key, _ in list(block.attributes):
+            if key not in content["attrs"]:
+                del block.attributes[key]
+        for key, value in content["attrs"].items():
+            block.attributes[key] = value
+        del group.children[:]
+        document.append_nodes(group, content["blocks"])
+    return True
+
+
 async def _recorded_states(session: AsyncSession, page_id: uuid.UUID) -> dict[uuid.UUID, str]:
     rows = await session.execute(
-        select(AutomationPageBlock.rule_id, AutomationPageBlock.state).where(
-            AutomationPageBlock.page_id == page_id
-        )
+        select(
+            AutomationPageBlock.rule_id,
+            AutomationPageBlock.state,
+            AutomationPageBlock.suspended_content.is_not(None).label("suspended"),
+        ).where(AutomationPageBlock.page_id == page_id)
     )
-    return {row.rule_id: row.state for row in rows}
+    return {row.rule_id: "pending" if row.suspended else row.state for row in rows}
 
 
 def _rule_of(block: XmlElement) -> uuid.UUID | None:

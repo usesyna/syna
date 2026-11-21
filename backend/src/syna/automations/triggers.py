@@ -19,9 +19,9 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy import exists, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from syna import events, jobs
+from syna import events, jobs, permissions
 from syna.automations.defaults import ensure_defaults
-from syna.automations.engine import RUN_TASK, definition_of, job_key
+from syna.automations.engine import RUN_TASK, deferred_key_prefix, definition_of, job_key
 from syna.automations.models import AutomationRule
 from syna.automations.origin import imported_echo, written_by_rule
 from syna.automations.schedule import next_run_at
@@ -30,7 +30,7 @@ from syna.memory.models import MemoryItem
 from syna.memory.service import AUTOMATION_SOURCE_TYPE
 from syna.messaging import mirror as conversations
 from syna.pages.models import Page
-from syna.workspaces.models import Workspace
+from syna.workspaces.models import Project, Workspace
 from syna.workspaces.settings import get_settings
 
 MEMORY_ACTIONS = ("memory_item.create", "memory_item.update")
@@ -147,18 +147,22 @@ events.subscribe(on_workspace_create, actions=["workspace.create"])
 # --- Schedule -------------------------------------------------------------------
 
 
-async def enqueue_due(session: AsyncSession, now: datetime | None = None) -> int:
+async def enqueue_due(
+    session: AsyncSession, now: datetime | None = None, *, workspace_id: uuid.UUID | None = None
+) -> int:
     """Enqueue the scheduled rules that are due and move them to their next time."""
     now = now or datetime.now(UTC)
+    stmt = select(AutomationRule).where(
+        AutomationRule.enabled,
+        AutomationRule.paused_at.is_(None),
+        AutomationRule.next_run_at <= now,
+        permissions.active_tenancy(AutomationRule.workspace_id, AutomationRule.project_id),
+    )
+    if workspace_id is not None:
+        stmt = stmt.where(AutomationRule.workspace_id == workspace_id)
     due = list(
         await session.scalars(
-            select(AutomationRule)
-            .where(
-                AutomationRule.enabled,
-                AutomationRule.paused_at.is_(None),
-                AutomationRule.next_run_at <= now,
-            )
-            .order_by(AutomationRule.next_run_at)
+            stmt.order_by(AutomationRule.next_run_at)
             .limit(SCHEDULE_BATCH)
             .with_for_update(skip_locked=True)
         )
@@ -184,13 +188,40 @@ async def enqueue_due(session: AsyncSession, now: datetime | None = None) -> int
     return len(due)
 
 
+async def _resume_schedule(session: AsyncSession, event: events.Event) -> None:
+    workspace_id = event.workspace_id
+    if workspace_id is None:
+        return
+    if event.action == "project.restore":
+        project_ids = [event.target_id]
+    else:
+        project_ids = [
+            None,
+            *await session.scalars(
+                select(Project.id).where(
+                    Project.workspace_id == workspace_id, Project.trashed_at.is_(None)
+                )
+            ),
+        ]
+    for project_id in project_ids:
+        await jobs.resume_deferred(session, RUN_TASK, deferred_key_prefix(workspace_id, project_id))
+    await enqueue_due(session, workspace_id=workspace_id)
+
+
+events.subscribe(_resume_schedule, actions=("workspace.restore", "project.restore"))
+
+
 async def ensure_missing_defaults(session: AsyncSession) -> int:
     """Default rules for workspaces created before automations existed."""
     has_defaults = exists().where(
         AutomationRule.workspace_id == Workspace.id, AutomationRule.default_key.is_not(None)
     )
     workspace_ids = list(
-        await session.scalars(select(Workspace.id).where(~has_defaults).limit(DEFAULTS_BATCH))
+        await session.scalars(
+            select(Workspace.id)
+            .where(~has_defaults, Workspace.trashed_at.is_(None))
+            .limit(DEFAULTS_BATCH)
+        )
     )
     for workspace_id in workspace_ids:
         await ensure_defaults(session, workspace_id)

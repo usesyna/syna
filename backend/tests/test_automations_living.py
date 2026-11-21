@@ -6,6 +6,10 @@ import uuid
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from alembic.config import Config
+from alembic.migration import MigrationContext
+from alembic.operations import Operations
+from alembic.script import ScriptDirectory
 from httpx import AsyncClient
 from pycrdt import Doc, XmlElement
 from sqlalchemy import select
@@ -17,6 +21,7 @@ from syna.audiences import service as audiences
 from syna.automations import actions, engine, living, triggers
 from syna.automations.models import AutomationPageBlock, AutomationRule, AutomationRun, RunStatus
 from syna.db import SessionLocal
+from syna.db import engine as database_engine
 from syna.llm import middleware
 from syna.llm.types import LlmCall
 from syna.memory import service as memory_service
@@ -25,6 +30,7 @@ from syna.pages import document
 from syna.pages.models import Page
 from syna.pages.realtime import RoomManager, rooms
 from syna.whiteboards import tasks as board_tasks
+from syna.workspaces.models import Project
 
 from .automation_support import (
     FakeModel,
@@ -36,7 +42,7 @@ from .automation_support import (
     runs_of,
     waiting_jobs,
 )
-from .conftest import Actor, Api, World, wait_for_waiters
+from .conftest import BACKEND_DIR, Actor, Api, World, wait_for_waiters
 from .database_support import create_database, create_row
 from .search_support import imported, note, search
 from .test_database_view_block import view_block
@@ -162,6 +168,65 @@ async def test_a_living_block_cites_only_what_every_reader_of_its_page_can_read(
     # The direct message the owner can read came back from search and was left out.
     assert runs[-1].skipped == {"unchanged": 1, "outside_page_scope": 1}
     assert (await content(world.owner, page))["version"] == version
+
+
+@pytest.mark.parametrize("legacy_trash", [False, True])
+async def test_project_trash_suspends_a_dependent_block_and_invalidates_its_mirror(
+    api: Api, world: World, model: FakeModel, db: AsyncSession, legacy_trash: bool
+) -> None:
+    await only_defaults(world.acme)
+    source = await api.create_project(world.owner, world.acme, "Vendors")
+    await note(db, world.owner, source["id"], "Contract", "vendor risk: exclusive supplier")
+    destination = await create(world.owner, world.general, "Risks")
+    await write(world.owner, destination, "Our risk register.")
+    await add_block(world.owner, destination)
+    await run_due()
+    await run_due()
+    before = await content(world.editor, destination)
+    [block] = living_blocks(before["content"])
+    assert "Everything is on track." in before["text"]
+
+    async def mirror() -> str | None:
+        return await db.scalar(
+            select(MemoryItem.body).where(MemoryItem.external_id == destination["id"])
+        )
+
+    assert "Everything is on track." in (await mirror() or "")
+    path = f"/trash/project/{source['id']}"
+    if legacy_trash:
+        script = ScriptDirectory.from_config(Config(BACKEND_DIR / "alembic.ini"))
+        revision = script.get_revision("ee6734709538")
+        assert revision is not None
+        await db.rollback()
+        async with database_engine.begin() as connection:
+            with Operations.context(MigrationContext.configure(connection.sync_connection)):
+                await connection.run_sync(lambda _: revision.module.downgrade())
+                await connection.execute(
+                    sa_update(Project.__table__)
+                    .where(Project.id == uuid.UUID(source["id"]))
+                    .values(trashed_at=datetime.now(UTC))
+                )
+                await connection.run_sync(lambda _: revision.module.upgrade())
+    else:
+        moved = await world.owner.client.post(path, json={"name": "Vendors"})
+        assert moved.status_code == 200, moved.text
+    hidden = await content(world.editor, destination)
+    [pending] = living_blocks(hidden["content"])
+    assert pending["state"] == "pending"
+    assert "Everything is on track." not in hidden["text"]
+    assert await mirror() is None
+    [listed] = (await world.editor.client.get(f"/pages/{destination['id']}/living-blocks")).json()
+    assert listed["sources"] == []
+    assert listed["generated_at"] is None
+
+    assert (await world.owner.client.post(f"{path}/restore")).status_code == 204
+    restored = await content(world.editor, destination)
+    assert restored["text"] == before["text"]
+    [restored_block] = living_blocks(restored["content"])
+    assert json.loads(restored_block.pop("body")) == json.loads(block.pop("body"))
+    assert restored_block == block
+    await run_due()
+    assert "Everything is on track." in (await mirror() or "")
 
 
 async def test_a_living_block_says_so_when_nothing_is_found(

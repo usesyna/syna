@@ -11,10 +11,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from syna.ask import conversations as ask
 from syna.audit.models import AuditEvent
 from syna.auth.models import User
+from syna.automations import engine as automation_engine
+from syna.automations import triggers
+from syna.automations.models import AutomationRule
 from syna.config import get_settings
 from syna.connections import engine
 from syna.connections.models import ConnectionState
 from syna.favourites import router as favourites_router
+from syna.imports.models import Import
+from syna.imports.service import run_import
 from syna.memory.models import MemoryItem
 from syna.pages.models import Page, PageRevision
 from syna.search.models import MemoryChunk
@@ -22,6 +27,7 @@ from syna.storage.models import Attachment
 from syna.workspaces import tasks, trash
 from syna.workspaces.models import Project, Workspace
 
+from .automation_support import create_rule, load_rule, runs_of, waiting_jobs
 from .conftest import Api, World
 from .connection_fakes import Scenario, install, load
 from .mcp_support import connect as mcp_connect
@@ -30,6 +36,7 @@ from .messaging import create_channel, join, mention, post
 from .search_support import note, run_jobs, search
 from .test_connections_engine import connect
 from .test_favourites import add, favourites
+from .test_imports import analyze, notion_export
 from .test_notifications import centre
 from .test_sharing import allow, page, publish, read, upload
 
@@ -64,20 +71,21 @@ async def test_project_disappears_across_read_paths_and_restores_in_place(
     endpoint = f"/trash/project/{world.general}"
 
     assert (await world.editor.client.get(f"{endpoint}/summary")).status_code == 403
-    summary = (await world.admin.client.get(f"{endpoint}/summary")).json()
-    assert summary["pages"] == 1
+    assert (await world.admin.client.get(f"{endpoint}/summary")).status_code == 403
+    summary = (await world.owner.client.get(f"{endpoint}/summary")).json()
+    assert summary["pages"] == 2
     assert summary["sources"] == 1
     assert summary["conversations"] == 1
-    wrong = await world.admin.client.post(endpoint, json={"name": "general"})
+    wrong = await world.owner.client.post(endpoint, json={"name": "general"})
     assert wrong.status_code == 409
-    moved = await world.admin.client.post(endpoint, json={"name": "General"})
+    moved = await world.owner.client.post(endpoint, json={"name": "General"})
     assert moved.status_code == 200, moved.text
     entry = moved.json()
     assert datetime.fromisoformat(entry["purge_at"]) - datetime.fromisoformat(
         entry["trashed_at"]
     ) == timedelta(days=30)
     assert (await world.viewer.client.get("/trash")).json() == []
-    assert (await world.admin.client.get("/trash")).json() == [entry]
+    assert (await world.owner.client.get("/trash")).json() == [entry]
     assert (await world.editor.client.post(f"{endpoint}/restore")).status_code == 404
     assert (await world.editor.client.get(f"/pages/{document['id']}")).status_code == 404
     assert (await read(anonymous, token)).status_code == 404
@@ -121,6 +129,143 @@ async def test_project_disappears_across_read_paths_and_restores_in_place(
     assert ("page", document["title"]) in await favourites(world.editor, world.acme)
     assert (await load(db, source)).state is ConnectionState.ACTIVE
     assert await engine.run_sync(source, force=True) is not None
+    assert (await world.owner.client.get(f"/projects/{alternate['id']}")).status_code == 200
+
+
+async def test_project_trash_requires_workspace_ownership(world: World, db: AsyncSession) -> None:
+    await db.execute(
+        update(User).where(User.id == world.outsider.id).values(is_instance_admin=True)
+    )
+    await db.commit()
+    promotion = await world.owner.client.post(
+        f"/projects/{world.general}/members",
+        json={"user_id": str(world.editor.id), "role": "admin"},
+    )
+    assert promotion.status_code == 201, promotion.text
+    endpoint = f"/trash/project/{world.general}"
+    for actor in (world.admin, world.editor, world.outsider):
+        expected = 404 if actor is world.outsider else 403
+        assert (await actor.client.get(endpoint + "/summary")).status_code == expected
+        assert (await actor.client.post(endpoint, json={"name": "General"})).status_code == expected
+    assert (await world.owner.client.post(endpoint, json={"name": "General"})).status_code == 200
+    for actor in (world.admin, world.editor, world.outsider):
+        assert (await actor.client.get("/trash")).json() == []
+        assert (await actor.client.post(endpoint + "/restore")).status_code == 404
+    server = "/instance/workspaces/trash"
+    assert (await world.outsider.client.get(server)).json() == []
+    assert (
+        await world.outsider.client.post(f"{server}/{world.general}/restore")
+    ).status_code == 404
+    assert (await world.owner.client.post(endpoint + "/restore")).status_code == 204
+
+
+async def test_restore_retires_only_unused_default_replacements(world: World, api: Api) -> None:
+    projects = f"/workspaces/{world.acme}/projects"
+    before = {entry["id"] for entry in (await world.owner.client.get(projects)).json()}
+    endpoint = f"/trash/project/{world.general}"
+    for _ in range(2):
+        assert (
+            await world.owner.client.post(endpoint, json={"name": "General"})
+        ).status_code == 200
+        replacement = await api.default_project(world.owner, world.acme)
+        assert replacement["id"] not in before
+        assert (await world.owner.client.post(endpoint + "/restore")).status_code == 204
+        assert {entry["id"] for entry in (await world.owner.client.get(projects)).json()} == before
+
+    assert (await world.owner.client.post(endpoint, json={"name": "General"})).status_code == 200
+    replacement = await api.default_project(world.owner, world.acme)
+    kept = await page(world.owner, replacement["id"], "New handbook", level_rank=0)
+    assert (await world.owner.client.post(endpoint + "/restore")).status_code == 204
+    assert (await api.default_project(world.owner, world.acme))["id"] == world.general
+    assert (await world.owner.client.get(f"/pages/{kept['id']}")).status_code == 200
+
+
+async def test_expired_project_is_purged_under_a_trashed_workspace(
+    world: World, db: AsyncSession, monkeypatch, tmp_path
+) -> None:
+    monkeypatch.setattr(get_settings(), "storage_dir", tmp_path)
+    attachment = uuid.UUID(await upload(world.owner, world.general))
+    assert (
+        await world.owner.client.post(f"/trash/project/{world.general}", json={"name": "General"})
+    ).status_code == 200
+    await db.execute(
+        update(Project)
+        .where(Project.id == uuid.UUID(world.general))
+        .values(trashed_at=datetime.now(UTC) - timedelta(days=30, minutes=1))
+    )
+    await db.commit()
+    assert (
+        await world.owner.client.post(f"/trash/workspace/{world.acme}", json={"name": "Acme"})
+    ).status_code == 200
+    assert any(path.is_file() for path in tmp_path.rglob("*"))
+    assert await trash.sweep(db) == 1
+    await db.commit()
+
+    await tasks.purge_trash.func(kind="project", target_id=world.general)
+
+    assert await db.get(Project, uuid.UUID(world.general)) is None
+    assert await db.get(Attachment, attachment) is None
+    assert (await db.get_one(Workspace, uuid.UUID(world.acme))).trashed_at is not None
+    assert not any(path.is_file() for path in tmp_path.rglob("*"))
+
+
+@pytest.mark.parametrize("kind", ["project", "workspace"])
+async def test_trash_defers_queued_imports_and_due_rules_until_restore(
+    world: World, db: AsyncSession, monkeypatch, tmp_path, kind: trash.TrashKind
+) -> None:
+    monkeypatch.setattr(get_settings(), "storage_dir", tmp_path)
+    response = await analyze(world.owner, world.general, notion_export())
+    assert response.status_code == 201, response.text
+    import_id = uuid.UUID(response.json()["id"])
+    queued = await world.owner.client.post(f"/imports/{import_id}/confirm")
+    assert queued.status_code == 200, queued.text
+    rule = await create_rule(
+        world.owner,
+        world.acme,
+        name="Scheduled digest",
+        project_id=world.general,
+        trigger={"type": "schedule", "every": "daily", "time": "09:00"},
+        action={"type": "digest", "title": "Daily digest"},
+    )
+    rule_id = uuid.UUID(rule["id"])
+    target = world.general if kind == "project" else world.acme
+    path = f"/trash/{kind}/{target}"
+    moved = await world.owner.client.post(
+        path, json={"name": "General" if kind == "project" else "Acme"}
+    )
+    assert moved.status_code == 200, moved.text
+    due = datetime.now(UTC) - timedelta(minutes=5)
+    await db.execute(
+        update(AutomationRule).where(AutomationRule.id == rule_id).values(next_run_at=due)
+    )
+    await db.execute(text("DELETE FROM procrastinate_jobs WHERE task_name = 'imports.run'"))
+    await db.commit()
+
+    assert await run_import(import_id) is None
+    assert await triggers.enqueue_due(db, workspace_id=uuid.UUID(world.acme)) == 0
+    await db.commit()
+    await automation_engine.run_rule(rule_id=rule_id, trigger="schedule", key=due.isoformat())
+    [deferred] = [job for job in await waiting_jobs() if job["args"]["rule_id"] == str(rule_id)]
+    assert deferred["scheduled_at"] > datetime.now(UTC)
+    [pending] = list(await db.scalars(select(Import).where(Import.id == import_id)))
+    assert (pending.state, pending.error, pending.progress) == (
+        "queued",
+        None,
+        queued.json()["progress"],
+    )
+    preserved = await load_rule(rule_id)
+    assert (preserved.next_run_at, preserved.paused_at) == (due, None)
+    assert await runs_of(rule_id) == []
+    assert (await world.owner.client.post(path + "/restore")).status_code == 204
+    assert (await load_rule(rule_id)).next_run_at > due
+    [resumed] = [
+        job for job in await waiting_jobs() if job["queueing_lock"] == deferred["queueing_lock"]
+    ]
+    assert resumed["scheduled_at"] <= datetime.now(UTC)
+    # The restore queues the import immediately and the pending schedule runs once.
+    await run_jobs()
+    assert (await world.owner.client.get(f"/imports/{import_id}")).json()["state"] == "done"
+    assert len(await runs_of(rule_id)) == 1
 
 
 async def test_workspace_owner_warning_and_server_restore(

@@ -222,8 +222,7 @@ class AskTurnOut(BaseModel):
         "Render it as text: it never contains links. Null when withheld or not applicable."
     )
     withheld: bool = Field(
-        description="The answer relied on sources the asker can no longer access: only the "
-        "question is shown."
+        description="The answer relied on sources the asker can no longer access."
     )
     sources: list[AskSourceOut]
     sources_unavailable: bool = Field(

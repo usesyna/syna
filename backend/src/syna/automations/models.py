@@ -152,6 +152,8 @@ class AutomationPageBlock(Base):
     input_ids: Mapped[list[uuid.UUID]] = mapped_column(ARRAY(Uuid), server_default=text("'{}'"))
     content_hash: Mapped[str | None] = mapped_column(String(64))
     generated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # The rendered block while one of its inputs is in tenancy trash.
+    suspended_content: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
     # The state of the block (``living.STATES``): the server's, whatever a document says.
     state: Mapped[str] = mapped_column(String(16), server_default=text("'preparing'"))
 

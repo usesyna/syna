@@ -12,7 +12,7 @@ access (``syna.memory.access.resolve_references``):
 * unavailable sources set a single flag, and the readable sources are renumbered;
 * the answer text is shown only while every item it depended on (the sources
   given to the model and those of the earlier answers a follow-up was built
-  on) is readable. Otherwise it is withheld: the question stays, with a notice.
+  on) is readable. Otherwise the answer and any rewritten query are withheld.
 
 An agent turn (``syna.ask.agent``) depended on every content row its tools gave
 the model: memory items, pages, whiteboards and conversations, all in
@@ -600,7 +600,7 @@ async def get_turn(
 async def forget_item(session: AsyncSession, item_id: uuid.UUID) -> None:
     """Blank what saved turns kept of a purged item: its excerpts and the answers built on it.
 
-    The turn stays, with the question; showing it gives a "restricted" placeholder.
+    The turn stays with the original question.
     """
     await forget_items(session, [item_id])
 
@@ -620,9 +620,10 @@ async def forget_items(session: AsyncSession, item_ids: Sequence[uuid.UUID]) -> 
             .with_for_update()
         )
         for turn in turns:
-            if any(str(item_id) in gone for item_id in turn.item_ids):
+            # A rewritten query may repeat what is gone: only the question stays.
+            turn.query = turn.question
+            if turn.outcome == "answered" or any(str(item_id) in gone for item_id in turn.item_ids):
                 turn.answer = None
-                turn.query = turn.question
             turn.sources = [
                 {**source, "excerpt": ""} if source["item_id"] in gone else source
                 for source in turn.sources

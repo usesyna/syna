@@ -671,7 +671,12 @@ async def _execute(session: AsyncSession, row: Import, written: list[str]) -> No
 async def _fail(import_id: uuid.UUID, reason: str) -> None:
     """Record why the run stopped, unless the import left the run meanwhile."""
     async with SessionLocal() as session:
-        row = await session.get(Import, import_id, with_for_update=True)
+        row = await session.get(Import, import_id)
+        if row is None or not await permissions.lock_active_tenancy(
+            session, row.workspace_id, row.project_id
+        ):
+            return
+        row = await session.get(Import, import_id, with_for_update=True, populate_existing=True)
         if row is None or row.state not in _RUN_STATES:
             return
         _set_state(row, ImportState.FAILED)
@@ -697,6 +702,8 @@ async def run_import(import_id: uuid.UUID) -> ImportState | None:
             return None
         lock = func.pg_try_advisory_xact_lock(func.hashtextextended(f"imports.run:{row.id}", 0))
         if not await session.scalar(select(lock)):
+            return None
+        if not await permissions.lock_active_tenancy(session, row.workspace_id, row.project_id):
             return None
         try:
             await _execute(session, row, written)
@@ -730,6 +737,7 @@ async def sweep(session: AsyncSession) -> int:
             .where(
                 Import.state.in_(_RUN_STATES),
                 Import.state_changed_at < now - STALE_RUN,
+                permissions.active_project(Import.project_id),
             )
             .limit(100)
         )
@@ -742,6 +750,7 @@ async def sweep(session: AsyncSession) -> int:
             .where(
                 Import.state == ImportState.ANALYZED,
                 Import.state_changed_at < now - ANALYZED_RETENTION,
+                permissions.active_project(Import.project_id),
             )
             .limit(100)
             .with_for_update(skip_locked=True)
@@ -750,6 +759,21 @@ async def sweep(session: AsyncSession) -> int:
     for row in abandoned:
         await cancel(session, row)
     return len(stale) + len(abandoned)
+
+
+async def _resume_imports(session: AsyncSession, event: events.Event) -> None:
+    pending = select(Import.id).where(
+        Import.workspace_id == event.workspace_id,
+        Import.state.in_(_RUN_STATES),
+        permissions.active_project(Import.project_id),
+    )
+    if event.action == "project.restore":
+        pending = pending.where(Import.project_id == event.target_id)
+    for import_id in await session.scalars(pending):
+        await _enqueue(session, import_id)
+
+
+events.subscribe(_resume_imports, actions=("workspace.restore", "project.restore"))
 
 
 # --- Imported attachments follow their pages ---------------------------------

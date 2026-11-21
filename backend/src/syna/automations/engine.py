@@ -330,6 +330,10 @@ def job_key(
     return f"automation:{rule.id}:manual"
 
 
+def deferred_key_prefix(workspace_id: uuid.UUID, project_id: uuid.UUID | str | None) -> str:
+    return f"automation:trash:{workspace_id}:{project_id or 'workspace'}:"
+
+
 async def _claim(
     session: AsyncSession,
     rule: AutomationRule,
@@ -499,6 +503,22 @@ async def run_rule(
         rule = await session.get(AutomationRule, rule_id)
         if rule is None or not rule.enabled or rule.paused_at is not None:
             return
+        if not await permissions.lock_active_tenancy(session, rule.workspace_id, rule.project_id):
+            await jobs.enqueue(
+                session,
+                RUN_TASK,
+                idempotency_key=deferred_key_prefix(rule.workspace_id, rule.project_id)
+                + job_key(rule, trigger, item_id=item_id, page_id=page_id, key=key),
+                # Restore makes it due immediately. A job left after purge sees no rule.
+                delay=timedelta(days=30),
+                rule_id=rule.id,
+                trigger=trigger,
+                item_id=item_id,
+                page_id=page_id,
+                key=key,
+            )
+            await session.commit()
+            return
         principal, code, reason = await owner_access(session, rule)
         if principal is None:
             await pause(session, rule, code, reason)
@@ -571,6 +591,7 @@ async def run_rule(
         assert rule is not None
         ctx = await _context(session, rule, principal, workspace, ready=ready, dry_run=False)
         ctx.run_id, ctx.lease = run_id, RUN_LEASE
+        workspace_id, project_id = rule.workspace_id, rule.project_id
         batch, exhausted = False, False
         try:
             if action in MODEL_ACTIONS and ctx.budget_left <= 0:
@@ -586,6 +607,8 @@ async def run_rule(
             exhausted = True
         except BlockRemoved:
             await session.rollback()
+            if not await permissions.lock_active_tenancy(session, workspace_id, project_id):
+                return
             await _failed(
                 session, run_id, rule_id, ctx, "The block of this rule was removed from its page."
             )
@@ -604,11 +627,15 @@ async def run_rule(
             if not isinstance(exc, ActionFailed | llm.LlmError):
                 logger.exception("Rule %s failed", rule_id)
             await session.rollback()
+            if not await permissions.lock_active_tenancy(session, workspace_id, project_id):
+                return
             paused = await _failed(session, run_id, rule_id, ctx, message)
             await session.commit()
             if retry and not paused:
                 raise RetryLater(message) from exc
             await _mark_blocks_failed(session, rule_id)
+            return
+        if not await permissions.lock_active_tenancy(session, workspace_id, project_id):
             return
         status = (
             RunStatus.SKIPPED
@@ -679,14 +706,16 @@ async def recover_abandoned(session: AsyncSession) -> int:
     runs = list(
         await session.scalars(
             select(AutomationRun)
+            .join(AutomationRule, AutomationRule.id == AutomationRun.rule_id)
             .where(
                 AutomationRun.status == RunStatus.RUNNING,
+                permissions.active_tenancy(AutomationRule.workspace_id, AutomationRule.project_id),
                 func.coalesce(AutomationRun.lease_until, AutomationRun.created_at + RUN_LEASE)
                 < func.now(),
             )
             .order_by(AutomationRun.created_at)
             .limit(ABANDONED_BATCH)
-            .with_for_update(skip_locked=True)
+            .with_for_update(of=AutomationRun, skip_locked=True)
         )
     )
     for run in runs:
