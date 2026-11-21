@@ -227,22 +227,23 @@ async def list_agent_activity(
             )
     scope = workspace_scope(principal, guests=True).subquery()
     writes = and_(
+        own,
         AuditEvent.action == "mcp.write",
         AuditEvent.workspace_id.in_(select(scope.c.workspace_id)),
         or_(false(), *workspaces),
     )
-    feedback = and_(AuditEvent.action == "mcp.feedback", AuditEvent.workspace_id.is_(None))
-    revokes = AuditEvent.action == "token.revoke"
-    conditions = {"write": writes, "feedback": feedback, "revoke": revokes}
-    in_log = and_(own, conditions[kind] if kind else or_(*conditions.values()))
+    feedback = and_(own, AuditEvent.action == "mcp.feedback", AuditEvent.workspace_id.is_(None))
+    # Self-revocation events recorded only the actor, who is also the owner.
+    token_owner = func.coalesce(
+        AuditEvent.details["user_id"].astext, cast(AuditEvent.actor_user_id, Text)
+    )
+    revokes = and_(AuditEvent.action == "token.revoke", token_owner == str(principal.user_id))
     if token_id is not None:
-        in_log = and_(
-            in_log,
-            or_(
-                AuditEvent.actor_token_id == token_id,
-                and_(revokes, AuditEvent.target_id == str(token_id)),
-            ),
-        )
+        writes = and_(writes, AuditEvent.actor_token_id == token_id)
+        feedback = and_(feedback, AuditEvent.actor_token_id == token_id)
+        revokes = and_(revokes, AuditEvent.target_id == str(token_id))
+    conditions = {"write": writes, "feedback": feedback, "revoke": revokes}
+    in_log = conditions[kind] if kind else or_(*conditions.values())
     page = await _event_page(session, in_log, AuditFilters(cursor=cursor, limit=limit))
 
     weekly_writes = {}
@@ -254,14 +255,12 @@ async def list_agent_activity(
         )
         rows = await session.execute(
             select(AuditEvent.actor_token_id, func.count())
-            .where(
-                own, writes, AuditEvent.actor_token_id.is_not(None), AuditEvent.created_at >= monday
-            )
+            .where(writes, AuditEvent.actor_token_id.is_not(None), AuditEvent.created_at >= monday)
             .group_by(AuditEvent.actor_token_id)
         )
         weekly_writes = dict(rows.all())
         revoked = await session.scalars(
-            select(AuditEvent).where(own, revokes).order_by(AuditEvent.created_at.desc())
+            select(AuditEvent).where(revokes).order_by(AuditEvent.created_at.desc())
         )
         revoked_tokens = [
             RevokedAgentToken(

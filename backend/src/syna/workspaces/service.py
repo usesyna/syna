@@ -544,13 +544,26 @@ async def _revoke_workspace_tokens(
         )
         .exists()
     )
-    revoked = await session.execute(
-        delete(PersonalAccessToken).where(
-            PersonalAccessToken.user_id == user_id,
-            or_(PersonalAccessToken.workspace_id == workspace_id, in_workspace),
+    revoked = (
+        await session.execute(
+            delete(PersonalAccessToken)
+            .where(
+                PersonalAccessToken.user_id == user_id,
+                or_(PersonalAccessToken.workspace_id == workspace_id, in_workspace),
+            )
+            .returning(PersonalAccessToken.id, PersonalAccessToken.name)
         )
-    )
-    return revoked.rowcount
+    ).all()
+    for token_id, name in revoked:
+        await events.emit(
+            session,
+            "token.revoke",
+            workspace_id=workspace_id,
+            target_type="token",
+            target_id=token_id,
+            metadata={"name": name, "user_id": user_id},
+        )
+    return len(revoked)
 
 
 async def update_member(

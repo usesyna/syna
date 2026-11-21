@@ -263,9 +263,9 @@ async def delete_access_token(
     session: AsyncSession, user_id: uuid.UUID, token_id: uuid.UUID
 ) -> None:
     pat = await session.scalar(
-        select(PersonalAccessToken).where(
-            PersonalAccessToken.id == token_id, PersonalAccessToken.user_id == user_id
-        )
+        select(PersonalAccessToken)
+        .where(PersonalAccessToken.id == token_id, PersonalAccessToken.user_id == user_id)
+        .with_for_update()
     )
     if pat is None:
         raise ApiError(status.HTTP_404_NOT_FOUND, "token.not_found", "Token not found")

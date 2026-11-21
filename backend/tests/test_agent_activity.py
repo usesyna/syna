@@ -66,6 +66,75 @@ async def test_member_sees_own_writes_reports_and_revoked_token(api: Api, world:
     assert (await browser.get(f"/pages/{page_id}")).status_code == 200
 
 
+@pytest.mark.parametrize("membership_change", ["suspend", "remove"])
+async def test_workspace_revocations_belong_to_the_token_owner(
+    api: Api, world: World, membership_change: str
+) -> None:
+    browser = world.editor.client
+    admin = world.admin.client
+    member_url = f"/workspaces/{world.acme}/members/{world.editor.id}"
+    _, token = await api.token(world.editor, name="Workspace agent", workspace_id=world.acme)
+    _, project_token = await api.token(
+        world.editor, name="Project agent", project_ids=[world.general]
+    )
+    _, global_token = await api.token(world.editor, name="Global agent")
+    async with connect(token["token"]) as client:
+        created = await ok(client, "create_page", project_id=world.general, title="Field notes")
+    page_id = created.data["page"]["id"]
+
+    if membership_change == "suspend":
+        response = await admin.patch(member_url, json={"status": "suspended"})
+        assert response.status_code == 200, response.text
+    else:
+        response = await admin.delete(member_url)
+        assert response.status_code == 204, response.text
+
+    response = await browser.get("/auth/tokens")
+    assert response.status_code == 200, response.text
+    assert [item["id"] for item in response.json()] == [global_token["id"]]
+
+    response = await browser.get("/mcp/activity")
+    assert response.status_code == 200, response.text
+    activity = response.json()
+    expected = {item["id"]: item["name"] for item in (token, project_token)}
+    assert {item["id"]: item["name"] for item in activity["revoked_tokens"]} == expected
+    assert len(activity["revoked_tokens"]) == 2
+    assert {item["target_id"]: item["metadata"]["name"] for item in activity["items"]} == expected
+    assert all(item["workspace_id"] is None for item in activity["items"])
+    assert activity["weekly_writes"] == {}
+
+    audit = await api.audit(world.admin, world.acme, action="token.revoke")
+    assert len(audit) == 2
+    assert {item["target_id"] for item in audit} == expected.keys()
+    assert all(item["actor"]["user_id"] == str(world.admin.id) for item in audit)
+    assert all(item["metadata"]["user_id"] == str(world.editor.id) for item in audit)
+    response = await browser.get(
+        "/mcp/activity", params={"kind": "revoke", "token_id": token["id"]}
+    )
+    assert response.status_code == 200, response.text
+    [revocation] = response.json()["items"]
+    assert revocation["target_id"] == token["id"]
+    assert revocation["metadata"] == {"name": token["name"]}
+    for params in ({}, {"kind": "revoke", "token_id": token["id"]}):
+        response = await admin.get("/mcp/activity", params=params)
+        assert response.status_code == 200, response.text
+        assert response.json()["items"] == []
+        assert response.json()["revoked_tokens"] == []
+
+    if membership_change == "suspend":
+        response = await admin.patch(member_url, json={"status": "active"})
+        assert response.status_code == 200, response.text
+    else:
+        await api.add(world.owner, world.acme, world.editor)
+
+    response = await browser.get("/mcp/activity", params={"token_id": token["id"]})
+    assert response.status_code == 200, response.text
+    assert [(item["action"], item["target_id"]) for item in response.json()["items"]] == [
+        ("token.revoke", token["id"]),
+        ("mcp.write", page_id),
+    ]
+
+
 async def test_activity_and_counts_follow_current_clearance(api: Api, world: World) -> None:
     _, token = await api.token(world.editor)
     async with connect(token["token"]) as client:
