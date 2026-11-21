@@ -266,6 +266,9 @@ async def test_resources_out_of_reach_are_not_found(api: Api, world: World, corp
 # system: the README rules that external systems are never modified through MCP.
 INTERNAL_TOOLS = {
     "ask",
+    "list_page_templates",
+    "create_page_from_template",
+    "create_database_from_preset",
     "list_workspaces",
     "list_projects",
     "list_members",

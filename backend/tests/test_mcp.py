@@ -32,6 +32,8 @@ from .test_mcp_conversations import CONVERSATION_READ_TOOLS, CONVERSATION_TOOLS,
 
 WRITE_TOOLS = {
     "create_note",
+    "create_page_from_template",
+    "create_database_from_preset",
     "add_fact",
     "create_page",
     "update_page",
@@ -73,6 +75,7 @@ WRITE_TOOLS = {
 }
 READ_TOOLS = {
     "ask",
+    "list_page_templates",
     "list_workspaces",
     "list_projects",
     "list_members",
@@ -382,6 +385,12 @@ async def test_no_tool_reaches_a_privilege_path(
             "get_memory_item": {"id": str(item.id)},
             "list_pages": {"project_id": world.general},
             "get_page": {"id": page_id},
+            "list_page_templates": {"workspace_id": world.acme},
+            "create_page_from_template": {"project_id": world.general, "template_id": "decision"},
+            "create_database_from_preset": {
+                "project_id": world.general,
+                "preset": "content-calendar",
+            },
             "find_related": {"id": str(item.id)},
             "recent_changes": {"since": since},
             "ask": {"question": "How are the pumps maintained?"},
