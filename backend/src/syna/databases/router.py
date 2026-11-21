@@ -3,7 +3,8 @@
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
 from datetime import datetime
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import APIRouter, Depends, Query, Response, status
 from pydantic import ValidationError
@@ -20,7 +21,7 @@ from syna.databases.access import (
     get_row,
     not_found,
 )
-from syna.databases.assigned import AssignedTask, assigned_rows
+from syna.databases.assigned import AssignedTask, TaskFacet, assigned_rows, task_facets
 from syna.databases.models import DatabaseTemplate, DatabaseView
 from syna.databases.properties import Property, Schema
 from syna.databases.query import QuerySpec, query
@@ -202,18 +203,49 @@ async def _database_out(
     )
 
 
+def _task_zone(time_zone: str) -> str:
+    try:
+        return ZoneInfo(time_zone).key
+    except (ValueError, ZoneInfoNotFoundError) as exc:
+        raise ApiError(422, "tasks.time_zone", "Unknown time zone") from exc
+
+
+@router.get("/me/tasks/counts")
+async def my_task_counts(
+    session: SessionDep,
+    principal: PrincipalDep,
+    workspace_id: uuid.UUID | None = None,
+    time_zone: str = "UTC",
+) -> list[TaskFacet]:
+    return await task_facets(
+        session,
+        principal,
+        access_scope_cte(principal, workspace_id=workspace_id),
+        _task_zone(time_zone),
+    )
+
+
 @router.get("/me/tasks")
 async def list_my_tasks(
     session: SessionDep,
     principal: PrincipalDep,
     workspace_id: uuid.UUID | None = None,
+    project_id: uuid.UUID | None = None,
+    database_id: uuid.UUID | None = None,
+    status_name: str | None = None,
+    order: Literal["updated", "due"] = "updated",
+    time_zone: str = "UTC",
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> list[AssignedTask]:
     return await assigned_rows(
         session,
         principal,
-        access_scope_cte(principal, workspace_id=workspace_id),
+        access_scope_cte(principal, workspace_id=workspace_id, project_id=project_id),
+        database_id=database_id,
+        status_name=status_name,
+        order_by_due=order == "due",
+        zone=_task_zone(time_zone),
         limit=limit,
         offset=offset,
     )

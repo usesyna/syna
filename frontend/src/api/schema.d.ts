@@ -4407,6 +4407,23 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/me/tasks/counts': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /** My Task Counts */
+    get: operations['my_task_counts']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/memory/items': {
     parameters: {
       query?: never
@@ -13603,8 +13620,14 @@ export interface components {
       captures: number
       /** Count */
       count: number
+      /** People */
+      people: number
+      /** Review */
+      review: number
       /** Tasks */
       tasks: number
+      /** Visible Tasks */
+      visible_tasks: number
       /**
        * Workspace Id
        * Format: uuid
@@ -19329,6 +19352,34 @@ export interface components {
        * @description The person who joined, left, was added or removed.
        */
       user_id: string | null
+    }
+    /** TaskFacet */
+    TaskFacet: {
+      /** Bucket */
+      bucket: string
+      /** Count */
+      count: number
+      /**
+       * Database Id
+       * Format: uuid
+       */
+      database_id: string
+      /** Database Title */
+      database_title: string
+      /**
+       * Project Id
+       * Format: uuid
+       */
+      project_id: string
+      /** Project Name */
+      project_name: string
+      /** Status Name */
+      status_name: string | null
+      /**
+       * Workspace Id
+       * Format: uuid
+       */
+      workspace_id: string
     }
     /** TaskSettings */
     TaskSettings: {
@@ -34527,6 +34578,8 @@ export interface operations {
         time_zone?: string
         limit?: number
         offset?: number
+        kind?: ('people' | 'review' | 'task' | 'file') | null
+        hidden?: string[] | null
       }
       header?: never
       path?: never
@@ -34776,6 +34829,7 @@ export interface operations {
       query?: {
         workspace_id?: string | null
         conversation_id?: string | null
+        section?: 'all' | 'navigation' | 'conversations'
       }
       header?: never
       path?: never
@@ -34825,6 +34879,11 @@ export interface operations {
     parameters: {
       query?: {
         workspace_id?: string | null
+        project_id?: string | null
+        database_id?: string | null
+        status_name?: string | null
+        order?: 'updated' | 'due'
+        time_zone?: string
         limit?: number
         offset?: number
       }
@@ -34841,6 +34900,47 @@ export interface operations {
         }
         content: {
           'application/json': components['schemas']['AssignedTask'][]
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  my_task_counts: {
+    parameters: {
+      query?: {
+        workspace_id?: string | null
+        time_zone?: string
+      }
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['TaskFacet'][]
         }
       }
       /** @description Not signed in, or the credential is invalid or expired. */

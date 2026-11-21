@@ -66,14 +66,15 @@ describe('sidebar scope', () => {
   })
 })
 
-it('loads one batch for many workspaces and drops access-dependent data before the next response', async () => {
+it('refreshes conversations independently and drops access-dependent data before the next response', async () => {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const calls: string[] = []
   const subscription = vi.spyOn(realtime, 'useRealtime').mockImplementation(() => {})
   const spaces = Array.from({ length: 20 }, (_, i) => space(String(i)))
+  let hold = false
   vi.stubGlobal('fetch', async (request: Request) => {
-    calls.push(new URL(request.url).pathname)
-    if (calls.length > 1) return new Promise<Response>(() => {})
+    calls.push(new URL(request.url).searchParams.get('section')!)
+    if (hold) return new Promise<Response>(() => {})
     return Response.json({
       projects: [],
       favourites: [],
@@ -87,7 +88,14 @@ it('loads one batch for many workspaces and drops access-dependent data before t
   })
   try {
     await waitFor(() => expect(result.current.threads).toHaveLength(1))
-    expect(calls).toEqual(['/api/v1/me/sidebar/contents'])
+    expect(calls).toEqual(['navigation', 'conversations'])
+    for (const type of ['message.created', 'read.updated']) {
+      const signal = subscription.mock.calls.find(([name]) => name === type)![1]
+      act(() => signal({}, { type, data: {}, workspace_id: '0', seq: null, at: null }))
+      await waitFor(() => expect(client.isFetching()).toBe(0))
+    }
+    expect(calls).toEqual(['navigation', 'conversations', 'conversations', 'conversations'])
+    hold = true
     const keys = [
       ['home', 'me'],
       ['inbox', 'me', 'feed'],

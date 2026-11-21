@@ -280,10 +280,7 @@ export function ShellLayout() {
   useAskShortcut(navigationWorkspace?.slug, !solo)
   const automationShell = useAutomationShell(workspace, pathname)
   const captureShell = useCaptureShell()
-  const inbox = useInbox(
-    solo ? workspace?.id : undefined,
-    Boolean(workspace && pathname === paths.inbox(workspace.slug)),
-  )
+  const inbox = useInbox(solo ? workspace?.id : undefined)
   const scopedCounts = inbox.counts.filter((row) => !solo || row.workspace_id === workspace?.id)
   const inboxCount = scopedCounts.reduce((sum, row) => sum + row.count, 0)
   const notifications = useNotificationCounts()

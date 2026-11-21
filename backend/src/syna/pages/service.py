@@ -39,6 +39,7 @@ from sqlalchemy import (
     literal_column,
     or_,
     select,
+    tuple_,
     union_all,
     update,
 )
@@ -272,27 +273,53 @@ async def path_to(
 
     The breadcrumbs of what sits under that page (a sub-page or a whiteboard).
     """
+    paths = await paths_to(session, principal, {(project_id, page_id)})
+    return paths.get(page_id, [])
+
+
+async def paths_to(
+    session: AsyncSession, principal: Principal, parents: set[tuple[uuid.UUID, uuid.UUID]]
+) -> dict[uuid.UUID, list[PageBreadcrumb]]:
+    """Resolve several breadcrumb trails with one scoped ancestor walk."""
+    if not parents:
+        return {}
     ancestors = (
-        select(Page.id, Page.parent_id, literal(0).label("depth"))
-        .where(Page.id == page_id)
+        select(
+            Page.id.label("start"),
+            Page.id,
+            Page.parent_id,
+            Page.project_id,
+            literal(0).label("depth"),
+        )
+        .where(tuple_(Page.project_id, Page.id).in_(parents))
         .cte("ancestors", recursive=True)
     )
     parent = aliased(Page)
     ancestors = ancestors.union_all(
-        select(parent.id, parent.parent_id, ancestors.c.depth + 1).join(
-            ancestors, parent.id == ancestors.c.parent_id
+        select(
+            ancestors.c.start, parent.id, parent.parent_id, parent.project_id, ancestors.c.depth + 1
+        ).join_from(
+            ancestors,
+            parent,
+            and_(parent.id == ancestors.c.parent_id, parent.project_id == ancestors.c.project_id),
         )
     )
-    scope = permissions.access_scope_cte(principal, project_id=project_id)
+    scope = permissions.access_scope_cte(principal)
     rows = await session.execute(
-        select(Page.id, Page.title, Page.icon)
-        .join(ancestors, ancestors.c.id == Page.id)
+        select(ancestors.c.start, Page.id, Page.title, Page.icon)
+        .join_from(ancestors, Page, ancestors.c.id == Page.id)
         .join(
             scope, permissions.content_visible(principal, scope, Page.project_id, Page.level_rank)
         )
+        .where(Page.trashed_at.is_(None))
         .order_by(ancestors.c.depth.desc())
     )
-    return [PageBreadcrumb(id=row.id, title=row.title, icon=row.icon) for row in rows]
+    paths: dict[uuid.UUID, list[PageBreadcrumb]] = {}
+    for row in rows:
+        paths.setdefault(row.start, []).append(
+            PageBreadcrumb(id=row.id, title=row.title, icon=row.icon)
+        )
+    return paths
 
 
 def cover_out(page: Page) -> PageCover | None:

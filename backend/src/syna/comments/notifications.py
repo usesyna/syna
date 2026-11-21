@@ -22,10 +22,10 @@ from typing import Any
 from sqlalchemy import Select, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from syna import events, weblinks
+from syna import events, permissions, weblinks
 from syna.comments import targets
 from syna.comments.models import Comment, CommentThread
-from syna.memory.access import readable_items
+from syna.memory import access
 from syna.memory.models import MemoryItem, MemoryKind
 from syna.notifications import registry
 from syna.notifications.registry import Notice, Ref, Rendered
@@ -64,9 +64,11 @@ class _TargetSource:
             if workspace_id is not None:
                 stmt = stmt.where(Page.workspace_id == workspace_id)
             return stmt
+        scope = permissions.access_scope_cte(principal, workspace_id=workspace_id)
         return (
-            readable_items(principal, workspace_id=workspace_id)
-            .with_only_columns(MemoryItem.id)
+            select(MemoryItem.id)
+            .join(scope, access.readable(principal, scope))
+            .where(access.evidence_readable(principal, scope))
             .where(MemoryItem.kind != MemoryKind.PAGE)
         )
 

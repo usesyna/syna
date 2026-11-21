@@ -30,7 +30,7 @@ import { actionsFor, keyFor, useInboxActions } from './actions'
 import { InboxContext } from './api'
 import { Detail } from './Detail'
 import { kinds } from './feed'
-import type { Entry, Kind } from './feed'
+import type { Entry } from './feed'
 
 const icons = { people: AtSign, review: ShieldCheck, task: ListChecks, file: FolderInput }
 export function InboxPage() {
@@ -40,7 +40,6 @@ export function InboxPage() {
   usePageTitle(t('title'))
   const scope = shell.allWorkspaces ? undefined : shell.workspace.id
   if (inbox.error) return <LoadError error={inbox.error} onRetry={inbox.retry} />
-  if (inbox.loading) return <ListLoading className="px-6" />
   return (
     <>
       <Queue
@@ -64,13 +63,27 @@ function Queue({ items, hide }: { items: Entry[]; hide: (id: string, until?: str
   const workspace = useCurrentWorkspace()
   const phone = useMediaQuery(PHONE)
   const [groupBy, setGroupBy] = useState<'type' | 'workspace'>('type')
-  const [tab, setTab] = useState<Kind | 'all'>('all')
+  const { tab, setTab, counts, loading } = useContext(InboxContext)!
+  const shell = useContext(ShellPageContext)!
+  const totals = { all: 0, review: 0, people: 0, task: 0, file: 0 }
+  const workspaceCounts = new Map<string, number>()
+  for (const row of counts) {
+    if (!shell.allWorkspaces && row.workspace_id !== workspace.id) continue
+    const fields = {
+      all: row.count,
+      review: row.review,
+      people: row.people,
+      task: row.visible_tasks,
+      file: row.captures,
+    }
+    workspaceCounts.set(row.workspace_id, fields[tab])
+    for (const kind of ['all', ...kinds] as const) totals[kind] += fields[kind]
+  }
   const [selection, setSelection] = useState<string | null>(null)
   const list = useRef<HTMLDivElement>(null)
   const actions = useInboxActions(hide)
-  const visible = items.filter((i) => tab === 'all' || i.kind === tab)
   const groups = new Map<string, Entry[]>()
-  for (const item of visible) {
+  for (const item of items) {
     const key = groupBy === 'type' ? item.kind : item.workspace.id
     if (!groups.has(key)) groups.set(key, [])
     groups.get(key)!.push(item)
@@ -165,8 +178,7 @@ function Queue({ items, hide }: { items: Entry[]; hide: (id: string, until?: str
         <div ref={list} className="min-w-0 overflow-y-auto border-border p-3 sm:border-r">
           <header className="flex flex-wrap items-center justify-between gap-2 px-1">
             <h1 className="font-display text-2xl font-semibold">
-              {t('title')}{' '}
-              <span className="text-sm font-normal text-fg-subtle">{ordered.length}</span>
+              {t('title')} <span className="text-sm font-normal text-fg-subtle">{totals[tab]}</span>
             </h1>
             <SegmentedControl
               label={t('group')}
@@ -197,15 +209,11 @@ function Queue({ items, hide }: { items: Entry[]; hide: (id: string, until?: str
                   kind === tab && 'border-secondary font-semibold text-fg',
                 )}
               >
-                {t(`tabs.${kind}`)}{' '}
-                <Count
-                  value={
-                    kind === 'all' ? items.length : items.filter((i) => i.kind === kind).length
-                  }
-                />
+                {t(`tabs.${kind}`)} <Count value={totals[kind]} />
               </button>
             ))}
           </div>
+          {loading && <ListLoading className="px-6" />}
           {grouped.map((group) => {
             const first = group[0]!
             const Icon = icons[first.kind]
@@ -218,7 +226,13 @@ function Queue({ items, hide }: { items: Entry[]; hide: (id: string, until?: str
                     <WorkspaceMark workspace={first.workspace} />
                   )}
                   {groupBy === 'type' ? t(`groups.${first.kind}`) : label(first.workspace)}{' '}
-                  <Count value={group.length} />
+                  <Count
+                    value={
+                      groupBy === 'type'
+                        ? totals[first.kind]
+                        : (workspaceCounts.get(first.workspace.id) ?? 0)
+                    }
+                  />
                 </h2>
                 <ul>
                   {group.map((item) => {
@@ -278,15 +292,16 @@ function Queue({ items, hide }: { items: Entry[]; hide: (id: string, until?: str
               </section>
             )
           })}
-          {phone && !current && (
+          {phone && !loading && !current && (
             <EmptyState title={t('caughtUp')} description={t('empty')} className="p-6" />
           )}
         </div>
         {!phone && (
           <div className="min-w-0 overflow-y-auto">
-            {detail ?? (
-              <EmptyState title={t('caughtUp')} description={t('empty')} className="p-8" />
-            )}
+            {detail ??
+              (!loading && (
+                <EmptyState title={t('caughtUp')} description={t('empty')} className="p-8" />
+              ))}
           </div>
         )}
       </div>

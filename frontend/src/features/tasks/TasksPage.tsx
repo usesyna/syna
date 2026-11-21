@@ -1,12 +1,12 @@
-import { useMutation, useInfiniteQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { CheckCircle2, Database } from 'lucide-react'
 import { useContext, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
+import { pageSize, usePagedFeed } from '@/api/usePagedFeed'
 import { api, unwrap } from '@/api/client'
 import { errorMessage } from '@/api/errors'
 import { useMe } from '@/api/hooks'
-import type { Workspace } from '@/api/hooks'
 import { ListLoading } from '@/components/ListLoading'
 import { LoadError } from '@/components/LoadError'
 import { Page } from '@/components/Page'
@@ -31,41 +31,10 @@ import { completeTask } from './write'
 
 export function TasksPage() {
   const shell = useContext(ShellPageContext)!
-  const me = useMe().data!
-  const { t } = useTranslation(['tasks', 'memories'])
+  const { t } = useTranslation('tasks')
   usePageTitle(t('title'))
   const scope = shell.allWorkspaces ? undefined : shell.workspace.id
-  const query = useInfiniteQuery({
-    queryKey: ['tasks', me.user.id, scope ?? 'all'],
-    initialPageParam: 0,
-    getNextPageParam: (page: Task[], _, offset) => (page.length === 50 ? offset + 50 : undefined),
-    queryFn: ({ signal, pageParam }) =>
-      unwrap(
-        api.GET('/api/v1/me/tasks', {
-          params: { query: { workspace_id: scope, limit: 50, offset: pageParam } },
-          signal,
-        }),
-      ),
-    refetchInterval: 60_000,
-    refetchOnWindowFocus: true,
-  })
-  if (query.isError) return <LoadError error={query.error} onRetry={() => void query.refetch()} />
-  if (query.isPending) return <ListLoading className="px-6" />
-  const spaces = me.workspaces.filter((w) => w.role !== 'guest' && (!scope || w.id === scope))
-  return (
-    <>
-      <TaskList key={scope ?? 'all'} tasks={query.data.pages.flat()} spaces={spaces} />
-      {query.hasNextPage && (
-        <Button
-          className="mx-6"
-          disabled={query.isFetchingNextPage}
-          onClick={() => void query.fetchNextPage()}
-        >
-          {t('memories:list.loadMore')}
-        </Button>
-      )}
-    </>
-  )
+  return <TaskList key={scope ?? 'all'} scope={scope} />
 }
 
 function Filter({
@@ -98,8 +67,8 @@ function Filter({
   )
 }
 
-function TaskList({ tasks, spaces }: { tasks: Task[]; spaces: Workspace[] }) {
-  const { t, i18n } = useTranslation(['tasks', 'inbox', 'home'])
+function TaskList({ scope }: { scope?: string }) {
+  const { t, i18n } = useTranslation(['tasks', 'inbox', 'home', 'memories'])
   const label = useWorkspaceLabel()
   const shell = useContext(ShellPageContext)!
   const client = useQueryClient()
@@ -113,14 +82,55 @@ function TaskList({ tasks, spaces }: { tasks: Task[]; spaces: Workspace[] }) {
   const [selection, setSelection] = useState('')
   const list = useRef<HTMLDivElement>(null)
   const today = localDay(new Date())
-  const byId = new Map(spaces.map((w) => [w.id, w]))
-  const inWorkspace = tasks.filter(
-    (row) => byId.has(row.workspace_id) && (!workspace || workspace === row.workspace_id),
+  const me = useMe().data!
+  const time_zone = Intl.DateTimeFormat().resolvedOptions().timeZone
+  const params = {
+    workspace_id: scope ?? (workspace || undefined),
+    project_id: project || undefined,
+    database_id: database || undefined,
+    status_name: status || undefined,
+    order: 'due' as const,
+    time_zone,
+  }
+  const key = ['tasks', me.user.id]
+  const facets = useQuery({
+    queryKey: [...key, 'counts', scope, time_zone, today],
+    queryFn: ({ signal }) =>
+      unwrap(
+        api.GET('/api/v1/me/tasks/counts', {
+          params: { query: { workspace_id: scope, time_zone } },
+          signal,
+        }),
+      ),
+    refetchInterval: 60_000,
+  })
+  const query = usePagedFeed(
+    [...key, 'rows', params],
+    (offset, signal) =>
+      unwrap(
+        api.GET('/api/v1/me/tasks', {
+          params: { query: { ...params, offset, limit: pageSize } },
+          signal,
+        }),
+      ),
+    (rows) => rows.length === pageSize,
+    (rows) => rows.at(-1)?.id,
   )
-  const inProject = inWorkspace.filter((row) => !project || row.project_id === project)
-  const inDatabase = inProject.filter((row) => !database || row.database_id === database)
+  const all = facets.data ?? []
+  const spaces = me.workspaces.filter((w) => all.some((row) => row.workspace_id === w.id))
+  const byId = new Map(me.workspaces.map((w) => [w.id, w]))
+  const inWorkspace = all.filter((row) => !workspace || workspace === row.workspace_id)
+  const inProject = inWorkspace.filter((row) => !project || project === row.project_id)
+  const inDatabase = inProject.filter((row) => !database || database === row.database_id)
+  const matches = inDatabase.filter((row) => !status || status === row.status_name)
+  const totals = new Map<string, number>()
+  for (const row of matches) {
+    const group =
+      by === 'workspace' ? row.workspace_id : by === 'database' ? row.database_id : row.bucket
+    totals.set(group, (totals.get(group) ?? 0) + row.count)
+  }
   const groups = groupTasks(
-    inDatabase.filter((row) => !status || status === row.status_name),
+    query.pages.flat().filter((row) => byId.has(row.workspace_id)),
     by,
     today,
   )
@@ -173,18 +183,29 @@ function TaskList({ tasks, spaces }: { tasks: Task[]; spaces: Workspace[] }) {
   const chips = expanded ? spaces : spaces.slice(0, 4)
   const filtered = Boolean(workspace || project || database || status)
   const databases = t('databaseCount', {
-    count: new Set(ordered.map((row) => row.database_id)).size,
+    count: new Set(matches.map((row) => row.database_id)).size,
   })
-  const lead = !ordered.length
+  const lead = !matches.length
     ? t('intro')
     : shell.allWorkspaces
       ? t('introAll', {
           databases,
           workspaces: t('workspaceCount', {
-            count: new Set(ordered.map((row) => row.workspace_id)).size,
+            count: new Set(matches.map((row) => row.workspace_id)).size,
           }),
         })
       : t('introSolo', { databases, workspace: label(shell.workspace) })
+  if (query.error || facets.isError)
+    return (
+      <LoadError
+        error={query.error ?? facets.error}
+        onRetry={() => {
+          query.retry()
+          void facets.refetch()
+        }}
+      />
+    )
+  if (facets.isPending) return <ListLoading className="px-6" />
   return (
     <Page className="max-w-280" title={t('title')} lead={lead}>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
@@ -288,6 +309,7 @@ function TaskList({ tasks, spaces }: { tasks: Task[]; spaces: Workspace[] }) {
         />
       </div>
       <div ref={list}>
+        {query.loading && <ListLoading className="px-6" />}
         {groups.map(([key, rows]) => {
           const first = rows[0]!
           const heading =
@@ -304,7 +326,7 @@ function TaskList({ tasks, spaces }: { tasks: Task[]; spaces: Workspace[] }) {
                   by === 'due' && key === 'overdue' && 'text-danger-text',
                 )}
               >
-                {heading} <Count value={rows.length} />
+                {heading} <Count value={totals.get(key) ?? 0} />
               </h2>
               <ul>
                 {rows.map((row) => {
@@ -367,7 +389,7 @@ function TaskList({ tasks, spaces }: { tasks: Task[]; spaces: Workspace[] }) {
             </section>
           )
         })}
-        {!ordered.length && (
+        {!query.loading && !ordered.length && (
           <div className="py-8 text-sm text-fg-muted">
             {t(filtered ? 'noMatches' : 'empty')}{' '}
             {filtered && (
@@ -378,6 +400,7 @@ function TaskList({ tasks, spaces }: { tasks: Task[]; spaces: Workspace[] }) {
           </div>
         )}
       </div>
+      {query.loadMore && <Button onClick={query.loadMore}>{t('memories:list.loadMore')}</Button>}
       <p className="mt-5 flex items-center gap-2 text-xs text-fg-subtle">
         <CheckCircle2 aria-hidden className="size-4" />
         {t('note')}

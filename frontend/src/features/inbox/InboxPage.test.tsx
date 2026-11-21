@@ -1,7 +1,8 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
-import { MemoryRouter } from 'react-router'
+import * as realtime from '@/api/RealtimeProvider'
+import { MemoryRouter, useNavigate } from 'react-router'
 import type { Workspace } from '@/api/hooks'
 import { ShellPageContext } from '@/features/shell/WorkspaceContext'
 import i18n from '@/i18n'
@@ -100,8 +101,20 @@ async function show(queue: Entry[]) {
         >
           <InboxContext.Provider
             value={{
+              tab: 'all',
+              setTab: () => {},
               items: queue,
-              counts: [],
+              counts: [
+                {
+                  workspace_id: workspace.id,
+                  count: 52,
+                  review: 2,
+                  people: 50,
+                  captures: 0,
+                  tasks: 0,
+                  visible_tasks: 0,
+                },
+              ],
               loadMore: undefined,
               hide: () => {},
               loading: false,
@@ -179,17 +192,92 @@ it('fetches badges alone in the shell and requests only the Solo feed when Inbox
         : { facts: [], tasks: [], notices: [], captures: [], has_more: false },
     )
   })
-  const { rerender, unmount } = renderHook(({ open }) => useInbox(workspace.id, open), {
-    initialProps: { open: false },
-    wrapper: ({ children }) => (
-      <QueryClientProvider client={client}>{children}</QueryClientProvider>
-    ),
-  })
+  const { result, unmount } = renderHook(
+    () => ({ inbox: useInbox(workspace.id), navigate: useNavigate() }),
+    {
+      wrapper: ({ children }) => (
+        <QueryClientProvider client={client}>
+          <MemoryRouter initialEntries={['/w/studio']}>{children}</MemoryRouter>
+        </QueryClientProvider>
+      ),
+    },
+  )
   await waitFor(() => expect(calls.map((c) => c.pathname)).toEqual(['/api/v1/me/inbox/counts']))
-  rerender({ open: true })
+  await act(() => result.current.navigate('/w/studio/inbox/'))
   await waitFor(() => expect(calls).toHaveLength(2))
   expect(calls[1]?.searchParams.get('workspace_id')).toBe(workspace.id)
   expect(calls[1]?.searchParams.get('limit')).toBe('50')
   unmount()
   client.clear()
+})
+
+it('uses server filters and refreshes only counts and page one on notification events', async () => {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+  })
+  client.setQueryData(['me'], { user: { id: 'ada' }, workspaces: [workspace] })
+  const subscription = vi.spyOn(realtime, 'useRealtime').mockImplementation(() => {})
+  const calls: URL[] = []
+  vi.stubGlobal('fetch', async (request: Request) => {
+    const url = new URL(request.url)
+    calls.push(url)
+    return Response.json(
+      url.pathname.endsWith('/counts')
+        ? []
+        : {
+            facts: [],
+            notices: [],
+            tasks: [],
+            captures: [],
+            has_more: true,
+          },
+    )
+  })
+  const { result, unmount } = renderHook(() => useInbox(workspace.id), {
+    wrapper: ({ children }) => (
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={['/w/studio/inbox']}>{children}</MemoryRouter>
+      </QueryClientProvider>
+    ),
+  })
+  try {
+    act(() => {
+      result.current.setTab('review')
+      result.current.hide('hidden', 'dismissed')
+    })
+    await waitFor(() => expect(result.current.loadMore).toBeDefined())
+    for (const offset of ['50', '100']) {
+      act(() => result.current.loadMore!())
+      await waitFor(() => expect(calls.at(-1)?.searchParams.get('offset')).toBe(offset))
+      await waitFor(() => expect(result.current.loadMore).toBeDefined())
+    }
+    calls.length = 0
+    const notify = [...subscription.mock.calls]
+      .reverse()
+      .find(([type]) => type === 'notification.created')![1]
+    act(() =>
+      notify(
+        {},
+        { type: 'notification.created', data: {}, workspace_id: workspace.id, seq: null, at: null },
+      ),
+    )
+    await waitFor(() => expect(calls).toHaveLength(2))
+    const feed = calls.find((c) => c.pathname.endsWith('/inbox'))!
+    expect(Object.fromEntries(feed.searchParams)).toMatchObject({
+      offset: '0',
+      kind: 'review',
+      hidden: 'hidden',
+    })
+  } finally {
+    act(() => result.current.hide('hidden'))
+    unmount()
+    subscription.mockRestore()
+    client.clear()
+  }
+})
+
+it('shows the server tab total when only one review is loaded', async () => {
+  await show(items.filter((i) => i.kind === 'review'))
+  expect(screen.getByRole('button', { name: /To review/ })).toHaveTextContent('2')
+  expect(screen.getByRole('button', { name: /Mentions and replies/ })).toHaveTextContent('50')
 })

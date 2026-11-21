@@ -22,7 +22,7 @@ from syna.limits import FAVOURITES_MAX
 from syna.messaging.access import readable_conversations, shown_in
 from syna.messaging.models import Conversation
 from syna.pages.models import Page
-from syna.pages.service import breadcrumbs, path_to
+from syna.pages.service import paths_to
 from syna.permissions import WorkspaceAccess, require_workspace_role
 from syna.whiteboards.models import Whiteboard
 from syna.workspaces.models import Project, Role, WorkspaceMember
@@ -148,6 +148,7 @@ async def _resolve(
         ids[kind].add(target)
     found: dict[tuple[str, uuid.UUID], FavouriteOut] = {}
 
+    parents = {}
     if ids["project"]:
         scope = permissions.access_scope(principal, workspace_id=workspace_id).subquery()
         for project in await session.scalars(
@@ -175,7 +176,8 @@ async def _resolve(
             .where(Page.id.in_(ids["page"]), Page.trashed_at.is_(None))
         )
         for page, name, slug in rows:
-            crumbs = await breadcrumbs(session, principal, page)
+            if page.parent_id:
+                parents["page", page.id] = (page.project_id, page.parent_id)
             found["page", page.id] = FavouriteOut(
                 kind="page",
                 target_id=page.id,
@@ -183,7 +185,6 @@ async def _resolve(
                 icon=page.icon,
                 page_kind=page.kind.value,
                 project=FavouriteProject(id=page.project_id, name=name, slug=slug),
-                path=[crumb.title for crumb in crumbs],
             )
 
     if ids["whiteboard"]:
@@ -200,18 +201,18 @@ async def _resolve(
             .where(Whiteboard.id.in_(ids["whiteboard"]), Whiteboard.trashed_at.is_(None))
         )
         for board, name, slug in rows:
-            crumbs = (
-                await path_to(session, principal, board.project_id, board.parent_page_id)
-                if board.parent_page_id
-                else []
-            )
+            if board.parent_page_id:
+                parents["whiteboard", board.id] = (board.project_id, board.parent_page_id)
             found["whiteboard", board.id] = FavouriteOut(
                 kind="whiteboard",
                 target_id=board.id,
                 title=board.title,
                 project=FavouriteProject(id=board.project_id, name=name, slug=slug),
-                path=[crumb.title for crumb in crumbs],
             )
+
+    paths = await paths_to(session, principal, set(parents.values()))
+    for key, (_, parent_id) in parents.items():
+        found[key].path = [crumb.title for crumb in paths.get(parent_id, [])]
 
     if ids["conversation"]:
         # What the sidebar of the workspace lists, read with the access of each
@@ -263,7 +264,9 @@ async def _resolve(
 async def sidebar_favourites(
     session: AsyncSession, principal: Principal, workspace_id: uuid.UUID | None
 ) -> list[FavouriteOut]:
-    spaces = permissions.workspace_scope(principal, workspace_id=workspace_id).subquery()
+    spaces = permissions.workspace_scope(
+        principal, workspace_id=workspace_id, guests=True
+    ).subquery()
     rows = list(
         await session.scalars(
             select(Favourite)

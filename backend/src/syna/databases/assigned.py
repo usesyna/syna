@@ -53,11 +53,63 @@ def _first_property(kind: PropertyType):
     )
 
 
+class TaskFacet(BaseModel):
+    workspace_id: uuid.UUID
+    project_id: uuid.UUID
+    project_name: str
+    database_id: uuid.UUID
+    database_title: str
+    status_name: str | None
+    bucket: str
+    count: int
+
+
+def _due_day(zone: str):
+    due = DatabaseRow.values[_first_property(PropertyType.DATE)["id"].astext]["start"].astext
+    return case(
+        (func.length(due) == 10, due.cast(Date)),
+        else_=func.timezone(zone, due.cast(DateTime(timezone=True))).cast(Date),
+    )
+
+
+def _status_name():
+    # A configured status supersedes the first live status; a checkbox does not.
+    props = (
+        func.jsonb_array_elements(Database.properties)
+        .table_valued("value", with_ordinality="position")
+        .render_derived()
+    )
+    prop = props.c.value.cast(JSONB)
+    status = (
+        select(prop)
+        .select_from(props)
+        .where(prop["type"].astext == "status", prop["deleted_at"].astext.is_(None))
+        .order_by(
+            (prop["id"].astext == Database.task_settings["done_property"].astext)
+            .desc()
+            .nulls_last(),
+            props.c.position,
+        )
+        .limit(1)
+        .correlate(Database)
+        .scalar_subquery()
+    )
+    options = func.jsonb_array_elements(status["config"]["options"]).table_valued("value")
+    option = options.c.value.cast(JSONB)
+    return (
+        select(option["name"].astext)
+        .select_from(options)
+        .where(option["id"].astext == DatabaseRow.values[status["id"].astext].astext)
+        .correlate(DatabaseRow, Database)
+        .scalar_subquery()
+    )
+
+
 def assigned_query(
-    principal: Principal, scope: CTE, *, due_by: date | None = None, zone: str = "UTC"
+    principal: Principal, scope: CTE, *, due_by: date | None = None, zone: str = "UTC", parent=None
 ):
     """Open assignments under current access, before pagination or badge aggregation."""
-    parent = aliased(Page)
+    parent = parent if parent is not None else aliased(Page)
     # Match the caller only in live person properties, never in a relation, text or deleted field.
     prop = func.jsonb_array_elements(Database.properties).table_valued("value")
     definition = prop.c.value.cast(JSONB)
@@ -154,13 +206,40 @@ def assigned_query(
         .order_by(Page.updated_at.desc(), Page.id)
     )
     if due_by is not None:
-        due = DatabaseRow.values[_first_property(PropertyType.DATE)["id"].astext]["start"].astext
-        day = case(
-            (func.length(due) == 10, due.cast(Date)),
-            else_=func.timezone(zone, due.cast(DateTime(timezone=True))).cast(Date),
-        )
-        stmt = stmt.where(day <= due_by)
+        stmt = stmt.where(_due_day(zone) <= due_by)
     return stmt
+
+
+async def task_facets(
+    session: AsyncSession, principal: Principal, scope: CTE, zone: str
+) -> list[TaskFacet]:
+    """Count the entire readable result by the dimensions shown in My tasks."""
+    parent = aliased(Page)
+    day = _due_day(zone)
+    today = func.timezone(zone, func.now()).cast(Date)
+    bucket = case(
+        (day.is_(None), "undated"),
+        (day < today, "overdue"),
+        (day == today, "today"),
+        (day <= today + 7, "week"),
+        else_="later",
+    )
+    matches = (
+        assigned_query(principal, scope, parent=parent)
+        .order_by(None)
+        .with_only_columns(
+            Page.workspace_id,
+            Project.id.label("project_id"),
+            Project.name.label("project_name"),
+            Database.id.label("database_id"),
+            parent.title.label("database_title"),
+            _status_name().label("status_name"),
+            bucket.label("bucket"),
+        )
+        .subquery()
+    )
+    stmt = select(matches, func.count().label("count")).group_by(*matches.c)
+    return [TaskFacet(**row) for row in (await session.execute(stmt)).mappings()]
 
 
 async def assigned_rows(
@@ -169,6 +248,8 @@ async def assigned_rows(
     scope: CTE,
     *,
     database_id: uuid.UUID | None = None,
+    status_name: str | None = None,
+    order_by_due: bool = False,
     ids: list[uuid.UUID] | None = None,
     limit: int | None = None,
     offset: int = 0,
@@ -180,6 +261,10 @@ async def assigned_rows(
         stmt = stmt.where(Page.id.in_(ids))
     if database_id is not None:
         stmt = stmt.where(Database.id == database_id)
+    if status_name is not None:
+        stmt = stmt.where(_status_name() == status_name)
+    if order_by_due:
+        stmt = stmt.order_by(None).order_by(_due_day(zone).asc().nulls_last(), Page.title, Page.id)
     schemas = {}
     items = []
     for page, project, parent_page, database, row, role in await session.execute(stmt):

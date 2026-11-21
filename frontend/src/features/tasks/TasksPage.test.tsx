@@ -65,7 +65,19 @@ it('filters readable rows by source and status, opens their editor, and complete
   ]
   const writes: unknown[] = []
   vi.stubGlobal('fetch', async (req: Request) => {
-    if (req.method === 'GET') return Response.json(tasks)
+    const url = new URL(req.url)
+    if (url.pathname.endsWith('/counts'))
+      return Response.json(tasks.map((task) => ({ ...task, bucket: 'undated', count: 1 })))
+    if (req.method === 'GET') {
+      expect(url.searchParams.get('order')).toBe('due')
+      return Response.json(
+        tasks.filter((task) =>
+          (['workspace_id', 'project_id', 'database_id', 'status_name'] as const).every(
+            (key) => !url.searchParams.has(key) || url.searchParams.get(key) === task[key],
+          ),
+        ),
+      )
+    }
     writes.push(await req.json())
     tasks = tasks.filter((row) => !req.url.endsWith('/' + row.id))
     return Response.json({ version: 3 })
@@ -93,13 +105,14 @@ it('filters readable rows by source and status, opens their editor, and complete
   fireEvent.change(screen.getByLabelText('All databases'), { target: { value: 'tracker' } })
   fireEvent.change(screen.getByLabelText('All statuses'), { target: { value: 'Ready' } })
   expect(screen.queryByText('Book venue')).toBeNull()
-  expect(screen.getByRole('link', { name: /Confirm venue/ })).toHaveAttribute(
+  expect(await screen.findByRole('link', { name: /Confirm venue/ })).toHaveAttribute(
     'href',
     '/w/north/p/one/pages/b',
   )
   fireEvent.click(screen.getByRole('radio', { name: 'By database' }))
   expect(screen.getByRole('heading', { name: /Tracker/ })).toBeVisible()
   fireEvent.change(screen.getByLabelText('All statuses'), { target: { value: '' } })
+  await screen.findByRole('link', { name: /Book venue/ })
   fireEvent.keyDown(document, { key: 'j' })
   fireEvent.keyDown(document, { key: 'x' })
   await waitFor(() => expect(screen.queryByText('Confirm venue')).toBeNull())

@@ -28,6 +28,7 @@ from syna.messaging.access import (
     reaches_direct,
     readable_conversations,
     readers,
+    readers_now,
     recipients,
     shown_in,
     to_readers,
@@ -172,7 +173,12 @@ async def conversation_placement(
 
 
 async def _emit(
-    session: AsyncSession, conversation: Conversation, action: str, **metadata: object
+    session: AsyncSession,
+    conversation: Conversation,
+    action: str,
+    *,
+    access_user_ids: set[uuid.UUID] | None = None,
+    **metadata: object,
 ) -> None:
     """Record a change of a conversation. Channels are audited; what happens between
     the people of a direct conversation only reaches the subscribers."""
@@ -189,6 +195,7 @@ async def _emit(
             "level_rank": conversation.level_rank,
             **metadata,
         },
+        payload={"access_user_ids": sorted(access_user_ids)} if access_user_ids is not None else {},
         audit=_is_channel(conversation),
     )
 
@@ -834,11 +841,13 @@ async def update(
         if widening:
             permissions.ensure_browser_session(principal)
             _require_confirmation(payload, "level", "Lowering the level")
+        previous_readers = await readers_now(session, conversation) if not widening else None
         previous, conversation.level_rank = conversation.level_rank, level
         await _emit(
             session,
             conversation,
             "conversation.change_level",
+            access_user_ids=previous_readers,
             **{"from": previous, "to": level, "widening": widening},
         )
         await record_system(

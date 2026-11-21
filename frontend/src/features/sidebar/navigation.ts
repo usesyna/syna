@@ -72,18 +72,42 @@ export function sidebarThreads(
   return [...threads.values()].sort((a, b) => Number(b.favourite) - Number(a.favourite))
 }
 
-export function useSidebarData(me: string, solo?: string, current?: string) {
+function useSidebarSection(
+  section: 'navigation' | 'conversations',
+  me: string,
+  solo?: string,
+  current?: string,
+) {
   return useQuery({
-    queryKey: ['sidebar', 'contents', me, solo, current],
+    queryKey: ['sidebar', 'contents', section, me, solo, current],
     queryFn: ({ signal }) =>
       unwrap(
         api.GET('/api/v1/me/sidebar/contents', {
-          params: { query: { workspace_id: solo, conversation_id: current } },
+          params: { query: { workspace_id: solo, conversation_id: current, section } },
           signal,
         }),
       ),
     staleTime: 30_000,
   })
+}
+
+export function useSidebarData(me: string, solo?: string, current?: string) {
+  const navigation = useSidebarSection('navigation', me, solo)
+  const live = useSidebarSection('conversations', me, solo, current)
+  return {
+    data: navigation.data &&
+      live.data && {
+        ...navigation.data,
+        conversations: live.data.conversations,
+        participants: live.data.participants,
+      },
+    isFetching: navigation.isFetching || live.isFetching,
+    isPending: navigation.isPending || live.isPending,
+    isSuccess: navigation.isSuccess && live.isSuccess,
+    isError: navigation.isError || live.isError,
+    error: navigation.error ?? live.error,
+    refetch: () => Promise.all([navigation.refetch(), live.refetch()]),
+  }
 }
 
 export function useSidebarContents(
@@ -114,16 +138,19 @@ export function useSidebarContents(
   )
   useRealtime(RESYNC, () => refreshAccess())
   const refresh = () => client.invalidateQueries({ queryKey: ['sidebar', 'contents'] })
-  useRealtime('message.created', refresh)
-  useRealtime('message.deleted', refresh)
+  const refreshLive = () =>
+    client.invalidateQueries({ queryKey: ['sidebar', 'contents', 'conversations'] })
+  useRealtime('message.created', refreshLive)
+  useRealtime('message.deleted', refreshLive)
   useRealtime('conversation.updated', refresh)
-  useRealtime('read.updated', refresh)
+  useRealtime('read.updated', refreshLive)
   useRealtime('preferences.updated', refresh)
   useRealtime('conversation.created', refresh)
   useRealtime('membership.added', refresh)
   useRealtime('membership.removed', refresh)
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout>
+    let navigationChanged = false
     const stop = client.getQueryCache().subscribe((event) => {
       if (event.type !== 'updated') return
       const [domain, group] = event.query.queryKey
@@ -137,11 +164,16 @@ export function useSidebarContents(
         event.action.type === 'invalidate' ||
         (event.action.type === 'success' && event.action.manual)
       ) {
+        navigationChanged ||= domain !== 'messaging'
         clearTimeout(timer)
-        timer = setTimeout(
-          () => void client.invalidateQueries({ queryKey: ['sidebar', 'contents'] }),
-          100,
-        )
+        timer = setTimeout(() => {
+          void client.invalidateQueries({
+            queryKey: navigationChanged
+              ? ['sidebar', 'contents']
+              : ['sidebar', 'contents', 'conversations'],
+          })
+          navigationChanged = false
+        }, 100)
       }
     })
     return () => {

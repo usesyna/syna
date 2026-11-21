@@ -139,7 +139,21 @@ async def _project(
     )
 
 
-_resolvers: dict[str, Resolver] = {"users": _users, "workspace": _workspace, "project": _project}
+async def _settings_reset(
+    session: AsyncSession, recipients: Recipients, user_ids: Collection[uuid.UUID]
+) -> Collection[uuid.UUID]:
+    # Personal cache resets must also reach sessions held outside the workspace by two-step.
+    if recipients.id is None:
+        return ()
+    return await permissions.members_with_access(session, recipients.id, user_ids, guests=True)
+
+
+_resolvers: dict[str, Resolver] = {
+    "workspace_settings_reset": _settings_reset,
+    "users": _users,
+    "workspace": _workspace,
+    "project": _project,
+}
 
 
 def register_recipients(kind: str, resolver: Resolver) -> None:

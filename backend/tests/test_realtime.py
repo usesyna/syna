@@ -1041,3 +1041,86 @@ async def test_page_clearance_change_refreshes_an_open_session(streams, world):
     raised = await world.owner.client.put(f"/pages/{target['id']}/level", json={"level_rank": 20})
     assert raised.status_code == 200
     assert (await editor.expect("access.changed"))["data"] == {"workspace_id": world.acme}
+
+
+async def test_two_step_requirement_resets_an_already_open_unverified_session(streams, world):
+    from .test_two_step_domains import require_two_step
+
+    editor = await streams.connect(world.editor)
+    await require_two_step(world)
+    assert (await editor.expect("access.changed"))["data"] == {"workspace_id": world.acme}
+    assert world.acme not in {
+        w["id"] for w in (await world.editor.client.get("/auth/me")).json()["workspaces"]
+    }
+
+
+async def test_channel_level_raise_resets_previous_guest_readers(streams, api, world):
+    from .messaging import create_channel
+    from .test_guests import invite_guest
+
+    channel = await create_channel(world.owner, world.general, "shared", level_rank=0)
+    guest = await invite_guest(
+        api, world.owner, world.acme, "guest@example.com", channel, clearance_rank=0
+    )
+    stream = await streams.connect(guest)
+    raised = await world.owner.client.patch(
+        f"/conversations/{channel['id']}", json={"level_rank": 20}
+    )
+    assert raised.status_code == 200
+    assert (await stream.expect("access.changed"))["data"] == {"workspace_id": world.acme}
+
+
+async def test_concurrent_fact_and_source_raises_publish_once_per_transaction(world, db):
+    from syna.memory import service
+    from syna.memory.models import MemoryItem
+
+    from .conftest import wait_for_waiters
+    from .test_memory_api import extracted, imported
+
+    source = await imported(db, world.general, "shared evidence", level_rank=0)
+    fact = await extracted(db, "derived", source)
+    signal = (
+        select(func.count())
+        .select_from(RealtimeEvent)
+        .where(RealtimeEvent.type == "access.changed")
+    )
+    before = await db.scalar(signal)
+
+    async def raise_source():
+        async with SessionLocal() as session:
+            await service.raise_level(session, world.owner.principal, source.id, 20)
+            await session.commit()
+
+    async with SessionLocal() as editor:
+        await editor.execute(
+            select(MemoryItem.id).where(MemoryItem.id == fact.id).with_for_update()
+        )
+        async with asyncio.TaskGroup() as group:
+            group.create_task(raise_source())
+            await wait_for_waiters(1)
+            await service.raise_level(editor, world.owner.principal, fact.id, 10)
+            await editor.commit()
+    assert await db.scalar(signal) == before + 2
+    await db.refresh(fact)
+    assert fact.level_rank == 20
+
+
+async def test_access_resets_follow_savepoint_and_outer_rollback(world, db):
+    from syna.realtime.hub import _stage_reset
+
+    space = uuid.UUID(world.acme)
+    recipient = realtime.to_users([world.editor.id])
+    other = realtime.to_users([world.viewer.id])
+    resets = select(RealtimeEvent.recipients).where(RealtimeEvent.type == "access.changed")
+    async with db.begin_nested():
+        _stage_reset(db, space, recipient, durable=True)
+    nested = await db.begin_nested()
+    _stage_reset(db, space, other, durable=True)
+    await nested.rollback()
+    assert not list(await db.scalars(resets))
+    await db.commit()
+    assert list(await db.scalars(resets)) == [recipient.to_json()]
+    _stage_reset(db, space, other, durable=True)
+    await db.rollback()
+    await db.commit()
+    assert list(await db.scalars(resets)) == [recipient.to_json()]

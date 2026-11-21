@@ -254,7 +254,7 @@ async def test_unified_order_is_personal_and_separate_from_every_workspace(world
     assert (await get(world.editor, world.acme))["layout"] == {**EMPTY, **single}
 
 
-async def test_sidebar_batch_returns_each_thread_once_and_only_its_peers(world):
+async def test_sidebar_batch_returns_each_thread_once_and_only_its_peers(world, monkeypatch):
     from .messaging import open_direct, post
 
     direct = await open_direct(world.editor, world.acme, world.owner)
@@ -274,3 +274,16 @@ async def test_sidebar_batch_returns_each_thread_once_and_only_its_peers(world):
         "/me/sidebar/contents", params={"workspace_id": world.other}
     )
     assert [p["id"] for p in solo.json()["projects"]] == [world.other_general]
+
+    from syna.sidebar import router
+
+    async def unexpected(*args):
+        raise AssertionError("A conversation refresh loaded navigation")
+
+    monkeypatch.setattr(router, "sidebar_favourites", unexpected)
+    monkeypatch.setattr(router, "list_projects", unexpected)
+    refreshed = await world.editor.client.get(
+        "/me/sidebar/contents", params={"section": "conversations"}
+    )
+    assert refreshed.status_code == 200
+    assert refreshed.json() == {**data, "favourites": [], "projects": []}

@@ -20,8 +20,10 @@ from typing import Any
 import psycopg
 from fastapi import HTTPException, WebSocket, WebSocketDisconnect
 from pydantic_core import to_jsonable_python
+from sqlalchemy import event as sqlalchemy_event
 from sqlalchemy import func, make_url, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.util.concurrency import await_only
 
 from syna import crypto, events, limits, permissions
 from syna.auth.models import PersonalAccessToken, User, UserSession
@@ -678,8 +680,45 @@ _ACCESS_CHANGED = frozenset(
         "project_member.change_role",
         "project_member.remove",
         "project.change_visibility",
+        "workspace.change_settings",
     }
 )
+
+
+def _stage_reset(
+    session: AsyncSession, workspace_id: uuid.UUID, recipients: Recipients, *, durable: bool
+) -> None:
+    """Coalesce resets per transaction, including changes inside savepoints."""
+    sync = session.sync_session
+    key = "syna_access_resets"
+    if key not in session.info:
+        pending = session.info[key] = {}
+
+        @sqlalchemy_event.listens_for(sync, "before_commit")
+        def publish_pending(current):
+            if current.in_nested_transaction():
+                return
+            current.flush()
+            for (workspace, audience), replay in pending.pop(current.get_transaction(), {}).items():
+                send = publish if replay else publish_ephemeral
+                await_only(send(session, "access.changed", {"workspace_id": workspace}, audience))
+
+        @sqlalchemy_event.listens_for(sync, "after_commit")
+        def merge_savepoint(current):
+            nested = current.get_nested_transaction()
+            if nested is not None:
+                parent = pending.setdefault(nested.parent, {})
+                for signal, replay in pending.pop(nested, {}).items():
+                    parent[signal] = replay or parent.get(signal, False)
+
+        @sqlalchemy_event.listens_for(sync, "after_transaction_end")
+        def discard(current, transaction):
+            pending.pop(transaction, None)
+
+    transaction = sync.get_nested_transaction() or sync.get_transaction() or sync.begin()
+    signals = session.info[key].setdefault(transaction, {})
+    signal = (workspace_id, recipients)
+    signals[signal] = durable or signals.get(signal, False)
 
 
 async def _on_event(session: AsyncSession, event: events.Event) -> None:
@@ -696,7 +735,11 @@ async def _on_event(session: AsyncSession, event: events.Event) -> None:
         return
     if event.workspace_id is None:
         return
-    if "access_user_ids" in event.payload:
+    if event.action == "workspace.change_settings":
+        if "require_two_step" not in event.metadata.get("changes", {}):
+            return
+        recipients = Recipients("workspace_settings_reset", id=event.workspace_id)
+    elif "access_user_ids" in event.payload:
         if not event.payload["access_user_ids"]:
             return
         recipients = to_users(event.payload["access_user_ids"], workspace_id=event.workspace_id)
@@ -706,8 +749,9 @@ async def _on_event(session: AsyncSession, event: events.Event) -> None:
         recipients = to_users([uuid.UUID(event.metadata["user_id"])])
     else:
         recipients = to_workspace(event.workspace_id)
-    send = publish_ephemeral if event.action in _ACCESS_CHANGED else publish
-    await send(session, "access.changed", {"workspace_id": event.workspace_id}, recipients)
+    _stage_reset(
+        session, event.workspace_id, recipients, durable=event.action not in _ACCESS_CHANGED
+    )
 
 
 # Changes after which frames already queued for a slow client may no longer be its own: of
@@ -747,6 +791,10 @@ _REVOKING = _ACCESS_CHANGED | {
 
 async def _on_revoking_event(session: AsyncSession, event: events.Event) -> None:
     """Have every process check the frames waiting for the people concerned again."""
+    if event.action == "workspace.change_settings" and "require_two_step" not in event.metadata.get(
+        "changes", {}
+    ):
+        return
     user_id = None
     if event.target_type == "user" and event.target_id:
         user_id = event.target_id

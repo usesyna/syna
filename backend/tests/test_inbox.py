@@ -4,7 +4,7 @@ from .conftest import Actor, World
 from .database_support import add_property, create_database, create_row
 from .messaging import create_channel, join, mention, post
 from .test_memory_api import extracted, imported, queue_reviews
-from .test_notifications import open_thread, page, text
+from .test_notifications import comment_mention, open_thread, page, text
 
 
 async def inbox(actor: Actor, workspace: str | None = None) -> dict:
@@ -106,7 +106,7 @@ async def test_mixed_channel_evidence_is_hidden_from_all_projections(api, world,
     await mirror_now(channel)
     message = (await items(db, channel))["day"]
     regular = await imported(db, world.general, "Design brief", level_rank=0)
-    fact = await extracted(db, "Combined estimates", regular, message)
+    fact = await extracted(db, "Combined estimates", regular, message, title="Combined estimates")
     assert str(fact.id) in str((await inbox(world.editor))["facts"])
     token, _ = await api.token(world.editor, workspace_id=world.acme)
     for endpoint, group in [("home", "reviews"), ("inbox", "facts")]:
@@ -116,10 +116,37 @@ async def test_mixed_channel_evidence_is_hidden_from_all_projections(api, world,
     project = next(p for p in (await token.get("/me/projects")).json() if p["id"] == world.general)
     assert project["review_count"] == 0
 
+    approved = await world.owner.client.post(
+        f"/memory/items/{fact.id}/review", json={"decision": "approve"}
+    )
+    assert approved.status_code == 200
+    mentioned = await world.owner.client.post(
+        "/comment-threads",
+        json={
+            "target_type": "memory_item",
+            "target_id": str(fact.id),
+            "body": [comment_mention(world.editor)],
+        },
+    )
+    assert mentioned.status_code == 201
+    [notice] = (await inbox(world.editor))["notices"]
+    assert notice["place"] == "Combined estimates"
+    # Rendering a known id independently must apply the same evidence predicate.
+    rendered = await token.patch(f"/notifications/{notice['id']}", json={"read": False})
+    assert rendered.status_code == 404
+    for endpoint, key in [("home", "mentions"), ("inbox", "notices")]:
+        result = await token.get("/me/" + endpoint)
+        assert result.status_code == 200
+        assert result.json()[key] == []
+    assert (await token.get("/me/inbox/counts")).json() == []
+
 
 async def test_inbox_pages_and_badges_apply_scope_before_rendering(world, db, monkeypatch):
     from syna.notifications import service
 
+    await queue_reviews(world, world.general)
+    source = await imported(db, world.general, "source", level_rank=0)
+    fact = await extracted(db, "Older review", source)
     for project in (world.general, world.other_general):
         channel = await create_channel(world.owner, project, "mentions", level_rank=0)
         await join(world.editor, channel)
@@ -142,5 +169,30 @@ async def test_inbox_pages_and_badges_apply_scope_before_rendering(world, db, mo
     assert first["notices"][0]["id"] != second["notices"][0]["id"]
     assert first["notices"][0]["workspace_id"] == second["notices"][0]["workspace_id"] == world.acme
     badges = await world.editor.client.get("/me/inbox/counts", params={"workspace_id": world.acme})
-    assert badges.json() == [{"workspace_id": world.acme, "count": 3, "tasks": 0, "captures": 0}]
+    assert badges.json() == [
+        {
+            "workspace_id": world.acme,
+            "count": 4,
+            "tasks": 0,
+            "captures": 0,
+            "people": 3,
+            "review": 1,
+            "visible_tasks": 0,
+        }
+    ]
     assert rendered == [1, 1]
+
+    review = await world.editor.client.get("/me/inbox", params={**params, "kind": "review"})
+    assert [f["id"] for f in review.json()["facts"]] == [str(fact.id)]
+    assert not review.json()["has_more"]
+    hidden = first["notices"][0]["id"]
+    shown = await world.editor.client.get(
+        "/me/inbox", params={**params, "hidden": hidden, "kind": "people"}
+    )
+    assert shown.json()["notices"] == second["notices"]
+    [counts] = (
+        await world.editor.client.get(
+            "/me/inbox/counts", params={"hidden": hidden, "workspace_id": world.acme}
+        )
+    ).json()
+    assert (counts["count"], counts["people"], counts["review"]) == (3, 2, 1)

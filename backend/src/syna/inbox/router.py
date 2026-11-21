@@ -2,7 +2,7 @@
 
 import uuid
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import APIRouter, Query
@@ -53,6 +53,9 @@ class InboxCount(BaseModel):
     count: int
     tasks: int
     captures: int
+    people: int
+    review: int
+    visible_tasks: int
 
 
 def _facts(principal, scope):
@@ -141,6 +144,9 @@ async def inbox_counts(
         func.count().filter(shown).label("count"),
         func.count().filter(entry.kind == "task").label("tasks"),
         func.count().filter(shown, entry.kind == "capture").label("captures"),
+        func.count().filter(shown, entry.kind == "notice").label("people"),
+        func.count().filter(shown, entry.kind == "fact").label("review"),
+        func.count().filter(shown, entry.kind == "task").label("visible_tasks"),
     ).group_by(entry.workspace_id)
     return [InboxCount(**row) for row in (await session.execute(stmt)).mappings()]
 
@@ -153,14 +159,23 @@ async def get_inbox(
     time_zone: str = "UTC",
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
     offset: Annotated[int, Query(ge=0)] = 0,
+    kind: Literal["people", "review", "task", "file"] | None = None,
+    hidden: Annotated[list[uuid.UUID] | None, Query()] = None,
 ) -> InboxFeed:
     zone = _zone(time_zone)
     scope = permissions.access_scope_cte(principal, workspace_id=workspace_id)
     entries = _entries(principal, workspace_id, zone, scope)
+    stmt = select(entries)
+    if hidden:
+        stmt = stmt.where(entries.c.id.not_in(hidden))
+    if kind:
+        stmt = stmt.where(
+            entries.c.kind
+            == {"people": "notice", "review": "fact", "task": "task", "file": "capture"}[kind]
+        )
     rows = (
         await session.execute(
-            select(entries)
-            .order_by(entries.c.at.desc(), entries.c.id, entries.c.kind)
+            stmt.order_by(entries.c.at.desc(), entries.c.id, entries.c.kind)
             .offset(offset)
             .limit(limit + 1)
         )

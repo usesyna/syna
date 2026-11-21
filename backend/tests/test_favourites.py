@@ -121,7 +121,22 @@ async def test_pages_databases_whiteboards_and_direct_conversations_say_where_th
         ("conversation", direct["id"]),
     ]:
         await add(world.editor, world.acme, kind, target)
-    items = (await world.editor.client.get(url(world.acme))).json()["items"]
+    from sqlalchemy import event
+
+    from syna.db import engine
+
+    walks = []
+
+    def record(conn, cursor, statement, parameters, context, executemany):
+        if "WITH RECURSIVE" in statement and "ancestors" in statement:
+            walks.append(statement)
+
+    event.listen(engine.sync_engine, "before_cursor_execute", record)
+    try:
+        items = (await world.editor.client.get(url(world.acme))).json()["items"]
+    finally:
+        event.remove(engine.sync_engine, "before_cursor_execute", record)
+    assert len(walks) == 1
     assert [(item["title"], item["path"], item["icon"], item["page_kind"]) for item in items] == [
         ("Notes", ["Team"], "📒", "doc"),
         ("Hiring", [], None, "database"),

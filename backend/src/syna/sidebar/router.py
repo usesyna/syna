@@ -15,6 +15,7 @@ from syna.auth.models import User
 from syna.auth.principal import PrincipalDep, SessionPrincipalDep, allow_guests
 from syna.db import SessionDep
 from syna.errors import ApiError, responses
+from syna.favourites.models import Favourite
 from syna.favourites.router import FavouriteOut, sidebar_favourites
 from syna.limits import SIDEBAR_LAYOUT_MAX_BYTES, SIDEBAR_LIST_MAX
 from syna.messaging.access import readable_conversations
@@ -220,9 +221,32 @@ async def sidebar_contents(
     session: SessionDep,
     workspace_id: uuid.UUID | None = None,
     conversation_id: uuid.UUID | None = None,
+    section: Literal["all", "navigation", "conversations"] = "all",
 ) -> SidebarContents:
-    favourites = await sidebar_favourites(session, principal, workspace_id)
-    shown = {item.target_id for item in favourites if item.kind == "conversation"}
+    projects = []
+    favourites = []
+    if section != "conversations":
+        projects = await list_projects(session, principal, workspace_id)
+        favourites = await sidebar_favourites(session, principal, workspace_id)
+    if section == "navigation":
+        return SidebarContents(
+            projects=projects, favourites=favourites, conversations=[], participants=[]
+        )
+    if section == "conversations":
+        spaces = permissions.workspace_scope(
+            principal, workspace_id=workspace_id, guests=True
+        ).subquery()
+        shown = set(
+            await session.scalars(
+                select(Favourite.conversation_id).where(
+                    Favourite.user_id == principal.user_id,
+                    Favourite.workspace_id.in_(select(spaces.c.workspace_id)),
+                    Favourite.conversation_id.is_not(None),
+                )
+            )
+        )
+    else:
+        shown = {item.target_id for item in favourites if item.kind == "conversation"}
     if conversation_id is not None:
         shown.add(conversation_id)
     conversations = await list_mine(session, principal, None, sidebar_ids=shown)
@@ -259,7 +283,7 @@ async def sidebar_contents(
             SidebarParticipant(**row) for row in (await session.execute(stmt)).mappings()
         ]
     return SidebarContents(
-        projects=await list_projects(session, principal, workspace_id),
+        projects=projects,
         favourites=favourites,
         conversations=conversations,
         participants=participants,

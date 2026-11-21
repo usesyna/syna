@@ -131,3 +131,44 @@ async def test_open_rows_are_paged_before_schema_parsing(api, world, monkeypatch
         assert [r["title"] for r in result.data["tasks"]] == ["Fourth"]
         assert materialized == ["Fourth", "Third"]
         assert result.data["has_more"]
+
+
+async def test_due_order_filters_and_counts_precede_pagination(world):
+    old = await create_database(world.owner, world.other_general, "Partner")
+    person = await add_property(world.owner, old, "Owner", "person")
+    due = await add_property(world.owner, old, "Due", "date")
+    status = await add_property(world.owner, old, "State", "status")
+    ready = status["config"]["options"][0]
+    values = {
+        person["id"]: [str(world.editor.id)],
+        due["id"]: "2001-01-01",
+        status["id"]: ready["id"],
+    }
+    await create_row(world.owner, old, "Overdue", values=values)
+    table = await create_database(world.owner, world.general, "Studio")
+    owner = await add_property(world.owner, table, "Owner", "person")
+    await create_row(world.owner, table, "Undated", values={owner["id"]: [str(world.editor.id)]})
+    await create_row(
+        world.owner,
+        table,
+        "Restricted",
+        values={owner["id"]: [str(world.editor.id)]},
+        level_rank=30,
+    )
+    assert [r["title"] for r in await tasks(world.editor, order="due", limit=1)] == ["Overdue"]
+    assert [
+        r["title"]
+        for r in await tasks(
+            world.editor,
+            project_id=world.other_general,
+            database_id=old["id"],
+            status_name=ready["name"],
+            limit=1,
+        )
+    ] == ["Overdue"]
+    assert not await tasks(world.editor, database_id=table["id"], status_name=ready["name"])
+    facets = (await world.editor.client.get("/me/tasks/counts")).json()
+    assert {(r["database_title"], r["status_name"], r["bucket"], r["count"]) for r in facets} == {
+        ("Partner", ready["name"], "overdue", 1),
+        ("Studio", None, "undated", 1),
+    }

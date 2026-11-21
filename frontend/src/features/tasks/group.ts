@@ -16,13 +16,7 @@ export function dueBucket(day: string | null, today: string): Bucket {
 
 export function groupTasks(rows: Task[], by: 'due' | 'database' | 'workspace', today: string) {
   const groups = new Map<string, Task[]>()
-  const ordered = [...rows].sort(
-    (a, b) =>
-      (dueDay(a) ?? '9999-99-99').localeCompare(dueDay(b) ?? '9999-99-99') ||
-      a.title.localeCompare(b.title) ||
-      a.id.localeCompare(b.id),
-  )
-  for (const row of ordered) {
+  for (const row of rows) {
     const key =
       by === 'due'
         ? dueBucket(dueDay(row), today)

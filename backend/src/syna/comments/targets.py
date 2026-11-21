@@ -261,7 +261,11 @@ class MemoryItemTarget:
                 scope.c.role,
             )
             .join(scope, access.readable(principal, scope))
-            .where(MemoryItem.id.in_(ids), MemoryItem.kind != MemoryKind.PAGE)
+            .where(
+                MemoryItem.id.in_(ids),
+                MemoryItem.kind != MemoryKind.PAGE,
+                access.evidence_readable(principal, scope),
+            )
         )
         return {
             row.id: Target(
