@@ -16,7 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from syna import events, jobs, llm
 from syna.audiences import service as audiences
 from syna.audit.models import AuditEvent
-from syna.automations import actions, engine, schedule, triggers
+from syna.automations import engine, schedule, triggers
 from syna.automations.models import (
     AutomationOutboundWrite,
     AutomationRule,
@@ -415,31 +415,6 @@ async def test_notifications_carry_ids_for_the_people_who_can_read_the_item(
     assert not await db.scalar(
         text("SELECT count(*) FROM audit_events WHERE action = 'automation.notify'")
     )
-
-
-async def test_changing_the_time_zone_preserves_a_debounced_notification(
-    world: World, db: AsyncSession
-) -> None:
-    await only_defaults(world.acme)
-    rule = await create_rule(
-        world.admin,
-        world.acme,
-        name="Outages",
-        trigger={"type": "memory_item", "debounce_seconds": 60},
-        conditions={"text_contains": "outage"},
-        action={"type": "notify", "user_ids": [str(world.editor.id)]},
-    )
-    item = await note(db, world.editor, world.general, "Status", "Outage in Milan.")
-    [queued] = await waiting_jobs()
-    changed = await world.admin.client.patch(
-        f"/workspaces/{world.acme}/settings", json={"time_zone": "Europe/Rome"}
-    )
-    assert changed.status_code == 200, changed.text
-    assert await waiting_jobs() == [queued]
-
-    await run_due()
-    [run] = await runs_of(rule["id"])
-    assert (run.status, run.target_id, run.written_count) == (RunStatus.SUCCEEDED, item.id, 1)
 
 
 @pytest.fixture
@@ -1443,88 +1418,6 @@ async def test_removing_revisions_preserves_pending_scheduled_jobs(db: AsyncSess
     assert pending.queueing_lock == f"automation:{rule_id}:schedule:{slot.isoformat()}"
     assert pending.args == {"rule_id": str(rule_id), "trigger": "schedule", "key": slot.isoformat()}
     assert duplicate.status == "cancelled"
-
-
-async def test_a_renamed_rule_recovers_a_batch_without_repeating_an_acknowledged_write(
-    world: World, scenario: Scenario, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from .test_connections_api import activate
-    from .test_connections_api import create as create_connection
-
-    await only_defaults(world.acme)
-    connection = await activate(world.admin, await create_connection(world.admin, world.acme))
-    first = await note(db, world.admin, world.general, "First", "Please copy me.")
-    await db.commit()
-    second = await note(db, world.admin, world.general, "Second", "Please copy me.")
-    await db.commit()
-    rule = await create_rule(
-        world.admin,
-        world.acme,
-        name="Copy notes",
-        project_id=world.general,
-        trigger={"type": "memory_item", "debounce_seconds": 0},
-        conditions={"text_contains": "copy me"},
-        action={
-            "type": "connection_action",
-            "connection_id": connection["id"],
-            "action": "create_note",
-            "inputs": {"title": "{{item.title}}"},
-        },
-    )
-    rule_id = uuid.UUID(rule["id"])
-
-    class WorkerStopped(BaseException):
-        pass
-
-    async def write_then_stop(ctx, item):
-        await actions.connection_action(ctx, item)
-        raise WorkerStopped()
-
-    with monkeypatch.context() as patch:
-        patch.setitem(actions.ITEM_ACTIONS, "connection_action", write_then_stop)
-        with pytest.raises(WorkerStopped):
-            await engine.run_rule(rule_id=rule_id, trigger="manual", key="first-click")
-    [abandoned] = await runs_of(rule_id)
-    assert abandoned.status is RunStatus.RUNNING
-    assert (await load_rule(rule_id)).batch_cursor_at is None
-    assert scenario.actions_run == ["First"]
-    assert (
-        await db.scalar(
-            select(AutomationOutboundWrite.status).where(
-                AutomationOutboundWrite.key == f"{abandoned.id}:{first.id}"
-            )
-        )
-        == "done"
-    )
-
-    renamed = await world.admin.client.patch(
-        f"/automation-rules/{rule_id}", json={"name": "Copy selected notes"}
-    )
-    assert renamed.status_code == 200, renamed.text
-    async with SessionLocal() as session:
-        await session.execute(
-            update(AutomationRun)
-            .where(AutomationRun.id == abandoned.id)
-            .values(lease_until=datetime.now(UTC) - timedelta(seconds=1))
-        )
-        assert await engine.recover_abandoned(session) == 1
-        await session.commit()
-    requested = await world.admin.client.post(f"/automation-rules/{rule_id}/run")
-    assert requested.status_code == 202, requested.text
-    assert not requested.json()["queued"]
-    await run_due()
-
-    [recovered] = await runs_of(rule_id)
-    assert (recovered.id, recovered.status, recovered.attempts) == (
-        abandoned.id,
-        RunStatus.SUCCEEDED,
-        2,
-    )
-    assert (await load_rule(rule_id)).batch_cursor_id == second.id
-    requested = await world.admin.client.post(f"/automation-rules/{rule_id}/run")
-    assert requested.status_code == 202, requested.text
-    await run_due()
-    assert scenario.actions_run == ["First", "Second"]
 
 
 async def test_an_action_that_may_have_been_delivered_is_not_sent_again(

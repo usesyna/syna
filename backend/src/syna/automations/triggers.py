@@ -24,8 +24,8 @@ from syna.automations.defaults import ensure_defaults
 from syna.automations.engine import RUN_TASK, definition_of, job_key
 from syna.automations.models import AutomationRule
 from syna.automations.origin import imported_echo, written_by_rule
-from syna.automations.schedule import matches_slot, next_run_at
-from syna.automations.schemas import RuleMemoryTrigger, RulePageTrigger, RuleScheduleTrigger
+from syna.automations.schedule import next_run_at
+from syna.automations.schemas import RuleMemoryTrigger, RulePageTrigger
 from syna.memory.models import MemoryItem
 from syna.memory.service import AUTOMATION_SOURCE_TYPE
 from syna.messaging import mirror as conversations
@@ -139,33 +139,9 @@ async def on_workspace_create(session: AsyncSession, event: events.Event) -> Non
         await ensure_defaults(session, event.workspace_id, owner_id=event.actor_user_id)
 
 
-async def on_workspace_settings_change(session: AsyncSession, event: events.Event) -> None:
-    change = event.metadata.get("changes", {}).get("time_zone")
-    if event.workspace_id is None or change is None:
-        return
-    rules = await session.scalars(
-        select(AutomationRule)
-        .where(
-            AutomationRule.workspace_id == event.workspace_id,
-            AutomationRule.enabled,
-            AutomationRule.action["type"].astext == "living_block",
-            AutomationRule.trigger["type"].astext == "schedule",
-            AutomationRule.trigger["every"].astext.in_(("daily", "weekly")),
-        )
-        .order_by(AutomationRule.id)
-        .with_for_update(key_share=True)
-        .execution_options(populate_existing=True)
-    )
-    now = datetime.now(UTC)
-    for rule in rules:
-        trigger = RuleScheduleTrigger.model_validate(rule.trigger)
-        rule.next_run_at = next_run_at(trigger, change["to"], now)
-
-
 events.subscribe(on_memory_event, actions=MEMORY_ACTIONS)
 events.subscribe(on_page_event, actions=["page.change_content"])
 events.subscribe(on_workspace_create, actions=["workspace.create"])
-events.subscribe(on_workspace_settings_change, actions=["workspace.change_settings"])
 
 
 # --- Schedule -------------------------------------------------------------------
@@ -189,28 +165,10 @@ async def enqueue_due(session: AsyncSession, now: datetime | None = None) -> int
     )
     for rule in due:
         definition = definition_of(rule)
-        trigger = definition.trigger
-        if trigger.type != "schedule":
+        if definition.trigger.type != "schedule":
             rule.next_run_at = None
             continue
-        assert rule.next_run_at is not None
-        workspace = await session.get(Workspace, rule.workspace_id)
-        assert workspace is not None
-        time_zone = get_settings(workspace).time_zone
-        scheduled_at = rule.next_run_at
-        after = now
-        if definition.action.type == "living_block":
-            if trigger.every == "interval":
-                # Keep the phase of the current interval even when the tick is late.
-                interval = next_run_at(trigger, time_zone, scheduled_at) - scheduled_at
-                after = now - (now - scheduled_at) % interval
-            elif not matches_slot(trigger, time_zone, scheduled_at):
-                scheduled_at = next_run_at(trigger, time_zone, scheduled_at)
-                if scheduled_at > now:
-                    rule.next_run_at = scheduled_at
-                    continue
-        rule.next_run_at = next_run_at(trigger, time_zone, after)
-        slot = scheduled_at.isoformat()
+        slot = rule.next_run_at.isoformat() if rule.next_run_at else now.isoformat()
         await jobs.enqueue(
             session,
             RUN_TASK,
@@ -219,6 +177,9 @@ async def enqueue_due(session: AsyncSession, now: datetime | None = None) -> int
             trigger="schedule",
             key=slot,
         )
+        workspace = await session.get(Workspace, rule.workspace_id)
+        assert workspace is not None
+        rule.next_run_at = next_run_at(definition.trigger, get_settings(workspace).time_zone, now)
     await session.flush()
     return len(due)
 

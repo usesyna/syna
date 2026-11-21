@@ -14,19 +14,23 @@ it.each([
   {
     choice: 'Every morning',
     help: "At 07:00 in the workspace's time zone, and whenever you refresh it.",
-    trigger: {},
+    trigger: {
+      type: 'schedule',
+      every: 'daily',
+      time: '07:00',
+      weekday: null,
+      interval_minutes: null,
+    },
   },
   {
     choice: 'Only when asked',
     help: 'Only when someone refreshes it.',
-    trigger: { trigger: { type: 'manual' } },
+    trigger: { type: 'manual' },
   },
   {
     choice: 'When sources change',
     help: 'A few minutes after something changes in memory, and whenever you refresh it.',
-    trigger: {
-      trigger: { type: 'memory_item', events: ['created', 'updated'], debounce_seconds: 300 },
-    },
+    trigger: { type: 'memory_item', events: ['created', 'updated'], debounce_seconds: 300 },
   },
 ])('shows and submits the $choice refresh option', async ({ choice, help, trigger }) => {
   mutate.mockClear()
@@ -51,7 +55,7 @@ it.each([
   await user.click(screen.getByRole('button', { name: 'Add block' }))
 
   expect(mutate).toHaveBeenCalledWith(
-    { instruction: 'Upcoming events', project_ids: [], ...trigger },
+    { instruction: 'Upcoming events', project_ids: [], trigger },
     expect.any(Object),
   )
 })

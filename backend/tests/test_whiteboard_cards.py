@@ -20,7 +20,7 @@ from syna.whiteboards import document, tasks
 from syna.whiteboards.models import WhiteboardReference
 
 from .conftest import Actor, Api, World
-from .test_whiteboards_embedding import embed, store
+from .test_whiteboards_embedding import embed, store, upload_preview
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 64
 
@@ -414,9 +414,8 @@ async def test_a_reader_without_access_learns_nothing_of_the_target_anywhere(
     await draw(
         owner, host, text("Flow"), card("page", shown["id"]), card("page", hidden["id"], "hid")
     )
-    await owner.client.put(
-        f"/whiteboards/{host['id']}/preview", content=PNG, headers={"content-type": "image/png"}
-    )
+    preview = await upload_preview(owner, host["id"], PNG)
+    assert preview.status_code == 204, preview.text
     await tasks.mirror.func(whiteboard_id=host["id"])
 
     # The memory mirror: the board's own text only.

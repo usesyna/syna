@@ -345,7 +345,6 @@
     "waiting_for_model_other": "No model is set up ({{count}})",
     "page_unavailable_one": "The page is gone or out of reach",
     "page_unavailable_other": "{{count}} pages are gone or out of reach",
-    "rule_changed": "The rule was edited during this refresh",
     "outside_page_scope_one": "{{count}} source left out: not every reader of the page can open it",
     "outside_page_scope_other": "{{count}} sources left out: not every reader of the page can open them",
     "other_one": "{{count}} skipped ({{reason}})",

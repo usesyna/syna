@@ -1126,8 +1126,6 @@ async def _record_write(
     statements: list[tuple[str, list[uuid.UUID]]],
     empty_message: str,
     inputs: list[uuid.UUID],
-    *,
-    rule_updated_at: datetime | None = None,
 ) -> None:
     """Write the block, if the owner may still edit the page where the sources were chosen
     and every input is still readable by everyone who reads the page.
@@ -1144,16 +1142,6 @@ async def _record_write(
     if fresh is None or (fresh.project_id, fresh.level_rank) != chosen_for:
         await ctx.session.commit()
         return ctx.skip("page_unavailable")
-    if rule_updated_at is not None:
-        # Keep rule edits out until the room has stored the block.
-        current = await ctx.session.scalar(
-            select(AutomationRule.updated_at)
-            .where(AutomationRule.id == ctx.rule.id)
-            .with_for_update(read=True)
-        )
-        if current != rule_updated_at:
-            await ctx.session.commit()
-            return ctx.skip("rule_changed")
     if not usable:
         raise SourcesChanged()
     status = "ready" if statements else "empty"
@@ -1217,7 +1205,6 @@ async def living_block(ctx: RunContext) -> None:
     every-word matching is for exact look-ups in the search box.
     """
     action: RuleLivingBlockAction = ctx.action
-    rule_updated_at = ctx.rule.updated_at
     binding = await ctx.session.scalar(
         select(AutomationPageBlock).where(
             AutomationPageBlock.rule_id == ctx.rule.id,
@@ -1314,9 +1301,7 @@ async def living_block(ctx: RunContext) -> None:
         return
     assert binding is not None
     inputs = [source.item_id for source in sources]
-    await _record_write(
-        ctx, binding, page, statements, NOTHING_FOUND, inputs, rule_updated_at=rule_updated_at
-    )
+    await _record_write(ctx, binding, page, statements, NOTHING_FOUND, inputs)
 
 
 async def _digest_targets(

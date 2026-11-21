@@ -27,7 +27,8 @@ import { ProjectScope } from '../PartEditors'
 
 type Refresh = 'daily' | 'changes' | 'manual'
 
-const TRIGGERS: Record<Exclude<Refresh, 'daily'>, Trigger> = {
+const TRIGGERS: Record<Refresh, Trigger> = {
+  daily: { type: 'schedule', every: 'daily', time: '07:00', weekday: null, interval_minutes: null },
   changes: { type: 'memory_item', events: ['created', 'updated'], debounce_seconds: 300 },
   manual: { type: 'manual' },
 }
@@ -71,7 +72,7 @@ export function LivingBlockDialog({
       {
         instruction: clean,
         project_ids: projects,
-        ...(refresh === 'daily' ? {} : { trigger: TRIGGERS[refresh] }),
+        trigger: TRIGGERS[refresh],
         ...(afterBlockId ? { after_block_id: afterBlockId } : {}),
       },
       {

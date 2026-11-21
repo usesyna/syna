@@ -4,7 +4,6 @@ import asyncio
 import json
 import uuid
 from datetime import UTC, datetime, timedelta
-from zoneinfo import ZoneInfo
 
 import pytest
 from httpx import AsyncClient
@@ -15,9 +14,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import llm as llm_module
 from syna.audiences import service as audiences
-from syna.automations import actions, engine, living, schedule, service, triggers
+from syna.automations import actions, engine, living, triggers
 from syna.automations.models import AutomationPageBlock, AutomationRule, AutomationRun, RunStatus
-from syna.automations.schemas import RuleScheduleTrigger
 from syna.db import SessionLocal
 from syna.llm import middleware
 from syna.llm.types import LlmCall
@@ -398,415 +396,59 @@ def test_external_id_groups_citations_only_with_the_same_connector_and_connectio
     ]
 
 
-async def test_living_blocks_default_to_daily_refresh_at_workspace_time(
-    world: World, model: FakeModel, db: AsyncSession
-) -> None:
-    await only_defaults(world.acme)
-    settings = await world.owner.client.patch(
-        f"/workspaces/{world.acme}/settings", json={"time_zone": "Europe/Rome"}
-    )
-    assert settings.status_code == 200, settings.text
-    page = await create(world.owner, world.general, "Risks")
-    await note(db, world.owner, world.general, "Contract", f"{INSTRUCTION}: contract")
-    response = await world.owner.client.post(
-        f"/pages/{page['id']}/living-blocks", json={"instruction": INSTRUCTION}
-    )
-    assert response.status_code == 201, response.text
-    rule = response.json()
-    assert (rule["trigger"]["type"], rule["trigger"]["every"], rule["trigger"]["time"]) == (
-        "schedule",
-        "daily",
-        "07:00",
-    )
-    slot = datetime.fromisoformat(rule["next_run_at"])
-    local = slot.astimezone(ZoneInfo("Europe/Rome"))
-    assert (local.hour, local.minute) == (7, 0)
-    await run_due()
-
-    async with SessionLocal() as session:
-        assert await triggers.enqueue_due(session, slot - timedelta(minutes=1)) == 0
-        assert await triggers.enqueue_due(session, slot) == 1
-        assert await triggers.enqueue_due(session, slot) == 0
-        await session.commit()
-    await run_due()
-    next_slot = (await load_rule(rule["id"])).next_run_at
-    assert next_slot is not None
-    assert next_slot.astimezone(local.tzinfo) == local + timedelta(days=1)
-    assert [run.trigger for run in await runs_of(rule["id"])] == ["manual", "schedule"]
-
-
-async def test_living_blocks_keep_explicit_manual_and_weekly_choices(
-    world: World, model: FakeModel, db: AsyncSession
-) -> None:
-    await only_defaults(world.acme)
-    settings = await world.owner.client.patch(
-        f"/workspaces/{world.acme}/settings", json={"time_zone": "Europe/Rome"}
-    )
-    assert settings.status_code == 200, settings.text
-    page = await create(world.owner, world.general, "Risks")
-    await note(db, world.owner, world.general, "Contract", f"{INSTRUCTION}: contract")
-    manual = await add_block(world.owner, page, "Vendor risk this week")
-    weekly = await add_block(
-        world.owner,
-        page,
-        "Vendor risk this week",
-        trigger={"type": "schedule", "every": "weekly", "weekday": "friday", "time": "09:00"},
-    )
-    assert manual["trigger"]["type"] == "manual"
-    assert manual["next_run_at"] is None
-    assert weekly["trigger"]["every"] == "weekly"
-    local = datetime.fromisoformat(weekly["next_run_at"]).astimezone(ZoneInfo("Europe/Rome"))
-    assert (local.weekday(), local.hour, local.minute) == (4, 9, 0)
-    await run_due()
-
-    # Simulate daily slots persisted or queued by the previous scheduler.
-    monday = datetime(2026, 1, 5, 8, tzinfo=UTC)
-    friday = datetime(2026, 1, 9, 8, tzinfo=UTC)
-    rule_ids = [uuid.UUID(rule["id"]) for rule in (manual, weekly)]
-    async with SessionLocal() as session:
-        await session.execute(
-            sa_update(AutomationRule)
-            .where(AutomationRule.id.in_(rule_ids))
-            .values(next_run_at=monday)
-        )
-        assert await triggers.enqueue_due(session, monday - timedelta(minutes=1)) == 0
-        await triggers.enqueue_due(session, monday)
-        assert await triggers.enqueue_due(session, friday - timedelta(minutes=1)) == 0
-        await session.commit()
-    assert await waiting_jobs() == []
-    assert (await load_rule(manual["id"])).next_run_at is None
-    assert (await load_rule(weekly["id"])).next_run_at == friday
-    for rule_id in rule_ids:
-        await engine.run_rule(rule_id=rule_id, trigger="schedule", key=monday.isoformat())
-        assert [run.trigger for run in await runs_of(rule_id)] == ["manual"]
-
-    async with SessionLocal() as session:
-        assert await triggers.enqueue_due(session, friday) == 1
-        assert await triggers.enqueue_due(session, friday) == 0
-        await session.commit()
-    await run_due()
-    assert (await load_rule(weekly["id"])).next_run_at == friday + timedelta(weeks=1)
-    assert [run.trigger for run in await runs_of(weekly["id"])] == ["manual", "schedule"]
-
-
-async def test_initial_manual_refresh_still_runs_after_the_block_is_renamed(
-    world: World, model: FakeModel, db: AsyncSession
+@pytest.mark.parametrize("abandoned", [False, True], ids=["queued", "recoverable"])
+async def test_interval_refresh_runs_after_a_late_scheduler_tick(
+    world: World, model: FakeModel, db: AsyncSession, abandoned: bool
 ) -> None:
     await only_defaults(world.acme)
     page = await create(world.owner, world.general, "Risks")
     source = await note(db, world.owner, world.general, "Contract", f"{INSTRUCTION}: contract")
-    created = await add_block(world.owner, page)
-    rule_id = created["id"]
-    [queued] = await waiting_jobs()
-    renamed = await world.owner.client.patch(
-        f"/automation-rules/{rule_id}", json={"name": "Vendor review"}
+    rule = await add_block(
+        world.owner, page, trigger={"type": "schedule", "every": "interval", "interval_minutes": 30}
     )
-    assert renamed.status_code == 200, renamed.text
-    assert await waiting_jobs() == [queued]
     await run_due()
 
-    [run] = await runs_of(rule_id)
-    assert (run.trigger, run.status) == ("manual", RunStatus.SUCCEEDED)
-    stored = await content(world.owner, page)
-    [block] = living_blocks(stored["content"])
-    assert block["state"] == "ready"
-    assert citations(stored["content"]) == {str(source.id)}
-
-
-@pytest.mark.parametrize("every", ["weekly", "daily"])
-async def test_a_schedule_change_invalidates_queued_and_persisted_slots_on_the_same_day(
-    world: World, model: FakeModel, db: AsyncSession, monkeypatch: pytest.MonkeyPatch, every: str
-) -> None:
-    morning = datetime(2026, 1, 9, 8, tzinfo=UTC)
-    evening = morning + timedelta(hours=8)
-
-    class Friday(datetime):
-        @classmethod
-        def now(cls, tz=None):
-            return (morning - timedelta(hours=1)).astimezone(tz)
-
-    monkeypatch.setattr(service, "datetime", Friday)
-    await only_defaults(world.acme)
-    settings = await world.owner.client.patch(
-        f"/workspaces/{world.acme}/settings", json={"time_zone": "Europe/Rome"}
-    )
-    assert settings.status_code == 200, settings.text
-    page = await create(world.owner, world.general, "Risks")
-    await note(db, world.owner, world.general, "Contract", f"{INSTRUCTION}: contract")
-    trigger = {"type": "schedule", "every": "weekly", "weekday": "friday", "time": "09:00"}
-    weekly = await add_block(world.owner, page, trigger=trigger)
-    rule_id = uuid.UUID(weekly["id"])
-    assert datetime.fromisoformat(weekly["next_run_at"]) == morning
-    await run_due()
-
-    async with SessionLocal() as session:
-        assert await triggers.enqueue_due(session, morning) == 1
-        await session.commit()
-    [queued] = await waiting_jobs()
-    assert datetime.fromisoformat(queued["args"]["key"]) == morning
-
-    new_trigger = (
-        {**trigger, "time": "17:00"}
-        if every == "weekly"
-        else {
-            "type": "schedule",
-            "every": "daily",
-            "time": "17:00",
-        }
-    )
-    changed = await world.owner.client.patch(
-        f"/automation-rules/{rule_id}", json={"trigger": new_trigger}
-    )
-    assert changed.status_code == 200, changed.text
-    assert datetime.fromisoformat(changed.json()["next_run_at"]) == evening
-    await run_due()
-    assert [run.trigger for run in await runs_of(rule_id)] == ["manual"]
-    rule = await load_rule(rule_id)
-    assert rule.next_run_at == evening
-
-    async with SessionLocal() as session:
-        rule = await session.get(AutomationRule, rule_id)
-        assert rule is not None
-        rule.next_run_at = morning
-        await session.flush()
-        assert await triggers.enqueue_due(session, morning) == 1
-        await session.commit()
-    assert await waiting_jobs() == []
-    assert (await load_rule(rule_id)).next_run_at == evening
-
-    async with SessionLocal() as session:
-        assert await triggers.enqueue_due(session, evening) == 1
-        await session.commit()
-    await run_due()
-    assert [run.trigger for run in await runs_of(rule_id)] == ["manual", "schedule"]
-    assert (await load_rule(rule_id)).next_run_at == evening + timedelta(
-        days=7 if every == "weekly" else 1
-    )
-
-
-async def test_queued_refresh_uses_the_current_instruction_at_the_same_slot(
-    world: World, model: FakeModel, db: AsyncSession
-) -> None:
-    await only_defaults(world.acme)
-    page = await create(world.owner, world.general, "Risks")
-    await note(db, world.owner, world.general, "Contract", "Renewal dates and vendor risk")
-    refresh = await add_block(
-        world.owner, page, trigger={"type": "schedule", "every": "daily", "time": "09:00"}
-    )
-    slot = datetime.fromisoformat(refresh["next_run_at"])
-    await run_due()
-    async with SessionLocal() as session:
-        assert await triggers.enqueue_due(session, slot) == 1
-        await session.commit()
-    response = await world.owner.client.patch(
-        f"/automation-rules/{refresh['id']}",
-        json={"action": {**refresh["action"], "instruction": "Renewal dates"}},
-    )
-    assert response.status_code == 200, response.text
-    assert datetime.fromisoformat(response.json()["next_run_at"]) == slot + timedelta(days=1)
-    await run_due()
-
-    assert [run.trigger for run in await runs_of(refresh["id"])] == ["manual", "schedule"]
-    assert "Instruction: Renewal dates" in model.prompts[-1]
-
-
-async def test_an_in_flight_answer_is_discarded_after_the_rule_is_edited(
-    world: World, model: FakeModel, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    await only_defaults(world.acme)
-    page = await create(world.owner, world.general, "Risks")
-    source = await note(db, world.owner, world.general, "Contract", "Renewal dates and vendor risk")
-    rule = await add_block(world.owner, page)
-    await run_due()
-
-    ask = actions.ask
-    old_response = asyncio.Event()
-    release_old_response = asyncio.Event()
-
-    async def hold_old_answer(ctx, **kwargs):
-        if ctx.action.instruction == INSTRUCTION:
-            old_response.set()
-            await release_old_response.wait()
-            return {"statements": [{"text": "Old answer.", "source_ids": [str(source.id)]}]}
-        return await ask(ctx, **kwargs)
-
-    monkeypatch.setattr(actions, "ask", hold_old_answer)
     rule_id = uuid.UUID(rule["id"])
-    async with asyncio.TaskGroup() as tasks:
-        tasks.create_task(engine.run_rule(rule_id=rule_id, trigger="manual", key="before-edit"))
-        try:
-            await asyncio.wait_for(old_response.wait(), timeout=5)
-            edited = await world.owner.client.patch(
-                f"/automation-rules/{rule_id}",
-                json={"action": {**rule["action"], "instruction": "Renewal dates"}},
+    slot = datetime.fromisoformat(rule["next_run_at"])
+    tick = slot + timedelta(seconds=2)
+    next_run = tick + timedelta(minutes=30)
+    dedupe_key = f"schedule:{slot.isoformat()}"
+    async with SessionLocal() as session:
+        if abandoned:
+            await session.execute(
+                sa_update(AutomationRule)
+                .where(AutomationRule.id == rule_id)
+                .values(next_run_at=next_run)
             )
-            assert edited.status_code == 200, edited.text
-            model.replies.append(
-                {"statements": [{"text": "New answer.", "source_ids": [str(source.id)]}]}
+            run = AutomationRun(
+                rule_id=rule_id,
+                workspace_id=uuid.UUID(world.acme),
+                trigger="schedule",
+                dedupe_key=dedupe_key,
+                status=RunStatus.RUNNING,
+                lease_until=datetime.now(UTC) - timedelta(seconds=1),
             )
-            requested = await world.owner.client.post(f"/automation-rules/{rule_id}/run")
-            assert requested.status_code == 202, requested.text
-            await run_due()
-        finally:
-            release_old_response.set()
-
-    [block] = living_blocks((await content(world.owner, page))["content"])
-    assert "New answer." in block["body"]
-    assert "Old answer." not in block["body"]
-    _, stale_run, new_run = await runs_of(rule_id)
-    assert (stale_run.written_count, stale_run.skipped) == (0, {"rule_changed": 1})
-    assert new_run.written_count == 1
-
-
-async def test_interval_refresh_keeps_its_phase_when_late_and_uses_the_new_interval_after_edits(
-    world: World, model: FakeModel, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    now = datetime(2026, 3, 2, 8, tzinfo=UTC)
-
-    class Monday(datetime):
-        @classmethod
-        def now(cls, tz=None):
-            return now.astimezone(tz)
-
-    monkeypatch.setattr(service, "datetime", Monday)
-    await only_defaults(world.acme)
-    page = await create(world.owner, world.general, "Risks")
-    trigger = {"type": "schedule", "every": "interval", "interval_minutes": 30}
-    refresh = await add_block(world.owner, page, trigger=trigger)
-    rule_id = refresh["id"]
-    slot = datetime.fromisoformat(refresh["next_run_at"])
-    await run_due()
-
-    now = slot + timedelta(minutes=2)
-    async with SessionLocal() as session:
-        assert await triggers.enqueue_due(session, now) == 1
+            session.add(run)
+            await session.flush()
+            assert await engine.recover_abandoned(session) == 1
+        else:
+            assert await triggers.enqueue_due(session, tick) == 1
         await session.commit()
-    await run_due()
-    assert [run.trigger for run in await runs_of(rule_id)] == ["manual", "schedule"]
 
-    now = slot + timedelta(minutes=30)
-    async with SessionLocal() as session:
-        assert await triggers.enqueue_due(session, now) == 1
-        await session.commit()
-    now += timedelta(minutes=1)
-    edited = await world.owner.client.patch(
-        f"/automation-rules/{rule_id}",
-        json={"trigger": {**trigger, "interval_minutes": 60}},
-    )
-    assert edited.status_code == 200, edited.text
-    await run_due()
-    assert [run.trigger for run in await runs_of(rule_id)] == ["manual", "schedule"]
-
-    async with SessionLocal() as session:
-        assert await triggers.enqueue_due(session, now + timedelta(hours=1)) == 1
-        await session.commit()
-    await run_due()
-    assert [run.trigger for run in await runs_of(rule_id)] == ["manual", "schedule", "schedule"]
-
-
-async def test_time_zone_change_reschedules_the_same_week_and_invalidates_the_old_job(
-    world: World, model: FakeModel, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    old_slot = datetime(2026, 3, 2, 9, tzinfo=UTC)
-    new_slot = old_slot + timedelta(hours=5)
-    now = old_slot - timedelta(minutes=1)
-
-    class Monday(datetime):
-        @classmethod
-        def now(cls, tz=None):
-            return now.astimezone(tz)
-
-    monkeypatch.setattr(service, "datetime", Monday)
-    monkeypatch.setattr(triggers, "datetime", Monday)
-    await only_defaults(world.acme)
-    page = await create(world.owner, world.general, "Risks")
-    refresh = await add_block(
-        world.owner,
-        page,
-        trigger={"type": "schedule", "every": "weekly", "weekday": "monday", "time": "09:00"},
-    )
-    rule_id = refresh["id"]
-    assert datetime.fromisoformat(refresh["next_run_at"]) == old_slot
-    await run_due()
-    async with SessionLocal() as session:
-        assert await triggers.enqueue_due(session, old_slot) == 1
-        await session.commit()
-    before = await load_rule(rule_id)
-    assert before.next_run_at == old_slot + timedelta(weeks=1)
-
-    now = old_slot + timedelta(minutes=1)
-    response = await world.owner.client.patch(
-        f"/workspaces/{world.acme}/settings", json={"time_zone": "America/New_York"}
-    )
-    assert response.status_code == 200, response.text
-    assert (await load_rule(rule_id)).next_run_at == new_slot
-    await run_due()
-    assert [run.trigger for run in await runs_of(rule_id)] == ["manual"]
-
-    async with SessionLocal() as session:
-        assert await triggers.enqueue_due(session, new_slot - timedelta(minutes=1)) == 0
-        assert await triggers.enqueue_due(session, new_slot) == 1
-        await session.commit()
-    await run_due()
-    _, scheduled = await runs_of(rule_id)
-    assert scheduled.dedupe_key == f"schedule:{new_slot.isoformat()}"
-
-
-async def test_recovery_reuses_an_abandoned_scheduled_refresh_occurrence(
-    world: World, model: FakeModel, db: AsyncSession
-) -> None:
-    await only_defaults(world.acme)
-    page = await create(world.owner, world.general, "Risks")
-    await note(db, world.owner, world.general, "Contract", f"{INSTRUCTION}: contract")
-    refresh = await add_block(
-        world.owner, page, trigger={"type": "schedule", "every": "daily", "time": "09:00"}
+    assert (await load_rule(rule_id)).next_run_at == next_run
+    model.replies.append(
+        {"statements": [{"text": "The contract is due.", "source_ids": [str(source.id)]}]}
     )
     await run_due()
-    rule_id = uuid.UUID(refresh["id"])
-    slot = datetime.fromisoformat(refresh["next_run_at"])
-    await db.execute(
-        sa_update(AutomationRule)
-        .where(AutomationRule.id == rule_id)
-        .values(next_run_at=slot + timedelta(days=1))
-    )
-    abandoned = AutomationRun(
-        rule_id=rule_id,
-        workspace_id=uuid.UUID(world.acme),
-        trigger="schedule",
-        dedupe_key=f"schedule:{slot.isoformat()}",
-        status=RunStatus.RUNNING,
-        lease_until=datetime.now(UTC) - timedelta(seconds=1),
-    )
-    db.add(abandoned)
-    await db.commit()
-    assert await waiting_jobs() == []
-    assert await engine.recover_abandoned(db) == 1
-    await db.commit()
-    await run_due()
 
-    _, recovered = await runs_of(rule_id)
-    assert (recovered.id, recovered.status, recovered.attempts) == (
-        abandoned.id,
+    _, refresh = await runs_of(rule_id)
+    assert (refresh.status, refresh.dedupe_key, refresh.written_count) == (
         RunStatus.SUCCEEDED,
-        2,
+        dedupe_key,
+        1,
     )
-
-
-@pytest.mark.parametrize(
-    ("slot", "zone", "weekday", "wall_time"),
-    [
-        (datetime(2026, 3, 29, 1, 30, tzinfo=UTC), "Europe/Rome", "sunday", "02:30"),
-        (datetime(2026, 10, 25, 0, 30, tzinfo=UTC), "Europe/Rome", "sunday", "02:30"),
-        (datetime(2026, 3, 29, 1, 30, tzinfo=UTC), "America/Nuuk", "saturday", "23:30"),
-    ],
-)
-def test_weekly_slot_matches_the_scheduled_instant_across_clock_changes(
-    slot: datetime, zone: str, weekday: str, wall_time: str
-) -> None:
-    rule = RuleScheduleTrigger(every="weekly", weekday=weekday, time=wall_time)
-    assert schedule.next_run_at(rule, zone, slot - timedelta(minutes=1)) == slot
-    assert schedule.matches_slot(rule, zone, slot)
-    assert not schedule.matches_slot(rule, zone, slot + timedelta(hours=1))
+    if abandoned:
+        assert (refresh.id, refresh.attempts) == (run.id, 2)
 
 
 async def test_a_living_block_is_written_live_without_touching_the_rest_of_the_page(

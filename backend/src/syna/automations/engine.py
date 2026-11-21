@@ -44,7 +44,6 @@ from syna.automations.models import (
     RunStatus,
 )
 from syna.automations.origin import imported_echo
-from syna.automations.schedule import matches_slot
 from syna.automations.schemas import (
     ITEM_ACTIONS,
     MODEL_ACTIONS,
@@ -498,34 +497,17 @@ async def run_rule(
     """The job: run a rule once for an event, a scheduled time or a request."""
     async with SessionLocal() as session:
         rule = await session.get(AutomationRule, rule_id)
-        if rule is not None and trigger == "schedule" and rule.action["type"] == "living_block":
-            rule = await session.get(
-                AutomationRule, rule_id, populate_existing=True, with_for_update={"key_share": True}
-            )
         if rule is None or not rule.enabled or rule.paused_at is not None:
             return
-        workspace = await session.get(Workspace, rule.workspace_id)
-        assert workspace is not None
-        definition = definition_of(rule)
-        action = definition.action.type
-        if trigger == "schedule" and action == "living_block":
-            # A scheduled refresh can still be queued after its trigger changes.
-            schedule = definition.trigger
-            if schedule.type != "schedule":
-                return
-            try:
-                slot = datetime.fromisoformat(key or "")
-            except ValueError:
-                return
-            if not matches_slot(
-                schedule, get_settings(workspace).time_zone, slot, rule.next_run_at
-            ):
-                return
         principal, code, reason = await owner_access(session, rule)
         if principal is None:
             await pause(session, rule, code, reason)
             await session.commit()
             return
+        workspace = await session.get(Workspace, rule.workspace_id)
+        assert workspace is not None
+        definition = definition_of(rule)
+        action = definition.action.type
         ready = await model_ready(session, workspace)
         if action in MODEL_ACTIONS and not ready:
             return  # Waiting for a model: shown on the rule, nothing recorded.
@@ -585,10 +567,8 @@ async def run_rule(
         if run is None:
             return
         run_id = run.id
-        # A living block keeps the definition and timestamp read at the start of the run.
-        if action != "living_block":
-            rule = await session.get(AutomationRule, rule_id, populate_existing=True)
-            assert rule is not None
+        rule = await session.get(AutomationRule, rule_id, populate_existing=True)
+        assert rule is not None
         ctx = await _context(session, rule, principal, workspace, ready=ready, dry_run=False)
         ctx.run_id, ctx.lease = run_id, RUN_LEASE
         batch, exhausted = False, False
