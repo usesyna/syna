@@ -1,4 +1,5 @@
-import { useQueryClient } from '@tanstack/react-query'
+import { useIsMutating, useMutation, useQueryClient } from '@tanstack/react-query'
+import type { MutationFilters } from '@tanstack/react-query'
 import { useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { api, isApiError, unwrap } from '@/api/client'
@@ -21,6 +22,29 @@ import { optionsOf, viewConfig } from './model/types'
 import { offerUndo, settleOffer } from './undoOffer'
 
 type NewProperty = Schemas['DatabasePropertyCreate']
+type ViewPatch = Omit<Schemas['DatabaseViewUpdate'], 'config'> & { config?: Partial<ViewConfig> }
+type FilterSave = { viewId: string; body: ViewPatch }
+
+function patchView(viewId: string, body: ViewPatch) {
+  return unwrap(
+    api.PATCH('/api/v1/database-views/{view_id}', {
+      params: { path: { view_id: viewId } },
+      body: body as Schemas['DatabaseViewUpdate'],
+    }),
+  )
+}
+
+function filterSaveOptions(databaseId: string, viewId: string): MutationFilters {
+  return {
+    mutationKey: databaseKeys.filterSave(databaseId),
+    predicate: (mutation) =>
+      (mutation.state.variables as FilterSave | undefined)?.viewId === viewId,
+  }
+}
+
+export function useFilterSavePending(databaseId: string, viewId: string): boolean {
+  return useIsMutating(filterSaveOptions(databaseId, viewId)) > 0
+}
 
 /** Everything that changes a database: its page, schema, views and rows. */
 export function useDatabaseActions(database: Database) {
@@ -29,6 +53,10 @@ export function useDatabaseActions(database: Database) {
   const notify = useToast()
   const { show, dismiss } = useToastHandle()
   const id = database.id
+  const { mutateAsync: saveFilter } = useMutation({
+    mutationKey: databaseKeys.filterSave(id),
+    mutationFn: ({ viewId, body }: FilterSave) => patchView(viewId, body),
+  })
   // Rows already reported as out of reach, so that queued changes say it once.
   const gone = useRef(new Set<string>())
 
@@ -285,12 +313,16 @@ export function useDatabaseActions(database: Database) {
 
     // --- Views -----------------------------------------------------------------
 
-    const setView = (view: View) =>
+    const setView = (view: View, position?: number) =>
       setDetail((db) => ({
         ...db,
         views: db.views.some((item) => item.id === view.id)
-          ? db.views.map((item) => (item.id === view.id ? view : item))
-          : [...db.views, view],
+          ? db.views.map((item) =>
+              item.id === view.id && item.filter_revision <= view.filter_revision ? view : item,
+            )
+          : position === undefined
+            ? db.views
+            : [...db.views.slice(0, position), view, ...db.views.slice(position)],
       }))
 
     async function createView(
@@ -305,7 +337,7 @@ export function useDatabaseActions(database: Database) {
             body: { name, layout, config: config as Record<string, unknown> },
           }),
         )
-        setView(view)
+        setView(view, Infinity)
         return view
       } catch (error) {
         failed(t('errors.createView'))(error)
@@ -313,16 +345,29 @@ export function useDatabaseActions(database: Database) {
       }
     }
 
-    async function updateView(
-      viewId: string,
-      body: {
-        name?: string
-        layout?: Layout
-        config?: Partial<ViewConfig>
-        filter_revision?: number
-      },
-    ): Promise<View | null> {
+    async function duplicateView(sourceId: string, name: string): Promise<View | null> {
+      try {
+        const view = await unwrap(
+          api.POST('/api/v1/database-views/{view_id}/duplicate', {
+            params: { path: { view_id: sourceId } },
+            body: { name },
+          }),
+        )
+        setView(view, view.position)
+        void invalidateDatabase(queryClient, id)
+        return view
+      } catch (error) {
+        failed(t('errors.createView'))(error)
+        return null
+      }
+    }
+
+    const isFilterSavePending = (viewId: string) =>
+      queryClient.isMutating(filterSaveOptions(id, viewId)) > 0
+
+    async function updateView(viewId: string, body: ViewPatch): Promise<View | null> {
       const savesFilter = body.config?.filter !== undefined
+      if (savesFilter && isFilterSavePending(viewId)) return null
       const before = current()?.views.find((view) => view.id === viewId)
       if (before && !savesFilter) {
         setView({
@@ -333,12 +378,7 @@ export function useDatabaseActions(database: Database) {
         })
       }
       try {
-        const view = await unwrap(
-          api.PATCH('/api/v1/database-views/{view_id}', {
-            params: { path: { view_id: viewId } },
-            body: body as Schemas['DatabaseViewUpdate'],
-          }),
-        )
+        const view = await (savesFilter ? saveFilter({ viewId, body }) : patchView(viewId, body))
         setView(view)
         if (savesFilter) {
           void invalidateRows(queryClient, id)
@@ -378,9 +418,6 @@ export function useDatabaseActions(database: Database) {
     }
 
     async function deleteView(view: View, onRestored?: (view: View) => void) {
-      const views = current()?.views ?? []
-      const index = views.findIndex((item) => item.id === view.id)
-      const nextId = views[index + 1]?.id ?? null
       setDetail((db) => ({ ...db, views: db.views.filter((item) => item.id !== view.id) }))
       try {
         await unwrap(
@@ -390,16 +427,26 @@ export function useDatabaseActions(database: Database) {
         )
         notifyUndo(
           { title: t('view.deleted', { name: view.name }) },
-          () =>
-            void (async () => {
-              const again = await createView(view.name, view.layout, viewConfig(view))
-              if (!again) return
-              await moveView(again.id, nextId)
-              onRestored?.(again)
-            })(),
+          () => void restoreView(view.id, onRestored),
         )
       } catch (error) {
         failed(t('errors.deleteView'))(error)
+      }
+    }
+
+    async function restoreView(viewId: string, onRestored?: (view: View) => void) {
+      try {
+        const view = await unwrap(
+          api.POST('/api/v1/databases/{database_id}/views/{view_id}/restore', {
+            params: { path: { database_id: id, view_id: viewId } },
+          }),
+        )
+        const index = current()?.views.findIndex((item) => item.position > view.position) ?? -1
+        setView(view, index === -1 ? Infinity : index)
+        void invalidateDatabase(queryClient, id)
+        onRestored?.(view)
+      } catch (error) {
+        failed(t('errors.saveView'))(error)
       }
     }
 
@@ -611,6 +658,8 @@ export function useDatabaseActions(database: Database) {
       updateView,
       moveView,
       deleteView,
+      duplicateView,
+      isFilterSavePending,
       createRow,
       updateRow,
       trashRows,
@@ -619,7 +668,7 @@ export function useDatabaseActions(database: Database) {
       duplicateRow,
       moveRow,
     }
-  }, [id, queryClient, notify, show, dismiss, t])
+  }, [id, queryClient, notify, show, dismiss, t, saveFilter])
 }
 
 export type DatabaseActions = ReturnType<typeof useDatabaseActions>

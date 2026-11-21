@@ -14,7 +14,6 @@ import { cn } from '@/lib/cn'
 import { useAnnounce } from '../components/Announcer'
 import { useDatabaseContext } from '../context'
 import type { Layout, View } from '../model/types'
-import { viewConfig } from '../model/types'
 import { initialConfig, LAYOUT_ICONS, LAYOUTS } from './layouts'
 
 /** The views of the database as tabs: switch, add, rename, duplicate, reorder, delete. */
@@ -43,14 +42,8 @@ export function ViewTabs({ view, onSelect }: { view: View; onSelect: (id: string
   }
 
   async function duplicate(source: View) {
-    const copy = await actions.createView(
-      t('view.copyName', { name: source.name }),
-      source.layout,
-      viewConfig(source),
-    )
+    const copy = await actions.duplicateView(source.id, t('view.copyName', { name: source.name }))
     if (!copy) return
-    const index = views.findIndex((item) => item.id === source.id)
-    await actions.moveView(copy.id, views[index + 1]?.id ?? null)
     onSelect(copy.id)
   }
 

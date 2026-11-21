@@ -1,4 +1,4 @@
-import { countLeaves, filterNeedsRepair, leafFits, toApiFilter } from './filters'
+import { countLeaves, filterNeedsRepair, isComplete, leafFits, toApiFilter } from './filters'
 import type { FilterNode, GroupKey, Property, QueryGroup, Sort, ViewConfig } from './types'
 import { GROUPABLE_TYPES, NOT_SORTABLE } from './types'
 
@@ -10,8 +10,15 @@ import { GROUPABLE_TYPES, NOT_SORTABLE } from './types'
 export interface Adhoc {
   filter?: FilterNode | null
   filterRevision?: number
+  schemaVersion?: number
   sorts?: Sort[]
   group_by?: string | null
+}
+
+export interface FilterDraftContext {
+  filterRevision: number
+  schemaVersion: number
+  properties: Property[]
 }
 
 export function isAdhocEmpty(adhoc: Adhoc): boolean {
@@ -40,16 +47,26 @@ export function decodeAdhoc(text: string | null): Adhoc {
   try {
     const value = JSON.parse(fromBase64Url(text)) as unknown
     if (!value || typeof value !== 'object') return {}
-    const { filter, filterRevision, sorts, group_by } = value as Record<string, unknown>
+    const { filter, filterRevision, schemaVersion, sorts, group_by } = value as Record<
+      string,
+      unknown
+    >
     const adhoc: Adhoc = {}
-    if (filter === null || (filter && typeof filter === 'object')) {
-      adhoc.filter = filter as FilterNode | null
+    if (filter === null || isFilterTree(filter)) {
+      adhoc.filter = filter
       if (
         typeof filterRevision === 'number' &&
         Number.isSafeInteger(filterRevision) &&
         filterRevision >= 0
       ) {
         adhoc.filterRevision = filterRevision
+      }
+      if (
+        typeof schemaVersion === 'number' &&
+        Number.isSafeInteger(schemaVersion) &&
+        schemaVersion >= 0
+      ) {
+        adhoc.schemaVersion = schemaVersion
       }
     }
     if (Array.isArray(sorts)) adhoc.sorts = sorts as Sort[]
@@ -58,6 +75,38 @@ export function decodeAdhoc(text: string | null): Adhoc {
   } catch {
     return {}
   }
+}
+
+function isFilterTree(value: unknown, depth = 0): value is FilterNode {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false
+  const node = value as Record<string, unknown>
+  if ('and' in node || 'or' in node) {
+    const children = node.and ?? node.or
+    return (
+      depth < 3 &&
+      Object.keys(node).length === 1 &&
+      Array.isArray(children) &&
+      children.every((child) => isFilterTree(child, depth + 1))
+    )
+  }
+  return typeof node.property === 'string' && typeof node.operator === 'string'
+}
+
+function validLegacyFilter(node: FilterNode | null, properties: Property[]): boolean {
+  if (node === null) return true
+  if ('and' in node) return node.and.every((child) => validLegacyFilter(child, properties))
+  if ('or' in node) return node.or.every((child) => validLegacyFilter(child, properties))
+  return (
+    isComplete(node) &&
+    leafFits(
+      properties.find((prop) => prop.id === node.property),
+      node,
+    )
+  )
+}
+
+export function needsFilterReview(adhoc: Adhoc): boolean {
+  return adhoc.filter !== undefined && adhoc.schemaVersion === undefined
 }
 
 /** The configuration the rows are shown with: the saved view, with the unsaved changes on top. */
@@ -71,15 +120,25 @@ export function effectiveConfig(config: ViewConfig, adhoc: Adhoc): ViewConfig {
 }
 
 /** Drops from the unsaved changes what equals the saved view, so that "Reset" only shows when needed. */
-export function normalizeAdhoc(config: ViewConfig, adhoc: Adhoc, filterRevision: number): Adhoc {
+export function normalizeAdhoc(
+  config: ViewConfig,
+  adhoc: Adhoc,
+  context: FilterDraftContext,
+): Adhoc {
   const next: Adhoc = {}
+  const { filterRevision, schemaVersion, properties } = context
   if (
     adhoc.filter !== undefined &&
-    adhoc.filterRevision === filterRevision &&
+    (needsFilterReview(adhoc)
+      ? (adhoc.filterRevision === undefined || adhoc.filterRevision === filterRevision) &&
+        countLeaves(adhoc.filter) <= 50 &&
+        validLegacyFilter(adhoc.filter, properties)
+      : adhoc.filterRevision === filterRevision && adhoc.schemaVersion === schemaVersion) &&
     !sameJson(adhoc.filter, config.filter)
   ) {
     next.filter = adhoc.filter
-    next.filterRevision = filterRevision
+    if (adhoc.filterRevision !== undefined) next.filterRevision = adhoc.filterRevision
+    if (adhoc.schemaVersion !== undefined) next.schemaVersion = adhoc.schemaVersion
   }
   if (adhoc.sorts !== undefined && !sameJson(adhoc.sorts, config.sorts)) next.sorts = adhoc.sorts
   if (adhoc.group_by !== undefined && adhoc.group_by !== config.group_by) {
@@ -92,14 +151,15 @@ export function updateAdhoc(
   config: ViewConfig,
   encoded: string | null,
   patch: Adhoc,
-  filterRevision: number,
+  context: FilterDraftContext,
 ): string | null {
-  const current = normalizeAdhoc(config, decodeAdhoc(encoded), filterRevision)
+  const current = normalizeAdhoc(config, decodeAdhoc(encoded), context)
   const merged = { ...current, ...patch }
   if (patch.filter !== undefined) {
-    merged.filterRevision = filterRevision
+    merged.filterRevision = context.filterRevision
+    merged.schemaVersion = context.schemaVersion
   }
-  return encodeAdhoc(normalizeAdhoc(config, merged, filterRevision))
+  return encodeAdhoc(normalizeAdhoc(config, merged, context))
 }
 
 export function hasIncompleteRepair(config: ViewConfig, adhoc: Adhoc): boolean {
@@ -114,10 +174,11 @@ export function hasIncompleteRepair(config: ViewConfig, adhoc: Adhoc): boolean {
 export function adhocPatch(
   config: ViewConfig,
   encoded: string | null,
-  filterRevision: number,
+  context: FilterDraftContext,
 ): Partial<ViewConfig> | null {
-  const adhoc = normalizeAdhoc(config, decodeAdhoc(encoded), filterRevision)
-  if (isAdhocEmpty(adhoc) || hasIncompleteRepair(config, adhoc)) return null
+  const adhoc = normalizeAdhoc(config, decodeAdhoc(encoded), context)
+  if (isAdhocEmpty(adhoc) || needsFilterReview(adhoc) || hasIncompleteRepair(config, adhoc))
+    return null
   return {
     ...(adhoc.filter !== undefined ? { filter: toApiFilter(adhoc.filter, 'save') } : {}),
     ...(adhoc.sorts !== undefined ? { sorts: adhoc.sorts } : {}),
@@ -130,7 +191,7 @@ function sameJson(a: unknown, b: unknown): boolean {
 }
 
 export interface QuerySpec {
-  filter: FilterNode | null
+  filter?: FilterNode | null
   sorts: Sort[]
   group_by: string | null
   search: string
@@ -140,6 +201,7 @@ export interface QuerySpec {
    * filter is only being tried is exactly what saving it would give.
    */
   view_id?: string
+  filter_revision?: number
   filter_suspended?: true
 }
 
@@ -152,6 +214,7 @@ export function querySpec(
   properties: Property[],
   search: string,
   viewId: string,
+  filterRevision: number,
   suspended = false,
 ): QuerySpec {
   const known = new Map(properties.map((prop) => [prop.id, prop]))
@@ -166,7 +229,7 @@ export function querySpec(
   }
   const groupProp = config.group_by ? known.get(config.group_by) : undefined
   return {
-    filter: suspended ? null : toApiFilter(prune(config.filter)),
+    ...(suspended ? { filter_suspended: true } : { filter: toApiFilter(prune(config.filter)) }),
     sorts: config.sorts.filter((sort) => {
       const prop = known.get(sort.property)
       return prop && !NOT_SORTABLE.has(prop.type)
@@ -174,7 +237,7 @@ export function querySpec(
     group_by: groupProp && GROUPABLE_TYPES.has(groupProp.type) ? groupProp.id : null,
     search: search.trim(),
     view_id: viewId,
-    ...(suspended ? { filter_suspended: true } : {}),
+    filter_revision: filterRevision,
   }
 }
 

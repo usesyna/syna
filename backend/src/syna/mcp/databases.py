@@ -1532,7 +1532,12 @@ async def _view_outcome(
     saved = await views.list_views(call.session, found.id)
     schema = Schema(found.database.properties)
     return Outcome(
-        {"database_id": found.id, "view": _view(view), "views": [_view(v) for v in saved]},
+        {
+            "database_id": found.id,
+            "schema_version": found.database.schema_version,
+            "view": _view(view),
+            "views": [_view(v) for v in saved],
+        },
         "\n".join(
             [
                 f"{verb} the view:",
@@ -1596,6 +1601,12 @@ class UpdateView(Arguments):
     filter_revision: int | None = Field(
         default=None, ge=0, strict=True, description="The revision the filter change is based on."
     )
+    schema_version: int | None = Field(
+        default=None,
+        ge=0,
+        strict=True,
+        description="The schema version the filter change is based on.",
+    )
     move_before_view_id: Id | None = Field(
         default=None,
         description="Place it before this view; before the first one makes it the default.",
@@ -1618,10 +1629,13 @@ async def update_view(call: Call, args: UpdateView) -> Outcome:
     if not changes and args.move_before_view_id is None:
         raise ToolError("request.invalid", "Give something to change")
     found = await get_database(call.session, call.principal, args.database_id, Role.EDITOR)
+    if args.move_before_view_id is not None:
+        await load_database(call.session, found.id, for_update=True)
     view = await views.get_view(call.session, found, args.view_id)
     if "config" in changes:
         changes["config"] = _view_config(changes["config"], Schema(found.database.properties))
         changes["filter_revision"] = args.filter_revision
+        changes["schema_version"] = args.schema_version
     if changes:
         await views.update_view(call.session, found, view, changes)
     if args.move_before_view_id is not None:

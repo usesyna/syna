@@ -147,30 +147,33 @@ export function valueKind(type: PropertyType, operator: string): ValueKind {
 /** The first condition offered when filtering by a property. */
 export function defaultLeaf(prop: Property): FilterLeaf {
   const operator = OPERATORS[prop.type][0] ?? 'is_not_empty'
-  if (prop.type === 'checkbox') return { property: prop.id, operator, value: true }
-  if (prop.type === 'person' || prop.type === 'created_by' || prop.type === 'last_edited_by') {
-    return { property: prop.id, operator, value: 'me' }
+  return { property: prop.id, operator, value: defaultValue(valueKind(prop.type, operator)) }
+}
+
+function defaultValue(kind: ValueKind): unknown {
+  switch (kind) {
+    case 'checkbox':
+      return true
+    case 'person':
+      return 'me'
+    case 'date':
+      return 'today'
+    case 'dateRange':
+      return ['today', 'today']
   }
-  if (valueKind(prop.type, operator) === 'date') {
-    return { property: prop.id, operator, value: 'today' }
-  }
-  return { property: prop.id, operator }
 }
 
 /** A condition with the operator changed, keeping the value when it still fits. */
 export function withOperator(prop: Property, leaf: FilterLeaf, operator: string): FilterLeaf {
   const before = valueKind(prop.type, leaf.operator)
   const after = valueKind(prop.type, operator)
-  if (
-    after === 'person' &&
-    (leaf.needs_repair || before !== after || typeof leaf.value !== 'string')
-  ) {
+  if (leaf.needs_repair) {
+    return { property: leaf.property, operator, value: defaultValue(after) }
+  }
+  if (after === 'person' && (before !== after || typeof leaf.value !== 'string')) {
     return { property: leaf.property, operator, value: 'me' }
   }
-  if (leaf.needs_repair) {
-    return { property: leaf.property, operator }
-  }
-  if (before === after) return { ...leaf, operator }
+  if (before === after) return { ...leaf, operator, value: leaf.value ?? defaultValue(after) }
   if (after === 'options' && before === 'option' && leaf.value !== undefined) {
     return { property: leaf.property, operator, value: [leaf.value] }
   }
@@ -184,7 +187,7 @@ export function withOperator(prop: Property, leaf: FilterLeaf, operator: string)
   if (after === 'date' && Array.isArray(leaf.value)) {
     return { property: leaf.property, operator, value: leaf.value[0] }
   }
-  return { property: leaf.property, operator }
+  return { property: leaf.property, operator, value: defaultValue(after) }
 }
 
 export function isGroup(node: FilterNode): node is { and: FilterNode[] } | { or: FilterNode[] } {

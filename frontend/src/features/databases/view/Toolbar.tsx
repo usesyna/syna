@@ -34,7 +34,7 @@ import { useDatabaseContext } from '../context'
 import { countLeaves } from '../model/filters'
 import { DATE_TYPES, GROUPABLE_TYPES, NOT_SORTABLE } from '../model/types'
 import type { Sort } from '../model/types'
-import { moveVisible, toggleVisible } from '../model/viewState'
+import { moveVisible, needsFilterReview, toggleVisible } from '../model/viewState'
 import { useNewRow } from '../useNewRow'
 import { useViewControls } from '../viewContext'
 import { FilterBuilder } from './FilterBuilder'
@@ -75,7 +75,13 @@ export function Toolbar({
       {embedded ? null : <SearchBox />}
       <Popover open={filterOpen} onOpenChange={setFilterOpen}>
         <PopoverTrigger asChild>
-          <Button size="sm" variant="ghost" className={toolClasses} data-active={filters > 0}>
+          <Button
+            size="sm"
+            variant="ghost"
+            className={toolClasses}
+            data-active={filters > 0}
+            disabled={controls.filterSavePending}
+          >
             <ListFilter aria-hidden className="size-3.5" />
             <span className="hidden sm:inline">{t('toolbar.filter')}</span>
             {filters ? <span className="tabular-nums">{filters}</span> : null}
@@ -83,6 +89,19 @@ export function Toolbar({
         </PopoverTrigger>
         <PopoverContent align="start" className="w-[min(44rem,calc(100vw-1rem))]">
           <FilterBuilder filter={config.filter} onChange={controls.setFilter} />
+          {canEdit && needsFilterReview(controls.adhoc) ? (
+            <Button
+              size="sm"
+              variant="secondary"
+              className="mt-2"
+              onClick={() => {
+                controls.setFilter(config.filter)
+                setFilterOpen(false)
+              }}
+            >
+              {t('filter.confirmReview')}
+            </Button>
+          ) : null}
         </PopoverContent>
       </Popover>
       {view.layout === 'chart' ? null : (

@@ -440,7 +440,7 @@ async def _public_charts(
     views = (
         await session.scalars(
             select(DatabaseView)
-            .where(DatabaseView.database_id.in_(ids))
+            .where(DatabaseView.database_id.in_(ids), DatabaseView.deleted_at.is_(None))
             .order_by(DatabaseView.position, DatabaseView.created_at, DatabaseView.id)
         )
     ).all()

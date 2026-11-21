@@ -342,6 +342,7 @@ class DatabaseQueryResult(BaseModel):
     next_cursor: str | None
     groups: list[DatabaseGroup] | None
     chart: ChartResult | None = None
+    filter_revision: int | None = None
 
 
 class DatabaseCalculationQuery(BaseModel):
@@ -392,6 +393,7 @@ class DatabaseCalculationGroup(DatabaseGroup):
 
 
 class DatabaseCalculations(BaseModel):
+    filter_revision: int | None = None
     total: int = Field(description="Matching rows the caller can read.")
     results: list[DatabaseCalculation] = Field(
         description="One per property with a calculation, in display order."
@@ -416,6 +418,16 @@ class DatabaseViewUpdate(BaseModel):
     filter_revision: int | None = Field(
         default=None, ge=0, strict=True, description="The revision the filter change is based on."
     )
+    schema_version: int | None = Field(
+        default=None,
+        ge=0,
+        strict=True,
+        description="The schema version the filter change is based on.",
+    )
+
+
+class DatabaseViewDuplicate(BaseModel):
+    name: Name
 
 
 class DatabaseViewMove(BaseModel):

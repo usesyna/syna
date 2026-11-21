@@ -171,6 +171,7 @@ export function PropertyMenu({
       ) : null}
       <DropdownMenuItem
         icon={<ListFilter aria-hidden />}
+        disabled={controls.filterSavePending}
         onSelect={() => controls.addFilter(prop.id)}
       >
         {t('filter.byProperty')}

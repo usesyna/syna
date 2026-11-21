@@ -1,8 +1,8 @@
-import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
+import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { InfiniteData, QueryClient } from '@tanstack/react-query'
 import { api, isApiError, unwrap } from '@/api/client'
 import type { Schemas } from '@/api/client'
-import type { GroupKey, QueryResult, Row, RowDetail } from './model/types'
+import type { Database, GroupKey, QueryResult, Row, RowDetail } from './model/types'
 import type { QuerySpec } from './model/viewState'
 
 /** Query keys of the databases domain. Everything starts with 'databases'. */
@@ -16,6 +16,7 @@ export const databaseKeys = {
   list: (workspaceId: string) => ['databases', 'list', workspaceId] as const,
   calculations: (databaseId: string) => ['databases', databaseId, 'calculations'] as const,
   charts: (databaseId: string) => ['databases', databaseId, 'charts'] as const,
+  filterSave: (databaseId: string) => ['databases', databaseId, 'filterSave'] as const,
   picker: (databaseId: string, search: string) =>
     ['databases', databaseId, 'picker', search] as const,
 }
@@ -61,12 +62,30 @@ export function queryRows(
   )
 }
 
-/** What a spec filters by: with a view, its filter replaces the view's own, so a trial equals a save. */
 function scopeOf(spec: QuerySpec) {
+  // A suspended client leaves filtering to the server, including after another editor repairs it.
+  if (spec.filter_suspended) return { view_id: spec.view_id }
   return {
     filter: (spec.filter as Record<string, unknown> | null) ?? null,
     ...(spec.view_id ? { view_id: spec.view_id, filter_mode: 'replace' as const } : {}),
   }
+}
+
+async function refreshViewOnRevision<T extends { filter_revision?: number | null }>(
+  queryClient: QueryClient,
+  databaseId: string,
+  spec: QuerySpec,
+  request: Promise<T>,
+): Promise<T> {
+  const result = await request
+  const detailKey = databaseKeys.detail(databaseId)
+  const view = queryClient
+    .getQueryData<Database>(detailKey)
+    ?.views.find((item) => item.id === spec.view_id)
+  if (view && result.filter_revision != null && result.filter_revision > view.filter_revision) {
+    void queryClient.invalidateQueries({ queryKey: detailKey }, { cancelRefetch: false })
+  }
+  return result
 }
 
 function queryBody(spec: QuerySpec, group: GroupKey | undefined): Schemas['DatabaseQuery'] {
@@ -91,20 +110,26 @@ export function useCalculations(
   calculations: Record<string, string>,
   enabled = true,
 ) {
+  const queryClient = useQueryClient()
   const has = Object.keys(calculations).length > 0
   return useQuery({
     queryKey: [...databaseKeys.calculations(databaseId), spec, calculations] as const,
     queryFn: () =>
-      unwrap(
-        api.POST('/api/v1/databases/{database_id}/calculations', {
-          params: { path: { database_id: databaseId } },
-          body: {
-            ...scopeOf(spec),
-            search: spec.search || null,
-            group_by: spec.group_by,
-            calculations,
-          },
-        }),
+      refreshViewOnRevision(
+        queryClient,
+        databaseId,
+        spec,
+        unwrap(
+          api.POST('/api/v1/databases/{database_id}/calculations', {
+            params: { path: { database_id: databaseId } },
+            body: {
+              ...scopeOf(spec),
+              search: spec.search || null,
+              group_by: spec.group_by,
+              calculations,
+            },
+          }),
+        ),
       ),
     enabled: enabled && has,
     staleTime: 30_000,
@@ -117,9 +142,16 @@ export function useCalculations(
 }
 
 export function useChart(databaseId: string, spec: QuerySpec, config: unknown) {
+  const queryClient = useQueryClient()
   return useQuery({
     queryKey: [...databaseKeys.charts(databaseId), spec, config] as const,
-    queryFn: () => queryRows(databaseId, { ...queryBody(spec, undefined), chart_only: true }),
+    queryFn: () =>
+      refreshViewOnRevision(
+        queryClient,
+        databaseId,
+        spec,
+        queryRows(databaseId, { ...queryBody(spec, undefined), chart_only: true }),
+      ),
   })
 }
 
@@ -128,14 +160,20 @@ export function useChartRows(
   spec: QuerySpec,
   bucket: Schemas['ChartBucketKey'],
 ) {
+  const queryClient = useQueryClient()
   return useInfiniteQuery({
     queryKey: [...databaseKeys.charts(databaseId), spec, bucket, 'rows'] as const,
     queryFn: ({ pageParam }) =>
-      queryRows(databaseId, {
-        ...queryBody(spec, undefined),
-        chart_bucket: bucket,
-        cursor: pageParam,
-      }),
+      refreshViewOnRevision(
+        queryClient,
+        databaseId,
+        spec,
+        queryRows(databaseId, {
+          ...queryBody(spec, undefined),
+          chart_bucket: bucket,
+          cursor: pageParam,
+        }),
+      ),
     initialPageParam: null as string | null,
     getNextPageParam: (last) => last.next_cursor,
   })
@@ -154,10 +192,16 @@ export interface RowsOptions {
  */
 export function useRows(databaseId: string, spec: QuerySpec, options: RowsOptions = {}) {
   const { group, pageSize = 100, enabled = true } = options
+  const queryClient = useQueryClient()
   return useInfiniteQuery({
     queryKey: databaseKeys.query(databaseId, spec, group, pageSize),
     queryFn: ({ pageParam }) =>
-      queryRows(databaseId, { ...queryBody(spec, group), cursor: pageParam, limit: pageSize }),
+      refreshViewOnRevision(
+        queryClient,
+        databaseId,
+        spec,
+        queryRows(databaseId, { ...queryBody(spec, group), cursor: pageParam, limit: pageSize }),
+      ),
     initialPageParam: null as string | null,
     getNextPageParam: (last) => last.next_cursor,
     enabled,

@@ -911,6 +911,7 @@ class QueryResult:
     # The attachments the cells and groups name, the related rows' ones included.
     files: frozenset[uuid.UUID] = frozenset()
     chart: charts.ChartResult | None = None
+    filter_revision: int | None = None
 
 
 def row_json(row: RowData, cells: dict[str, Any]) -> dict[str, Any]:
@@ -944,6 +945,7 @@ class Plan:
     keys: list[_Key]
     group_prop: Property | None
     layout: DatabaseViewLayout | None
+    filter_revision: int | None
 
     def ordered(self) -> Select:
         columns = (key.expression.label(f"k{i}") for i, key in enumerate(self.keys))
@@ -984,12 +986,14 @@ async def plan_for_reader(
     schema = Schema(database.properties)
     config: dict[str, Any] = {}
     layout = None
+    filter_revision = None
     if spec.view_id is not None:
         view = await session.get(DatabaseView, spec.view_id)
-        if view is None or view.database_id != database.id:
+        if view is None or view.database_id != database.id or view.deleted_at is not None:
             raise not_found("View")
         layout = view.layout
         config = dict(view.config)
+        filter_revision = view.filter_revision
     saved_filter = config.get("filter")
     suspended = any(leaf.get("needs_repair") is True for leaf in _leaves(saved_filter))
     filters = []
@@ -1059,7 +1063,7 @@ async def plan_for_reader(
         await _reference_targets(session, computer, base, schema, leaves)
     matching = base.where(false() if suspended else compile_filter(tree, ctx))
     keys = _expanded(_sort_keys(sorts, schema, orders))
-    return Plan(schema, config, computer, matching, keys, group_prop, layout)
+    return Plan(schema, config, computer, matching, keys, group_prop, layout, filter_revision)
 
 
 async def _reference_targets(
@@ -1142,7 +1146,9 @@ async def query(
             if used is not None:
                 used.take(computer)
             total = len(run.members) if spec.chart_bucket is not None else run.total
-            return QueryResult([], {}, total, None, None, chart=chart)
+            return QueryResult(
+                [], {}, total, None, None, chart=chart, filter_revision=compiled.filter_revision
+            )
         if spec.chart_bucket is not None:
             matching = matching.where(Page.id.in_(run.members))
             compiled.matching = matching
@@ -1174,4 +1180,5 @@ async def query(
         groups=groups,
         files=computer.files_read(),
         chart=chart if spec.chart_bucket is None or (chart and chart.error) else None,
+        filter_revision=compiled.filter_revision,
     )

@@ -92,6 +92,23 @@ describe('the filter model', () => {
     })
   })
 
+  it.each([
+    { prop: done, operator: 'equals', value: true },
+    { prop: due, operator: 'equals', value: 'today' },
+    { prop: due, operator: 'between', value: ['today', 'today'] },
+    { prop: due, operator: 'overlaps', value: ['today', 'today'] },
+  ])(
+    'saves the $prop.type picker default for $operator after repair',
+    ({ prop, operator, value }) => {
+      const obsolete = { property: prop.id, operator: 'equals', value: 'open', needs_repair: true }
+      expect(toApiFilter(withOperator(prop, obsolete, operator), 'save')).toEqual({
+        property: prop.id,
+        operator,
+        value,
+      })
+    },
+  )
+
   it('gives new rows the values a filter asks for', () => {
     const filter = {
       and: [

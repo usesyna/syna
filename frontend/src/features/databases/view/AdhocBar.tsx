@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/Button'
 import { useDatabaseContext } from '../context'
 import { countLeaves, filterNeedsRepair } from '../model/filters'
-import { hasIncompleteRepair, isAdhocEmpty } from '../model/viewState'
+import { hasIncompleteRepair, isAdhocEmpty, needsFilterReview } from '../model/viewState'
 import { useViewControls } from '../viewContext'
 
 /**
@@ -21,6 +21,7 @@ export function AdhocBar() {
   const changed = !isAdhocEmpty(adhoc)
   const suspended = canEdit && filterNeedsRepair(controls.saved.filter)
   const incomplete = suspended && hasIncompleteRepair(controls.saved, adhoc)
+  const review = canEdit && needsFilterReview(adhoc)
 
   if (!suspended && !changed && !sorts.length && !filters) return null
 
@@ -36,7 +37,12 @@ export function AdhocBar() {
         >
           <TriangleAlert aria-hidden className="size-3.5 shrink-0" />
           <span className="flex-1">{t('filter.suspended')}</span>
-          <Button size="xs" variant="ghost" onClick={() => controls.setFilterOpen(true)}>
+          <Button
+            size="xs"
+            variant="ghost"
+            disabled={controls.filterSavePending}
+            onClick={() => controls.setFilterOpen(true)}
+          >
             {t('filter.repair')}
           </Button>
         </div>
@@ -67,6 +73,7 @@ export function AdhocBar() {
           <button
             type="button"
             aria-label={t('filter.clear')}
+            disabled={controls.filterSavePending}
             onClick={() => controls.setFilter(null)}
             className="grid size-4 cursor-pointer place-items-center rounded-xs text-fg-subtle hover:bg-muted hover:text-fg"
           >
@@ -77,16 +84,27 @@ export function AdhocBar() {
       {changed ? (
         <>
           <span className="ml-auto text-fg-subtle">
-            {t(incomplete ? 'filter.completeRepair' : 'adhoc.unsaved')}
+            {t(
+              review
+                ? 'filter.reviewBeforeSaving'
+                : incomplete
+                  ? 'filter.completeRepair'
+                  : 'adhoc.unsaved',
+            )}
           </span>
-          <Button size="xs" variant="ghost" onClick={() => controls.setAdhoc(RESET)}>
+          <Button
+            size="xs"
+            variant="ghost"
+            disabled={controls.filterSavePending}
+            onClick={() => controls.setAdhoc(RESET)}
+          >
             {t('adhoc.reset')}
           </Button>
           {canEdit ? (
             <Button
               size="xs"
               variant="secondary"
-              disabled={incomplete}
+              disabled={incomplete || review || controls.filterSavePending}
               onClick={controls.saveAdhoc}
             >
               {t('adhoc.save')}

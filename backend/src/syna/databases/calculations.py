@@ -247,6 +247,7 @@ class CalculationResult:
     total: int
     results: list[dict[str, Any]]
     groups: list[dict[str, Any]] | None = None
+    filter_revision: int | None = None
 
 
 def _group_keys(prop: Property, row: RowData) -> set[str | None]:
@@ -341,7 +342,7 @@ async def calculate(
     if not props:
         if used is not None:
             used.take(computer)
-        return CalculationResult(total or 0, results, groups)
+        return CalculationResult(total or 0, results, groups, compiled.filter_revision)
 
     records = (await session.execute(compiled.matching.limit(CALCULATION_ROW_LIMIT + 1))).all()
     too_many = len(records) > CALCULATION_ROW_LIMIT
@@ -376,4 +377,4 @@ async def calculate(
             group["results"].append(_result(function, prop, picked))
     if used is not None:
         used.take(computer)
-    return CalculationResult(total or 0, results, groups)
+    return CalculationResult(total or 0, results, groups, compiled.filter_revision)

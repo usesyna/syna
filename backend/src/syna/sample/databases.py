@@ -130,6 +130,7 @@ async def _build(context: SampleContext, spec: Json) -> uuid.UUID:
                 "name": table["name"],
                 "config": _view_config(schema, table.get("config", {})),
                 "filter_revision": first.filter_revision,
+                "schema_version": found.database.schema_version,
             },
         )
     for view in spec.get("views", []):

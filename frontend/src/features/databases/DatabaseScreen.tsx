@@ -59,7 +59,7 @@ import {
 import type { Adhoc } from './model/viewState'
 import { RowPeek } from './row/RowPeek'
 import { useIndexing, useLiveRows } from './live'
-import { useDatabaseActions } from './useDatabaseActions'
+import { useDatabaseActions, useFilterSavePending } from './useDatabaseActions'
 import { ViewControlsContext } from './viewContext'
 import type { ViewControls } from './viewContext'
 import { Toolbar } from './view/Toolbar'
@@ -156,16 +156,24 @@ function DatabaseView({
   const views = database.views
   const view: View = views.find((item) => item.id === params.get('v')) ?? views[0]!
   const saved = useMemo(() => viewConfig(view), [view])
+  const draftContext = useMemo(
+    () => ({
+      filterRevision: view.filter_revision,
+      schemaVersion: database.schema_version,
+      properties: database.properties,
+    }),
+    [view.filter_revision, database.schema_version, database.properties],
+  )
   const adhoc = useMemo(
-    () => normalizeAdhoc(saved, decodeAdhoc(params.get('a')), view.filter_revision),
-    [saved, params, view.filter_revision],
+    () => normalizeAdhoc(saved, decodeAdhoc(params.get('a')), draftContext),
+    [saved, params, draftContext],
   )
   const config = useMemo(() => effectiveConfig(saved, adhoc), [saved, adhoc])
   const search = params.get('q') ?? ''
   const suspended = filterNeedsRepair(saved.filter)
   const spec = useMemo(
-    () => querySpec(config, database.properties, search, view.id, suspended),
-    [config, database.properties, search, view.id, suspended],
+    () => querySpec(config, database.properties, search, view.id, view.filter_revision, suspended),
+    [config, database.properties, search, view.id, view.filter_revision, suspended],
   )
   const visible = useMemo(
     () => visibleProperties(database.properties, config),
@@ -184,20 +192,28 @@ function DatabaseView({
   )
 
   const [filterOpen, setFilterOpen] = useState(false)
+  const filterSavePending = useFilterSavePending(database.id, view.id)
 
   const controls = useMemo<ViewControls>(() => {
     // Merged with the link as it is now, so that quick changes in a row never undo each other.
-    const setAdhoc = (patch: Adhoc) =>
+    const setAdhoc = (patch: Adhoc) => {
+      if ('filter' in patch && actions.isFilterSavePending(view.id)) return
       updateParams((next) => {
-        const encoded = updateAdhoc(saved, next.get('a'), patch, view.filter_revision)
+        const encoded = updateAdhoc(saved, next.get('a'), patch, draftContext)
         if (encoded) next.set('a', encoded)
         else next.delete('a')
       })
+    }
     const saveConfig = (patch: Partial<ViewConfig>) => {
       if (!canEdit) return
       return actions.updateView(view.id, {
         config: patch,
-        ...(patch.filter !== undefined ? { filter_revision: view.filter_revision } : {}),
+        ...(patch.filter !== undefined
+          ? {
+              filter_revision: draftContext.filterRevision,
+              schema_version: draftContext.schemaVersion,
+            }
+          : {}),
       })
     }
     return {
@@ -213,6 +229,7 @@ function DatabaseView({
       setSorts: (sorts: Sort[]) => setAdhoc({ sorts }),
       setFilter: (filter: FilterNode | null) => setAdhoc({ filter }),
       addFilter: (propertyId: string) => {
+        if (actions.isFilterSavePending(view.id)) return
         const prop = database.properties.find((item) => item.id === propertyId)
         if (!prop) return
         const leaf = defaultLeaf(prop)
@@ -226,18 +243,26 @@ function DatabaseView({
         })
         setFilterOpen(true)
       },
-      filterOpen,
-      setFilterOpen,
+      filterOpen: filterOpen && !filterSavePending,
+      filterSavePending,
+      setFilterOpen: (open) => {
+        if (!open || !actions.isFilterSavePending(view.id)) setFilterOpen(open)
+      },
       saveAdhoc: () => {
+        if (actions.isFilterSavePending(view.id)) return
         // The link is updated at once, the render that follows a change only later.
         const { pathname, search } = window.location
-        const encoded = new URLSearchParams(search).get('a')
-        const patch = adhocPatch(saved, encoded, view.filter_revision)
+        const submitted = new URLSearchParams(search)
+        const encoded = submitted.get('a')
+        const patch = adhocPatch(saved, encoded, draftContext)
         if (!patch) return
+        if (patch.filter !== undefined) setFilterOpen(false)
         void saveConfig(patch)?.then((updated) => {
           if (!updated || window.location.pathname !== pathname) return
           const current = new URLSearchParams(window.location.search)
-          if (current.get('a') === encoded) updateParams((next) => next.delete('a'))
+          if (current.get('v') === submitted.get('v') && current.get('a') === encoded) {
+            updateParams((next) => next.delete('a'))
+          }
         })
       },
     }
@@ -253,7 +278,9 @@ function DatabaseView({
     canEdit,
     actions,
     database.properties,
+    draftContext,
     filterOpen,
+    filterSavePending,
   ])
 
   const openRowId = params.get('row')

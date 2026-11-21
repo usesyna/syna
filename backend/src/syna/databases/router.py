@@ -55,6 +55,7 @@ from syna.databases.schemas import (
     DatabaseTemplateUpdate,
     DatabaseUpdate,
     DatabaseViewCreate,
+    DatabaseViewDuplicate,
     DatabaseViewMove,
     DatabaseViewOut,
     DatabaseViewUpdate,
@@ -395,7 +396,7 @@ async def _view_and_database(
     """A view and its database. A view of a database out of the caller's reach is answered
     exactly like one that does not exist: it says nothing about that database."""
     view = await session.get(DatabaseView, view_id)
-    if view is None:
+    if view is None or view.deleted_at is not None:
         raise not_found("View")
     return view, await _owning_database(session, principal, view.database_id, minimum, "View")
 
@@ -418,15 +419,25 @@ async def create_database_view(
     return _view(view)
 
 
+@router.post("/database-views/{view_id}/duplicate", status_code=status.HTTP_201_CREATED)
+async def duplicate_database_view(
+    view_id: uuid.UUID, payload: DatabaseViewDuplicate, principal: PrincipalDep, session: SessionDep
+) -> DatabaseViewOut:
+    _, found = await _view_and_database(view_id, principal, session, Role.EDITOR)
+    view = await views.duplicate_view(session, found, view_id, payload.name)
+    await session.commit()
+    return _view(view)
+
+
 @router.patch("/database-views/{view_id}", responses=responses(409))
 async def update_database_view(
     view_id: uuid.UUID, payload: DatabaseViewUpdate, principal: PrincipalDep, session: SessionDep
 ) -> DatabaseViewOut:
     """Rename, change the layout, or replace some keys of the configuration."""
     view, found = await _view_and_database(view_id, principal, session, Role.EDITOR)
-    await views.update_view(session, found, view, payload.model_dump(exclude_unset=True))
-    await session.commit()
+    view = await views.update_view(session, found, view, payload.model_dump(exclude_unset=True))
     await session.refresh(view)
+    await session.commit()
     return _view(view)
 
 
@@ -447,6 +458,16 @@ async def delete_database_view(
     view, found = await _view_and_database(view_id, principal, session, Role.EDITOR)
     await views.delete_view(session, found, view)
     await session.commit()
+
+
+@router.post("/databases/{database_id}/views/{view_id}/restore")
+async def restore_database_view(
+    view_id: uuid.UUID, found: EditableDatabase, session: SessionDep
+) -> DatabaseViewOut:
+    view = await views.restore_view(session, found, view_id)
+    await session.refresh(view)
+    await session.commit()
+    return _view(view)
 
 
 # --- Query ------------------------------------------------------------------
@@ -483,6 +504,7 @@ async def _run_query(
         next_cursor=result.next_cursor,
         groups=result.groups,
         chart=result.chart,
+        filter_revision=result.filter_revision,
     )
 
 
@@ -544,7 +566,12 @@ async def _run_calculations(
         ),
         payload.calculations,
     )
-    return DatabaseCalculations(total=result.total, results=result.results, groups=result.groups)
+    return DatabaseCalculations(
+        total=result.total,
+        results=result.results,
+        groups=result.groups,
+        filter_revision=result.filter_revision,
+    )
 
 
 @router.post("/databases/{database_id}/calculations")

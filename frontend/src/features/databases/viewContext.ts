@@ -21,6 +21,7 @@ export interface ViewControls {
   /** Opens the filter builder with a new condition on a property. */
   addFilter: (propertyId: string) => void
   filterOpen: boolean
+  filterSavePending: boolean
   setFilterOpen: (open: boolean) => void
   /** Saves the unsaved changes in the view, for everyone. */
   saveAdhoc: () => void

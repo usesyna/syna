@@ -82,7 +82,12 @@ function ChartDrill({
   )
 }
 
-export function ChartView({
+export function ChartView(props: { open?: boolean; onClose?: () => void; embedded?: boolean }) {
+  const { view } = useViewControls()
+  return <ChartContent key={view.id} {...props} />
+}
+
+function ChartContent({
   open,
   onClose,
   embedded = false,

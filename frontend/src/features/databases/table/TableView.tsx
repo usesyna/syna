@@ -1204,6 +1204,7 @@ export function TableView({ scroller }: { scroller: HTMLElement | null }) {
                     <ContextMenuPrimitive.Separator className={menuSeparatorClasses} />
                     <ContextMenuPrimitive.Item
                       className={menuItemClasses}
+                      disabled={controls.filterSavePending}
                       onSelect={() =>
                         controls.setFilter(
                           appendLeaf(config.filter, quickFilter(menuProp, menuValue)!),
@@ -1215,6 +1216,7 @@ export function TableView({ scroller }: { scroller: HTMLElement | null }) {
                     {quickFilter(menuProp, menuValue, true) ? (
                       <ContextMenuPrimitive.Item
                         className={menuItemClasses}
+                        disabled={controls.filterSavePending}
                         onSelect={() =>
                           controls.setFilter(
                             appendLeaf(config.filter, quickFilter(menuProp, menuValue, true)!),

@@ -642,13 +642,19 @@ async def test_conversion_undo_restores_only_an_unedited_view_filter(
         },
     )
     assert conversion.status_code == 200, conversion.text
+    schema_version = (await actor.client.get(base)).json()["schema_version"]
     repair = {**stage_leaf, "needs_repair": True}
     suspended = {"or": [repair, high]}
     revision = view.json()["filter_revision"] + 1
     if edit == "filter":
         suspended = {"or": [repair, urgent]}
         updated = await actor.client.patch(
-            view_url, json={"config": {"filter": suspended}, "filter_revision": revision}
+            view_url,
+            json={
+                "config": {"filter": suspended},
+                "filter_revision": revision,
+                "schema_version": schema_version,
+            },
         )
         revision += 1
         assert updated.status_code == 200, updated.text
@@ -664,6 +670,7 @@ async def test_conversion_undo_restores_only_an_unedited_view_filter(
     )
     assert undone.status_code == 200, undone.text
     views = (await actor.client.get(f"{base}/views")).json()
+    schema_version = (await actor.client.get(base)).json()["schema_version"]
     saved = next(item for item in views if item["id"] == view_id)
     assert saved["config"]["filter"] == (original if edit == "none" else suspended)
     assert saved["filter_revision"] == revision + 1
@@ -674,7 +681,11 @@ async def test_conversion_undo_restores_only_an_unedited_view_filter(
         fixed = {"or": [stage_leaf, urgent]} if edit == "filter" else high
         updated = await actor.client.patch(
             view_url,
-            json={"config": {"filter": fixed}, "filter_revision": saved["filter_revision"]},
+            json={
+                "config": {"filter": fixed},
+                "filter_revision": saved["filter_revision"],
+                "schema_version": schema_version,
+            },
         )
         assert updated.status_code == 200, updated.text
         assert set(await titles(actor, database, view_id=view_id)) == (
@@ -701,12 +712,14 @@ async def test_filter_saves_require_the_current_revision_after_a_type_conversion
         f"{base}/properties/{site['property']}/convert", json={"type": "text"}
     )
     assert conversion.status_code == 200, conversion.text
+    schema_version = (await editor.get(base)).json()["schema_version"]
 
     # The old URL equality also validates for Text, so schema validation alone accepts it.
     stale_filter = {"and": [site, {**title, "value": "Dune"}]}
     for revision in ({}, {"filter_revision": view["filter_revision"]}):
         response = await editor.patch(
-            view_url, json={"config": {"filter": stale_filter}, **revision}
+            view_url,
+            json={"config": {"filter": stale_filter}, "schema_version": schema_version, **revision},
         )
         assert response.status_code == 409, response.text
         assert response.json()["code"] == "database_view.filter_revision_conflict"
@@ -728,17 +741,114 @@ async def test_filter_saves_require_the_current_revision_after_a_type_conversion
 
     fixed = {"and": [{**site, "operator": "contains", "value": "dune.example"}, title]}
     repaired = await editor.patch(
-        view_url, json={"config": {"filter": fixed}, "filter_revision": revision}
+        view_url,
+        json={
+            "config": {"filter": fixed},
+            "filter_revision": revision,
+            "schema_version": schema_version,
+        },
     )
     assert repaired.status_code == 200, repaired.text
     assert repaired.json()["filter_revision"] == revision + 1
     assert await titles(world.editor, database, view_id=view["id"]) == ["Dune"]
 
     stale_clear = await owner.patch(
-        view_url, json={"config": {"filter": None}, "filter_revision": revision}
+        view_url,
+        json={
+            "config": {"filter": None},
+            "filter_revision": revision,
+            "schema_version": schema_version,
+        },
     )
     assert stale_clear.status_code == 409, stale_clear.text
     assert await titles(world.editor, database, view_id=view["id"]) == ["Dune"]
+
+
+async def test_filter_draft_conflicts_after_conversion_on_an_unfiltered_view(world: World) -> None:
+    database = await create_database(world.editor, world.general)
+    stage = await add_property(
+        world.editor, database, "Stage", "select", options=[{"name": "Open"}]
+    )
+    await create_row(world.editor, database, "Work", values={stage["id"]: "Open"})
+    base = f"/databases/{database['id']}"
+    editor = world.editor.client
+    initial = (await editor.get(base)).json()
+    first = initial["views"][0]
+    condition = {"property": stage["id"], "operator": "equals", "value": option_id(stage, "Open")}
+    conversion = await world.owner.client.post(
+        f"{base}/properties/{stage['id']}/convert",
+        json={
+            "type": "status",
+            "mapping": {"Open": ["Done"]},
+            "config": {
+                "options": [
+                    {"id": condition["value"], "name": "Open", "group": "to_do"},
+                    {"name": "Done", "group": "complete"},
+                ],
+            },
+        },
+    )
+    assert conversion.status_code == 200, conversion.text
+    converted = (await editor.get(base)).json()
+    assert converted["views"][0]["filter_revision"] == first["filter_revision"]
+    status = next(prop for prop in converted["properties"] if prop["id"] == stage["id"])
+    assert (await run_query(world.editor, database))["rows"][0]["values"][stage["id"]] == (
+        option_id(status, "Done")
+    )
+    payload = {"config": {"filter": condition}, "filter_revision": first["filter_revision"]}
+    view_url = f"/database-views/{first['id']}"
+    for version in ({}, {"schema_version": initial["schema_version"]}):
+        rejected = await editor.patch(view_url, json={**payload, **version})
+        assert rejected.status_code == 409, rejected.text
+        assert rejected.json()["code"] == "database_view.filter_revision_conflict"
+    assert (await editor.get(base)).json()["views"][0]["config"]["filter"] is None
+
+    # The old option remains a valid filter value in the new schema. Only the version rejects it.
+    fresh = await editor.patch(
+        view_url, json={**payload, "schema_version": converted["schema_version"]}
+    )
+    assert fresh.status_code == 200, fresh.text
+    assert fresh.json()["config"]["filter"] == condition
+
+
+async def test_copy_and_restore_preserve_suspended_filters(world: World, catalog: dict) -> None:
+    database = catalog["database"]
+    base = f"/databases/{database['id']}"
+    editor = world.editor.client
+    condition = leaf(catalog, "Site", "equals", "https://dune.example")
+    created = await editor.post(
+        f"{base}/views", json={"name": "Links", "config": {"filter": condition}}
+    )
+    assert created.status_code == 201, created.text
+    view_id = created.json()["id"]
+    view_url = f"/database-views/{view_id}"
+    converted = await editor.post(
+        f"{base}/properties/{condition['property']}/convert", json={"type": "text"}
+    )
+    assert converted.status_code == 200, converted.text
+    marked = {**condition, "needs_repair": True}
+    assert (
+        await editor.post(f"{base}/views", json={"name": "Forged", "config": {"filter": marked}})
+    ).status_code == 422
+    assert (
+        await world.viewer.client.post(f"{view_url}/duplicate", json={"name": "Unauthorized copy"})
+    ).status_code == 404
+    copy = await editor.post(f"{view_url}/duplicate", json={"name": "Copy"})
+    assert copy.status_code == 201, copy.text
+    assert copy.json()["config"]["filter"] == marked
+    assert await titles(world.editor, database, view_id=copy.json()["id"]) == []
+
+    assert (await editor.delete(view_url)).status_code == 204
+    assert view_id not in {view["id"] for view in (await editor.get(f"{base}/views")).json()}
+    assert (await editor.post(f"{base}/query", json={"view_id": view_id})).status_code == 404
+    restore_url = f"{base}/views/{view_id}/restore"
+    assert (await world.viewer.client.post(restore_url)).status_code == 404
+    restored = await editor.post(restore_url)
+    assert restored.status_code == 200, restored.text
+    assert restored.json()["id"] == view_id
+    assert restored.json()["config"]["filter"] == marked
+    assert await titles(world.editor, database, view_id=view_id) == []
+    assert (await editor.post(restore_url)).status_code == 404
 
 
 async def test_search_matches_titles(world: World, catalog: dict) -> None:

@@ -7,6 +7,7 @@ import {
   encodeAdhoc,
   moveVisible,
   normalizeAdhoc,
+  needsFilterReview,
   orderGroups,
   querySpec,
   toggleVisible,
@@ -22,11 +23,14 @@ const props: Property[] = [
   { id: 'c', name: 'Due', type: 'date', config: {}, deleted_at: null },
 ]
 
+const draftContext = { schemaVersion: 3, filterRevision: 0, properties: props }
+
 describe('unsaved view changes', () => {
   it('round-trip through the link, Unicode included', () => {
     const adhoc = {
       filter: { and: [{ property: 'title', operator: 'contains', value: 'caffè ☕' }] },
       filterRevision: 0,
+      schemaVersion: 3,
       sorts: [],
     }
     expect(decodeAdhoc(encodeAdhoc(adhoc))).toEqual(adhoc)
@@ -40,7 +44,7 @@ describe('unsaved view changes', () => {
       normalizeAdhoc(
         saved,
         { sorts: [{ property: 'a', direction: 'ascending' }], group_by: 'a' },
-        0,
+        draftContext,
       ),
     ).toEqual({
       group_by: 'a',
@@ -67,6 +71,7 @@ describe('unsaved view changes', () => {
       props,
       '  plan ',
       'view-1',
+      0,
     )
     expect(spec).toEqual({
       filter: { and: [{ property: 'c', operator: 'is_empty' }] },
@@ -74,6 +79,7 @@ describe('unsaved view changes', () => {
       group_by: null,
       search: 'plan',
       view_id: 'view-1',
+      filter_revision: 0,
     })
   })
 
@@ -84,13 +90,17 @@ describe('unsaved view changes', () => {
       group_by: 'a',
     }
     expect(
-      adhocPatch(saved, updateAdhoc(saved, null, { filter: null, group_by: null }, 0), 0),
+      adhocPatch(
+        saved,
+        updateAdhoc(saved, null, { filter: null, group_by: null }, draftContext),
+        draftContext,
+      ),
     ).toEqual({
       filter: null,
       group_by: null,
     })
-    expect(adhocPatch(saved, encodeAdhoc({ group_by: 'a' }), 0)).toBeNull()
-    expect(adhocPatch(saved, null, 0)).toBeNull()
+    expect(adhocPatch(saved, encodeAdhoc({ group_by: 'a' }), draftContext)).toBeNull()
+    expect(adhocPatch(saved, null, draftContext)).toBeNull()
   })
 
   it('keeps conditions awaiting repair when saving another change to the filter', () => {
@@ -110,50 +120,99 @@ describe('unsaved view changes', () => {
       },
     ]
 
-    const draft = updateAdhoc(saved, null, { filter }, 1)
-    const patch = adhocPatch(saved, draft, 1)
+    const context = { ...draftContext, filterRevision: 1, properties }
+    const draft = updateAdhoc(saved, null, { filter }, context)
+    const patch = adhocPatch(saved, draft, context)
     expect(patch).toEqual({ filter })
-    expect(querySpec({ ...saved, ...patch }, properties, '', 'view-1', true)).toMatchObject({
-      filter: null,
+    expect(querySpec({ ...saved, ...patch }, properties, '', 'view-1', 1, true)).toMatchObject({
       filter_suspended: true,
       view_id: 'view-1',
     })
-    const cleared = updateAdhoc(saved, draft, { filter: { or: [urgent] } }, 1)
-    expect(adhocPatch(saved, cleared, 1)).toEqual({ filter: { or: [urgent] } })
+    expect(querySpec({ ...saved, ...patch }, properties, '', 'view-1', 1, true)).not.toHaveProperty(
+      'filter',
+    )
+    const cleared = updateAdhoc(saved, draft, { filter: { or: [urgent] } }, context)
+    expect(adhocPatch(saved, cleared, context)).toEqual({ filter: { or: [urgent] } })
 
     const incomplete = updateAdhoc(
       saved,
       draft,
       { filter: { or: [{ property: 'owner', operator: 'contains' }, urgent] } },
-      1,
+      context,
     )
-    expect(adhocPatch(saved, incomplete, 1)).toBeNull()
+    expect(adhocPatch(saved, incomplete, context)).toBeNull()
   })
 
   it('keeps a repair draft through other view edits and drops it after a filter revision change', () => {
     const filter = { property: 'title', operator: 'contains', value: 'Plan' }
     const saved = { ...DEFAULT_CONFIG, filter: { ...filter, needs_repair: true } }
-    const draft = updateAdhoc(saved, null, { filter, group_by: 'a' }, 1)
+    const context = { ...draftContext, filterRevision: 1 }
+    const draft = updateAdhoc(saved, null, { filter, group_by: 'a' }, context)
     const resized = { ...saved, property_widths: { title: 240 } }
-    expect(normalizeAdhoc(resized, decodeAdhoc(draft), 1)).toEqual({
+    expect(normalizeAdhoc(resized, decodeAdhoc(draft), context)).toEqual({
       filter,
       filterRevision: 1,
+      schemaVersion: 3,
       group_by: 'a',
     })
-    expect(adhocPatch(resized, draft, 1)).toEqual({ filter, group_by: 'a' })
-    expect(adhocPatch(resized, draft, 2)).toEqual({ group_by: 'a' })
+    expect(adhocPatch(resized, draft, context)).toEqual({ filter, group_by: 'a' })
+    expect(adhocPatch(resized, draft, { ...context, filterRevision: 2 })).toEqual({ group_by: 'a' })
   })
 
   it('keeps the suspension when saving other changes from a pre-conversion draft', () => {
     const repair = { property: 'a', operator: 'is_empty', needs_repair: true }
     const saved = { ...DEFAULT_CONFIG, filter: repair }
-    const draft = encodeAdhoc({ filter: null, filterRevision: 0, group_by: 'a' })
-    expect(adhocPatch(saved, draft, 1)).toEqual({ group_by: 'a' })
+    const draft = encodeAdhoc({ filter: null, filterRevision: 0, schemaVersion: 3, group_by: 'a' })
+    expect(adhocPatch(saved, draft, { ...draftContext, filterRevision: 1 })).toEqual({
+      group_by: 'a',
+    })
+  })
+
+  it('drops a bound filter when only the schema changes', () => {
+    const filter = { property: 'title', operator: 'equals', value: 'Work' }
+    const draft = updateAdhoc(DEFAULT_CONFIG, null, { filter, group_by: 'a' }, draftContext)
+    const after = { ...draftContext, schemaVersion: draftContext.schemaVersion + 1 }
+    expect(normalizeAdhoc(DEFAULT_CONFIG, decodeAdhoc(draft), after)).toEqual({ group_by: 'a' })
+    expect(adhocPatch(DEFAULT_CONFIG, draft, after)).toEqual({ group_by: 'a' })
+  })
+
+  it('keeps a valid legacy filter for local queries and binds it only after review', () => {
+    const filter = { property: 'title', operator: 'contains', value: 'Plan' }
+    const encoded = encodeAdhoc({ filter })
+    const adhoc = normalizeAdhoc(DEFAULT_CONFIG, decodeAdhoc(encoded), draftContext)
+    expect(needsFilterReview(adhoc)).toBe(true)
+    expect(
+      querySpec(effectiveConfig(DEFAULT_CONFIG, adhoc), props, '', 'view-1', 0).filter,
+    ).toEqual(filter)
+    expect(adhocPatch(DEFAULT_CONFIG, encoded, draftContext)).toBeNull()
+    const editedSorts = updateAdhoc(DEFAULT_CONFIG, encoded, { group_by: 'a' }, draftContext)
+    expect(needsFilterReview(decodeAdhoc(editedSorts))).toBe(true)
+    const reviewed = updateAdhoc(DEFAULT_CONFIG, encoded, { filter }, draftContext)
+    expect(decodeAdhoc(reviewed)).toEqual({ filter, schemaVersion: 3, filterRevision: 0 })
+    expect(adhocPatch(DEFAULT_CONFIG, reviewed, draftContext)).toEqual({ filter })
+  })
+
+  it('ignores a malformed legacy filter or one with a condition that no longer fits', () => {
+    for (const filter of [
+      { and: null },
+      {
+        or: [
+          { property: 'title', operator: 'is_empty' },
+          { property: 'gone', operator: 'is_empty' },
+        ],
+      },
+      { property: 'c', operator: 'equals', value: false },
+    ]) {
+      const encoded = btoa(JSON.stringify({ filter, group_by: 'a' }))
+      expect(normalizeAdhoc(DEFAULT_CONFIG, decodeAdhoc(encoded), draftContext)).toEqual({
+        group_by: 'a',
+      })
+    }
   })
 
   it('scopes a trial filter to the saved view even before the client knows it is suspended', () => {
     const filter = { property: 'c', operator: 'is_empty' }
-    const spec = querySpec({ ...DEFAULT_CONFIG, filter }, props, '', 'view-1')
+    const spec = querySpec({ ...DEFAULT_CONFIG, filter }, props, '', 'view-1', 0)
     expect(spec.view_id).toBe('view-1')
     expect(spec.filter).toEqual(filter)
     expect(spec.filter_suspended).toBeUndefined()

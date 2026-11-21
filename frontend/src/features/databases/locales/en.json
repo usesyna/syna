@@ -183,6 +183,8 @@
     "suspended": "The filter uses a property that changed: fix it",
     "repair": "Repair filter",
     "completeRepair": "Complete or remove unfinished conditions to save the filter.",
+    "reviewBeforeSaving": "Review the filter from this link in the filter builder before saving.",
+    "confirmReview": "Confirm this filter",
     "repairCondition": "Update or remove this condition.",
     "misfit": "This condition no longer fits its property and is ignored. Change it or remove it.",
     "chooseOperator": "Choose an operator"

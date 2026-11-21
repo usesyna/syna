@@ -3010,6 +3010,23 @@ export interface paths {
     patch: operations['update_database_view']
     trace?: never
   }
+  '/api/v1/database-views/{view_id}/duplicate': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /** Duplicate Database View */
+    post: operations['duplicate_database_view']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/database-views/{view_id}/move': {
     parameters: {
       query?: never
@@ -3381,6 +3398,23 @@ export interface paths {
     put?: never
     /** Create Database View */
     post: operations['create_database_view']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/databases/{database_id}/views/{view_id}/restore': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /** Restore Database View */
+    post: operations['restore_database_view']
     delete?: never
     options?: never
     head?: never
@@ -10956,6 +10990,8 @@ export interface components {
     }
     /** DatabaseCalculations */
     DatabaseCalculations: {
+      /** Filter Revision */
+      filter_revision: number | null
       /**
        * Groups
        * @description When the view is grouped: the groups of a query, each with its results.
@@ -11354,6 +11390,8 @@ export interface components {
     /** DatabaseQueryResult */
     DatabaseQueryResult: {
       chart: components['schemas']['ChartResult'] | null
+      /** Filter Revision */
+      filter_revision: number | null
       /** Groups */
       groups: components['schemas']['DatabaseGroup'][] | null
       /** Next Cursor */
@@ -11679,6 +11717,11 @@ export interface components {
       /** Name */
       name: string
     }
+    /** DatabaseViewDuplicate */
+    DatabaseViewDuplicate: {
+      /** Name */
+      name: string
+    }
     /**
      * DatabaseViewLayout
      * @enum {string}
@@ -11743,6 +11786,11 @@ export interface components {
       layout?: components['schemas']['DatabaseViewLayout'] | null
       /** Name */
       name?: string | null
+      /**
+       * Schema Version
+       * @description The schema version the filter change is based on.
+       */
+      schema_version?: number | null
     }
     /** DayUsage */
     DayUsage: {
@@ -29435,6 +29483,59 @@ export interface operations {
       }
     }
   }
+  duplicate_database_view: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        view_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['DatabaseViewDuplicate']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['DatabaseViewOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
   move_database_view: {
     parameters: {
       query?: never
@@ -30652,6 +30753,56 @@ export interface operations {
     responses: {
       /** @description Successful Response */
       201: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['DatabaseViewOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  restore_database_view: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        view_id: string
+        database_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
         headers: {
           [name: string]: unknown
         }

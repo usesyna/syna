@@ -183,6 +183,8 @@
     "suspended": "Il filtro usa una proprietà cambiata: sistemalo",
     "repair": "Ripara filtro",
     "completeRepair": "Completa o rimuovi le condizioni incomplete per salvare il filtro.",
+    "reviewBeforeSaving": "Controlla il filtro di questo link nell’editor dei filtri prima di salvarlo.",
+    "confirmReview": "Conferma questo filtro",
     "repairCondition": "Modifica o rimuovi questa condizione.",
     "misfit": "Questa condizione non è più adatta alla sua proprietà e viene ignorata. Cambiala o toglila.",
     "chooseOperator": "Scegli un operatore"

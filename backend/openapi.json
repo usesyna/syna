@@ -8648,6 +8648,17 @@
       },
       "DatabaseCalculations": {
         "properties": {
+          "filter_revision": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Filter Revision"
+          },
           "groups": {
             "anyOf": [
               {
@@ -8678,6 +8689,7 @@
           }
         },
         "required": [
+          "filter_revision",
           "total",
           "results",
           "groups"
@@ -9638,6 +9650,17 @@
               }
             ]
           },
+          "filter_revision": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Filter Revision"
+          },
           "groups": {
             "anyOf": [
               {
@@ -9689,7 +9712,8 @@
           "total",
           "next_cursor",
           "groups",
-          "chart"
+          "chart",
+          "filter_revision"
         ],
         "title": "DatabaseQueryResult",
         "type": "object"
@@ -10454,6 +10478,21 @@
         "title": "DatabaseViewCreate",
         "type": "object"
       },
+      "DatabaseViewDuplicate": {
+        "properties": {
+          "name": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "DatabaseViewDuplicate",
+        "type": "object"
+      },
       "DatabaseViewLayout": {
         "enum": [
           "table",
@@ -10593,6 +10632,19 @@
               }
             ],
             "title": "Name"
+          },
+          "schema_version": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The schema version the filter change is based on.",
+            "title": "Schema Version"
           }
         },
         "title": "DatabaseViewUpdate",
@@ -42950,6 +43002,87 @@
         ]
       }
     },
+    "/api/v1/database-views/{view_id}/duplicate": {
+      "post": {
+        "operationId": "duplicate_database_view",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "view_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "View Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DatabaseViewDuplicate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DatabaseViewOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Duplicate Database View",
+        "tags": [
+          "databases"
+        ]
+      }
+    },
     "/api/v1/database-views/{view_id}/move": {
       "post": {
         "operationId": "move_database_view",
@@ -44949,6 +45082,87 @@
           }
         ],
         "summary": "Create Database View",
+        "tags": [
+          "databases"
+        ]
+      }
+    },
+    "/api/v1/databases/{database_id}/views/{view_id}/restore": {
+      "post": {
+        "operationId": "restore_database_view",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "view_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "View Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "database_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Database Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DatabaseViewOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Restore Database View",
         "tags": [
           "databases"
         ]

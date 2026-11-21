@@ -1003,6 +1003,7 @@ async def test_views_are_saved_changed_and_deleted(api: Api, world: World, tasks
             name="Large",
             config={"card_size": "large", "filter": board.data["view"]["config"]["filter"]},
             filter_revision=board.data["view"]["filter_revision"],
+            schema_version=board.data["schema_version"],
             move_before_view_id=board.data["views"][0]["id"],
         )
         stale = await call(
@@ -1012,6 +1013,7 @@ async def test_views_are_saved_changed_and_deleted(api: Api, world: World, tasks
             view_id=view_id,
             config={"filter": None},
             filter_revision=board.data["view"]["filter_revision"],
+            schema_version=board.data["schema_version"],
         )
         table_id = changed.data["views"][1]["id"]
         invalid = await call(

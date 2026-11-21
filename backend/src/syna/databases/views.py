@@ -27,6 +27,7 @@ ignores it, and it works again if the property is restored.
 
 import uuid
 from collections.abc import Mapping
+from copy import deepcopy
 from datetime import UTC, datetime
 from typing import Any
 
@@ -196,19 +197,24 @@ async def suspend_property_filters(
 async def list_views(session: AsyncSession, database_id: uuid.UUID) -> list[DatabaseView]:
     views = await session.scalars(
         select(DatabaseView)
-        .where(DatabaseView.database_id == database_id)
+        .where(DatabaseView.database_id == database_id, DatabaseView.deleted_at.is_(None))
         .order_by(DatabaseView.position, DatabaseView.created_at, DatabaseView.id)
     )
     return list(views)
 
 
 async def get_view(
-    session: AsyncSession, found: DatabaseAccess, view_id: uuid.UUID, *, for_update: bool = False
+    session: AsyncSession,
+    found: DatabaseAccess,
+    view_id: uuid.UUID,
+    *,
+    for_update: bool = False,
+    deleted: bool = False,
 ) -> DatabaseView:
     view = await session.get(
         DatabaseView, view_id, populate_existing=True, with_for_update=for_update
     )
-    if view is None or view.database_id != found.id:
+    if view is None or view.database_id != found.id or (view.deleted_at is not None) != deleted:
         raise not_found("View")
     return view
 
@@ -248,7 +254,7 @@ async def create_view(
     schema = Schema(database.properties)
     position = await session.scalar(
         select(func.coalesce(func.max(DatabaseView.position), -1) + 1).where(
-            DatabaseView.database_id == found.id
+            DatabaseView.database_id == found.id, DatabaseView.deleted_at.is_(None)
         )
     )
     view = DatabaseView(
@@ -265,6 +271,29 @@ async def create_view(
     return view
 
 
+async def duplicate_view(
+    session: AsyncSession, found: DatabaseAccess, view_id: uuid.UUID, name: str
+) -> DatabaseView:
+    permissions.ensure_role(found.access, Role.EDITOR)
+    await load_database(session, found.id, for_update=True)
+    source = await get_view(session, found, view_id, for_update=True)
+    active = await list_views(session, found.id)
+    view = DatabaseView(
+        database_id=found.id,
+        name=_name(name),
+        layout=source.layout,
+        config=deepcopy(source.config),
+        created_by_id=found.access.user_id,
+    )
+    active.insert(active.index(source) + 1, view)
+    for position, item in enumerate(active):
+        item.position = position
+    session.add(view)
+    await session.flush()
+    await _record(session, found, "database_view.create", view, audit=True)
+    return view
+
+
 async def update_view(
     session: AsyncSession,
     found: DatabaseAccess,
@@ -274,15 +303,18 @@ async def update_view(
     """Rename, change the layout, or replace some keys of the configuration."""
     permissions.ensure_role(found.access, Role.EDITOR)
     config = changes.get("config")
+    database = await load_database(session, found.id, for_share=True)
+    view = await get_view(session, found, view.id, for_update=True)
     if config is not None:
-        database = await load_database(session, found.id, for_share=True)
-        view = await get_view(session, found, view.id, for_update=True)
         if "filter" in config:
-            if changes.get("filter_revision") != view.filter_revision:
+            if (
+                changes.get("filter_revision") != view.filter_revision
+                or changes.get("schema_version") != database.schema_version
+            ):
                 raise ApiError(
                     409,
                     "database_view.filter_revision_conflict",
-                    "The saved filter has changed. Reload the view and try again.",
+                    "The saved filter or schema has changed. Reload the view and try again.",
                 )
             view.filter_revision += 1
         view.config = clean_config(config, Schema(database.properties), view.config)
@@ -299,6 +331,8 @@ async def move_view(
     session: AsyncSession, found: DatabaseAccess, view: DatabaseView, before_id: uuid.UUID | None
 ) -> None:
     permissions.ensure_role(found.access, Role.EDITOR)
+    await load_database(session, found.id, for_update=True)
+    view = await get_view(session, found, view.id)
     others = [other for other in await list_views(session, found.id) if other.id != view.id]
     ids = [other.id for other in others]
     if before_id is not None and before_id not in ids:
@@ -311,9 +345,28 @@ async def move_view(
 
 async def delete_view(session: AsyncSession, found: DatabaseAccess, view: DatabaseView) -> None:
     permissions.ensure_role(found.access, Role.EDITOR)
-    count = await session.scalar(select(func.count()).where(DatabaseView.database_id == found.id))
+    await load_database(session, found.id, for_update=True)
+    view = await get_view(session, found, view.id, for_update=True)
+    count = await session.scalar(
+        select(func.count()).where(
+            DatabaseView.database_id == found.id, DatabaseView.deleted_at.is_(None)
+        )
+    )
     if (count or 0) <= 1:
         raise conflict("A database keeps at least one view")
     await _record(session, found, "database_view.delete", view, audit=True)
-    await session.delete(view)
+    view.deleted_at = datetime.now(UTC)
+    view.filter_revision += 1
     await session.flush()
+
+
+async def restore_view(
+    session: AsyncSession, found: DatabaseAccess, view_id: uuid.UUID
+) -> DatabaseView:
+    permissions.ensure_role(found.access, Role.EDITOR)
+    await load_database(session, found.id, for_update=True)
+    view = await get_view(session, found, view_id, for_update=True, deleted=True)
+    view.deleted_at = None
+    await session.flush()
+    await _record(session, found, "database_view.restore", view, audit=True)
+    return view

@@ -43,7 +43,7 @@ import {
 } from '@/features/databases/model/viewState'
 import type { Adhoc } from '@/features/databases/model/viewState'
 import { RowPeek } from '@/features/databases/row/RowPeek'
-import { useDatabaseActions } from '@/features/databases/useDatabaseActions'
+import { useDatabaseActions, useFilterSavePending } from '@/features/databases/useDatabaseActions'
 import { ViewControlsContext } from '@/features/databases/viewContext'
 import type { ViewControls } from '@/features/databases/viewContext'
 import { AdhocBar } from '@/features/databases/view/AdhocBar'
@@ -293,16 +293,24 @@ export function EmbeddedView({
   const wanted = ui.viewId ?? savedViewId
   const view = views.find((item) => item.id === wanted) ?? views[0]!
   const saved = useMemo(() => viewConfig(view), [view])
+  const draftContext = useMemo(
+    () => ({
+      filterRevision: view.filter_revision,
+      schemaVersion: database.schema_version,
+      properties: database.properties,
+    }),
+    [view.filter_revision, database.schema_version, database.properties],
+  )
   const adhoc = useMemo(
-    () => normalizeAdhoc(saved, decodeAdhoc(ui.adhoc || null), view.filter_revision),
-    [saved, ui.adhoc, view.filter_revision],
+    () => normalizeAdhoc(saved, decodeAdhoc(ui.adhoc || null), draftContext),
+    [saved, ui.adhoc, draftContext],
   )
   const config = useMemo(() => effectiveConfig(saved, adhoc), [saved, adhoc])
   const search = ui.search
   const suspended = filterNeedsRepair(saved.filter)
   const spec = useMemo(
-    () => querySpec(config, database.properties, search, view.id, suspended),
-    [config, database.properties, search, suspended, view.id],
+    () => querySpec(config, database.properties, search, view.id, view.filter_revision, suspended),
+    [config, database.properties, search, suspended, view.id, view.filter_revision],
   )
   const visible = useMemo(
     () => visibleProperties(database.properties, config),
@@ -312,17 +320,24 @@ export function EmbeddedView({
   useEffect(() => {
     latest.current = ui.adhoc
   }, [ui.adhoc])
+  const filterSavePending = useFilterSavePending(database.id, view.id)
 
   const controls = useMemo<ViewControls>(() => {
     const setAdhoc = (patch: Adhoc) => {
-      latest.current = updateAdhoc(saved, latest.current || null, patch, view.filter_revision) ?? ''
+      if ('filter' in patch && actions.isFilterSavePending(view.id)) return
+      latest.current = updateAdhoc(saved, latest.current || null, patch, draftContext) ?? ''
       setUi({ adhoc: latest.current })
     }
     const saveConfig = (patch: Partial<ViewConfig>) => {
       if (!canEdit) return
       return actions.updateView(view.id, {
         config: patch,
-        ...(patch.filter !== undefined ? { filter_revision: view.filter_revision } : {}),
+        ...(patch.filter !== undefined
+          ? {
+              filter_revision: draftContext.filterRevision,
+              schema_version: draftContext.schemaVersion,
+            }
+          : {}),
       })
     }
     return {
@@ -338,6 +353,7 @@ export function EmbeddedView({
       setSorts: (sorts: Sort[]) => setAdhoc({ sorts }),
       setFilter: (filter: FilterNode | null) => setAdhoc({ filter }),
       addFilter: (propertyId: string) => {
+        if (actions.isFilterSavePending(view.id)) return
         const prop = database.properties.find((item) => item.id === propertyId)
         if (!prop) return
         const leaf = defaultLeaf(prop)
@@ -351,12 +367,17 @@ export function EmbeddedView({
         })
         setFilterOpen(true)
       },
-      filterOpen,
-      setFilterOpen,
+      filterOpen: filterOpen && !filterSavePending,
+      filterSavePending,
+      setFilterOpen: (open) => {
+        if (!open || !actions.isFilterSavePending(view.id)) setFilterOpen(open)
+      },
       saveAdhoc: () => {
+        if (actions.isFilterSavePending(view.id)) return
         const encoded = latest.current || null
-        const patch = adhocPatch(saved, encoded, view.filter_revision)
+        const patch = adhocPatch(saved, encoded, draftContext)
         if (!patch) return
+        if (patch.filter !== undefined) setFilterOpen(false)
         void saveConfig(patch)?.then((updated) => {
           if (updated && latest.current === encoded) {
             latest.current = ''
@@ -376,7 +397,9 @@ export function EmbeddedView({
     canEdit,
     actions,
     database.properties,
+    draftContext,
     filterOpen,
+    filterSavePending,
     setUi,
   ])
 
