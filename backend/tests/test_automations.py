@@ -16,7 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from syna import events, jobs, llm
 from syna.audiences import service as audiences
 from syna.audit.models import AuditEvent
-from syna.automations import engine, schedule, triggers
+from syna.automations import actions, engine, schedule, triggers
 from syna.automations.models import (
     AutomationOutboundWrite,
     AutomationRule,
@@ -225,9 +225,9 @@ async def test_long_items_are_summarised_once_per_content(
 
     waiting = await waiting_jobs()
     locks = sorted(job["queueing_lock"] for job in waiting)
-    revision = (await load_rule(rule["id"])).revision
-    assert locks == sorted(f"automation:{rule['id']}:{revision}:item:{i.id}" for i in (short, item))
-    assert {job["args"]["revision"] for job in waiting} == {revision}
+    assert locks == sorted(
+        [f"automation:{rule['id']}:item:{short.id}", f"automation:{rule['id']}:item:{item.id}"]
+    )
     assert all(job["scheduled_at"] > datetime.now(UTC) + timedelta(seconds=20) for job in waiting)
 
     await run_due()
@@ -252,7 +252,7 @@ async def test_long_items_are_summarised_once_per_content(
     assert await waiting_jobs() == []
 
     # The same event delivered again finds its run done.
-    await _run_item_job(rule["id"], item.id)
+    await engine.run_rule(rule_id=uuid.UUID(rule["id"]), trigger="memory_item", item_id=item.id)
     assert len(await runs_of(rule["id"])) == 1
     assert len(model.bodies) == 1
 
@@ -415,6 +415,31 @@ async def test_notifications_carry_ids_for_the_people_who_can_read_the_item(
     assert not await db.scalar(
         text("SELECT count(*) FROM audit_events WHERE action = 'automation.notify'")
     )
+
+
+async def test_changing_the_time_zone_preserves_a_debounced_notification(
+    world: World, db: AsyncSession
+) -> None:
+    await only_defaults(world.acme)
+    rule = await create_rule(
+        world.admin,
+        world.acme,
+        name="Outages",
+        trigger={"type": "memory_item", "debounce_seconds": 60},
+        conditions={"text_contains": "outage"},
+        action={"type": "notify", "user_ids": [str(world.editor.id)]},
+    )
+    item = await note(db, world.editor, world.general, "Status", "Outage in Milan.")
+    [queued] = await waiting_jobs()
+    changed = await world.admin.client.patch(
+        f"/workspaces/{world.acme}/settings", json={"time_zone": "Europe/Rome"}
+    )
+    assert changed.status_code == 200, changed.text
+    assert await waiting_jobs() == [queued]
+
+    await run_due()
+    [run] = await runs_of(rule["id"])
+    assert (run.status, run.target_id, run.written_count) == (RunStatus.SUCCEEDED, item.id, 1)
 
 
 @pytest.fixture
@@ -716,16 +741,10 @@ async def test_a_rule_whose_owner_lost_access_pauses_until_an_admin_takes_it(
     resumed = await world.admin.client.post(f"/automation-rules/{rule['id']}/resume")
     assert resumed.json()["code"] == "automation_rule.owner_lost_access"
 
-    before = await load_rule(rule["id"])
     taken = await world.admin.client.post(f"/automation-rules/{rule['id']}/take-ownership")
     assert taken.status_code == 200
     assert (taken.json()["owner_id"], taken.json()["state"]) == (str(world.admin.id), "active")
-    assert (await load_rule(rule["id"])).revision == before.revision + 1
-    await engine.run_rule(
-        rule_id=before.id, revision=before.revision, trigger="memory_item", item_id=item.id
-    )
-    assert await runs_of(rule["id"]) == []
-    await _run_item_job(rule["id"], item.id)
+    await engine.run_rule(rule_id=uuid.UUID(rule["id"]), trigger="memory_item", item_id=item.id)
     assert (await item_of(item.id)).summary is not None
 
 
@@ -803,7 +822,7 @@ async def test_a_rule_pauses_while_its_owner_has_not_turned_on_a_required_two_st
     await enrol(world.editor)
     resumed = await world.editor.client.post(f"/automation-rules/{rule['id']}/resume")
     assert (resumed.status_code, resumed.json()["state"]) == (200, "active")
-    await _run_item_job(rule["id"], item.id)
+    await engine.run_rule(rule_id=uuid.UUID(rule["id"]), trigger="memory_item", item_id=item.id)
     assert (await item_of(item.id)).summary is not None
 
 
@@ -923,13 +942,6 @@ async def test_rate_limited_runs_are_put_back_for_later(
     assert later["scheduled_at"] > datetime.now(UTC) + timedelta(minutes=4)
 
 
-async def _run_item_job(rule_id: str, item_id: uuid.UUID) -> None:
-    rule = await load_rule(rule_id)
-    await engine.run_rule(
-        rule_id=rule.id, revision=rule.revision, trigger="memory_item", item_id=item_id
-    )
-
-
 async def test_provider_errors_are_retried_then_pause_the_rule(
     world: World, model: FakeModel, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -940,12 +952,12 @@ async def test_provider_errors_are_retried_then_pause_the_rule(
     model.status = 503
 
     with pytest.raises(engine.RetryLater):
-        await _run_item_job(rule["id"], item.id)
+        await engine.run_rule(rule_id=uuid.UUID(rule["id"]), trigger="memory_item", item_id=item.id)
     [run] = await runs_of(rule["id"])
     assert (run.status, run.attempts) == (RunStatus.FAILED, 1)
     assert run.error.startswith("The model provider failed")
     # The job is retried with backoff: the second attempt takes over the same run.
-    await _run_item_job(rule["id"], item.id)
+    await engine.run_rule(rule_id=uuid.UUID(rule["id"]), trigger="memory_item", item_id=item.id)
     [run] = await runs_of(rule["id"])
     assert run.attempts == 2
     paused = await load_rule(rule["id"])
@@ -960,7 +972,9 @@ async def test_provider_errors_are_retried_then_pause_the_rule(
     model.replies.append("Sure! Here is your summary: launch soon.")
     other = await note(db, world.editor, world.general, "Other", LONG)
     with pytest.raises(engine.RetryLater):
-        await _run_item_job(rule["id"], other.id)
+        await engine.run_rule(
+            rule_id=uuid.UUID(rule["id"]), trigger="memory_item", item_id=other.id
+        )
     assert (await item_of(other.id)).summary is None
 
 
@@ -1122,55 +1136,24 @@ async def test_scheduled_item_rules_process_what_changed_since_their_last_run(
     assert rule["next_run_at"] is not None
     first = await note(db, world.editor, world.general, "One", LONG)
     await note(db, world.editor, world.general, "Tiny", "Short.")
-    slot = datetime.fromisoformat(rule["next_run_at"])
     async with SessionLocal() as session:
-        assert await triggers.enqueue_due(session, slot) == 1
+        await session.execute(
+            update(AutomationRule)
+            .where(AutomationRule.id == uuid.UUID(rule["id"]))
+            .values(next_run_at=datetime.now(UTC) - timedelta(minutes=1))
+        )
         await session.commit()
-    assert (await load_rule(rule["id"])).next_run_at > slot
+
+    async with SessionLocal() as session:
+        assert await triggers.enqueue_due(session) == 1
+        await session.commit()
+    assert (await load_rule(rule["id"])).next_run_at > datetime.now(UTC)
     await run_jobs()
 
     [run] = await runs_of(rule["id"])
     assert (run.trigger, run.read_count, run.written_count) == ("schedule", 1, 1)
     assert run.skipped == {"too_short": 1}
     assert (await item_of(first.id)).summary is not None
-
-
-async def test_legacy_queued_weekly_digest_runs_at_its_original_occurrence(
-    world: World, db: AsyncSession
-) -> None:
-    await only_defaults(world.acme)
-    rule = await default_rule(world.owner, world.acme, "weekly_digest")
-    enabled = await world.owner.client.patch(
-        f"/automation-rules/{rule['id']}", json={"enabled": True}
-    )
-    assert enabled.status_code == 200, enabled.text
-    await note(db, world.editor, world.general, "Roadmap", "Q3 roadmap.")
-    await db.commit()
-
-    stored = await db.get(AutomationRule, uuid.UUID(rule["id"]))
-    assert stored is not None
-    assert stored.next_run_at is not None
-    slot = stored.next_run_at
-    stored.next_run_at = slot + timedelta(weeks=1)
-    await jobs.enqueue(
-        db,
-        engine.RUN_TASK,
-        idempotency_key=f"automation:{stored.id}:schedule:{slot.isoformat()}",
-        rule_id=stored.id,
-        trigger="schedule",
-        key=slot.isoformat(),
-    )
-    await db.commit()
-    await run_jobs()
-
-    [run] = await runs_of(stored.id)
-    assert (run.status, run.revision, run.scheduled_at) == (
-        RunStatus.SUCCEEDED,
-        stored.revision,
-        slot,
-    )
-    assert run.written_count > 0
-    assert (await load_rule(stored.id)).next_run_at == slot + timedelta(weeks=1)
 
 
 async def test_the_weekly_digest_works_without_a_model_and_stays_in_its_page_scope(
@@ -1333,17 +1316,8 @@ async def test_equal_clearance_shows_no_run_on_a_private_audience(
     assert (entry["runs_24h"], entry["failures_24h"], entry["last_run_at"]) == (0, 0, None)
 
 
-@pytest.mark.parametrize(
-    ("trigger_type", "legacy_continuation"),
-    [("manual", False), ("schedule", False), ("schedule", True)],
-)
 async def test_scheduled_batches_skip_no_matching_item(
-    world: World,
-    model: FakeModel,
-    db: AsyncSession,
-    monkeypatch: pytest.MonkeyPatch,
-    trigger_type: str,
-    legacy_continuation: bool,
+    world: World, model: FakeModel, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Conditions before the limit, oldest first, and the rest in a batch that follows."""
     monkeypatch.setattr(engine, "BATCH_LIMIT", 2)
@@ -1353,11 +1327,7 @@ async def test_scheduled_batches_skip_no_matching_item(
         world.acme,
         name="Zebra summaries",
         project_id=world.general,
-        trigger=(
-            {"type": "schedule", "every": "daily", "time": "09:00"}
-            if trigger_type == "schedule"
-            else {"type": "manual"}
-        ),
+        trigger={"type": "manual"},
         conditions={"text_contains": "zebra"},
         action={"type": "summarise", "min_chars": 100},
     )
@@ -1370,110 +1340,18 @@ async def test_scheduled_batches_skip_no_matching_item(
         await note(db, world.editor, world.general, f"Other {index}", LONG)
         await db.commit()
 
-    slot = None
-    if legacy_continuation:
-        async with SessionLocal() as session:
-            key = f"continue:{uuid.uuid4()}"
-            await jobs.enqueue(
-                session,
-                engine.RUN_TASK,
-                idempotency_key=f"automation:{rule['id']}:schedule:{key}",
-                rule_id=uuid.UUID(rule["id"]),
-                trigger="schedule",
-                key=key,
-            )
-            await session.commit()
-    elif trigger_type == "schedule":
-        slot = datetime.fromisoformat(rule["next_run_at"])
-        async with SessionLocal() as session:
-            assert await triggers.enqueue_due(session, slot) == 1
-            await session.commit()
-    else:
-        await world.admin.client.post(f"/automation-rules/{rule['id']}/run")
+    await world.admin.client.post(f"/automation-rules/{rule['id']}/run")
     await run_due()
 
     runs = await runs_of(rule["id"])
     assert sum(run.written_count for run in runs) == 3
     assert len(runs) >= 2
-    revision = (await load_rule(rule["id"])).revision
-    assert {(run.trigger, run.revision, run.scheduled_at) for run in runs} == {
-        (trigger_type, revision, slot)
-    }
     for item in wanted:
         assert (await item_of(item.id)).summary is not None
     # Nothing is left behind or done twice by the next run.
     await world.admin.client.post(f"/automation-rules/{rule['id']}/run")
     await run_due()
     assert sum(run.written_count for run in await runs_of(rule["id"])) == 3
-
-
-async def test_first_batch_persists_its_cursor_after_a_rule_edit(
-    world: World, model: FakeModel, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(engine, "BATCH_LIMIT", 2)
-    await only_defaults(world.acme)
-    rule = await create_rule(
-        world.admin,
-        world.acme,
-        name="Nightly summaries",
-        project_id=world.general,
-        trigger={"type": "schedule", "every": "daily", "time": "02:00"},
-        action={"type": "summarise", "min_chars": 100},
-    )
-    items = []
-    for title in ("First", "Second", "Third"):
-        items.append(await note(db, world.editor, world.general, title, LONG))
-        await db.commit()
-    stored = await db.get(AutomationRule, uuid.UUID(rule["id"]))
-    assert stored is not None
-    stored.next_run_at = schedule.next_run_at(
-        RuleScheduleTrigger.model_validate(stored.trigger),
-        "UTC",
-        datetime.now(UTC) - timedelta(days=1),
-    )
-    await db.commit()
-    before = await load_rule(rule["id"])
-    assert before.batch_cursor_at is None
-    assert before.next_run_at is not None
-
-    act = engine._act
-
-    async def rename_after_claim(ctx, items, batch):
-        if ctx.rule.revision == before.revision:
-            renamed = await world.admin.client.patch(
-                f"/automation-rules/{before.id}", json={"name": "Renamed summaries"}
-            )
-            assert renamed.status_code == 200, renamed.text
-        await act(ctx, items, batch)
-
-    monkeypatch.setattr(engine, "_act", rename_after_claim)
-    async with SessionLocal() as session:
-        assert await triggers.enqueue_due(session, before.next_run_at) == 1
-        await session.commit()
-    await run_jobs()
-
-    [first] = await runs_of(before.id)
-    assert (first.status, first.written_count) == (RunStatus.SUCCEEDED, 2)
-    revised = await load_rule(before.id)
-    assert revised.revision == before.revision + 1
-    assert revised.batch_cursor_id == items[1].id
-    assert revised.next_run_at is not None
-    assert await waiting_jobs() == []
-
-    async with SessionLocal() as session:
-        assert await triggers.enqueue_due(session, revised.next_run_at) == 1
-        await session.commit()
-    await run_jobs()
-    _, resumed, *continuations = await runs_of(before.id)
-    assert (resumed.status, resumed.revision, resumed.written_count) == (
-        RunStatus.SUCCEEDED,
-        revised.revision,
-        1,
-    )
-    assert resumed.input_ids is not None
-    assert items[2].id in resumed.input_ids
-    assert all(run.written_count == 0 for run in continuations)
-    assert (await item_of(items[2].id)).summary is not None
 
 
 async def _abandoned(rule_id: str, item: MemoryItem) -> uuid.UUID:
@@ -1483,7 +1361,6 @@ async def _abandoned(rule_id: str, item: MemoryItem) -> uuid.UUID:
             rule_id=uuid.UUID(rule_id),
             workspace_id=item.workspace_id,
             trigger="memory_item",
-            revision=(await load_rule(rule_id)).revision,
             dedupe_key=f"item:{item.id}:{item.content_hash}",
             status=RunStatus.RUNNING,
             target_type="memory_item",
@@ -1528,6 +1405,126 @@ async def test_runs_left_running_by_a_dead_worker_are_run_again(
     assert (await item_of(lost.id)).summary is not None
     [run] = [run for run in await runs_of(rule["id"]) if run.target_id == lost.id]
     assert (run.status, run.attempts) == (RunStatus.SUCCEEDED, 2)
+
+
+async def test_removing_revisions_preserves_pending_scheduled_jobs(db: AsyncSession) -> None:
+    def migrate(connection: Connection, *, upgrade: bool) -> None:
+        versions = Path(BACKEND_DIR, "migrations", "versions")
+        path = next(versions.glob("*_remove_automation_revisions.py"))
+        spec = importlib.util.spec_from_file_location("remove_automation_revisions", path)
+        assert spec is not None
+        assert spec.loader is not None
+        migration = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(migration)
+        with Operations.context(MigrationContext.configure(connection)):
+            (migration.upgrade if upgrade else migration.downgrade)()
+
+    connection = await db.connection()
+    await connection.run_sync(migrate, upgrade=False)
+    rule_id = uuid.uuid4()
+    slot = datetime(2026, 1, 1, 9, tzinfo=UTC)
+    for revision in (1, 2):
+        await jobs.enqueue(
+            db,
+            engine.RUN_TASK,
+            idempotency_key=f"automation:{rule_id}:{revision}:schedule:{slot.isoformat()}",
+            rule_id=rule_id,
+            trigger="schedule",
+            revision=revision,
+            scheduled_at=slot,
+        )
+    await connection.run_sync(migrate, upgrade=True)
+    pending, duplicate = (
+        await db.execute(
+            text("SELECT status, queueing_lock, args FROM procrastinate_jobs ORDER BY id")
+        )
+    ).all()
+    assert pending.status == "todo"
+    assert pending.queueing_lock == f"automation:{rule_id}:schedule:{slot.isoformat()}"
+    assert pending.args == {"rule_id": str(rule_id), "trigger": "schedule", "key": slot.isoformat()}
+    assert duplicate.status == "cancelled"
+
+
+async def test_a_renamed_rule_recovers_a_batch_without_repeating_an_acknowledged_write(
+    world: World, scenario: Scenario, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from .test_connections_api import activate
+    from .test_connections_api import create as create_connection
+
+    await only_defaults(world.acme)
+    connection = await activate(world.admin, await create_connection(world.admin, world.acme))
+    first = await note(db, world.admin, world.general, "First", "Please copy me.")
+    await db.commit()
+    second = await note(db, world.admin, world.general, "Second", "Please copy me.")
+    await db.commit()
+    rule = await create_rule(
+        world.admin,
+        world.acme,
+        name="Copy notes",
+        project_id=world.general,
+        trigger={"type": "memory_item", "debounce_seconds": 0},
+        conditions={"text_contains": "copy me"},
+        action={
+            "type": "connection_action",
+            "connection_id": connection["id"],
+            "action": "create_note",
+            "inputs": {"title": "{{item.title}}"},
+        },
+    )
+    rule_id = uuid.UUID(rule["id"])
+
+    class WorkerStopped(BaseException):
+        pass
+
+    async def write_then_stop(ctx, item):
+        await actions.connection_action(ctx, item)
+        raise WorkerStopped()
+
+    with monkeypatch.context() as patch:
+        patch.setitem(actions.ITEM_ACTIONS, "connection_action", write_then_stop)
+        with pytest.raises(WorkerStopped):
+            await engine.run_rule(rule_id=rule_id, trigger="manual", key="first-click")
+    [abandoned] = await runs_of(rule_id)
+    assert abandoned.status is RunStatus.RUNNING
+    assert (await load_rule(rule_id)).batch_cursor_at is None
+    assert scenario.actions_run == ["First"]
+    assert (
+        await db.scalar(
+            select(AutomationOutboundWrite.status).where(
+                AutomationOutboundWrite.key == f"{abandoned.id}:{first.id}"
+            )
+        )
+        == "done"
+    )
+
+    renamed = await world.admin.client.patch(
+        f"/automation-rules/{rule_id}", json={"name": "Copy selected notes"}
+    )
+    assert renamed.status_code == 200, renamed.text
+    async with SessionLocal() as session:
+        await session.execute(
+            update(AutomationRun)
+            .where(AutomationRun.id == abandoned.id)
+            .values(lease_until=datetime.now(UTC) - timedelta(seconds=1))
+        )
+        assert await engine.recover_abandoned(session) == 1
+        await session.commit()
+    requested = await world.admin.client.post(f"/automation-rules/{rule_id}/run")
+    assert requested.status_code == 202, requested.text
+    assert not requested.json()["queued"]
+    await run_due()
+
+    [recovered] = await runs_of(rule_id)
+    assert (recovered.id, recovered.status, recovered.attempts) == (
+        abandoned.id,
+        RunStatus.SUCCEEDED,
+        2,
+    )
+    assert (await load_rule(rule_id)).batch_cursor_id == second.id
+    requested = await world.admin.client.post(f"/automation-rules/{rule_id}/run")
+    assert requested.status_code == 202, requested.text
+    await run_due()
+    assert scenario.actions_run == ["First", "Second"]
 
 
 async def test_an_action_that_may_have_been_delivered_is_not_sent_again(

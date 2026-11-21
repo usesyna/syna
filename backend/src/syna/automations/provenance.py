@@ -22,9 +22,9 @@ import uuid
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from syna import events
+from syna import events, jobs
 from syna.automations.actions import inputs_in_scope, page_scope
-from syna.automations.engine import enqueue_rule
+from syna.automations.engine import RUN_TASK, job_key
 from syna.automations.models import AutomationPageBlock, AutomationRule
 from syna.automations.origin import rule_writes
 from syna.memory import service as memory
@@ -86,7 +86,14 @@ async def _blank(session: AsyncSession, binding: AutomationPageBlock) -> None:
             await memory.remove_page_mirror(session, binding.page_id, purge=True)
     rule = await session.get(AutomationRule, binding.rule_id)
     if rule is not None:
-        await enqueue_rule(session, rule, "manual", key=str(uuid.uuid4()))
+        await jobs.enqueue(
+            session,
+            RUN_TASK,
+            idempotency_key=job_key(rule, "manual"),
+            rule_id=rule.id,
+            trigger="manual",
+            key=str(uuid.uuid4()),
+        )
     await session.flush()
 
 

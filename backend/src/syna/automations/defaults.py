@@ -108,7 +108,7 @@ def is_edited(rule: AutomationRule) -> bool:
     return rule.name != default.name or current != definition_json(default.definition)
 
 
-def apply_default(rule: AutomationRule, key: str) -> None:
+def apply_default(rule: AutomationRule, key: str, time_zone: str) -> None:
     """Set a rule to the default it was created from."""
     default = DEFAULT_RULES[key]
     values = definition_json(default.definition)
@@ -119,6 +119,7 @@ def apply_default(rule: AutomationRule, key: str) -> None:
         values["conditions"],
         values["action"],
     )
+    rule.next_run_at = _next(default.definition, time_zone)
 
 
 def _next(definition: RuleDefinition, time_zone: str) -> datetime | None:
@@ -151,9 +152,7 @@ async def ensure_defaults(
     missing = [key for key in DEFAULT_RULES if key not in present]
     if not missing:
         return 0
-    workspace = await session.get(
-        Workspace, workspace_id, populate_existing=True, with_for_update={"read": True}
-    )
+    workspace = await session.get(Workspace, workspace_id)
     if workspace is None:
         return 0
     time_zone = get_settings(workspace).time_zone
@@ -172,7 +171,7 @@ async def ensure_defaults(
                 "action": values["action"],
                 "owner_id": owner_id,
                 "default_key": key,
-                "next_run_at": _next(default.definition, time_zone) if default.enabled else None,
+                "next_run_at": _next(default.definition, time_zone),
             }
         )
     result = await session.execute(

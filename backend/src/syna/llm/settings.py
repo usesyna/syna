@@ -162,7 +162,7 @@ async def update_slot(
             raise ApiError(
                 status.HTTP_422_UNPROCESSABLE_CONTENT, "models.endpoint_blocked", str(exc)
             ) from None
-    workspace = await workspaces.get_workspace(session, workspace_id, lock=True)
+    workspace = await workspaces.get_workspace(session, workspace_id)
     models = dict(get_settings(workspace).models)
     previous = models.get(slot)
     override = ModelOverride(
@@ -217,7 +217,7 @@ async def update_slot(
 
 async def reset_slot(session: AsyncSession, workspace_id: uuid.UUID, slot: Slot) -> Workspace:
     """Back to the instance default; the stored key is deleted."""
-    workspace = await workspaces.get_workspace(session, workspace_id, lock=True)
+    workspace = await workspaces.get_workspace(session, workspace_id)
     models = dict(get_settings(workspace).models)
     previous = models.pop(slot, None)
     removed = await session.execute(

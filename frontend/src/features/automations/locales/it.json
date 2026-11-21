@@ -345,6 +345,7 @@
     "waiting_for_model_other": "Nessun modello è configurato ({{count}})",
     "page_unavailable_one": "La pagina non c'è più o non è raggiungibile",
     "page_unavailable_other": "{{count}} pagine non ci sono più o non sono raggiungibili",
+    "rule_changed": "La regola è stata modificata durante l’aggiornamento",
     "outside_page_scope_one": "{{count}} fonte esclusa: non tutti i lettori della pagina possono aprirla",
     "outside_page_scope_other": "{{count}} fonti escluse: non tutti i lettori della pagina possono aprirle",
     "other_one": "{{count}} saltato ({{reason}})",

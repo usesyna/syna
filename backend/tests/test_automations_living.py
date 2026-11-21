@@ -16,7 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from syna import llm as llm_module
 from syna.audiences import service as audiences
 from syna.automations import actions, engine, living, schedule, service, triggers
-from syna.automations.models import AutomationPageBlock, AutomationRule, RunStatus
+from syna.automations.models import AutomationPageBlock, AutomationRule, AutomationRun, RunStatus
 from syna.automations.schemas import RuleScheduleTrigger
 from syna.db import SessionLocal
 from syna.llm import middleware
@@ -31,7 +31,6 @@ from syna.whiteboards import tasks as board_tasks
 from .automation_support import (
     FakeModel,
     create_rule,
-    default_rule,
     install_model,
     load_rule,
     only_defaults,
@@ -294,6 +293,8 @@ async def test_living_block_cites_each_source_once_per_statement(
         "url_path",
         "url_space",
         "url_unreserved",
+        "relative_url",
+        "different_relative_url",
         "url_encoded_separator",
         "url_encoded_backslash",
         "url_query",
@@ -323,6 +324,11 @@ async def test_living_block_groups_citations_by_source_identity(
         second_fields["url"] = "https://one.example/browse/release%20notes"
     elif shared_field == "url_unreserved":
         second_fields["url"] = "https://one.example/browse/%52EL%2d1"
+    elif shared_field in {"relative_url", "different_relative_url"}:
+        first_fields["url"] = "/docs/releases"
+        second_fields["url"] = (
+            "/docs/releases" if shared_field == "relative_url" else "/docs/./releases"
+        )
     elif shared_field == "url_encoded_separator":
         second_fields["url"] = "https://one.example/browse%2FREL-1"
     elif shared_field == "url_encoded_backslash":
@@ -361,7 +367,8 @@ async def test_living_block_groups_citations_by_source_identity(
     bullets = [container["content"][0]["content"] for container in group["content"]]
     distinct = (
         (first, other)
-        if shared_field in {"canonical_url", "url_path", "url_space", "url_unreserved"}
+        if shared_field
+        in {"canonical_url", "url_path", "url_space", "url_unreserved", "relative_url"}
         else (first, second, other)
     )
     assert [[node["attrs"]["itemId"] for node in bullet[1:]] for bullet in bullets] == [
@@ -470,10 +477,7 @@ async def test_living_blocks_keep_explicit_manual_and_weekly_choices(
     assert (await load_rule(manual["id"])).next_run_at is None
     assert (await load_rule(weekly["id"])).next_run_at == friday
     for rule_id in rule_ids:
-        rule = await load_rule(rule_id)
-        await engine.run_rule(
-            rule_id=rule_id, revision=rule.revision, trigger="schedule", scheduled_at=monday
-        )
+        await engine.run_rule(rule_id=rule_id, trigger="schedule", key=monday.isoformat())
         assert [run.trigger for run in await runs_of(rule_id)] == ["manual"]
 
     async with SessionLocal() as session:
@@ -485,34 +489,24 @@ async def test_living_blocks_keep_explicit_manual_and_weekly_choices(
     assert [run.trigger for run in await runs_of(weekly["id"])] == ["manual", "schedule"]
 
 
-async def test_initial_manual_refresh_uses_the_rule_revision_after_insertion(
-    world: World, model: FakeModel, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+async def test_initial_manual_refresh_still_runs_after_the_block_is_renamed(
+    world: World, model: FakeModel, db: AsyncSession
 ) -> None:
     await only_defaults(world.acme)
     page = await create(world.owner, world.general, "Risks")
     source = await note(db, world.owner, world.general, "Contract", f"{INSTRUCTION}: contract")
-    insert_block = living.insert_block
-
-    async def insert_after_time_zone_change(page_id, rule_id, **placement):
-        before = await load_rule(rule_id)
-        changed = await world.owner.client.patch(
-            f"/workspaces/{world.acme}/settings", json={"time_zone": "Europe/Rome"}
-        )
-        assert changed.status_code == 200, changed.text
-        assert (await load_rule(rule_id)).revision == before.revision + 1
-        assert await waiting_jobs() == []
-        await insert_block(page_id, rule_id, **placement)
-
-    monkeypatch.setattr(living, "insert_block", insert_after_time_zone_change)
     created = await add_block(world.owner, page)
-    rule = await load_rule(created["id"])
-    assert rule.next_run_at is None
+    rule_id = created["id"]
     [queued] = await waiting_jobs()
-    assert queued["args"]["revision"] == rule.revision
+    renamed = await world.owner.client.patch(
+        f"/automation-rules/{rule_id}", json={"name": "Vendor review"}
+    )
+    assert renamed.status_code == 200, renamed.text
+    assert await waiting_jobs() == [queued]
     await run_due()
 
-    [run] = await runs_of(rule.id)
-    assert (run.trigger, run.status, run.revision) == ("manual", RunStatus.SUCCEEDED, rule.revision)
+    [run] = await runs_of(rule_id)
+    assert (run.trigger, run.status) == ("manual", RunStatus.SUCCEEDED)
     stored = await content(world.owner, page)
     [block] = living_blocks(stored["content"])
     assert block["state"] == "ready"
@@ -549,7 +543,7 @@ async def test_a_schedule_change_invalidates_queued_and_persisted_slots_on_the_s
         assert await triggers.enqueue_due(session, morning) == 1
         await session.commit()
     [queued] = await waiting_jobs()
-    assert datetime.fromisoformat(queued["args"]["scheduled_at"]) == morning
+    assert datetime.fromisoformat(queued["args"]["key"]) == morning
 
     new_trigger = (
         {**trigger, "time": "17:00"}
@@ -568,7 +562,6 @@ async def test_a_schedule_change_invalidates_queued_and_persisted_slots_on_the_s
     await run_due()
     assert [run.trigger for run in await runs_of(rule_id)] == ["manual"]
     rule = await load_rule(rule_id)
-    assert rule.revision == queued["args"]["revision"] + 1
     assert rule.next_run_at == evening
 
     async with SessionLocal() as session:
@@ -591,7 +584,81 @@ async def test_a_schedule_change_invalidates_queued_and_persisted_slots_on_the_s
     )
 
 
-async def test_queued_refresh_cannot_use_a_new_instruction_at_the_same_slot(
+async def test_queued_refresh_uses_the_current_instruction_at_the_same_slot(
+    world: World, model: FakeModel, db: AsyncSession
+) -> None:
+    await only_defaults(world.acme)
+    page = await create(world.owner, world.general, "Risks")
+    await note(db, world.owner, world.general, "Contract", "Renewal dates and vendor risk")
+    refresh = await add_block(
+        world.owner, page, trigger={"type": "schedule", "every": "daily", "time": "09:00"}
+    )
+    slot = datetime.fromisoformat(refresh["next_run_at"])
+    await run_due()
+    async with SessionLocal() as session:
+        assert await triggers.enqueue_due(session, slot) == 1
+        await session.commit()
+    response = await world.owner.client.patch(
+        f"/automation-rules/{refresh['id']}",
+        json={"action": {**refresh["action"], "instruction": "Renewal dates"}},
+    )
+    assert response.status_code == 200, response.text
+    assert datetime.fromisoformat(response.json()["next_run_at"]) == slot + timedelta(days=1)
+    await run_due()
+
+    assert [run.trigger for run in await runs_of(refresh["id"])] == ["manual", "schedule"]
+    assert "Instruction: Renewal dates" in model.prompts[-1]
+
+
+async def test_an_in_flight_answer_is_discarded_after_the_rule_is_edited(
+    world: World, model: FakeModel, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await only_defaults(world.acme)
+    page = await create(world.owner, world.general, "Risks")
+    source = await note(db, world.owner, world.general, "Contract", "Renewal dates and vendor risk")
+    rule = await add_block(world.owner, page)
+    await run_due()
+
+    ask = actions.ask
+    old_response = asyncio.Event()
+    release_old_response = asyncio.Event()
+
+    async def hold_old_answer(ctx, **kwargs):
+        if ctx.action.instruction == INSTRUCTION:
+            old_response.set()
+            await release_old_response.wait()
+            return {"statements": [{"text": "Old answer.", "source_ids": [str(source.id)]}]}
+        return await ask(ctx, **kwargs)
+
+    monkeypatch.setattr(actions, "ask", hold_old_answer)
+    rule_id = uuid.UUID(rule["id"])
+    async with asyncio.TaskGroup() as tasks:
+        tasks.create_task(engine.run_rule(rule_id=rule_id, trigger="manual", key="before-edit"))
+        try:
+            await asyncio.wait_for(old_response.wait(), timeout=5)
+            edited = await world.owner.client.patch(
+                f"/automation-rules/{rule_id}",
+                json={"action": {**rule["action"], "instruction": "Renewal dates"}},
+            )
+            assert edited.status_code == 200, edited.text
+            model.replies.append(
+                {"statements": [{"text": "New answer.", "source_ids": [str(source.id)]}]}
+            )
+            requested = await world.owner.client.post(f"/automation-rules/{rule_id}/run")
+            assert requested.status_code == 202, requested.text
+            await run_due()
+        finally:
+            release_old_response.set()
+
+    [block] = living_blocks((await content(world.owner, page))["content"])
+    assert "New answer." in block["body"]
+    assert "Old answer." not in block["body"]
+    _, stale_run, new_run = await runs_of(rule_id)
+    assert (stale_run.written_count, stale_run.skipped) == (0, {"rule_changed": 1})
+    assert new_run.written_count == 1
+
+
+async def test_interval_refresh_keeps_its_phase_when_late_and_uses_the_new_interval_after_edits(
     world: World, model: FakeModel, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     now = datetime(2026, 3, 2, 8, tzinfo=UTC)
@@ -604,80 +671,37 @@ async def test_queued_refresh_cannot_use_a_new_instruction_at_the_same_slot(
     monkeypatch.setattr(service, "datetime", Monday)
     await only_defaults(world.acme)
     page = await create(world.owner, world.general, "Risks")
-    refresh = await add_block(
-        world.owner, page, trigger={"type": "schedule", "every": "daily", "time": "09:00"}
-    )
-    slot = datetime.fromisoformat(refresh["next_run_at"])
-    await run_due()
-    async with SessionLocal() as session:
-        assert await triggers.enqueue_due(session, slot) == 1
-        await session.commit()
-    now = slot + timedelta(minutes=1)
-    response = await world.owner.client.patch(
-        f"/automation-rules/{refresh['id']}",
-        json={"action": {**refresh["action"], "instruction": "Renewal dates"}},
-    )
-    assert response.status_code == 200, response.text
-    assert datetime.fromisoformat(response.json()["next_run_at"]) == slot + timedelta(days=1)
-    await run_due()
-    assert [run.trigger for run in await runs_of(refresh["id"])] == ["manual"]
-
-
-async def test_claimed_refresh_uses_the_definition_and_owner_it_validated(
-    world: World, model: FakeModel, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    await only_defaults(world.acme)
-    page = await create(world.owner, world.general, "Risks")
-    trigger = {"type": "schedule", "every": "weekly", "weekday": "monday", "time": "09:00"}
+    trigger = {"type": "schedule", "every": "interval", "interval_minutes": 30}
     refresh = await add_block(world.owner, page, trigger=trigger)
     rule_id = refresh["id"]
     slot = datetime.fromisoformat(refresh["next_run_at"])
     await run_due()
+
+    now = slot + timedelta(minutes=2)
     async with SessionLocal() as session:
-        assert await triggers.enqueue_due(session, slot) == 1
+        assert await triggers.enqueue_due(session, now) == 1
         await session.commit()
-
-    claim = engine._claim
-    act = engine._act
-    observed = []
-
-    async def claim_then_edit(*args, **kwargs):
-        run = await claim(*args, **kwargs)
-        assert run is not None
-        response = await world.admin.client.patch(
-            f"/automation-rules/{rule_id}",
-            json={
-                "trigger": {**trigger, "time": "17:00"},
-                "action": {**refresh["action"], "instruction": "Renewal dates"},
-            },
-        )
-        assert response.status_code == 200, response.text
-        return run
-
-    async def observe_action(ctx, items, batch):
-        observed.append(
-            (
-                ctx.definition.trigger.time,
-                ctx.action.instruction,
-                ctx.principal.user_id,
-                ctx.rule.owner_id,
-            )
-        )
-        await act(ctx, items, batch)
-
-    monkeypatch.setattr(engine, "_claim", claim_then_edit)
-    monkeypatch.setattr(engine, "_act", observe_action)
     await run_due()
+    assert [run.trigger for run in await runs_of(rule_id)] == ["manual", "schedule"]
 
-    assert observed == [("09:00", INSTRUCTION, world.owner.id, world.owner.id)]
-    updated = await load_rule(rule_id)
-    assert (updated.trigger["time"], updated.action["instruction"], updated.owner_id) == (
-        "17:00",
-        "Renewal dates",
-        world.admin.id,
+    now = slot + timedelta(minutes=30)
+    async with SessionLocal() as session:
+        assert await triggers.enqueue_due(session, now) == 1
+        await session.commit()
+    now += timedelta(minutes=1)
+    edited = await world.owner.client.patch(
+        f"/automation-rules/{rule_id}",
+        json={"trigger": {**trigger, "interval_minutes": 60}},
     )
-    _, scheduled = await runs_of(rule_id)
-    assert (scheduled.revision, scheduled.scheduled_at) == (updated.revision - 1, slot)
+    assert edited.status_code == 200, edited.text
+    await run_due()
+    assert [run.trigger for run in await runs_of(rule_id)] == ["manual", "schedule"]
+
+    async with SessionLocal() as session:
+        assert await triggers.enqueue_due(session, now + timedelta(hours=1)) == 1
+        await session.commit()
+    await run_due()
+    assert [run.trigger for run in await runs_of(rule_id)] == ["manual", "schedule", "schedule"]
 
 
 async def test_time_zone_change_reschedules_the_same_week_and_invalidates_the_old_job(
@@ -695,10 +719,6 @@ async def test_time_zone_change_reschedules_the_same_week_and_invalidates_the_ol
     monkeypatch.setattr(service, "datetime", Monday)
     monkeypatch.setattr(triggers, "datetime", Monday)
     await only_defaults(world.acme)
-    other = await default_rule(world.owner, world.other, "summarise_long_items")
-    other_revision = (await load_rule(other["id"])).revision
-    event_rule = await default_rule(world.owner, world.acme, "summarise_long_items")
-    event_revision = (await load_rule(event_rule["id"])).revision
     page = await create(world.owner, world.general, "Risks")
     refresh = await add_block(
         world.owner,
@@ -719,10 +739,7 @@ async def test_time_zone_change_reschedules_the_same_week_and_invalidates_the_ol
         f"/workspaces/{world.acme}/settings", json={"time_zone": "America/New_York"}
     )
     assert response.status_code == 200, response.text
-    updated = await load_rule(rule_id)
-    assert (updated.revision, updated.next_run_at) == (before.revision + 1, new_slot)
-    assert (await load_rule(other["id"])).revision == other_revision
-    assert (await load_rule(event_rule["id"])).revision == event_revision + 1
+    assert (await load_rule(rule_id)).next_run_at == new_slot
     await run_due()
     assert [run.trigger for run in await runs_of(rule_id)] == ["manual"]
 
@@ -732,10 +749,46 @@ async def test_time_zone_change_reschedules_the_same_week_and_invalidates_the_ol
         await session.commit()
     await run_due()
     _, scheduled = await runs_of(rule_id)
-    assert (scheduled.trigger, scheduled.scheduled_at, scheduled.revision) == (
-        "schedule",
-        new_slot,
-        updated.revision,
+    assert scheduled.dedupe_key == f"schedule:{new_slot.isoformat()}"
+
+
+async def test_recovery_reuses_an_abandoned_scheduled_refresh_occurrence(
+    world: World, model: FakeModel, db: AsyncSession
+) -> None:
+    await only_defaults(world.acme)
+    page = await create(world.owner, world.general, "Risks")
+    await note(db, world.owner, world.general, "Contract", f"{INSTRUCTION}: contract")
+    refresh = await add_block(
+        world.owner, page, trigger={"type": "schedule", "every": "daily", "time": "09:00"}
+    )
+    await run_due()
+    rule_id = uuid.UUID(refresh["id"])
+    slot = datetime.fromisoformat(refresh["next_run_at"])
+    await db.execute(
+        sa_update(AutomationRule)
+        .where(AutomationRule.id == rule_id)
+        .values(next_run_at=slot + timedelta(days=1))
+    )
+    abandoned = AutomationRun(
+        rule_id=rule_id,
+        workspace_id=uuid.UUID(world.acme),
+        trigger="schedule",
+        dedupe_key=f"schedule:{slot.isoformat()}",
+        status=RunStatus.RUNNING,
+        lease_until=datetime.now(UTC) - timedelta(seconds=1),
+    )
+    db.add(abandoned)
+    await db.commit()
+    assert await waiting_jobs() == []
+    assert await engine.recover_abandoned(db) == 1
+    await db.commit()
+    await run_due()
+
+    _, recovered = await runs_of(rule_id)
+    assert (recovered.id, recovered.status, recovered.attempts) == (
+        abandoned.id,
+        RunStatus.SUCCEEDED,
+        2,
     )
 
 
@@ -936,8 +989,7 @@ async def test_changes_written_by_rules_do_not_trigger_page_rules(
 
     await write(world.editor, page, "Intro, edited by a person")
     [job] = await waiting_jobs()
-    revision = (await load_rule(watcher["id"])).revision
-    assert job["queueing_lock"] == f"automation:{watcher['id']}:{revision}:page:{page['id']}"
+    assert job["queueing_lock"] == f"automation:{watcher['id']}:page:{page['id']}"
     await run_due()
     runs = await runs_of(watcher["id"])
     assert len(runs) == len(first_runs) + 1

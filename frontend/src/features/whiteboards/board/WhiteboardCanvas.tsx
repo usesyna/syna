@@ -304,10 +304,14 @@ function BoundCanvas({
           if (element.type !== 'image') continue
           const file = element.fileId ? files[element.fileId] : undefined
           const reference = file && bound.referenceOf(file)
-          if (!element.fileId || !reference) return
-          references.set(element.fileId, reference)
+          const { fileId } = bound.toSharedElement(element)
+          if (!fileId || !reference) return
+          references.set(fileId, reference)
         }
-        const captured = previewSceneKey(elements, Object.fromEntries(references))
+        const captured = previewSceneKey(
+          elements.map(bound.toSharedElement),
+          Object.fromEntries(references),
+        )
         let image: Blob | null = null
         for (let attempt = 0; attempt < attempts && !signal.aborted; attempt++) {
           if (attempt > 0) {

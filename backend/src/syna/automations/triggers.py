@@ -19,13 +19,13 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy import exists, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from syna import events
+from syna import events, jobs
 from syna.automations.defaults import ensure_defaults
-from syna.automations.engine import definition_of, enqueue_rule
+from syna.automations.engine import RUN_TASK, definition_of, job_key
 from syna.automations.models import AutomationRule
 from syna.automations.origin import imported_echo, written_by_rule
-from syna.automations.schedule import matches_slot, next_run_at, revise_rule
-from syna.automations.schemas import RuleMemoryTrigger, RulePageTrigger
+from syna.automations.schedule import matches_slot, next_run_at
+from syna.automations.schemas import RuleMemoryTrigger, RulePageTrigger, RuleScheduleTrigger
 from syna.memory.models import MemoryItem
 from syna.memory.service import AUTOMATION_SOURCE_TYPE
 from syna.messaging import mirror as conversations
@@ -96,11 +96,13 @@ async def on_memory_event(session: AsyncSession, event: events.Event) -> None:
         trigger = RuleMemoryTrigger.model_validate(rule.trigger)
         if happened not in trigger.events or not _may_match(rule, metadata):
             continue
-        await enqueue_rule(
+        await jobs.enqueue(
             session,
-            rule,
-            "memory_item",
+            RUN_TASK,
+            idempotency_key=job_key(rule, "memory_item", item_id=item_id),
             delay=timedelta(seconds=trigger.debounce_seconds),
+            rule_id=rule.id,
+            trigger="memory_item",
             item_id=item_id,
         )
 
@@ -121,11 +123,13 @@ async def on_page_event(session: AsyncSession, event: events.Event) -> None:
             continue
         if rule.project_id is not None and rule.project_id != project_id:
             continue
-        await enqueue_rule(
+        await jobs.enqueue(
             session,
-            rule,
-            "page",
+            RUN_TASK,
+            idempotency_key=job_key(rule, "page", page_id=page_id),
             delay=timedelta(seconds=trigger.debounce_seconds),
+            rule_id=rule.id,
+            trigger="page",
             page_id=page_id,
         )
 
@@ -141,14 +145,21 @@ async def on_workspace_settings_change(session: AsyncSession, event: events.Even
         return
     rules = await session.scalars(
         select(AutomationRule)
-        .where(AutomationRule.workspace_id == event.workspace_id)
+        .where(
+            AutomationRule.workspace_id == event.workspace_id,
+            AutomationRule.enabled,
+            AutomationRule.action["type"].astext == "living_block",
+            AutomationRule.trigger["type"].astext == "schedule",
+            AutomationRule.trigger["every"].astext.in_(("daily", "weekly")),
+        )
         .order_by(AutomationRule.id)
         .with_for_update(key_share=True)
         .execution_options(populate_existing=True)
     )
     now = datetime.now(UTC)
     for rule in rules:
-        revise_rule(rule, change["to"], now)
+        trigger = RuleScheduleTrigger.model_validate(rule.trigger)
+        rule.next_run_at = next_run_at(trigger, change["to"], now)
 
 
 events.subscribe(on_memory_event, actions=MEMORY_ACTIONS)
@@ -173,8 +184,7 @@ async def enqueue_due(session: AsyncSession, now: datetime | None = None) -> int
             )
             .order_by(AutomationRule.next_run_at)
             .limit(SCHEDULE_BATCH)
-            .with_for_update(key_share=True, skip_locked=True)
-            .execution_options(populate_existing=True)
+            .with_for_update(skip_locked=True)
         )
     )
     for rule in due:
@@ -184,18 +194,31 @@ async def enqueue_due(session: AsyncSession, now: datetime | None = None) -> int
             rule.next_run_at = None
             continue
         assert rule.next_run_at is not None
-        workspace = await session.get(Workspace, rule.workspace_id, populate_existing=True)
+        workspace = await session.get(Workspace, rule.workspace_id)
         assert workspace is not None
         time_zone = get_settings(workspace).time_zone
         scheduled_at = rule.next_run_at
-        # Older rules may still hold a slot calculated under a different schedule.
-        if not matches_slot(trigger, time_zone, scheduled_at):
-            scheduled_at = next_run_at(trigger, time_zone, scheduled_at)
-            if scheduled_at > now:
-                rule.next_run_at = scheduled_at
-                continue
-        rule.next_run_at = next_run_at(trigger, time_zone, now)
-        await enqueue_rule(session, rule, "schedule", scheduled_at=scheduled_at)
+        after = now
+        if definition.action.type == "living_block":
+            if trigger.every == "interval":
+                # Keep the phase of the current interval even when the tick is late.
+                interval = next_run_at(trigger, time_zone, scheduled_at) - scheduled_at
+                after = now - (now - scheduled_at) % interval
+            elif not matches_slot(trigger, time_zone, scheduled_at):
+                scheduled_at = next_run_at(trigger, time_zone, scheduled_at)
+                if scheduled_at > now:
+                    rule.next_run_at = scheduled_at
+                    continue
+        rule.next_run_at = next_run_at(trigger, time_zone, after)
+        slot = scheduled_at.isoformat()
+        await jobs.enqueue(
+            session,
+            RUN_TASK,
+            idempotency_key=job_key(rule, "schedule", key=slot),
+            rule_id=rule.id,
+            trigger="schedule",
+            key=slot,
+        )
     await session.flush()
     return len(due)
 
@@ -206,9 +229,7 @@ async def ensure_missing_defaults(session: AsyncSession) -> int:
         AutomationRule.workspace_id == Workspace.id, AutomationRule.default_key.is_not(None)
     )
     workspace_ids = list(
-        await session.scalars(
-            select(Workspace.id).where(~has_defaults).order_by(Workspace.id).limit(DEFAULTS_BATCH)
-        )
+        await session.scalars(select(Workspace.id).where(~has_defaults).limit(DEFAULTS_BATCH))
     )
     for workspace_id in workspace_ids:
         await ensure_defaults(session, workspace_id)

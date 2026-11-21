@@ -23,10 +23,10 @@ from pydantic import ValidationError
 from sqlalchemy import select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from syna import events, permissions
+from syna import events, jobs, permissions
 from syna.automations import actions, defaults, engine, living
 from syna.automations.models import AutomationPageBlock, AutomationRule, AutomationRun, RunStatus
-from syna.automations.schedule import revise_rule, set_next_run
+from syna.automations.schedule import next_run_at
 from syna.automations.schemas import (
     ITEM_ACTIONS,
     MODEL_ACTIONS,
@@ -127,20 +127,10 @@ class _Reach:
 
 
 async def get_rule(
-    session: AsyncSession,
-    principal: Principal,
-    rule_id: uuid.UUID,
-    *,
-    edit: bool = False,
-    lock: bool = False,
+    session: AsyncSession, principal: Principal, rule_id: uuid.UUID, *, edit: bool = False
 ) -> RuleAccess:
     """A rule the caller can see (404 otherwise), and may change with ``edit`` (403 otherwise)."""
-    rule = await session.get(
-        AutomationRule,
-        rule_id,
-        populate_existing=True,
-        with_for_update={"key_share": True} if lock else None,
-    )
+    rule = await session.get(AutomationRule, rule_id, populate_existing=True)
     if rule is None:
         raise _not_found()
     access = await permissions.get_workspace_access(session, principal, rule.workspace_id)
@@ -392,23 +382,21 @@ async def _check_channel(
         )
 
 
-async def _time_zone(
-    session: AsyncSession, workspace_id: uuid.UUID, *, creating_rule: bool = False
-) -> str:
-    # A new rule must be visible to a concurrent time zone change, or use its new zone.
-    workspace = await session.get(
-        Workspace,
-        workspace_id,
-        populate_existing=True,
-        with_for_update={"read": True} if creating_rule else None,
-    )
+async def _time_zone(session: AsyncSession, workspace_id: uuid.UUID) -> str:
+    workspace = await session.get(Workspace, workspace_id)
     assert workspace is not None
     return get_settings(workspace).time_zone
 
 
-async def _revise(session: AsyncSession, rule: AutomationRule) -> None:
-    time_zone = await _time_zone(session, rule.workspace_id)
-    revise_rule(rule, time_zone, datetime.now(UTC))
+async def _schedule(
+    session: AsyncSession, rule: AutomationRule, definition: RuleDefinition
+) -> None:
+    trigger = definition.trigger
+    if trigger.type == "schedule" and rule.enabled:
+        time_zone = await _time_zone(session, rule.workspace_id)
+        rule.next_run_at = next_run_at(trigger, time_zone, datetime.now(UTC))
+    else:
+        rule.next_run_at = None
 
 
 async def _emit(session: AsyncSession, verb: str, rule: AutomationRule, **metadata: Any) -> None:
@@ -478,10 +466,9 @@ async def create_rule(
         action=values["action"],
         owner_id=principal.user_id,
     )
-    time_zone = await _time_zone(session, workspace_id, creating_rule=True)
-    set_next_run(rule, time_zone, datetime.now(UTC))
     session.add(rule)
     await session.flush()
+    await _schedule(session, rule, definition)
     await _emit(session, "create", rule, name=rule.name)
     return rule
 
@@ -540,7 +527,7 @@ async def draft_rule(
 async def update_rule(
     session: AsyncSession, principal: Principal, rule_id: uuid.UUID, payload: AutomationRuleUpdate
 ) -> AutomationRule:
-    rule = (await get_rule(session, principal, rule_id, edit=True, lock=True)).rule
+    rule = (await get_rule(session, principal, rule_id, edit=True)).rule
     changes = payload.model_dump(exclude_unset=True)
     current = engine.definition_of(rule)
     definition = _definition(
@@ -570,6 +557,9 @@ async def update_rule(
         for name in ("name", "enabled", "trigger", "conditions", "action")
         if name in changes and changes[name] is not None
     ]
+    schedule_changed = definition.trigger != current.trigger or (
+        payload.enabled is not None and payload.enabled != rule.enabled
+    )
     if payload.name is not None:
         rule.name = payload.name
     if payload.enabled is not None:
@@ -583,8 +573,8 @@ async def update_rule(
     if behaviour:
         # The rule now does what this person configured: it runs with their access.
         rule.owner_id = principal.user_id
-    if session.is_modified(rule):
-        await _revise(session, rule)
+    if definition.action.type != "living_block" or schedule_changed:
+        await _schedule(session, rule, definition)
     await session.flush()
     await _emit(session, "update", rule, changed=changed)
     return rule
@@ -594,7 +584,7 @@ async def delete_rule(
     session: AsyncSession, principal: Principal, rule_id: uuid.UUID
 ) -> list[uuid.UUID]:
     """Delete a rule; returns the pages whose blocks the caller must detach after the commit."""
-    rule = (await get_rule(session, principal, rule_id, edit=True, lock=True)).rule
+    rule = (await get_rule(session, principal, rule_id, edit=True)).rule
     if rule.default_key is not None:
         raise _conflict("default_rule", "A default rule cannot be deleted: disable it instead")
     page_ids = list(
@@ -612,13 +602,11 @@ async def restore_default(
     session: AsyncSession, principal: Principal, rule_id: uuid.UUID
 ) -> AutomationRule:
     permissions.ensure_browser_session(principal)
-    rule = (await get_rule(session, principal, rule_id, edit=True, lock=True)).rule
+    rule = (await get_rule(session, principal, rule_id, edit=True)).rule
     if rule.default_key is None or rule.default_key not in defaults.DEFAULT_RULES:
         raise _conflict("not_default", "This rule is not a default rule")
-    defaults.apply_default(rule, rule.default_key)
+    defaults.apply_default(rule, rule.default_key, await _time_zone(session, rule.workspace_id))
     rule.owner_id = principal.user_id
-    if session.is_modified(rule):
-        await _revise(session, rule)
     await session.flush()
     await _emit(session, "restore_default", rule)
     return rule
@@ -629,15 +617,13 @@ async def take_ownership(
 ) -> AutomationRule:
     """An admin makes the rule run with their access, for instance when its owner left."""
     permissions.ensure_browser_session(principal)
-    rule = (await get_rule(session, principal, rule_id, lock=True)).rule
+    rule = (await get_rule(session, principal, rule_id)).rule
     await permissions.require_workspace_access(session, principal, rule.workspace_id, Role.ADMIN)
     await _require_could_create(session, principal, rule)
     previous = rule.owner_id
     rule.owner_id = principal.user_id
     if rule.pause_code in (engine.PAUSE_OWNER, engine.PAUSE_TWO_STEP):
         _unpause(rule)
-    if session.is_modified(rule):
-        await _revise(session, rule)
     await session.flush()
     await _emit(session, "take_ownership", rule, previous_owner_id=previous)
     return rule
@@ -669,7 +655,7 @@ def _unpause(rule: AutomationRule) -> None:
 
 
 async def resume(session: AsyncSession, principal: Principal, rule_id: uuid.UUID) -> AutomationRule:
-    rule = (await get_rule(session, principal, rule_id, edit=True, lock=True)).rule
+    rule = (await get_rule(session, principal, rule_id, edit=True)).rule
     if rule.paused_at is None:
         return rule
     owner, code, reason = await engine.owner_access(session, rule)
@@ -680,7 +666,7 @@ async def resume(session: AsyncSession, principal: Principal, rule_id: uuid.UUID
             "block_removed", "The block of this rule is gone: create a new living block"
         )
     _unpause(rule)
-    await _revise(session, rule)
+    await _schedule(session, rule, engine.definition_of(rule))
     await session.flush()
     await _emit(session, "resume", rule)
     return rule
@@ -693,7 +679,14 @@ async def run_now(session: AsyncSession, principal: Principal, rule_id: uuid.UUI
         raise _conflict("disabled", "This rule is disabled: enable it first")
     if rule.paused_at is not None:
         raise _conflict("paused", rule.pause_reason or "This rule is paused")
-    job = await engine.enqueue_rule(session, rule, "manual", key=str(uuid.uuid4()))
+    job = await jobs.enqueue(
+        session,
+        engine.RUN_TASK,
+        idempotency_key=engine.job_key(rule, "manual"),
+        rule_id=rule.id,
+        trigger="manual",
+        key=str(uuid.uuid4()),
+    )
     return job is not None
 
 
@@ -935,21 +928,26 @@ async def create_living_block(
         action=values["action"],
         owner_id=principal.user_id,
     )
-    time_zone = await _time_zone(session, page.workspace_id, creating_rule=True)
-    set_next_run(rule, time_zone, datetime.now(UTC))
     session.add(rule)
     await session.flush()
     session.add(
         AutomationPageBlock(rule_id=rule.id, workspace_id=page.workspace_id, page_id=page.id)
     )
+    await _schedule(session, rule, definition)
     await session.flush()
     await _emit(session, "create", rule, name=rule.name, page_id=page.id)
     return rule
 
 
-async def first_run(session: AsyncSession, principal: Principal, rule_id: uuid.UUID) -> None:
-    rule = (await get_rule(session, principal, rule_id, lock=True)).rule
-    await engine.enqueue_rule(session, rule, "manual", key=str(uuid.uuid4()))
+async def first_run(session: AsyncSession, rule: AutomationRule) -> None:
+    await jobs.enqueue(
+        session,
+        engine.RUN_TASK,
+        idempotency_key=engine.job_key(rule, "manual"),
+        rule_id=rule.id,
+        trigger="manual",
+        key=str(uuid.uuid4()),
+    )
 
 
 async def list_living_blocks(
@@ -1024,9 +1022,7 @@ async def detach_living_block(
             "This block was made from content you cannot read: only someone who can read all "
             "of it can detach it",
         )
-    rule = await session.get(
-        AutomationRule, rule_id, populate_existing=True, with_for_update={"key_share": True}
-    )
+    rule = await session.get(AutomationRule, rule_id)
     assert rule is not None
     await _emit(session, "detach_block", rule, page_id=page_id)
     await session.delete(binding)
@@ -1034,7 +1030,7 @@ async def detach_living_block(
         await session.delete(rule)
     else:
         rule.enabled = False
-        await _revise(session, rule)
+        rule.next_run_at = None
     await session.flush()
     return rule
 

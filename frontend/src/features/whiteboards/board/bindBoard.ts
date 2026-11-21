@@ -58,6 +58,7 @@ export interface BoardBinding {
   }) => void
   /** Writes what is waiting, at once. */
   flush: () => void
+  toSharedElement: <E extends BoardElement>(element: E) => E
   referenceOf: (file: BinaryFileData) => FileReference | undefined
   destroy: () => void
 }
@@ -68,7 +69,10 @@ const LOCAL = Symbol('whiteboard-local')
 // Keep the reference tied to the bytes the canvas holds, even if it is rebound.
 const imageReferences = new WeakMap<
   ExcalidrawImperativeAPI,
-  Map<string, { dataURL: string; reference: FileReference }>
+  {
+    loaded: Map<string, { file: BinaryFileData; reference: FileReference }>
+    sharedIds: Map<string, string>
+  }
 >()
 
 function sameReference(value: unknown, reference: FileReference): boolean {
@@ -81,13 +85,13 @@ function sameReference(value: unknown, reference: FileReference): boolean {
 }
 
 /** An image read as a data URL, the way Excalidraw keeps its files in memory. */
-export async function dataUrlOf(url: string): Promise<string> {
+export async function dataUrlOf(url: string): Promise<BinaryFileData['dataURL']> {
   const response = await fetch(url, { credentials: 'include' })
   if (!response.ok) throw new Error(`Image request failed with status ${response.status}`)
   const blob = await response.blob()
   return new Promise((resolve, reject) => {
     const reader = new FileReader()
-    reader.onload = () => resolve(reader.result as string)
+    reader.onload = () => resolve(reader.result as BinaryFileData['dataURL'])
     reader.onerror = () => reject(reader.error ?? new Error('Image could not be read'))
     reader.readAsDataURL(blob)
   })
@@ -106,6 +110,30 @@ export function bindBoard(options: BoardBindingOptions): BoardBinding {
   const self = { clientId: doc.clientID, userId }
   const scene = () =>
     excalidraw.getSceneElementsIncludingDeleted() as unknown as readonly BoardElement[]
+  const { loaded, sharedIds } = imageReferences.get(excalidraw) ?? {
+    loaded: new Map(),
+    sharedIds: new Map(),
+  }
+  imageReferences.set(excalidraw, { loaded, sharedIds })
+  const toSharedElement = <E extends BoardElement>(element: E): E => {
+    const sharedId = element.fileId && sharedIds.get(element.fileId)
+    return sharedId ? { ...element, fileId: sharedId } : element
+  }
+  const toCanvasElement = (element: BoardElement): BoardElement => {
+    const sharedId = element.fileId && (sharedIds.get(element.fileId) ?? element.fileId)
+    const localId = sharedId && loaded.get(sharedId)?.file.id
+    return localId && localId !== element.fileId ? { ...element, fileId: localId } : element
+  }
+  const showScene = (elements: readonly BoardElement[], changed = false) => {
+    const visible = elements.map(toCanvasElement)
+    if (changed || visible.some((element, index) => element !== elements[index])) {
+      // Never captured: the undo of this person only undoes what they did.
+      excalidraw.updateScene({
+        elements: visible as unknown as OrderedExcalidrawElement[],
+        captureUpdate: CaptureUpdateAction.NEVER,
+      })
+    }
+  }
   let destroyed = false
 
   // --- Remote changes -> Excalidraw ------------------------------------------
@@ -114,13 +142,7 @@ export function bindBoard(options: BoardBindingOptions): BoardBinding {
   let applyFrame = 0
   const apply = (ids?: Iterable<string>) => {
     const merged = mergeRemote(scene(), readElements(doc, ids), synced, options.canWrite())
-    if (merged) {
-      // Never captured: the undo of this person only undoes what they did.
-      excalidraw.updateScene({
-        elements: merged as unknown as OrderedExcalidrawElement[],
-        captureUpdate: CaptureUpdateAction.NEVER,
-      })
-    }
+    if (merged) showScene(merged, true)
   }
   // Excalidraw sets its scene up after it hands out its API: what is applied
   // before that is lost. Nothing goes in until it reports a loaded scene.
@@ -142,23 +164,24 @@ export function bindBoard(options: BoardBindingOptions): BoardBinding {
 
   const uploading = new Set<string>()
   const failed = new Set<string>()
-  const loadedImages = imageReferences.get(excalidraw) ?? new Map()
-  imageReferences.set(excalidraw, loadedImages)
   const uploadNew = (elements: readonly BoardElement[]) => {
     const files = excalidraw.getFiles()
-    const busy = new Set([...uploading, ...failed])
+    const busy = new Set([...uploading, ...failed, ...sharedIds.keys()])
     for (const fileId of filesToUpload(elements, files, filesMap, busy)) {
       const file = files[fileId]
       if (!file) continue
-      const { dataURL } = file
       uploading.add(fileId)
       options
         .upload(file)
         .then((reference) => {
           if (destroyed) return
-          loadedImages.set(fileId, { dataURL, reference })
-          doc.transact(() => filesMap.set(fileId, reference), LOCAL)
-          options.onLocalChange()
+          if (filesMap.has(fileId)) {
+            loadImages()
+          } else {
+            loaded.set(fileId, { file, reference })
+            doc.transact(() => filesMap.set(fileId, reference), LOCAL)
+            options.onLocalChange()
+          }
         })
         .catch(() => failed.add(fileId))
         .finally(() => uploading.delete(fileId))
@@ -168,7 +191,7 @@ export function bindBoard(options: BoardBindingOptions): BoardBinding {
   const flush = throttle(() => {
     if (destroyed || !options.canWrite()) return
     const elements = scene()
-    const changes = localChanges(elements, synced)
+    const changes = localChanges(elements.map(toSharedElement), synced)
     if (changes.length > 0) {
       writeChanges(doc, changes, synced, LOCAL)
       options.onLocalChange()
@@ -182,10 +205,11 @@ export function bindBoard(options: BoardBindingOptions): BoardBinding {
   const loadImages = () => {
     if (destroyed || !ready) return
     const verified = (id: string, reference: FileReference) => {
-      const cached = loadedImages.get(id)
+      const cached = loaded.get(id)
       return (
-        sameReference(cached?.reference, reference) &&
-        cached?.dataURL === excalidraw.getFiles()[id]?.dataURL
+        cached !== undefined &&
+        sameReference(cached.reference, reference) &&
+        cached.file.dataURL === excalidraw.getFiles()[cached.file.id]?.dataURL
       )
     }
     for (const [fileId, reference] of filesToLoad(filesMap, verified, loading)) {
@@ -193,20 +217,27 @@ export function bindBoard(options: BoardBindingOptions): BoardBinding {
       dataUrlOf(attachmentUrl(reference))
         .then((dataURL) => {
           if (destroyed || !sameReference(filesMap.get(fileId), reference)) return
-          const existing = excalidraw.getFiles()[fileId]
-          const file =
-            existing ??
-            ({
-              id: fileId,
-              dataURL,
-              mimeType: reference.mimeType,
-              created: reference.created,
-            } as BinaryFileData)
-          // Excalidraw keeps the existing bytes for an already loaded file id.
-          if (file.dataURL !== dataURL) return
-          if (!existing) excalidraw.addFiles([file])
-          if (excalidraw.getFiles()[fileId] !== file) return
-          loadedImages.set(fileId, { dataURL: file.dataURL, reference })
+          const files = excalidraw.getFiles()
+          const currentId = loaded.get(fileId)?.file.id ?? fileId
+          const existing = files[currentId]
+          // Excalidraw's addFiles keeps the bytes for an existing ID.
+          const id = (
+            existing && existing.dataURL !== dataURL
+              ? `${fileId}:${crypto.getRandomValues(new Uint32Array(4)).join('-')}`
+              : currentId
+          ) as BinaryFileData['id']
+          const file = files[id] ?? {
+            id,
+            dataURL,
+            mimeType: reference.mimeType as BinaryFileData['mimeType'],
+            created: reference.created,
+          }
+          if (!files[id]) excalidraw.addFiles([file])
+          // Excalidraw may normalize imported SVGs while adding them.
+          if (excalidraw.getFiles()[id]?.dataURL !== file.dataURL) return
+          if (id !== fileId) sharedIds.set(id, fileId)
+          loaded.set(fileId, { file, reference })
+          showScene(scene())
           if (options.canWrite()) options.onLocalChange()
         })
         .catch(() => undefined)
@@ -286,13 +317,16 @@ export function bindBoard(options: BoardBindingOptions): BoardBinding {
       publish()
     },
     flush: () => flush.flush(),
+    toSharedElement,
     referenceOf(file) {
-      const loaded = loadedImages.get(file.id)
+      const sharedId = sharedIds.get(file.id) ?? file.id
+      const cached = loaded.get(sharedId)
       if (
-        loaded?.dataURL === file.dataURL &&
-        sameReference(filesMap.get(file.id), loaded.reference)
+        cached?.file.id === file.id &&
+        cached.file.dataURL === file.dataURL &&
+        sameReference(filesMap.get(sharedId), cached.reference)
       ) {
-        return loaded.reference
+        return cached.reference
       }
     },
     destroy() {

@@ -54,7 +54,13 @@ vi.mock('../cards/CardView', async () => {
 })
 vi.mock('../cards/useCardsHost', () => ({ useCardsHost: () => ({ value: null }) }))
 vi.mock('./bindBoard', () => ({
-  bindBoard: vi.fn(() => ({ flush: vi.fn(), referenceOf: () => reference, destroy: vi.fn() })),
+  bindBoard: vi.fn(() => ({
+    flush: vi.fn(),
+    referenceOf: () => reference,
+    toSharedElement: (element: { fileId?: string }) =>
+      element.fileId === 'local-file' ? { ...element, fileId: 'file' } : element,
+    destroy: vi.fn(),
+  })),
 }))
 vi.mock('./images', () => ({ previewOf: vi.fn() }))
 
@@ -64,14 +70,17 @@ afterEach(() => {
   vi.clearAllMocks()
 })
 
-it.each(['matching', 'delayed edit', 'moved rectangle', 'replaced attachment'])(
+it.each(['matching', 'delayed edit', 'local file ID', 'moved rectangle', 'replaced attachment'])(
   'flushes a pending preview on close for a %s scene',
   async (scenario) => {
     vi.useFakeTimers()
     const image = { id: 'image', type: 'image', fileId: 'file', version: 2, versionNonce: 11 }
+    const displayed = scenario === 'local file ID' ? { ...image, fileId: 'local-file' } : image
     const rectangle = { id: 'shape', type: 'rectangle', version: 2, versionNonce: 11, x: 80 }
-    const files = { file: { id: 'file', dataURL: 'data:image/png;base64,AA==' } }
-    canvas.getSceneElements.mockReturnValue([rectangle, image])
+    const files = {
+      [displayed.fileId]: { id: displayed.fileId, dataURL: 'data:image/png;base64,AA==' },
+    }
+    canvas.getSceneElements.mockReturnValue([rectangle, displayed])
     canvas.getFiles.mockReturnValue(files)
     const stored = {
       version: 12,
@@ -139,9 +148,9 @@ it.each(['matching', 'delayed edit', 'moved rectangle', 'replaced attachment'])(
 
     await vi.advanceTimersByTimeAsync(4000)
 
-    if (scenario === 'matching' || scenario === 'delayed edit') {
-      expect(fetchScene).toHaveBeenCalledTimes(scenario === 'matching' ? 1 : 2)
-      expect(previewOf).toHaveBeenCalledWith([rectangle, image], files, expect.any(Function))
+    if (scenario === 'matching' || scenario === 'delayed edit' || scenario === 'local file ID') {
+      expect(fetchScene).toHaveBeenCalledTimes(scenario === 'delayed edit' ? 2 : 1)
+      expect(previewOf).toHaveBeenCalledWith([rectangle, displayed], files, expect.any(Function))
       expect(uploadPreview).toHaveBeenCalledExactlyOnceWith(
         'board',
         preview,
