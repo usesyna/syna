@@ -602,9 +602,10 @@ async def _update_source(
         return UpsertOutcome.STALE
 
     outcome = UpsertOutcome.UNCHANGED
-    if item.updated_at is not None and item.updated_at != existing.source_updated_at:
-        existing.source_updated_at = item.updated_at
-    if item.created_at is not None and item.created_at != existing.source_created_at:
+    creation_time_changed = (
+        item.created_at is not None and item.created_at != existing.source_created_at
+    )
+    if creation_time_changed:
         existing.source_created_at = item.created_at
         existing.occurred_at = item.created_at
     new_hash = _source_hash(item)
@@ -627,6 +628,18 @@ async def _update_source(
         existing.label_origins = {}
         existing.meta = item.metadata
         existing.content_hash = new_hash
+    if item.updated_at is not None and item.updated_at != existing.source_updated_at:
+        if outcome is UpsertOutcome.UNCHANGED and not creation_time_changed:
+            # Keep the latest upstream watermark without publishing a content change.
+            await session.execute(
+                update(MemoryItem)
+                .where(MemoryItem.id == existing.id)
+                .values(source_updated_at=item.updated_at, updated_at=MemoryItem.updated_at)
+                .execution_options(synchronize_session=False)
+            )
+            set_committed_value(existing, "source_updated_at", item.updated_at)
+        else:
+            existing.source_updated_at = item.updated_at
     await session.flush()
     if existing.trash_reason is TrashReason.SOURCE:
         # The source has it again: the deletion that trashed it is undone.

@@ -1,11 +1,14 @@
+import asyncio
 import uuid
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from alembic import command
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.audit.models import AuditEvent
+from syna.backup import alembic_config
 from syna.memory import service
 from syna.memory.models import FactEvidence, FactOrigin, MemoryItem, ReviewStatus
 
@@ -14,7 +17,8 @@ from .migration_support import run_migration
 from .test_memory_api import extracted, get, note, queue_reviews, status_of
 
 REVISION = "9767ee78e747"
-FOLLOWUP = "be6e6f13dae8"
+PREVIOUS = "be6e6f13dae8"
+FOLLOWUP = "64caded51bf3"
 
 
 async def test_repair_reconstructs_legacy_fact_review_and_can_be_downgraded(
@@ -156,9 +160,67 @@ def token_event(
 
 async def run_legacy_repairs() -> None:
     await run_migration(FOLLOWUP, downgrade=True)
+    await run_migration(PREVIOUS, downgrade=True)
     await run_migration(REVISION, downgrade=True)
     await run_migration(REVISION)
+    await run_migration(PREVIOUS)
     await run_migration(FOLLOWUP)
+
+
+async def test_upgrade_from_previous_revision_reopens_a_fact_after_token_rejection(
+    api: Api, world: World, db: AsyncSession
+) -> None:
+    token, _ = await api.token(world.editor)
+    source_data = await note(world.editor, world.general, "Evidence", level_rank=0)
+    source = await db.get_one(MemoryItem, uuid.UUID(source_data["id"]))
+    fact = await extracted(db, "Fact from evidence", source)
+    url = f"/memory/items/{fact.id}"
+
+    rejected = await token.post(f"{url}/review", json={"decision": "reject"})
+    assert rejected.status_code == 200, rejected.text
+    approved = await world.admin.client.post(
+        f"{url}/review",
+        json={"decision": "approve", "review_revision": rejected.json()["review_revision"]},
+    )
+    assert approved.status_code == 200, approved.text
+    verified = await world.admin.client.put(f"{url}/verified", json={"verified": True})
+    assert verified.status_code == 200, verified.text
+    assert verified.json()["verified"]
+    assert not verified.json()["evidence_changed"]
+    assert await status_of(world.viewer, fact.id) == 200
+
+    config = alembic_config()
+    await asyncio.to_thread(command.downgrade, config, PREVIOUS)
+    try:
+        assert await db.scalar(text("SELECT version_num FROM alembic_version")) == PREVIOUS
+        assert (
+            await db.scalar(
+                text(
+                    "SELECT count(*) FROM information_schema.columns "
+                    "WHERE table_schema = 'public' AND table_name = 'memory_items' "
+                    "AND column_name IN "
+                    "('evidence_needs_confirmation', 'change_at', 'created_change_at')"
+                )
+            )
+            == 0
+        )
+    finally:
+        await db.rollback()
+        await asyncio.to_thread(command.upgrade, config, "head")
+
+    assert await db.scalar(text("SELECT version_num FROM alembic_version")) == FOLLOWUP
+    await db.refresh(fact)
+    assert fact.change_at is not None
+    assert fact.evidence_needs_confirmation
+    assert await status_of(world.viewer, fact.id) == 404
+    reopened = await get(world.admin, fact.id)
+    assert (reopened["review_status"], reopened["verified"], reopened["evidence_changed"]) == (
+        "pending",
+        False,
+        True,
+    )
+    assert (reopened["verified_by_id"], reopened["verified_at"]) == (None, None)
+    assert [link["changed"] for link in reopened["evidence"]] == [False]
 
 
 async def test_repair_checks_text_authorship_at_approval_time(
@@ -356,13 +418,13 @@ async def test_downgrade_keeps_pending_review_and_evidence_hash_after_a_label_ed
         ("approve", ReviewStatus.APPROVED, False, "success", [], True),
         ("verify", ReviewStatus.REJECTED, True, "success", [], True),
         ("reject", ReviewStatus.APPROVED, False, "success", ["title"], True),
-        ("reject", ReviewStatus.APPROVED, False, "success", [], False),
+        ("reject", ReviewStatus.APPROVED, False, "success", [], True),
         ("approve", ReviewStatus.APPROVED, False, "failure", [], False),
-        ("create", ReviewStatus.PENDING, False, "success", [], False),
-        ("update", ReviewStatus.REJECTED, False, "success", [], False),
+        ("create", ReviewStatus.PENDING, False, "success", [], True),
+        ("update", ReviewStatus.REJECTED, False, "success", [], True),
     ],
 )
-async def test_historical_review_requires_a_current_approval_or_verification_and_token_history(
+async def test_historical_review_reopens_facts_with_successful_token_mutations(
     api: Api,
     world: World,
     db: AsyncSession,
@@ -410,6 +472,7 @@ async def test_historical_review_requires_a_current_approval_or_verification_and
     assert fact.review_status is (ReviewStatus.PENDING if reopened else status)
     assert fact.verified is False
     assert fact.evidence_changed is reopened
+    assert fact.evidence_needs_confirmation is reopened
     await db.refresh(unaffected)
     assert unaffected.review_status is ReviewStatus.APPROVED
     assert unaffected.verified

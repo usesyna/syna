@@ -5,7 +5,13 @@ import { highlight, keywords } from './highlight'
 
 function entry(evidence: Partial<ReviewEntry['evidence'][number]>[], reports = 0): ReviewEntry {
   return {
-    item: { id: 'fact-id', kind: 'fact', review_status: 'pending', review_revision: 'current' },
+    item: {
+      id: 'fact-id',
+      kind: 'fact',
+      review_status: 'pending',
+      review_revision: 'current',
+      evidence_changed: false,
+    },
     body: 'x',
     evidence: evidence.map((item) => ({ state: 'available', changed: false, ...item })),
     reports: Array.from({ length: reports }, () => ({})),
@@ -19,6 +25,12 @@ describe('isSafeToBulkApprove', () => {
     expect(isSafeToBulkApprove(entry([{}, { state: 'restricted' }]))).toBe(false)
     expect(isSafeToBulkApprove(entry([{ changed: true }]))).toBe(false)
     expect(isSafeToBulkApprove(entry([{}], 1))).toBe(false)
+  })
+
+  it('excludes facts awaiting evidence confirmation even when their sources are unchanged', () => {
+    const fact = entry([{}])
+    fact.item.evidence_changed = true
+    expect(isSafeToBulkApprove(fact)).toBe(false)
   })
 })
 

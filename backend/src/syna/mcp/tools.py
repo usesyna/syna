@@ -1371,12 +1371,16 @@ def _changes_position(cursor: str) -> tuple[datetime, uuid.UUID, str]:
     try:
         timestamp, _, rest = cursor.partition("|")
         entry_id, _, checkpoint = rest.partition("|")
-        updated_at = datetime.fromisoformat(timestamp)
-        if updated_at.tzinfo is None or not checkpoint:
+        at = datetime.fromisoformat(timestamp)
+        if at.tzinfo is None or not checkpoint:
             raise ValueError
-        return updated_at, uuid.UUID(entry_id), checkpoint
+        return at, uuid.UUID(entry_id), checkpoint
     except ValueError:
         raise _restart_changes() from None
+
+
+def _change_time(entry: ChangeEntry) -> datetime:
+    return entry.change_at or entry.updated_at
 
 
 def _changes_page_info(
@@ -1385,12 +1389,15 @@ def _changes_page_info(
     if not more:
         return {"more": False, "checkpoint": checkpoint}
     last = entries[emitted - 1]
-    return {"more": True, "next_cursor": f"{last.updated_at.isoformat()}|{last.id}|{checkpoint}"}
+    return {
+        "more": True,
+        "next_cursor": f"{_change_time(last).isoformat()}|{last.id}|{checkpoint}",
+    }
 
 
 def _change_kind(entry: ChangeEntry, since: datetime | None, after: int) -> str:
     if since is not None:
-        created = entry.created_at >= since
+        created = (entry.created_change_at or entry.created_at) >= since
     else:
         created = entry.created_change_seq is not None and entry.created_change_seq > after
     return "created" if created else "updated"
@@ -1442,7 +1449,7 @@ def _compact_changes(
             entry.id,
             "whiteboard" if isinstance(entry, Whiteboard) else entry.kind,
             title,
-            entry.updated_at,
+            _change_time(entry),
             _change_kind(entry, args.since, after),
             workspace_index,
             project_index,
@@ -1524,18 +1531,19 @@ async def recent_changes(call: Call, args: RecentChanges) -> Outcome:
     entries: list[ChangeEntry] = []
 
     async def append_changes(stmt: Select, model: type[ChangeEntry]) -> None:
+        at = func.coalesce(model.change_at, model.updated_at)
         if args.since is not None:
             stmt = stmt.where(
-                func.coalesce(model.change_at, model.updated_at) >= args.since,
+                at >= args.since,
                 or_(model.change_seq.is_(None), model.change_seq <= through),
             )
         else:
             stmt = stmt.where(model.change_seq > after, model.change_seq <= through)
         if position is not None:
-            stmt = stmt.where(tuple_(model.updated_at, model.id) < position[:2])
+            stmt = stmt.where(tuple_(at, model.id) < position[:2])
         entries.extend(
             await call.session.scalars(
-                stmt.order_by(model.updated_at.desc(), model.id.desc()).limit(args.limit + 1)
+                stmt.order_by(at.desc(), model.id.desc()).limit(args.limit + 1)
             )
         )
 
@@ -1564,7 +1572,7 @@ async def recent_changes(call: Call, args: RecentChanges) -> Outcome:
         if args.workspace_id is not None:
             stmt = stmt.where(Whiteboard.workspace_id == args.workspace_id)
         await append_changes(stmt, Whiteboard)
-    entries.sort(key=lambda entry: (entry.updated_at, entry.id), reverse=True)
+    entries.sort(key=lambda entry: (_change_time(entry), entry.id), reverse=True)
     more = len(entries) > args.limit
     entries = entries[: args.limit]
     names = await Names.load(
@@ -1576,7 +1584,7 @@ async def recent_changes(call: Call, args: RecentChanges) -> Outcome:
         return _compact_changes(entries, names, args, after, more, checkpoint)
     changes, lines = [], []
     for entry in entries:
-        at = entry.updated_at
+        at = _change_time(entry)
         change = _change_kind(entry, args.since, after)
         if isinstance(entry, Whiteboard):
             uri = content.whiteboard_uri(entry.id)
@@ -1596,7 +1604,13 @@ async def recent_changes(call: Call, args: RecentChanges) -> Outcome:
             lines.append(f"- {at.isoformat()} {change}: {entry.title or '(untitled)'} {uri}")
         elif isinstance(entry, Page):
             changes.append(
-                {"type": "page", "change": change, "at": at, **_page_summary(entry, names)}
+                {
+                    "type": "page",
+                    "change": change,
+                    "at": at,
+                    **_page_summary(entry, names),
+                    "updated_at": at,
+                }
             )
             lines.append(f"- {at.isoformat()} {change}: {_page_line(entry, names)}")
         else:

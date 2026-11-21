@@ -294,10 +294,8 @@ def test_an_older_backup_is_migrated_forward(
     restored: backup.Target, container: str | None, tmp_path: Path
 ) -> None:
     restored = _with_tools(restored, container)
-    script = ScriptDirectory.from_config(backup.alembic_config())
-    head = script.get_revision(script.get_current_head())
-    # After a merge revision, one of the merged branches: the other one is migrated too.
-    older = head.down_revision if isinstance(head.down_revision, str) else head.down_revision[0]
+    head = ScriptDirectory.from_config(backup.alembic_config()).get_current_head()
+    older = "be6e6f13dae8"
     command.upgrade(backup.alembic_config(restored.database_url), older)
     archive = tmp_path / "older.tar"
     backup.create(archive, restored)
@@ -306,7 +304,10 @@ def test_an_older_backup_is_migrated_forward(
 
     assert f"migrated from revision {older}" in message
     assert _count(restored, "SELECT count(*) FROM alembic_version") == 1
-    assert _query(restored, "SELECT version_num FROM alembic_version") == [(head.revision,)]
+    assert _query(restored, "SELECT version_num FROM alembic_version") == [(head,)]
+    for table in ("memory_items", "pages", "whiteboards"):
+        assert _query(restored, f"SELECT change_at, created_change_at FROM {table}") == []
+    assert _query(restored, "SELECT evidence_needs_confirmation FROM memory_items") == []
 
 
 def test_verify_finds_damaged_and_incomplete_archives(

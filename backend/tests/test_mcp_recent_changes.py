@@ -50,8 +50,6 @@ async def test_recent_changes_compact_response_fits_client_budget(
                 kind=PageKind.DOC,
                 level_rank=10,
                 title=f"Release planning item {index:03d}",
-                created_at=since - timedelta(days=1) if index == 100 else since,
-                updated_at=since + timedelta(microseconds=index + 1),
             )
         )
     await db.commit()
@@ -89,7 +87,7 @@ async def test_recent_changes_compact_response_fits_client_budget(
         "doc",
         "Release planning item 100",
         detailed.data["changes"][0]["at"],
-        "updated",
+        "created",
         0,
         0,
     ]
@@ -121,11 +119,10 @@ async def test_recent_changes_budgets_escaped_names_titles_and_cursor(
             level_rank=10,
             title='"' * length,
             created_at=since,
-            updated_at=since + timedelta(microseconds=8 - index),
         )
-        for index, length in enumerate([255] * 6 + [121, 255])
+        for length in [255] * 6 + [121, 255]
     ]
-    db.add_all(pages)
+    db.add_all(reversed(pages))
     await db.commit()
 
     _, credential = await api.token(world.editor)
@@ -170,6 +167,8 @@ async def test_recent_changes_drains_truncated_pages_with_tied_timestamps(
         )
         for page_id in ids
     )
+    await db.commit()
+    await db.execute(text("UPDATE pages SET change_at = :at"), {"at": at})
     await db.commit()
 
     _, credential = await api.token(world.editor)
@@ -372,7 +371,7 @@ async def test_recent_changes_rejects_previous_generation_after_sequence_recreat
         old_position = await db.scalar(select(func.max(Page.change_seq)))
         await db.commit()
 
-        revisions = ["be6e6f13dae8", "9767ee78e747", "3f71d526a58c"]
+        revisions = ["64caded51bf3", "be6e6f13dae8", "9767ee78e747", "3f71d526a58c"]
         for revision in revisions:
             await run_migration(revision, downgrade=True)
         for revision in reversed(revisions):
@@ -400,7 +399,7 @@ async def test_recent_changes_rejects_previous_generation_after_sequence_recreat
         assert resumed.data["changes"] == []
 
 
-async def test_recent_changes_since_includes_writes_from_an_older_transaction(
+async def test_recent_changes_since_orders_and_labels_writes_by_publication_time(
     api: Api, world: World, db: AsyncSession
 ) -> None:
     started = await db.scalar(select(func.now()))
@@ -410,10 +409,23 @@ async def test_recent_changes_since_includes_writes_from_an_older_transaction(
     new_note = await memory.create_note(
         db, world.editor.principal, project_id=project_id, title="New note", body="Note"
     )
-    assert new_note.updated_at == started
+    assert new_note.created_at == new_note.updated_at == started
+
+    async with SessionLocal() as other:
+        earlier = await memory.create_note(
+            other,
+            world.editor.principal,
+            project_id=project_id,
+            title="Earlier commit",
+            body="Note",
+        )
+        await other.commit()
+        await other.refresh(earlier)
+        assert earlier.updated_at > new_note.updated_at
+
     await db.commit()
     await db.refresh(new_note)
-    assert new_note.change_at >= since
+    assert new_note.created_change_at == new_note.change_at > earlier.change_at >= since
 
     # Existing rows can have a position but lack the publication timestamp.
     fields = {
@@ -422,12 +434,15 @@ async def test_recent_changes_since_includes_writes_from_an_older_transaction(
         "kind": PageKind.DOC,
         "level_rank": 0,
     }
-    legacy = Page(title="Legacy update", updated_at=since, **fields)
-    older = Page(title="Older legacy update", updated_at=started, **fields)
+    legacy = Page(title="Legacy update", created_at=started, updated_at=since, **fields)
+    older = Page(title="Older legacy update", created_at=started, updated_at=started, **fields)
     db.add_all([legacy, older])
     await db.commit()
     await db.execute(
-        text("UPDATE pages SET change_at = NULL WHERE id IN (:legacy, :older)"),
+        text(
+            "UPDATE pages SET change_at = NULL, created_change_at = NULL "
+            "WHERE id IN (:legacy, :older)"
+        ),
         {"legacy": legacy.id, "older": older.id},
     )
     await db.commit()
@@ -435,15 +450,38 @@ async def test_recent_changes_since_includes_writes_from_an_older_transaction(
     _, credential = await api.token(world.editor)
     async with connect(credential["token"]) as client:
         options = {"project_id": world.general, "kinds": ["source", "doc"]}
-        initial = await ok(client, "recent_changes", since=since.isoformat(), **options)
-        assert {entry["id"] for entry in initial.data["changes"]} == {
-            str(new_note.id),
-            str(legacy.id),
-        }
-        repeated = await ok(
-            client, "recent_changes", checkpoint=initial.data["checkpoint"], **options
-        )
+        start = {"since": since.isoformat(), **options}
+        first = await ok(client, "recent_changes", **start, limit=1)
+        [late] = first.data["changes"]
+        assert (late["id"], late["change"]) == (str(new_note.id), "created")
+        assert datetime.fromisoformat(late["at"]) == new_note.change_at
+        cursor = first.data["next_cursor"]
+        assert datetime.fromisoformat(cursor.split("|")[0]) == new_note.change_at
+        last = await ok(client, "recent_changes", **start, cursor=cursor)
+        assert [
+            (entry["id"], entry["change"], datetime.fromisoformat(entry["at"]))
+            for entry in last.data["changes"]
+        ] == [
+            (str(earlier.id), "created", earlier.change_at),
+            (str(legacy.id), "updated", since),
+        ]
+        assert datetime.fromisoformat(last.data["changes"][1]["updated_at"]) == since
+        compact = await ok(client, "recent_changes", **start, compact=True)
+        assert [
+            (row[0], row[4], datetime.fromisoformat(row[3])) for row in compact.data["changes"]
+        ] == [
+            (str(new_note.id), "created", new_note.change_at),
+            (str(earlier.id), "created", earlier.change_at),
+            (str(legacy.id), "updated", since),
+        ]
+        repeated = await ok(client, "recent_changes", checkpoint=last.data["checkpoint"], **options)
         assert repeated.data["changes"] == []
+
+        created_at = new_note.created_change_at
+        await memory.update_item(db, world.editor.principal, new_note.id, {"body": "Edited note"})
+        await db.commit()
+        await db.refresh(new_note)
+        assert new_note.created_change_at == created_at < new_note.change_at
 
 
 async def test_recent_changes_ignores_unchanged_connector_resyncs(
@@ -451,7 +489,10 @@ async def test_recent_changes_ignores_unchanged_connector_resyncs(
 ) -> None:
     connector = Connection(db, world.general, level_rank=0)
     since = datetime.now(UTC)
-    source = (await connector.upsert("issue-1", body="same", seen_at=since)).item
+    source = (await connector.upsert("issue-1", body="same", updated_at=since, seen_at=since)).item
+    await db.refresh(source)
+    publication = (source.updated_at, source.change_at, source.change_seq)
+    await db.commit()
     _, credential = await api.token(world.editor)
     async with connect(credential["token"]) as client:
         options = {"project_id": world.general, "kinds": ["source"]}
@@ -461,9 +502,13 @@ async def test_recent_changes_ignores_unchanged_connector_resyncs(
         ]
 
         next_sync = since + timedelta(hours=1)
-        await connector.upsert("issue-1", body="same", seen_at=next_sync)
+        result = await connector.upsert(
+            "issue-1", body="same", updated_at=next_sync, seen_at=next_sync
+        )
+        assert result.outcome is memory.UpsertOutcome.UNCHANGED
         await db.refresh(source)
-        assert source.last_seen_at == next_sync
+        assert source.source_updated_at == source.last_seen_at == next_sync
+        assert (source.updated_at, source.change_at, source.change_seq) == publication
         await db.commit()
         unchanged = await ok(
             client, "recent_changes", checkpoint=initial.data["checkpoint"], **options

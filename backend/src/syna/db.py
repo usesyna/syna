@@ -50,11 +50,12 @@ class UpdatedAtMixin:
 
 
 class ChangeSequence:
-    """Positions and publication time for the recent changes feed."""
+    """Positions and publication times for the recent changes feed."""
 
     change_seq: Mapped[int | None] = mapped_column(BigInteger, index=True)
     created_change_seq: Mapped[int | None] = mapped_column(BigInteger)
     change_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_change_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 def string_enum(enum_cls: type[enum.StrEnum], name: str, length: int = 16) -> Enum:
