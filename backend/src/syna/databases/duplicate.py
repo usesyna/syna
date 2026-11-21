@@ -68,6 +68,8 @@ async def copy_database(
         level_rank=source.page.level_rank,
         full_width=source.page.full_width,
     )
+    page.show_subpages = source.page.show_subpages
+    page.show_backlinks = source.page.show_backlinks
     database = Database(
         id=page.id,
         description=source.database.description,
@@ -147,6 +149,9 @@ async def _copy_rows(
             level_rank=row_page.level_rank,
             full_width=row_page.full_width,
         )
+        copy = await session.get_one(Page, row_id)
+        copy.show_subpages = row_page.show_subpages
+        copy.show_backlinks = row_page.show_backlinks
         copied[row_page.id] = row_id
     return copied
 

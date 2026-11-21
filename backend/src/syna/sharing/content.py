@@ -47,15 +47,17 @@ from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import urlsplit
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from syna.auth.models import User
 from syna.pages import document
+from syna.pages.display import inherited_value
 from syna.pages.markdown import CALLOUT, CALLOUT_TONES
 from syna.pages.models import Page, PageKind
 from syna.storage.models import Attachment
+from syna.workspaces.models import Project, Workspace
 
 # A link never serves more pages than this.
 MAX_PAGES = 500
@@ -406,8 +408,8 @@ async def publication(
         Page.title,
         Page.kind,
         Page.position,
-        Page.full_width,
-        Page.show_subpages,
+        func.coalesce(Page.full_width, inherited_value("full_width")),
+        func.coalesce(Page.show_subpages, inherited_value("show_subpages")),
         Page.cover_attachment_id,
         Page.cover_token,
         Page.cover_offset,
@@ -434,7 +436,12 @@ async def publication(
         )
     rows = (
         await session.execute(
-            select(*columns).where(Page.id.in_(select(tree.c.id))).limit(MAX_PAGES)
+            select(*columns)
+            .select_from(Page)
+            .join(Project, Project.id == Page.project_id)
+            .join(Workspace, Workspace.id == Page.workspace_id)
+            .where(Page.id.in_(select(tree.c.id)))
+            .limit(MAX_PAGES)
         )
     ).all()
     if not any(row.id == page_id for row in rows):

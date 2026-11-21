@@ -99,7 +99,10 @@
     "conversationPublic": "{{actor}} made {{name}} public",
     "conversationOutOfMemory": "{{actor}} kept {{name}} out of the memory",
     "conversationInMemory": "{{actor}} let the memory learn from {{name}}",
-    "unknown": "{{actor}} made a change ({{action}})"
+    "unknown": "{{actor}} made a change ({{action}})",
+    "workspacePageDisplay": "{{actor}} changed the workspace page defaults",
+    "projectPageDisplay": "{{actor}} changed the project page defaults",
+    "pageDisplay": "{{actor}} changed the page display settings"
   },
   "actions": {
     "member_change_role": "Role changed",
@@ -141,7 +144,10 @@
     "conversation_create": "Channel created",
     "conversation_change_level": "Channel level changed",
     "conversation_change_visibility": "Channel made private or public",
-    "conversation_archive": "Channel archived"
+    "conversation_archive": "Channel archived",
+    "workspace_change_page_display": "Workspace page defaults changed",
+    "project_change_page_display": "Project page defaults changed",
+    "page_change_display": "Page display settings changed"
   },
   "log": {
     "filters": "Filters",

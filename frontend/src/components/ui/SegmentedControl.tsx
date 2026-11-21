@@ -15,6 +15,7 @@ interface SegmentedControlProps<T extends string> {
   /** Names the group for assistive technology. */
   label: string
   className?: string
+  disabled?: boolean
 }
 
 export function SegmentedControl<T extends string>({
@@ -23,10 +24,12 @@ export function SegmentedControl<T extends string>({
   onValueChange,
   label,
   className,
+  disabled,
 }: SegmentedControlProps<T>) {
   return (
     <ToggleGroup.Root
       type="single"
+      disabled={disabled}
       aria-label={label}
       value={value}
       // A segmented control always has one option selected: ignore deselection.
@@ -45,7 +48,7 @@ export function SegmentedControl<T extends string>({
           className={cn(
             'inline-flex h-6 cursor-pointer items-center gap-1 rounded-sm px-2 text-xs font-semibold text-fg-muted',
             'transition-[background-color,color,box-shadow] duration-(--duration-fast) ease-out hover:text-fg',
-            'focus-visible:shadow-focus focus-visible:outline-none',
+            'focus-visible:shadow-focus focus-visible:outline-none disabled:cursor-default',
             'data-[state=on]:bg-raised data-[state=on]:text-fg data-[state=on]:shadow-[var(--shadow-control),inset_0_0_0_1px_var(--glass-divider)]',
           )}
         >

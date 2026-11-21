@@ -217,13 +217,39 @@
     "random": "Random"
   },
   "width": {
-    "full": "Full width",
     "failed": "The width couldn't be changed. Try again."
   },
-  "sections": {
-    "showSubpages": "Show sub-pages",
-    "showBacklinks": "Show backlinks",
-    "failed": "The change couldn't be saved. Try again."
+  "display": {
+    "title": "How this page opens",
+    "from": {
+      "project": "from the project",
+      "workspace": "from the workspace"
+    },
+    "fromNamedProject": "from the {{name}} project",
+    "inheritedDetail": "{{value}}, {{origin}}",
+    "reset": "Return to default",
+    "failed": "The display setting couldn’t be saved. Try again.",
+    "full_width": {
+      "label": "Width",
+      "true": "Wide",
+      "false": "Narrow",
+      "default": "Default",
+      "inherited": "Default · {{value}}"
+    },
+    "show_subpages": {
+      "label": "Sub-pages",
+      "true": "Show",
+      "false": "Hide",
+      "default": "Default",
+      "inherited": "Default · {{value}}"
+    },
+    "show_backlinks": {
+      "label": "Backlinks",
+      "true": "Show",
+      "false": "Hide",
+      "default": "Default",
+      "inherited": "Default · {{value}}"
+    }
   },
   "subpages": {
     "title": "Sub-pages"

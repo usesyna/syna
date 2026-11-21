@@ -1,4 +1,3 @@
-import { useQueryClient } from '@tanstack/react-query'
 import { Ellipsis, FolderInput, History, ImagePlus, SmilePlus, Trash2 } from 'lucide-react'
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
@@ -36,7 +35,7 @@ import { cn } from '@/lib/cn'
 import { paths } from '@/lib/paths'
 import { useToast } from '@/lib/toast'
 import { PHONE, useMediaQuery } from '@/lib/useMediaQuery'
-import { pageKeys, usePage, useRestorePage, useUpdatePage } from '../api'
+import { usePage, useRestorePage, useUpdatePage } from '../api'
 import type { PageOut } from '../api'
 import { EmbeddedList } from '@/features/embeds/EmbeddedList'
 import { PageReferencesProvider } from '../editor/references'
@@ -50,11 +49,10 @@ import { MoveDialog } from '../tree/MoveDialog'
 import { usePageActions } from '../usePageActions'
 import { DuplicateItems } from '../DuplicateItems'
 import { CoverPicker, PageCover } from './Cover'
-import { FullWidthItem } from './FullWidthItem'
+import { PageDisplayMenu } from './PageDisplayMenu'
 import { LevelControl } from './LevelControl'
 import { NoAccessNotice, RefusedNotice, SignedOutNotice, TrashedNotice } from './PageNotices'
 import { PageSections } from './PageSections'
-import { BacklinksItem, SubpagesItem } from './SectionItems'
 import { SyncIndicator } from './SyncIndicator'
 import { hasPendingWork, isStopped } from './syncStatus'
 import { uploadAttachment } from './upload'
@@ -74,8 +72,6 @@ const RowPageProperties = lazy(() =>
 )
 
 /** The settings of the page that the switches of its menu change. */
-type SwitchField = 'full_width' | 'show_subpages' | 'show_backlinks'
-
 // Picks up renames, level changes and trashing by other people.
 const REFRESH_MS = 20_000
 const TRASH_DAYS = 30
@@ -162,25 +158,7 @@ function PageView({
           notify({ tone: 'error', title: t('rename.failed'), description: errorMessage(error) }),
       },
     )
-  const queryClient = useQueryClient()
-  // The width of the page is the editors' choice; on a phone there is nothing to choose.
   const phone = useMediaQuery(PHONE)
-  // What the server refused to change among the switches of the menu, said under that row.
-  const [refused, setRefused] = useState<SwitchField | null>(null)
-  const setSwitch = (field: SwitchField, next: boolean) => {
-    setRefused(null)
-    update.mutate(
-      { pageId: page.id, [field]: next },
-      {
-        onError: () => {
-          queryClient.setQueryData<PageOut>(pageKeys.page(page.id), (current) =>
-            current ? { ...current, [field]: !next } : current,
-          )
-          setRefused(field)
-        },
-      },
-    )
-  }
   const controlsRef = useRef<EditorControls | null>(null)
   // Enter in the title before the editor has loaded still lands in the text.
   // Enter in the title before the text was ready: what was typed since, for the text.
@@ -338,7 +316,7 @@ function PageView({
           />
         )}
         {
-          <DropdownMenu onOpenChange={() => setRefused(null)}>
+          <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <IconButton label={tCommon('page.actions')} icon={<Ellipsis aria-hidden />} />
             </DropdownMenuTrigger>
@@ -375,23 +353,7 @@ function PageView({
               {canEdit ? (
                 <>
                   <DropdownMenuSeparator />
-                  {phone ? null : (
-                    <FullWidthItem
-                      checked={page.full_width}
-                      onCheckedChange={(next) => setSwitch('full_width', next)}
-                      failed={refused === 'full_width'}
-                    />
-                  )}
-                  <SubpagesItem
-                    checked={page.show_subpages}
-                    onCheckedChange={(next) => setSwitch('show_subpages', next)}
-                    failed={refused === 'show_subpages'}
-                  />
-                  <BacklinksItem
-                    checked={page.show_backlinks}
-                    onCheckedChange={(next) => setSwitch('show_backlinks', next)}
-                    failed={refused === 'show_backlinks'}
-                  />
+                  <PageDisplayMenu page={page} projectName={project.name} showWidth={!phone} />
                   <DropdownMenuSeparator />
                   {closed ? null : (
                     <DropdownMenuItem

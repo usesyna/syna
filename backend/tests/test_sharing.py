@@ -615,7 +615,19 @@ async def test_the_public_page_carries_the_width_of_the_page(
     await world.editor.client.patch(f"/pages/{root['id']}", json={"full_width": True})
     assert (await read(anonymous, token)).json()["full_width"] is True
     assert (await read(anonymous, token, f"/pages/{child['id']}")).json()["full_width"] is False
-    # Changing the width does not stop the link.
+    changed = await world.owner.client.patch(
+        f"/workspaces/{world.acme}", json={"page_display": {"full_width": True}}
+    )
+    assert changed.status_code == 200, changed.text
+    assert (await read(anonymous, token, f"/pages/{child['id']}")).json()["full_width"] is True
+    changed = await world.owner.client.patch(
+        f"/projects/{world.general}", json={"page_display": {"full_width": False}}
+    )
+    assert changed.status_code == 200, changed.text
+    assert (await read(anonymous, token)).json()["full_width"] is True
+    assert (await read(anonymous, token, f"/pages/{child['id']}")).json()["full_width"] is False
+    await world.editor.client.patch(f"/pages/{root['id']}", json={"full_width": None})
+    assert (await read(anonymous, token)).json()["full_width"] is False
     assert (await state(world.editor, root["id"]))["published"] is True
 
 
@@ -632,7 +644,14 @@ async def test_the_public_page_carries_whether_it_lists_its_sub_pages(
         True,
         ["Root", "Child"],
     )
-    await world.editor.client.patch(f"/pages/{root['id']}", json={"show_subpages": False})
+    changed = await world.owner.client.patch(
+        f"/projects/{world.general}", json={"page_display": {"show_subpages": False}}
+    )
+    assert changed.status_code == 200, changed.text
+    assert (await read(anonymous, token)).json()["show_subpages"] is False
+    await world.editor.client.patch(f"/pages/{root['id']}", json={"show_subpages": True})
+    assert (await read(anonymous, token)).json()["show_subpages"] is True
+    await world.editor.client.patch(f"/pages/{root['id']}", json={"show_subpages": None})
     assert (await read(anonymous, token)).json()["show_subpages"] is False
     # Hiding the backlinks of the page tells nothing to the link: it never lists them.
     await world.editor.client.patch(f"/pages/{root['id']}", json={"show_backlinks": False})

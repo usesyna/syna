@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Me, Workspace } from '@/api/hooks'
@@ -8,6 +9,8 @@ import { TooltipProvider } from '@/components/ui/Tooltip'
 import i18n from '@/i18n'
 import { ShellPageContext } from '@/features/shell/WorkspaceContext'
 import type { ShellPageValue } from '@/features/shell/WorkspaceContext'
+import { WorkspacePagesSettingsPage } from '../PageDisplaySettings'
+import { ProjectSettingsFrame } from './pages'
 import { SettingsShell } from './SettingsShell'
 
 const members = [
@@ -48,21 +51,43 @@ function renderShell(path: string, role: Workspace['role']) {
     role,
     kind: 'company',
     icon: null,
+    page_display: { full_width: false, show_subpages: true, show_backlinks: true },
   } as Workspace
+  const handbook = {
+    id: 'p1',
+    workspace_id: acme.id,
+    name: 'Handbook',
+    slug: 'handbook',
+    visibility: 'workspace',
+    default_level_rank: 0,
+    fact_review_mode: 'auto',
+    is_default: false,
+    role,
+    page_display: { full_width: true, show_subpages: null, show_backlinks: null },
+  }
   const asked: string[] = []
+  const writes: unknown[] = []
   vi.stubGlobal(
     'fetch',
-    vi.fn<typeof fetch>().mockImplementation((input) => {
-      const url = new URL((input as Request).url)
+    vi.fn<typeof fetch>().mockImplementation(async (input) => {
+      const request = input as Request
+      const url = new URL(request.url)
       asked.push(url.pathname)
-      const body = url.pathname.endsWith('/members')
-        ? members
-        : url.pathname.endsWith('/rules')
-          ? rules
-          : []
-      return Promise.resolve(
-        new Response(JSON.stringify(body), { headers: { 'Content-Type': 'application/json' } }),
-      )
+      let body: unknown = []
+      if (request.method === 'PATCH') {
+        const patch = await request.json()
+        writes.push(patch)
+        body = { ...acme, page_display: { ...acme.page_display, ...patch.page_display } }
+      } else if (url.pathname.endsWith('/members')) {
+        body = members
+      } else if (url.pathname.endsWith('/rules')) {
+        body = rules
+      } else if (url.pathname.endsWith('/projects')) {
+        body = [handbook]
+      } else if (url.pathname.endsWith('/page-display-overrides')) {
+        body = { total: 0, pages: [] }
+      }
+      return new Response(JSON.stringify(body), { headers: { 'Content-Type': 'application/json' } })
     }),
   )
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -83,6 +108,8 @@ function renderShell(path: string, role: Workspace['role']) {
         children: [
           { path: 'w/:ws/general', element: <p>The general settings to change</p> },
           { path: 'w/:ws/access', element: <p>The access overview</p> },
+          { path: 'w/:ws/pages', element: <WorkspacePagesSettingsPage /> },
+          { path: 'w/:ws/p/:project', element: <ProjectSettingsFrame /> },
         ],
       },
     ],
@@ -97,7 +124,7 @@ function renderShell(path: string, role: Workspace['role']) {
       </ShellPageContext.Provider>
     </QueryClientProvider>,
   )
-  return asked
+  return { asked, writes }
 }
 
 describe('a page of Settings the person cannot change', () => {
@@ -108,7 +135,7 @@ describe('a page of Settings the person cannot change', () => {
   afterEach(() => vi.unstubAllGlobals())
 
   it('shows a member the rules that apply to them, read-only, with whom to ask', async () => {
-    const asked = renderShell('/settings/w/acme/general', 'editor')
+    const { asked } = renderShell('/settings/w/acme/general', 'editor')
     expect(
       await screen.findByText('You can see these settings, not change them.'),
     ).toBeInTheDocument()
@@ -121,8 +148,36 @@ describe('a page of Settings the person cannot change', () => {
     expect(asked).not.toContain('/api/v1/workspaces/w1/settings')
   })
 
+  it('saves a workspace page setting and shows the project defaults list', async () => {
+    const { writes } = renderShell('/settings/w/acme/pages', 'admin')
+    const user = userEvent.setup()
+    const width = within(await screen.findByRole('radiogroup', { name: 'Width' }))
+    expect(width.getByRole('radio', { name: 'Narrow' })).toBeChecked()
+    await user.click(width.getByRole('radio', { name: 'Wide' }))
+    expect(await width.findByRole('radio', { name: 'Wide', checked: true })).toBeVisible()
+    expect(writes).toEqual([{ page_display: { full_width: true } }])
+    expect(await screen.findByRole('link', { name: /Handbook.*Width · Wide/ })).toHaveAttribute(
+      'href',
+      '/settings/w/acme/p/handbook#page-display',
+    )
+  })
+
+  it('shows an editor the workspace and project defaults as read-only values', async () => {
+    const { writes } = renderShell('/settings/w/acme/pages', 'editor')
+    const user = userEvent.setup()
+    expect(await screen.findByRole('heading', { name: 'Pages', level: 1 })).toBeVisible()
+    expect(screen.getByText('Read only', { exact: true })).toBeVisible()
+    expect(screen.queryByRole('radiogroup', { name: 'Width' })).not.toBeInTheDocument()
+    await user.click(await screen.findByRole('link', { name: /Handbook.*Width · Wide/ }))
+    const pages = within(await screen.findByRole('region', { name: 'Pages' }))
+    expect(pages.getByText('Wide', { exact: true })).toBeVisible()
+    expect(pages.getAllByText('Same as Acme · show', { exact: true })).toHaveLength(2)
+    expect(pages.queryByRole('radiogroup')).not.toBeInTheDocument()
+    expect(writes).toEqual([])
+  })
+
   it('shows who decides a page a member may not open, without loading it', async () => {
-    const asked = renderShell('/settings/w/acme/access', 'viewer')
+    const { asked } = renderShell('/settings/w/acme/access', 'viewer')
     expect(
       await screen.findByText('Only the owners and admins of Acme open this page.'),
     ).toBeInTheDocument()
@@ -140,7 +195,7 @@ describe('a page of Settings the person cannot change', () => {
   })
 
   it('shows a guest only who decides, and nothing of the members', async () => {
-    const asked = renderShell('/settings/w/acme/general', 'guest')
+    const { asked } = renderShell('/settings/w/acme/general', 'guest')
     expect(
       await screen.findByText('As a guest, you see only who decides the rules of Acme.'),
     ).toBeInTheDocument()

@@ -133,6 +133,8 @@ export function describeEvent(
       return t('events.jobRetry', { actor })
     case 'workspace.create':
       return t('events.workspaceCreate', { actor, name: text(meta.name) })
+    case 'workspace.change_page_display':
+      return t('events.workspacePageDisplay', { actor })
     case 'workspace.update': {
       const name = change(meta, 'name')
       if (name)
@@ -191,6 +193,8 @@ export function describeEvent(
       return meta.to === 'private'
         ? t('events.projectPrivate', { actor, name: text(meta.name) })
         : t('events.projectOpen', { actor, name: text(meta.name) })
+    case 'project.change_page_display':
+      return t('events.projectPageDisplay', { actor })
     case 'project.change_default_level':
       return t('events.projectLevel', {
         actor,
@@ -261,6 +265,8 @@ export function describeEvent(
       return t('events.pageCreate', { actor, project: project(meta.project_id) })
     case 'page.rename':
       return t('events.pageRename', { actor })
+    case 'page.change_display':
+      return t('events.pageDisplay', { actor })
     case 'page.change_cover':
       return t('events.pageCover', { actor })
     case 'page.move':
@@ -295,6 +301,7 @@ export const WORKSPACE_ACTIONS = [
   'project.rename',
   'project.change_visibility',
   'project.change_default_level',
+  'project.change_page_display',
   'project.change_fact_review_mode',
   'project_member.add',
   'project_member.change_role',
@@ -303,6 +310,7 @@ export const WORKSPACE_ACTIONS = [
   'level.update',
   'workspace.update',
   'workspace.change_settings',
+  'workspace.change_page_display',
   'workspace.change_models',
   'token.create',
   'token.revoke',
@@ -311,6 +319,7 @@ export const WORKSPACE_ACTIONS = [
   'conversation.change_visibility',
   'conversation.archive',
   'page.change_level',
+  'page.change_display',
   'page.trash',
   'page.purge',
 ] as const

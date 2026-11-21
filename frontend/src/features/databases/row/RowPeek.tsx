@@ -15,15 +15,15 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/DropdownMenu'
 import { Skeleton } from '@/components/ui/Skeleton'
-import { pageKeys, usePage, useUpdatePage } from '@/features/pages/api'
-import type { PageOut } from '@/features/pages/api'
+import { usePage, useUpdatePage } from '@/features/pages/api'
 import { DockedPanel } from '@/features/shell/DockedPanel'
 import { PageReferencesProvider } from '@/features/pages/editor/references'
 import type { EditorControls } from '@/features/pages/editor/types'
 import { IconPicker } from '@/features/pages/IconPicker'
 import { LevelControl } from '@/features/pages/page/LevelControl'
-import { PageSubpages } from '@/features/pages/page/PageSections'
-import { SubpagesItem } from '@/features/pages/page/SectionItems'
+import { PageDisplayMenu } from '@/features/pages/page/PageDisplayMenu'
+import { PageSections } from '@/features/pages/page/PageSections'
+import { useProjectScope } from '@/features/projects/scope'
 import { SyncIndicator } from '@/features/pages/page/SyncIndicator'
 import type { SyncStatus } from '@/features/pages/page/syncStatus'
 import { TitleField } from '@/features/pages/page/TitleField'
@@ -49,22 +49,7 @@ export function RowPeek({ rowId, onClose }: { rowId: string; onClose: () => void
   const row = useRow(rowId)
   const page = usePage(rowId)
   const updatePage = useUpdatePage()
-  // The server refusing the switch is said under its row; the page goes back to what it was.
-  const [subpagesRefused, setSubpagesRefused] = useState(false)
-  const setShowSubpages = (next: boolean) => {
-    setSubpagesRefused(false)
-    updatePage.mutate(
-      { pageId: rowId, show_subpages: next },
-      {
-        onError: () => {
-          queryClient.setQueryData<PageOut>(pageKeys.page(rowId), (current) =>
-            current ? { ...current, show_subpages: !next } : current,
-          )
-          setSubpagesRefused(true)
-        },
-      },
-    )
-  }
+  const project = useProjectScope()
   const controlsRef = useRef<EditorControls | null>(null)
   // Enter in the title before the editor has loaded still lands in the text.
   const focusWhenReady = useRef(false)
@@ -150,17 +135,13 @@ export function RowPeek({ rowId, onClose }: { rowId: string; onClose: () => void
           {page.data && workspace.kind !== 'personal' ? (
             <LevelControl workspace={workspace} page={page.data} canChange={editable} />
           ) : null}
-          {editable && row.data ? (
-            <DropdownMenu onOpenChange={() => setSubpagesRefused(false)}>
+          {editable && page.data && row.data ? (
+            <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <IconButton label={t('row.actions')} icon={<Ellipsis aria-hidden />} />
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
-                <SubpagesItem
-                  checked={page.data?.show_subpages ?? true}
-                  onCheckedChange={setShowSubpages}
-                  failed={subpagesRefused}
-                />
+                <PageDisplayMenu page={page.data} projectName={project?.name} showWidth={false} />
                 <DropdownMenuSeparator />
                 <DropdownMenuItem
                   icon={<Copy aria-hidden />}
@@ -253,12 +234,7 @@ export function RowPeek({ rowId, onClose }: { rowId: string; onClose: () => void
                   </div>
                 </Suspense>
               </PageReferencesProvider>
-              {page.data.show_subpages ? (
-                // Nothing to show leaves nothing behind: no rule, no room.
-                <div className="mt-12 grid empty:hidden">
-                  <PageSubpages workspace={workspace} page={page.data} />
-                </div>
-              ) : null}
+              <PageSections workspace={workspace} page={page.data} />
             </>
           )}
         </div>

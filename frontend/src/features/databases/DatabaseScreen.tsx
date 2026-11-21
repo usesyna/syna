@@ -11,7 +11,6 @@ import {
 } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocation, useNavigate, useSearchParams } from 'react-router'
-import { useQueryClient } from '@tanstack/react-query'
 import { isApiError } from '@/api/client'
 import { useMe } from '@/api/hooks'
 import type { Project, Workspace } from '@/api/hooks'
@@ -26,11 +25,11 @@ import {
 } from '@/components/ui/DropdownMenu'
 import { iconSm } from '@/components/ui/icon'
 import { Skeleton } from '@/components/ui/Skeleton'
-import { pageKeys, useUpdatePage } from '@/features/pages/api'
 import type { PageOut } from '@/features/pages/api'
 import { DuplicateItems } from '@/features/pages/DuplicateItems'
 import { IconPicker } from '@/features/pages/IconPicker'
-import { FullWidthItem } from '@/features/pages/page/FullWidthItem'
+import { PageDisplayMenu } from '@/features/pages/page/PageDisplayMenu'
+import { PageSections } from '@/features/pages/page/PageSections'
 import { LevelControl } from '@/features/pages/page/LevelControl'
 import { pagePaths } from '@/features/pages/paths'
 import { canEdit as roleCanEdit } from '@/features/pages/roles'
@@ -112,23 +111,6 @@ function DatabaseView({
   const pageActions = usePageActions(workspace, project)
   // The width of the page is the editors' choice, as for any page; a phone has nothing to choose.
   const phoneScreen = useMediaQuery(PHONE)
-  const queryClient = useQueryClient()
-  const updatePage = useUpdatePage()
-  const [widthFailed, setWidthFailed] = useState(false)
-  const setFullWidth = (next: boolean) => {
-    setWidthFailed(false)
-    updatePage.mutate(
-      { pageId: page.id, full_width: next },
-      {
-        onError: () => {
-          queryClient.setQueryData<PageOut>(pageKeys.page(page.id), (current) =>
-            current ? { ...current, full_width: !next } : current,
-          )
-          setWidthFailed(true)
-        },
-      },
-    )
-  }
   const column = page.full_width ? 'max-w-full' : 'max-w-6xl'
   const [params, setParams] = useSearchParams()
   const phone = !useMediaQuery('(min-width: 40rem)')
@@ -339,7 +321,7 @@ function DatabaseView({
             </TopBarSlot>
           )}
           <TopBarSlot slot="actions">
-            <DropdownMenu onOpenChange={() => setWidthFailed(false)}>
+            <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <IconButton label={t('database.actions')} icon={<Ellipsis aria-hidden />} />
               </DropdownMenuTrigger>
@@ -352,12 +334,12 @@ function DatabaseView({
                   setIconOpen(true)
                 }}
               >
-                {canEdit && !phoneScreen ? (
+                {canEdit ? (
                   <>
-                    <FullWidthItem
-                      checked={page.full_width}
-                      onCheckedChange={setFullWidth}
-                      failed={widthFailed}
+                    <PageDisplayMenu
+                      page={page}
+                      projectName={project.name}
+                      showWidth={!phoneScreen}
                     />
                     <DropdownMenuSeparator />
                   </>
@@ -435,6 +417,9 @@ function DatabaseView({
             </div>
             <div className={cn('mx-auto pb-24 sm:px-12', column)}>
               <LayoutBody scroller={scroller} layout={view.layout} />
+              <div className="sticky left-0 px-4 sm:px-0">
+                <PageSections workspace={workspace} page={page} />
+              </div>
             </div>
           </div>
 

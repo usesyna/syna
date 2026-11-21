@@ -50,6 +50,12 @@ const rowPage = (over: Partial<PageOut> = {}) =>
     trashed_at: null,
     show_subpages: true,
     show_backlinks: false,
+    display_defaults: {
+      full_width: { value: true, source: 'workspace' },
+      show_subpages: { value: true, source: 'project' },
+      show_backlinks: { value: false, source: 'workspace' },
+    },
+    display_overrides: { full_width: null, show_subpages: null, show_backlinks: null },
     ...over,
   }) as PageOut
 
@@ -130,19 +136,40 @@ describe('the sub-pages of a row peeked beside its view', () => {
     expect(screen.queryByRole('button', { name: /Sub-pages/ })).toBeNull()
   })
 
-  it('offers editors the switch in the actions menu', async () => {
-    patch.mockResolvedValue({ data: rowPage({ show_subpages: false }), response: { ok: true } })
+  it('shows where a row setting comes from and lets an editor override and reset it', async () => {
+    const initial = rowPage()
+    const hidden = rowPage({
+      show_subpages: false,
+      display_overrides: { ...initial.display_overrides, show_subpages: false },
+    })
+    patch
+      .mockResolvedValueOnce({ data: hidden, response: { ok: true } })
+      .mockResolvedValueOnce({ data: initial, response: { ok: true } })
     const user = userEvent.setup()
-    setup(rowPage(), [child()])
-    await user.click(await screen.findByRole('button', { name: 'Row actions' }))
-    const item = screen.getByRole('menuitemcheckbox', { name: 'Show sub-pages' })
-    expect(item).toHaveAttribute('aria-checked', 'true')
-    await user.click(item)
-    await waitFor(() => expect(patch).toHaveBeenCalled())
+    setup(initial, [child()])
+    const actions = await screen.findByRole('button', { name: 'Row actions' })
+    await user.click(actions)
+    expect(screen.queryByRole('menuitem', { name: /^Width/ })).not.toBeInTheDocument()
+    const subpages = screen.getByRole('menuitem', { name: 'Sub-pages, Default · show' })
+    subpages.focus()
+    await user.keyboard('{ArrowRight}')
+    expect(
+      screen.getByRole('menuitemradio', { name: /Default, Show, from the project/ }),
+    ).toHaveAttribute('aria-checked', 'true')
+    await user.click(screen.getByRole('menuitemradio', { name: 'Hide' }))
+    await waitFor(() => expect(patch).toHaveBeenCalledTimes(1))
     expect(patch.mock.calls[0]?.[1]).toMatchObject({ body: { show_subpages: false } })
+
+    await user.click(actions)
+    const override = await screen.findByRole('menuitem', { name: 'Sub-pages, Hide' })
+    override.focus()
+    await user.keyboard('{ArrowRight}')
+    await user.click(screen.getByRole('menuitem', { name: 'Return to default' }))
+    await waitFor(() => expect(patch).toHaveBeenCalledTimes(2))
+    expect(patch.mock.calls[1]?.[1]).toMatchObject({ body: { show_subpages: null } })
   })
 
-  it('has no switch for a reader who cannot edit', async () => {
+  it('has no display menu for a reader who cannot edit', async () => {
     setup(rowPage({ role: 'viewer' }), [child()])
     await screen.findByRole('region', { name: 'Sub-pages1' })
     expect(screen.queryByRole('button', { name: 'Row actions' })).toBeNull()

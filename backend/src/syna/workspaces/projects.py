@@ -93,6 +93,7 @@ async def update_project(
         fact_review_mode=payload.fact_review_mode,
         icon=payload.icon,
         icon_set="icon" in payload.model_fields_set,
+        page_display=payload.page_display,
         confirm_widening=payload.confirm_widening,
         dry_run=payload.dry_run,
         principal=principal,

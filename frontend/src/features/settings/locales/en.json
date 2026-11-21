@@ -334,6 +334,33 @@
     "title": "Data",
     "lead": "What the workspace keeps, and how to take it with you."
   },
+  "pageDisplay": {
+    "opening": "How a page opens",
+    "autosave": "Changes save automatically",
+    "full_width": {
+      "label": "Width",
+      "help": "Narrow is easier to read. Wide leaves more room for tables, columns, and boards."
+    },
+    "show_subpages": {
+      "label": "Sub-pages at the bottom",
+      "help": "Lists the pages under this one below the content."
+    },
+    "show_backlinks": {
+      "label": "Backlinks at the bottom",
+      "help": "Lists pages that link here below the sub-pages."
+    },
+    "existing": "Existing pages keep any choices that differ from these starting defaults. Each page can change them from its “…” menu.",
+    "different": "Who chooses differently",
+    "projectList": "Projects with their own defaults for their pages.",
+    "noProjects": "All projects follow the workspace defaults.",
+    "projectLead": "How pages open in {{name}}. Each page can choose its own settings from its “…” menu.",
+    "inherit": "Same as {{name}}",
+    "inheritedValue": "{{inherit}} · {{value}}",
+    "projectValue": "{{field}} · {{value}}",
+    "pageCount_one": "{{count}} page with its own display settings",
+    "pageCount_other": "{{count}} pages with their own display settings",
+    "more": "Show more pages"
+  },
   "shell": {
     "title": "Settings",
     "back": "Back to {{name}}",
@@ -380,6 +407,7 @@
       "access": "Who sees what",
       "levels": "Confidentiality levels",
       "models": "Models and usage",
+      "pages": "Pages",
       "sharing": "Pages on the web",
       "data": "Data and export",
       "calls": "Calls",
@@ -435,6 +463,7 @@
         "access": "Who can open which project, with which role and up to which level.",
         "levels": "People of {{name}} see content only up to their own level: the higher the level, the fewer the readers.",
         "models": "The models Syna uses in {{name}}, what may leave the server and how much they were used.",
+        "pages": "How pages open in {{name}} unless a project or page chooses a different setting.",
         "sharing": "The pages of {{name}} that anyone with the link can read.",
         "data": "What {{name}} keeps, and how to take it with you.",
         "calls": "Start a call from any conversation of {{name}} with the video service you already use.",

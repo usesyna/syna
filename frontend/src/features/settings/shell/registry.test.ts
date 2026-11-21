@@ -41,7 +41,7 @@ describe('who may change what', () => {
   it('lets owners and admins change every page of their workspace', () => {
     for (const role of ['owner', 'admin'] as const) {
       const sections = workspaceSections(workspace('acme', role))
-      expect(sections).toHaveLength(11)
+      expect(sections).toHaveLength(12)
       expect(
         sections.every((section) => workspaceAccess(workspace('acme', role), section) === 'edit'),
       ).toBe(true)
@@ -50,11 +50,12 @@ describe('who may change what', () => {
 
   it('shows a member the rules that apply to them read-only and the rest locked, never hidden', () => {
     const editor = workspace('acme', 'editor')
-    expect(workspaceSections(editor)).toHaveLength(11)
+    expect(workspaceSections(editor)).toHaveLength(12)
     expect(workspaceAccess(editor, 'general')).toBe('read')
     expect(workspaceAccess(editor, 'levels')).toBe('read')
     expect(workspaceAccess(editor, 'models')).toBe('read')
     expect(workspaceAccess(editor, 'calls')).toBe('read')
+    expect(workspaceAccess(editor, 'pages')).toBe('read')
     expect(workspaceAccess(editor, 'people')).toBe('edit')
     expect(workspaceAccess(editor, 'emoji')).toBe('edit')
     for (const section of ['access', 'sharing', 'data', 'bots', 'activity'] as const) {
@@ -71,7 +72,7 @@ describe('who may change what', () => {
 
   it('gives a personal workspace only what it has to manage', () => {
     const personal = workspace('me', 'owner', 'personal')
-    expect(workspaceSections(personal)).toEqual(['general', 'models', 'sharing', 'data'])
+    expect(workspaceSections(personal)).toEqual(['general', 'models', 'pages', 'sharing', 'data'])
     expect(showsProjects(personal)).toBe(true)
   })
 

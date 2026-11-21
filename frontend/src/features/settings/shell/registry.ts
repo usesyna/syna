@@ -30,6 +30,7 @@ export const WORKSPACE_SECTIONS: WorkspaceSection[] = [
   'access',
   'levels',
   'models',
+  'pages',
   'sharing',
   'data',
   'calls',
@@ -39,10 +40,10 @@ export const WORKSPACE_SECTIONS: WorkspaceSection[] = [
 ]
 
 /** A personal workspace has no people, roles or levels to manage, nor conversations. */
-const PERSONAL_SECTIONS: WorkspaceSection[] = ['general', 'models', 'sharing', 'data']
+const PERSONAL_SECTIONS: WorkspaceSection[] = ['general', 'models', 'pages', 'sharing', 'data']
 
 /** What a member who manages nothing reads: the rules that apply to them. */
-const READ_BY_MEMBERS: WorkspaceSection[] = ['general', 'levels', 'models', 'calls']
+const READ_BY_MEMBERS: WorkspaceSection[] = ['general', 'levels', 'models', 'calls', 'pages']
 /** What every member uses as it is: the people they work with, the emoji they may add. */
 const OPEN_TO_MEMBERS: WorkspaceSection[] = ['people', 'emoji']
 
@@ -247,6 +248,9 @@ const WORKSPACE_PAGES: Record<WorkspaceSection, PageDef> = {
       },
     ],
   },
+  pages: {
+    keywords: 'page display width subpages backlinks pagine larghezza sottopagine collegamenti',
+  },
   sharing: { keywords: 'sharing public link web publish condivisione pubblico pubblicare' },
   data: { keywords: 'data trash export backup dati cestino esporta' },
   calls: { keywords: 'calls video meetings meet jitsi chiamate riunioni' },
@@ -256,7 +260,7 @@ const WORKSPACE_PAGES: Record<WorkspaceSection, PageDef> = {
 }
 
 const PROJECT_KEYWORDS =
-  'project name icon starting level review facts progetto nome icona livello revisione fatti'
+  'project name icon starting level review facts page display width subpages backlinks progetto nome icona livello revisione fatti pagine larghezza sottopagine collegamenti'
 const PROJECT_PEOPLE_KEYWORDS = 'visibility private members visibilità privato membri'
 
 const SERVER_PAGES: Record<AdminSection, PageDef> = {

@@ -217,13 +217,39 @@
     "random": "A caso"
   },
   "width": {
-    "full": "Larghezza intera",
     "failed": "Non è stato possibile cambiare la larghezza. Riprova."
   },
-  "sections": {
-    "showSubpages": "Mostra sottopagine",
-    "showBacklinks": "Mostra collegamenti",
-    "failed": "Non è stato possibile salvare la modifica. Riprova."
+  "display": {
+    "title": "Come si apre questa pagina",
+    "from": {
+      "project": "dal progetto",
+      "workspace": "dallo spazio"
+    },
+    "fromNamedProject": "dal progetto {{name}}",
+    "inheritedDetail": "{{value}}, {{origin}}",
+    "reset": "Torna al predefinito",
+    "failed": "Non è stato possibile salvare l’impostazione. Riprova.",
+    "full_width": {
+      "label": "Larghezza",
+      "true": "Larga",
+      "false": "Stretta",
+      "default": "Predefinita",
+      "inherited": "Predefinita · {{value}}"
+    },
+    "show_subpages": {
+      "label": "Sottopagine",
+      "true": "Mostra",
+      "false": "Nascondi",
+      "default": "Predefinito",
+      "inherited": "Predefinito · {{value}}"
+    },
+    "show_backlinks": {
+      "label": "Collegamenti",
+      "true": "Mostra",
+      "false": "Nascondi",
+      "default": "Predefinito",
+      "inherited": "Predefinito · {{value}}"
+    }
   },
   "subpages": {
     "title": "Sottopagine"

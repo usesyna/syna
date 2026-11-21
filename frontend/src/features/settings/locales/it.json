@@ -334,6 +334,33 @@
     "title": "Dati",
     "lead": "Ciò che lo spazio di lavoro conserva, e come portarlo con te."
   },
+  "pageDisplay": {
+    "opening": "Come si apre una pagina",
+    "autosave": "Ogni modifica si salva da sola",
+    "full_width": {
+      "label": "Larghezza",
+      "help": "Stretta si legge meglio. Larga lascia spazio a tabelle, colonne e lavagne."
+    },
+    "show_subpages": {
+      "label": "Sottopagine in fondo",
+      "help": "L’elenco delle pagine contenute, sotto il testo."
+    },
+    "show_backlinks": {
+      "label": "Collegamenti in fondo",
+      "help": "Le pagine che portano a questa, sotto le sottopagine."
+    },
+    "existing": "Le pagine che avevano già una scelta diversa la tengono. Ognuna può cambiarla dal suo menu «…».",
+    "different": "Chi sceglie diversamente",
+    "projectList": "Progetti con una scelta loro, che vale per le loro pagine.",
+    "noProjects": "Tutti i progetti seguono i valori dello spazio.",
+    "projectLead": "Come si apre ogni pagina di {{name}}. Ogni pagina può comunque scegliere per sé dal suo menu «…».",
+    "inherit": "Come {{name}}",
+    "inheritedValue": "{{inherit}} · {{value}}",
+    "projectValue": "{{field}} · {{value}}",
+    "pageCount_one": "{{count}} pagina con una scelta tutta sua",
+    "pageCount_other": "{{count}} pagine con una scelta tutta loro",
+    "more": "Mostra altre pagine"
+  },
   "shell": {
     "title": "Impostazioni",
     "back": "Torna a {{name}}",
@@ -380,6 +407,7 @@
       "access": "Chi vede cosa",
       "levels": "Livelli di riservatezza",
       "models": "Modelli e consumi",
+      "pages": "Pagine",
       "sharing": "Pagine sul web",
       "data": "Dati ed esportazione",
       "calls": "Chiamate",
@@ -435,6 +463,7 @@
         "access": "Chi può aprire quale progetto, con quale ruolo e fino a quale livello.",
         "levels": "Le persone di {{name}} vedono i contenuti solo fino al proprio livello: più alto è il livello, meno sono i lettori.",
         "models": "I modelli che Syna usa in {{name}}, cosa può uscire dal server e quanto sono stati usati.",
+        "pages": "Come si apre ogni pagina di {{name}}, finché un progetto o la pagina stessa non scelgono diversamente.",
         "sharing": "Le pagine di {{name}} che chiunque abbia il link può leggere.",
         "data": "Ciò che {{name}} conserva, e come portarlo con te.",
         "calls": "Avvia una chiamata da qualsiasi conversazione di {{name}} con il servizio video che usate già.",

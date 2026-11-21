@@ -44,9 +44,11 @@ from syna.workspaces.schemas import (
     MemberOut,
     ProjectMemberOut,
     ProjectOut,
+    ProjectPageDisplay,
     ProjectVisibilityChange,
     Seats,
     WorkspaceOut,
+    WorkspacePageDisplay,
 )
 from syna.workspaces.settings import get_settings
 
@@ -250,6 +252,37 @@ async def list_workspaces(session: AsyncSession, principal: Principal) -> list[W
     ]
 
 
+def page_display_defaults(owner: Workspace | Project) -> dict[str, bool | None]:
+    return {
+        field: getattr(owner, f"default_{field}") for field in WorkspacePageDisplay.model_fields
+    }
+
+
+async def _update_page_display(
+    session: AsyncSession,
+    owner: Workspace | Project,
+    display: WorkspacePageDisplay | ProjectPageDisplay,
+) -> None:
+    changes = {}
+    for field, value in display.model_dump(exclude_unset=True).items():
+        column = f"default_{field}"
+        previous = getattr(owner, column)
+        if previous != value:
+            setattr(owner, column, value)
+            changes[field] = {"from": previous, "to": value}
+    if changes:
+        is_workspace = isinstance(owner, Workspace)
+        target = "workspace" if is_workspace else "project"
+        await events.emit(
+            session,
+            f"{target}.change_page_display",
+            workspace_id=owner.id if is_workspace else owner.workspace_id,
+            target_type=target,
+            target_id=owner.id,
+            metadata={"changes": changes},
+        )
+
+
 def workspace_out(workspace: Workspace, role: Role, clearance_rank: int) -> WorkspaceOut:
     from syna.messaging import calls
     from syna.workspaces import settings
@@ -263,6 +296,7 @@ def workspace_out(workspace: Workspace, role: Role, clearance_rank: int) -> Work
         role=role,
         clearance_rank=clearance_rank,
         is_sample=workspace.is_sample,
+        page_display=WorkspacePageDisplay(**page_display_defaults(workspace)),
         time_zone=get_settings(workspace).time_zone,
         index_direct_messages=(
             None if role is Role.GUEST else settings.get_settings(workspace).index_direct_messages
@@ -288,7 +322,11 @@ async def update_workspace(
     slug: str | None,
     icon: str | None = None,
     icon_set: bool = False,
+    page_display: WorkspacePageDisplay | None = None,
 ) -> None:
+    if page_display is not None:
+        await session.refresh(workspace, with_for_update=True)
+        await _update_page_display(session, workspace, page_display)
     changes = {}
     if icon_set and icon != workspace.icon:
         changes["icon"] = {"from": workspace.icon, "to": icon}
@@ -664,6 +702,7 @@ def project_out(project: Project, role: Role) -> ProjectOut:
         default_level_rank=project.default_level_rank,
         fact_review_mode=project.fact_review_mode,
         is_default=project.is_default,
+        page_display=ProjectPageDisplay(**page_display_defaults(project)),
         role=role,
     )
 
@@ -836,6 +875,7 @@ async def update_project(
     fact_review_mode: FactReviewMode | None,
     icon: str | None = None,
     icon_set: bool = False,
+    page_display: ProjectPageDisplay | None = None,
     confirm_widening: bool = False,
     dry_run: bool = False,
     principal: Principal | None = None,
@@ -912,6 +952,8 @@ async def update_project(
     if fact_review_mode is not None and fact_review_mode is not project.fact_review_mode:
         await record("project.change_fact_review_mode", project.fact_review_mode, fact_review_mode)
         project.fact_review_mode = fact_review_mode
+    if page_display is not None:
+        await _update_page_display(session, project, page_display)
     await session.flush()
     return project, change, True
 

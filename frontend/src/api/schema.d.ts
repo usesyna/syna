@@ -7072,6 +7072,26 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/workspaces/{workspace_id}/page-display-overrides': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * List Page Display Overrides
+     * @description Count and list only live pages the caller can open that set a display override.
+     */
+    get: operations['list_page_display_overrides']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/workspaces/{workspace_id}/presence': {
     parameters: {
       query?: never
@@ -14725,6 +14745,47 @@ export interface components {
       /** Title */
       title?: string
     }
+    /** PageDisplayDefault */
+    PageDisplayDefault: {
+      /**
+       * Source
+       * @enum {string}
+       */
+      source: 'project' | 'workspace'
+      /** Value */
+      value: boolean
+    }
+    /** PageDisplayDefaults */
+    PageDisplayDefaults: {
+      full_width: components['schemas']['PageDisplayDefault']
+      show_backlinks: components['schemas']['PageDisplayDefault']
+      show_subpages: components['schemas']['PageDisplayDefault']
+    }
+    /** PageDisplayOverride */
+    PageDisplayOverride: {
+      /** Icon */
+      icon: string | null
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      kind: components['schemas']['PageKind']
+      /**
+       * Project Id
+       * Format: uuid
+       */
+      project_id: string
+      /** Title */
+      title: string
+    }
+    /** PageDisplayOverrides */
+    PageDisplayOverrides: {
+      /** Pages */
+      pages: components['schemas']['PageDisplayOverride'][]
+      /** Total */
+      total: number
+    }
     /** PageDuplicate */
     PageDuplicate: {
       /**
@@ -14762,6 +14823,10 @@ export interface components {
       created_at: string
       /** Created By Id */
       created_by_id: string | null
+      /** @description What the page would use without its own overrides. */
+      display_defaults: components['schemas']['PageDisplayDefaults']
+      /** @description Values set on this page. Null inherits a default. */
+      display_overrides: components['schemas']['ProjectPageDisplay']
       /**
        * Full Width
        * @description Whether the page uses the whole width of the window instead of the reading column. Editors choose it; everyone who opens the page sees it.
@@ -14966,6 +15031,10 @@ export interface components {
       created_at: string
       /** Created By Id */
       created_by_id: string | null
+      /** @description What the page would use without its own overrides. */
+      display_defaults: components['schemas']['PageDisplayDefaults']
+      /** @description Values set on this page. Null inherits a default. */
+      display_overrides: components['schemas']['ProjectPageDisplay']
       /**
        * Full Width
        * @description Whether the page uses the whole width of the window instead of the reading column. Editors choose it; everyone who opens the page sees it.
@@ -15098,6 +15167,10 @@ export interface components {
       created_at: string
       /** Created By Id */
       created_by_id: string | null
+      /** @description What the page would use without its own overrides. */
+      display_defaults: components['schemas']['PageDisplayDefaults']
+      /** @description Values set on this page. Null inherits a default. */
+      display_overrides: components['schemas']['ProjectPageDisplay']
       /**
        * Full Width
        * @description Whether the page uses the whole width of the window instead of the reading column. Editors choose it; everyone who opens the page sees it.
@@ -15315,7 +15388,8 @@ export interface components {
      * PageUpdate
      * @description Only the fields present in the body change. A null icon or cover removes it.
      *
-     *     An image cover is uploaded with `POST /pages/{page_id}/cover`.
+     *     Null display settings restore inheritance. Upload an image cover with
+     *     `POST /pages/{page_id}/cover`.
      */
     PageUpdate: {
       cover?: components['schemas']['PageCoverChange'] | null
@@ -15621,6 +15695,7 @@ export interface components {
       is_default: boolean
       /** Name */
       name: string
+      page_display: components['schemas']['ProjectPageDisplay']
       /** @description Role of the caller in the project. */
       role: components['schemas']['Role']
       /** Slug */
@@ -15631,6 +15706,30 @@ export interface components {
        * Format: uuid
        */
       workspace_id: string
+    }
+    /**
+     * ProjectPageDisplay
+     * @description Display defaults for pages in a project. Null follows the workspace.
+     */
+    ProjectPageDisplay: {
+      /** Full Width */
+      full_width: boolean | null
+      /** Show Backlinks */
+      show_backlinks: boolean | null
+      /** Show Subpages */
+      show_subpages: boolean | null
+    }
+    /**
+     * ProjectPageDisplay
+     * @description Display defaults for pages in a project. Null follows the workspace.
+     */
+    ProjectPageDisplayInput: {
+      /** Full Width */
+      full_width?: boolean | null
+      /** Show Backlinks */
+      show_backlinks?: boolean | null
+      /** Show Subpages */
+      show_subpages?: boolean | null
     }
     /**
      * ProjectUpdate
@@ -15654,6 +15753,7 @@ export interface components {
       icon?: string | null
       /** Name */
       name?: string | null
+      page_display?: components['schemas']['ProjectPageDisplayInput'] | null
       visibility?: components['schemas']['ProjectVisibility'] | null
     }
     /**
@@ -15683,6 +15783,7 @@ export interface components {
       is_default: boolean
       /** Name */
       name: string
+      page_display: components['schemas']['ProjectPageDisplay']
       /** @description Role of the caller in the project. */
       role: components['schemas']['Role']
       /** Slug */
@@ -18826,6 +18927,7 @@ export interface components {
       kind: components['schemas']['WorkspaceKind']
       /** Name */
       name: string
+      page_display: components['schemas']['WorkspacePageDisplay']
       /** @description Role of the caller in the workspace. */
       role: components['schemas']['Role']
       /** Slug */
@@ -18835,6 +18937,39 @@ export interface components {
        * @description IANA time zone of the workspace (`Europe/Rome`), which schedules follow.
        */
       time_zone: string
+    }
+    /**
+     * WorkspacePageDisplay
+     * @description Display defaults for pages that follow their workspace.
+     */
+    WorkspacePageDisplay: {
+      /**
+       * Full Width
+       * @default false
+       */
+      full_width: boolean
+      /**
+       * Show Backlinks
+       * @default true
+       */
+      show_backlinks: boolean
+      /**
+       * Show Subpages
+       * @default true
+       */
+      show_subpages: boolean
+    }
+    /**
+     * WorkspacePageDisplay
+     * @description Display defaults for pages that follow their workspace.
+     */
+    WorkspacePageDisplayInput: {
+      /** Full Width */
+      full_width?: boolean
+      /** Show Backlinks */
+      show_backlinks?: boolean
+      /** Show Subpages */
+      show_subpages?: boolean
     }
     /** WorkspacePublicLink */
     WorkspacePublicLink: {
@@ -19139,6 +19274,7 @@ export interface components {
       icon?: string | null
       /** Name */
       name?: string | null
+      page_display?: components['schemas']['WorkspacePageDisplayInput'] | null
       /** Slug */
       slug?: string | null
     }
@@ -42370,6 +42506,68 @@ export interface operations {
         }
         content: {
           'application/json': components['schemas']['ModelTestResult']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  list_page_display_overrides: {
+    parameters: {
+      query?: {
+        project_id?: string | null
+        offset?: number
+        limit?: number
+      }
+      header?: never
+      path: {
+        workspace_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['PageDisplayOverrides']
         }
       }
       /** @description Not signed in, or the credential is invalid or expired. */

@@ -168,9 +168,14 @@ export function useUpdatePage() {
       unwrap(api.PATCH('/api/v1/pages/{page_id}', { params: { path: { page_id: pageId } }, body })),
     onMutate: async ({ pageId, ...body }) => {
       await queryClient.cancelQueries({ queryKey: pageKeys.all })
-      // The cover is sent as a change, not as what it becomes: the answer brings it.
-      const shown = Object.fromEntries(Object.entries(body).filter(([key]) => key !== 'cover'))
-      patchNode(queryClient, pageId, shown as Partial<PageNode>)
+      // The server resolves cover and display changes. Only tree metadata is optimistic.
+      const { title, icon } = body
+      if (title != null || icon !== undefined) {
+        patchNode(queryClient, pageId, {
+          ...(title != null ? { title } : {}),
+          ...(icon !== undefined ? { icon } : {}),
+        })
+      }
     },
     onSuccess: (page) => queryClient.setQueryData(pageKeys.page(page.id), page),
     onSettled: () => invalidatePages(queryClient),

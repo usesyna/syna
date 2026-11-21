@@ -190,7 +190,7 @@ function Content({
     const access = workspaceAccess(target, place.section)
     if (access === 'hidden') return <Navigate to={settingsPaths.workspace(target.slug)} replace />
     if (access === 'locked') return <WorkspaceMessage workspace={target} section={place.section} />
-    if (access === 'read') {
+    if (access === 'read' && place.section !== 'pages') {
       return (
         <WorkspaceMessage workspace={target} section={place.section}>
           <ReadOnly workspace={target} section={place.section} />
@@ -319,6 +319,7 @@ function WorkspaceFrameScope({
       ) : access === 'read' ? (
         <LockedNotice
           title={t('shell.locked.read')}
+          readOnly={section === 'pages'}
           deciders={deciders}
           action={<AskButton workspace={workspace} />}
         />
@@ -347,6 +348,7 @@ function ProjectFrameScope({ workspace, project }: { workspace: Workspace; proje
       {editable ? null : (
         <LockedNotice
           title={t('shell.locked.project', { name: project.name })}
+          readOnly
           action={<AskButton workspace={workspace} />}
         />
       )}

@@ -52,12 +52,14 @@ from syna.config import get_settings
 from syna.errors import ApiError
 from syna.memory import access as memory_access
 from syna.memory.models import MemoryItem, MemoryKind, ReviewStatus
-from syna.pages import document
+from syna.pages import display, document
 from syna.pages.models import Page, PageKind, PageRevision, PageRevisionAgent, PageRevisionKind
 from syna.pages.schemas import (
     PageAudienceMember,
     PageBreadcrumb,
     PageCover,
+    PageDisplayOverride,
+    PageDisplayOverrides,
     PageLevelChange,
     PageNode,
     PageOut,
@@ -313,6 +315,7 @@ async def page_out(session: AsyncSession, principal: Principal, page_id: uuid.UU
     """The page as the API returns it, read again so that it reflects the last change."""
     found = await get_page(session, principal, page_id)
     page = found.page
+    effective, defaults, overrides = await display.resolve(session, page)
     return PageOut(
         **_node(page, found.has_children),
         workspace_id=page.workspace_id,
@@ -323,10 +326,59 @@ async def page_out(session: AsyncSession, principal: Principal, page_id: uuid.UU
         trashed_at=page.trashed_at,
         breadcrumbs=await breadcrumbs(session, principal, page),
         role=found.access.role,
-        full_width=page.full_width,
-        show_subpages=page.show_subpages,
-        show_backlinks=page.show_backlinks,
+        **effective.model_dump(),
+        display_defaults=defaults,
+        display_overrides=overrides,
         cover=cover_out(page),
+    )
+
+
+async def display_overrides(
+    session: AsyncSession,
+    principal: Principal,
+    workspace_id: uuid.UUID,
+    project_id: uuid.UUID | None,
+    *,
+    offset: int,
+    limit: int,
+) -> PageDisplayOverrides:
+    scope = permissions.access_scope_cte(
+        principal, workspace_id=workspace_id, project_id=project_id
+    )
+    visible = (
+        select(Page.id, Page.project_id, Page.title, Page.kind, Page.icon)
+        .join(
+            scope, permissions.content_visible(principal, scope, Page.project_id, Page.level_rank)
+        )
+        .where(
+            Page.trashed_at.is_(None),
+            or_(*(getattr(Page, field).is_not(None) for field in display.FIELDS)),
+        )
+        .cte("visible_overrides")
+    )
+    # Count and list from the same snapshot, including when the requested slice is now empty.
+    total = select(func.count()).select_from(visible).scalar_subquery()
+    batch = (
+        select(visible)
+        .order_by(visible.c.title, visible.c.id)
+        .offset(offset)
+        .limit(limit)
+        .subquery()
+    )
+    count = select(total.label("total")).subquery()
+    rows = (
+        await session.execute(
+            select(count.c.total, *batch.c)
+            .select_from(count)
+            .outerjoin(batch, literal(True))
+            .order_by(batch.c.title, batch.c.id)
+        )
+    ).all()
+    return PageDisplayOverrides(
+        total=rows[0].total,
+        pages=[
+            PageDisplayOverride.model_validate(row, from_attributes=True) for row in rows if row.id
+        ],
     )
 
 
@@ -564,7 +616,7 @@ async def create_page(
     icon: str | None,
     parent_id: uuid.UUID | None,
     level_rank: int | None,
-    full_width: bool = False,
+    full_width: bool | None = None,
 ) -> Page:
     """Create a page. It takes the level of its parent, or of the project at the root.
 
@@ -593,7 +645,7 @@ async def create_pages(
     parent_id: uuid.UUID | None,
     level_rank: int | None,
     defer_mirror: bool = False,
-    full_width: bool = False,
+    full_width: bool | None = None,
 ) -> list[Page]:
     """Create pages ``(title, icon)`` side by side, last under the parent, in one write.
 
@@ -800,18 +852,26 @@ async def update_page(session: AsyncSession, found: PageAccess, changes: dict[st
         page.title = title
     if "icon" in changes:
         page.icon = changes["icon"]
-    if changes.get("full_width") is not None:
-        page.full_width = changes["full_width"]
-    if changes.get("show_subpages") is not None:
-        page.show_subpages = changes["show_subpages"]
-    if changes.get("show_backlinks") is not None:
-        page.show_backlinks = changes["show_backlinks"]
+    display_changes = {}
+    for field in display.FIELDS:
+        if field in changes and (previous := getattr(page, field)) != changes[field]:
+            setattr(page, field, changes[field])
+            display_changes[field] = {"from": previous, "to": changes[field]}
     cover = await _change_cover(session, page, changes["cover"]) if "cover" in changes else None
     if not session.is_modified(page):
         return
     page.updated_at = datetime.now(UTC)
     page.updated_by_id = found.access.user_id
     await session.flush()
+    if display_changes:
+        await events.emit(
+            session,
+            "page.change_display",
+            workspace_id=page.workspace_id,
+            target_type="page",
+            target_id=page.id,
+            metadata={"changes": display_changes},
+        )
     if cover is not None:
         await _record_cover(
             session,

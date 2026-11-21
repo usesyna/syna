@@ -15,6 +15,8 @@ test.describe.configure({ mode: 'serial' })
 let adaContext: BrowserContext
 let viewerContext: BrowserContext
 let pageUrl: string
+let workspaceSlug: string
+let projectSlug: string
 let page: Page
 
 /** The column of the page: title, text and everything under them. */
@@ -72,6 +74,8 @@ test.beforeAll(async ({ browser }: { browser: Browser }) => {
     },
   })
   expect(written.ok()).toBe(true)
+  workspaceSlug = workspace.slug
+  projectSlug = project.slug
   pageUrl = `/w/${workspace.slug}/p/${project.slug}/pages/${made.id}`
 
   const invite = await adaContext.request.post(`/api/v1/workspaces/${workspace.id}/invites`, {
@@ -98,7 +102,7 @@ test.afterAll(async () => {
   await viewerContext?.close()
 })
 
-test('an editor turns full width on, and a viewer sees the wide page without the switch', async () => {
+test('an editor overrides the width and a viewer sees the wide page', async () => {
   test.setTimeout(75_000)
   await page.goto(pageUrl)
   await expect(page.locator('.bn-editor')).toContainText('Revenue grew')
@@ -111,13 +115,12 @@ test('an editor turns full width on, and a viewer sees the wide page without the
   expect(await widthOf(column(reader))).toBeLessThan(READING_MAX)
 
   await page.getByRole('button', { name: 'Page actions' }).click()
-  const item = page.getByRole('menuitemcheckbox', { name: 'Full width' })
-  await expect(item).toHaveAttribute('aria-checked', 'false')
-  await item.click()
-  await expect(item).toHaveAttribute('aria-checked', 'true')
-  // The page answers at once, in the browser of whoever changed it.
+  await page.getByRole('menuitem', { name: 'Width, Default · narrow' }).press('ArrowRight')
+  await expect(
+    page.getByRole('menuitemradio', { name: /Default, Narrow, from the workspace/ }),
+  ).toHaveAttribute('aria-checked', 'true')
+  await page.getByRole('menuitemradio', { name: 'Wide', exact: true }).click()
   await expect.poll(() => widthOf(column(page))).toBeGreaterThan(1000)
-  await page.keyboard.press('Escape')
 
   // The viewer's open page follows without a reload.
   await expect.poll(() => widthOf(column(reader)), { timeout: 40_000 }).toBeGreaterThan(1000)
@@ -137,9 +140,13 @@ test('an editor turns full width on, and a viewer sees the wide page without the
   await expect(page.locator('.bn-editor')).toContainText('Revenue grew')
   expect(await widthOf(column(page))).toBeGreaterThan(1000)
   await page.getByRole('button', { name: 'Page actions' }).click()
-  await page.getByRole('menuitemcheckbox', { name: 'Full width' }).click()
+  await page.getByRole('menuitem', { name: 'Width, Wide' }).press('ArrowRight')
+  await expect(page.getByRole('menuitemradio', { name: 'Wide', exact: true })).toHaveAttribute(
+    'aria-checked',
+    'true',
+  )
+  await page.getByRole('menuitem', { name: 'Return to default' }).click()
   await expect.poll(() => widthOf(column(page))).toBeLessThan(READING_MAX)
-  await page.keyboard.press('Escape')
 })
 
 test('the sidebar collapses with the shortcut and stays collapsed after a reload', async () => {
@@ -165,8 +172,8 @@ test('the sidebar collapses with the shortcut and stays collapsed after a reload
 
   // Full width on a collapsed sidebar: the page fills the window.
   await page.getByRole('button', { name: 'Page actions' }).click()
-  await page.getByRole('menuitemcheckbox', { name: 'Full width' }).click()
-  await page.keyboard.press('Escape')
+  await page.getByRole('menuitem', { name: /^Width/ }).press('ArrowRight')
+  await page.getByRole('menuitemradio', { name: 'Wide', exact: true }).click()
   await expect.poll(() => widthOf(column(page))).toBeGreaterThan(WINDOW.width - 40)
 
   // A click near the edge of a full-width page reaches the page: nothing covers it.
@@ -226,6 +233,49 @@ test('the sidebar collapses with the shortcut and stays collapsed after a reload
 
   // Back to the reading column, for whoever opens the page next.
   await page.getByRole('button', { name: 'Page actions' }).click()
-  await page.getByRole('menuitemcheckbox', { name: 'Full width' }).click()
-  await page.keyboard.press('Escape')
+  await page.getByRole('menuitem', { name: 'Width, Wide' }).press('ArrowRight')
+  await page.getByRole('menuitem', { name: 'Return to default' }).click()
+})
+
+test('width follows workspace and project settings when the page inherits', async () => {
+  await page.goto(`/settings/w/${workspaceSlug}/pages`)
+  const workspaceWidth = page.getByRole('radiogroup', { name: 'Width', exact: true })
+  await workspaceWidth.getByText('Wide', { exact: true }).click()
+  await expect(workspaceWidth.getByText('Wide', { exact: true })).toHaveAttribute(
+    'data-state',
+    'on',
+  )
+
+  await page.goto(pageUrl)
+  await expect(page.locator('article[data-wide]')).toBeVisible()
+
+  const projectSettings = `/settings/w/${workspaceSlug}/p/${projectSlug}`
+  await page.goto(projectSettings)
+  const projectWidth = page.getByRole('radiogroup', { name: 'Width', exact: true })
+  await expect(projectWidth.getByText('Same as Width Lab')).toBeVisible()
+  await projectWidth.getByText('Narrow', { exact: true }).click()
+  await expect(projectWidth.getByText('Narrow', { exact: true })).toHaveAttribute(
+    'data-state',
+    'on',
+  )
+
+  await page.goto(`/settings/w/${workspaceSlug}/pages`)
+  await expect(page.getByRole('link', { name: /Handbook.*Width · Narrow/ })).toBeVisible()
+  await page.goto(pageUrl)
+  await expect(page.locator('.bn-editor')).toContainText('Revenue grew')
+  expect(await widthOf(column(page))).toBeLessThan(READING_MAX)
+  await page.getByRole('button', { name: 'Page actions' }).click()
+  await page.getByRole('menuitem', { name: 'Width, Default · narrow' }).press('ArrowRight')
+  await expect(
+    page.getByRole('menuitemradio', { name: /Default, Narrow, from the Handbook project/ }),
+  ).toHaveAttribute('aria-checked', 'true')
+
+  const reader = await viewerContext.newPage()
+  await reader.goto(projectSettings)
+  await expect(reader.getByText('Read only', { exact: true }).last()).toBeVisible()
+  await expect(
+    reader.getByRole('region', { name: 'Pages' }).getByText('Narrow', { exact: true }),
+  ).toBeVisible()
+  await expect(reader.getByRole('radiogroup', { name: 'Width', exact: true })).toHaveCount(0)
+  await reader.close()
 })

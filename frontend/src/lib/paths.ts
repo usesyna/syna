@@ -72,7 +72,7 @@ export type AdminSection =
 export type YouSection =
   'profile' | 'appearance' | 'notifications' | 'security' | 'tokens' | 'capture'
 /** The sections of a workspace's settings, its general settings first. */
-export type WorkspaceSection = 'general' | SettingsSection
+export type WorkspaceSection = 'general' | 'pages' | SettingsSection
 
 /**
  * Settings, one place grouped by who a setting applies to: the person (`you`), the people

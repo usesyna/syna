@@ -105,6 +105,12 @@ export default {
           lazy: async () => ({ Component: (await import('./ModelsPage')).ModelsPage }),
         },
         {
+          path: 'w/:ws/pages',
+          lazy: async () => ({
+            Component: (await import('./PageDisplaySettings')).WorkspacePagesSettingsPage,
+          }),
+        },
+        {
           path: 'w/:ws/sharing',
           lazy: async () => ({
             Component: (await import('@/features/sharing/PublicLinksPage')).PublicLinksPage,

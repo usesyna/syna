@@ -60,6 +60,7 @@ from syna.databases.schemas import (
 )
 from syna.db import SessionDep
 from syna.errors import ApiError
+from syna.pages import display
 from syna.pages import service as pages
 from syna.pages.realtime import rooms
 from syna.permissions import (
@@ -151,6 +152,7 @@ async def _database_out(
     """The database as the API returns it, read again so that it reflects the last change."""
     found = await get_database(session, principal, database_id, in_trash=None)
     page, schema = found.page, Schema(found.database.properties)
+    effective, _, _ = await display.resolve(session, page)
     return DatabaseOut(
         id=page.id,
         workspace_id=page.workspace_id,
@@ -169,7 +171,7 @@ async def _database_out(
             for t in await rows.list_templates(session, page.id)
         ],
         role=found.access.role,
-        full_width=page.full_width,
+        full_width=effective.full_width,
         breadcrumbs=await pages.breadcrumbs(session, principal, page),
         created_at=page.created_at,
         updated_at=page.updated_at,

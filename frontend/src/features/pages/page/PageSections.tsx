@@ -1,4 +1,5 @@
 import { ChevronRight } from 'lucide-react'
+import { useId } from 'react'
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useMe, useProjects } from '@/api/hooks'
@@ -38,20 +39,19 @@ export function PageSections({ workspace, page }: { workspace: Workspace; page: 
  * the lists of one page look and behave the same.
  */
 function FoldableSection({
-  id,
   title,
   count,
   collapsed,
   onCollapsedChange,
   children,
 }: {
-  id: string
   title: string
   count: number
   collapsed: boolean
   onCollapsedChange: (collapsed: boolean) => void
   children: ReactNode
 }) {
+  const id = useId()
   return (
     <section aria-labelledby={id} className="border-t border-border pt-4">
       <h2 id={id} className="mb-1 text-xs font-semibold text-fg-subtle">
@@ -99,7 +99,6 @@ export function PageSubpages({ workspace, page }: { workspace: Workspace; page: 
   const place = projects.find((project) => project.id === page.project_id)
   return (
     <FoldableSection
-      id="page-subpages"
       title={t('subpages.title')}
       count={children.data.length}
       collapsed={collapsed}
@@ -155,7 +154,6 @@ export function PageBacklinks({ workspace, pageId }: { workspace: Workspace; pag
   if (!backlinks.data?.length) return null
   return (
     <FoldableSection
-      id="page-backlinks"
       title={t('references.linkedFrom')}
       count={backlinks.data.length}
       collapsed={collapsed}

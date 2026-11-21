@@ -20,6 +20,7 @@ const workspace = {
   kind: 'personal',
   role: 'owner',
   clearance_rank: 30,
+  page_display: { full_width: false, show_subpages: true, show_backlinks: true },
 } as Workspace
 
 const project = {
@@ -32,6 +33,7 @@ const project = {
   default_level_rank: 10,
   fact_review_mode: 'auto',
   role: 'owner',
+  page_display: { full_width: null, show_subpages: null, show_backlinks: null },
 } as Project
 
 function renderProject(path: string) {

@@ -17684,6 +17684,110 @@
         "title": "PageCreate",
         "type": "object"
       },
+      "PageDisplayDefault": {
+        "properties": {
+          "source": {
+            "enum": [
+              "project",
+              "workspace"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "value",
+          "source"
+        ],
+        "title": "PageDisplayDefault",
+        "type": "object"
+      },
+      "PageDisplayDefaults": {
+        "properties": {
+          "full_width": {
+            "$ref": "#/components/schemas/PageDisplayDefault"
+          },
+          "show_backlinks": {
+            "$ref": "#/components/schemas/PageDisplayDefault"
+          },
+          "show_subpages": {
+            "$ref": "#/components/schemas/PageDisplayDefault"
+          }
+        },
+        "required": [
+          "full_width",
+          "show_subpages",
+          "show_backlinks"
+        ],
+        "title": "PageDisplayDefaults",
+        "type": "object"
+      },
+      "PageDisplayOverride": {
+        "properties": {
+          "icon": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Icon"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/PageKind"
+          },
+          "project_id": {
+            "format": "uuid",
+            "title": "Project Id",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "project_id",
+          "title",
+          "kind",
+          "icon"
+        ],
+        "title": "PageDisplayOverride",
+        "type": "object"
+      },
+      "PageDisplayOverrides": {
+        "properties": {
+          "pages": {
+            "items": {
+              "$ref": "#/components/schemas/PageDisplayOverride"
+            },
+            "title": "Pages",
+            "type": "array"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total",
+          "pages"
+        ],
+        "title": "PageDisplayOverrides",
+        "type": "object"
+      },
       "PageDuplicate": {
         "properties": {
           "include_subpages": {
@@ -17743,6 +17847,14 @@
               }
             ],
             "title": "Created By Id"
+          },
+          "display_defaults": {
+            "$ref": "#/components/schemas/PageDisplayDefaults",
+            "description": "What the page would use without its own overrides."
+          },
+          "display_overrides": {
+            "$ref": "#/components/schemas/ProjectPageDisplay",
+            "description": "Values set on this page. Null inherits a default."
           },
           "full_width": {
             "description": "Whether the page uses the whole width of the window instead of the reading column. Editors choose it; everyone who opens the page sees it.",
@@ -17890,6 +18002,8 @@
           "full_width",
           "show_subpages",
           "show_backlinks",
+          "display_defaults",
+          "display_overrides",
           "cover",
           "copied_pages",
           "copied_rows",
@@ -18172,6 +18286,14 @@
             ],
             "title": "Created By Id"
           },
+          "display_defaults": {
+            "$ref": "#/components/schemas/PageDisplayDefaults",
+            "description": "What the page would use without its own overrides."
+          },
+          "display_overrides": {
+            "$ref": "#/components/schemas/ProjectPageDisplay",
+            "description": "Values set on this page. Null inherits a default."
+          },
           "full_width": {
             "description": "Whether the page uses the whole width of the window instead of the reading column. Editors choose it; everyone who opens the page sees it.",
             "title": "Full Width",
@@ -18321,6 +18443,8 @@
           "full_width",
           "show_subpages",
           "show_backlinks",
+          "display_defaults",
+          "display_overrides",
           "cover",
           "applied",
           "move_change"
@@ -18446,6 +18570,14 @@
               }
             ],
             "title": "Created By Id"
+          },
+          "display_defaults": {
+            "$ref": "#/components/schemas/PageDisplayDefaults",
+            "description": "What the page would use without its own overrides."
+          },
+          "display_overrides": {
+            "$ref": "#/components/schemas/ProjectPageDisplay",
+            "description": "Values set on this page. Null inherits a default."
           },
           "full_width": {
             "description": "Whether the page uses the whole width of the window instead of the reading column. Editors choose it; everyone who opens the page sees it.",
@@ -18585,6 +18717,8 @@
           "full_width",
           "show_subpages",
           "show_backlinks",
+          "display_defaults",
+          "display_overrides",
           "cover"
         ],
         "title": "PageOut",
@@ -18965,7 +19099,7 @@
         "type": "object"
       },
       "PageUpdate": {
-        "description": "Only the fields present in the body change. A null icon or cover removes it.\n\nAn image cover is uploaded with `POST /pages/{page_id}/cover`.",
+        "description": "Only the fields present in the body change. A null icon or cover removes it.\n\nNull display settings restore inheritance. Upload an image cover with\n`POST /pages/{page_id}/cover`.",
         "properties": {
           "cover": {
             "anyOf": [
@@ -19704,6 +19838,9 @@
             "title": "Name",
             "type": "string"
           },
+          "page_display": {
+            "$ref": "#/components/schemas/ProjectPageDisplay"
+          },
           "role": {
             "$ref": "#/components/schemas/Role",
             "description": "Role of the caller in the project."
@@ -19731,9 +19868,95 @@
           "default_level_rank",
           "fact_review_mode",
           "is_default",
+          "page_display",
           "role"
         ],
         "title": "ProjectOut",
+        "type": "object"
+      },
+      "ProjectPageDisplay": {
+        "description": "Display defaults for pages in a project. Null follows the workspace.",
+        "properties": {
+          "full_width": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Full Width"
+          },
+          "show_backlinks": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Show Backlinks"
+          },
+          "show_subpages": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Show Subpages"
+          }
+        },
+        "required": [
+          "full_width",
+          "show_subpages",
+          "show_backlinks"
+        ],
+        "title": "ProjectPageDisplay",
+        "type": "object"
+      },
+      "ProjectPageDisplayInput": {
+        "description": "Display defaults for pages in a project. Null follows the workspace.",
+        "properties": {
+          "full_width": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Full Width"
+          },
+          "show_backlinks": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Show Backlinks"
+          },
+          "show_subpages": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Show Subpages"
+          }
+        },
+        "title": "ProjectPageDisplay",
         "type": "object"
       },
       "ProjectUpdate": {
@@ -19796,6 +20019,16 @@
             ],
             "title": "Name"
           },
+          "page_display": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProjectPageDisplayInput"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "visibility": {
             "anyOf": [
               {
@@ -19850,6 +20083,9 @@
             "title": "Name",
             "type": "string"
           },
+          "page_display": {
+            "$ref": "#/components/schemas/ProjectPageDisplay"
+          },
           "role": {
             "$ref": "#/components/schemas/Role",
             "description": "Role of the caller in the project."
@@ -19888,6 +20124,7 @@
           "default_level_rank",
           "fact_review_mode",
           "is_default",
+          "page_display",
           "role",
           "applied",
           "visibility_change"
@@ -26898,6 +27135,9 @@
             "title": "Name",
             "type": "string"
           },
+          "page_display": {
+            "$ref": "#/components/schemas/WorkspacePageDisplay"
+          },
           "role": {
             "$ref": "#/components/schemas/Role",
             "description": "Role of the caller in the workspace."
@@ -26920,6 +27160,7 @@
           "icon",
           "role",
           "clearance_rank",
+          "page_display",
           "is_sample",
           "time_zone",
           "index_direct_messages",
@@ -26928,6 +27169,52 @@
           "call_room_host"
         ],
         "title": "WorkspaceOut",
+        "type": "object"
+      },
+      "WorkspacePageDisplay": {
+        "description": "Display defaults for pages that follow their workspace.",
+        "properties": {
+          "full_width": {
+            "default": false,
+            "title": "Full Width",
+            "type": "boolean"
+          },
+          "show_backlinks": {
+            "default": true,
+            "title": "Show Backlinks",
+            "type": "boolean"
+          },
+          "show_subpages": {
+            "default": true,
+            "title": "Show Subpages",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "full_width",
+          "show_subpages",
+          "show_backlinks"
+        ],
+        "title": "WorkspacePageDisplay",
+        "type": "object"
+      },
+      "WorkspacePageDisplayInput": {
+        "description": "Display defaults for pages that follow their workspace.",
+        "properties": {
+          "full_width": {
+            "title": "Full Width",
+            "type": "boolean"
+          },
+          "show_backlinks": {
+            "title": "Show Backlinks",
+            "type": "boolean"
+          },
+          "show_subpages": {
+            "title": "Show Subpages",
+            "type": "boolean"
+          }
+        },
+        "title": "WorkspacePageDisplay",
         "type": "object"
       },
       "WorkspacePublicLink": {
@@ -27513,6 +27800,16 @@
               }
             ],
             "title": "Name"
+          },
+          "page_display": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WorkspacePageDisplayInput"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "slug": {
             "anyOf": [
@@ -62945,6 +63242,128 @@
         "summary": "Run Workspace Model Test",
         "tags": [
           "models"
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/page-display-overrides": {
+      "get": {
+        "description": "Count and list only live pages the caller can open that set a display override.",
+        "operationId": "list_page_display_overrides",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "project_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Project Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 25,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageDisplayOverrides"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "List Page Display Overrides",
+        "tags": [
+          "pages"
         ]
       }
     },

@@ -67,6 +67,9 @@ class Workspace(UpdatedAtMixin, Base):
     kind: Mapped[WorkspaceKind] = mapped_column(string_enum(WorkspaceKind, "kind"))
     # An emoji, like the icon of a page.
     icon: Mapped[str | None] = mapped_column(String(64))
+    default_full_width: Mapped[bool] = mapped_column(server_default=text("false"))
+    default_show_subpages: Mapped[bool] = mapped_column(server_default=text("true"))
+    default_show_backlinks: Mapped[bool] = mapped_column(server_default=text("true"))
     settings: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
     # Filled with sample content (syna.sample) and removable as a whole.
     is_sample: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
@@ -139,6 +142,9 @@ class Project(UpdatedAtMixin, Base):
         string_enum(ProjectVisibility, "visibility")
     )
     default_level_rank: Mapped[int] = mapped_column(Integer)
+    default_full_width: Mapped[bool | None] = mapped_column()
+    default_show_subpages: Mapped[bool | None] = mapped_column()
+    default_show_backlinks: Mapped[bool | None] = mapped_column()
     fact_review_mode: Mapped[FactReviewMode] = mapped_column(
         string_enum(FactReviewMode, "fact_review_mode"), server_default=FactReviewMode.AUTO.value
     )

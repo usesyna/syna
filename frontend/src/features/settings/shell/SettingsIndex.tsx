@@ -15,6 +15,7 @@ import { useWorkspaceLabel } from '@/features/shell/workspaceLabel'
 import { cn } from '@/lib/cn'
 import { paths, settingsPaths } from '@/lib/paths'
 import type { WorkspaceSection } from '@/lib/paths'
+import { ReadOnlyBadge } from './frame'
 import { SectionIcon } from './icons'
 import { recentProjects, recentWorkspaces, returnAddress, setSettingsSearchOpen } from './memory'
 import {
@@ -131,6 +132,7 @@ function Row({
   icon,
   children,
   locked,
+  showReadOnly,
   className,
 }: {
   to: string
@@ -138,13 +140,14 @@ function Row({
   icon: ReactNode
   children: ReactNode
   locked?: boolean
+  showReadOnly?: boolean
   className?: string
 }) {
   return (
     <Link to={to} aria-current={current ? 'page' : undefined} className={cn(rowClasses, className)}>
       {icon}
       <span className="min-w-0 flex-1 truncate">{children}</span>
-      {locked ? <ReadOnlyMark /> : null}
+      {showReadOnly ? <ReadOnlyBadge /> : locked ? <ReadOnlyMark /> : null}
     </Link>
   )
 }
@@ -442,6 +445,7 @@ function WorkspaceBody({
           current={on(section)}
           icon={<SectionIcon scope="workspace" section={section} />}
           locked={workspaceAccess(workspace, section) !== 'edit'}
+          showReadOnly={section === 'pages' && workspaceAccess(workspace, section) === 'read'}
           className="pl-6"
         >
           {t(`shell.workspace.${section}`)}
@@ -483,7 +487,7 @@ function ProjectsBlock({
       to={settingsPaths.project(workspace.slug, project.slug)}
       current={project.slug === currentSlug}
       icon={<Avatar name={project.name} icon={project.icon} size="xs" shape="square" decorative />}
-      locked={projectAccess(project) !== 'edit'}
+      showReadOnly={projectAccess(project) !== 'edit'}
       className="pl-6"
     >
       {project.name}

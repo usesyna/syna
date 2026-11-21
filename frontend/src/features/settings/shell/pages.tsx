@@ -19,8 +19,9 @@ import { useWorkspaceLabel } from '@/features/shell/workspaceLabel'
 import { cn } from '@/lib/cn'
 import { settingsPaths } from '@/lib/paths'
 import { PHONE, useMediaQuery } from '@/lib/useMediaQuery'
+import { ProjectPageDisplay } from '../PageDisplaySettings'
 import { ProjectSettingsBody } from '../ProjectSettingsPage'
-import { useSettingsFrame, WorkspaceEyebrow } from './frame'
+import { ReadOnlyBadge, useSettingsFrame, WorkspaceEyebrow } from './frame'
 import { lastSettingsPage, rememberRecentProject } from './memory'
 import { ProjectView } from './ReadOnlyViews'
 import { normalise, projectAccess, showsProjects } from './registry'
@@ -252,6 +253,7 @@ export function ProjectSettingsFrame() {
       <Page
         eyebrow={frame?.eyebrow}
         title={t('shell.projectSettings', { name: project.name })}
+        actions={editable ? undefined : <ReadOnlyBadge />}
         lead={
           workspace.kind === 'personal'
             ? t('project.personalLead')
@@ -264,7 +266,10 @@ export function ProjectSettingsFrame() {
             <ProjectSettingsBody project={project} />
           </div>
         ) : (
-          <ProjectView workspace={workspace} project={project} />
+          <>
+            <ProjectView workspace={workspace} project={project} />
+            <ProjectPageDisplay workspace={workspace} project={project} editable={false} />
+          </>
         )}
       </Page>
     </ProjectScopeContext.Provider>

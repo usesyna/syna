@@ -1,4 +1,4 @@
-import { FolderClosed, Lock, MessageCircle, ServerCog, UserRound, Users } from 'lucide-react'
+import { Eye, FolderClosed, Lock, MessageCircle, ServerCog, UserRound, Users } from 'lucide-react'
 import { createContext, useContext } from 'react'
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -248,24 +248,37 @@ export function AskButton({
 /** The notice of a page the person can see but not change, with who decides and whom to ask. */
 export function LockedNotice({
   title,
+  readOnly = false,
   deciders,
   action,
 }: {
   title: string
+  readOnly?: boolean
   deciders?: string
   action?: ReactNode
 }) {
+  const Icon = readOnly ? Eye : Lock
   return (
     <div
       role="note"
       className="mt-3 flex gap-2.5 rounded-md bg-surface p-3 text-sm text-fg-muted shadow-[inset_0_0_0_1px_var(--color-border-strong)]"
     >
-      <Lock aria-hidden className="mt-0.5 size-4 shrink-0 text-fg-subtle" />
+      <Icon aria-hidden className="mt-0.5 size-4 shrink-0 text-fg-subtle" />
       <div className="min-w-0">
         <b className="font-semibold text-fg">{title}</b> {deciders}
         {action ? <div className="mt-2 flex flex-wrap gap-2">{action}</div> : null}
       </div>
     </div>
+  )
+}
+
+export function ReadOnlyBadge() {
+  const { t } = useTranslation('settings')
+  return (
+    <span className="inline-flex shrink-0 items-center gap-1.5 text-sm font-medium text-fg-subtle">
+      <Eye aria-hidden className="size-4" />
+      {t('shell.readOnly')}
+    </span>
   )
 }
 

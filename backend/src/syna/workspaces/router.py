@@ -81,6 +81,7 @@ async def update_workspace(
         slug=payload.slug,
         icon=payload.icon,
         icon_set="icon" in payload.model_fields_set,
+        page_display=payload.page_display,
     )
     await session.commit()
     return service.workspace_out(workspace, access.role, access.clearance_rank)

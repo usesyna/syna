@@ -9,7 +9,7 @@ from syna.memory.models import MemoryKind
 from syna.memory.schemas import RelatedItem
 from syna.pages.models import PageKind, PageRevisionAgent, PageRevisionKind, ReferenceTarget
 from syna.workspaces.models import Role
-from syna.workspaces.schemas import ContentMoveChange, Icon
+from syna.workspaces.schemas import ContentMoveChange, Icon, ProjectPageDisplay
 
 CoverToken = Literal["pine", "rose", "ochre", "indigo", "clay", "slate"]
 Title = Annotated[str, StringConstraints(strip_whitespace=True, max_length=255)]
@@ -78,6 +78,17 @@ class PageCover(BaseModel):
     )
 
 
+class PageDisplayDefault(BaseModel):
+    value: bool
+    source: Literal["project", "workspace"]
+
+
+class PageDisplayDefaults(BaseModel):
+    full_width: PageDisplayDefault
+    show_subpages: PageDisplayDefault
+    show_backlinks: PageDisplayDefault
+
+
 class PageOut(PageNode):
     workspace_id: uuid.UUID
     version: int = Field(description="Version of the stored content.")
@@ -99,9 +110,28 @@ class PageOut(PageNode):
         description="Whether the page lists the pages that link to it under the text. Editors "
         "choose it; everyone who opens the page sees it."
     )
+    display_defaults: PageDisplayDefaults = Field(
+        description="What the page would use without its own overrides."
+    )
+    display_overrides: ProjectPageDisplay = Field(
+        description="Values set on this page. Null inherits a default."
+    )
     cover: PageCover | None = Field(
         description="The cover of the page, null when it has none. Only doc pages have one."
     )
+
+
+class PageDisplayOverride(BaseModel):
+    id: uuid.UUID
+    project_id: uuid.UUID
+    title: str
+    kind: PageKind
+    icon: str | None
+
+
+class PageDisplayOverrides(BaseModel):
+    total: int
+    pages: list[PageDisplayOverride]
 
 
 class PageCreate(BaseModel):
@@ -138,7 +168,8 @@ class PageCoverChange(BaseModel):
 class PageUpdate(BaseModel):
     """Only the fields present in the body change. A null icon or cover removes it.
 
-    An image cover is uploaded with `POST /pages/{page_id}/cover`.
+    Null display settings restore inheritance. Upload an image cover with
+    `POST /pages/{page_id}/cover`.
     """
 
     title: Title | None = None

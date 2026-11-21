@@ -652,7 +652,7 @@ async def create_row(
     body: str | None = None,
     before_id: uuid.UUID | None = None,
     after_id: uuid.UUID | None = None,
-    full_width: bool = False,
+    full_width: bool | None = None,
 ) -> uuid.UUID:
     """Create a row; returns its id.
 
@@ -965,12 +965,15 @@ async def duplicate_row(
         values=values,
         level_rank=level,
         after_id=found.id,
-        full_width=found.page.full_width,
     )
     # Creating the copy locked the tree: the source as it is now decides.
     now = await get_row(session, principal, found.id, Role.EDITOR)
     if now.page.level_rank != level:
         raise conflict("The row changed while it was copied: try again")
+    copy = await session.get_one(Page, row_id)
+    copy.full_width = now.page.full_width
+    copy.show_subpages = now.page.show_subpages
+    copy.show_backlinks = now.page.show_backlinks
     source = (
         await session.execute(
             select(Page.state, Page.content_text, Page.content_json).where(Page.id == found.id)

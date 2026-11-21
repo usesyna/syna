@@ -60,8 +60,8 @@ test('block backgrounds stay within the text column and the handles follow the h
   for (const wide of [false, true]) {
     if (wide) {
       await page.getByRole('button', { name: 'Page actions' }).click()
-      await page.getByRole('menuitemcheckbox', { name: 'Full width' }).click()
-      await page.keyboard.press('Escape')
+      await page.getByRole('menuitem', { name: /^Width/ }).press('ArrowRight')
+      await page.getByRole('menuitemradio', { name: 'Wide', exact: true }).click()
       await expect(page.locator('article[data-wide]')).toBeVisible()
     }
 

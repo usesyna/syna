@@ -32,6 +32,7 @@ import { EmptyState } from '@/components/ui/EmptyState'
 import { FormField } from '@/components/ui/FormField'
 import { Input, Select } from '@/components/ui/Input'
 import { IconField } from './IconField'
+import { ProjectPageDisplay } from './PageDisplaySettings'
 import { useMembers } from '@/features/people/api'
 import type { Member } from '@/features/people/api'
 import { useCurrentWorkspace } from '@/features/shell/WorkspaceContext'
@@ -95,6 +96,7 @@ export function ProjectSettingsBody({ project }: { project: Project }) {
   return (
     <>
       <SettingsForm key={project.id} project={project} />
+      <ProjectPageDisplay workspace={workspace} project={project} editable />
       {personal ? (
         <div className="mt-6 flex flex-wrap gap-2">
           <Button asChild>

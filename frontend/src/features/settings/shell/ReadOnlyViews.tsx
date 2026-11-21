@@ -23,10 +23,12 @@ function Row({
   label,
   help,
   children,
+  lock = true,
 }: {
   label: ReactNode
   help?: ReactNode
   children: ReactNode
+  lock?: boolean
 }) {
   return (
     <div className="grid gap-x-6 gap-y-1 border-b border-border py-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
@@ -36,7 +38,7 @@ function Row({
       </div>
       <div className="inline-flex min-w-0 items-center gap-1.5 text-sm font-medium text-fg-muted sm:justify-end">
         {children}
-        <Lock aria-hidden className="size-3.5 shrink-0 text-fg-subtle" />
+        {lock ? <Lock aria-hidden className="size-3.5 shrink-0 text-fg-subtle" /> : null}
       </div>
     </div>
   )
@@ -206,23 +208,23 @@ export function ProjectView({ workspace, project }: { workspace: Workspace; proj
   const level = levels.data?.find((item) => item.rank === project.default_level_rank)
   return (
     <Rows>
-      <Row label={t('shell.view.name')}>
+      <Row lock={false} label={t('shell.view.name')}>
         <span className="inline-flex items-center gap-1.5">
           {project.icon ? <span aria-hidden>{project.icon}</span> : null}
           {project.name}
         </span>
       </Row>
       {workspace.kind === 'personal' ? null : (
-        <Row label={t('shell.view.visibility')}>
+        <Row lock={false} label={t('shell.view.visibility')}>
           {project.visibility === 'private'
             ? t('shell.view.visibilityPrivate', { name })
             : t('shell.view.visibilityWorkspace', { name })}
         </Row>
       )}
-      <Row label={t('shell.view.level')} help={t('shell.view.levelHelp')}>
+      <Row lock={false} label={t('shell.view.level')} help={t('shell.view.levelHelp')}>
         {level ? <LevelTag level={level} plain /> : null}
       </Row>
-      <Row label={t('shell.view.review')}>
+      <Row lock={false} label={t('shell.view.review')}>
         {project.fact_review_mode === 'queue'
           ? t('shell.view.reviewQueue')
           : t('shell.view.reviewAuto')}

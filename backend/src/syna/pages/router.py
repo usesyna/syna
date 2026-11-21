@@ -20,6 +20,7 @@ from syna.pages.schemas import (
     PageContent,
     PageContentUpdate,
     PageCreate,
+    PageDisplayOverrides,
     PageDuplicate,
     PageDuplicated,
     PageLevelChange,
@@ -39,7 +40,12 @@ from syna.pages.schemas import (
     TreeNode,
 )
 from syna.pages.service import PageAccess
-from syna.permissions import ProjectAccess, require_project_role
+from syna.permissions import (
+    ProjectAccess,
+    WorkspaceAccess,
+    require_project_role,
+    require_workspace_role,
+)
 from syna.storage.router import _reject_oversized_body
 from syna.whiteboards import cards
 from syna.workspaces.models import Role
@@ -77,6 +83,21 @@ def _require_doc(found: PageAccess) -> None:
 
 
 # --- Tree -------------------------------------------------------------------
+
+
+@router.get("/workspaces/{workspace_id}/page-display-overrides")
+async def list_page_display_overrides(
+    access: Annotated[WorkspaceAccess, Depends(require_workspace_role(Role.VIEWER))],
+    principal: PrincipalDep,
+    session: SessionDep,
+    project_id: uuid.UUID | None = None,
+    offset: Annotated[int, Query(ge=0)] = 0,
+    limit: Annotated[int, Query(ge=1, le=100)] = 25,
+) -> PageDisplayOverrides:
+    """Count and list only live pages the caller can open that set a display override."""
+    return await service.display_overrides(
+        session, principal, access.workspace_id, project_id, offset=offset, limit=limit
+    )
 
 
 @router.get("/projects/{project_id}/pages")

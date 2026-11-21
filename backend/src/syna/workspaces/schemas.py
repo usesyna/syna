@@ -24,6 +24,22 @@ ClearanceRank = Annotated[
 ProjectRole = Literal[Role.ADMIN, Role.EDITOR, Role.VIEWER]
 
 
+class WorkspacePageDisplay(BaseModel):
+    """Display defaults for pages that follow their workspace."""
+
+    full_width: bool = False
+    show_subpages: bool = True
+    show_backlinks: bool = True
+
+
+class ProjectPageDisplay(BaseModel):
+    """Display defaults for pages in a project. Null follows the workspace."""
+
+    full_width: bool | None = None
+    show_subpages: bool | None = None
+    show_backlinks: bool | None = None
+
+
 class WorkspaceOut(BaseModel):
     id: uuid.UUID
     name: str
@@ -32,6 +48,7 @@ class WorkspaceOut(BaseModel):
     icon: str | None = Field(default=None, description="An emoji, or null for none.")
     role: Role = Field(description="Role of the caller in the workspace.")
     clearance_rank: ClearanceRank
+    page_display: WorkspacePageDisplay
     is_sample: bool = Field(
         description="Filled with sample content, to try Syna; it can be removed in one action."
     )
@@ -70,6 +87,7 @@ class WorkspaceUpdate(BaseModel):
     name: Name | None = None
     slug: Slug | None = None
     icon: Icon | None = None
+    page_display: WorkspacePageDisplay | None = None
 
 
 # --- Members ----------------------------------------------------------------
@@ -191,6 +209,7 @@ class ProjectOut(BaseModel):
     default_level_rank: int
     fact_review_mode: FactReviewMode
     is_default: bool
+    page_display: ProjectPageDisplay
     role: Role = Field(description="Role of the caller in the project.")
 
 
@@ -211,6 +230,7 @@ class ProjectUpdate(BaseModel):
     visibility: ProjectVisibility | None = None
     default_level_rank: int | None = None
     fact_review_mode: FactReviewMode | None = None
+    page_display: ProjectPageDisplay | None = None
     confirm_widening: bool = Field(
         default=False,
         description="Required to change the visibility from `private` to `workspace`: it "

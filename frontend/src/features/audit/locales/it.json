@@ -99,7 +99,10 @@
     "conversationPublic": "{{actor}} ha reso pubblico {{name}}",
     "conversationOutOfMemory": "{{actor}} ha escluso {{name}} dalla memoria",
     "conversationInMemory": "{{actor}} ha lasciato che la memoria impari dal canale {{name}}",
-    "unknown": "{{actor}} ha fatto una modifica ({{action}})"
+    "unknown": "{{actor}} ha fatto una modifica ({{action}})",
+    "workspacePageDisplay": "{{actor}} ha cambiato i valori predefiniti delle pagine dello spazio",
+    "projectPageDisplay": "{{actor}} ha cambiato i valori predefiniti delle pagine del progetto",
+    "pageDisplay": "{{actor}} ha cambiato le impostazioni di visualizzazione della pagina"
   },
   "actions": {
     "member_change_role": "Ruolo cambiato",
@@ -141,7 +144,10 @@
     "conversation_create": "Canale creato",
     "conversation_change_level": "Livello del canale cambiato",
     "conversation_change_visibility": "Canale reso privato o pubblico",
-    "conversation_archive": "Canale archiviato"
+    "conversation_archive": "Canale archiviato",
+    "workspace_change_page_display": "Valori predefiniti delle pagine dello spazio cambiati",
+    "project_change_page_display": "Valori predefiniti delle pagine del progetto cambiati",
+    "page_change_display": "Impostazioni di visualizzazione della pagina cambiate"
   },
   "log": {
     "filters": "Filtri",
