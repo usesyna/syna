@@ -40,6 +40,7 @@ from syna.databases.schemas import (
     DatabasePropertyCreate,
     DatabasePropertyMove,
     DatabasePropertyOut,
+    DatabasePropertyUndoConversion,
     DatabasePropertyUpdate,
     DatabaseQuery,
     DatabaseQueryResult,
@@ -291,6 +292,7 @@ async def convert_database_property(
         property_id,
         type=payload.type,
         config=payload.config,
+        mapping=payload.mapping,
         dry_run=payload.dry_run,
     )
     await session.commit()
@@ -300,9 +302,26 @@ async def convert_database_property(
         to_type=outcome.to_type,
         converted=outcome.converted,
         lost=outcome.lost,
+        changed=outcome.changed,
+        emptied=outcome.emptied,
         blocked=outcome.blocked,
         property=_property(outcome.property),
+        undo_id=outcome.undo_id,
     )
+
+
+@router.post("/databases/{database_id}/properties/{property_id}/undo-conversion")
+async def undo_database_property_conversion(
+    property_id: str,
+    payload: DatabasePropertyUndoConversion,
+    found: EditableDatabase,
+    principal: PrincipalDep,
+    session: SessionDep,
+) -> DatabasePropertyOut:
+    """Restore the property type and values saved by a mapped conversion."""
+    prop = await service.undo_conversion(session, principal, found, property_id, payload.undo_id)
+    await session.commit()
+    return _property(prop)
 
 
 @router.delete("/databases/{database_id}/properties/{property_id}")

@@ -653,6 +653,74 @@ def converted_options(old: Property, new_type: PropertyType) -> list[dict[str, A
     return options
 
 
+def clean_conversion_mapping(
+    old: Property,
+    new: Property,
+    mapping: Mapping[str, list[str]],
+    people: Mapping[str, str],
+) -> dict[str, list[str]]:
+    """Resolve both sides of a mapping to their stored ids."""
+    if old.type not in OPTION_TYPES or new.type not in OPTION_TYPES | {T.PERSON}:
+        raise invalid("Value mapping requires an option property changing to options or people")
+    resolved: dict[str, list[str]] = {}
+    for source, targets in mapping.items():
+        source_id = _option_id(old, source)
+        if source_id in resolved:
+            raise invalid("An option can only be mapped once")
+        if new.type in (T.SELECT, T.STATUS):
+            if len(targets) > 1:
+                raise invalid("A single-select or status value can map to at most one option")
+            ids = [clean_value(new, target) for target in targets]
+        else:
+            ids = clean_value(new, targets)
+        if new.type is T.PERSON and any(user_id not in people for user_id in ids):
+            raise ApiError(
+                422,
+                "database_property.mapping_person_unavailable",
+                "Choose people with access to this workspace",
+            )
+        resolved[source_id] = ids
+    return resolved
+
+
+def mapped_conversion(
+    old: Property,
+    new: Property,
+    value: Any,
+    mapping: Mapping[str, list[str]],
+    lookup: Mapping[str, str],
+) -> tuple[Any, bool, bool]:
+    """Convert option by option when a cell uses a mapped source."""
+    sources = value if isinstance(value, list) else [value]
+    if not any(source in mapping for source in sources):
+        result, lost = convert(old, new, value, lookup=lookup)
+        return result, lost, False
+
+    targets: list[str] = []
+    lost = False
+    for source in sources:
+        if source in mapping:
+            ids = mapping[source]
+        elif new.type is T.PERSON:
+            option = old.option(source)
+            person = lookup.get(option["name"].casefold()) if option else None
+            ids = [person] if person is not None else []
+        else:
+            ids = [source] if new.option(source) is not None else []
+        lost |= not ids
+        targets.extend(ids)
+    unique = list(dict.fromkeys(targets))
+    if new.type in (T.SELECT, T.STATUS):
+        return (unique[0] if unique else None), lost or len(unique) > 1, True
+    if len(unique) > MAX_LIST:
+        raise ApiError(
+            422,
+            "database_property.mapping_too_many_values",
+            "The mapping produces too many values for a cell",
+        )
+    return unique, lost, True
+
+
 def convert(
     old: Property,
     new: Property,

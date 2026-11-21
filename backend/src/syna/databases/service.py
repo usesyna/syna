@@ -52,12 +52,15 @@ from syna.databases.properties import (
     PropertyType,
     Schema,
     clean_config,
+    clean_conversion_mapping,
     clean_name,
     convert,
     converted_options,
     default_schema,
     fits,
     invalid,
+    is_empty,
+    mapped_conversion,
     new_id,
     render,
 )
@@ -608,20 +611,32 @@ class Conversion:
     # Rows whose value carries over, and rows whose value is lost.
     converted: int
     lost: int
+    changed: int
+    emptied: int
     # Rows more confidential than the database need options: the change is refused.
     blocked: bool
     property: Property
+    undo_id: uuid.UUID | None
 
 
 async def member_lookup(
-    session: AsyncSession, workspace_id: uuid.UUID
+    session: AsyncSession, workspace_id: uuid.UUID, *, active_only: bool = False
 ) -> tuple[dict[str, str], dict[str, str]]:
     """Names by user id, and user ids by folded name and email, of the workspace members."""
-    rows = await session.execute(
+    statement = (
         select(User.id, User.name, User.email)
         .join(WorkspaceMember, WorkspaceMember.user_id == User.id)
         .where(WorkspaceMember.workspace_id == workspace_id)
     )
+    if active_only:
+        statement = (
+            permissions.workspace_members_with_access(workspace_id)
+            .with_only_columns(User.id, User.name, User.email, maintain_column_froms=True)
+            .join_from(WorkspaceMember, User, User.id == WorkspaceMember.user_id)
+            .where(User.is_active)
+            .with_for_update(read=True, of=(User, WorkspaceMember))
+        )
+    rows = await session.execute(statement)
     names, lookup = {}, {}
     for row in rows:
         names[str(row.id)] = row.name
@@ -653,6 +668,13 @@ async def _ensure_reads_every_row(
         )
 
 
+async def _lock_conversion_project(session: AsyncSession, found: DatabaseAccess) -> None:
+    # Level changes and moves of the rows wait until the conversion or its undo ends.
+    await session.execute(
+        select(Project.id).where(Project.id == found.page.project_id).with_for_update(read=True)
+    )
+
+
 async def convert_property(
     session: AsyncSession,
     principal: Principal,
@@ -661,6 +683,7 @@ async def convert_property(
     *,
     type: PropertyType,
     config: Mapping[str, Any] | None = None,
+    mapping: Mapping[str, list[str]] | None = None,
     dry_run: bool = False,
 ) -> Conversion:
     """Change the type of a property and convert the stored values.
@@ -674,10 +697,7 @@ async def convert_property(
     (``blocked``) when a more confidential row needs an option made from its text.
     """
     permissions.ensure_role(found.access, Role.EDITOR)
-    # Level changes and moves of the rows wait until the end: the check below holds.
-    await session.execute(
-        select(Project.id).where(Project.id == found.page.project_id).with_for_update(read=True)
-    )
+    await _lock_conversion_project(session, found)
     partners = _related_of(found, property_id)
     if type is T.RELATION and config:
         partners |= _target(config.get("database_id"))
@@ -708,7 +728,11 @@ async def convert_property(
             .with_for_update(of=DatabaseRow)
         )
     ).all()
-    names, lookup = await member_lookup(session, found.page.workspace_id)
+    names, lookup = await member_lookup(
+        session,
+        found.page.workspace_id,
+        active_only=old.type in OPTION_TYPES and type is T.PERSON,
+    )
     names_for_render = names if old.type is T.PERSON else {}
 
     new = Property(old.id, old.name, type)
@@ -741,70 +765,177 @@ async def convert_property(
     previous = old if carried is not None else None
     new.config = await _complete_config(session, principal, found, schema, new, config, previous)
 
-    converted = lost = 0
+    resolved = clean_conversion_mapping(old, new, mapping, names) if mapping else {}
+
+    def transformed(stored: Any) -> tuple[Any, bool, bool]:
+        value = stored if fits(old, stored) else None
+        if resolved:
+            return mapped_conversion(old, new, value, resolved, lookup)
+        result, was_lost = convert(old, new, value, names_for_render, lookup)
+        return result, was_lost, False
+
+    converted = lost = changed = emptied = 0
     blocked = bool(hidden_texts - {o["name"].casefold() for o in new.options})
+    applied = not dry_run
+    if applied and blocked:
+        raise conflict(
+            "Rows more confidential than this database hold values that are not options "
+            "yet: name the options yourself, knowing that every reader of the database "
+            "sees them"
+        )
     updates = []
+    row_undo = {}
     for row in rows:
-        value, was_lost = convert(old, new, current(row), names_for_render, lookup)
+        stored = row.values[old.id]
+        value, was_lost, was_mapped = transformed(stored)
         lost += was_lost
         converted += not was_lost
-        values = dict(row.values)
-        if value is None or value == []:
-            values.pop(old.id, None)
-        else:
-            values[old.id] = value
-        updates.append({"id": row.id, "values": values})
+        changed += was_mapped and not is_empty(value)
+        emptied += not is_empty(stored) and is_empty(value)
+        if applied:
+            values = _replace_value(row.values, old.id, value)
+            if resolved:
+                row_undo[str(row.id)] = [stored, values.get(old.id)]
+            updates.append({"id": row.id, "values": values})
 
-    applied = not dry_run
+    templates = (
+        await _conversion_templates(session, found.id, old.id) if applied or resolved else []
+    )
+    template_undo = {}
+    for template in templates:
+        stored = template.values[old.id]
+        value, _, _ = transformed(stored)
+        if applied:
+            template.values = _replace_value(template.values, old.id, value)
+            if resolved:
+                template_undo[str(template.id)] = [stored, template.values.get(old.id)]
+
+    undo_id = None
     if applied:
-        if blocked:
-            raise conflict(
-                "Rows more confidential than this database hold values that are not options "
-                "yet: name the options yourself, knowing that every reader of the database "
-                "sees them"
-            )
         await _write_values(session, updates)
-        await _convert_templates(session, found.id, old, new, names_for_render, lookup)
         if old.type is T.RELATION and old.config.get("two_way"):
             await _unpair(session, found, schema, old)
         if type is T.RELATION and new.config["two_way"]:
             await _pair(session, principal, found, schema, new, None)
         schema.all[schema.all.index(old)] = new
+        if resolved:
+            undo_id = uuid.uuid4()
+            database.conversion_undo = {
+                "id": str(undo_id),
+                "before": old.dump(),
+                "after": new.dump(),
+                "rows": row_undo,
+                "templates": template_undo,
+            }
+        else:
+            database.conversion_undo = None
         await _save(session, database, schema)
         await _record(
             session,
             found,
             "database_property.convert",
             new,
-            {"from": old.type, "to": type, "converted": converted, "lost": lost},
+            {"from": old.type, "to": type},
         )
-    return Conversion(applied, old.type, type, converted, lost, blocked, new)
+    return Conversion(
+        applied, old.type, type, converted, lost, changed, emptied, blocked, new, undo_id
+    )
 
 
-async def _convert_templates(
+def _replace_value(values: dict[str, Any], property_id: str, value: Any) -> dict[str, Any]:
+    updated = dict(values)
+    if value is None or value == []:
+        updated.pop(property_id, None)
+    else:
+        updated[property_id] = value
+    return updated
+
+
+async def _conversion_templates(
     session: AsyncSession,
     database_id: uuid.UUID,
-    old: Property,
-    new: Property,
-    names: Mapping[str, str],
-    lookup: Mapping[str, str],
-) -> None:
-    """Convert the values templates hold for the property, as those of the rows."""
-    templates = await session.scalars(
-        select(DatabaseTemplate)
-        .where(DatabaseTemplate.database_id == database_id, DatabaseTemplate.values.has_key(old.id))
-        .with_for_update()
+    property_id: str | None = None,
+) -> list[DatabaseTemplate]:
+    statement = select(DatabaseTemplate).where(DatabaseTemplate.database_id == database_id)
+    if property_id is not None:
+        statement = statement.where(DatabaseTemplate.values.has_key(property_id))
+    return list(
+        await session.scalars(statement.with_for_update().execution_options(populate_existing=True))
+    )
+
+
+async def undo_conversion(
+    session: AsyncSession,
+    principal: Principal,
+    found: DatabaseAccess,
+    property_id: str,
+    undo_id: uuid.UUID,
+) -> Property:
+    """Restore the property and its exact values while they still match the conversion."""
+    permissions.ensure_role(found.access, Role.EDITOR)
+    await _lock_conversion_project(session, found)
+    database, schema = await _locked(session, found)
+    current = schema.require(property_id)
+    await _ensure_reads_every_row(session, principal, found)
+    await session.refresh(database, ["conversion_undo"])
+    backup = database.conversion_undo
+    if (
+        not backup
+        or backup["id"] != str(undo_id)
+        or backup["after"]["id"] != property_id
+        or backup["after"]["type"] != current.type
+        or backup["after"]["config"] != current.config
+    ):
+        raise _conversion_undo_conflict()
+
+    rows = (
+        await session.execute(
+            select(DatabaseRow.id, DatabaseRow.values)
+            .where(DatabaseRow.id.in_(_row_ids(found.id)))
+            .with_for_update()
+        )
+    ).all()
+    templates = await _conversion_templates(session, found.id)
+
+    def restored_values(items: Any, saved: dict[str, Any]) -> dict[uuid.UUID, dict[str, Any]]:
+        updates = {}
+        for item in items:
+            before, after = saved.get(str(item.id), (None, None))
+            if item.values.get(property_id) != after:
+                raise _conversion_undo_conflict()
+            if str(item.id) in saved:
+                updates[item.id] = _replace_value(item.values, property_id, before)
+        return updates
+
+    row_updates = restored_values(rows, backup["rows"])
+    template_updates = restored_values(templates, backup["templates"])
+    await _write_values(
+        session, [{"id": id, "values": values} for id, values in row_updates.items()]
     )
     for template in templates:
-        stored = template.values.get(old.id)
-        value, _ = convert(old, new, stored if fits(old, stored) else None, names, lookup)
-        values = dict(template.values)
-        if value is None or value == []:
-            values.pop(old.id, None)
-        else:
-            values[old.id] = value
-        template.values = values
-    await session.flush()
+        if template.id in template_updates:
+            template.values = template_updates[template.id]
+    restored = Property.load(backup["before"])
+    restored.name = current.name
+    schema.all[schema.all.index(current)] = restored
+    database.conversion_undo = None
+    await _save(session, database, schema)
+    await _record(
+        session,
+        found,
+        "database_property.undo_conversion",
+        restored,
+        {"from": current.type, "to": restored.type},
+    )
+    return restored
+
+
+def _conversion_undo_conflict() -> ApiError:
+    return ApiError(
+        409,
+        "database_property.conversion_undo_conflict",
+        "The conversion can no longer be undone because the property or its values changed",
+    )
 
 
 async def _write_values(session: AsyncSession, updates: list[dict[str, Any]]) -> None:

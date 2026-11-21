@@ -53,6 +53,8 @@ class Database(Base):
     next_number: Mapped[int] = mapped_column(Integer, server_default=text("1"))
     # Incremented by every schema change.
     schema_version: Mapped[int] = mapped_column(Integer, server_default=text("0"))
+    # The latest mapped conversion, loaded only when undoing it.
+    conversion_undo: Mapped[dict[str, Any] | None] = mapped_column(JSONB, deferred=True)
 
 
 class DatabaseRow(Base):

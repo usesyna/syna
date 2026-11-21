@@ -39,6 +39,7 @@ from syna.databases.properties import (
     invalid,
 )
 from syna.databases.query import MAX_FILTER_DEPTH, MAX_SORTS, QuerySpec, query
+from syna.databases.schemas import ConversionMapping
 from syna.db import after_outer_commit
 from syna.mcp import content
 from syna.mcp.authorization import Refusal
@@ -1269,6 +1270,11 @@ class UpdateProperty(Arguments):
         default=False,
         description="With type: only tell how many rows keep or lose their value.",
     )
+    mapping: ConversionMapping | None = None
+    undo_id: Id | None = Field(
+        default=None,
+        description="Undo a mapped conversion using its returned undo_id. Give no other changes.",
+    )
     move_before: PropertyRef | None = Field(
         default=None, description="Place it before this property."
     )
@@ -1284,7 +1290,9 @@ class UpdateProperty(Arguments):
         "Change a property of a database you can edit: rename it (formulas follow), change "
         "its configuration such as the options of a select, move it, or change its type. A "
         "change of type rewrites every row and loses the values that do not fit: preview it "
-        "with dry_run; only someone who can read every row of the database may make it."
+        "with dry_run; only someone who can read every row of the database may make it. "
+        "Set mapping to assign option values to people or other options, and use the returned "
+        "undo_id to take back the conversion."
     ),
 )
 async def update_property(call: Call, args: UpdateProperty) -> Outcome:
@@ -1295,10 +1303,19 @@ async def update_property(call: Call, args: UpdateProperty) -> Outcome:
     property_id = _property_id(schema, args.property)
     current = schema.require(property_id)
     converting = args.type is not None and args.type is not current.type
-    if args.dry_run and not converting:
-        raise ToolError("request.invalid", "dry_run previews a change of type: give a new type")
     moving = args.move_before is not None or args.move_to_end
-    if not (converting or moving or args.name is not None or args.config is not None):
+    editing = moving or args.name is not None or args.config is not None
+    if args.undo_id is not None:
+        if editing or args.type is not None or args.dry_run or args.mapping is not None:
+            raise ToolError("request.invalid", "Give undo_id without other changes")
+        await service.undo_conversion(
+            call.session, call.principal, found, property_id, args.undo_id
+        )
+    elif args.dry_run and not converting:
+        raise ToolError("request.invalid", "dry_run previews a change of type: give a new type")
+    elif args.mapping is not None and not converting:
+        raise ToolError("request.invalid", "mapping requires a change of type")
+    elif not (converting or editing):
         raise ToolError("request.invalid", "Give something to change")
     extra: Json = {}
     if converting:
@@ -1310,6 +1327,7 @@ async def update_property(call: Call, args: UpdateProperty) -> Outcome:
             property_id,
             type=args.type,
             config=await _config(call, schema, args.type, args.config or {}),
+            mapping=args.mapping,
             dry_run=args.dry_run,
         )
         extra["conversion"] = {
@@ -1320,6 +1338,10 @@ async def update_property(call: Call, args: UpdateProperty) -> Outcome:
             "lost": conversion.lost,
             "blocked": conversion.blocked,
         }
+        if args.mapping:
+            extra["conversion"].update(changed=conversion.changed, emptied=conversion.emptied)
+        if conversion.undo_id is not None:
+            extra["conversion"]["undo_id"] = conversion.undo_id
         if args.dry_run:
             text = (
                 f"Changing {current.name} from {conversion.from_type} to {conversion.to_type} "
@@ -1330,6 +1352,11 @@ async def update_property(call: Call, args: UpdateProperty) -> Outcome:
                 text += (
                     " It would be refused: more confidential rows hold values that are not "
                     "options yet; give the options yourself, knowing every reader sees them."
+                )
+            if args.mapping:
+                text += (
+                    f" The mapping would change {conversion.changed} rows "
+                    f"and empty {conversion.emptied}."
                 )
             return Outcome({"database_id": found.id, **extra}, text)
         found = await get_database(call.session, call.principal, found.id, Role.EDITOR)
@@ -1353,7 +1380,9 @@ async def update_property(call: Call, args: UpdateProperty) -> Outcome:
         target_id=found.id,
         property_id=property_id,
     )
-    return await _property_outcome(call, found, property_id, "Changed", extra)
+    return await _property_outcome(
+        call, found, property_id, "Restored" if args.undo_id else "Changed", extra
+    )
 
 
 class PropertyTarget(Arguments):

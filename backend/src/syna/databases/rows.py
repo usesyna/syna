@@ -1309,9 +1309,9 @@ async def _template_values(
     session: AsyncSession,
     principal: Principal,
     database: DatabaseAccess,
+    schema: Schema,
     values: Mapping[str, Any],
 ) -> dict[str, Any]:
-    schema = Schema(database.database.properties)
     cleaned, _ = clean_input(schema, values)
     await check_references(session, principal, database.page.workspace_id, schema, cleaned)
     return {key: value for key, value in cleaned.items() if not is_empty(value)}
@@ -1326,6 +1326,11 @@ async def save_template(
 ) -> DatabaseTemplate:
     """Create a template (``template`` is None) or change the fields given in ``changes``."""
     permissions.ensure_role(database.access, Role.EDITOR)
+    if changes.get("values") is not None:
+        locked = await load_database(session, database.id, for_share=True)
+        schema = Schema(locked.properties)
+        if template is not None:
+            template = await get_template(session, database, template.id)
     if template is None:
         position = await session.scalar(
             select(func.coalesce(func.max(DatabaseTemplate.position), -1) + 1).where(
@@ -1347,9 +1352,8 @@ async def save_template(
     if changes.get("body") is not None:
         template.body = changes["body"]
     if changes.get("values") is not None:
-        values = await _template_values(session, principal, database, changes["values"])
+        values = await _template_values(session, principal, database, schema, changes["values"])
         # The editor replaces what they see: links they cannot read stay as they were.
-        schema = Schema(database.database.properties)
         stored = template.values or {}
         shown = await visible_values(session, Reader(principal), schema, stored)
         for key, value in stored.items():

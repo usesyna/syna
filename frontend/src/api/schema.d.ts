@@ -3227,6 +3227,26 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/databases/{database_id}/properties/{property_id}/undo-conversion': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Undo Database Property Conversion
+     * @description Restore the property type and values saved by a mapped conversion.
+     */
+    post: operations['undo_database_property_conversion']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/databases/{database_id}/query': {
     parameters: {
       query?: never
@@ -11065,10 +11085,20 @@ export interface components {
        */
       blocked: boolean
       /**
+       * Changed
+       * @description Rows with an explicitly mapped, nonempty result.
+       */
+      changed: number
+      /**
        * Converted
        * @description Readable rows whose value carries over.
        */
       converted: number
+      /**
+       * Emptied
+       * @description Rows whose nonempty source value becomes empty.
+       */
+      emptied: number
       from_type: components['schemas']['PropertyType']
       /**
        * Lost
@@ -11077,6 +11107,8 @@ export interface components {
       lost: number
       property: components['schemas']['DatabasePropertyOut']
       to_type: components['schemas']['PropertyType']
+      /** Undo Id */
+      undo_id: string | null
     }
     /** DatabasePropertyConvert */
     DatabasePropertyConvert: {
@@ -11086,6 +11118,10 @@ export interface components {
       }
       /** Dry Run */
       dry_run?: boolean
+      /** Mapping */
+      mapping?: {
+        [key: string]: string[]
+      } | null
       type: components['schemas']['PropertyType']
     }
     /** DatabasePropertyCreate */
@@ -11141,6 +11177,14 @@ export interface components {
       /** Name */
       name: string
       type: components['schemas']['PropertyType']
+    }
+    /** DatabasePropertyUndoConversion */
+    DatabasePropertyUndoConversion: {
+      /**
+       * Undo Id
+       * Format: uuid
+       */
+      undo_id: string
     }
     /** DatabasePropertyUpdate */
     DatabasePropertyUpdate: {
@@ -29916,6 +29960,60 @@ export interface operations {
       cookie?: never
     }
     requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['DatabasePropertyOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  undo_database_property_conversion: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        property_id: string
+        database_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['DatabasePropertyUndoConversion']
+      }
+    }
     responses: {
       /** @description Successful Response */
       200: {

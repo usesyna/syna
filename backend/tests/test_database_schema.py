@@ -4,13 +4,14 @@ import asyncio
 import uuid
 
 import pytest
-from sqlalchemy import text, update
+from sqlalchemy import select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.databases import access, rows, service
 from syna.databases.models import DatabaseRow
 from syna.databases.properties import PropertyType
 from syna.db import SessionLocal
+from syna.pages.models import Page
 
 from .conftest import Actor, World, wait_for_waiters, wait_until_blocked
 from .database_support import (
@@ -415,6 +416,162 @@ async def test_person_to_text_and_back(world: World) -> None:
     back = await convert(world, database, prop, "person")
     assert back["lost"] == 0
     assert (await get_row(world.editor, row))["values"][prop["id"]] == [str(world.admin.id)]
+
+
+async def test_mapped_conversion_previews_and_restores_exact_row_and_template_values(
+    world: World, api, db: AsyncSession
+) -> None:
+    database = await create_database(world.editor, world.general)
+    prop = await add_property(
+        world.editor,
+        database,
+        "Assignees",
+        "select",
+        options=[{"name": name} for name in ("Pair", "Editor", "Unmatched")],
+    )
+    pid = prop["id"]
+    original = [option["id"] for option in prop["config"]["options"]]
+    pair, editor, unmatched = [
+        await create_row(world.editor, database, f"Task {index}", values={pid: value})
+        for index, value in enumerate(original)
+    ]
+    await create_row(world.editor, database, "Empty")
+    archived = await create_row(world.editor, database, "Archived", values={pid: original[0]})
+    trash = await world.editor.client.delete(f"/database-rows/{archived['id']}")
+    assert trash.status_code == 204
+    note = await add_property(world.editor, database, "Note", "text")
+    templates = f"/databases/{database['id']}/templates"
+    response = await world.editor.client.post(
+        templates, json={"name": "Pair template", "values": {pid: original[0]}}
+    )
+    assert response.status_code == 201, response.text
+    people = [str(world.editor.id), str(world.admin.id)]
+    mapping = {"pair": people}
+    preview = await convert(world, database, prop, "person", mapping=mapping, dry_run=True)
+    assert [preview[key] for key in ("converted", "changed", "emptied", "lost")] == [3, 2, 1, 1]
+    assert not preview["applied"]
+    assert preview["undo_id"] is None
+    assert (await get_row(world.editor, pair))["values"][pid] == original[0]
+    assert (await world.editor.client.get(templates)).json()[0]["values"][pid] == original[0]
+
+    applied = await convert(world, database, prop, "person", mapping=mapping)
+    assert applied["property"]["type"] == "person"
+    assert (await get_row(world.editor, pair))["values"][pid] == people
+    assert (await get_row(world.editor, editor))["values"][pid] == [str(world.editor.id)]
+    assert (await get_row(world.editor, unmatched))["values"][pid] == []
+    assert (await world.editor.client.get(templates)).json()[0]["values"][pid] == people
+    await update_row(world.editor, pair, {note["id"]: "Keep this edit"})
+    pair_id = uuid.UUID(pair["id"])
+    await db.execute(update(Page).where(Page.id == pair_id).values(memory_sync_requested_at=None))
+    await db.commit()
+
+    undo = f"/databases/{database['id']}/properties/{pid}/undo-conversion"
+    restored = await world.editor.client.post(undo, json={"undo_id": applied["undo_id"]})
+    assert restored.status_code == 200, restored.text
+    assert restored.json() == prop
+    assert [
+        (await get_row(world.editor, row))["values"][pid] for row in (pair, editor, unmatched)
+    ] == original
+    assert (await get_row(world.editor, pair))["values"][note["id"]] == "Keep this edit"
+    assert (await world.editor.client.get(templates)).json()[0]["values"][pid] == original[0]
+    assert await db.scalar(select(Page.memory_sync_requested_at).where(Page.id == pair_id))
+    archived_restore = await world.editor.client.post(f"/database-rows/{archived['id']}/restore")
+    assert archived_restore.status_code == 200, archived_restore.text
+    assert archived_restore.json()["values"][pid] == original[0]
+    repeated = await world.editor.client.post(undo, json={"undo_id": applied["undo_id"]})
+    assert repeated.status_code == 409
+
+    events = await api.audit(world.owner, world.acme)
+    assert "database_property.undo_conversion" in {event["action"] for event in events}
+    assert all("Pair" not in str(event["metadata"]) for event in events)
+
+
+async def test_mapped_conversion_can_merge_multi_selects_and_clear_options(world: World) -> None:
+    database = await create_database(world.editor, world.general)
+    prop = await add_property(
+        world.editor,
+        database,
+        "Tags",
+        "select",
+        options=[{"name": name} for name in ("Urgent", "Priority", "Support", "Obsolete")],
+    )
+    pid = prop["id"]
+    urgent = option_id(prop, "Urgent")
+    support = option_id(prop, "Support")
+    row = await create_row(world.editor, database, "One", values={pid: urgent})
+    cleared = await create_row(world.editor, database, "Two", values={pid: "Obsolete"})
+    mapping = {urgent: ["Priority", support, "Support"], "Obsolete": []}
+    applied = await convert(world, database, prop, "multi_select", mapping=mapping)
+    assert (applied["changed"], applied["emptied"]) == (1, 1)
+    ids = [option_id(prop, "Priority"), support]
+    assert (await get_row(world.editor, row))["values"][pid] == ids
+    assert (await get_row(world.editor, cleared))["values"][pid] == []
+
+    people = [str(world.editor.id), str(world.admin.id)]
+    applied = await convert(
+        world,
+        database,
+        applied["property"],
+        "person",
+        mapping={"Priority": people, support: people[1:]},
+    )
+    assert (applied["converted"], applied["lost"]) == (1, 0)
+    assert (await get_row(world.editor, row))["values"][pid] == people
+
+
+async def test_mapping_rechecks_workspace_access_on_apply(world: World) -> None:
+    database = await create_database(world.editor, world.general)
+    prop = await add_property(world.editor, database, "Team", "select", options=[{"name": "Core"}])
+    pid = prop["id"]
+    row = await create_row(world.editor, database, "One", values={pid: "Core"})
+    url = f"/databases/{database['id']}/properties/{pid}/convert"
+    for dry_run in (True, False):
+        refused = await world.editor.client.post(
+            url,
+            json={
+                "type": "person",
+                "mapping": {"Core": [str(world.outsider.id)]},
+                "dry_run": dry_run,
+            },
+        )
+        assert refused.status_code == 422
+        assert refused.json()["code"] == "database_property.mapping_person_unavailable"
+        assert str(world.outsider.id) not in refused.text
+
+    mapping = {"Core": [str(world.admin.id)]}
+    await convert(world, database, prop, "person", mapping=mapping, dry_run=True)
+    suspended = await world.owner.client.patch(
+        f"/workspaces/{world.acme}/members/{world.admin.id}", json={"status": "suspended"}
+    )
+    assert suspended.status_code == 200, suspended.text
+    refused = await world.editor.client.post(url, json={"type": "person", "mapping": mapping})
+    assert refused.status_code == 422
+    assert refused.json()["code"] == "database_property.mapping_person_unavailable"
+    assert (await get_row(world.editor, row))["values"][pid] == option_id(prop, "Core")
+
+
+async def test_undo_requires_full_access_and_preserves_later_cell_edits(world: World) -> None:
+    database = await create_database(world.editor, world.general)
+    prop = await add_property(world.editor, database, "Team", "select", options=[{"name": "Core"}])
+    pid = prop["id"]
+    row = await create_row(world.editor, database, "One", values={pid: "Core"})
+    updated = await create_row(world.editor, database, "Two", values={pid: "Core"})
+    mapping = {"Core": [str(world.admin.id)]}
+    changed = await convert(world, database, prop, "person", mapping=mapping)
+    url = f"/databases/{database['id']}/properties/{pid}/undo-conversion"
+    body = {"undo_id": changed["undo_id"]}
+    raised = await world.owner.client.put(f"/pages/{row['id']}/level", json={"level_rank": 30})
+    assert raised.status_code == 200
+    refused = await world.editor.client.post(url, json=body)
+    assert refused.status_code == 403
+    assert refused.json()["code"] == "database.conversion_needs_full_access"
+
+    await update_row(world.owner, updated, {pid: [str(world.editor.id)]})
+    refused = await world.owner.client.post(url, json=body)
+    assert refused.status_code == 409
+    assert refused.json()["code"] == "database_property.conversion_undo_conflict"
+    assert (await get_row(world.owner, row))["values"][pid] == [str(world.admin.id)]
+    assert (await get_row(world.owner, updated))["values"][pid] == [str(world.editor.id)]
 
 
 async def test_a_conversion_that_would_hurt_rows_the_caller_cannot_read_is_refused(

@@ -61,6 +61,9 @@ const KNOWN_CODES: Record<string, ErrorKey> = {
   'two_step.reset_own_account': 'resetOwnTwoStep',
   'two_step.reset_admin_needs_two_step': 'resetAdminNeedsTwoStep',
   'database.conversion_needs_full_access': 'conversionNeedsFullAccess',
+  'database_property.mapping_person_unavailable': 'mappingPersonUnavailable',
+  'database_property.mapping_too_many_values': 'mappingTooManyValues',
+  'database_property.conversion_undo_conflict': 'conversionUndoConflict',
   'database.conflict': 'databaseConflict',
   'status.expiry_in_past': 'expiryInPast',
   'status.rate_limited': 'statusTooOften',
@@ -124,6 +127,9 @@ type ErrorKey =
   | 'resetOwnTwoStep'
   | 'resetAdminNeedsTwoStep'
   | 'conversionNeedsFullAccess'
+  | 'mappingPersonUnavailable'
+  | 'mappingTooManyValues'
+  | 'conversionUndoConflict'
   | 'databaseConflict'
   | 'withDetail'
 

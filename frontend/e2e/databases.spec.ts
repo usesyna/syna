@@ -548,6 +548,49 @@ test('a type change that would reveal confidential values asks for the options i
   await expect(cell(page, 'Board meeting notes', 7)).toContainText('Falcon')
 })
 
+test('maps a select value to two people, previews the result, and undoes it', async () => {
+  const database = await json<{ id: string }>(
+    adaContext.request,
+    'post',
+    `/api/v1/projects/${projectId}/databases`,
+    { title: 'Release coverage' },
+  )
+  const assignees = await json<{ id: string }>(
+    adaContext.request,
+    'post',
+    `/api/v1/databases/${database.id}/properties`,
+    { name: 'Assignees', type: 'select', config: { options: [{ name: 'Pair' }] } },
+  )
+  await json(adaContext.request, 'post', `/api/v1/databases/${database.id}/rows`, {
+    title: 'Ship the build',
+    values: { [assignees.id]: 'Pair' },
+  })
+  await page.goto(`${projectPath}/pages/${database.id}`)
+  await page.getByRole('columnheader', { name: 'Assignees' }).getByRole('button').click()
+  await page.getByRole('menuitem', { name: /^Change type/ }).press('ArrowRight')
+  await page.getByRole('menuitem', { name: 'Person', exact: true }).click()
+
+  const dialog = page.getByRole('dialog', { name: 'Change the type of “Assignees”' })
+  await expect(dialog.getByText("1 value can't be read")).toBeVisible()
+  const picker = dialog.getByRole('button', { name: /^Map Pair to/ })
+  await picker.click()
+  const menu = page.getByRole('menu')
+  await menu.getByRole('menuitemcheckbox', { name: /Ada Lovelace/ }).click()
+  await menu.getByRole('menuitemcheckbox', { name: /Margaret Hamilton/ }).click()
+  await expect(menu.getByRole('menuitemcheckbox', { name: /Ada Lovelace/ })).toBeChecked()
+  await menu.press('Escape')
+  await expect(dialog.getByText('1 row uses the mapping.')).toBeVisible()
+  await expect(dialog.getByText('0 rows become empty.')).toBeVisible()
+  await expect(cell(page, 'Ship the build', 1)).toContainText('Pair')
+  await dialog.getByRole('button', { name: 'Change type' }).click()
+  await expect(dialog).toBeHidden()
+  await expect(cell(page, 'Ship the build', 1)).toContainText('Ada Lovelace')
+  await expect(cell(page, 'Ship the build', 1)).toContainText('Margaret Hamilton')
+
+  await page.getByRole('button', { name: 'Undo', exact: true }).click()
+  await expect(cell(page, 'Ship the build', 1)).toContainText('Pair')
+})
+
 test('move rows to the trash together, then undo', async () => {
   await page.goto(databaseUrl)
   const rows = grid(page).locator('[role=row][data-row-id]')

@@ -235,19 +235,43 @@ export function useDatabaseActions(database: Database) {
       type: Property['type'],
       config: Record<string, unknown>,
       dryRun: boolean,
+      mapping?: Record<string, string[]>,
     ) {
       const outcome = await unwrap(
         api.POST('/api/v1/databases/{database_id}/properties/{property_id}/convert', {
           params: { path: { database_id: id, property_id: prop.id } },
-          body: { type, config, dry_run: dryRun },
+          body: { type, config, dry_run: dryRun, mapping },
         }),
       )
       if (outcome.applied) {
         setProperty(outcome.property)
         void invalidateDatabase(queryClient, id)
         void invalidateRows(queryClient, id)
+        const undoId = outcome.undo_id
+        if (undoId) {
+          notifyUndo({ title: t('convert.applied', { name: prop.name }) }, () => {
+            void undoConversion(prop, undoId)
+          })
+        }
       }
       return outcome
+    }
+
+    async function undoConversion(prop: Property, undoId: string) {
+      try {
+        const restored = await unwrap(
+          api.POST('/api/v1/databases/{database_id}/properties/{property_id}/undo-conversion', {
+            params: { path: { database_id: id, property_id: prop.id } },
+            body: { undo_id: undoId },
+          }),
+        )
+        setProperty(restored)
+        void invalidateDatabase(queryClient, id)
+        void invalidateRows(queryClient, id)
+        notify({ title: t('convert.undone', { name: restored.name }) })
+      } catch (error) {
+        failed(t('convert.undoFailed'))(error)
+      }
     }
 
     // --- Views -----------------------------------------------------------------

@@ -5,13 +5,21 @@ from typing import Annotated, Any, Literal
 from pydantic import BaseModel, Field, StringConstraints
 
 from syna.databases.models import DatabaseViewLayout
-from syna.databases.properties import PropertyType
+from syna.databases.properties import MAX_LIST, MAX_OPTIONS, PropertyType
 from syna.pages.schemas import PageBreadcrumb
 from syna.workspaces.models import Role
 
 Title = Annotated[str, StringConstraints(strip_whitespace=True, max_length=255)]
 Icon = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=64)]
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
+ConversionMapping = Annotated[
+    dict[Name, Annotated[list[Name], Field(max_length=MAX_LIST)]],
+    Field(
+        max_length=MAX_OPTIONS,
+        description="Source option id or name to destination user ids or option ids or names. "
+        "Omit an option for automatic conversion, or pass an empty list to clear it.",
+    ),
+]
 
 
 class DatabasePropertyOut(BaseModel):
@@ -139,6 +147,11 @@ class DatabasePropertyConvert(BaseModel):
     type: PropertyType
     config: dict[str, Any] = {}
     dry_run: bool = False
+    mapping: ConversionMapping | None = None
+
+
+class DatabasePropertyUndoConversion(BaseModel):
+    undo_id: uuid.UUID
 
 
 class DatabasePropertyConversion(BaseModel):
@@ -147,10 +160,13 @@ class DatabasePropertyConversion(BaseModel):
     to_type: PropertyType
     converted: int = Field(description="Readable rows whose value carries over.")
     lost: int = Field(description="Readable rows whose value is lost.")
+    changed: int = Field(description="Rows with an explicitly mapped, nonempty result.")
+    emptied: int = Field(description="Rows whose nonempty source value becomes empty.")
     blocked: bool = Field(
         description="Rows the caller cannot read would lose their value: the change is refused."
     )
     property: DatabasePropertyOut
+    undo_id: uuid.UUID | None = None
 
 
 class DatabaseFormulaCheck(BaseModel):

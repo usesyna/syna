@@ -79,5 +79,6 @@ events.subscribe(
         "database_property.delete",
         "database_property.restore",
         "database_property.convert",
+        "database_property.undo_conversion",
     ],
 )

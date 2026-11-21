@@ -8847,9 +8847,19 @@
             "title": "Blocked",
             "type": "boolean"
           },
+          "changed": {
+            "description": "Rows with an explicitly mapped, nonempty result.",
+            "title": "Changed",
+            "type": "integer"
+          },
           "converted": {
             "description": "Readable rows whose value carries over.",
             "title": "Converted",
+            "type": "integer"
+          },
+          "emptied": {
+            "description": "Rows whose nonempty source value becomes empty.",
+            "title": "Emptied",
             "type": "integer"
           },
           "from_type": {
@@ -8865,6 +8875,18 @@
           },
           "to_type": {
             "$ref": "#/components/schemas/PropertyType"
+          },
+          "undo_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Undo Id"
           }
         },
         "required": [
@@ -8873,8 +8895,11 @@
           "to_type",
           "converted",
           "lost",
+          "changed",
+          "emptied",
           "blocked",
-          "property"
+          "property",
+          "undo_id"
         ],
         "title": "DatabasePropertyConversion",
         "type": "object"
@@ -8889,6 +8914,32 @@
           "dry_run": {
             "title": "Dry Run",
             "type": "boolean"
+          },
+          "mapping": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "items": {
+                    "maxLength": 120,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "maxItems": 100,
+                  "type": "array"
+                },
+                "description": "Source option id or name to destination user ids or option ids or names. Omit an option for automatic conversion, or pass an empty list to clear it.",
+                "maxProperties": 200,
+                "propertyNames": {
+                  "maxLength": 120,
+                  "minLength": 1
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mapping"
           },
           "type": {
             "$ref": "#/components/schemas/PropertyType"
@@ -8999,6 +9050,20 @@
           "deleted_at"
         ],
         "title": "DatabasePropertyOut",
+        "type": "object"
+      },
+      "DatabasePropertyUndoConversion": {
+        "properties": {
+          "undo_id": {
+            "format": "uuid",
+            "title": "Undo Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "undo_id"
+        ],
+        "title": "DatabasePropertyUndoConversion",
         "type": "object"
       },
       "DatabasePropertyUpdate": {
@@ -43528,6 +43593,97 @@
           }
         ],
         "summary": "Restore Database Property",
+        "tags": [
+          "databases"
+        ]
+      }
+    },
+    "/api/v1/databases/{database_id}/properties/{property_id}/undo-conversion": {
+      "post": {
+        "description": "Restore the property type and values saved by a mapped conversion.",
+        "operationId": "undo_database_property_conversion",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "property_id",
+            "required": true,
+            "schema": {
+              "title": "Property Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "database_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Database Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DatabasePropertyUndoConversion"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DatabasePropertyOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Undo Database Property Conversion",
         "tags": [
           "databases"
         ]

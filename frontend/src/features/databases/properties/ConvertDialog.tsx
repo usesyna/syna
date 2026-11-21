@@ -20,6 +20,7 @@ import { TypeIcon } from '../components/look'
 import { useDatabaseContext } from '../context'
 import { OPTION_TYPES } from '../model/types'
 import type { Property, PropertyType, SelectOption } from '../model/types'
+import { ConversionMapping } from './ConversionMapping'
 import { cleanOptions, OptionsSettings } from './PropertyDialog'
 
 /**
@@ -36,18 +37,21 @@ export function ConvertDialog({
   onClose: () => void
 }) {
   const { t } = useTranslation('databases')
-  const { actions } = useDatabaseContext()
+  const { actions, database } = useDatabaseContext()
   const [understood, setUnderstood] = useState(false)
   const [applying, setApplying] = useState(false)
   const [error, setError] = useState<unknown>(null)
   // Options named here, when rows at a higher level hold values that would become options.
   const [options, setOptions] = useState<SelectOption[]>([])
+  const [mapping, setMapping] = useState<Record<string, string[]>>({})
   const toOptions = OPTION_TYPES.has(type) && !OPTION_TYPES.has(prop.type)
+  const canMap = OPTION_TYPES.has(prop.type) && (OPTION_TYPES.has(type) || type === 'person')
+  const mapped = Object.keys(mapping).length > 0
   const named = cleanOptions(options)
   const config = toOptions && named.length ? { options: named } : {}
   const preview = useQuery({
-    queryKey: ['databases', 'convert-preview', prop.id, type, named],
-    queryFn: () => actions.convertProperty(prop, type, config, true),
+    queryKey: ['databases', 'convert-preview', database.id, prop.id, type, named, mapping],
+    queryFn: () => actions.convertProperty(prop, type, config, true, mapped ? mapping : undefined),
     gcTime: 0,
     staleTime: 0,
     placeholderData: (previous) => previous,
@@ -55,12 +59,13 @@ export function ConvertDialog({
   const outcome = preview.data
   const losing = (outcome?.lost ?? 0) > 0
   const naming = toOptions && (Boolean(outcome?.blocked) || options.length > 0)
+  const ready = preview.isSuccess && !preview.isFetching && !preview.isPlaceholderData
 
   async function apply() {
     setApplying(true)
     setError(null)
     try {
-      await actions.convertProperty(prop, type, config, false)
+      await actions.convertProperty(prop, type, config, false, mapped ? mapping : undefined)
       onClose()
     } catch (failure) {
       setError(failure)
@@ -86,7 +91,7 @@ export function ConvertDialog({
             </span>
           </p>
           <DialogDescription asChild>
-            <div aria-live="polite">
+            <div aria-live="polite" aria-busy={preview.isFetching}>
               {preview.isPending ? (
                 <div aria-busy className="grid gap-2 py-1">
                   <span className="sr-only">{t('convert.checking')}</span>
@@ -102,10 +107,18 @@ export function ConvertDialog({
               ) : (
                 <div className="space-y-2">
                   <p>{t('convert.kept', { count: outcome?.converted ?? 0 })}</p>
+                  {mapped && !preview.isPlaceholderData ? (
+                    <>
+                      <p>{t('convert.changed', { count: outcome?.changed ?? 0 })}</p>
+                      <p>{t('convert.emptied', { count: outcome?.emptied ?? 0 })}</p>
+                    </>
+                  ) : null}
                   {losing ? (
                     <p className="flex items-start gap-2 text-warning-text">
                       <TriangleAlert aria-hidden className="mt-0.5 size-3.5 shrink-0" />
-                      {t('convert.lost', { count: outcome?.lost ?? 0 })}
+                      {t(mapped ? 'convert.mappedLost' : 'convert.lost', {
+                        count: outcome?.lost ?? 0,
+                      })}
                     </p>
                   ) : null}
                   <p className="text-xs text-fg-subtle">{t('convert.access')}</p>
@@ -113,10 +126,30 @@ export function ConvertDialog({
               )}
             </div>
           </DialogDescription>
-          {naming ? (
-            <OptionsSettings status={type === 'status'} options={options} onChange={setOptions} />
+          {canMap ? (
+            <ConversionMapping
+              prop={prop}
+              type={type}
+              mapping={mapping}
+              disabled={applying}
+              onChange={(next) => {
+                setUnderstood(false)
+                setError(null)
+                setMapping(next)
+              }}
+            />
           ) : null}
-          {losing && !outcome?.blocked ? (
+          {naming ? (
+            <OptionsSettings
+              status={type === 'status'}
+              options={options}
+              onChange={(next) => {
+                setUnderstood(false)
+                setOptions(next)
+              }}
+            />
+          ) : null}
+          {losing && ready && !outcome?.blocked ? (
             <Checkbox
               checked={understood}
               onCheckedChange={(value) => setUnderstood(value === true)}
@@ -133,7 +166,7 @@ export function ConvertDialog({
           <Button
             variant={losing ? 'destructive' : 'primary'}
             loading={applying}
-            disabled={!outcome || outcome.blocked || (losing && !understood)}
+            disabled={!ready || !outcome || outcome.blocked || (losing && !understood)}
             onClick={() => void apply()}
           >
             {t('convert.submit')}

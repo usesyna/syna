@@ -13,7 +13,7 @@ from syna.pages.realtime import CLOSE_FORBIDDEN
 
 from .ask_support import FakeChat, install_models
 from .conftest import Api, World
-from .database_support import add_property, create_database, create_row, option_id
+from .database_support import add_property, create_database, create_row, get_row, option_id
 from .mcp_support import call, connect, ok
 from .search_support import run_jobs
 from .test_database_memory import sync_marked
@@ -893,6 +893,32 @@ async def test_properties_change_with_the_documented_effects(
     assert converted.data["conversion"]["applied"] is True
     assert len(await mcp_writes(api, world, "add_property")) == 3
     assert len(await mcp_writes(api, world, "update_property")) == 3
+
+
+async def test_update_property_maps_values_through_preview_apply_and_undo(
+    api: Api, world: World
+) -> None:
+    database = await create_database(world.editor, world.general)
+    prop = await add_property(world.editor, database, "Team", "select", options=[{"name": "Pair"}])
+    row = await create_row(world.editor, database, values={prop["id"]: "Pair"})
+    people = [str(world.editor.id), str(world.admin.id)]
+    target = {"database_id": database["id"], "property": "Team"}
+    conversion = {"type": "person", "mapping": {option_id(prop, "Pair"): people}}
+    async with connect(await token(api, world.editor)) as client:
+        preview = await ok(client, "update_property", **target, **conversion, dry_run=True)
+        assert preview.data["conversion"]["changed"] == 1
+        assert preview.data["conversion"]["emptied"] == 0
+        assert preview.data["conversion"]["applied"] is False
+        assert (await get_row(world.editor, row))["values"][prop["id"]] == option_id(prop, "Pair")
+
+        applied = await ok(client, "update_property", **target, **conversion)
+        assert applied.data["property"]["type"] == "person"
+        assert (await get_row(world.editor, row))["values"][prop["id"]] == people
+        restored = await ok(
+            client, "update_property", **target, undo_id=applied.data["conversion"]["undo_id"]
+        )
+    assert restored.data["property"]["type"] == "select"
+    assert (await get_row(world.editor, row))["values"][prop["id"]] == option_id(prop, "Pair")
 
 
 async def test_structure_writes_refuse_like_the_api(api: Api, world: World, tasks: dict) -> None:
