@@ -63,8 +63,7 @@ async def project_access(session, principal, project_id, level_rank, *, writes):
 
 
 def alert_channels(principal, project_id, level_rank):
-    # The token still has no conversation tools. This route may post a content-free alert
-    # to the one public channel explicitly picked at setup, after checking its access.
+    # The token has no conversation tools. Alerts can reach only the channel picked at setup.
     return messaging_access.readable_conversations(
         replace(principal, include_conversations=True)
     ).where(
@@ -380,10 +379,18 @@ async def record_tasks(
         .where(Conversation.id == channel_id)
         .with_for_update(of=Conversation)
     )
-    if channel is not None:
-        await messages.create_message(
-            session,
-            channel,
-            principal.user_id,
-            body=f"Claude Code reported new tasks. [Open the tracker]({page_link(target.id)}).",
-        )
+    if channel is None:
+        return
+    readers = await messaging_access.readers_now(session, channel)
+    tracker_readers = await permissions.readers_of(
+        session, target.page.workspace_id, target.page.project_id, target.page.level_rank, readers
+    )
+    if readers != tracker_readers:
+        return
+    await messages.create_message(
+        session,
+        channel,
+        principal.user_id,
+        body=f"Claude Code reported new tasks. [Open the tracker]({page_link(target.id)}).",
+        readers=readers,
+    )

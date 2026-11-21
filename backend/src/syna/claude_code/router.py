@@ -401,7 +401,7 @@ async def exchange_claude_code_install(
     )
 
 
-@router.post("/install/confirm", status_code=204, responses=responses(403, 404))
+@router.post("/install/confirm", status_code=204, responses=responses(403, 404, 409))
 async def confirm_claude_code_install(
     confirmation: ConfirmInstallation, request: Request, session: SessionDep
 ) -> Response:
@@ -430,10 +430,16 @@ async def confirm_claude_code_install(
     if row is None:
         raise _gone()
     pat, binding = row
-    installation_id = confirmation.previous_installation_id or binding.id
+    installation_id = confirmation.installation_id
     if binding.installation_id is not None:
         if binding.installation_id != installation_id:
-            raise _gone()
+            raise ApiError(
+                409,
+                "claude_code.install_already_confirmed",
+                "This installation was already confirmed in another checkout. "
+                "Download a fresh bundle.",
+                headers=_NO_STORE,
+            )
         return Response(status_code=204, headers=_NO_STORE)
     if pat.expires_at is None or pat.expires_at <= datetime.now(UTC):
         raise _gone()

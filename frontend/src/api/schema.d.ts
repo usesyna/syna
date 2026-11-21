@@ -10516,8 +10516,11 @@ export interface components {
     }
     /** ConfirmInstallation */
     ConfirmInstallation: {
-      /** Previous Installation Id */
-      previous_installation_id?: string | null
+      /**
+       * Installation Id
+       * Format: uuid
+       */
+      installation_id: string
       /** Token */
       token: string
     }
@@ -33308,6 +33311,15 @@ export interface operations {
       }
       /** @description Not found, or out of the caller's reach. */
       404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
         headers: {
           [name: string]: unknown
         }

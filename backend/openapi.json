@@ -6939,17 +6939,10 @@
       },
       "ConfirmInstallation": {
         "properties": {
-          "previous_installation_id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Previous Installation Id"
+          "installation_id": {
+            "format": "uuid",
+            "title": "Installation Id",
+            "type": "string"
           },
           "token": {
             "pattern": "^syna_pat_[A-Za-z0-9_-]{43}$",
@@ -6958,7 +6951,8 @@
           }
         },
         "required": [
-          "token"
+          "token",
+          "installation_id"
         ],
         "title": "ConfirmInstallation",
         "type": "object"
@@ -48674,6 +48668,16 @@
               }
             },
             "description": "Not found, or out of the caller's reach."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state."
           },
           "422": {
             "content": {

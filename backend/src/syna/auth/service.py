@@ -98,10 +98,25 @@ async def revoke_credentials(session: AsyncSession, user_id: uuid.UUID) -> dict[
     """End every session and revoke every token of a user. Returns how many of each."""
     await session.execute(delete(TwoStepChallenge).where(TwoStepChallenge.user_id == user_id))
     sessions = await session.execute(delete(UserSession).where(UserSession.user_id == user_id))
-    tokens = await session.execute(
-        delete(PersonalAccessToken).where(PersonalAccessToken.user_id == user_id)
-    )
-    return {"sessions": sessions.rowcount, "tokens": tokens.rowcount}
+    revoked = (
+        await session.execute(
+            delete(PersonalAccessToken)
+            .where(PersonalAccessToken.user_id == user_id)
+            .returning(
+                PersonalAccessToken.id, PersonalAccessToken.workspace_id, PersonalAccessToken.name
+            )
+        )
+    ).all()
+    for token_id, workspace_id, name in revoked:
+        await events.emit(
+            session,
+            "token.revoke",
+            workspace_id=workspace_id,
+            target_type="token",
+            target_id=token_id,
+            metadata={"name": name, "user_id": user_id},
+        )
+    return {"sessions": sessions.rowcount, "tokens": len(revoked)}
 
 
 # --- Browser sessions -------------------------------------------------------

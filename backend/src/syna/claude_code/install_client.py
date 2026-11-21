@@ -14,7 +14,7 @@ from functools import partial
 from pathlib import Path
 from urllib.error import HTTPError
 from urllib.request import Request
-from uuid import UUID
+from uuid import UUID, uuid4
 
 if __package__:
     from .transport_client import secure_opener
@@ -154,7 +154,7 @@ def installation_id(settings, fingerprint):
     return None
 
 
-def save_configuration(entries, paths, scope, root, private, confirm_url, token, binding):
+def save_configuration(entries, paths, scope, root, private, confirm_url, token):
     with (
         open_directory("." if scope == "repository" else root) as checkout,
         open_directory(".claude", parent=checkout, create=True) as claude,
@@ -173,10 +173,11 @@ def save_configuration(entries, paths, scope, root, private, confirm_url, token,
             for kind, value in originals.items()
         }
         previous = installation_id(existing["settings"], fingerprint)
+        checkout_id = previous or str(uuid4())
         for kind, config in existing.items():
             merge(config, json.loads(entries[kind][1]), kind)
         existing["settings"].setdefault("env", {})[INSTALLATION_ENV] = (
-            f"{fingerprint}:{previous or binding}"
+            f"{fingerprint}:{checkout_id}"
         )
 
         def check_path(kind):
@@ -189,12 +190,15 @@ def save_configuration(entries, paths, scope, root, private, confirm_url, token,
 
         def rollback():
             for kind in reversed(changed):
-                check_path(kind)
-                original = originals[kind]
-                if original is None:
-                    os.unlink(names[kind], dir_fd=dirs[kind])
-                else:
-                    atomic_write(dirs[kind], names[kind], original, check=partial(check_path, kind))
+                check = partial(check_path, kind)
+                # A moved or inaccessible destination must not block the other restore.
+                with suppress(OSError, ValueError):
+                    original = originals[kind]
+                    if original is None:
+                        check()
+                        os.unlink(names[kind], dir_fd=dirs[kind])
+                    else:
+                        atomic_write(dirs[kind], names[kind], original, check=check)
 
         atomic_write(private, "token", token)
         atomic_write(private, "syna-claude.py", entries["helper"][1])
@@ -219,12 +223,12 @@ def save_configuration(entries, paths, scope, root, private, confirm_url, token,
         # configuration in that case so the same installation can be retried.
         try:
             with post(
-                confirm_url, {"token": token.strip(), "previous_installation_id": previous}
+                confirm_url, {"token": token.strip(), "installation_id": checkout_id}
             ) as response:
                 if response.status != 204:
                     raise ValueError("Install confirmation failed")
         except HTTPError as error:
-            if error.code in (403, 404):
+            if error.code in (403, 404, 409):
                 rollback()
             raise
         if previous is None and any(
@@ -277,9 +281,7 @@ def install(entries, confirm_url, scope):
                 raise ValueError("Invalid lock file")
             fcntl.flock(lock, fcntl.LOCK_EX)
             with open_directory(binding, parent=managed, create=True) as private:
-                save_configuration(
-                    entries, paths, scope, root, private, confirm_url, token, binding
-                )
+                save_configuration(entries, paths, scope, root, private, confirm_url, token)
     print(
         message(
             "Syna is installed. Open Claude Code to check your setup.",
@@ -307,13 +309,22 @@ def enter_repository(scope):
 def finish_install(entries, confirm_url, scope):
     try:
         install(entries, confirm_url, scope)
-    except (OSError, ValueError, AttributeError, TypeError, KeyError):
+    except (OSError, ValueError, AttributeError, TypeError, KeyError) as error:
+        if isinstance(error, HTTPError) and error.code == 409:
+            raise SystemExit(
+                message(
+                    "This installation was already confirmed in another checkout. "
+                    "Download a fresh bundle or generate a new install link.",
+                    "Questa installazione è già stata confermata in un'altra copia del repository. "
+                    "Scarica un nuovo pacchetto o genera un nuovo link di installazione.",
+                )
+            ) from None
         raise SystemExit(
             message(
                 "Could not update Claude Code. Check its configuration files and use a fresh "
-                "install link.",
+                "install link or download a fresh bundle.",
                 "Impossibile aggiornare Claude Code. Controlla i file di configurazione e usa "
-                "un nuovo link.",
+                "un nuovo link o scarica un nuovo pacchetto.",
             )
         ) from None
 

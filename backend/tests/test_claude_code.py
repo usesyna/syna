@@ -34,6 +34,8 @@ from syna.security import hash_token, new_token
 from .conftest import PASSWORD, Api, World, serve_app
 from .database_support import add_property, create_database, create_row
 from .mcp_support import call, connect, http_client, ok
+from .messaging import create_channel, history
+from .test_guests import invite_guest
 
 PREFIX = "/mcp/claude-code"
 
@@ -77,17 +79,17 @@ def credential(api, token):
     return api.client(headers={"Authorization": f"Bearer {token.strip()}"})
 
 
-async def confirm(api, token, previous=None):
+async def confirm(api, token, installation_id=None):
     return await api.client().post(
         f"{PREFIX}/install/confirm",
-        json={"token": token.strip(), "previous_installation_id": previous},
+        json={"token": token.strip(), "installation_id": str(installation_id or uuid4())},
     )
 
 
-async def redeem_confirmed(api, actor, grant):
+async def redeem_confirmed(api, actor, grant, installation_id=None):
     token = await redeem(actor, grant)
     assert token.status_code == 200, token.text
-    result = await confirm(api, token.text)
+    result = await confirm(api, token.text, installation_id)
     assert result.status_code == 204, result.text
     return token
 
@@ -133,8 +135,13 @@ async def test_install_link_is_single_use_scoped_and_revocable(api: Api, world: 
     assert (await credential(api, token.text).get(f"{PREFIX}/hooks/context")).status_code == 401
     async with http_client(token.text.strip()) as mcp:
         assert (await mcp.post("/mcp", json={})).status_code == 401
-    assert (await confirm(api, token.text)).status_code == 204
-    assert (await confirm(api, token.text)).status_code == 204
+    checkout_ids = [uuid4(), uuid4()]
+    confirmations = await asyncio.gather(
+        *(confirm(api, token.text, checkout_id) for checkout_id in checkout_ids)
+    )
+    assert sorted(result.status_code for result in confirmations) == [204, 409]
+    for checkout_id, result in zip(checkout_ids, confirmations, strict=True):
+        assert (await confirm(api, token.text, checkout_id)).status_code == result.status_code
     [listed] = (await actor.client.get("/auth/tokens")).json()
     assert listed["expires_at"] is None
     assert listed["last_mcp_client"] == "Claude Code"
@@ -212,8 +219,8 @@ async def test_credential_download_uses_the_effective_origin(api: Api, world: Wo
 async def test_confirmation_retires_only_the_same_owners_installation(api: Api, world: World):
     actor = world.editor
     old_grant = await prepare(actor, world.general, ["save"])
-    old = await redeem_confirmed(api, actor, old_grant)
-    old_id = old_grant.json()["binding_id"]
+    old_id = uuid4()
+    old = await redeem_confirmed(api, actor, old_grant, old_id)
     other = await redeem_confirmed(api, actor, await prepare(actor, world.general, ["context"]))
     foreign = await redeem(world.owner, await prepare(world.owner, world.general, ["context"]))
     assert (await confirm(api, foreign.text, old_id)).status_code == 204
@@ -229,7 +236,10 @@ async def test_confirmation_retires_only_the_same_owners_installation(api: Api, 
     assert (await credential(api, new_token).get(hook)).status_code == 401
     assert (await confirm(api, new_token, old_id)).status_code == 204
     assert (await confirm(api, new_token, old_id)).status_code == 204
-    assert (await confirm(api, new_token, str(uuid4()))).status_code == 404
+    reused = await confirm(api, new_token, uuid4())
+    assert reused.status_code == 409
+    assert reused.json()["code"] == "claude_code.install_already_confirmed"
+    assert "Download a fresh bundle" in reused.json()["detail"]
     assert (await confirm(api, interrupted.text, old_id)).status_code == 404
     assert (await credential(api, interrupted.text).get(hook)).status_code == 401
     assert (await credential(api, old.text).get(hook)).status_code == 401
@@ -242,7 +252,8 @@ async def test_unconfirmed_install_expires_without_retiring_previous_token(
 ):
     actor = world.editor
     previous = await prepare(actor, world.general, ["context"])
-    old = await redeem_confirmed(api, actor, previous)
+    installation_id = uuid4()
+    old = await redeem_confirmed(api, actor, previous, installation_id)
     grant = await prepare(actor, world.general, ["save"])
     pending = await redeem(actor, grant)
     pat = await db.scalar(
@@ -253,7 +264,7 @@ async def test_unconfirmed_install_expires_without_retiring_previous_token(
     assert timedelta(minutes=14) < pat.expires_at - datetime.now(UTC) <= timedelta(minutes=15)
     pat.expires_at = datetime.now(UTC) - timedelta(seconds=1)
     await db.commit()
-    assert (await confirm(api, pending.text, previous.json()["binding_id"])).status_code == 404
+    assert (await confirm(api, pending.text, installation_id)).status_code == 404
     assert (
         await credential(api, pending.text).post(
             f"{PREFIX}/hooks/finish", json={"session_id": "one"}
@@ -486,6 +497,46 @@ def test_installer_refuses_a_configuration_directory_swapped_during_install(tmp_
     assert not (repo / ".mcp.json").exists()
 
 
+@pytest.mark.parametrize("original_mcp", [None, '{"mcpServers":{"other":{"command":"other"}}}'])
+def test_installer_restores_mcp_if_configuration_directory_moves_after_writes(
+    tmp_path, monkeypatch, original_mcp
+):
+    home, repo = (tmp_path / name for name in ("home", "repo"))
+    home.mkdir()
+    repo.mkdir()
+    claude = repo / ".claude"
+    claude.mkdir()
+    config = claude / "settings.local.json"
+    config.write_text("{}")
+    mcp = repo / ".mcp.json"
+    if original_mcp is not None:
+        mcp.write_text(original_mcp)
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.chdir(repo)
+    monkeypatch.setattr(artifacts, "mcp_available", lambda: True)
+    monkeypatch.setattr(install_client, "post", lambda *_: pytest.fail("Unexpected confirmation"))
+    write = install_client.atomic_write
+
+    def move_after_write(directory, name, content, **kwargs):
+        write(directory, name, content, **kwargs)
+        if name == config.name:
+            assert "syna" in json.loads(mcp.read_text())["mcpServers"]
+            claude.rename(tmp_path / "moved-claude")
+            claude.mkdir()
+            config.write_text('{"env":{"CUSTOM":"keep"}}')
+
+    monkeypatch.setattr(install_client, "atomic_write", move_after_write)
+    with pytest.raises(ValueError, match="Configuration directory moved"):
+        install_client.install(
+            install_entries(uuid4(), "token"), "http://localhost/confirm", "repository"
+        )
+    assert config.read_text() == '{"env":{"CUSTOM":"keep"}}'
+    if original_mcp is None:
+        assert not mcp.exists()
+    else:
+        assert mcp.read_text() == original_mcp
+
+
 @pytest.mark.parametrize("kind", ["mcp", "settings"])
 def test_installer_refuses_configuration_destinations_outside_the_checkout(
     tmp_path, monkeypatch, kind
@@ -553,18 +604,20 @@ async def test_checkout_identity_and_interrupted_replacement(
         assert response.status_code == 204, response.text
 
     old = await install(["save"])
+    first_id = confirmations[-1]["installation_id"]
     await confirm_latest()
     repo.rename(moved)
     repo.mkdir()
     monkeypatch.chdir(repo)
     other = await install(["context"])
-    assert confirmations[-1]["previous_installation_id"] is None
+    other_id = confirmations[-1]["installation_id"]
+    assert other_id != first_id
     await confirm_latest()
 
     # Even a copied configuration must not retire the credential of the moved checkout.
     shutil.copyfile(moved / ".claude/settings.local.json", repo / ".claude/settings.local.json")
     copied = await install(["context"])
-    assert confirmations[-1]["previous_installation_id"] is None
+    assert confirmations[-1]["installation_id"] not in {first_id, other_id}
     await confirm_latest()
 
     monkeypatch.chdir(moved)
@@ -576,10 +629,9 @@ async def test_checkout_identity_and_interrupted_replacement(
         )
     ).status_code == 401
     assert (await credential(api, old).get(f"{PREFIX}/hooks/context")).status_code == 403
-    previous = confirmations[-1]["previous_installation_id"]
-    assert previous is not None
+    assert confirmations[-1]["installation_id"] == first_id
     replacement = await install(["context"])
-    assert confirmations[-1]["previous_installation_id"] == previous
+    assert confirmations[-1]["installation_id"] == first_id
     await confirm_latest()
     for token in (old, interrupted):
         assert (
@@ -588,6 +640,95 @@ async def test_checkout_identity_and_interrupted_replacement(
     for token in (other, copied, replacement):
         assert (await credential(api, token).get(f"{PREFIX}/hooks/context")).status_code == 200
     assert not (home / ".claude/syna/installations.json").exists()
+
+
+async def test_zip_confirmation_belongs_to_the_first_checkout(
+    api: Api, world: World, tmp_path, monkeypatch
+):
+    home, first, second = (tmp_path / name for name in ("home", "first", "second"))
+    home.mkdir()
+    for checkout in (first, second):
+        checkout.mkdir()
+        await asyncio.to_thread(subprocess.run, ["git", "init", "-q", str(checkout)], check=True)
+    env = {**os.environ, "HOME": str(home), "LC_ALL": "C"}
+
+    async def download(name):
+        grant = await prepare(world.editor, world.general, ["context"])
+        bundle = await redeem(world.editor, grant, "zip")
+        assert bundle.status_code == 200
+        path = tmp_path / name
+        with ZipFile(io.BytesIO(bundle.content)) as archive:
+            archive.extractall(path)
+        return path, grant.json()["binding_id"]
+
+    async def run(bundle, checkout):
+        return await asyncio.to_thread(
+            subprocess.run,
+            ["python3", "-I", "-S", str(bundle / "syna-claude.py"), "install"],
+            cwd=checkout,
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=15,
+        )
+
+    def checkout_id(path):
+        config = json.loads((path / ".claude/settings.local.json").read_text())
+        return config["env"][install_client.INSTALLATION_ENV].split(":")[1]
+
+    async with serve_app(app) as server:
+        monkeypatch.setattr(get_settings(), "public_base_url", server.replace("ws:", "http:"))
+        bundle, binding = await download("bundle")
+        installed = await run(bundle, first)
+        assert installed.returncode == 0, installed.stderr
+        original = checkout_id(first)
+        assert original != binding
+        retried = await run(bundle, first)
+        assert retried.returncode == 0, retried.stderr
+        assert checkout_id(first) == original
+
+        rejected = await run(bundle, second)
+        assert rejected.returncode != 0
+        assert "Download a fresh bundle" in rejected.stderr
+        assert not (second / ".claude/settings.local.json").exists()
+        assert not (second / ".mcp.json").exists()
+
+        fresh, fresh_binding = await download("fresh")
+        installed = await run(fresh, second)
+        assert installed.returncode == 0, installed.stderr
+        other = checkout_id(second)
+        assert other not in {original, fresh_binding}
+
+        replacement, _ = await download("replacement")
+        installed = await run(replacement, second)
+        assert installed.returncode == 0, installed.stderr
+        assert checkout_id(second) == other
+
+    for path, expected in ((bundle, 200), (fresh, 401), (replacement, 200)):
+        response = await credential(api, (path / "token").read_text()).get(
+            f"{PREFIX}/hooks/context"
+        )
+        assert response.status_code == expected
+
+
+async def test_tasks_are_recorded_without_alerting_guests(api: Api, world: World, db):
+    actor = world.editor
+    channel = await create_channel(actor, world.general, "task-alerts", level_rank=0)
+    grant = await prepare(actor, world.general, ["tasks"], level_rank=0, channel_id=channel["id"])
+    token = await redeem_confirmed(api, actor, grant)
+    guest = await invite_guest(api, world.owner, world.acme, "guest@example.com", channel)
+    assert (await history(guest, channel))["items"] == []
+
+    response = await credential(api, token.text).post(
+        f"{PREFIX}/hooks/tasks", json={"session_id": "one", "tasks": ["Update labels"]}
+    )
+    assert response.status_code == 204, response.text
+    assert (await history(actor, channel))["items"] == []
+    assert (await history(guest, channel))["items"] == []
+
+    row = await db.scalar(select(Page).where(Page.kind == "row", Page.title == "Update labels"))
+    assert row is not None
+    assert (await guest.client.get(f"/pages/{row.parent_id}")).status_code in {403, 404}
 
 
 async def test_context_filters_facts_favourites_and_open_tasks(api: Api, world: World):

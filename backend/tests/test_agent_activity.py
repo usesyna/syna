@@ -4,7 +4,7 @@ import pytest
 
 from syna.mcp.server import rate_limit
 
-from .conftest import Api, World
+from .conftest import PASSWORD, Api, World
 from .mcp_support import connect, ok
 
 
@@ -139,6 +139,38 @@ async def test_workspace_revocations_belong_to_the_token_owner(
         ("token.revoke", token["id"]),
         ("mcp.write", page_id),
     ]
+
+
+async def test_deactivation_revocations_belong_to_the_token_owner(api: Api, world: World) -> None:
+    owner, editor = world.owner, world.editor
+    _, scoped = await api.token(editor, name="Workspace agent", workspace_id=world.acme)
+    _, unscoped = await api.token(editor, name="Global agent")
+    expected = {token["id"]: token["name"] for token in (scoped, unscoped)}
+    url = f"/instance/users/{editor.id}"
+
+    for active in (False, True):
+        response = await owner.client.patch(url, json={"is_active": active})
+        assert response.status_code == 200, response.text
+        assert response.json()["is_active"] is active
+    response = await editor.client.post(
+        "/auth/login", json={"email": editor.email, "password": PASSWORD}
+    )
+    assert response.status_code == 200, response.text
+    assert (await editor.client.get("/auth/tokens")).json() == []
+
+    response = await editor.client.get("/mcp/activity")
+    assert response.status_code == 200, response.text
+    activity = response.json()
+    assert len(activity["items"]) == len(activity["revoked_tokens"]) == 2
+    assert {item["id"]: item["name"] for item in activity["revoked_tokens"]} == expected
+    assert {item["target_id"]: item["metadata"]["name"] for item in activity["items"]} == expected
+    assert all(item["action"] == "token.revoke" for item in activity["items"])
+    assert all(item["actor"] is None for item in activity["items"])
+    assert (await owner.client.get("/mcp/activity")).json()["revoked_tokens"] == []
+
+    [revocation] = await api.audit(owner, world.acme, action="token.revoke")
+    assert revocation["target_id"] == scoped["id"]
+    assert revocation["metadata"]["user_id"] == str(editor.id)
 
 
 async def test_activity_and_counts_follow_current_clearance(api: Api, world: World) -> None:
