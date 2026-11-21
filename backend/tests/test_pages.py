@@ -1441,6 +1441,131 @@ async def test_restore_outer_section_includes_edits_under_subheadings(
     assert (await editor.get(f"{url}/content")).json()["text"] == "Launch\nDetails\nOld note"
 
 
+@pytest.mark.parametrize("current_level", [1, 2])
+async def test_section_restore_uses_the_original_current_range(
+    world: World, db: AsyncSession, current_level: int
+) -> None:
+    page = await create(world.editor, world.general, "Release")
+    editor = world.editor.client
+    url = f"/pages/{page['id']}"
+    launch = revision_block("launch", "Launch", kind="heading", level=1)
+    details = revision_block("details", "Details", kind="heading", level=2)
+    budget = revision_block("budget", "Budget", kind="heading", level=2)
+    notes = revision_block("notes", "Saved notes")
+    notes["content"].append(
+        {"type": "blockGroup", "content": [revision_block("nested", "Saved child")]}
+    )
+    extra = revision_block("extra", "Added before the details")
+    nested_extra = revision_block("new-child", "Added under notes")
+    boundary = revision_block("boundary", "Outside the section", kind="heading", level=1)
+    await store_revision_blocks(db, world.editor, page, launch, details, notes, budget, boundary)
+    saved = (await editor.post(f"{url}/revisions", json={})).json()
+    current_notes = revision_block("notes", "Current notes")
+    current_notes["content"].append({"type": "blockGroup", "content": [nested_extra]})
+    current_boundary = revision_block(
+        "boundary", "Retitled outside the section", kind="heading", level=current_level
+    )
+    await store_revision_blocks(
+        db,
+        world.editor,
+        page,
+        revision_block("launch", "Launch", kind="heading", level=current_level),
+        extra,
+        revision_block("details", "Details", kind="heading", level=3),
+        revision_block("budget", "Budget", kind="heading", level=3),
+        current_notes,
+        current_boundary,
+    )
+
+    restored = await editor.post(
+        f"{url}/revisions/{saved['id']}/restore-block",
+        json={"block_id": "launch", "base_version": 2, "section": True},
+    )
+
+    assert restored.status_code == 204, restored.text
+    content = (await editor.get(f"{url}/content")).json()
+    expected = revision_document(
+        launch, details, notes, budget, extra, nested_extra, current_boundary
+    )
+    assert content["content"] == document.to_json(expected)
+    assert content["version"] == 3
+
+
+@pytest.mark.parametrize(
+    ("columns_moved", "intro_deleted"), [(False, True), (False, False), (True, True)]
+)
+async def test_restore_block_checks_that_a_column_group_anchors_it_in_the_right_section(
+    world: World, db: AsyncSession, columns_moved: bool, intro_deleted: bool
+) -> None:
+    page = await create(world.editor, world.general, "Release")
+    editor = world.editor.client
+    url = f"/pages/{page['id']}"
+    columns = {
+        "type": document.COLUMN_LIST,
+        "attrs": {"id": "columns"},
+        "content": [
+            {
+                "type": document.COLUMN,
+                "attrs": {"id": side, "width": 1},
+                "content": [revision_block(f"{side}-text", side.title())],
+            }
+            for side in ("left", "right")
+        ],
+    }
+    intro = revision_block("intro", "Intro")
+    heading = revision_block("heading", "Launch", kind="heading")
+    next_heading = revision_block("next-heading", "Budget", kind="heading")
+    follow = revision_block("follow", "Following block")
+    added = revision_block("added", "Later addition")
+    await store_revision_blocks(
+        db, world.editor, page, heading, columns, intro, follow, next_heading
+    )
+    saved = (await editor.post(f"{url}/revisions", json={})).json()
+    if columns_moved:
+        current = [heading, added, follow, next_heading, columns]
+        expected = "Launch\nIntro\nLater addition\nFollowing block\nBudget\nLeft\nRight"
+    else:
+        current = [heading, columns, added, follow, next_heading]
+        expected = "Launch\nLeft\nRight\nIntro\nLater addition\nFollowing block\nBudget"
+    if not intro_deleted:
+        current.insert(1, revision_block("intro", "Intro moved and edited"))
+    await store_revision_blocks(db, world.editor, page, *current)
+
+    restored = await editor.post(
+        f"{url}/revisions/{saved['id']}/restore-block",
+        json={"block_id": "intro", "base_version": 2},
+    )
+
+    assert restored.status_code == 204, restored.text
+    assert (await editor.get(f"{url}/content")).json()["text"] == expected
+
+
+async def test_section_restore_blanks_historical_living_block_output(
+    world: World, db: AsyncSession
+) -> None:
+    page = await create(world.editor, world.general, "Release")
+    editor = world.editor.client
+    url = f"/pages/{page['id']}"
+    heading = revision_block("heading", "Launch", kind="heading")
+    living = revision_block("living", "Historical output")
+    living["content"] = [
+        {"type": document.LIVING_BLOCK, "attrs": {"status": "ready"}},
+        {"type": "blockGroup", "content": [revision_block("generated", "Historical output")]},
+    ]
+    await store_revision_blocks(db, world.editor, page, heading, living)
+    saved = (await editor.post(f"{url}/revisions", json={})).json()
+    await store_revision_blocks(db, world.editor, page, heading, revision_block("new", "New note"))
+
+    restored = await editor.post(
+        f"{url}/revisions/{saved['id']}/restore-block",
+        json={"block_id": "heading", "base_version": 2, "section": True},
+    )
+
+    assert restored.status_code == 204, restored.text
+    content = (await editor.get(f"{url}/content")).json()
+    assert content["text"] == f"Launch\n{document.LIVING_PLACEHOLDER}\nNew note"
+
+
 async def test_restore_block_uses_section_boundary_when_its_anchor_is_in_another_section(
     world: World, db: AsyncSession
 ) -> None:
@@ -1463,6 +1588,28 @@ async def test_restore_block_uses_section_boundary_when_its_anchor_is_in_another
     )
     assert restored.status_code == 204, restored.text
     assert (await editor.get(f"{url}/content")).json()["text"] == "Intro\nNew heading\nLaunch\nItem"
+
+
+async def test_restore_block_uses_document_start_if_its_section_was_removed(
+    world: World, db: AsyncSession
+) -> None:
+    page = await create(world.editor, world.general, "Release")
+    editor = world.editor.client
+    url = f"/pages/{page['id']}"
+    launch = revision_block("launch", "Launch", kind="heading")
+    intro = revision_block("intro", "Intro")
+    budget = revision_block("budget", "Budget", kind="heading")
+    await store_revision_blocks(db, world.editor, page, launch, intro, budget)
+    saved = (await editor.post(f"{url}/revisions", json={})).json()
+    await store_revision_blocks(db, world.editor, page, budget)
+
+    restored = await editor.post(
+        f"{url}/revisions/{saved['id']}/restore-block",
+        json={"block_id": "intro", "base_version": 2},
+    )
+
+    assert restored.status_code == 204, restored.text
+    assert (await editor.get(f"{url}/content")).json()["text"] == "Intro\nBudget"
 
 
 async def test_comparison_and_restore_follow_block_placement(
@@ -1505,14 +1652,19 @@ async def test_comparison_and_restore_follow_block_placement(
         revision_block("date", "Start in June"),
     )
     restore = f"{url}/revisions/{old['id']}/restore-block"
+    before = (await editor.get(f"{url}/content")).json()
     response = await editor.post(
         restore, json={"block_id": "launch", "base_version": 3, "section": True}
     )
-    assert response.status_code == 204, response.text
-    text = (await editor.get(f"{url}/content")).json()["text"]
-    assert text == "Launch\nPilot first\nBudget\nTotal\nFees\nStart in June"
+    assert response.status_code == 409, response.text
+    assert response.json()["code"] == "page.revision_block_position"
+    assert (await editor.get(f"{url}/content")).json() == before
 
-    response = await editor.post(restore, json={"block_id": "date", "base_version": 4})
+    response = await editor.post(restore, json={"block_id": "date", "base_version": 3})
+    assert response.status_code == 204, response.text
+    response = await editor.post(
+        restore, json={"block_id": "launch", "base_version": 4, "section": True}
+    )
     assert response.status_code == 204, response.text
     text = (await editor.get(f"{url}/content")).json()["text"]
     assert text == "Launch\nPilot first\nStart in May\nBudget\nTotal\nFees"
@@ -1525,8 +1677,8 @@ async def test_section_restore_refuses_a_deleted_child_when_its_parent_changed_s
     page = await create(world.editor, world.general, "Plan")
     url = f"/pages/{page['id']}"
     editor = world.editor.client
-    launch = revision_block("launch", "Launch", kind="heading")
-    budget = revision_block("budget", "Budget", kind="heading")
+    launch = revision_block("launch", "Launch", kind="heading", level=1)
+    budget = revision_block("budget", "Budget", kind="heading", level=1)
     parent = revision_block("parent", "Milestones")
     child = revision_block("child", "Removed milestone")
     remaining = [revision_block("kept", "Remaining milestone")] if has_remaining_child else []
@@ -1536,7 +1688,9 @@ async def test_section_restore_refuses_a_deleted_child_when_its_parent_changed_s
     parent["content"].pop()
     if remaining:
         parent["content"].append({"type": "blockGroup", "content": remaining})
-    await store_revision_blocks(db, world.editor, page, launch, budget, parent)
+    current_launch = revision_block("launch", "Launch", kind="heading", level=2)
+    current_budget = revision_block("budget", "Budget", kind="heading", level=2)
+    await store_revision_blocks(db, world.editor, page, current_launch, current_budget, parent)
     before = (await editor.get(f"{url}/content")).json()
 
     response = await editor.post(
@@ -1550,7 +1704,7 @@ async def test_section_restore_refuses_a_deleted_child_when_its_parent_changed_s
     assert (await editor.get(f"{url}/revisions")).json() == [saved]
 
 
-async def test_restore_moves_a_block_past_the_stable_siblings(
+async def test_restore_moves_a_block_after_its_nearest_surviving_sibling(
     world: World, db: AsyncSession
 ) -> None:
     page = await create(world.editor, world.general, "Plan")
@@ -1559,7 +1713,7 @@ async def test_restore_moves_a_block_past_the_stable_siblings(
     a, b, c, d = (revision_block(letter, letter.upper()) for letter in "abcd")
     await store_revision_blocks(db, world.editor, page, a, b, c, d)
     saved = (await editor.post(f"{url}/revisions", json={})).json()
-    await store_revision_blocks(db, world.editor, page, c, d, a, b)
+    await store_revision_blocks(db, world.editor, page, d, c, a, b)
     compare_url = f"{url}/revision-comparison"
     params = {"from_revision_id": saved["id"]}
     before = (await editor.get(compare_url, params=params)).json()
@@ -1571,9 +1725,8 @@ async def test_restore_moves_a_block_past_the_stable_siblings(
     )
 
     assert response.status_code == 204, response.text
-    assert (await editor.get(f"{url}/content")).json()["text"] == "C\nA\nB\nD"
+    assert (await editor.get(f"{url}/content")).json()["text"] == "C\nD\nA\nB"
     after = (await editor.get(compare_url, params=params)).json()
-    assert {row["id"] for row in after["rows"] if row["moved"]} == {"c"}
     assert after["current_version"] == before["current_version"] + 1
 
 

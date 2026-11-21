@@ -399,18 +399,15 @@ class Room:
             self._changed()
 
     def note_editor(self, editor_id: uuid.UUID | None) -> None:
-        self._discard_agent_provenance(self.agent_revision)
+        self._mark_agent_revision_unknown()
         if editor_id is not None:
             self.last_editor_id = editor_id
         if self.kind in DOCUMENT_KINDS:
             self.content_editors.add(editor_id)
 
-    def _discard_agent_provenance(self, revision: service.AgentRevision | None) -> None:
-        self.agent_revision = None
-        if revision is not None and revision.title is not None:
-            # A retried rename still belongs in the checkpoint. Additional edits make
-            # the checkpoint's content attribution ambiguous, even for one account.
-            self.agent_revision = replace(revision, agent=None, label=None)
+    def _mark_agent_revision_unknown(self) -> None:
+        if self.agent_revision is not None:
+            self.agent_revision = replace(self.agent_revision, agent=None, label=None)
             self.content_editors.add(None)
 
     def _on_awareness(self, topic: str, event: tuple[dict[str, list[int]], object]) -> None:
@@ -526,6 +523,7 @@ class Room:
             # The changes stay in the room, and so does what must be written with them:
             # the next store writes it, unless this transaction did commit after all.
             self.dirty = True
+            self._mark_agent_revision_unknown()
             for entry in self.unrecorded:
                 entry.xid = attempt[0] if attempt else entry.xid
             raise
@@ -574,7 +572,7 @@ class Room:
             self.doc.apply_update(state)
         finally:
             self._applying_stored = False
-        self._discard_agent_provenance(self.agent_revision)
+        self._mark_agent_revision_unknown()
         self.version = version
         self.size = size
 
@@ -656,10 +654,7 @@ class Room:
                 await session.commit()
             except BaseException:
                 self.content_editors.update(editors)
-                if not self.dirty:
-                    self.agent_revision = agent_revision
-                else:
-                    self._discard_agent_provenance(agent_revision)
+                self.agent_revision = agent_revision
                 raise
         return version
 

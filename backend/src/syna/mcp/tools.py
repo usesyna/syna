@@ -491,6 +491,7 @@ async def _room_write(
     base_version: int | None = None,
     metadata: Callable[[], Json] = dict,
     agent_revision: pages.AgentRevision | None = None,
+    capture_result: Callable[[AsyncSession, int], Awaitable[None]] | None = None,
 ) -> tuple[int, bool]:
     """Change a page or a board through its room; returns the version and whether it changed.
 
@@ -501,7 +502,8 @@ async def _room_write(
     transaction, with the change. From then on the call answers that the change happened,
     whatever comes after: by id and version only, when what follows fails, since the
     target may be out of reach by then (``syna.mcp.server``). ``metadata`` gives what the
-    entry records, once the change is made.
+    entry records, once the change is made. ``capture_result`` reads response data in
+    the same transaction as the write.
     """
     recorded: list[bool] = []
 
@@ -514,6 +516,8 @@ async def _room_write(
             target_id=target_id,
             **metadata(),
         )
+        if capture_result is not None:
+            await capture_result(session, version)
         recorded.append(True)
 
         def committed(_: object) -> None:
@@ -1878,6 +1882,7 @@ async def update_page(call: Call, args: UpdatePage) -> Outcome:
             "page.not_text", f"This is a {found.page.kind} page: only doc pages and rows hold text"
         )
     found = await pages.lock_for_content(call.session, found)
+    page_id = found.page.id
     page_content = content.from_markdown(args.markdown)
 
     def write(doc: Doc) -> bool:
@@ -1887,11 +1892,26 @@ async def update_page(call: Call, args: UpdatePage) -> Outcome:
             document.replace_content(doc, page_content)
         return True
 
+    result: Outcome | None = None
+
+    async def capture_result(session: AsyncSession, version: int) -> None:
+        nonlocal result
+        fresh = await pages.find_page(session, call.principal, page_id)
+        if fresh is None:
+            return
+        page = fresh.page
+        names = await Names.load(session, [page.workspace_id], [page.project_id])
+        verb = "Appended to" if args.mode == "append" else "Replaced the content of"
+        result = Outcome(
+            {"page": {**_page_summary(page, names), "version": version}, "mode": args.mode},
+            f"{verb} the page: {_page_line(page, names)} (now version {version})",
+        )
+
     try:
-        version, _ = await _room_write(
+        await _room_write(
             call,
             rooms,
-            found.page.id,
+            page_id,
             write,
             workspace_id=found.page.workspace_id,
             target_type="page",
@@ -1904,6 +1924,7 @@ async def update_page(call: Call, args: UpdatePage) -> Outcome:
                 title=args.title,
                 renamed_by_id=found.access.user_id if args.title is not None else None,
             ),
+            capture_result=capture_result,
         )
     except VersionConflict as conflict:
         raise ToolError(
@@ -1916,12 +1937,4 @@ async def update_page(call: Call, args: UpdatePage) -> Outcome:
         raise ToolError("page.too_large", f"The page would be too large: {too_large}") from None
     except PageGone:
         raise ToolError("page.not_found", "Page not found") from None
-    page = found.page
-    if args.title is not None:
-        await call.session.refresh(page, ["title", "updated_at"])
-    names = await Names.load(call.session, [page.workspace_id], [page.project_id])
-    verb = "Appended to" if args.mode == "append" else "Replaced the content of"
-    return Outcome(
-        {"page": {**_page_summary(page, names), "version": version}, "mode": args.mode},
-        f"{verb} the page: {_page_line(page, names)} (now version {version})",
-    )
+    return result if result is not None else call.committed[-1]

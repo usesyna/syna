@@ -7,6 +7,7 @@ the database cannot see.
 
 import asyncio
 import uuid
+from datetime import datetime
 
 import pytest
 from sqlalchemy import func, select
@@ -157,8 +158,62 @@ async def test_two_writes_of_one_token_that_also_rename_one_page_both_finish(
         assert detail.json()["text"] == expected
 
 
-async def test_retry_keeps_the_rename_with_the_checkpoint_after_a_browser_edit(
-    api: Api, world: World, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("title", [None, "First"])
+async def test_page_update_response_matches_its_own_committed_version(
+    api: Api, world: World, monkeypatch: pytest.MonkeyPatch, title: str | None
+) -> None:
+    _, token = await api.token(world.editor)
+    async with connect(token["token"]) as client:
+        page = (
+            await ok(
+                client, "create_page", project_id=world.general, title="Plan", markdown="Start."
+            )
+        ).data["page"]
+        url = f"/pages/{page['id']}"
+        room_write = pages_tools._room_write
+        first_committed = asyncio.Event()
+        second_committed = asyncio.Event()
+        first_metadata = {}
+
+        async def wait_after_first_commit(*args, **kwargs):
+            result = await room_write(*args, **kwargs)
+            if first_committed.is_set():
+                second_committed.set()
+            else:
+                first_metadata.update((await world.editor.client.get(url)).json())
+                first_committed.set()
+                await second_committed.wait()
+            return result
+
+        monkeypatch.setattr(pages_tools, "_room_write", wait_after_first_commit)
+        async with asyncio.timeout(20), asyncio.TaskGroup() as tasks:
+            first = tasks.create_task(
+                ok(client, "update_page", id=page["id"], markdown="One", mode="append", title=title)
+            )
+            await first_committed.wait()
+            second = await ok(
+                client, "update_page", id=page["id"], markdown="Two", mode="append", title="Second"
+            )
+
+    first_result = first.result()
+    first_page = first_result.data["page"]
+    second_page = second.data["page"]
+    assert first_page["version"] == first_metadata["version"] == second_page["version"] - 1
+    assert first_page["title"] == first_metadata["title"] == (title or "Plan")
+    assert second_page["title"] == "Second"
+    assert f"{first_page['title']} [page," in first_result.text
+    assert datetime.fromisoformat(first_page["updated_at"]) == datetime.fromisoformat(
+        first_metadata["updated_at"]
+    )
+    assert datetime.fromisoformat(first_page["updated_at"]) < datetime.fromisoformat(
+        second_page["updated_at"]
+    )
+
+
+@pytest.mark.parametrize("title", [None, "New plan"])
+@pytest.mark.parametrize("browser_edit", [False, True])
+async def test_retry_keeps_the_checkpoint_with_unknown_attribution(
+    api: Api, world: World, monkeypatch: pytest.MonkeyPatch, title: str | None, browser_edit: bool
 ) -> None:
     _, token = await api.token(world.editor)
     async with connect(token["token"]) as client:
@@ -190,29 +245,35 @@ async def test_retry_keeps_the_rename_with_the_checkpoint_after_a_browser_edit(
                 id=page["id"],
                 markdown="Agent edit",
                 mode="append",
-                title="New plan",
+                title=title,
             )
             assert result.is_error
             assert (await editor.get(revisions_url)).json() == [original]
             assert (await editor.get(f"/pages/{page_id}")).json()["title"] == "Plan"
 
-            document.append_content(room.doc, document.from_text("Browser edit"))
-            room.note_editor(world.editor.id)
+            if browser_edit:
+                document.append_content(room.doc, document.from_text("Browser edit"))
+                room.note_editor(world.editor.id)
             await rooms.flush(page_id)
 
     saved, _ = (await editor.get(revisions_url)).json()
     detail = (await editor.get(f"{revisions_url}/{saved['id']}")).json()
-    assert detail["title"] == "New plan"
-    assert detail["text"] == "Start.\nAgent edit\nBrowser edit"
-    assert (await editor.get(f"/pages/{page_id}")).json()["title"] == "New plan"
-    comparison = await editor.get(
-        f"/pages/{page_id}/revision-comparison",
-        params={"from_revision_id": original["id"], "to_revision_id": saved["id"]},
-    )
-    assert comparison.status_code == 200, comparison.text
-    added = [row for row in comparison.json()["rows"] if row["kind"] == "added"]
-    assert {row["after"]["text"] for row in added} == {"Agent edit", "Browser edit"}
-    assert all(row["author"]["name"] is None and row["author"]["agent"] is None for row in added)
+    additions = ["Agent edit", *(["Browser edit"] if browser_edit else [])]
+    assert saved["agent"] is None
+    assert detail["title"] == (title or "Plan")
+    assert detail["text"].splitlines() == ["Start.", *additions]
+    assert (await editor.get(f"/pages/{page_id}")).json()["title"] == (title or "Plan")
+    for target in [{}, {"to_revision_id": saved["id"]}]:
+        comparison = await editor.get(
+            f"/pages/{page_id}/revision-comparison",
+            params={"from_revision_id": original["id"], **target},
+        )
+        assert comparison.status_code == 200, comparison.text
+        added = [row for row in comparison.json()["rows"] if row["kind"] == "added"]
+        assert [row["after"]["text"] for row in added] == additions
+        assert all(
+            row["author"]["name"] is None and row["author"]["agent"] is None for row in added
+        )
 
 
 async def _posts(world: World, *channels: dict) -> int:
