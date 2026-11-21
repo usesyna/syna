@@ -224,7 +224,7 @@
       "readme": "Istruzioni per installare e verificare"
     },
     "works": "Come sai che funziona",
-    "worksContext": "Se hai scelto il contesto all’avvio, quando apri Claude Code compare «Syna context».",
+    "worksContext": "Se hai scelto il contesto all’avvio, quando apri Claude Code compare «Contesto da Syna».",
     "worksWrite": "Per gli hook che scrivono, completa un turno e chiudi la sessione. Poi controlla il progetto selezionato.",
     "worksMcp": "Esegui /mcp in Claude Code per controllare il collegamento con Syna.",
     "mcpRequiresHttps": "Gli hook funzionano in HTTP su loopback. Per abilitare MCP, configura Syna con un indirizzo HTTPS e ripeti l’installazione.",

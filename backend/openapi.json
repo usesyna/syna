@@ -48698,7 +48698,7 @@
     },
     "/api/v1/mcp/claude-code/install/finalize": {
       "post": {
-        "description": "After publication, retire older credentials of the same checkout.",
+        "description": "After publication, make the credential permanent and retire older credentials.",
         "operationId": "finalize_claude_code_install",
         "requestBody": {
           "content": {

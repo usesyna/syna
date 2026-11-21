@@ -200,10 +200,10 @@ def finalize_installation(managed, binding, confirm_url, fingerprint, checkout_i
     except (OSError, ValueError, HTTPException):
         print(
             message(
-                "Syna is installed. Retirement of the previous token will be retried on the "
-                "next installation run.",
-                "Syna è installato. La revoca del token precedente verrà ritentata alla "
-                "prossima esecuzione dell'installazione.",
+                "Syna could not finalize the installation. Run the installer again before the "
+                "new token expires, or use a fresh install link or bundle.",
+                "Syna non ha potuto completare l'installazione. Esegui di nuovo il programma "
+                "prima che scada il nuovo token, oppure usa un nuovo link o pacchetto.",
             ),
             file=sys.stderr,
         )

@@ -2,12 +2,14 @@
 
 import uuid
 from collections.abc import Collection
+from itertools import batched
 
-from sqlalchemy import Select, any_, select
+from sqlalchemy import Select, Uuid, any_, literal, or_, select
+from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
-from syna import weblinks
+from syna import events, realtime, weblinks
 from syna.databases.access import Reader
 from syna.notifications import registry
 from syna.notifications.models import Notification
@@ -95,3 +97,43 @@ class _TaskReportSource:
 
 
 registry.register_source(_TaskReportSource())
+
+
+async def _invalidate_task_alerts(session: AsyncSession, event: events.Event) -> None:
+    if event.target_id is None or event.workspace_id is None:
+        return
+    page_ids = list(
+        {
+            uuid.UUID(str(page_id))
+            for page_id in (
+                event.target_id,
+                *event.payload.get("page_ids", ()),
+                *event.metadata.get("page_ids", ()),
+            )
+        }
+    )
+    changed_pages = literal(page_ids, type_=ARRAY(Uuid()))
+    user_ids = await session.scalars(
+        select(Notification.user_id)
+        .join(ClaudeCodeTaskReport, ClaudeCodeTaskReport.id == Notification.source_id)
+        .where(
+            Notification.source_type == TASK_REPORT,
+            Notification.workspace_id == event.workspace_id,
+            or_(
+                ClaudeCodeTaskReport.tracker_id == any_(changed_pages),
+                ClaudeCodeTaskReport.row_ids.overlap(changed_pages),
+            ),
+        )
+        .distinct()
+    )
+    # The recipients may have lost access. Send only a request to reload their own alerts.
+    for users in batched(user_ids, 100):
+        await realtime.publish_ephemeral(
+            session, "notification.invalidated", {}, realtime.to_users(users)
+        )
+
+
+events.subscribe(
+    _invalidate_task_alerts,
+    actions={"page.change_level", "page.move", "page.trash", "page.restore"},
+)

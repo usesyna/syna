@@ -1,6 +1,7 @@
 """Browser setup, single-use downloads and scoped hook requests."""
 
 import uuid
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Literal
 
@@ -16,6 +17,7 @@ from syna.auth.principal import (
     PrincipalDep,
     SessionPrincipalDep,
     principal_of_session,
+    principal_of_user,
 )
 from syna.db import SessionDep
 from syna.errors import ApiError, responses
@@ -23,6 +25,7 @@ from syna.instance import settings as instance_settings
 from syna.mcp.authorization import Authorization
 from syna.messaging.models import Conversation
 from syna.security import hash_token, new_token
+from syna.workspaces.models import Project, WorkspaceMember
 
 from . import artifacts, service
 from .models import ClaudeCodeBinding, ClaudeCodeInstall
@@ -405,15 +408,31 @@ async def _lock_install_credential(
     lookup = select(PersonalAccessToken).where(
         PersonalAccessToken.token_hash == hash_token(confirmation.token)
     )
-    # Serialize confirmation and finalization for the owner before locking any tokens.
-    owner = await session.scalar(
-        select(User.id)
-        .where(User.id == lookup.with_only_columns(PersonalAccessToken.user_id).scalar_subquery())
-        .where(User.is_active)
-        .with_for_update(key_share=True)
-    )
-    if owner is None:
+    # Serialize installers for the owner. Membership changes can revoke tokens,
+    # so take the membership lock before locking any credentials.
+    scope = (
+        await session.execute(
+            lookup.with_only_columns(
+                User.id, PersonalAccessToken.workspace_id, PersonalAccessToken.project_ids[1]
+            )
+            .join(User, User.id == PersonalAccessToken.user_id)
+            .where(User.is_active)
+            .with_for_update(key_share=True, of=User)
+        )
+    ).one_or_none()
+    if scope is None:
         raise _gone()
+    owner_id, workspace_id, project_id = scope
+    # A project visibility change needs no membership locks.
+    await session.execute(
+        select(Project.id).where(Project.id == project_id).with_for_update(read=True)
+    )
+    # Project membership changes take this workspace membership lock too.
+    await session.execute(
+        select(WorkspaceMember.id)
+        .where(WorkspaceMember.user_id == owner_id, WorkspaceMember.workspace_id == workspace_id)
+        .with_for_update(read=True)
+    )
     row = (
         await session.execute(
             lookup.add_columns(ClaudeCodeBinding)
@@ -424,6 +443,23 @@ async def _lock_install_credential(
     if row is None:
         raise _gone()
     pat, binding = row
+    if project_id is None or pat.project_ids != [project_id] or pat.max_level_rank is None:
+        raise _gone()
+    if pat.expires_at is not None and pat.expires_at <= datetime.now(UTC):
+        raise _gone()
+    principal = replace(
+        await principal_of_user(session, owner_id),
+        workspace_id=workspace_id,
+        project_ids=frozenset({project_id}),
+        read_only=pat.read_only,
+    )
+    await service.project_access(
+        session,
+        principal,
+        project_id,
+        pat.max_level_rank,
+        writes=bool(set(binding.hooks) - {"context"}),
+    )
     if binding.installation_id not in (None, confirmation.installation_id):
         raise ApiError(
             409,
@@ -457,15 +493,10 @@ async def confirm_claude_code_install(
     newer = _checkout_credentials(pat, binding, confirmation.installation_id).where(
         tuple_(PersonalAccessToken.created_at, PersonalAccessToken.id) > (pat.created_at, pat.id)
     )
-    if (
-        pat.expires_at is None
-        or await session.scalar(newer.limit(1)) is not None
-        or pat.expires_at <= datetime.now(UTC)
-    ):
+    if pat.expires_at is None or await session.scalar(newer.limit(1)) is not None:
         raise _gone()
     events.set_actor(pat.user_id, None)
     binding.installation_id = confirmation.installation_id
-    pat.expires_at = None
     await events.emit(
         session,
         "token.activate",
@@ -481,7 +512,7 @@ async def confirm_claude_code_install(
 async def finalize_claude_code_install(
     confirmation: ConfirmInstallation, request: Request, session: SessionDep
 ) -> Response:
-    """After publication, retire older credentials of the same checkout."""
+    """After publication, make the credential permanent and retire older credentials."""
     pat, binding = await _lock_install_credential(confirmation, request, session)
     if binding.installation_id is None:
         raise _gone()
@@ -492,6 +523,17 @@ async def finalize_claude_code_install(
     token_ids = await session.scalars(
         older.order_by(PersonalAccessToken.id).with_for_update(of=PersonalAccessToken)
     )
+    if pat.expires_at is not None:
+        if pat.expires_at <= datetime.now(UTC):
+            raise _gone()
+        pat.expires_at = None
+        await events.emit(
+            session,
+            "token.finalize",
+            workspace_id=pat.workspace_id,
+            target_type="token",
+            target_id=pat.id,
+        )
     for token_id in token_ids:
         await auth_service.delete_access_token(session, pat.user_id, token_id)
     await session.commit()

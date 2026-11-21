@@ -44,35 +44,6 @@ def upgrade() -> None:
         ["tracker_id"],
         unique=False,
     )
-    # A legacy alert identifies its first receipt. The rest of its batch cannot be recovered.
-    op.execute(
-        """
-        INSERT INTO claude_code_task_reports (id, tracker_id, row_ids)
-        SELECT DISTINCT n.target_id, n.source_id,
-               ARRAY(SELECT r.page_id FROM claude_code_receipts r
-                     WHERE r.id = n.target_id AND r.page_id IS NOT NULL)
-        FROM notifications n
-        JOIN databases d ON d.id = n.source_id
-        WHERE n.kind = 'claude_code_tasks' AND n.source_type = 'page'
-        """
-    )
-    op.execute(
-        """
-        UPDATE notifications SET source_type = 'claude_code_task_report', source_id = target_id
-        WHERE kind = 'claude_code_tasks' AND source_type = 'page'
-        """
-    )
-    op.execute(
-        """
-        UPDATE realtime_events
-        SET recipients = recipients || jsonb_build_object(
-                'kind', 'notification_source:claude_code_task_report',
-                'id', payload #>> '{target,id}'),
-            payload = jsonb_set(payload, '{source}', payload->'target')
-        WHERE type = 'notification.created' AND payload->>'kind' = 'claude_code_tasks'
-          AND payload #>> '{source,type}' = 'page'
-        """
-    )
 
 
 def downgrade() -> None:

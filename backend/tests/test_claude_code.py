@@ -224,6 +224,16 @@ async def test_install_link_is_single_use_scoped_and_revocable(api: Api, world: 
     for checkout_id, result in zip(checkout_ids, confirmations, strict=True):
         assert (await confirm(api, token.text, checkout_id)).status_code == result.status_code
     [listed] = (await actor.client.get("/auth/tokens")).json()
+    assert (
+        timedelta(minutes=14)
+        < datetime.fromisoformat(listed["expires_at"]) - datetime.now(UTC)
+        <= timedelta(minutes=15)
+    )
+    winning_id = checkout_ids[
+        next(i for i, result in enumerate(confirmations) if result.is_success)
+    ]
+    assert (await confirm(api, token.text, winning_id, step="finalize")).status_code == 204
+    [listed] = (await actor.client.get("/auth/tokens")).json()
     assert listed["expires_at"] is None
     assert listed["last_mcp_client"] == "Claude Code"
     assert listed["read_only"]
@@ -362,6 +372,52 @@ async def test_unconfirmed_install_expires_without_retiring_previous_token(
         )
     ).status_code == 401
     assert (await credential(api, old.text).get(f"{PREFIX}/hooks/context")).status_code == 200
+
+
+@pytest.mark.parametrize("step", ["confirm", "finalize"])
+@pytest.mark.parametrize("change", ["clearance", "role", "project"])
+async def test_replacement_checks_access_before_activation_and_retirement(api, world, step, change):
+    actor = world.editor
+    owner = world.owner.client
+    install_id = uuid4()
+    hook = f"{PREFIX}/hooks/context"
+    old_grant = await prepare(actor, world.general, ["context"], level_rank=0)
+    old = await redeem_confirmed(api, actor, old_grant, install_id)
+    assert (await confirm(api, old.text, install_id, step="finalize")).status_code == 204
+
+    project = world.general
+    if change == "project":
+        project = (await api.create_project(world.owner, world.acme, "Replacement"))["id"]
+    hooks = ["context", "save"] if change == "role" else ["context"]
+    new = await redeem(actor, await prepare(actor, project, hooks))
+    assert new.status_code == 200, new.text
+    if step == "finalize":
+        assert (await confirm(api, new.text, install_id)).status_code == 204
+
+    member = f"/workspaces/{world.acme}/members/{actor.id}"
+    if change == "clearance":
+        changed = await owner.patch(member, json={"clearance_rank": 0})
+        error = "permission.level_above_clearance"
+    elif change == "role":
+        changed = await owner.patch(member, json={"role": "viewer"})
+        error = "permission.role_required"
+    else:
+        changed = await owner.patch(f"/projects/{project}", json={"visibility": "private"})
+        error = "project.not_found"
+    assert changed.status_code == 200, changed.text
+
+    refused = await confirm(api, new.text, install_id, step=step)
+    assert refused.status_code == (404 if change == "project" else 403), refused.text
+    assert refused.json()["code"] == error
+    assert (await credential(api, old.text).get(hook)).status_code == 200
+    if step == "confirm":
+        assert (await credential(api, new.text).get(hook)).status_code == 401
+    else:
+        tokens = (await actor.client.get("/auth/tokens")).json()
+        assert {item["suffix"]: item["expires_at"] is None for item in tokens} == {
+            old.text.strip()[-4:]: True,
+            new.text.strip()[-4:]: False,
+        }
 
 
 async def test_terminal_exchange_requires_approval_for_its_verifier_and_is_atomic(
@@ -728,6 +784,73 @@ def test_first_install_can_retry_a_lost_confirmation(tmp_path, monkeypatch):
     assert mcp.exists()
 
 
+async def test_first_install_with_a_lost_confirmation_leaves_only_an_expiring_token(
+    api, world, db, tmp_path, monkeypatch
+):
+    home, repo = (tmp_path / name for name in ("home", "repo"))
+    home.mkdir()
+    repo.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.chdir(repo)
+    actor = world.editor
+    hook = f"{PREFIX}/hooks/context"
+
+    async def download():
+        grant = await prepare(actor, world.general, ["context"])
+        token = await redeem(actor, grant)
+        assert token.status_code == 200, token.text
+        return install_entries(grant.json()["binding_id"], token.text, ["context"]), token.text
+
+    post = install_client.post
+    confirmations = []
+
+    @contextmanager
+    def record_confirmation(url, payload):
+        with post(url, payload) as response:
+            if url.endswith("/confirm"):
+                assert response.status == 204
+                confirmations.append(payload)
+                if len(confirmations) == 1:
+                    raise ConnectionResetError("confirmation response was lost")
+            yield response
+
+    monkeypatch.setattr(install_client, "post", record_confirmation)
+    entries, abandoned = await download()
+    async with serve_app(app) as server:
+        url = server.replace("ws:", "http:") + f"/api/v1{PREFIX}/install/confirm"
+        with pytest.raises(ConnectionResetError, match="confirmation response was lost"):
+            await asyncio.to_thread(install_client.install, entries, url, "repository")
+        assert not (repo / ".claude/settings.local.json").exists()
+        assert (await credential(api, abandoned).get(hook)).status_code == 200
+
+        entries, replacement = await download()
+        await asyncio.to_thread(install_client.install, entries, url, "repository")
+    first_id, second_id = [payload["installation_id"] for payload in confirmations]
+    assert first_id != second_id
+
+    abandoned_pat = await db.scalar(
+        select(PersonalAccessToken).where(
+            PersonalAccessToken.token_hash == hash_token(abandoned.strip())
+        )
+    )
+    assert (
+        timedelta(minutes=14)
+        < abandoned_pat.expires_at - datetime.now(UTC)
+        <= timedelta(minutes=15)
+    )
+    abandoned_pat.expires_at = datetime.now(UTC) - timedelta(seconds=1)
+    await db.commit()
+    for step in ("confirm", "finalize"):
+        assert (await confirm(api, abandoned, first_id, step=step)).status_code == 404
+    assert (await credential(api, abandoned).get(hook)).status_code == 401
+    assert (await credential(api, replacement).get(hook)).status_code == 200
+    tokens = (await actor.client.get("/auth/tokens")).json()
+    assert (
+        next(item for item in tokens if item["suffix"] == replacement.strip()[-4:])["expires_at"]
+        is None
+    )
+
+
 async def test_expired_retry_leaves_existing_install_working(api, world, db, tmp_path, monkeypatch):
     home, repo = (tmp_path / name for name in ("home", "repo"))
     home.mkdir()
@@ -1084,8 +1207,12 @@ async def test_task_alerts_are_personal_and_recheck_tracker_access(
     (delivered,) = await replayed(streams, world.viewer, cursor, db)
     assert delivered["type"] == "notification.created"
     assert delivered["data"]["source"] == notice["source"]
+    live = await streams.connect(world.viewer)
     changed = await world.owner.client.put(f"/pages/{tracker}/level", json={"level_rank": 10})
     assert changed.status_code == 200, changed.text
+    invalidation = await live.expect("notification.invalidated")
+    assert invalidation["data"] == {}
+    assert invalidation["workspace_id"] is None
     assert (await history(world.viewer, channel))["items"] == []
     hidden = await world.viewer.client.get("/notifications")
     assert hidden.status_code == 200, hidden.text
@@ -1137,6 +1264,7 @@ async def test_task_alerts_follow_access_to_each_reported_batch(
     }
     batch = reports[frozenset({rows["Update labels"].id, rows["Review links"].id})]
     unrelated = reports[frozenset({rows["Check spelling"].id})]
+    live = await streams.connect(world.viewer)
 
     async def assert_visible(*report_ids):
         listed = await viewer.get("/notifications")
@@ -1157,6 +1285,7 @@ async def test_task_alerts_follow_access_to_each_reported_batch(
             f"/pages/{rows[title].id}/level", json={"level_rank": 10}
         )
         assert response.status_code == 200, response.text
+        assert (await live.expect("notification.invalidated"))["data"] == {}
 
     await assert_visible(batch, unrelated)
     await restrict("Update labels")
@@ -1218,6 +1347,65 @@ async def test_context_filters_facts_favourites_and_open_tasks(api: Api, world: 
     ):
         assert hidden not in result["context"]
     assert len(result["context"].split()) <= 1500
+
+
+@pytest.mark.parametrize(
+    ("locale", "counts", "banner"),
+    [
+        ("en_US.UTF-8", (1, 1, 1), "Syna context: 1 decision, 1 pinned page, 1 open task."),
+        ("en_US.UTF-8", (0, 2, 5), "Syna context: 0 decisions, 2 pinned pages, 5 open tasks."),
+        (
+            "it_IT.UTF-8",
+            (1, 1, 1),
+            "Contesto da Syna: 1 decisione, 1 pagina fissata, 1 task aperto.",
+        ),
+        (
+            "it_IT.UTF-8",
+            (4, 0, 5),
+            "Contesto da Syna: 4 decisioni, 0 pagine fissate, 5 task aperti.",
+        ),
+    ],
+)
+def test_context_banner_uses_the_terminal_locale(monkeypatch, capsys, locale, counts, banner):
+    decisions, pages, tasks = counts
+    monkeypatch.setenv("LC_ALL", locale)
+    monkeypatch.setattr(
+        hook_client,
+        "request",
+        lambda _: {"decisions": decisions, "pages": pages, "tasks": tasks, "context": "Reference"},
+    )
+    hook_client.context()
+    output = json.loads(capsys.readouterr().out)
+    assert output["systemMessage"] == banner
+    assert output["hookSpecificOutput"]["additionalContext"] == "Reference"
+
+
+def test_failed_task_delivery_preserves_the_latest_session_report(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(hook_client, "DATA", tmp_path)
+    monkeypatch.setattr(hook_client, "HOOKS", ["save", "tasks"])
+    monkeypatch.setenv("LC_ALL", "C")
+    hook_client.save_report("one", {"summary": "Earlier summary"})
+    report = {"summary": "Latest summary", "decisions": ["Keep labels"], "files": ["labels.txt"]}
+    tasks = ["Review labels"]
+
+    def timeout(action, payload):
+        assert action == "tasks"
+        assert payload == {"session_id": "one", "tasks": tasks}
+        assert hook_client.read_report("one") == report
+        raise TimeoutError("task request timed out")
+
+    monkeypatch.setattr(hook_client, "request", timeout)
+    message = f"```syna-report\n{json.dumps({**report, 'tasks': tasks})}\n```"
+    hook_client.stop({"last_assistant_message": message}, "one")
+    assert "Could not send tasks to Syna." in capsys.readouterr().err
+
+    finished = []
+    monkeypatch.setattr(
+        hook_client, "request", lambda action, body: finished.append((action, body))
+    )
+    hook_client.finish({}, "one")
+    assert finished == [("finish", {"session_id": "one", **report})]
+    assert not hook_client.report_file("one").exists()
 
 
 async def test_installer_merges_hooks_and_runner_writes_once_to_a_real_server(
@@ -1366,14 +1554,14 @@ async def test_installer_merges_hooks_and_runner_writes_once_to_a_real_server(
         client = credential(api, old_token)
         assert (await client.get(f"{PREFIX}/hooks/context")).status_code == 403
 
-        async def run_hook(action, event, runner=helper):
+        async def run_hook(action, event, runner=helper, *, locale="C"):
             proc = await asyncio.create_subprocess_exec(
                 "python3",
                 "-I",
                 "-S",
                 str(runner),
                 action,
-                env=env,
+                env={**env, "LC_ALL": locale},
                 cwd=repo,
                 stdin=asyncio.subprocess.PIPE,
                 stdout=asyncio.subprocess.PIPE,
@@ -1444,6 +1632,10 @@ async def test_installer_merges_hooks_and_runner_writes_once_to_a_real_server(
         startup = json.loads(await run_hook("context", {"cwd": str(tmp_path)}, global_runner))
         assert startup["hookSpecificOutput"]["hookEventName"] == "SessionStart"
         assert startup["systemMessage"].startswith("Syna context:")
+        italian = json.loads(
+            await run_hook("context", {"cwd": str(tmp_path)}, global_runner, locale="it_IT.UTF-8")
+        )
+        assert italian["systemMessage"].startswith("Contesto da Syna:")
 
     pages = list(
         await db.scalars(select(Page).where(Page.title.like("Claude Code%")).order_by(Page.kind))

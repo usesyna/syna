@@ -26,10 +26,12 @@ export function NotificationBell({ workspace }: { workspace: Workspace }) {
   const counts = useNotificationCounts()
   const unread = counts.data?.total ?? 0
 
-  // The stream says when something arrived or was read, here or on another device.
-  useRealtime('notification.created', () => refreshNotifications(queryClient))
-  useRealtime('notification.read', () => refreshNotifications(queryClient))
-  useRealtime(RESYNC, () => refreshNotifications(queryClient))
+  const refresh = () => refreshNotifications(queryClient)
+  useRealtime('notification.created', refresh)
+  useRealtime('notification.read', refresh)
+  useRealtime('notification.invalidated', refresh)
+  useRealtime('access.changed', refresh)
+  useRealtime(RESYNC, refresh)
 
   const label = unread > 0 ? t('bellUnread', { count: unread }) : t('bell')
   const button = (

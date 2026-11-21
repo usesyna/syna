@@ -4140,7 +4140,7 @@ export interface paths {
     put?: never
     /**
      * Finalize Claude Code Install
-     * @description After publication, retire older credentials of the same checkout.
+     * @description After publication, make the credential permanent and retire older credentials.
      */
     post: operations['finalize_claude_code_install']
     delete?: never
