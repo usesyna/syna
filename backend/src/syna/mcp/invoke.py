@@ -170,6 +170,10 @@ async def invoke(
                 private = frozenset(await session.scalars(private_projects_of(principal.user_id)))
             if before is not None:
                 await before(call)
+            if spec.name == "recent_changes":
+                # Release the connection before the feed opens its own snapshot.
+                # The final authorization check starts a new transaction after it closes.
+                await session.rollback()
             outcome = await spec.handler(call, args)
             # Whatever the tool is (a read, a write, a dry run of one), what it returns
             # leaves only if the call is still allowed it now; a write under its locks.

@@ -12,7 +12,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from syna import crypto
 from syna.backup import alembic_config
 from syna.db import SessionLocal, engine
-from syna.mcp.tools import Call, RecentChanges, recent_changes
+from syna.mcp import tools
+from syna.mcp.tools import Call, Outcome, RecentChanges, recent_changes
 from syna.memory import service as memory
 from syna.memory.models import MemoryItem, MemoryKind
 from syna.pages.models import Page, PageKind
@@ -23,9 +24,89 @@ from .conftest import Api, World
 from .database_support import create_database, create_row
 from .mcp_support import Result, call, connect, ok
 from .search_support import note
+from .test_mcp_conversations import revoke
 from .test_memory_service import Connection
 
 BEFORE_RECENT_CHANGES = "1a8e679fd821"
+
+
+async def test_recent_changes_completes_when_concurrent_calls_fill_the_pool(
+    api: Api, world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    call_count = 15
+    all_authorized = asyncio.Event()
+    release = asyncio.Event()
+    authorized = 0
+    start = tools.start
+
+    async def pause_after_start(call: Call) -> None:
+        nonlocal authorized
+        await start(call)
+        authorized += 1
+        if authorized == call_count:
+            all_authorized.set()
+        await release.wait()
+
+    monkeypatch.setattr(tools, "start", pause_after_start)
+    _, credential = await api.token(world.editor)
+    async with (
+        connect(credential["token"]) as client,
+        asyncio.timeout(10),
+        asyncio.TaskGroup() as group,
+    ):
+        calls = [
+            group.create_task(
+                ok(
+                    client,
+                    "recent_changes",
+                    since=datetime.now(UTC).isoformat(),
+                    project_id=world.general,
+                )
+            )
+            for _ in range(call_count)
+        ]
+        await all_authorized.wait()
+        release.set()
+
+    assert all(task.result().data["checkpoint"] for task in calls)
+
+
+@pytest.mark.parametrize("revoke_token", [True, False], ids=["credential", "content"])
+async def test_recent_changes_rechecks_access_after_reading_the_snapshot(
+    api: Api, world: World, db: AsyncSession, monkeypatch: pytest.MonkeyPatch, revoke_token: bool
+) -> None:
+    since = datetime.now(UTC)
+    title = "A title whose access changes"
+    page = Page(
+        title=title,
+        workspace_id=uuid.UUID(world.acme),
+        project_id=uuid.UUID(world.general),
+        kind=PageKind.DOC,
+        level_rank=0,
+    )
+    db.add(page)
+    await db.commit()
+    _, credential = await api.token(world.editor)
+    read = tools._read_recent_changes
+
+    async def change_access(call: Call, args: RecentChanges) -> Outcome:
+        outcome = await read(call, args)
+        assert outcome.data["changes"][0]["title"] == title
+        if revoke_token:
+            await revoke(credential["id"])
+        else:
+            page.level_rank = 30
+            await db.commit()
+        return outcome
+
+    monkeypatch.setattr(tools, "_read_recent_changes", change_access)
+    async with connect(credential["token"]) as client:
+        result = await call(
+            client, "recent_changes", since=since.isoformat(), project_id=world.general
+        )
+
+    assert result.error["code"] == ("auth.token_revoked" if revoke_token else "project.not_found")
+    assert title not in result.dump()
 
 
 def _compact_text(result: Result) -> dict:

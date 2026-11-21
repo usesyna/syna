@@ -126,15 +126,31 @@ def upgrade() -> None:
     op.execute("DROP TABLE IF EXISTS fact_review_backfill")
     op.execute(
         """
-        WITH facts AS (
-            SELECT id, workspace_id, origin, source_type, created_by_token_id, fact_text_authors
-            FROM memory_items WHERE kind = 'fact'
+        CREATE TABLE IF NOT EXISTS fact_review_repair (
+            singleton boolean PRIMARY KEY DEFAULT true CHECK (singleton),
+            cutoff timestamptz NOT NULL
+        )
+        """
+    )
+    # The cutoff is recorded atomically with the repair. Replaying the migration
+    # must preserve later reviews, including reviews of facts repaired here.
+    op.execute(
+        """
+        WITH first_run AS (
+            INSERT INTO fact_review_repair (singleton, cutoff) VALUES (true, clock_timestamp())
+            ON CONFLICT (singleton) DO NOTHING
+            RETURNING cutoff
+        ), facts AS (
+            SELECT id, workspace_id, origin, source_type, created_by_token_id, fact_text_authors,
+                   first_run.cutoff
+            FROM memory_items CROSS JOIN first_run WHERE kind = 'fact'
         ), fact_events AS (
             SELECT fact.id AS fact_id, audit.id, audit.action, audit.actor_user_id,
                    audit.actor_token_id, audit.created_at, audit.metadata
             FROM facts fact JOIN audit_events audit
               ON audit.target_id = fact.id::text AND audit.workspace_id = fact.workspace_id
             WHERE audit.target_type = 'memory_item' AND audit.outcome = 'success'
+              AND audit.created_at < fact.cutoff
               AND audit.action IN (
                   'memory_item.create', 'memory_item.update', 'memory_item.approve',
                   'memory_item.reject', 'memory_item.verify', 'memory_item.unverify'
@@ -206,7 +222,7 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    # Keep facts in review and retain their repaired provenance and evidence pins.
+    # Keep the repair cutoff and outstanding evidence confirmations with the repaired facts.
     op.execute("SET CONSTRAINTS stamp_recent_change, stamp_recent_change_update IMMEDIATE")
     for table in reversed(TABLES):
         op.execute(f"DROP TRIGGER stamp_recent_change_update ON {table}")
@@ -222,4 +238,3 @@ def downgrade() -> None:
     op.execute("DROP FUNCTION publish_recent_change()")
     op.execute("DROP SEQUENCE recent_changes_seq")
     op.execute("DROP TABLE recent_changes_feed")
-    op.execute("ALTER TABLE memory_items DROP COLUMN evidence_needs_confirmation")

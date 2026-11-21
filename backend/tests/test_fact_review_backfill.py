@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.audit.models import AuditEvent
 from syna.backup import alembic_config
+from syna.db import engine
 from syna.memory import service
 from syna.memory.models import FactEvidence, FactOrigin, MemoryItem, ReviewStatus
 
@@ -18,6 +19,7 @@ from .test_memory_api import extracted, get, note, queue_reviews, status_of
 
 LEGACY_REVISION = "be6e6f13dae8"
 BASE = "1a8e679fd821"
+REPAIR_CUTOFF = text("SELECT cutoff FROM fact_review_repair")
 
 
 async def test_repair_reconstructs_legacy_fact_review_and_can_be_downgraded(
@@ -33,6 +35,7 @@ async def test_repair_reconstructs_legacy_fact_review_and_can_be_downgraded(
     human_verified = await extracted(db, "Human verified", **queue)
     self_approved = await extracted(db, "Approved by its editor token", **queue)
     auto = await extracted(db, "Approved in auto", project_id=uuid.UUID(world.other_general))
+    post_cutoff = await extracted(db, "Fact with a post-cutoff audit event", **queue)
     fact_ids = [
         item.id
         for item in (bypassed, pending, independently_approved, human_verified, self_approved, auto)
@@ -88,10 +91,16 @@ async def test_repair_reconstructs_legacy_fact_review_and_can_be_downgraded(
     self_approved.review_status = ReviewStatus.APPROVED
     legacy_creation(auto)
     verified(auto)
+    post_cutoff.review_status = ReviewStatus.APPROVED
+    later = audit(post_cutoff, "update", int(timedelta(days=2).total_seconds()), changed=["body"])
     await db.commit()
 
     await run_consolidated_repair()
 
+    assert later > await db.scalar(REPAIR_CUTOFF)
+    await db.refresh(post_cutoff)
+    assert post_cutoff.review_status is ReviewStatus.APPROVED
+    assert not post_cutoff.evidence_needs_confirmation
     bypassed, pending, independently_approved, human_verified, self_approved, auto = [
         await db.get(MemoryItem, item_id, populate_existing=True) for item_id in fact_ids
     ]
@@ -124,6 +133,10 @@ async def test_repair_reconstructs_legacy_fact_review_and_can_be_downgraded(
 
     approved = await world.admin.client.post(review_url, json=decision)
     assert approved.status_code == 200, approved.text
+    verified_response = await world.admin.client.put(
+        f"/memory/items/{fact_ids[1]}/verified", json={"verified": True}
+    )
+    assert verified_response.status_code == 200, verified_response.text
     config = alembic_config()
     try:
         await asyncio.to_thread(command.downgrade, config, BASE)
@@ -156,6 +169,64 @@ async def test_repair_reconstructs_legacy_fact_review_and_can_be_downgraded(
         await db.rollback()
         await asyncio.to_thread(command.upgrade, config, "head")
 
+    repaired = await get(world.admin, fact_ids[0])
+    assert repaired["review_status"] == "pending"
+    assert repaired["evidence_changed"]
+    assert await db.scalar(
+        select(MemoryItem.evidence_needs_confirmation).where(MemoryItem.id == fact_ids[0])
+    )
+    await db.rollback()
+    reviewed = await get(world.admin, fact_ids[1])
+    assert (reviewed["review_status"], reviewed["verified"], reviewed["verified_at"]) == (
+        "approved",
+        True,
+        verified_response.json()["verified_at"],
+    )
+
+
+async def test_reupgrade_keeps_fact_approved_and_verified_after_repair(
+    api: Api, world: World, db: AsyncSession
+) -> None:
+    cutoff = await db.scalar(REPAIR_CUTOFF)
+    await db.rollback()
+    await queue_reviews(world, world.general)
+    author, _ = await api.token(world.editor)
+    created = await author.post(
+        "/memory/items",
+        json={"kind": "fact", "project_id": world.general, "level_rank": 0, "body": "New fact"},
+    )
+    assert created.status_code == 201, created.text
+    item = created.json()
+    assert item["review_status"] == "pending"
+    url = f"/memory/items/{item['id']}"
+    approved = await world.admin.client.post(
+        f"{url}/review", json={"decision": "approve", "review_revision": item["review_revision"]}
+    )
+    assert approved.status_code == 200, approved.text
+    verified = await world.admin.client.put(f"{url}/verified", json={"verified": True})
+    assert verified.status_code == 200, verified.text
+    creation = await db.scalar(
+        select(AuditEvent).filter_by(action="memory_item.create", target_id=item["id"])
+    )
+    assert creation.actor_token_id is not None
+    assert creation.created_at >= cutoff
+    await db.rollback()
+
+    config = alembic_config()
+    try:
+        await asyncio.to_thread(command.downgrade, config, BASE)
+        assert await db.scalar(REPAIR_CUTOFF) == cutoff
+    finally:
+        await db.rollback()
+        await asyncio.to_thread(command.upgrade, config, "head")
+
+    assert await db.scalar(REPAIR_CUTOFF) == cutoff
+    current = await get(world.viewer, item["id"])
+    fields = ("review_status", "verified", "verified_by_id", "verified_at", "evidence_changed")
+    assert {field: current[field] for field in fields} == {
+        field: verified.json()[field] for field in fields
+    }
+
 
 def token_event(
     db: AsyncSession, item: MemoryItem, world: World, token_id: uuid.UUID, verb: str, **details
@@ -179,12 +250,20 @@ async def run_consolidated_repair() -> None:
     config = alembic_config()
     try:
         await asyncio.to_thread(command.downgrade, config, BASE)
+        async with engine.begin() as conn:
+            # The test data represents a database that has never run the repair.
+            await conn.execute(text("DROP TABLE fact_review_repair"))
+            await conn.execute(
+                text("ALTER TABLE memory_items DROP COLUMN evidence_needs_confirmation")
+            )
     finally:
         await asyncio.to_thread(command.upgrade, config, "head")
 
 
 async def install_legacy_schema(db: AsyncSession, *, published: bool) -> None:
     """The two layouts that were recorded under the same Alembic revision."""
+    await db.execute(text("DROP TABLE fact_review_repair"))
+    await db.execute(text("ALTER TABLE memory_items DROP COLUMN evidence_needs_confirmation"))
     await db.execute(text("CREATE SEQUENCE recent_changes_seq AS bigint"))
     await db.execute(
         text(
