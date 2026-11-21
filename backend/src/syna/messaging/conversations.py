@@ -176,8 +176,6 @@ async def _emit(
     session: AsyncSession,
     conversation: Conversation,
     action: str,
-    *,
-    access_user_ids: set[uuid.UUID] | None = None,
     **metadata: object,
 ) -> None:
     """Record a change of a conversation. Channels are audited; what happens between
@@ -195,7 +193,6 @@ async def _emit(
             "level_rank": conversation.level_rank,
             **metadata,
         },
-        payload={"access_user_ids": sorted(access_user_ids)} if access_user_ids is not None else {},
         audit=_is_channel(conversation),
     )
 
@@ -797,7 +794,7 @@ async def update(
     # meanwhile (``syna.messaging.mirror``).
     await session.refresh(conversation, with_for_update=True)
     changed: list[str] = []
-    readers_changed = False
+    previous_readers: set[uuid.UUID] | None = None
     promoted: ConversationMember | None = None
 
     if payload.name is not None and payload.name != conversation.name:
@@ -841,13 +838,12 @@ async def update(
         if widening:
             permissions.ensure_browser_session(principal)
             _require_confirmation(payload, "level", "Lowering the level")
-        previous_readers = await readers_now(session, conversation) if not widening else None
+        previous_readers = await readers_now(session, conversation)
         previous, conversation.level_rank = conversation.level_rank, level
         await _emit(
             session,
             conversation,
             "conversation.change_level",
-            access_user_ids=previous_readers,
             **{"from": previous, "to": level, "widening": widening},
         )
         await record_system(
@@ -858,7 +854,6 @@ async def update(
             before=previous,
             after=level,
         )
-        readers_changed = True
 
     private = payload.is_private
     if private is not None and private != conversation.is_private:
@@ -868,6 +863,8 @@ async def update(
         else:
             permissions.ensure_browser_session(principal)
             _require_confirmation(payload, "visibility", "Making the channel public")
+        if previous_readers is None:
+            previous_readers = await readers_now(session, conversation)
         conversation.is_private = private
         if private:
             await _ensure_audience(session, conversation)
@@ -909,20 +906,20 @@ async def update(
             before="public" if private else "private",
             after="private" if private else "public",
         )
-        readers_changed = True
 
     await session.flush()
-    if changed or readers_changed:
+    if changed or previous_readers is not None:
         await _publish_updated(session, conversation)
     if promoted is not None:
         await _publish_manager(session, conversation, promoted)
-    if readers_changed:
-        # People who gained or lost the channel load their lists again.
+    if previous_readers is not None:
+        # Include guests who could read the channel before or can read it now.
+        affected = previous_readers | await readers_now(session, conversation)
         await realtime.publish(
             session,
             "access.changed",
             {"workspace_id": conversation.workspace_id},
-            realtime.to_workspace(conversation.workspace_id),
+            realtime.to_users(sorted(affected), workspace_id=conversation.workspace_id),
         )
     await publish_system(session, conversation)
 

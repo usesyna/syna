@@ -806,9 +806,18 @@ async def _on_revoking_event(session: AsyncSession, event: events.Event) -> None
 
 
 events.subscribe(_on_revoking_event, actions=_REVOKING)
+# Conversation publishers already signal these changes to the affected clients.
+# Audience membership edits made by messaging follow those same signals.
+_CACHE_RESETS = _REVOKING - {
+    "audience.change_members",
+    "bot.deactivate",
+    "bot_token.revoke",
+    "conversation.change_level",
+    "conversation.change_visibility",
+    "conversation_member.remove",
+    "token.revoke",
+}
 events.subscribe(
     _on_event,
-    actions=_SESSION_ENDED
-    | _SESSION_CHANGED
-    | (_REVOKING - {"bot.deactivate", "bot_token.revoke", "token.revoke"}),
+    actions=_SESSION_ENDED | _SESSION_CHANGED | _CACHE_RESETS,
 )

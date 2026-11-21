@@ -169,8 +169,12 @@ export function useSidebarContents(
   useRealtime('read.updated', refreshLive)
   useRealtime('preferences.updated', refresh)
   useRealtime('conversation.created', refresh)
-  useRealtime('membership.added', refresh)
-  useRealtime('membership.removed', refresh)
+  function refreshMembership(data: { user_id: string }, event: { workspace_id: string | null }) {
+    if (data.user_id === me) refreshAccess(event.workspace_id ?? undefined)
+    else void refresh()
+  }
+  useRealtime('membership.added', refreshMembership)
+  useRealtime('membership.removed', refreshMembership)
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout>
     let navigationChanged = false

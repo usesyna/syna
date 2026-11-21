@@ -175,22 +175,25 @@ it('refreshes conversations independently and drops access-dependent data before
       ['notifications', 'counts'],
       ['project-directory', 'me'],
     ]
-    for (const key of keys) client.setQueryData(key, { title: 'Previously visible' })
-    const signal = subscription.mock.calls.find(([name]) => name === 'access.changed')?.[1]
-    expect(signal).toBeDefined()
+    for (const [type, data, workspaceId] of [
+      ['access.changed', { workspace_id: '0' }, '0'],
+      ['membership.added', { user_id: 'me' }, '0'],
+      ['membership.removed', { user_id: 'me' }, null],
+    ] as const) {
+      for (const key of keys) client.setQueryData(key, { title: 'Previously visible' })
+      const signal = subscription.mock.calls.find(([name]) => name === type)![1]
+      act(() => signal(data, { type, data, workspace_id: workspaceId, seq: null, at: null }))
+      for (const key of keys) expect(client.getQueryData(key)).toBeUndefined()
+    }
+
+    const home = keys[0]!
+    client.setQueryData(home, { title: 'Still visible' })
+    const removed = subscription.mock.calls.find(([name]) => name === 'membership.removed')![1]
+    const data = { user_id: 'someone-else' }
     act(() =>
-      signal?.(
-        { workspace_id: '0' },
-        {
-          type: 'access.changed',
-          data: { workspace_id: '0' },
-          workspace_id: '0',
-          seq: null,
-          at: null,
-        },
-      ),
+      removed(data, { type: 'membership.removed', data, workspace_id: '0', seq: null, at: null }),
     )
-    for (const key of keys) expect(client.getQueryData(key)).toBeUndefined()
+    expect(client.getQueryData(home)).toEqual({ title: 'Still visible' })
   } finally {
     unmount()
     client.clear()

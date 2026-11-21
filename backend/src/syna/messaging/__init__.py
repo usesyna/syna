@@ -107,9 +107,9 @@ To one person, on all their devices:
   "muted_until"}``.
 * ``notification.created`` and ``notification.read``: see ``syna.notifications``.
 
-To a workspace: ``access.changed`` ``{"workspace_id"}`` when the level or the
-visibility of a channel changed. To the people who see a person (its members,
-and the guests who share a conversation with them): ``status.changed``
+To the prior and current readers of a channel: ``access.changed``
+``{"workspace_id"}`` when its level or visibility changed. To the people who see a person
+(workspace members and guests who share a conversation with them): ``status.changed``
 (ephemeral) ``{"user_id", "status", "notifications_paused_until"}``.
 
 What happens to a conversation (someone joins, leaves, is added or removed; a rename,
