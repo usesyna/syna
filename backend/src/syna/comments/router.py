@@ -48,7 +48,7 @@ async def list_comment_threads(
     """Threads of a target, newest first. 404 when the caller cannot read the target."""
     target = await service.get_target(session, principal, target_type, target_id)
     threads, next_cursor = await service.list_threads(
-        session, target, status_=status_, cursor=cursor, limit=limit
+        session, principal, target, status_=status_, cursor=cursor, limit=limit
     )
     items, references = await service.threads_out(
         session, principal, target, threads, comments_limit=comments_limit
@@ -173,7 +173,9 @@ async def list_comments(
 ) -> CommentPage:
     """Comments of a thread, oldest first, deleted ones as tombstones."""
     thread, target = await service.get_thread(session, principal, thread_id)
-    comments, next_cursor = await service.list_comments(session, thread, after=after, limit=limit)
+    comments, next_cursor = await service.list_comments(
+        session, principal, thread, after=after, limit=limit
+    )
     return CommentPage(
         items=await service.comments_out(session, principal, target, comments),
         next_cursor=next_cursor,

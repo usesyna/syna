@@ -22,6 +22,9 @@ const KNOWN_CODES: Record<string, ErrorKey> = {
   'page.private_tree': 'pagePrivateTree',
   'page.private_doc_only': 'pagePrivateDocOnly',
   'page.private_move': 'pagePrivateMove',
+  'automation_rule.block_changed': 'blockChanged',
+  'content.source_audience': 'contentSourceAudience',
+  'public_link.source_audience': 'contentSourceAudience',
   'page.private_copy': 'pagePrivateCopy',
   'page.private_evidence': 'pagePrivateEvidence',
   'request.invalid': 'invalid',
@@ -95,6 +98,8 @@ type ErrorKey =
   | 'pageTreeClearance'
   | 'pageMoveClearance'
   | 'pagePrivateEvidence'
+  | 'blockChanged'
+  | 'contentSourceAudience'
   | 'pagePrivateCopy'
   | 'pagePrivateMove'
   | 'pagePrivateDocOnly'

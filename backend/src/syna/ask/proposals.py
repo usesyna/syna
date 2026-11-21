@@ -992,13 +992,19 @@ def _hold(
             )
 
     async def before(call: "tools.Call") -> None:
-        save_artifact = tool in {"create_page", "create_rows"} and bool(stored.sources)
+        save_artifact = tool not in TRASH_TOOLS and bool(stored.sources)
         await _lock_grants(call.session, stored, confirmed, save_artifact=save_artifact)
         if save_artifact:
+            # The room locks its own target in its content transaction. The project
+            # lock above already serializes changes to that target's placement.
+            room_target = getattr(model, "whiteboard_id", None)
+            if tool == "update_page":
+                room_target = model.id
+            ids = {s.id for s in stored.sources.values()} - {room_target}
             for model_type in (Page, Whiteboard, MemoryItem, Conversation, Attachment):
                 await call.session.execute(
                     select(model_type.id)
-                    .where(model_type.id.in_([s.id for s in stored.sources.values()]))
+                    .where(model_type.id.in_(ids))
                     .order_by(model_type.id)
                     .with_for_update(read=True)
                 )
@@ -1117,22 +1123,15 @@ async def apply(
 
     invoke, tools = _mcp()
 
-    async def save_dependencies(call, outcome):
-        if not stored.sources or proposal.tool not in {"create_page", "create_rows"}:
-            return
-        created = [outcome.data["page"]] if proposal.tool == "create_page" else outcome.data["rows"]
-        await call.session.execute(
-            update(Page)
-            .where(Page.id.in_([p["id"] for p in created]))
-            .values(source_ids=sorted({source.id for source in stored.sources.values()}))
-        )
-
     invocation = await invoke.invoke(
         principal,
-        tools.AssistantActor(conversation_id, proposal.id),
+        tools.AssistantActor(
+            conversation_id,
+            proposal.id,
+            tuple(stored.dump()) if proposal.tool not in TRASH_TOOLS else (),
+        ),
         proposal.tool,
         args,
-        after=save_dependencies,
         before=_hold(stored, proposal.tool, model, target, shown.get("reader_ids", [])),
     )
     if invocation.error is None and invocation.outcome is not None:

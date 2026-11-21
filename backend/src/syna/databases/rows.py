@@ -87,7 +87,7 @@ from syna.databases.properties import (
 from syna.databases.query import row_json
 from syna.databases.schemas import DatabaseRowDetail, DatabaseRowRevision
 from syna.errors import ApiError
-from syna.pages import document
+from syna.pages import dependencies, document
 from syna.pages import mirror as page_mirror
 from syna.pages import service as pages
 from syna.pages.models import Page, PageKind
@@ -693,6 +693,9 @@ async def create_row(
         raise conflict("This database is in the trash")
     template = None
     if template_id is not None:
+        await pages.lock_tree(session, found.page.project_id)
+        await session.execute(select(Page.id).where(Page.id == found.id).with_for_update(read=True))
+        found = await get_database(session, principal, found.id, Role.EDITOR)
         template = await get_template(session, found, template_id)
         title = title or template.title
         icon = icon or template.icon
@@ -726,6 +729,8 @@ async def create_row(
         level_rank=level_rank,
         full_width=full_width,
     )
+    if template is not None:
+        await dependencies.inherit(session, found.page, page.id)
     # After the page (the lock of the tree), before the row: see the module notes.
     database = await lock_with_partners(session, found.id, exclusive=True)
     schema = Schema(database.properties)
@@ -984,6 +989,9 @@ async def duplicate_row(
     References the caller cannot read are not copied. Flush the realtime room
     of the source first so that its body is current.
     """
+    await pages.lock_tree(session, found.page.project_id)
+    await session.execute(select(Page.id).where(Page.id == found.id).with_for_update(read=True))
+    found = await get_row(session, principal, found.id, Role.EDITOR)
     level = found.page.level_rank
     schema = Schema(database.database.properties)
     current = found.row.values if found.row is not None else {}

@@ -19,7 +19,7 @@ from sqlalchemy import (
     text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
-from sqlalchemy.orm import Mapped, column_property, mapped_column
+from sqlalchemy.orm import Mapped, column_property, mapped_column, query_expression
 
 from syna.db import Base, ChangeSequence, string_enum
 from syna.pages.models import ReferenceTarget
@@ -76,6 +76,7 @@ class Whiteboard(ChangeSequence, Base):
     project_id: Mapped[uuid.UUID] = mapped_column()
     # The page the whiteboard is nested under; None at the top level of the project.
     parent_page_id: Mapped[uuid.UUID | None] = mapped_column()
+    readable_parent_id: Mapped[uuid.UUID | None] = query_expression()
     # Order among the children of the page, pages and whiteboards together; ties by id.
     position: Mapped[int] = mapped_column(Integer, server_default=text("0"))
     title: Mapped[str] = mapped_column(String(255), server_default="")

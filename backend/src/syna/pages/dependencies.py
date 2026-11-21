@@ -1,0 +1,129 @@
+"""Durable inputs of a content write. The writer holds the input grants until commit."""
+
+import uuid
+from collections.abc import Collection
+
+from sqlalchemy import Select, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from syna.errors import ApiError
+from syna.pages.models import ContentDependency, Page
+
+
+async def record(
+    session, workspace_id, kind, target_id, source_ids, *, provenance=(), elements=None
+):
+    from syna.ask.provenance import Provenance
+
+    inputs = set(source_ids) - {target_id}
+    if not inputs:
+        return
+    placement = Provenance.load(provenance)
+    inherited = await session.scalars(
+        select(ContentDependency).where(ContentDependency.target_id.in_(inputs))
+    )
+    for dep in inherited:
+        inputs.update(dep.source_ids)
+        for source in Provenance.load(dep.provenance).sources.values():
+            placement.note(source)
+    inputs.discard(target_id)
+    dep = ContentDependency(
+        workspace_id=workspace_id,
+        target_kind=kind,
+        target_id=target_id,
+        source_ids=sorted(inputs),
+        provenance=placement.dump(),
+        element_ids=elements,
+    )
+    session.add(dep)
+    return dep
+
+
+def has_inputs(target_id):
+    return select(ContentDependency.id).where(ContentDependency.target_id == target_id).exists()
+
+
+async def inherit(session: AsyncSession, source: Page, target_id: uuid.UUID):
+    """A copy depends on its original and retains all restrictions of the copied text."""
+    from syna.ask.provenance import Provenance, marked
+    from syna.workspaces.models import Project, ProjectVisibility
+
+    provenance = Provenance()
+    provenance.add(source)
+    private = await session.scalars(
+        select(Project.id).where(
+            Project.id == source.project_id, Project.visibility == ProjectVisibility.PRIVATE
+        )
+    )
+    await record(
+        session,
+        source.workspace_id,
+        "page",
+        target_id,
+        [source.id],
+        provenance=marked(provenance, list(private)).dump(),
+    )
+
+
+async def check_place(session, principal, target_id, workspace_id, project_id, level):
+    from syna.ask.provenance import Place
+
+    await check(session, principal, [target_id], Place(workspace_id, project_id, level))
+
+
+async def check(session, principal, ids: Collection[uuid.UUID] | Select, placement):
+    records = list(
+        await session.scalars(select(ContentDependency).where(ContentDependency.target_id.in_(ids)))
+    )
+    await check_records(session, principal, records, placement)
+
+
+async def check_records(session, principal, records, placement):
+    from syna.ask.provenance import Provenance, check_target, readable_by_id
+
+    if not records:
+        return
+    inputs = {source for dep in records for source in dep.source_ids}
+    current = await readable_by_id(session, principal, inputs)
+    provenance = Provenance()
+    for dep in records:
+        for source in Provenance.load(dep.provenance).sources.values():
+            if source.id in inputs:
+                provenance.note(source)
+    present = Provenance()
+    present.add(*current.values())
+    if (
+        set(current) != inputs
+        or await check_target(session, principal, present, placement)
+        or await check_target(session, principal, provenance, placement)
+    ):
+        raise ApiError(409, "content.source_audience", "This audience cannot read every source")
+
+
+async def check_project(session, principal, project):
+    from syna.ask.provenance import InConversation
+    from syna.memory.models import MemoryItem
+    from syna.messaging.models import Conversation, Message
+    from syna.whiteboards.models import Whiteboard
+
+    for model in (Page, MemoryItem, Whiteboard):
+        rows = await session.execute(
+            select(model.id, model.level_rank).where(
+                model.project_id == project.id, has_inputs(model.id)
+            )
+        )
+        for target_id, level in rows:
+            await check_place(
+                session, principal, target_id, project.workspace_id, project.id, level
+            )
+    messages = await session.execute(
+        select(Message.id, Message.conversation_id)
+        .join(Conversation, Conversation.id == Message.conversation_id)
+        .where(
+            Conversation.project_id == project.id,
+            Message.deleted_at.is_(None),
+            has_inputs(Message.id),
+        )
+    )
+    for message_id, conversation_id in messages:
+        await check(session, principal, [message_id], InConversation(conversation_id))

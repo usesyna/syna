@@ -407,3 +407,312 @@ async def test_cursors_require_a_still_visible_source(world):
         assert hidden.status_code == missing.status_code == 404
         assert hidden.json() == missing.json()
     assert (await world.owner.client.get("/comment-threads/mine")).json()["next_cursor"] is None
+
+
+async def test_duplicate_saved_row_and_independent_child_follow_withdrawal(world, db):
+    from .database_support import create_database
+    from .test_ask_proposals import _apply, _conversation, _propose
+
+    actor = world.editor
+    source = await create(actor, world.general, "Source")
+    database = await create_database(actor, world.general)
+    conversation = await _conversation(db, actor, world.acme)
+    proposal = await _propose(
+        actor,
+        conversation,
+        "create_rows",
+        {"database_id": database["id"], "rows": [{"title": "Task", "body": "Copied detail"}]},
+        [(Page, uuid.UUID(source["id"]))],
+    )
+    applied = await _apply(actor, conversation, proposal.proposal.id)
+    assert applied.status_code == 200, applied.text
+    row = applied.json()["result"]["rows"][0]
+    copied = await actor.client.post(f"/database-rows/{row['id']}/duplicate")
+    assert copied.status_code == 201, copied.text
+    child = await create(actor, world.general, "Independent", parent_id=row["id"])
+    await change(actor, source, "author")
+    for row_id in (row["id"], copied.json()["id"]):
+        assert (await world.owner.client.get(f"/database-rows/{row_id}")).status_code == 404
+    visible = await world.owner.client.get(f"/pages/{child['id']}")
+    assert visible.json()["parent_id"] is None
+
+
+async def test_updates_and_uncited_inputs_close_with_the_source(world, db):
+    from .database_support import create_database, create_row
+    from .test_ask_proposals import _apply, _conversation, _propose
+
+    actor = world.editor
+    original = await create(actor, world.general, "Input")
+    cited = await create(actor, world.general, "Citation")
+    evidence = await mirror_of(db, cited["id"])
+    page = await create(actor, world.general, "Existing page")
+    row = await create_row(actor, await create_database(actor, world.general))
+    conversation = await _conversation(db, actor, world.acme)
+    for tool, args in [
+        ("update_page", {"id": page["id"], "mode": "append", "markdown": "Inserted detail"}),
+        (
+            "update_row",
+            {"row_id": row["id"], "base_version": row["version"], "title": "Derived task"},
+        ),
+        ("add_fact", {"text": "Derived fact", "evidence_ids": [str(evidence.id)]}),
+    ]:
+        proposed = await _propose(
+            actor, conversation, tool, args, [(Page, uuid.UUID(original["id"]))]
+        )
+        applied = await _apply(actor, conversation, proposed.proposal.id)
+        assert applied.status_code == 200, applied.text
+    fact_id = applied.json()["result"]["item"]["id"]
+    await change(actor, original, "author")
+    for url in (f"/pages/{page['id']}", f"/database-rows/{row['id']}", f"/memory/items/{fact_id}"):
+        assert (await world.owner.client.get(url)).status_code == 404
+
+
+async def test_saved_page_refuses_lowering_wider_move_and_publication(world, db):
+    from .test_ask_proposals import _apply, _conversation, _propose
+
+    actor = world.owner
+    original = await create(actor, world.secret, "Input", level_rank=20)
+    conversation = await _conversation(db, actor, world.acme)
+    proposal = await _propose(
+        actor,
+        conversation,
+        "create_page",
+        {
+            "project_id": world.secret,
+            "level_rank": 20,
+            "title": "Summary",
+        },
+        [(Page, uuid.UUID(original["id"]))],
+    )
+    applied = await _apply(actor, conversation, proposal.proposal.id)
+    assert applied.status_code == 200, applied.text
+    page_id = applied.json()["result"]["page"]["id"]
+    url = f"/pages/{page_id}"
+    for response in [
+        await actor.client.put(f"{url}/level", json={"level_rank": 10, "confirm_lowering": True}),
+        await actor.client.post(
+            f"{url}/move",
+            json={"project_id": world.general, "parent_id": None, "confirm_widening": True},
+        ),
+    ]:
+        assert response.status_code == 409, response.text
+    await sharing.allow(world)
+    await sharing.preview(actor, page_id, expect=403)
+
+
+async def test_comment_queries_recheck_a_thread_after_revocation(world, db, monkeypatch):
+    from syna.comments import service
+
+    from .test_comments import open_thread, reply, text
+
+    page = await create(world.editor, world.general, "Discussion")
+    thread_id = (await open_thread(world.owner, page["id"]))["thread"]["id"]
+    thread, target = await service.get_thread(db, world.owner.principal, uuid.UUID(thread_id))
+    original = service._readable_targets
+
+    async def restrict(*args):
+        found = await original(*args)
+        if found:
+            await change(world.editor, page, "author")
+            await reply(world.editor, thread_id, text("Restricted reply"))
+        return found
+
+    monkeypatch.setattr(service, "_readable_targets", restrict)
+    mine = await world.owner.client.get("/comment-threads/mine")
+    assert mine.status_code == 200, mine.text
+    assert "Restricted reply" not in mine.text
+    comments, _ = await service.list_comments(
+        db, world.owner.principal, thread, after=None, limit=20
+    )
+    assert not comments
+    detail, _ = await service.thread_out(db, world.owner.principal, thread, target)
+    assert not detail.comments
+    assert not detail.comment_count
+
+
+async def test_revoked_link_cannot_read_a_new_version(world, db):
+    from syna.sharing import service
+
+    page = await create(world.owner, world.general, "Public")
+    await sharing.allow(world)
+    token = (await sharing.publish(world.owner, page["id"]))["link"]["token"]
+    opened = await service.open_link(db, token)
+    assert (await world.owner.client.delete(f"/pages/{page['id']}/public-link")).status_code == 204
+    await write(world.owner, page, "Later body")
+    assert await service._publication(db, opened.link) is None
+
+
+async def test_stalled_room_delivery_releases_revocation(world, monkeypatch):
+    import asyncio
+
+    from syna.pages import realtime
+
+    page = await create(world.editor, world.general, "Room")
+    room = await realtime.rooms._load(uuid.UUID(page["id"]))
+    token = world.owner.client.cookies[realtime.SESSION_COOKIE]
+    started = asyncio.Event()
+
+    class Socket:
+        async def send_bytes(self, packet):
+            started.set()
+            await asyncio.Event().wait()
+
+    connection = realtime.Connection(Socket(), world.owner.id, True)
+    connection.checked.set()
+    connection.send(bytes([1, 0]))
+    monkeypatch.setattr(realtime, "SEND_TIMEOUT_SECONDS", 0.1)
+    send = asyncio.create_task(realtime._send(connection, room, token))
+    await asyncio.wait_for(started.wait(), 3)
+    await asyncio.wait_for(change(world.editor, page, "author"), 3)
+    await send
+    assert connection.close_code == 1013
+
+
+async def test_hidden_parent_is_omitted_from_metadata_and_archive(world, db, tmp_path, monkeypatch):
+    from sqlalchemy import update
+
+    from syna.whiteboards.models import Whiteboard
+
+    from .test_whiteboards import create as create_board
+
+    monkeypatch.setattr(get_settings(), "storage_dir", tmp_path / "blobs")
+    parent = await create(world.editor, world.general, "Parent", private=True)
+    child = await create(world.editor, world.general, "Independent")
+    await db.execute(
+        update(Page)
+        .where(Page.id == uuid.UUID(child["id"]))
+        .values(parent_id=uuid.UUID(parent["id"]))
+    )
+    board = await create_board(world.editor, world.general)
+    await db.execute(
+        update(Whiteboard)
+        .where(Whiteboard.id == uuid.UUID(board["id"]))
+        .values(parent_page_id=uuid.UUID(parent["id"]))
+    )
+    await db.commit()
+    assert (await world.owner.client.get(f"/pages/{child['id']}")).json()["parent_id"] is None
+    assert (await world.owner.client.get(f"/whiteboards/{board['id']}")).json()[
+        "parent_page_id"
+    ] is None
+    archive = await exports.download(
+        world.owner, await exports.build(await exports.request(world.owner, world.acme))
+    )
+    assert all(parent["id"].encode() not in archive.read(path) for path in archive.namelist())
+
+
+async def test_historical_rule_and_run_audit_follows_page_visibility(api, world, db):
+    from syna import events
+    from syna.audit.models import AuditEvent
+    from syna.automations.models import AutomationRun, RunStatus
+
+    page = await create(world.editor, world.general, "Page")
+    rule = await create_rule(
+        world.editor,
+        world.acme,
+        name="Confidential rule name",
+        project_id=world.general,
+        trigger={"type": "page", "page_id": page["id"]},
+        action={"type": "summarise", "min_chars": 1},
+    )
+    run = AutomationRun(
+        workspace_id=uuid.UUID(world.acme),
+        rule_id=uuid.UUID(rule["id"]),
+        target_type="page",
+        target_id=uuid.UUID(page["id"]),
+        input_ids=[],
+        trigger="page",
+        dedupe_key="historical",
+        status=RunStatus.SUCCEEDED,
+    )
+    db.add(run)
+    await db.flush()
+    await events.emit(
+        db,
+        "automation_rule.run",
+        workspace_id=run.workspace_id,
+        target_type="automation_rule",
+        target_id=run.rule_id,
+        metadata={"run_id": run.id, "read": 3},
+    )
+    await db.commit()
+    assert await api.audit(world.owner, world.acme, action="automation_rule.run")
+    created = await db.scalar(
+        select(AuditEvent.details).where(
+            AuditEvent.target_id == rule["id"], AuditEvent.action == "automation_rule.create"
+        )
+    )
+    assert "name" not in created
+    await change(world.editor, page, "author")
+    for action in ("automation_rule.run", "automation_rule.create"):
+        assert rule["id"] not in str(await api.audit(world.owner, world.acme, action=action))
+
+
+async def test_sourced_note_board_and_message_follow_withdrawal(world, db):
+    from .messaging import open_direct
+    from .test_ask_proposals import _apply, _conversation, _propose
+
+    actor = world.editor
+    source = await create(actor, world.general, "Working notes")
+    turn = await _conversation(db, actor, world.acme)
+
+    async def apply(tool, args):
+        proposal = await _propose(actor, turn, tool, args, [(Page, uuid.UUID(source["id"]))])
+        applied = await _apply(actor, turn, proposal.proposal.id)
+        assert applied.status_code == 200, applied.text
+        return applied.json()["result"]
+
+    text = "Source dependent detail"
+    note = (await apply("create_note", {"project_id": world.general, "text": text}))["item"]["id"]
+    board = (await apply("create_whiteboard", {"project_id": world.general, "title": text}))[
+        "whiteboard"
+    ]["id"]
+    await apply(
+        "add_whiteboard_elements",
+        {"whiteboard_id": board, "elements": [{"kind": "text", "text": text, "x": 0, "y": 0}]},
+    )
+    group = await open_direct(actor, world.acme, world.owner)
+    await apply("post_message", {"conversation_id": group["id"], "text": text})
+    await change(actor, source, "author")
+    assert (await world.owner.client.get(f"/memory/items/{note}")).status_code == 404
+    for url in (
+        f"/whiteboards/{board}",
+        f"/whiteboards/{board}/scene",
+        f"/conversations/{group['id']}/messages",
+    ):
+        response = await world.owner.client.get(url)
+        assert response.status_code == 200, response.text
+        assert text not in response.text
+
+
+async def test_migration_withdraws_existing_updates_from_a_revoked_source(world, db):
+    from alembic.config import Config
+    from alembic.script import ScriptDirectory
+    from sqlalchemy import delete
+
+    from syna.pages.models import ContentDependency
+
+    from .test_ask_proposals import _apply, _conversation, _propose
+
+    actor = world.editor
+    source = await create(actor, world.general, "Source")
+    page = await create(actor, world.general, "Existing")
+    conversation = await _conversation(db, actor, world.acme)
+    proposal = await _propose(
+        actor,
+        conversation,
+        "update_page",
+        {"id": page["id"], "mode": "append", "markdown": "Derived detail"},
+        [(Page, uuid.UUID(source["id"]))],
+    )
+    applied = await _apply(actor, conversation, proposal.proposal.id)
+    assert applied.status_code == 200, applied.text
+    await db.execute(
+        delete(ContentDependency).where(ContentDependency.target_id == uuid.UUID(page["id"]))
+    )
+    await db.commit()
+    await change(actor, source, "author")
+    assert (await world.owner.client.get(f"/pages/{page['id']}")).status_code == 200
+    migration = ScriptDirectory.from_config(Config("alembic.ini")).get_revision("afa05deda3c9")
+    await migration.module._recover_writes(await db.connection())
+    await db.commit()
+    assert (await world.owner.client.get(f"/pages/{page['id']}")).status_code == 404

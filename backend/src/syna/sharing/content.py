@@ -56,10 +56,11 @@ from syna.auth.models import User
 from syna.databases import charts, query
 from syna.databases.access import Reader
 from syna.databases.models import Database, DatabaseView, DatabaseViewLayout
-from syna.pages import document
+from syna.pages import dependencies, document
 from syna.pages.display import inherited_value
 from syna.pages.markdown import CALLOUT, CALLOUT_TONES
 from syna.pages.models import Page, PageKind
+from syna.sharing.models import PublicLink, PublicLinkStatus
 from syna.storage.models import Attachment
 from syna.workspaces.models import Project, Workspace
 
@@ -516,6 +517,7 @@ async def publication(
     project_id: uuid.UUID,
     ceiling: int,
     include_subpages: bool,
+    link: PublicLink | None = None,
     confirmed_pages: Collection[uuid.UUID] | None = None,
     confirmed_attachments: Collection[uuid.UUID] | None = None,
 ) -> Publication | None:
@@ -541,20 +543,50 @@ async def publication(
         Page.has_inserted_answer,
         Page.content_json,
     )
+    grant = []
+    if link is not None:
+        grant.append(
+            select(PublicLink.id)
+            .where(
+                PublicLink.id == link.id,
+                PublicLink.status == PublicLinkStatus.ACTIVE,
+                (
+                    PublicLink.expires_at.is_(None)
+                    | (PublicLink.expires_at > func.clock_timestamp())
+                ),
+                PublicLink.page_id == page_id,
+                PublicLink.project_id == project_id,
+                PublicLink.level_rank >= ceiling,
+                PublicLink.include_subpages == include_subpages,
+                PublicLink.confirmed_at == link.confirmed_at,
+                PublicLink.confirmed_page_ids == link.confirmed_page_ids,
+                PublicLink.confirmed_attachment_ids == link.confirmed_attachment_ids,
+            )
+            .exists()
+        )
+
+    def publishable(model):
+        if session.info.get("legacy_page_sources"):
+            return func.cardinality(model.source_ids) == 0
+        return ~dependencies.has_inputs(model.id)
+
     tree = (
         select(Page.id, Page.parent_id)
         .where(
+            publishable(Page),
             Page.audience_id.is_(None),
+            *grant,
             Page.id == page_id,
             Page.trashed_at.is_(None),
             Page.project_id == project_id,
-            Page.level_rank <= ceiling,
+            Page.level_rank == ceiling if link is not None else Page.level_rank <= ceiling,
         )
         .cte("shared", recursive=True)
     )
     if include_subpages:
         child = aliased(Page)
         qualifies = [
+            publishable(child),
             child.audience_id.is_(None),
             child.trashed_at.is_(None),
             child.level_rank <= ceiling,

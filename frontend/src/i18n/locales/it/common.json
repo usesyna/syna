@@ -258,6 +258,8 @@
     "pagePrivateTree": "La condivisione richiede un albero di documenti con lo stesso pubblico.",
     "pagePrivateDocOnly": "Solo le pagine documento possono essere private.",
     "pagePrivateMove": "Le pagine private restano nel loro progetto.",
+    "blockChanged": "Il blocco è cambiato durante il distacco. Riprova.",
+    "contentSourceAudience": "Non tutti i destinatari possono leggere tutte le fonti.",
     "pagePrivateCopy": "Le pagine private non possono essere duplicate.",
     "pagePreviewChanged": "Il pubblico è cambiato. Controlla di nuovo l’anteprima prima di confermare.",
     "pageTreeClearance": "Per modificare un database con tutte le sue righe serve l’accesso a tutti i livelli.",

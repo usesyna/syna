@@ -198,7 +198,7 @@ async def _database_out(
         id=page.id,
         workspace_id=page.workspace_id,
         project_id=page.project_id,
-        parent_id=page.parent_id,
+        parent_id=page.readable_parent_id,
         title=page.title,
         icon=page.icon,
         level_rank=page.level_rank,

@@ -1540,6 +1540,9 @@ async def lower_level(
     item, _ = await _load_for_level_change(session, principal, item_id, level_rank)
     if level_rank >= item.level_rank:
         raise RuleViolation("This is not a lower level than the one the item has")
+    from syna.pages.dependencies import check_place
+
+    await check_place(session, principal, item.id, item.workspace_id, item.project_id, level_rank)
     permissions.ensure_browser_session(principal)
     if item.kind is MemoryKind.FACT:
         floor = await _evidence_floor(session, item)

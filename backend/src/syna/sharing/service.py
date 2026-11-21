@@ -72,7 +72,7 @@ from syna.config import get_settings
 from syna.errors import ApiError, raise_on_unique
 from syna.files.models import MemoryFile
 from syna.memory.models import MemoryItem
-from syna.pages import document
+from syna.pages import dependencies, document
 from syna.pages import service as pages
 from syna.pages.models import Page
 from syna.pages.service import PageAccess
@@ -152,6 +152,11 @@ def _refusal(found: PageAccess, workspace: Workspace) -> ApiError | None:
 
 async def ensure_can_publish(session: AsyncSession, found: PageAccess) -> Workspace:
     workspace = await session.get_one(Workspace, found.page.workspace_id)
+    if await session.scalar(select(dependencies.has_inputs(found.page.id))):
+        raise _forbidden(
+            "public_link.source_audience",
+            "This page contains content restricted to its source audience",
+        )
     refusal = _refusal(found, workspace)
     if refusal is not None:
         raise refusal
@@ -411,6 +416,7 @@ async def _publication(session: AsyncSession, link: PublicLink) -> Publication |
         project_id=link.project_id,
         ceiling=page.level_rank,
         include_subpages=link.include_subpages,
+        link=link,
         confirmed_pages=link.confirmed_page_ids,
         confirmed_attachments=link.confirmed_attachment_ids,
     )

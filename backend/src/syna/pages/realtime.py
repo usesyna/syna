@@ -1299,6 +1299,8 @@ async def _frame_access(room: Room, connection: Connection, token: str | None):
         ).one_or_none()
         if row is None:
             raise _Denied(CLOSE_FORBIDDEN)
+        if row[0].version != room.version:
+            raise _Denied(status.WS_1012_SERVICE_RESTART)
         connection.can_write = row.role.at_least(Role.EDITOR) and connection.projection is None
         yield session, principal, row[0].workspace_id
 
@@ -1433,6 +1435,9 @@ async def _delivery(
     return message[:2] + write_message(projection.get_update(state))
 
 
+SEND_TIMEOUT_SECONDS = 3.0
+
+
 async def _send(connection: Connection, room: Room, token: str | None) -> None:
     while True:
         sequence, message = await connection.outbox.get()
@@ -1442,7 +1447,11 @@ async def _send(connection: Connection, room: Room, token: str | None) -> None:
                 packet = await _delivery(room, connection, sequence, message, *access)
                 if packet is None:
                     return
-                await connection.websocket.send_bytes(packet)
+                async with asyncio.timeout(SEND_TIMEOUT_SECONDS):
+                    await connection.websocket.send_bytes(packet)
+        except TimeoutError:
+            connection.close(status.WS_1013_TRY_AGAIN_LATER)
+            return
         except _Denied as denied:
             connection.close(denied.code)
             return

@@ -103,9 +103,10 @@ async def get_thread(
     session: AsyncSession, principal: Principal, thread_id: uuid.UUID, *, lock: bool = False
 ) -> tuple[CommentThread, Target]:
     """A thread whose target the caller can read now; otherwise 404."""
-    thread = await session.get(
-        CommentThread, thread_id, with_for_update=lock, populate_existing=True
-    )
+    stmt = select(CommentThread).where(CommentThread.id == thread_id, _visible_target(principal))
+    if lock:
+        stmt = stmt.with_for_update(of=CommentThread)
+    thread = await session.scalar(stmt.execution_options(populate_existing=True))
     if thread is None:
         raise _not_found("comment_thread")
     found = await targets.find(session, principal, thread.target_type, [thread.target_id])
@@ -128,7 +129,11 @@ async def get_comment(
         thread, target = await get_thread(session, principal, thread_id, lock=True)
     except ApiError:
         raise _not_found("comment") from None
-    comment = await session.get(Comment, comment_id, populate_existing=True)
+    comment = await session.scalar(
+        select(Comment)
+        .where(Comment.id == comment_id, Comment.thread_id.in_(_visible_threads(principal)))
+        .execution_options(populate_existing=True)
+    )
     if comment is None or comment.deleted_at is not None:
         raise _not_found("comment")
     return comment, thread, target
@@ -239,7 +244,12 @@ async def comments_out(
             func.count(),
             func.bool_or(CommentReaction.user_id == principal.user_id),
         )
-        .where(CommentReaction.comment_id.in_(ids))
+        .where(
+            CommentReaction.comment_id.in_(ids),
+            CommentReaction.comment_id.in_(
+                select(Comment.id).where(Comment.thread_id.in_(_visible_threads(principal)))
+            ),
+        )
         .group_by(CommentReaction.comment_id, CommentReaction.emoji)
         .order_by(CommentReaction.comment_id, func.min(CommentReaction.created_at))
     )
@@ -297,7 +307,7 @@ async def threads_out(
         func.row_number()
         .over(partition_by=Comment.thread_id, order_by=(Comment.created_at, Comment.id))
         .label("n"),
-    ).where(Comment.thread_id.in_(thread_ids))
+    ).where(Comment.thread_id.in_(thread_ids), Comment.thread_id.in_(_visible_threads(principal)))
     ranked = ranked.subquery()
     row = aliased(Comment, ranked)
     loaded = list(
@@ -311,7 +321,11 @@ async def threads_out(
         (
             await session.execute(
                 select(Comment.thread_id, func.count())
-                .where(Comment.thread_id.in_(thread_ids), Comment.deleted_at.is_(None))
+                .where(
+                    Comment.thread_id.in_(thread_ids),
+                    Comment.thread_id.in_(_visible_threads(principal)),
+                    Comment.deleted_at.is_(None),
+                )
                 .group_by(Comment.thread_id)
             )
         ).all()
@@ -327,7 +341,9 @@ async def threads_out(
         + [thread.resolved_by_id for thread in threads],
     )
     target_type = targets.get_type(target.type)
-    detached = await target_type.detached(session, target, threads) if target_type else set()
+    detached = (
+        await target_type.detached(session, principal, target, threads) if target_type else set()
+    )
     out = []
     for thread in threads:
         comments = by_thread.get(thread.id, [])
@@ -381,6 +397,7 @@ def _status_filter(stmt: Select, status_: Status) -> Select:
 
 async def list_threads(
     session: AsyncSession,
+    principal: Principal,
     target: Target,
     *,
     status_: Status,
@@ -389,13 +406,16 @@ async def list_threads(
 ) -> tuple[list[CommentThread], uuid.UUID | None]:
     """Threads of a target the caller can read, newest first."""
     stmt = select(CommentThread).where(
-        CommentThread.target_type == target.type, CommentThread.target_id == target.id
+        _visible_target(principal),
+        CommentThread.target_type == target.type,
+        CommentThread.target_id == target.id,
     )
     stmt = _status_filter(stmt, status_)
     if cursor is not None:
         after = (
             await session.execute(
                 select(CommentThread.created_at, CommentThread.id).where(
+                    _visible_target(principal),
                     CommentThread.id == cursor,
                     CommentThread.target_type == target.type,
                     CommentThread.target_id == target.id,
@@ -415,15 +435,24 @@ async def list_threads(
 
 
 async def list_comments(
-    session: AsyncSession, thread: CommentThread, *, after: uuid.UUID | None, limit: int
+    session: AsyncSession,
+    principal: Principal,
+    thread: CommentThread,
+    *,
+    after: uuid.UUID | None,
+    limit: int,
 ) -> tuple[list[Comment], uuid.UUID | None]:
     """Comments of a thread, oldest first, tombstones included."""
-    stmt = select(Comment).where(Comment.thread_id == thread.id)
+    stmt = select(Comment).where(
+        Comment.thread_id == thread.id, Comment.thread_id.in_(_visible_threads(principal))
+    )
     if after is not None:
         start = (
             await session.execute(
                 select(Comment.created_at, Comment.id).where(
-                    Comment.id == after, Comment.thread_id == thread.id
+                    Comment.id == after,
+                    Comment.thread_id == thread.id,
+                    Comment.thread_id.in_(_visible_threads(principal)),
                 )
             )
         ).one_or_none()
@@ -452,7 +481,11 @@ async def count_threads(
             func.count().filter(CommentThread.resolved_at.is_(None)),
             func.count().filter(CommentThread.resolved_at.is_not(None)),
         )
-        .where(CommentThread.target_type == target_type, CommentThread.target_id.in_(found))
+        .where(
+            _visible_target(principal),
+            CommentThread.target_type == target_type,
+            CommentThread.target_id.in_(found),
+        )
         .group_by(CommentThread.target_id)
     )
     counts = {row[0]: (row[1], row[2]) for row in rows}
@@ -468,10 +501,8 @@ async def count_threads(
     ]
 
 
-def _my_candidates(principal: Principal, workspace_id: uuid.UUID | None, status_: Status) -> Select:
-    """The threads the caller opened, replied to or was mentioned in, newest activity first."""
-    me = principal.user_id
-    scope = permissions.access_scope_cte(principal, workspace_id=workspace_id)
+def _visible_target(principal: Principal):
+    scope = permissions.access_scope_cte(principal)
     pages = (
         select(Page.id)
         .join(
@@ -487,6 +518,19 @@ def _my_candidates(principal: Principal, workspace_id: uuid.UUID | None, status_
         .join(scope, access.readable(principal, scope))
         .where(MemoryItem.kind != MemoryKind.PAGE)
     )
+    return or_(
+        and_(CommentThread.target_type == "page", CommentThread.target_id.in_(pages)),
+        and_(CommentThread.target_type == "memory_item", CommentThread.target_id.in_(items)),
+    )
+
+
+def _visible_threads(principal: Principal):
+    return select(CommentThread.id).where(_visible_target(principal))
+
+
+def _my_candidates(principal: Principal, workspace_id: uuid.UUID | None, status_: Status) -> Select:
+    """The threads the caller opened, replied to or was mentioned in, newest activity first."""
+    me = principal.user_id
     live = Comment.deleted_at.is_(None)
     took_part = exists().where(Comment.thread_id == CommentThread.id, Comment.author_id == me, live)
     mentioned = exists().where(
@@ -496,12 +540,7 @@ def _my_candidates(principal: Principal, workspace_id: uuid.UUID | None, status_
         select(CommentThread, mentioned.label("mentioned"))
         .where(
             or_(CommentThread.created_by_id == me, took_part, mentioned),
-            or_(
-                and_(CommentThread.target_type == "page", CommentThread.target_id.in_(pages)),
-                and_(
-                    CommentThread.target_type == "memory_item", CommentThread.target_id.in_(items)
-                ),
-            ),
+            _visible_target(principal),
         )
         .order_by(CommentThread.last_activity_at.desc(), CommentThread.id.desc())
     )
@@ -526,9 +565,10 @@ async def _readable_targets(
 
 
 async def _unread_counts(
-    session: AsyncSession, me: uuid.UUID, thread_ids: list[uuid.UUID]
+    session: AsyncSession, principal: Principal, thread_ids: list[uuid.UUID]
 ) -> tuple[dict[uuid.UUID, int], dict[uuid.UUID, datetime]]:
     """Comments of other people the caller has not read, and when they read each thread."""
+    me = principal.user_id
     if not thread_ids:
         return {}, {}
     marks = dict(
@@ -548,6 +588,7 @@ async def _unread_counts(
                 .outerjoin(mark, and_(mark.thread_id == Comment.thread_id, mark.user_id == me))
                 .where(
                     Comment.thread_id.in_(thread_ids),
+                    Comment.thread_id.in_(_visible_threads(principal)),
                     Comment.deleted_at.is_(None),
                     Comment.author_id.is_distinct_from(me),
                     or_(mark.id.is_(None), Comment.created_at > mark.last_read_at),
@@ -573,7 +614,6 @@ async def my_threads(
 
     Only visible threads participate in cursor validation and pagination.
     """
-    me = principal.user_id
     base = _my_candidates(principal, workspace_id, status_)
     stmt = base
     if cursor is not None:
@@ -597,12 +637,16 @@ async def my_threads(
     page = picked[:limit]
     next_cursor = page[-1][0].id if len(picked) > limit else None
     thread_ids = [thread.id for thread, _, _ in page]
-    unread, marks = await _unread_counts(session, me, thread_ids)
+    unread, marks = await _unread_counts(session, principal, thread_ids)
     counts = dict(
         (
             await session.execute(
                 select(Comment.thread_id, func.count())
-                .where(Comment.thread_id.in_(thread_ids), Comment.deleted_at.is_(None))
+                .where(
+                    Comment.thread_id.in_(thread_ids),
+                    Comment.thread_id.in_(_visible_threads(principal)),
+                    Comment.deleted_at.is_(None),
+                )
                 .group_by(Comment.thread_id)
             )
         ).all()
@@ -612,7 +656,11 @@ async def my_threads(
         for comment in await session.scalars(
             select(Comment)
             .ext(distinct_on(Comment.thread_id))
-            .where(Comment.thread_id.in_(thread_ids), Comment.deleted_at.is_(None))
+            .where(
+                Comment.thread_id.in_(thread_ids),
+                Comment.thread_id.in_(_visible_threads(principal)),
+                Comment.deleted_at.is_(None),
+            )
             .order_by(Comment.thread_id, Comment.created_at.desc(), Comment.id.desc())
         ):
             last[comment.thread_id] = comment
@@ -666,7 +714,6 @@ async def _unread_threads(
     session: AsyncSession, principal: Principal, workspace_id: uuid.UUID | None, status_: Status
 ) -> int:
     """How many of the caller's most recently active threads have comments they have not read."""
-    me = principal.user_id
     rows = (
         await session.scalars(
             _my_candidates(principal, workspace_id, status_)
@@ -676,7 +723,7 @@ async def _unread_threads(
     ).all()
     readable = await _readable_targets(session, principal, rows)
     unread, _ = await _unread_counts(
-        session, me, [t.id for t in rows if (t.target_type, t.target_id) in readable]
+        session, principal, [t.id for t in rows if (t.target_type, t.target_id) in readable]
     )
     return len(unread)
 

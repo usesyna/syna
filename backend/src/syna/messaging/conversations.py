@@ -479,6 +479,21 @@ def _default_notify(conversation: Conversation) -> NotifyLevel:
     return NotifyLevel.MENTIONS if _is_channel(conversation) else NotifyLevel.ALL
 
 
+async def _check_message_sources(session, conversation, principal=None, *, user_id=None):
+    from syna.ask.provenance import InConversation
+    from syna.auth.principal import principal_of_user
+    from syna.pages import dependencies
+
+    ids = select(Message.id).where(
+        Message.conversation_id == conversation.id, Message.deleted_at.is_(None)
+    )
+    if principal is None:
+        if not await session.scalar(ids.where(dependencies.has_inputs(Message.id)).limit(1)):
+            return
+        principal = await principal_of_user(session, user_id)
+    await dependencies.check(session, principal, ids, InConversation(conversation.id))
+
+
 async def _add_member(
     session: AsyncSession, conversation: Conversation, user_id: uuid.UUID, *, manager: bool = False
 ) -> ConversationMember:
@@ -495,6 +510,7 @@ async def _add_member(
     await session.flush()
     if conversation.audience_id is not None:
         await audiences.add_audience_members(session, conversation.audience_id, [user_id])
+    await _check_message_sources(session, conversation, user_id=user_id)
     return member
 
 
@@ -795,6 +811,7 @@ async def update(
     await session.refresh(conversation, with_for_update=True)
     changed: list[str] = []
     previous_readers: set[uuid.UUID] | None = None
+    widened = False
     promoted: ConversationMember | None = None
 
     if payload.name is not None and payload.name != conversation.name:
@@ -836,6 +853,7 @@ async def update(
         permissions.ensure_can_assign_level(_project_access(access), level)
         widening = level < conversation.level_rank
         if widening:
+            widened = True
             permissions.ensure_browser_session(principal)
             _require_confirmation(payload, "level", "Lowering the level")
         previous_readers = await readers_now(session, conversation)
@@ -861,6 +879,7 @@ async def update(
             if access.member is None:
                 raise _conflict("membership_required", "Join the channel before making it private")
         else:
+            widened = True
             permissions.ensure_browser_session(principal)
             _require_confirmation(payload, "visibility", "Making the channel public")
         if previous_readers is None:
@@ -908,6 +927,8 @@ async def update(
         )
 
     await session.flush()
+    if widened:
+        await _check_message_sources(session, conversation, principal)
     if changed or previous_readers is not None:
         await _publish_updated(session, conversation)
     if promoted is not None:

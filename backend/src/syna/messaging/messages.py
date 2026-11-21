@@ -1092,6 +1092,13 @@ async def delete_message(
             "message.delete_not_allowed",
             "Only its author or a channel manager can delete a message",
         )
+    await remove_content(session, conversation, message)
+
+
+async def remove_content(
+    session: AsyncSession, conversation: Conversation, message: Message
+) -> None:
+    """Remove the locked message and its history from every delivery surface."""
     root = None
     if message.thread_root_id is not None:
         root = await session.get_one(Message, message.thread_root_id, with_for_update=ROW_LOCK)

@@ -45,7 +45,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import aliased, undefer
+from sqlalchemy.orm import aliased, undefer, with_expression
 
 from syna import events, permissions
 from syna.audiences import service as audiences
@@ -57,7 +57,7 @@ from syna.config import get_settings
 from syna.errors import ApiError
 from syna.memory import access as memory_access
 from syna.memory.models import MemoryItem, MemoryKind, ReviewStatus
-from syna.pages import display, document, verification
+from syna.pages import dependencies, display, document, verification
 from syna.pages.models import Page, PageKind, PageRevision, PageRevisionAgent, PageRevisionKind
 from syna.pages.schemas import (
     PageAudienceMember,
@@ -118,6 +118,25 @@ def _not_found(detail: str) -> HTTPException:
 # --- Reading ----------------------------------------------------------------
 
 
+def readable_parent(principal, scope, parent_column):
+    parent = aliased(Page)
+    return (
+        select(parent.id)
+        .where(
+            parent.id == parent_column,
+            permissions.content_visible(
+                principal,
+                scope,
+                parent.project_id,
+                parent.level_rank,
+                audience_id=parent.audience_id,
+            ),
+        )
+        .correlate(parent_column.class_, scope)
+        .scalar_subquery()
+    )
+
+
 def visible_pages(principal: Principal, *, project_id: uuid.UUID | None = None) -> Select:
     """``SELECT Page, role, clearance_rank, has_children`` for the pages the caller can open.
 
@@ -125,6 +144,7 @@ def visible_pages(principal: Principal, *, project_id: uuid.UUID | None = None) 
     only counts children the caller can open, so it never reveals a hidden one.
     """
     scope = permissions.access_scope_cte(principal, project_id=project_id)
+    parent_id = readable_parent(principal, scope, Page.parent_id)
     child = aliased(Page)
     has_children = or_(
         exists().where(
@@ -142,13 +162,15 @@ def visible_pages(principal: Principal, *, project_id: uuid.UUID | None = None) 
             ),
         ),
     )
-    return select(
-        Page, scope.c.role, scope.c.clearance_rank, has_children.label("has_children")
-    ).join(
-        scope,
-        permissions.content_visible(
-            principal, scope, Page.project_id, Page.level_rank, audience_id=Page.audience_id
-        ),
+    return (
+        select(Page, scope.c.role, scope.c.clearance_rank, has_children.label("has_children"))
+        .options(with_expression(Page.readable_parent_id, parent_id))
+        .join(
+            scope,
+            permissions.content_visible(
+                principal, scope, Page.project_id, Page.level_rank, audience_id=Page.audience_id
+            ),
+        )
     )
 
 
@@ -199,7 +221,7 @@ def _node(page: Page, has_children: bool) -> dict[str, Any]:
         "id": page.id,
         "private": page.audience_id is not None,
         "project_id": page.project_id,
-        "parent_id": page.parent_id,
+        "parent_id": page.readable_parent_id,
         "kind": page.kind,
         "title": page.title,
         "icon": page.icon,
@@ -1136,11 +1158,15 @@ async def move_page(
             )
         moving, moving_boards = await _editable_branch(session, found)
         floor = parent.level_rank if parent is not None else 0
-        levels = list(await session.scalars(select(Page.level_rank).where(Page.id.in_(moving))))
-        # The whiteboards under the subtree go along and are counted with it.
-        levels += await session.scalars(
-            select(Whiteboard.level_rank).where(Whiteboard.id.in_(moving_boards))
-        )
+        levels = []
+        for model, ids in [(Page, moving), (Whiteboard, moving_boards)]:
+            for id_, rank in await session.execute(
+                select(model.id, model.level_rank).where(model.id.in_(ids))
+            ):
+                await dependencies.check_place(
+                    session, principal, id_, page.workspace_id, target_project, max(rank, floor)
+                )
+                levels.append(rank)
         change = await move_change(
             session,
             page.workspace_id,
@@ -1277,6 +1303,10 @@ async def change_level(
     await ensure_level_exists(session, page.workspace_id, level_rank)
     permissions.ensure_can_assign_level(found.access, level_rank)
     lowering = level_rank < old
+    if lowering:
+        await dependencies.check_place(
+            session, principal, page.id, page.workspace_id, page.project_id, level_rank
+        )
     if lowering and page.parent_id is not None:
         floor = await session.scalar(select(Page.level_rank).where(Page.id == page.parent_id))
         if floor is not None and level_rank < floor:
@@ -1782,17 +1812,18 @@ async def copy_content(
     The page is stored as it is now: flush the realtime room of the source first. No
     revision of the source is copied.
     """
-    source = (
+    found = (
         await session.execute(
-            select(Page.state, Page.has_inserted_answer, Page.source_ids).where(
-                Page.id == source_id
-            )
+            select(Page, Page.state).where(Page.id == source_id).with_for_update(read=True)
         )
     ).one_or_none()
-    if source is not None and source.source_ids:
+    if found is not None:
+        await dependencies.inherit(session, found[0], target_id)
+    source = (
         await session.execute(
-            update(Page).where(Page.id == target_id).values(source_ids=source.source_ids)
+            select(Page.state, Page.has_inserted_answer).where(Page.id == source_id)
         )
+    ).one_or_none()
     if source is None:
         return
     if not source.state:

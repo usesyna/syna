@@ -258,6 +258,8 @@
     "pagePrivateTree": "Sharing requires a tree of documents with the same audience.",
     "pagePrivateDocOnly": "Only document pages can be private.",
     "pagePrivateMove": "Private pages stay in their project.",
+    "blockChanged": "The block changed while detaching. Try again.",
+    "contentSourceAudience": "This audience cannot read every source.",
     "pagePrivateCopy": "Private pages cannot be duplicated.",
     "pagePreviewChanged": "The audience changed. Preview it again before confirming.",
     "pageTreeClearance": "Changing a whole database tree requires clearance for every level.",

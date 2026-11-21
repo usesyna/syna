@@ -244,6 +244,17 @@ async def duplicate_page(
         )
     if any(page.audience_id is not None for page in [source, *children]):
         raise ApiError(409, "page.private_copy", "Private pages cannot be duplicated")
+    copying = {source.id, *(page.id for page in children)}
+    await session.execute(
+        select(Page.id).where(Page.id.in_(copying)).order_by(Page.id).with_for_update(read=True)
+    )
+    readable = await session.scalars(
+        service.visible_pages(principal)
+        .with_only_columns(Page.id)
+        .where(Page.id.in_(copying), Page.audience_id.is_(None), Page.trashed_at.is_(None))
+    )
+    if set(readable) != copying:
+        raise ApiError(409, "page.private_copy", "Private pages cannot be duplicated")
     by_parent: dict[uuid.UUID, list[Page | Whiteboard]] = {}
     for item in [*children, *boards]:
         parent = item.parent_page_id if isinstance(item, Whiteboard) else item.parent_id

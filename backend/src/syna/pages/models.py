@@ -20,9 +20,23 @@ from sqlalchemy import (
     text,
 )
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB, UUID
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, query_expression
 
 from syna.db import Base, ChangeSequence, string_enum
+
+
+class ContentDependency(Base):
+    """Inputs of one committed content write, independent of its conversation or rule."""
+
+    __tablename__ = "content_dependencies"
+    __table_args__ = (Index(None, "source_ids", postgresql_using="gin"),)
+
+    workspace_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("workspaces.id", ondelete="CASCADE"))
+    target_id: Mapped[uuid.UUID] = mapped_column(index=True)
+    target_kind: Mapped[str] = mapped_column(String(24))
+    source_ids: Mapped[list[uuid.UUID]] = mapped_column(ARRAY(UUID))
+    provenance: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, server_default=text("'[]'"))
+    element_ids: Mapped[list[str] | None] = mapped_column(ARRAY(Text))
 
 
 class PageKind(enum.StrEnum):
@@ -121,6 +135,7 @@ class Page(ChangeSequence, Base):
     audience_id: Mapped[uuid.UUID | None] = mapped_column(index=True)
     # Every input of a saved answer, including uncited inputs and rewritten history.
     source_ids: Mapped[list[uuid.UUID]] = mapped_column(ARRAY(UUID), server_default=text("'{}'"))
+    readable_parent_id: Mapped[uuid.UUID | None] = query_expression()
     parent_id: Mapped[uuid.UUID | None] = mapped_column()
     kind: Mapped[PageKind] = mapped_column(string_enum(PageKind, "kind"))
     title: Mapped[str] = mapped_column(String(255), server_default="")

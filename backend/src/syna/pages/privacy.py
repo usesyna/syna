@@ -18,8 +18,8 @@ from syna.memory import service as memory
 from syna.memory.models import MemoryItem, MemoryKind
 from syna.messaging.models import Conversation
 from syna.notifications import registry
-from syna.pages import service
-from syna.pages.models import Page, PageKind
+from syna.pages import dependencies, service
+from syna.pages.models import ContentDependency, Page, PageKind
 from syna.pages.schemas import (
     PageAudienceMember,
     PagePrivacy,
@@ -154,6 +154,14 @@ async def change(
         )
     if any(row.cover_attachment_id or attachment_ids(row.content_json) for row in rows):
         raise ApiError(409, "page.private_files", "Remove project files before changing privacy")
+
+    if change.mode == "project" or wanted - current:
+        for child_id, rank in await session.execute(
+            select(Page.id, Page.level_rank).where(Page.id.in_(tree))
+        ):
+            await dependencies.check_place(
+                session, found.principal, child_id, page.workspace_id, page.project_id, rank
+            )
 
     def people(ids: set) -> list[PageAudienceMember]:
         return [
@@ -294,22 +302,119 @@ async def withdraw_derived(session: AsyncSession, event: events.Event) -> None:
                 )
             )
         )
+    records = (
+        []
+        if session.info.get("legacy_page_sources")
+        else (
+            (
+                await session.execute(
+                    delete(ContentDependency)
+                    .where(ContentDependency.source_ids.overlap(sorted(sources)))
+                    .returning(ContentDependency)
+                )
+            )
+            .scalars()
+            .all()
+        )
+    )
+    page_ids = {dep.target_id for dep in records if dep.target_kind == "page"}
     derived = list(
         await session.scalars(
             select(Page)
-            .where(Page.source_ids.overlap(sorted(sources)))
+            .where(Page.id.in_(page_ids) | Page.source_ids.overlap(sorted(sources)))
             .order_by(Page.id)
             .with_for_update()
         )
     )
-    await close_saved_pages(session, derived)
+    await withdraw_records(session, records, derived)
+
+
+async def withdraw_records(session, records, derived):
+    """Withdraw the content of consumed records, including during legacy reconciliation."""
+    for dep in records:
+        if dep.target_kind == "memory_item":
+            await memory.purge_item(session, dep.target_id, reason="source_withdrawn")
+        elif dep.target_kind == "message":
+            from syna.messaging import messages
+            from syna.messaging.models import Message
+
+            msg = await session.get(Message, dep.target_id, with_for_update=True)
+            if msg is not None and msg.deleted_at is None:
+                await messages.remove_content(
+                    session, await session.get_one(Conversation, msg.conversation_id), msg
+                )
+        elif dep.target_kind == "whiteboard":
+            await _withdraw_board_write(session, dep)
+    await _close_saved_pages(session, derived)
+
+
+async def _withdraw_board_write(session, dep):
+    from syna.pages import document
+    from syna.pages.realtime import STORED_CHANNEL
+    from syna.whiteboards import document as drawing
+    from syna.whiteboards import service as boards
+
+    row = (
+        await session.execute(
+            select(Whiteboard, Whiteboard.state)
+            .where(Whiteboard.id == dep.target_id)
+            .with_for_update()
+        )
+    ).one_or_none()
+    if row is None:
+        return
+    board, state = row
+    if dep.element_ids is None:
+        board.title = ""
+    board.preview = board.preview_type = None
+    doc = document.load(state)
+    scene = drawing.scene(doc)
+    removed = set(dep.element_ids or ())
+    drawing.replace_scene(
+        doc, [e for e in scene["elements"] if e["id"] not in removed], scene["files"]
+    )
+    text, snapshot = drawing.derive(doc)
+    await boards.store_content(
+        session, board.id, state=doc.get_update(), text=text, snapshot=snapshot, editor_id=None
+    )
+    await memory.remove_page_mirror(session, board.id, purge=True)
+    await session.execute(select(func.pg_notify(STORED_CHANNEL, str(board.id))))
 
 
 async def close_saved_pages(session: AsyncSession, derived: list[Page]) -> None:
+    """Entry point of revision 0973cd0667c4, before the dependency table exists."""
+    session.info["legacy_page_sources"] = True
+    try:
+        await _close_saved_pages(session, derived)
+    finally:
+        session.info.pop("legacy_page_sources")
+
+
+async def _close_saved_pages(session: AsyncSession, derived: list[Page]) -> None:
     for page in derived:
         page.source_ids = []
     await session.flush()
     for page in derived:
+        # Rows belong to their database. Independent documents and boards can stand alone.
+        await session.execute(
+            update(Page)
+            .where(Page.parent_id == page.id, Page.kind != PageKind.ROW)
+            .values(parent_id=None)
+        )
+        await session.execute(
+            update(Whiteboard)
+            .where(Whiteboard.parent_page_id == page.id)
+            .values(parent_page_id=None)
+        )
+        if page.kind == PageKind.DATABASE:
+            await _close_saved_pages(
+                session,
+                list(
+                    await session.scalars(
+                        select(Page).where(Page.parent_id == page.id, Page.kind == PageKind.ROW)
+                    )
+                ),
+            )
         audience = await audiences.create_audience(session, page.workspace_id, ())
         page.audience_id = audience.id
         audience.closed_at = datetime.now(UTC)

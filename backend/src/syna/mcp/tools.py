@@ -80,6 +80,7 @@ class AssistantActor:
 
     conversation_id: uuid.UUID
     proposal_id: uuid.UUID | None = None
+    provenance: tuple[dict, ...] = ()
 
 
 # Who a call is made for. It decides how what the call writes is recorded: the source of a
@@ -286,7 +287,7 @@ def _page_summary(page: Page, names: Names) -> Json:
         "kind": page.kind,
         "title": page.title,
         **names.where(page.workspace_id, page.project_id),
-        "parent_id": page.parent_id,
+        "parent_id": page.readable_parent_id,
         "icon": page.icon,
         "level": names.level(page.workspace_id, page.level_rank),
         "link": content.page_link(page.id),
@@ -443,6 +444,29 @@ async def _audit_entry(
     target_id: uuid.UUID,
     **metadata: Any,
 ) -> None:
+    elements = metadata.pop("derived_elements", None)
+    if (
+        isinstance(call.actor, AssistantActor)
+        and call.actor.provenance
+        and metadata.get("elements") != 0
+    ):
+        from syna.pages import dependencies
+
+        sources = [uuid.UUID(s["id"]) for s in call.actor.provenance]
+        kind = {"database_row": "page", "database": "page", "conversation": "message"}.get(
+            target_type, target_type
+        )
+        targets = metadata.get("row_ids") or [metadata.get("message_id", target_id)]
+        for target in targets:
+            await dependencies.record(
+                session,
+                workspace_id,
+                kind,
+                uuid.UUID(str(target)),
+                sources,
+                provenance=call.actor.provenance,
+                elements=elements,
+            )
     # The person, whichever request or room transaction records it; an MCP write keeps the
     # caller of its request.
     actor_user_id = None

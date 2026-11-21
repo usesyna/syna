@@ -20,7 +20,11 @@ export async function previewOf(
   files: BinaryFiles,
   kindName: KindName,
 ): Promise<Blob | null> {
-  const elements = withNeutralCards(sceneElements, kindName)
+  // Reference cards stay out: their place and size would show on a shared picture.
+  const elements = withNeutralCards(
+    sceneElements.filter((element) => element.type !== 'embeddable'),
+    kindName,
+  )
   if (elements.length === 0) return new Blob([EMPTY_PREVIEW], { type: 'image/svg+xml' })
   for (const size of PREVIEW_SIZES) {
     const blob = await exportToBlob({

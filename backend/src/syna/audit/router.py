@@ -206,6 +206,8 @@ async def _event_page(
             metadata=(
                 {}
                 if event.target_type == "project" and event.target_id not in visible_projects
+                else {k: v for k, v in event.details.items() if k != "name"}
+                if event.target_type == "automation_rule"
                 else event.details
             ),
             ip=event.ip,

@@ -23,6 +23,7 @@ from syna.databases import rows, views
 from syna.databases.access import DatabaseAccess
 from syna.databases.models import Database, DatabaseRow, DatabaseTemplate, DatabaseView
 from syna.databases.properties import Property, PropertyType, Schema
+from syna.pages import dependencies
 from syna.pages import service as pages
 from syna.pages.models import Page, PageKind
 from syna.permissions import Principal, ProjectAccess
@@ -69,6 +70,7 @@ async def copy_database(
     )
     page.show_subpages = source.page.show_subpages
     page.show_backlinks = source.page.show_backlinks
+    await dependencies.inherit(session, source.page, page.id)
     database = Database(
         id=page.id,
         description=source.database.description,

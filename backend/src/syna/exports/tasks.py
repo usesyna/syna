@@ -13,6 +13,7 @@ from syna.exports import service
 @jobs.task("exports.build", retries=0)
 async def build_export(export_id: str) -> None:
     async with SessionLocal() as session:
+        await session.connection(execution_options={"isolation_level": "REPEATABLE READ"})
         await service.build(session, uuid.UUID(export_id))
 
 

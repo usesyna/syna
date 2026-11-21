@@ -489,6 +489,8 @@ async def _finish(
         outcome="failure" if status is RunStatus.FAILED else "success",
         metadata={
             "run_id": run.id,
+            "input_ids": run.input_ids,
+            "target_id": run.target_id,
             "trigger": run.trigger,
             "status": status,
             "read": ctx.read,

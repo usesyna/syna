@@ -35,7 +35,7 @@ from syna.memory import access
 from syna.memory.models import FactEvidence, MemoryItem, MemoryKind
 from syna.pages import document, reading
 from syna.pages.markdown import mark_inserted_answer, page_content_to_markdown
-from syna.pages.models import Page, PageKind
+from syna.pages.models import ContentDependency, Page, PageKind
 from syna.pages.service import visible_pages
 from syna.permissions import Principal, Role
 from syna.storage.backend import CHUNK_SIZE, BlobNotFound, get_storage
@@ -318,6 +318,11 @@ async def still_covered(session: AsyncSession, principal: Principal, export: Exp
         )
         .limit(1)
     ):
+        return False
+    from syna.ask.provenance import readable_by_id
+
+    inputs = {uuid.UUID(value) for value in contents.get("source_ids", [])}
+    if inputs and set(await readable_by_id(session, principal, inputs)) != inputs:
         return False
     audience_ids = {uuid.UUID(value) for value in contents["audience_ids"]}
     if audience_ids:
@@ -683,6 +688,19 @@ def _embed(content: _Content, page: Page, node: dict[str, Any]) -> dict[str, Any
     return {"type": "paragraph", "content": [link]}
 
 
+def _without_generated(node):
+    if isinstance(node, list):
+        return [kept for child in node if (kept := _without_generated(child)) is not None]
+    if not isinstance(node, dict) or "content" not in node:
+        return node
+    children = node["content"]
+    if node.get("type") == "blockContainer" and any(
+        child.get("type") == document.LIVING_BLOCK for child in children
+    ):
+        return None
+    return {**node, "content": _without_generated(children)}
+
+
 def _rewrite(content: _Content, page: Page, node: Any) -> Any:
     """The snapshot with citations, mentions and embedded whiteboards and databases turned
     into links to what the export holds."""
@@ -772,7 +790,7 @@ async def _write_pages(
         for page in batch:
             body = bodies[page.id]
             content.source_projects.update(body.project_ids)
-            snapshot = body.snapshot
+            snapshot = _without_generated(body.snapshot)
             items, pages = document.references(snapshot)
             citations = sorted(str(i) for i in items if i in content.items)
             mentions = sorted(
@@ -795,7 +813,7 @@ async def _write_pages(
                     "project_id": page.project_id,
                     "level": content.levels.get(page.level_rank),
                     "level_rank": page.level_rank,
-                    "parent_id": page.parent_id,
+                    "parent_id": page.parent_id if page.parent_id in content.paths else None,
                     "author": content.people.get(page.created_by_id)
                     if page.created_by_id
                     else None,
@@ -1230,6 +1248,16 @@ async def build(session: AsyncSession, export_id: uuid.UUID) -> ExportStatus | N
             archive.text("manifest.json", json.dumps(manifest, ensure_ascii=False, indent=2))
             await progress("packing", 99)
             contents = _contents(content, attachments)
+            inputs = await session.scalars(
+                select(func.unnest(ContentDependency.source_ids))
+                .where(
+                    ContentDependency.target_id.in_(
+                        [*content.items, *content.paths, *content.board_paths]
+                    )
+                )
+                .distinct()
+            )
+            contents["source_ids"] = sorted(map(str, inputs))
             size = archive.finish()
             key = storage_key(export_id)
             await get_storage().write(key, archive.chunks())

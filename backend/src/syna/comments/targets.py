@@ -68,7 +68,11 @@ class TargetType(Protocol):
         ...
 
     async def detached(
-        self, session: AsyncSession, target: Target, threads: list[CommentThread]
+        self,
+        session: AsyncSession,
+        principal: Principal,
+        target: Target,
+        threads: list[CommentThread],
     ) -> set[uuid.UUID]:
         """The anchored threads among ``threads`` whose passage is gone."""
         ...
@@ -226,7 +230,11 @@ class PageTarget:
         )
 
     async def detached(
-        self, session: AsyncSession, target: Target, threads: list[CommentThread]
+        self,
+        session: AsyncSession,
+        principal: Principal,
+        target: Target,
+        threads: list[CommentThread],
     ) -> set[uuid.UUID]:
         # Only a version stored after the thread was opened can have lost its anchor.
         candidates = [
@@ -236,7 +244,14 @@ class PageTarget:
         ]
         if not candidates:
             return set()
-        snapshot = (await reading.content(session, target.id)).snapshot
+        from syna.pages.service import visible_pages
+
+        readable = await session.scalar(
+            visible_pages(principal)
+            .with_only_columns(Page.id)
+            .where(Page.id == target.id, Page.trashed_at.is_(None))
+        )
+        snapshot = (await reading.content(session, target.id)).snapshot if readable else None
         present = anchors(snapshot)
         return {thread.id for thread in candidates if str(thread.id) not in present}
 
@@ -308,15 +323,19 @@ class MemoryItemTarget:
         )
 
     async def detached(
-        self, session: AsyncSession, target: Target, threads: list[CommentThread]
+        self,
+        session: AsyncSession,
+        principal: Principal,
+        target: Target,
+        threads: list[CommentThread],
     ) -> set[uuid.UUID]:
         anchored = [thread for thread in threads if thread.anchored]
         if not anchored:
             return set()
         body = await session.scalar(
-            select(func.coalesce(MemoryItem.title, "") + "\n" + MemoryItem.body).where(
-                MemoryItem.id == target.id
-            )
+            access.readable_items(principal)
+            .with_only_columns(func.coalesce(MemoryItem.title, "") + "\n" + MemoryItem.body)
+            .where(MemoryItem.id == target.id)
         )
         return {thread.id for thread in anchored if (thread.quote or "") not in (body or "")}
 

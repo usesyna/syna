@@ -961,6 +961,13 @@ async def update_project(
             ],
         )
         project.visibility = visibility
+        if widening:
+            from syna.pages import dependencies
+
+            await session.flush()
+            await dependencies.check_project(
+                session, principal or Principal(user_id=actor.user_id), project
+            )
     if default_level_rank is not None and default_level_rank != project.default_level_rank:
         await ensure_level_exists(session, actor.workspace_id, default_level_rank)
         permissions.ensure_can_assign_level(actor, default_level_rank)

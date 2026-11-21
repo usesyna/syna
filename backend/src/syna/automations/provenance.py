@@ -102,7 +102,10 @@ async def recheck(
 ) -> None:
     """Blank the blocks whose content came from something their page may no longer show."""
     for binding in bindings:
-        if not binding.input_ids:
+        binding = await session.get(
+            AutomationPageBlock, binding.id, with_for_update=True, populate_existing=True
+        )
+        if binding is None or not binding.input_ids:
             continue
         page = await session.get(Page, binding.page_id, populate_existing=True)
         if page is None:

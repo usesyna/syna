@@ -120,7 +120,7 @@ def _summary(board: Whiteboard, names: Names) -> Json:
         "uri": content.whiteboard_uri(board.id),
         "title": board.title,
         **names.where(board.workspace_id, board.project_id),
-        "parent_page_id": board.parent_page_id,
+        "parent_page_id": board.readable_parent_id,
         "level": names.level(board.workspace_id, board.level_rank),
         "version": board.version,
         "updated_at": board.updated_at,
@@ -130,7 +130,7 @@ def _summary(board: Whiteboard, names: Names) -> Json:
 
 def _line(board: Whiteboard, names: Names) -> str:
     where = names.place(board.workspace_id, board.project_id)
-    under = f", under page {board.parent_page_id}" if board.parent_page_id else ""
+    under = f", under page {board.readable_parent_id}" if board.readable_parent_id else ""
     level = names.level_name(board.workspace_id, board.level_rank)
     return f"{board.title or '(untitled)'} [whiteboard, {where}{under}, {level}] " + (
         content.whiteboard_uri(board.id)
@@ -541,7 +541,10 @@ async def _draw[T](call: Call, whiteboard_id: uuid.UUID, change: Callable[[Board
             workspace_id=found.whiteboard.workspace_id,
             target_type="whiteboard",
             editor_id=found.access.user_id,
-            metadata=lambda: {"elements": len(result["written"])},
+            metadata=lambda: {
+                "elements": len(result["written"]),
+                "derived_elements": result["written"],
+            },
         )
     except DocumentTooLarge as too_large:
         raise ToolError(

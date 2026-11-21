@@ -20,10 +20,12 @@ from typing import Any
 
 from fastapi import status
 from pydantic import ValidationError
-from sqlalchemy import select, tuple_
+from sqlalchemy import Text, and_, cast, func, or_, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import derived, events, jobs, permissions
+from syna.audit import router as audit
+from syna.audit.models import AuditEvent
 from syna.auth.principal import principal_of_user
 from syna.automations import actions, defaults, engine, living
 from syna.automations.models import AutomationPageBlock, AutomationRule, AutomationRun, RunStatus
@@ -47,11 +49,14 @@ from syna.automations.schemas import (
 )
 from syna.connections import service as connections
 from syna.errors import ApiError
+from syna.memory import access as memory_access
 from syna.memory.access import ReferenceState, resolve_references
+from syna.memory.models import MemoryItem
 from syna.messaging import access as conversation_access
 from syna.messaging.models import Conversation, ConversationKind
+from syna.pages import dependencies
 from syna.pages import service as pages
-from syna.pages.models import PageKind
+from syna.pages.models import Page, PageKind
 from syna.permissions import Principal, Role, WorkspaceAccess
 from syna.workspaces.models import Workspace, WorkspaceMember
 from syna.workspaces.settings import get_settings
@@ -163,6 +168,66 @@ async def get_rule(
             params={"role": role},
         )
     return RuleAccess(rule, can_edit)
+
+
+async def _audited_rule(session, principal, workspace_id):
+    scope = permissions.access_scope(principal, workspace_id=workspace_id).cte()
+    page_ids = select(Page.id).join(
+        scope,
+        permissions.content_visible(
+            principal, scope, Page.project_id, Page.level_rank, audience_id=Page.audience_id
+        ),
+    )
+    channels = conversation_access.readable_conversations(
+        principal, workspace_id=workspace_id, scope=scope
+    )
+    rule = AutomationRule
+    rule_visible = [
+        cast(rule.id, Text) == AuditEvent.target_id,
+        or_(rule.project_id.is_(None), rule.project_id.in_(select(scope.c.project_id))),
+    ]
+    for ref, readable in [
+        (rule.trigger["page_id"].astext, page_ids.with_only_columns(cast(Page.id, Text))),
+        (rule.action["page_id"].astext, page_ids.with_only_columns(cast(Page.id, Text))),
+        (
+            rule.action["conversation_id"].astext,
+            channels.with_only_columns(cast(Conversation.id, Text)),
+        ),
+    ]:
+        rule_visible.append(or_(ref.is_(None), ref.in_(readable)))
+    item_ids = select(MemoryItem.id).join(scope, memory_access.readable(principal, scope))
+    run = AutomationRun
+    inputs = func.unnest(run.input_ids).table_valued("id").render_derived()
+    single = and_(run.target_id.is_not(None), rule.action["type"].astext.in_(list(ITEM_ACTIONS)))
+    run_visible = (
+        select(run.id)
+        .where(
+            cast(run.id, Text) == AuditEvent.details["run_id"].astext,
+            run.rule_id == rule.id,
+            or_(
+                run.target_id.is_(None),
+                and_(run.target_type == "page", run.target_id.in_(page_ids)),
+                and_(run.target_type.is_distinct_from("page"), run.target_id.in_(item_ids)),
+            ),
+            or_(
+                single,
+                and_(
+                    run.input_ids.is_not(None),
+                    ~select(inputs.c.id).where(inputs.c.id.not_in(item_ids)).exists(),
+                ),
+            ),
+        )
+        .correlate(rule, AuditEvent)
+        .exists()
+    )
+    return (
+        select(rule.id)
+        .where(*rule_visible, or_(AuditEvent.action != "automation_rule.run", run_visible))
+        .exists()
+    )
+
+
+audit.restrict_to_readers("automation_rule", _audited_rule)
 
 
 async def readable_rule_names(
@@ -452,6 +517,9 @@ async def _emit(session: AsyncSession, verb: str, rule: AutomationRule, **metada
             "project_id": rule.project_id,
             "action": rule.action.get("type"),
             "trigger": rule.trigger.get("type"),
+            "page_ids": [
+                part["page_id"] for part in (rule.trigger, rule.action) if part.get("page_id")
+            ],
             **metadata,
         },
     )
@@ -561,7 +629,7 @@ async def create_rule(
     session.add(rule)
     await session.flush()
     await _schedule(session, rule, definition)
-    await _emit(session, "create", rule, name=rule.name)
+    await _emit(session, "create", rule)
     return rule
 
 
@@ -677,9 +745,11 @@ async def delete_rule(
     rule = (await get_rule(session, principal, rule_id, edit=True)).rule
     if rule.default_key is not None:
         raise _conflict("default_rule", "A default rule cannot be deleted: disable it instead")
-    page_ids = list(
+    bindings = list(
         await session.scalars(
-            select(AutomationPageBlock.page_id).where(AutomationPageBlock.rule_id == rule.id)
+            select(AutomationPageBlock)
+            .where(AutomationPageBlock.rule_id == rule.id)
+            .order_by(AutomationPageBlock.page_id)
         )
     )
     if await session.scalar(
@@ -688,7 +758,10 @@ async def delete_rule(
         .limit(1)
     ):
         raise _conflict("sources_unreadable", "The sources of this block are unavailable")
-    await _emit(session, "delete", rule, name=rule.name)
+    for binding in bindings:
+        await _keep_detached_inputs(session, principal, await _lock_block_inputs(session, binding))
+    page_ids = [binding.page_id for binding in bindings]
+    await _emit(session, "delete", rule)
     await session.delete(rule)
     await session.flush()
     return page_ids
@@ -1036,7 +1109,7 @@ async def create_living_block(
     )
     await _schedule(session, rule, definition)
     await session.flush()
-    await _emit(session, "create", rule, name=rule.name, page_id=page.id)
+    await _emit(session, "create", rule, page_id=page.id)
     return rule
 
 
@@ -1107,6 +1180,46 @@ async def list_living_blocks(
     return blocks
 
 
+async def _lock_block_inputs(session, binding):
+    """Lock inputs before the binding, in the same order as a source withdrawal."""
+    from syna.memory.models import MemoryItem
+
+    inputs = set(binding.input_ids) | set(binding.source_ids)
+    if inputs:
+        await session.execute(
+            select(MemoryItem.id)
+            .where(MemoryItem.id.in_(inputs))
+            .order_by(MemoryItem.id)
+            .with_for_update(read=True)
+        )
+    locked = await session.get(
+        AutomationPageBlock, binding.id, with_for_update=True, populate_existing=True
+    )
+    if locked is None or not (set(locked.input_ids) | set(locked.source_ids)) <= inputs:
+        raise _conflict("block_changed", "The block changed while detaching. Try again.")
+    return locked
+
+
+async def _keep_detached_inputs(session, principal, binding):
+    from syna.ask.provenance import Provenance, marked, private_projects, readable_by_id
+    from syna.automations import provenance
+
+    # A previously restricted input can still be readable by the person detaching.
+    await provenance.recheck(session, [binding])
+    inputs = {*binding.input_ids, *binding.source_ids}
+    placement = Provenance()
+    placement.add(*(await readable_by_id(session, principal, inputs)).values())
+    await dependencies.record(
+        session,
+        binding.workspace_id,
+        "page",
+        binding.page_id,
+        inputs,
+        provenance=marked(placement, await private_projects(session, principal.user_id)).dump(),
+    )
+    await session.flush()
+
+
 async def detach_living_block(
     session: AsyncSession, principal: Principal, page_id: uuid.UUID, rule_id: uuid.UUID
 ) -> AutomationRule:
@@ -1125,7 +1238,7 @@ async def detach_living_block(
         raise ApiError(
             status.HTTP_404_NOT_FOUND, "living_block.not_found", "This page has no such block"
         )
-    # From now on the content is the caller's own text: they must read all it came from.
+    binding = await _lock_block_inputs(session, binding)
     inputs = {*binding.input_ids, *binding.source_ids}
     references = await resolve_references(session, principal, inputs)
     if any(reference.state is not ReferenceState.AVAILABLE for reference in references.values()):
@@ -1138,6 +1251,7 @@ async def detach_living_block(
     rule = await session.get(AutomationRule, rule_id)
     assert rule is not None
     await _emit(session, "detach_block", rule, page_id=page_id)
+    await _keep_detached_inputs(session, principal, binding)
     await session.delete(binding)
     if rule.action.get("type") == "living_block":
         await session.delete(rule)

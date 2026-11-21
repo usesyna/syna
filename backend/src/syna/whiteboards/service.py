@@ -18,6 +18,7 @@ from pycrdt import Doc
 from sqlalchemy import Select, delete, func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import with_expression
 
 from syna import events, jobs, permissions
 from syna.auth.models import User
@@ -25,6 +26,7 @@ from syna.db import after_outer_commit
 from syna.errors import ApiError
 from syna.memory import service as memory
 from syna.memory.models import WHITEBOARD_SOURCE_TYPE
+from syna.pages import dependencies
 from syna.pages import service as pages
 from syna.pages.models import Page, PageKind, ReferenceTarget
 from syna.pages.schemas import PageBreadcrumb
@@ -97,9 +99,16 @@ def visible_whiteboards(principal: Principal, *, project_id: uuid.UUID | None = 
     Trashed whiteboards are included: filter on ``Whiteboard.trashed_at``.
     """
     scope = permissions.access_scope_cte(principal, project_id=project_id)
-    return select(Whiteboard, scope.c.role, scope.c.clearance_rank).join(
-        scope,
-        permissions.content_visible(principal, scope, Whiteboard.project_id, Whiteboard.level_rank),
+    parent_id = pages.readable_parent(principal, scope, Whiteboard.parent_page_id)
+    return (
+        select(Whiteboard, scope.c.role, scope.c.clearance_rank)
+        .options(with_expression(Whiteboard.readable_parent_id, parent_id))
+        .join(
+            scope,
+            permissions.content_visible(
+                principal, scope, Whiteboard.project_id, Whiteboard.level_rank
+            ),
+        )
     )
 
 
@@ -151,7 +160,7 @@ def whiteboard_out(found: WhiteboardAccess) -> WhiteboardOut:
         id=board.id,
         workspace_id=board.workspace_id,
         project_id=board.project_id,
-        parent_page_id=board.parent_page_id,
+        parent_page_id=board.readable_parent_id,
         position=board.position,
         title=board.title,
         level_rank=board.level_rank,
@@ -531,6 +540,9 @@ async def move_whiteboard(
     permissions.ensure_can_assign_level(access, board.level_rank)
     change = None
     if target_project != board.project_id:
+        await dependencies.check_place(
+            session, principal, board.id, board.workspace_id, target_project, level
+        )
         change = await move_change(
             session, board.workspace_id, board.project_id, target_project, {level}, 1
         )
@@ -629,6 +641,10 @@ async def change_level(
     await ensure_level_exists(session, board.workspace_id, level_rank)
     permissions.ensure_can_assign_level(found.access, level_rank)
     lowering = level_rank < old
+    if lowering:
+        await dependencies.check_place(
+            session, principal, board.id, board.workspace_id, board.project_id, level_rank
+        )
     if lowering and board.parent_page_id is not None:
         floor = await session.scalar(select(Page.level_rank).where(Page.id == board.parent_page_id))
         if floor is not None and level_rank < floor:
@@ -1188,17 +1204,11 @@ async def refresh_preview(session: AsyncSession, whiteboard_id: uuid.UUID) -> No
 async def get_preview(
     session: AsyncSession, found: WhiteboardAccess, *, outline: bool = False
 ) -> tuple[bytes, str] | None:
-    scope = permissions.access_scope_cte(found.principal)
     row = (
         await session.execute(
-            select(Whiteboard.preview, Whiteboard.preview_type, Whiteboard.content_json)
-            .join(
-                scope,
-                permissions.content_visible(
-                    found.principal, scope, Whiteboard.project_id, Whiteboard.level_rank
-                ),
-            )
-            .where(Whiteboard.id == found.whiteboard.id)
+            visible_whiteboards(found.principal)
+            .with_only_columns(Whiteboard.preview, Whiteboard.preview_type, Whiteboard.content_json)
+            .where(Whiteboard.id == found.whiteboard.id, Whiteboard.trashed_at.is_(None))
         )
     ).one_or_none()
     if row is not None:

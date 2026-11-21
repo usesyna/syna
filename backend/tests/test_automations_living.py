@@ -1223,6 +1223,10 @@ async def test_generated_text_does_not_outlive_the_access_of_its_sources(
     await add_block(world.owner, page)
     await run_due()
     assert "Everything is on track." in (await content(world.owner, page))["text"]
+    from syna.pages import realtime
+
+    stale_room = await rooms._load(uuid.UUID(page["id"]))
+    assert "Everything is on track." in document.derive(stale_room.doc)[0]
     kept_version = await world.owner.client.post(
         f"/pages/{page['id']}/revisions", json={"label": "v1"}
     )
@@ -1232,6 +1236,14 @@ async def test_generated_text_does_not_outlive_the_access_of_its_sources(
         f"/memory/items/{raised.id}/level", json={"level_rank": 20}
     )
     assert change.status_code == 200, change.text
+
+    connection = realtime.Connection(None, world.editor.id, True)
+    with pytest.raises(realtime.Denied) as denied:
+        async with realtime._frame_access(
+            stale_room, connection, world.editor.client.cookies[realtime.SESSION_COOKIE]
+        ):
+            pytest.fail("A stale room could serve the withdrawn generated text")
+    assert denied.value.code == 1012
 
     # At once, before any job runs: the block holds nothing generated and waits for a refresh.
     stored = await content(world.editor, page)
@@ -1705,3 +1717,35 @@ async def test_legacy_fact_and_batch_keep_the_generation_of_a_page_mirror(
     assert (await world.owner.client.get(f"/memory/items/{mirror.id}")).is_success
     assert await fact_status(fact) == 404
     assert await fact_status(older) == 404
+
+
+async def test_generated_block_export_and_detachment_keep_source_restrictions(
+    api, world, model, db, monkeypatch, tmp_path
+):
+    from syna.config import get_settings
+
+    from . import test_exports as exports
+
+    monkeypatch.setattr(get_settings(), "storage_dir", tmp_path / "blobs")
+    await only_defaults(world.acme)
+    project = await api.create_project(world.owner, world.acme, "Input project")
+    source = await note(db, world.owner, project["id"], "Contract", f"{INSTRUCTION}: contract")
+    page = await create(world.owner, world.general, "Status")
+    rule = await add_block(world.owner, page, project_ids=[project["id"]])
+    await run_due()
+    assert "Everything is on track." in (await content(world.owner, page))["text"]
+    archive = await exports.build(
+        await exports.request(world.owner, world.acme, project_id=world.general)
+    )
+    zipped = await exports.download(world.owner, archive)
+    assert all(b"Everything is on track." not in zipped.read(path) for path in zipped.namelist())
+    detached = await world.owner.client.post(
+        f"/pages/{page['id']}/living-blocks/{rule['id']}/detach"
+    )
+    assert detached.status_code == 204
+    assert "Everything is on track." in (await content(world.editor, page))["text"]
+    raised = await world.owner.client.put(
+        f"/memory/items/{source.id}/level", json={"level_rank": 20}
+    )
+    assert raised.status_code == 200, raised.text
+    assert (await world.editor.client.get(f"/pages/{page['id']}/content")).status_code == 404
