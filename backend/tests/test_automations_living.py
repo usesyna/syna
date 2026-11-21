@@ -3,6 +3,7 @@
 import asyncio
 import json
 import uuid
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from httpx import AsyncClient
@@ -13,7 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import llm as llm_module
 from syna.audiences import service as audiences
-from syna.automations import actions, living
+from syna.automations import actions, living, triggers
 from syna.automations.models import AutomationPageBlock, AutomationRule, RunStatus
 from syna.db import SessionLocal
 from syna.llm import middleware
@@ -203,6 +204,134 @@ async def test_model_statements_citing_unknown_sources_are_dropped(
     assert "Uncited" not in block["body"]
     [run] = await runs_of(rule["id"])
     assert run.skipped == {"rejected_output": 2}
+
+
+async def test_living_block_uses_workspace_time_to_answer_an_upcoming_event_question(
+    world: World, model: FakeModel, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class FixedClock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime(2026, 1, 1, 23, 30, tzinfo=UTC).astimezone(tz)
+
+    monkeypatch.setattr(actions, "datetime", FixedClock)
+    await only_defaults(world.acme)
+    settings = await world.owner.client.patch(
+        f"/workspaces/{world.acme}/settings", json={"time_zone": "Europe/Rome"}
+    )
+    assert settings.status_code == 200, settings.text
+    page = await create(world.owner, world.general, "Events")
+    await note(db, world.owner, world.general, "Claude meetup", "Claude meetup: 1 January 2026.")
+    upcoming = await note(
+        db, world.owner, world.general, "Claude meetup", "Claude meetup: 5 January 2026."
+    )
+    model.replies.append(
+        {
+            "statements": [
+                {"text": "Il prossimo evento è il 5 gennaio.", "source_ids": [str(upcoming.id)]}
+            ]
+        }
+    )
+    rule = await add_block(world.owner, page, "Parlami del prossimo evento di Claude meetup")
+    await run_due()
+
+    [prompt] = model.prompts
+    assert "2026-01-02 00:30 +0100 (Friday, Europe/Rome)" in prompt.split("<source", 1)[0]
+    [run] = await runs_of(rule["id"])
+    assert run.status is RunStatus.SUCCEEDED, run.error
+    stored = await content(world.owner, page)
+    assert "Il prossimo evento è il 5 gennaio." in stored["text"]
+    assert citations(stored["content"]) == {str(upcoming.id)}
+
+
+async def test_living_block_cites_each_source_once_per_statement(
+    world: World, model: FakeModel, db: AsyncSession
+) -> None:
+    await only_defaults(world.acme)
+    page = await create(world.owner, world.general, "Risks")
+    first = await note(db, world.owner, world.general, "Contract", f"{INSTRUCTION}: contract")
+    second = await note(db, world.owner, world.general, "Backups", f"{INSTRUCTION}: backups")
+    model.replies.append(
+        {
+            "statements": [
+                {
+                    "text": "The contract ends in May.",
+                    "source_ids": [str(first.id), str(first.id)],
+                },
+                {
+                    "text": "The contract ends in May.",
+                    "source_ids": [str(second.id), str(first.id)],
+                },
+                {"text": "It renews in July.", "source_ids": [str(first.id)]},
+            ]
+        }
+    )
+    await add_block(world.owner, page)
+    await run_due()
+
+    [block] = living_blocks((await content(world.owner, page))["content"])
+    [group] = json.loads(block["body"])
+    bullets = [container["content"][0]["content"] for container in group["content"]]
+    assert [bullet[0]["text"] for bullet in bullets] == [
+        "The contract ends in May.",
+        "It renews in July.",
+    ]
+    assert [[node["attrs"]["itemId"] for node in bullet[1:]] for bullet in bullets] == [
+        [str(first.id), str(second.id)],
+        [str(first.id)],
+    ]
+
+
+@pytest.mark.parametrize(
+    ("trigger", "legacy_delay", "next_hour"),
+    [
+        ({"type": "manual"}, None, 6),
+        ({"type": "schedule", "every": "weekly", "weekday": "friday", "time": "09:00"}, 6, 8),
+    ],
+)
+async def test_time_relative_living_blocks_refresh_daily_including_existing_rules(
+    world: World,
+    model: FakeModel,
+    db: AsyncSession,
+    trigger: dict,
+    legacy_delay: int | None,
+    next_hour: int,
+) -> None:
+    await only_defaults(world.acme)
+    settings = await world.owner.client.patch(
+        f"/workspaces/{world.acme}/settings", json={"time_zone": "Europe/Rome"}
+    )
+    assert settings.status_code == 200, settings.text
+    page = await create(world.owner, world.general, "Risks")
+    await note(db, world.owner, world.general, "Contract", f"{INSTRUCTION}: contract")
+    rule = await add_block(world.owner, page, "Vendor risk this week", trigger=trigger)
+    static = await add_block(world.owner, page)
+    assert rule["next_run_at"] is not None
+    assert static["next_run_at"] is None
+    await run_due()
+
+    now = datetime(2026, 1, 5, 12, tzinfo=UTC)
+    tomorrow = datetime(2026, 1, 6, next_hour, tzinfo=UTC)
+    async with SessionLocal() as session:
+        await session.execute(
+            sa_update(AutomationRule)
+            .where(AutomationRule.id == uuid.UUID(rule["id"]))
+            .values(next_run_at=now + timedelta(days=legacy_delay) if legacy_delay else None)
+        )
+        assert await triggers.enqueue_due(session, now) == 1
+        await session.commit()
+    await run_due()
+    assert (await load_rule(rule["id"])).next_run_at == tomorrow
+
+    async with SessionLocal() as session:
+        assert await triggers.enqueue_due(session, tomorrow - timedelta(minutes=1)) == 0
+        assert await triggers.enqueue_due(session, tomorrow) == 1
+        assert await triggers.enqueue_due(session, tomorrow) == 0
+        await session.commit()
+    await run_due()
+    assert (await load_rule(rule["id"])).next_run_at == tomorrow + timedelta(days=1)
+    assert [run.trigger for run in await runs_of(rule["id"])] == ["manual", "schedule", "schedule"]
+    assert [run.trigger for run in await runs_of(static["id"])] == ["manual"]
 
 
 async def test_a_living_block_is_written_live_without_touching_the_rest_of_the_page(

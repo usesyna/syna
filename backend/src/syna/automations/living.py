@@ -49,6 +49,16 @@ def _container(content: Json) -> Json:
     return {"type": CONTAINER, "attrs": {"id": str(uuid.uuid4())}, "content": [content]}
 
 
+def merge_repeated_statements(
+    statements: list[tuple[str, list[uuid.UUID]]],
+) -> list[tuple[str, list[uuid.UUID]]]:
+    """Keep one copy of each statement and its distinct citations in their original order."""
+    by_text: dict[str, dict[uuid.UUID, None]] = {}
+    for text, sources in statements:
+        by_text.setdefault(text, {}).update(dict.fromkeys(sources))
+    return [(text, list(sources)) for text, sources in by_text.items()]
+
+
 def statement_blocks(statements: list[tuple[str, list[uuid.UUID]]]) -> list[Json]:
     """One bullet per statement, its citations after the text. Text is plain: no links."""
     blocks = []

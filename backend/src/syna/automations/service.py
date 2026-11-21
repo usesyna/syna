@@ -26,7 +26,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from syna import events, jobs, permissions
 from syna.automations import actions, defaults, engine, living
 from syna.automations.models import AutomationPageBlock, AutomationRule, AutomationRun, RunStatus
-from syna.automations.schedule import next_run_at
+from syna.automations.schedule import next_run_at, refresh_schedule
 from syna.automations.schemas import (
     ITEM_ACTIONS,
     MODEL_ACTIONS,
@@ -42,7 +42,6 @@ from syna.automations.schemas import (
     RuleConditions,
     RuleDefinition,
     RuleLivingBlockAction,
-    RuleScheduleTrigger,
 )
 from syna.connections import service as connections
 from syna.errors import ApiError
@@ -392,9 +391,10 @@ async def _time_zone(session: AsyncSession, workspace_id: uuid.UUID) -> str:
 async def _schedule(
     session: AsyncSession, rule: AutomationRule, definition: RuleDefinition
 ) -> None:
-    if isinstance(definition.trigger, RuleScheduleTrigger) and rule.enabled:
+    trigger = refresh_schedule(definition)
+    if trigger is not None and rule.enabled:
         time_zone = await _time_zone(session, rule.workspace_id)
-        rule.next_run_at = next_run_at(definition.trigger, time_zone, datetime.now(UTC))
+        rule.next_run_at = next_run_at(trigger, time_zone, datetime.now(UTC))
     else:
         rule.next_run_at = None
 

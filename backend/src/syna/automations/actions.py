@@ -16,6 +16,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from fastapi import HTTPException
 from sqlalchemy import delete, func, or_, select, update
@@ -66,6 +67,7 @@ from syna.pages.models import Page, PageKind
 from syna.permissions import Principal, Role
 from syna.search import service as search
 from syna.workspaces.models import Project, ProjectVisibility, Workspace
+from syna.workspaces.settings import get_settings
 
 SYSTEM = (
     "You help keep a company knowledge base. The material to work on is given between "
@@ -1201,11 +1203,16 @@ async def living_block(ctx: RunContext) -> None:
     if sources and binding is not None and not ctx.dry_run:
         await _record_pending(ctx, binding, [source.item_id for source in sources])
     if sources:
+        zone = ZoneInfo(get_settings(ctx.workspace).time_zone)
+        now = datetime.now(UTC).astimezone(zone)
         task = (
             "Answer the instruction below for the readers of a page, using only the sources. "
             f"Write at most {action.max_statements} short, plain statements; each one cites in "
-            "source_ids the ids of the sources that support it. When the sources do not "
-            "answer, return no statements.\n\n"
+            "source_ids the distinct ids of the sources that support it. When the sources do "
+            "not answer, return no statements.\n\n"
+            f"Current date and time: {now:%Y-%m-%d %H:%M %z} ({now:%A}, {zone.key}). "
+            "Use this time to interpret relative dates in the instruction. For the next or "
+            "upcoming event, prefer the earliest future event supported by the sources.\n\n"
             f"Instruction: {action.instruction}"
         )
         data = await ask(
@@ -1216,8 +1223,10 @@ async def living_block(ctx: RunContext) -> None:
             schema=STATEMENTS_SCHEMA,
             scope=scope,
         )
-        statements = parse_statements(
-            ctx, data, [source.item_id for source in sources], action.max_statements
+        statements = living.merge_repeated_statements(
+            parse_statements(
+                ctx, data, [source.item_id for source in sources], action.max_statements
+            )
         )
     ctx.preview["statements"] = statements
     if ctx.dry_run:
