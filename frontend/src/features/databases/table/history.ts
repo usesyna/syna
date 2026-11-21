@@ -14,8 +14,10 @@ export interface HistoryEntry {
 
 export interface HistoryStep {
   entries: HistoryEntry[]
+  created?: Row[]
   /** When the step happened, to tell which of two actions is the latest. */
   at: number
+  toast?: number
 }
 
 export const HISTORY_LIMIT = 50

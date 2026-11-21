@@ -504,7 +504,7 @@ export function useDatabaseActions(database: Database) {
       })
     }
 
-    async function restoreRows(rows: Row[]) {
+    async function restoreRows(rows: Row[], quiet = false) {
       // Together when there are several: all of them come back, or none and we say why.
       let failure: unknown = null
       if (rows.length > 1) {
@@ -536,13 +536,14 @@ export function useDatabaseActions(database: Database) {
           title: t('errors.restoreRows'),
           description: rows.length > 1 ? bulkRestoreMessage(failure, t) : errorMessage(failure),
         })
-      } else {
+      } else if (!quiet) {
         notify({ title: t('rows.restored', { count: rows.length }) })
       }
+      return !failure
     }
 
-    async function trashRows(rows: Row[]) {
-      if (!rows.length) return
+    async function trashRows(rows: Row[], quiet = false) {
+      if (!rows.length) return true
       const ids = rows.map((row) => row.id)
       removeRows(queryClient, id, ids)
       try {
@@ -561,6 +562,7 @@ export function useDatabaseActions(database: Database) {
           }
         }
         void invalidatePages(queryClient)
+        if (quiet) return true
         notifyUndo(
           {
             title:
@@ -571,13 +573,15 @@ export function useDatabaseActions(database: Database) {
           },
           () => void restoreRows(rows),
         )
+        return true
       } catch (error) {
         void invalidateRows(queryClient, id)
         if (isApiError(error, 404)) {
           notify({ title: t('rows.someGone'), description: t('rows.someGoneHelp') })
-          return
+        } else {
+          notify({ tone: 'error', title: t('errors.trashRows'), description: errorMessage(error) })
         }
-        notify({ tone: 'error', title: t('errors.trashRows'), description: errorMessage(error) })
+        return false
       }
     }
 

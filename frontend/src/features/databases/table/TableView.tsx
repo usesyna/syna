@@ -10,11 +10,13 @@ import {
   WrapText,
 } from 'lucide-react'
 import { ContextMenu as ContextMenuPrimitive } from 'radix-ui'
+import { createPortal } from 'react-dom'
 import {
   memo,
   useCallback,
   useContext,
   useEffect,
+  useEffectEvent,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -40,10 +42,12 @@ import {
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/Popover'
 import { Skeleton } from '@/components/ui/Skeleton'
 import { cn } from '@/lib/cn'
-import { flattenRows, useCalculations, useRows } from '../api'
+import { useToastHandle } from '@/lib/toast'
+import { PHONE, useMediaQuery } from '@/lib/useMediaQuery'
+import { fetchRow, flattenRows, useCalculations, useRows } from '../api'
 import { CellDisplay } from '../components/CellDisplay'
 import { SubpagesCell } from '../components/SubpagesCell'
-import { CellEditor } from '../components/CellEditor'
+import { CellEditor, isInlineType } from '../components/CellEditor'
 import type { Direction } from '../components/CellEditor'
 import { writeValueOf } from '../components/editors'
 import { GroupLabel } from '../components/GroupLabel'
@@ -51,13 +55,15 @@ import { TypeIcon } from '../components/look'
 import { useAnnounce } from '../components/Announcer'
 import { useDatabaseContext } from '../context'
 import { valuesForFilter, quickFilter } from '../model/filters'
-import { keyAction, parseTsv, pasteTargets, toTsv } from '../model/grid'
+import { inRange, keyAction, pasteTargets } from '../model/grid'
+import { clipboardCell, planPaste, readClipboard, writeClipboard } from '../model/spreadsheet'
+import type { CellChange } from '../model/spreadsheet'
 import type { CellPos } from '../model/grid'
 import { groupResults, usableCalculations } from '../model/calculations'
 import type { CalculationResult } from '../model/calculations'
 import { columnWrapLimit, isEditable } from '../model/types'
 import type { GroupKey, Property, PropertyType, Row, WrapLimit } from '../model/types'
-import { cellText, cellValue, parseCellText } from '../model/values'
+import { cellValue } from '../model/values'
 import { moveVisible, orderGroups } from '../model/viewState'
 import { AddProperty } from '../properties/AddProperty'
 import type { PropertySetup } from '../properties/AddProperty'
@@ -67,18 +73,23 @@ import { PropertyMenu } from '../properties/PropertyMenu'
 import { useViewControls } from '../viewContext'
 import { useCellDrag } from './cellDrag'
 import { offerTime, takeOffer } from '../undoOffer'
-import { GridStore, parseSlice, useRowSlice } from './gridStore'
-import { planRedo, remember } from './history'
+import { GridStore, parseSlice, useGridState, useRowSlice } from './gridStore'
+import { planRedo, remember, sameValue } from './history'
 import type { HistoryEntry, HistoryStep } from './history'
 import { CalculationsRow } from './CalculationsRow'
 import { SelectionBar } from './SelectionBar'
 import { usePlaceInView } from '../properties/AddProperty'
+import { PasteGhostRows, PastePopover } from './PastePreview'
+import type { PastePlan } from './PastePreview'
+import { useFillDrag } from './useFillDrag'
 
 export const GUTTER = 36
 export const ROW_HEIGHT = 36
 const ADD_COLUMN = 44
 const PAGE_SIZE = 100
 const GROUP_PAGE = 50
+const CONFIRM_NEW_ROWS = 3
+const HISTORY_ROW_BATCH = 500
 
 const DEFAULT_WIDTHS: Partial<Record<PropertyType, number>> = {
   title: 280,
@@ -122,7 +133,9 @@ interface TableApi {
   variableHeight: boolean
   onCellDown: (event: MouseEvent, row: number, col: number) => void
   onCellEnter: (event: MouseEvent, row: number, col: number) => void
-  onCellDouble: (row: number, col: number) => void
+  onCellClick: (event: MouseEvent, row: number, col: number) => void
+  onFillDown: (event: PointerEvent) => void
+  phone: boolean
   commit: (
     row: number,
     col: number,
@@ -148,6 +161,8 @@ export function TableView({ scroller }: { scroller: HTMLElement | null }) {
   const controls = useViewControls()
   const { config, visible, spec, saved } = controls
   const announce = useAnnounce()
+  const { show, dismiss } = useToastHandle()
+  const phone = useMediaQuery(PHONE)
   const grouped = Boolean(spec.group_by)
   const groupProp = grouped
     ? database.properties.find((prop) => prop.id === spec.group_by)
@@ -254,6 +269,12 @@ export function TableView({ scroller }: { scroller: HTMLElement | null }) {
   const undoStack = useRef<HistoryStep[]>([])
   const redoStack = useRef<HistoryStep[]>([])
   const [menuCell, setMenuCell] = useState<CellPos | null>(null)
+  const [pendingPaste, setPendingPaste] = useState<PastePlan | null>(null)
+  const [pasteReport, setPasteReport] = useState<PastePlan | null>(null)
+  const busy = useRef(false)
+  const viewSpec = useRef(spec)
+  viewSpec.current = spec
+  const pressedCell = useRef<CellPos | null>(null)
 
   // Rows and columns that went away take the cursor with them.
   useEffect(() => {
@@ -394,11 +415,7 @@ export function TableView({ scroller }: { scroller: HTMLElement | null }) {
   )
 
   const write = useCallback(
-    (
-      changes: { row: Row; prop: Property; display: unknown }[],
-      record = true,
-      keepRedo = false,
-    ) => {
+    (changes: CellChange[], record = true, keepRedo = false) => {
       const byRow = new Map<
         string,
         {
@@ -406,23 +423,28 @@ export function TableView({ scroller }: { scroller: HTMLElement | null }) {
           write: Record<string, unknown>
           display: Record<string, unknown>
           title?: string
+          entries: HistoryEntry[]
         }
       >()
       const entries: HistoryEntry[] = []
       for (const { row, prop, display } of changes) {
         if (!isEditable(prop)) continue
-        const entry = byRow.get(row.id) ?? { row, write: {}, display: {} }
+        const before = cellValue(row, prop)
+        if (sameValue(before, display)) continue
+        const entry = byRow.get(row.id) ?? { row, write: {}, display: {}, entries: [] }
         if (prop.type === 'title') entry.title = typeof display === 'string' ? display : ''
         else {
           entry.write[prop.id] = writeValueOf(prop, display)
           entry.display[prop.id] = display
         }
         byRow.set(row.id, entry)
-        entries.push({ row, prop, before: cellValue(row, prop), after: display })
+        const history = { row, prop, before, after: display }
+        entries.push(history)
+        entry.entries.push(history)
       }
-      for (const entry of byRow.values()) {
+      const saved = [...byRow.values()].map(async (entry) => {
         const hasValues = Object.keys(entry.write).length > 0
-        void actions.updateRow(
+        const result = await actions.updateRow(
           entry.row,
           {
             ...(hasValues ? { values: entry.write } : {}),
@@ -433,12 +455,14 @@ export function TableView({ scroller }: { scroller: HTMLElement | null }) {
             ...(entry.title !== undefined ? { title: entry.title } : {}),
           },
         )
-      }
+        return result ? entry.entries : []
+      })
       if (record && entries.length) {
         remember(undoStack.current, { entries, at: Date.now() })
         // A new edit starts a new future.
         if (!keepRedo) redoStack.current = []
       }
+      return Promise.all(saved).then((results) => results.flat())
     },
     [actions],
   )
@@ -476,7 +500,7 @@ export function TableView({ scroller }: { scroller: HTMLElement | null }) {
     (rowIndex: number, col: number) => {
       const row = rowsRef.current[rowIndex]
       const column = columnsRef.current[col]
-      if (!row || !column || column.prop.type !== 'checkbox' || !canEdit) return
+      if (busy.current || !row || !column || column.prop.type !== 'checkbox' || !canEdit) return
       const next = row.values[column.prop.id] !== true
       write([{ row, prop: column.prop, display: next }])
       announce(t(next ? 'announce.checked' : 'announce.unchecked', { name: column.prop.name }))
@@ -487,7 +511,7 @@ export function TableView({ scroller }: { scroller: HTMLElement | null }) {
   const startEdit = useCallback(
     (pos: CellPos, initial?: string) => {
       const column = columnsRef.current[pos.col]
-      if (!column || !canEdit || !isEditable(column.prop)) return
+      if (busy.current || !column || !canEdit || !isEditable(column.prop)) return
       store.set({ cursor: pos, anchor: null, editing: { ...pos, initial } })
     },
     [store, canEdit],
@@ -513,67 +537,6 @@ export function TableView({ scroller }: { scroller: HTMLElement | null }) {
       return next
     })
   }, [])
-
-  const api = useMemo<TableApi>(
-    () => ({
-      store,
-      columns,
-      template,
-      canEdit,
-      variableHeight,
-      onCellDown: (event, row, col) => {
-        if (event.button !== 0) return
-        // A press in a picker (a portal bubbles here too) or in the open editor is no selection.
-        if (!event.currentTarget.contains(event.target as Node)) return
-        const { editing } = store.get()
-        if (editing?.row === row && editing.col === col) return
-        const { cursor } = store.get()
-        // No native text selection across cells while a range is picked.
-        event.preventDefault()
-        if (event.shiftKey && cursor) {
-          store.set({ anchor: store.get().anchor ?? cursor, cursor: { row, col }, editing: null })
-        } else {
-          store.set({
-            cursor: { row, col },
-            anchor: null,
-            editing:
-              store.get().editing?.row === row && store.get().editing?.col === col
-                ? store.get().editing
-                : null,
-          })
-          drag.start()
-        }
-        focusGrid()
-      },
-      onCellEnter: (event, row, col) => drag.enter(event, row, col),
-      onCellDouble: (row, col) => {
-        const column = columns[col]
-        if (column?.prop.type === 'checkbox') return
-        startEdit({ row, col })
-      },
-      commit,
-      closeEditor,
-      focusGrid,
-      open,
-      toggleSelect,
-      toggleCheckbox,
-    }),
-    [
-      store,
-      drag,
-      columns,
-      template,
-      canEdit,
-      variableHeight,
-      focusGrid,
-      startEdit,
-      commit,
-      closeEditor,
-      open,
-      toggleSelect,
-      toggleCheckbox,
-    ],
-  )
 
   // --- New rows --------------------------------------------------------------
 
@@ -603,10 +566,7 @@ export function TableView({ scroller }: { scroller: HTMLElement | null }) {
   // --- Keyboard and clipboard -----------------------------------------------
 
   function cellsInSelection(): { row: Row; prop: Property; index: number; col: number }[] {
-    const { cursor } = store.get()
-    const range =
-      store.range() ??
-      (cursor ? { top: cursor.row, bottom: cursor.row, left: cursor.col, right: cursor.col } : null)
+    const range = store.selection()
     if (!range) return []
     const found = []
     for (let index = range.top; index <= range.bottom; index += 1) {
@@ -639,40 +599,227 @@ export function TableView({ scroller }: { scroller: HTMLElement | null }) {
     if (targets.length) announce(t('announce.cleared', { count: targets.length }))
   }
 
-  function currentRow(row: Row): Row {
-    return rowsRef.current.find((item) => item.id === row.id) ?? row
-  }
+  const currentRow = useCallback(
+    (row: Row) => rowsRef.current.find((item) => item.id === row.id) ?? row,
+    [],
+  )
 
-  function undo() {
-    const offered = offerTime(database.id)
-    const last = undoStack.current.at(-1)
-    // The latest action wins: a trash or a deletion with its toast still there, or the last edit.
-    if (offered !== null && (!last || offered > last.at)) {
-      takeOffer(database.id)
-      return
-    }
-    const step = undoStack.current.pop()
-    if (!step) return
-    write(
-      step.entries.map((entry) => ({
+  const moveCreatedRows = useCallback(
+    async (created: Row[], restore: boolean) => {
+      const moved: Row[] = []
+      for (let offset = 0; offset < created.length; offset += HISTORY_ROW_BATCH) {
+        const batch = created.slice(offset, offset + HISTORY_ROW_BATCH)
+        const candidates = restore
+          ? batch
+          : (
+              await Promise.all(
+                batch.map(async (row) => {
+                  const current = await fetchRow(row.id).catch(() => null)
+                  return current?.version === row.version && current.updated_at === row.updated_at
+                    ? row
+                    : null
+                }),
+              )
+            ).filter((row): row is Row => row !== null)
+        if (!candidates.length) continue
+        const done = await (restore
+          ? actions.restoreRows(candidates, true)
+          : actions.trashRows(candidates, true))
+        if (done) moved.push(...candidates)
+      }
+      if (created.length > moved.length) {
+        show({
+          title: t('spreadsheet.historyRowsSkipped', { count: created.length - moved.length }),
+        })
+      }
+      return moved
+    },
+    [actions, show, t],
+  )
+
+  const undo = useCallback(
+    async (target?: HistoryStep) => {
+      if (busy.current) return
+      const offered = target ? null : offerTime(database.id)
+      const last = undoStack.current.at(-1)
+      if (target && target !== last) return
+      // The latest action wins: a trash or a deletion with its toast still there, or the last edit.
+      if (offered !== null && (!last || offered > last.at)) {
+        takeOffer(database.id)
+        return
+      }
+      const step = undoStack.current.pop()
+      if (!step) return
+      if (step.toast !== undefined) dismiss(step.toast)
+      const changes = step.entries.map((entry) => ({
         row: currentRow(entry.row),
         prop: entry.prop,
         display: entry.before,
-      })),
-      false,
-    )
-    remember(redoStack.current, step)
-    announce(t('announce.undone'))
-  }
+      }))
+      if (!step.created?.length) {
+        void write(changes, false)
+        remember(redoStack.current, step)
+      } else {
+        busy.current = true
+        try {
+          const [entries, created] = await Promise.all([
+            write(changes, false),
+            moveCreatedRows(step.created, false),
+          ])
+          const written = new Set(entries.map(({ row, prop }) => `${row.id}:${prop.id}`))
+          const undone = step.entries.filter(({ row, prop }) => written.has(`${row.id}:${prop.id}`))
+          if (undone.length || created.length)
+            remember(redoStack.current, { entries: undone, created, at: step.at })
+        } finally {
+          busy.current = false
+        }
+      }
+      announce(t('announce.undone'))
+    },
+    [database.id, currentRow, dismiss, moveCreatedRows, write, announce, t],
+  )
 
-  function redo() {
+  async function redo() {
+    if (busy.current) return
     const step = redoStack.current.pop()
     if (!step) return
     const { apply, skipped } = planRedo(step, currentRow)
-    if (apply.length) write(apply, true, true)
+    if (!step.created?.length) {
+      if (apply.length) void write(apply, true, true)
+    } else {
+      busy.current = true
+      try {
+        const [entries, created] = await Promise.all([
+          write(apply, false),
+          moveCreatedRows(step.created, true),
+        ])
+        const refreshed = await Promise.all(created.map((row) => fetchRow(row.id).catch(() => row)))
+        if (entries.length || refreshed.length)
+          remember(undoStack.current, { entries, created: refreshed, at: Date.now() })
+      } finally {
+        busy.current = false
+      }
+    }
     if (skipped) announce(t('announce.redoSkipped', { count: skipped }))
     else announce(t('announce.redone'))
   }
+
+  const applyFill = useCallback(
+    (changes: CellChange[], skipped: number) => {
+      if (busy.current) return
+      const previous = undoStack.current.at(-1)
+      void write(changes)
+      const history = undoStack.current.at(-1)
+      const saved = history && history !== previous ? history : undefined
+      if (!changes.length && !skipped) return
+      const toast = show({
+        title: t('spreadsheet.filled', { count: saved?.entries.length ?? 0 }),
+        description: skipped ? t('spreadsheet.fillSkipped', { count: skipped }) : undefined,
+        action: saved
+          ? {
+              label: t('undo'),
+              onClick: () => {
+                focusGrid()
+                void undo(saved)
+              },
+            }
+          : undefined,
+      })
+      if (saved) saved.toast = toast
+    },
+    [write, focusGrid, undo, show, t],
+  )
+  const fill = useFillDrag(store, gridRef, scroller, applyFill)
+  const onFillDown = useCallback(
+    (event: PointerEvent) => {
+      if (!busy.current) {
+        fill(
+          event,
+          () => ({
+            rows: rowsRef.current,
+            props: columnsRef.current.map(({ prop }) => prop),
+          }),
+          cells,
+        )
+      }
+    },
+    [fill, cells],
+  )
+
+  const api = useMemo<TableApi>(
+    () => ({
+      store,
+      columns,
+      template,
+      canEdit,
+      variableHeight,
+      phone,
+      onCellDown: (event, row, col) => {
+        pressedCell.current = null
+        if (event.button !== 0 || !event.currentTarget.contains(event.target as Node)) return
+        if ((event.target as HTMLElement).closest('a, button, input, textarea, [data-fill-handle]'))
+          return
+        const { cursor, anchor, editing } = store.get()
+        if (editing?.row === row && editing.col === col) return
+        event.preventDefault()
+        // Blurring the previous editor commits its draft before moving the cursor.
+        focusGrid()
+        const position = { row, col }
+        if (event.shiftKey && cursor) {
+          store.set({ anchor: anchor ?? cursor, cursor: position, editing: null })
+        } else {
+          store.set({ cursor: position, anchor: null, editing: null })
+          pressedCell.current = position
+          drag.start()
+        }
+      },
+      onCellEnter: (event, row, col) => {
+        if (!drag.active()) return
+        const start = pressedCell.current
+        if (start && (start.row !== row || start.col !== col)) pressedCell.current = null
+        drag.enter(event, row, col)
+      },
+      onCellClick: (event, row, col) => {
+        const start = pressedCell.current
+        pressedCell.current = null
+        drag.end()
+        if (
+          !start ||
+          start.row !== row ||
+          start.col !== col ||
+          event.shiftKey ||
+          store.get().anchor
+        )
+          return
+        if (columns[col]?.prop.type === 'checkbox') toggleCheckbox(row, col)
+        else startEdit({ row, col })
+      },
+      onFillDown,
+      commit,
+      closeEditor,
+      focusGrid,
+      open,
+      toggleSelect,
+      toggleCheckbox,
+    }),
+    [
+      store,
+      drag,
+      columns,
+      template,
+      canEdit,
+      variableHeight,
+      phone,
+      focusGrid,
+      startEdit,
+      onFillDown,
+      commit,
+      closeEditor,
+      open,
+      toggleSelect,
+      toggleCheckbox,
+    ],
+  )
 
   function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
     if (event.target !== event.currentTarget) return
@@ -719,6 +866,19 @@ export function TableView({ scroller }: { scroller: HTMLElement | null }) {
       },
     )
     const row = rowsRef.current[cursor.row]
+    if (canEdit && (event.metaKey || event.ctrlKey) && !event.altKey) {
+      const key = event.key.toLowerCase()
+      if (key === 'z' || (key === 'y' && !event.shiftKey)) {
+        event.preventDefault()
+        if (key === 'y' || event.shiftKey) void redo()
+        else void undo()
+        return
+      }
+    }
+    if (busy.current && ['clear', 'addRow'].includes(action.kind)) {
+      event.preventDefault()
+      return
+    }
     switch (action.kind) {
       case 'move':
         event.preventDefault()
@@ -757,16 +917,16 @@ export function TableView({ scroller }: { scroller: HTMLElement | null }) {
         break
       case 'undo':
         event.preventDefault()
-        undo()
+        void undo()
         break
       case 'redo':
         event.preventDefault()
-        redo()
+        void redo()
         break
       case 'exit':
-        if (state.anchor) {
+        if (state.anchor || state.copied) {
           event.preventDefault()
-          store.set({ anchor: null })
+          store.set({ anchor: null, copied: null })
         } else if (selected.size) {
           event.preventDefault()
           setSelected(new Set())
@@ -777,11 +937,22 @@ export function TableView({ scroller }: { scroller: HTMLElement | null }) {
     }
   }
 
-  function onCopy(event: ClipboardEvent<HTMLDivElement>) {
-    if (store.get().editing || event.target !== event.currentTarget) return
+  function clipboardFromGrid(event: ClipboardEvent<HTMLDivElement>) {
+    if (event.target === event.currentTarget) return true
+    const target = event.target as HTMLElement
+    if (!target.closest('[data-grid-clipboard="true"]')) return false
+    // The first click opens an editor. Once the user selects or edits text, its native clipboard wins.
+    if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement)
+      return target.selectionStart === target.selectionEnd
+    return true
+  }
+
+  function copySelection(event: ClipboardEvent | globalThis.ClipboardEvent) {
+    if (!event.clipboardData) return
     const targets = cellsInSelection()
     if (!targets.length) return
     event.preventDefault()
+    event.stopPropagation()
     const matrix: string[][] = []
     let current = -1
     for (const cell of targets) {
@@ -789,70 +960,193 @@ export function TableView({ scroller }: { scroller: HTMLElement | null }) {
         matrix.push([])
         current = cell.index
       }
-      matrix.at(-1)!.push(cellText(cell.prop, cellValue(cell.row, cell.prop), cells))
+      matrix.at(-1)!.push(clipboardCell(cell.prop, cellValue(cell.row, cell.prop), cells))
     }
-    event.clipboardData.setData('text/plain', toTsv(matrix))
+    store.set({ copied: store.selection() })
+    writeClipboard(event.clipboardData, matrix)
     announce(t('announce.copied', { count: targets.length }))
   }
 
-  async function onPaste(event: ClipboardEvent<HTMLDivElement>) {
-    if (!canEdit || store.get().editing || event.target !== event.currentTarget) return
-    const cursor = store.get().cursor
-    if (!cursor) return
-    event.preventDefault()
-    const data = parseTsv(event.clipboardData.getData('text/plain'))
-    const targets = pasteTargets(data, cursor, store.range(), {
-      rows: rowsRef.current.length,
-      cols: columnsRef.current.length,
-    })
-    const parsed: { row: Row; prop: Property; value: unknown; newOptions?: string[] }[] = []
-    let readOnly = 0
-    for (const target of targets) {
-      const row = rowsRef.current[target.row]
-      const prop = columnsRef.current[target.col]?.prop
-      if (!row || !prop) continue
-      if (!isEditable(prop)) {
-        readOnly += 1
-        continue
+  async function applyPaste(plan: PastePlan, append: boolean) {
+    if (busy.current) return
+    setPendingPaste(null)
+    focusGrid()
+    busy.current = true
+    try {
+      const existing: CellChange[] = []
+      const newRows = Array.from({ length: append ? plan.newRows : 0 }, () => ({
+        title: '',
+        values: { ...plan.defaults },
+        cells: 0,
+      }))
+      let applied = 0
+      for (const { row: index, prop, value } of plan.accepted) {
+        const row = plan.rows[index]
+        if (row) {
+          existing.push({ row: currentRow(row), prop, display: value })
+        } else {
+          const payload = newRows[index - plan.rows.length]
+          if (!payload) continue
+          if (prop.type === 'title') payload.title = String(value ?? '')
+          else payload.values[prop.id] = writeValueOf(prop, value)
+          payload.cells += 1
+        }
       }
-      if (prop.type === 'relation' || prop.type === 'files') continue
-      const result = parseCellText(prop, target.text, cells)
-      if (result) parsed.push({ row, prop, ...result })
-    }
-    // Options typed in the pasted text that the property lacks are created first.
-    const missing = new Map<string, Set<string>>()
-    for (const item of parsed) {
-      for (const name of item.newOptions ?? []) {
-        missing.set(item.prop.id, (missing.get(item.prop.id) ?? new Set()).add(name))
+      const saving = write(existing, false)
+      const created: Row[] = []
+      for (const { title, values, cells: count } of newRows) {
+        const row = await actions.createRow({ title, values })
+        if (row) {
+          created.push(row)
+          applied += count
+        } else {
+          // Preserve the order of the successfully created prefix.
+          break
+        }
       }
-    }
-    const ids = new Map<string, Map<string, string>>()
-    const fresh = new Map<string, Property>()
-    for (const [propId, names] of missing) {
-      const prop = context.propertyById(propId)
-      if (!prop) continue
-      const outcome = await actions.addOptions(prop, [...names])
-      if (outcome) {
-        ids.set(propId, outcome.ids)
-        fresh.set(propId, outcome.prop)
+      const entries = await saving
+      applied += entries.length
+      const issues = plan.issues.filter((cell) => append || cell.row < plan.rows.length)
+      const title = t('announce.pasted', { count: applied })
+      const summary = [
+        created.length ? t('spreadsheet.rowsAdded', { count: created.length }) : '',
+        issues.length ? t('spreadsheet.skipped', { count: issues.length }) : '',
+      ]
+        .filter(Boolean)
+        .join(' · ')
+      const history: HistoryStep = { entries, created, at: Date.now() }
+      if (entries.length || created.length) {
+        remember(undoStack.current, history)
+        redoStack.current = []
       }
+      const action = issues.length
+        ? {
+            label: t('spreadsheet.showSkipped'),
+            onClick: () => setPasteReport({ ...plan, issues }),
+          }
+        : entries.length || created.length
+          ? {
+              label: t('undo'),
+              onClick: () => {
+                focusGrid()
+                void undo(history)
+              },
+            }
+          : undefined
+      history.toast = show({ title, description: summary || undefined, action })
+    } finally {
+      busy.current = false
     }
-    const resolve = (item: (typeof parsed)[number]) => {
-      if (!item.newOptions) return item.value
-      const map = ids.get(item.prop.id)
-      const lookup = (name: unknown) => map?.get(String(name).toLocaleLowerCase()) ?? name
-      return Array.isArray(item.value) ? item.value.map(lookup) : lookup(item.value)
-    }
-    write(
-      parsed.map((item) => ({
-        row: item.row,
-        prop: fresh.get(item.prop.id) ?? item.prop,
-        display: resolve(item),
-      })),
-    )
-    const pasted = t('announce.pasted', { count: parsed.length })
-    announce(readOnly ? `${pasted}. ${t('announce.pasteReadOnly', { count: readOnly })}` : pasted)
   }
+
+  async function pasteSelection(event: ClipboardEvent | globalThis.ClipboardEvent) {
+    if (!canEdit || !event.clipboardData) return
+    const data = readClipboard(event.clipboardData)
+    if (!data?.length) return
+    event.preventDefault()
+    event.stopPropagation()
+    if (
+      busy.current ||
+      pendingPaste ||
+      loading ||
+      (grouped ? groupsQuery.isPlaceholderData : flat.isPlaceholderData)
+    )
+      return
+    const cursor = store.get().cursor ?? { row: 0, col: 0 }
+    const selection = store.range()
+    const props = columnsRef.current.map(({ prop }) => prop)
+    if (!props.length) return
+    store.set({ editing: null, cursor })
+    focusGrid()
+    const anchor =
+      gridRef.current?.querySelector<HTMLElement>(
+        `[data-cell][data-row="${cursor.row}"][data-col="${cursor.col}"]`,
+      ) ?? gridRef.current
+    const targets = pasteTargets(data, cursor, selection, { rows: Infinity, cols: props.length })
+    if (!targets.length) return
+    let end = targets.at(-1)!.row + 1
+    let destination = rowsRef.current
+    const defaults = valuesForFilter(config.filter, database.properties, me.id)
+    if (grouped && end > destination.length && groupProp) {
+      const expanded = sections.filter((section) => !collapsed.has(section.group.key))
+      const lastGroup = expanded.at(-1)
+      if (lastGroup && expanded.every((section) => section.rows.length >= section.group.count)) {
+        const key = lastGroup.group.key
+        defaults[groupProp.id] =
+          key === null || !['person', 'multi_select'].includes(groupProp.type) ? key : [key]
+      } else {
+        end = destination.length
+        show({ title: t('spreadsheet.loadGroupRows') })
+      }
+    }
+    if (!grouped && end > destination.length && flat.hasNextPage) {
+      busy.current = true
+      try {
+        let more = true
+        while (more && end > destination.length) {
+          const result = await flat.fetchNextPage({ cancelRefetch: false })
+          if (viewSpec.current !== spec) return
+          if (result.isError) {
+            show({ title: t('spreadsheet.loadRowsFailed'), tone: 'error' })
+            return
+          }
+          const next = flattenRows(result.data)
+          if (next.length <= destination.length) {
+            if (result.hasNextPage) {
+              show({ title: t('spreadsheet.loadRowsFailed'), tone: 'error' })
+              return
+            }
+            break
+          }
+          destination = next
+          more = result.hasNextPage
+        }
+      } finally {
+        busy.current = false
+      }
+    }
+    const { accepted, issues } = planPaste(
+      targets.filter((target) => target.row < end),
+      props,
+      cells,
+    )
+    const newRows = Math.max(0, end - destination.length)
+    const plan: PastePlan = {
+      origin: cursor,
+      rows: destination,
+      props,
+      accepted,
+      issues,
+      newRows,
+      end,
+      defaults,
+      anchor,
+    }
+    if (newRows > CONFIRM_NEW_ROWS) setPendingPaste(plan)
+    else if (accepted.length || issues.length || newRows) await applyPaste(plan, true)
+  }
+
+  const handlePageClipboard = useEffectEvent((event: globalThis.ClipboardEvent) => {
+    if (
+      !event.clipboardData ||
+      event.defaultPrevented ||
+      !gridRef.current ||
+      document.activeElement !== gridRef.current
+    )
+      return
+    // Some browsers dispatch a clipboard command at the document rather than a focused div.
+    if (event.type === 'copy') copySelection(event)
+    else void pasteSelection(event)
+  })
+  useEffect(() => {
+    const handle = (event: globalThis.ClipboardEvent) => handlePageClipboard(event)
+    document.addEventListener('copy', handle)
+    document.addEventListener('paste', handle)
+    return () => {
+      document.removeEventListener('copy', handle)
+      document.removeEventListener('paste', handle)
+    }
+  }, [])
 
   // --- Column resize and reorder -------------------------------------------
 
@@ -968,9 +1262,22 @@ export function TableView({ scroller }: { scroller: HTMLElement | null }) {
   const menuRow = menuCell ? rows[menuCell.row] : undefined
   const menuProp = menuCell ? columns[menuCell.col]?.prop : undefined
   const menuValue = menuRow && menuProp ? cellValue(menuRow, menuProp) : undefined
+  const closePaste = () => {
+    setPendingPaste(null)
+    setPasteReport(null)
+    focusGrid()
+  }
 
   return (
     <>
+      {pendingPaste || pasteReport ? (
+        <PastePopover
+          plan={pendingPaste ?? pasteReport!}
+          onApply={pendingPaste ? (append) => void applyPaste(pendingPaste, append) : undefined}
+          onClose={closePaste}
+        />
+      ) : null}
+      <FillFeedback store={store} />
       <ContextMenuPrimitive.Root
         onOpenChange={(openMenu) => {
           if (!openMenu) setMenuCell(null)
@@ -988,8 +1295,12 @@ export function TableView({ scroller }: { scroller: HTMLElement | null }) {
             aria-busy={loading || undefined}
             data-database-grid=""
             onKeyDown={onKeyDown}
-            onCopy={onCopy}
-            onPaste={(event) => void onPaste(event)}
+            onCopy={(event) => {
+              if (clipboardFromGrid(event)) copySelection(event)
+            }}
+            onPaste={(event) => {
+              if (clipboardFromGrid(event)) void pasteSelection(event)
+            }}
             onContextMenu={(event) => {
               const cell = (event.target as HTMLElement).closest<HTMLElement>('[data-cell]')
               if (!cell) {
@@ -1302,6 +1613,14 @@ export function TableView({ scroller }: { scroller: HTMLElement | null }) {
               </div>
             )}
 
+            {pendingPaste ? (
+              <PasteGhostRows
+                plan={pendingPaste}
+                template={template}
+                width={contentWidth}
+                cells={cells}
+              />
+            ) : null}
             {!loading && !grouped && canEdit ? (
               <button
                 type="button"
@@ -1484,8 +1803,10 @@ const TableRow = memo(function TableRow({
   const { database, cells, openRow } = useDatabaseContext()
   const open = useContext(OpenRowContext) === row.id
   const slice = parseSlice(useRowSlice(api.store, index))
-  const { columns, template, canEdit } = api
-  const editingOverflow = slice.editing !== null && columns[slice.editing]?.lineLimit !== undefined
+  const { columns, template, canEdit, phone } = api
+  const preview = useGridState(api.store, (state) => state.fill?.preview.get(index))
+  const editingColumn = slice.editing === null ? undefined : columns[slice.editing]
+  const editingInline = Boolean(!phone && editingColumn && isInlineType(editingColumn.prop))
   return (
     <div
       ref={measureRow}
@@ -1498,8 +1819,7 @@ const TableRow = memo(function TableRow({
       data-index={measureRow ? index : undefined}
       className={cn(
         'group/row grid border-b border-border bg-surface transition-colors duration-(--duration-fast)',
-        editingOverflow && 'relative z-20',
-        api.variableHeight ? 'min-h-9' : 'h-9',
+        api.variableHeight || editingInline ? 'min-h-9' : 'h-9',
         selected || open ? 'bg-secondary-soft' : 'hover:bg-subtle',
       )}
       style={{
@@ -1537,8 +1857,12 @@ const TableRow = memo(function TableRow({
         const prop = column.prop
         const value = cellValue(row, prop)
         const isCursor = slice.cursor === col
-        const inRange = slice.range !== null && col >= slice.range[0] && col <= slice.range[1]
+        const selectedCell = slice.range !== null && col >= slice.range[0] && col <= slice.range[1]
         const isEditing = slice.editing === col
+        const future = preview?.get(col)
+        const inline = isEditing && editingInline
+        const copied = slice.copied && inRange(slice.copied, index, col)
+        const showHandle = canEdit && col === slice.handle
         const pinned = col === 0
         return (
           <div
@@ -1546,75 +1870,62 @@ const TableRow = memo(function TableRow({
             id={cellId(database.id, index, col)}
             role="gridcell"
             aria-colindex={col + 1}
-            aria-selected={isCursor || inRange || undefined}
-            aria-readonly={
-              !canEdit ||
-              ![
-                'title',
-                'text',
-                'number',
-                'select',
-                'multi_select',
-                'status',
-                'date',
-                'checkbox',
-                'url',
-                'email',
-                'phone',
-                'person',
-                'files',
-                'relation',
-              ].includes(prop.type) ||
-              undefined
-            }
+            aria-selected={isCursor || selectedCell || undefined}
+            aria-readonly={!canEdit || !isEditable(prop) || undefined}
             data-cell=""
             data-row={index}
             data-col={col}
             data-cursor={isCursor || undefined}
             onMouseDown={(event) => api.onCellDown(event, index, col)}
             onMouseEnter={(event) => api.onCellEnter(event, index, col)}
-            onDoubleClick={() => api.onCellDouble(index, col)}
-            onClick={(event) => {
-              if (prop.type === 'checkbox' && canEdit && !event.shiftKey)
-                api.toggleCheckbox(index, col)
-            }}
+            onClick={(event) => api.onCellClick(event, index, col)}
+            data-fill-preview={future ? '' : undefined}
             className={cn(
               'relative flex min-w-0 gap-1.5 border-r border-border px-2',
               column.wraps ? 'items-start py-1.5 leading-5' : 'items-center',
-              !column.wraps && !(isEditing && editingOverflow) && 'overflow-hidden',
+              inline && 'items-stretch py-0',
               pinned && 'sticky z-10 font-medium shadow-[1px_0_0_var(--color-border)]',
               pinned &&
                 (selected || open ? 'bg-secondary-soft' : 'bg-surface group-hover/row:bg-subtle'),
-              inRange && 'bg-secondary-soft/70',
+              selectedCell && 'bg-secondary-soft/70',
+              future &&
+                'bg-secondary-soft/50 text-fg-subtle outline -outline-offset-1 outline-secondary/50',
+              showHandle && !pinned && 'z-[1]',
               isCursor && 'z-[11] shadow-[inset_0_0_0_2px_var(--color-focus)]',
               isCursor && pinned && 'shadow-[inset_0_0_0_2px_var(--color-focus)]',
               prop.type === 'checkbox' && canEdit && 'cursor-pointer',
               !isEditing && 'select-none',
+              copied &&
+                'after:pointer-events-none after:absolute after:inset-0 after:border-dashed after:border-secondary',
+              copied && index === slice.copied?.top && 'after:border-t',
+              copied && index === slice.copied?.bottom && 'after:border-b',
+              copied && col === slice.copied?.left && 'after:border-l',
+              copied && col === slice.copied?.right && 'after:border-r',
             )}
             style={pinned ? { left: GUTTER } : undefined}
           >
-            {pinned && row.icon ? (
+            {pinned && row.icon && !inline ? (
               <span aria-hidden className="shrink-0 text-sm">
                 {row.icon}
               </span>
             ) : null}
-            {prop.type === 'sub_pages' ? (
+            {inline ? null : prop.type === 'sub_pages' ? (
               <SubpagesCell row={row} value={value} />
             ) : (
               <CellDisplay
                 prop={prop}
-                value={value}
+                value={future ? future.display : value}
                 ctx={cells}
                 wrap={column.wraps && column.lineLimit === undefined}
                 lineLimit={column.lineLimit}
-                onOpenRelation={(target) => openRow(target, 'page')}
+                onOpenRelation={future ? undefined : (target) => openRow(target, 'page')}
                 className={pinned && !row.title ? 'text-fg-subtle' : undefined}
               />
             )}
-            {pinned && !row.title && !isEditing ? (
+            {pinned && !(future ? future.display : row.title) && !isEditing ? (
               <span className="truncate text-fg-subtle">{t('untitled')}</span>
             ) : null}
-            {pinned ? (
+            {pinned && !isEditing && !future ? (
               <button
                 type="button"
                 tabIndex={-1}
@@ -1635,10 +1946,26 @@ const TableRow = memo(function TableRow({
                 value={value}
                 initial={slice.initial}
                 rowLevel={row.level_rank}
+                tableRow={index}
+                phone={phone}
                 onChange={(display, options) => api.commit(index, col, display, options)}
                 onClose={api.closeEditor}
-                onRestoreFocus={api.focusGrid}
+                onRestoreFocus={() => {
+                  if (!api.store.get().editing) api.focusGrid()
+                }}
               />
+            ) : null}
+            {showHandle ? (
+              <span
+                data-fill-handle=""
+                title={t('spreadsheet.fillHandle')}
+                aria-hidden
+                onPointerDown={api.onFillDown}
+                onMouseDown={(event) => event.stopPropagation()}
+                className="absolute right-0 bottom-0 z-20 hidden size-3 touch-none cursor-crosshair items-center justify-center pointer-fine:flex"
+              >
+                <span className="pointer-events-none size-2 rounded-xs bg-secondary ring-2 ring-surface" />
+              </span>
             ) : null}
           </div>
         )
@@ -1648,6 +1975,28 @@ const TableRow = memo(function TableRow({
     </div>
   )
 })
+
+function FillFeedback({ store }: { store: GridStore }) {
+  const { t } = useTranslation('databases')
+  const fill = useGridState(store, (state) => state.fill)
+  if (!fill) return null
+  return createPortal(
+    <div
+      aria-hidden
+      className="pointer-events-none fixed z-(--z-float) flex w-max max-w-60 items-center gap-2 rounded-md bg-inverse px-2 py-1 text-xs text-fg-inverse shadow-pop"
+      style={{
+        left: Math.max(8, Math.min(fill.x + 14, window.innerWidth - 248)),
+        top: Math.max(8, fill.y < 50 ? fill.y + 14 : fill.y - 36),
+      }}
+    >
+      {t(fill.series ? 'spreadsheet.continueSeries' : 'spreadsheet.copyValues')}
+      <span className="opacity-80">
+        {t(fill.copy ? 'spreadsheet.altHeld' : 'spreadsheet.fillKeys')}
+      </span>
+    </div>,
+    document.body,
+  )
+}
 
 function PlaceholderRow({
   template,

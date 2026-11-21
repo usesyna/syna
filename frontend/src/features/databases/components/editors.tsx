@@ -12,6 +12,7 @@ import {
 } from 'lucide-react'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent, ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import { errorMessage } from '@/api/errors'
 import { Avatar } from '@/components/ui/Avatar'
@@ -79,7 +80,15 @@ function initialText(prop: Property, value: unknown, locale: string): string {
  * saves and moves down, Tab saves and moves right, Escape gives up. Long text
  * grows downwards and takes Shift+Enter for a new line.
  */
-export function InlineEditor({ prop, value, initial, onChange, onClose }: EditorProps) {
+export function InlineEditor({
+  prop,
+  value,
+  initial,
+  onChange,
+  onClose,
+  tableRow,
+  phone,
+}: EditorProps & { tableRow?: number; phone?: boolean }) {
   const { t, i18n } = useTranslation('databases')
   const multiline = prop.type === 'text'
   const [draft, setDraft] = useState(() =>
@@ -96,6 +105,25 @@ export function InlineEditor({ prop, value, initial, onChange, onClose }: Editor
   const [invalid, setInvalid] = useState(false)
   const field = useRef<HTMLTextAreaElement & HTMLInputElement>(null)
   const done = useRef(false)
+  const dock = useRef<HTMLDivElement>(null)
+  const [interacted, setInteracted] = useState(false)
+  const docked = phone && tableRow !== undefined
+
+  useLayoutEffect(() => {
+    if (!docked || !window.visualViewport) return
+    const viewport = window.visualViewport
+    const place = () => {
+      const bottom = Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop)
+      if (dock.current) dock.current.style.bottom = `${bottom}px`
+    }
+    place()
+    viewport.addEventListener('resize', place)
+    viewport.addEventListener('scroll', place)
+    return () => {
+      viewport.removeEventListener('resize', place)
+      viewport.removeEventListener('scroll', place)
+    }
+  }, [docked])
 
   // A multi-line field is not controlled: React rewrites a controlled textarea's text at every
   // key, and the browser's undo then takes it back one letter at a time. So the text is only
@@ -144,6 +172,13 @@ export function InlineEditor({ prop, value, initial, onChange, onClose }: Editor
 
   function onKeyDown(event: KeyboardEvent) {
     event.stopPropagation()
+    if (
+      !event.metaKey &&
+      !event.ctrlKey &&
+      !['Control', 'Meta', 'Shift', 'Alt'].includes(event.key)
+    ) {
+      setInteracted(true)
+    }
     if (event.key === 'Escape') {
       event.preventDefault()
       done.current = true
@@ -166,34 +201,77 @@ export function InlineEditor({ prop, value, initial, onChange, onClose }: Editor
     value: draft,
     'aria-label': prop.name,
     'aria-invalid': invalid || undefined,
+    'data-grid-clipboard': tableRow !== undefined && initial === undefined && !interacted,
+    onPointerDown: () => setInteracted(true),
     onChange: (event: { target: { value: string } }) => {
       setDraft(event.target.value)
       setInvalid(false)
+      setInteracted(true)
     },
     onKeyDown,
     onBlur: () => commit(),
     className: cn(
       'block w-full resize-none bg-raised px-2 py-[9px] text-sm leading-[18px] text-fg caret-accent outline-none',
       prop.type === 'number' && 'text-right tabular-nums',
+      docked && 'rounded-sm text-base',
     ),
+  }
+  const input = multiline ? (
+    <textarea rows={1} {...common} value={undefined} />
+  ) : (
+    <input {...common} inputMode={prop.type === 'number' ? 'decimal' : undefined} />
+  )
+  const error = invalid ? (
+    <p role="alert" className="border-t border-border px-2 py-1.5 text-xs text-danger-text">
+      {t('cell.notANumber')}
+    </p>
+  ) : null
+  if (docked) {
+    return createPortal(
+      <div ref={dock} className="glass fixed inset-x-0 bottom-0 z-(--z-float) rounded-t-lg p-2">
+        <div className="mb-1 flex items-center justify-between gap-2 px-1 text-xs text-fg-muted">
+          <span>{t('spreadsheet.editRow', { name: prop.name, row: tableRow + 1 })}</span>
+          <div className="flex">
+            <IconButton
+              label={t('spreadsheet.previousCell')}
+              icon={<ChevronLeft aria-hidden />}
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => commit('left')}
+            />
+            <IconButton
+              label={t('spreadsheet.nextCell')}
+              icon={<ChevronRight aria-hidden />}
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => commit('right')}
+            />
+          </div>
+        </div>
+        <div className="flex items-start gap-2">
+          <div className="min-w-0 flex-1 rounded-sm ring-1 ring-focus">{input}</div>
+          <IconButton
+            label={t('spreadsheet.saveCell')}
+            icon={<Check aria-hidden />}
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={() => commit()}
+          />
+        </div>
+        {error}
+      </div>,
+      document.body,
+    )
   }
   return (
     <div
       className={cn(
-        'absolute inset-x-0 top-0 z-20 min-h-full rounded-xs bg-raised shadow-pop ring-2 ring-focus',
-        invalid && 'ring-danger',
+        'z-20 min-h-full bg-raised',
+        tableRow === undefined
+          ? 'absolute inset-x-0 top-0 rounded-xs shadow-pop ring-2 ring-focus'
+          : 'relative -mx-2 min-w-0 flex-1',
+        invalid && 'ring-2 ring-danger',
       )}
     >
-      {multiline ? (
-        <textarea rows={1} {...common} value={undefined} />
-      ) : (
-        <input {...common} inputMode={prop.type === 'number' ? 'decimal' : undefined} />
-      )}
-      {invalid ? (
-        <p role="alert" className="border-t border-border px-2 py-1.5 text-xs text-danger-text">
-          {t('cell.notANumber')}
-        </p>
-      ) : null}
+      {input}
+      {error}
     </div>
   )
 }

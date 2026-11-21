@@ -103,6 +103,15 @@ describe('copy and paste', () => {
     ])
   })
 
+  it('pastes a block at the cursor even when a selection extends left of it', () => {
+    const cursor = { row: 2, col: 1 }
+    const selection = rangeOf({ row: 1, col: 0 }, cursor)
+    expect(pasteTargets([['a', 'b']], cursor, selection, size)).toEqual([
+      { row: 2, col: 1, text: 'a' },
+      { row: 2, col: 2, text: 'b' },
+    ])
+  })
+
   it('fills a selection with one copied cell', () => {
     const targets = pasteTargets(
       [['x']],

@@ -165,7 +165,7 @@ export function inRange(range: CellRange | null, row: number, col: number): bool
 
 /** Cells as tab-separated text, the format spreadsheets copy and paste. */
 export function toTsv(cells: string[][]): string {
-  const quote = (text: string) => (/[\t\n"]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text)
+  const quote = (text: string) => (/[\t\r\n"]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text)
   return cells.map((row) => row.map(quote).join('\t')).join('\n')
 }
 
@@ -226,7 +226,7 @@ export function pasteTargets(
     }
     return targets
   }
-  const origin = range ? { row: range.top, col: range.left } : cursor
+  const origin = cursor
   data.forEach((cells, rowOffset) =>
     cells.forEach((text, colOffset) => {
       const row = origin.row + rowOffset

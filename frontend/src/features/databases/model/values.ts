@@ -327,22 +327,50 @@ export function parseCellText(
     case 'title':
       return { value: text.replace(/\s+/g, ' ').trim().slice(0, 255) }
     case 'text':
-      return { value: text || null }
-    case 'url':
+      return Array.from(text).length <= 10_000 ? { value: text || null } : undefined
+    case 'url': {
+      if (!trimmed) return { value: null }
+      const scheme = /^[a-z][a-z0-9+.-]*:/i.exec(trimmed)?.[0].toLowerCase()
+      if (/\s/.test(trimmed) || trimmed.length > 2048) return undefined
+      if (
+        scheme &&
+        !['http:', 'https:', 'mailto:', 'tel:', 'ftp:'].includes(scheme) &&
+        !/^[^:/]+:\d+/.test(trimmed)
+      )
+        return undefined
+      return { value: trimmed }
+    }
     case 'email':
+      if (!trimmed) return { value: null }
+      return trimmed.length <= 320 && /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(trimmed)
+        ? { value: trimmed }
+        : undefined
     case 'phone':
-      return { value: trimmed || null }
+      if (!trimmed) return { value: null }
+      return /^\+?[0-9 ().\-/]{3,40}( ?(ext|x)\.? ?[0-9]{1,6})?$/.test(trimmed) &&
+        trimmed.replace(/\D/g, '').length >= 3
+        ? { value: trimmed }
+        : undefined
     case 'number': {
       if (!trimmed) return { value: null }
       const number = parseNumber(trimmed, ctx.locale)
       return number === null ? undefined : { value: number }
     }
     case 'checkbox':
-      return { value: /^(✓|✔|x|yes|true|1|sì|si|on|checked)$/i.test(trimmed) }
+      if (/^(✓|✔|x|yes|true|1|sì|si|on|checked)$/i.test(trimmed)) return { value: true }
+      if (/^(no|false|0|off|unchecked)?$/i.test(trimmed)) return { value: false }
+      return undefined
     case 'date': {
       if (!trimmed) return { value: null }
       const date = parseDateText(trimmed, ctx.locale)
-      return date ? { value: date } : undefined
+      if (!date || (/→|->/.test(trimmed) && !date.end)) return undefined
+      for (const value of [date.start, date.end]) {
+        if (value && isDayString(value)) {
+          const day = new Date(value)
+          if (!Number.isFinite(+day) || day.toISOString().slice(0, 10) !== value) return undefined
+        }
+      }
+      return { value: date }
     }
     case 'select':
     case 'status': {
@@ -359,6 +387,7 @@ export function parseCellText(
         .split(',')
         .map((name) => name.trim())
         .filter(Boolean)
+      if (names.length > 100) return undefined
       const options = optionsOf(prop)
       const values: string[] = []
       const created: string[] = []
@@ -379,8 +408,9 @@ export function parseCellText(
         .split(',')
         .map((name) => name.trim())
         .filter(Boolean)
+      if (names.length > 100) return undefined
       const ids = names.map((name) => ctx.userIdByName(name)).filter((id): id is string => !!id)
-      return names.length && !ids.length ? undefined : { value: ids }
+      return names.length !== ids.length ? undefined : { value: ids }
     }
     default:
       return undefined

@@ -1,0 +1,228 @@
+import { isDayString, toIsoInstant } from './dates'
+import { parseTsv, toTsv } from './grid'
+import type { CellPos, CellRange } from './grid'
+import { isEditable } from './types'
+import type { DateValue, Property, Row } from './types'
+import { cellText, cellValue, parseCellText } from './values'
+import type { PasteContext } from './values'
+
+export function readClipboard(
+  clipboard: Pick<DataTransfer, 'getData' | 'types'>,
+): string[][] | null {
+  const html = clipboard.getData('text/html')
+  if (html) {
+    // Template contents are inert. Only cell text leaves the template.
+    const template = document.createElement('template')
+    template.innerHTML = html
+    const table = template.content.querySelector('table')
+    if (table?.rows.length) {
+      for (const element of table.querySelectorAll('script, style')) element.remove()
+      for (const br of table.querySelectorAll('br')) br.replaceWith('\n')
+      return Array.from(table.rows, (row) =>
+        Array.from(row.cells).flatMap((cell) => [
+          cell.textContent ?? '',
+          ...Array<string>(cell.colSpan - 1).fill(''),
+        ]),
+      )
+    }
+  }
+  const plain = clipboard.getData('text/plain')
+  return plain || clipboard.types.includes('text/plain') ? parseTsv(plain) : null
+}
+
+export function writeClipboard(clipboard: Pick<DataTransfer, 'setData'>, data: string[][]) {
+  clipboard.setData('text/plain', toTsv(data))
+  const table = document.createElement('table')
+  for (const row of data) {
+    const tr = table.insertRow()
+    for (const text of row) {
+      const td = tr.insertCell()
+      td.style.whiteSpace = 'pre-wrap'
+      text.split(/\r\n?|\n/).forEach((line, index) => {
+        if (index) td.append(document.createElement('br'))
+        td.append(line)
+      })
+    }
+  }
+  clipboard.setData('text/html', table.outerHTML)
+}
+
+/** Copy full precision and absolute dates, even when the cell rounds or shows a relative date. */
+export function clipboardCell(prop: Property, value: unknown, ctx: PasteContext): string {
+  if (prop.type === 'number' && typeof value === 'number') {
+    const decimal = new Intl.NumberFormat(ctx.locale).format(1.1).charAt(1)
+    return String(value).replace('.', decimal)
+  }
+  if (prop.type === 'date' && value && typeof (value as DateValue).start === 'string') {
+    const { start, end } = value as DateValue
+    return end ? `${start} → ${end}` : start
+  }
+  if (prop.type === 'checkbox') return value === true ? 'TRUE' : 'FALSE'
+  return cellText(prop, value, ctx)
+}
+
+export type PasteIssue = CellPos & {
+  prop: Property
+  reason: 'readOnly' | 'unsupported' | 'invalid' | 'option'
+}
+
+export interface CellChange {
+  row: Row
+  prop: Property
+  display: unknown
+}
+
+export function planPaste(
+  targets: { row: number; col: number; text: string }[],
+  props: Property[],
+  ctx: PasteContext,
+) {
+  const issues: PasteIssue[] = []
+  const accepted: (CellPos & { prop: Property; value: unknown })[] = []
+  for (const { row, col, text } of targets) {
+    const prop = props[col]!
+    if (!isEditable(prop)) issues.push({ row, col, prop, reason: 'readOnly' })
+    else if (prop.type === 'relation' || prop.type === 'files')
+      issues.push({ row, col, prop, reason: 'unsupported' })
+    else {
+      const parsed = parseCellText(prop, text, ctx)
+      if (parsed && !parsed.newOptions?.length)
+        accepted.push({ row, col, prop, value: parsed.value })
+      else issues.push({ row, col, prop, reason: parsed ? 'option' : 'invalid' })
+    }
+  }
+  return { accepted, issues }
+}
+
+export function fillRange(source: CellRange, pointer: CellPos): CellRange | null {
+  const down = Math.max(0, pointer.row - source.bottom)
+  const right = Math.max(0, pointer.col - source.right)
+  if (down && down >= right) return { ...source, top: source.bottom + 1, bottom: pointer.row }
+  if (right) return { ...source, left: source.right + 1, right: pointer.col }
+  return null
+}
+
+function stepOf(values: number[]): number | null {
+  if (values.length < 2) return null
+  const step = values[1]! - values[0]!
+  return values.slice(1).every((value, index) => {
+    const difference = value - values[index]!
+    return Math.abs(difference - step) <= Number.EPSILON * Math.max(1, Math.abs(value)) * 4
+  })
+    ? step
+    : null
+}
+
+function seriesOf(prop: Property, values: unknown[]): ((offset: number) => unknown) | null {
+  if (prop.type === 'number' && values.every((value) => typeof value === 'number')) {
+    const step = stepOf(values)
+    if (step === null || step === 0) return null
+    return (offset) => Number((values.at(-1)! + step * offset).toPrecision(16))
+  }
+  if (prop.type !== 'date') return null
+  const dates = values as (DateValue | null | undefined)[]
+  const first = dates[0]
+  if (!first) return null
+  const day = isDayString(first.start)
+  const duration = first.end ? Date.parse(first.end) - Date.parse(first.start) : null
+  if (
+    !dates.every(
+      (date) =>
+        date &&
+        isDayString(date.start) === day &&
+        (date.end ? Date.parse(date.end) - Date.parse(date.start) : null) === duration,
+    )
+  )
+    return null
+
+  const times = dates.map((date) => Date.parse(date!.start))
+  const step = stepOf(times)
+  if (step === null || step === 0) return null
+  const format = (date: Date) => (day ? date.toISOString().slice(0, 10) : toIsoInstant(date))
+  return (offset) => {
+    const next = times.at(-1)! + step * offset
+    const start = new Date(next)
+    const end = duration !== null ? new Date(next + duration) : null
+    const supported = (date: Date) => date.getUTCFullYear() >= 1 && date.getUTCFullYear() <= 9999
+    if (!supported(start) || (end && !supported(end))) return undefined
+    return { start: format(start), end: end ? format(end) : null }
+  }
+}
+
+export function planFill(
+  source: CellRange,
+  target: CellRange | null,
+  rows: Row[],
+  props: Property[],
+  copy: boolean,
+  ctx: PasteContext,
+) {
+  const preview = new Map<number, Map<number, CellChange>>()
+  let skipped = 0
+  let series = false
+  if (!target) return { preview, skipped, series }
+  const down = target.top > source.bottom
+  const first = down ? source.top : source.left
+  const last = down ? source.bottom : source.right
+  const lanes = down ? source.right - source.left + 1 : source.bottom - source.top + 1
+  const length = down ? target.bottom - target.top + 1 : target.right - target.left + 1
+  for (let lane = 0; lane < lanes; lane += 1) {
+    const sources = Array.from({ length: last - first + 1 }, (_, offset) => {
+      const row = rows[down ? first + offset : source.top + lane]!
+      const prop = props[down ? source.left + lane : first + offset]!
+      return { row, prop, value: cellValue(row, prop) }
+    })
+    const uniformType = sources.every(({ prop }) => prop.type === sources[0]!.prop.type)
+    const next =
+      !copy && uniformType
+        ? seriesOf(
+            sources[0]!.prop,
+            sources.map(({ value }) => value),
+          )
+        : null
+    const sourceLevel = sources.reduce((level, { row }) => Math.max(level, row.level_rank), 0)
+    for (let offset = 0; offset < length; offset += 1) {
+      const index = target.top + (down ? offset : lane)
+      const col = target.left + (down ? lane : offset)
+      const row = rows[index]!
+      const prop = props[col]!
+      const from = sources[offset % sources.length]!
+      const extrapolate = next && from.prop.type === prop.type
+      // A fill is derived from the source cells and cannot lower their clearance.
+      if (
+        !isEditable(prop) ||
+        !isEditable(from.prop) ||
+        row.level_rank < (extrapolate ? sourceLevel : from.row.level_rank)
+      ) {
+        skipped += 1
+        continue
+      }
+      let display: unknown
+      if (extrapolate) {
+        display = next(offset + 1)
+        if (display === undefined || (typeof display === 'number' && Math.abs(display) > 1e15)) {
+          skipped += 1
+          continue
+        }
+        series = true
+      } else if (
+        from.prop.id === prop.id ||
+        (from.prop.type === prop.type &&
+          !['select', 'status', 'multi_select', 'relation', 'files'].includes(prop.type))
+      ) {
+        display = from.value ?? null
+      } else {
+        const parsed = parseCellText(prop, clipboardCell(from.prop, from.value, ctx), ctx)
+        if (!parsed || parsed.newOptions?.length) {
+          skipped += 1
+          continue
+        }
+        display = parsed.value
+      }
+      const cells = preview.get(index) ?? new Map()
+      cells.set(col, { row, prop, display })
+      preview.set(index, cells)
+    }
+  }
+  return { preview, skipped, series }
+}

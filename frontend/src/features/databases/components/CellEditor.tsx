@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import type { ReactNode } from 'react'
 import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/Popover'
 import type { Property } from '../model/types'
@@ -14,6 +15,8 @@ import type { Direction, EditorProps } from './editors'
 
 interface CellEditorProps extends EditorProps {
   rowLevel: number
+  tableRow?: number
+  phone?: boolean
   /** Where focus goes once the editor closes: the grid, a card. */
   onRestoreFocus?: () => void
 }
@@ -27,8 +30,12 @@ export function isInlineType(prop: Property): boolean {
  * the others open a picker anchored on it.
  */
 export function CellEditor(props: CellEditorProps) {
-  const { prop, onClose, onRestoreFocus, rowLevel, ...rest } = props
-  if (isInlineType(prop)) return <InlineEditor prop={prop} onClose={onClose} {...rest} />
+  const { prop, onClose, onRestoreFocus, rowLevel, tableRow, phone, ...rest } = props
+  const [interacted, setInteracted] = useState(false)
+  if (isInlineType(prop))
+    return (
+      <InlineEditor prop={prop} onClose={onClose} tableRow={tableRow} phone={phone} {...rest} />
+    )
   let editor: ReactNode
   switch (prop.type) {
     case 'select':
@@ -64,6 +71,18 @@ export function CellEditor(props: CellEditorProps) {
       <PopoverContent
         className="w-auto p-0"
         sideOffset={2}
+        data-grid-clipboard={tableRow !== undefined && !interacted && rest.initial === undefined}
+        onPointerDownCapture={() => setInteracted(true)}
+        onChangeCapture={() => setInteracted(true)}
+        onKeyDownCapture={(event) => {
+          if (
+            !event.metaKey &&
+            !event.ctrlKey &&
+            !['Control', 'Meta', 'Shift', 'Alt'].includes(event.key)
+          ) {
+            setInteracted(true)
+          }
+        }}
         onCloseAutoFocus={(event) => {
           event.preventDefault()
           onRestoreFocus?.()

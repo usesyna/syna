@@ -1,0 +1,137 @@
+import { describe, expect, it } from 'vitest'
+import { fillRange, planFill, planPaste, readClipboard, writeClipboard } from './spreadsheet'
+import type { Property, PropertyType, Row } from './types'
+
+const prop = (id: string, type: PropertyType) => ({ id, name: id, type, config: {} }) as Property
+const row = (values: Record<string, unknown>, level_rank = 10) => ({ values, level_rank }) as Row
+const ctx = { locale: 'en-US', userName: () => undefined, userIdByName: () => undefined }
+
+describe('spreadsheet clipboard', () => {
+  it('round-trips tabs, lines, quotes and markup through both formats', () => {
+    const data = [
+      ['a\tb', 'line 1\nline 2', '<img src="ignored">'],
+      ['', 'TRUE', ''],
+    ]
+    const formats = new Map<string, string>()
+    writeClipboard({ setData: (type, text) => void formats.set(type, text) }, data)
+    const clipboard = {
+      getData: (type: string) => formats.get(type) ?? '',
+      types: [...formats.keys()],
+    }
+    expect(formats.get('text/html')).toContain('&lt;img')
+    expect(readClipboard(clipboard)).toEqual(data)
+    formats.delete('text/html')
+    expect(readClipboard(clipboard)).toEqual(data)
+  })
+
+  it('reads external table rows, keeping blank columns and ignoring embedded markup', () => {
+    const html =
+      '<table><tr><td colspan="2">North<br>East</td><td>42<script>ignored</script></td></tr></table>'
+    expect(readClipboard({ getData: () => html, types: ['text/html'] })).toEqual([
+      ['North\nEast', '', '42'],
+    ])
+  })
+
+  it('keeps invalid values, unknown options and read-only cells out of paste writes', () => {
+    const props = [
+      prop('Points', 'number'),
+      prop('Done', 'checkbox'),
+      prop('Date', 'date'),
+      prop('Label', 'select'),
+      prop('Computed', 'unique_id'),
+      prop('Attachment', 'files'),
+    ]
+    const values = ['10', 'maybe', '2026-02-30', 'new option', '5', 'receipt.pdf']
+    const plan = planPaste(
+      values.map((text, col) => ({ row: 9, col, text })),
+      props,
+      ctx,
+    )
+    expect(plan.accepted.map(({ value }) => value)).toEqual([10])
+    expect(plan.issues.map(({ row, reason }) => [row, reason])).toEqual([
+      [9, 'invalid'],
+      [9, 'invalid'],
+      [9, 'option'],
+      [9, 'readOnly'],
+      [9, 'unsupported'],
+    ])
+  })
+})
+
+describe('fill handle', () => {
+  const source = { top: 0, bottom: 1, left: 0, right: 1 }
+  const props = [prop('points', 'number'), prop('when', 'date')]
+  const day = (start: string) => ({ start, end: null })
+  const rows = [
+    row({ points: 1, when: day('2026-10-24') }),
+    row({ points: 2, when: day('2026-10-25') }),
+    row({}),
+    row({}),
+  ]
+  const range = fillRange(source, { row: 3, col: 1 })
+
+  it('continues numeric and calendar series, and Alt repeats the source block', () => {
+    const result = planFill(source, range, rows, props, false, ctx)
+    expect(result.series).toBe(true)
+    expect(result.preview.get(2)?.get(0)?.display).toBe(3)
+    expect(result.preview.get(3)?.get(1)?.display).toEqual(day('2026-10-27'))
+
+    const copy = planFill(source, range, rows, props, true, ctx)
+    expect(copy.series).toBe(false)
+    expect(copy.preview.get(2)?.get(0)?.display).toBe(1)
+    expect(copy.preview.get(3)?.get(1)?.display).toEqual(day('2026-10-25'))
+  })
+
+  it('preserves the duration and time of a date range when continuing its series', () => {
+    const source = { top: 0, bottom: 1, left: 0, right: 0 }
+    const rows = [
+      row({ when: { start: '2026-10-24T09:00:00Z', end: '2026-10-24T10:00:00Z' } }),
+      row({ when: { start: '2026-10-25T09:00:00Z', end: '2026-10-25T10:00:00Z' } }),
+      row({}),
+    ]
+    const result = planFill(
+      source,
+      fillRange(source, { row: 2, col: 0 }),
+      rows,
+      [props[1]!],
+      false,
+      ctx,
+    )
+    expect(result.preview.get(2)?.get(0)?.display).toEqual({
+      start: '2026-10-26T09:00:00Z',
+      end: '2026-10-26T10:00:00Z',
+    })
+  })
+
+  it('fills rightward, skipping computed targets', () => {
+    const right = { top: 0, bottom: 0, left: 0, right: 1 }
+    const props = [
+      prop('a', 'number'),
+      prop('b', 'number'),
+      prop('c', 'number'),
+      prop('d', 'unique_id'),
+    ]
+    const result = planFill(
+      right,
+      fillRange(right, { row: 0, col: 3 }),
+      [row({ a: 4, b: 8 })],
+      props,
+      false,
+      ctx,
+    )
+    expect(result.preview.get(0)?.get(2)?.display).toBe(12)
+    expect(result.preview.get(0)?.has(3)).toBe(false)
+    expect(result.skipped).toBe(1)
+  })
+
+  it('does not copy or extrapolate from higher-clearance rows', () => {
+    const restricted = [rows[0]!, row(rows[1]!.values, 20), rows[2]!, rows[3]!]
+    const series = planFill(source, range, restricted, props, false, ctx)
+    expect(series.preview.size).toBe(0)
+    expect(series.skipped).toBe(4)
+    const copy = planFill(source, range, restricted, props, true, ctx)
+    expect(copy.preview.get(2)?.get(0)?.display).toBe(1)
+    expect(copy.preview.has(3)).toBe(false)
+    expect(copy.skipped).toBe(2)
+  })
+})
