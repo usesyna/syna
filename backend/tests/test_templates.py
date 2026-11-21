@@ -1,16 +1,21 @@
 """Page templates and database presets through REST and MCP."""
 
+import uuid
+
 import pytest
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from syna.databases.models import DatabaseAutomation
 from syna.pages.markdown import markdown_blocks
+from syna.templates.models import PageTemplate
 
 from .conftest import Actor, Api, World
 from .database_support import run_query
 from .mcp_support import connect, ok
 from .search_support import note
 from .test_pages import create, write
-from .test_sharing import cite, paragraph, store, t
+from .test_sharing import cite, paragraph, person, store, t
 
 
 async def save(actor: Actor, page: dict, name: str, **fields: object) -> str:
@@ -112,6 +117,42 @@ async def test_citations_are_checked_at_save_and_at_use(world: World, db: AsyncS
     assert all(str(item.id) not in body.text for item in (restricted, above, gone))
 
 
+async def test_person_mentions_are_removed_from_new_and_existing_templates(
+    world: World, db: AsyncSession
+) -> None:
+    source = await create(world.editor, world.general, "Original")
+    await store(source["id"], paragraph(t("Keep this text."), person(world.outsider)))
+    client = world.editor.client
+    source_body = await client.get(f"/pages/{source['id']}/content")
+    assert source_body.status_code == 200, source_body.text
+    assert str(world.outsider.id) in source_body.text
+
+    new_template = await save(world.editor, source, "New template")
+    snapshot = await db.scalar(
+        select(PageTemplate.content).where(PageTemplate.id == uuid.UUID(new_template))
+    )
+    assert snapshot is not None
+    assert "userMention" not in str(snapshot)
+    old_template = await save(world.editor, source, "Existing template")
+    await db.execute(
+        update(PageTemplate)
+        .where(PageTemplate.id == uuid.UUID(old_template))
+        .values(content=source_body.json()["content"])
+    )
+    await db.commit()
+
+    for template in (new_template, old_template):
+        made = await client.post(
+            f"/projects/{world.general}/pages/from-template", json={"template_id": template}
+        )
+        assert made.status_code == 201, made.text
+        body = await client.get(f"/pages/{made.json()['id']}/content")
+        assert body.status_code == 200, body.text
+        assert body.json()["text"] == "Keep this text."
+        assert "userMention" not in body.text
+        assert str(world.outsider.id) not in body.text
+
+
 async def test_structure_only_preserves_headings_and_resets_checklists(world: World) -> None:
     source = await create(world.editor, world.general, "Planning")
     await store(
@@ -157,8 +198,8 @@ async def test_built_in_page_template_is_created_in_selected_language(world: Wor
         ("okrs", "en", True),
     ],
 )
-async def test_presets_create_the_previewed_schema_and_views(
-    world: World, preset: str, language: str, examples: bool
+async def test_presets_create_the_previewed_schema_views_and_disabled_automations(
+    world: World, db: AsyncSession, preset: str, language: str, examples: bool
 ) -> None:
     project = world.general
     parent = await create(world.editor, project, "Parent")
@@ -188,6 +229,15 @@ async def test_presets_create_the_previewed_schema_and_views(
     assert [(view["name"], view["layout"]) for view in created["views"]] == [
         (view["name"], view["layout"]) for view in preview["views"]
     ]
+    rules = list(
+        await db.scalars(
+            select(DatabaseAutomation).where(
+                DatabaseAutomation.database_id == uuid.UUID(created["id"])
+            )
+        )
+    )
+    assert sorted(rule.name for rule in rules) == sorted(preview["suggestions"])
+    assert all(not rule.enabled and rule.created_by_id == world.editor.id for rule in rules)
     result = await run_query(world.editor, created)
     assert {row["title"] for row in result["rows"]} == (
         {row["title"] for row in preview["examples"]} if examples else set()
@@ -201,6 +251,16 @@ async def test_presets_create_the_previewed_schema_and_views(
             ]
             == "GENERAL"
         )
+        [notification] = [rule for rule in rules if rule.action["type"] == "notify"]
+        status = next(col for col in created["properties"] if col["name"] == "Stato")
+        done = next(option for option in status["config"]["options"] if option["name"] == "Fatto")
+        reporter = next(col for col in created["properties"] if col["name"] == "Segnalata da")
+        assert notification.trigger == {
+            "type": "property_changed",
+            "property": status["id"],
+            "to": done["id"],
+        }
+        assert notification.action == {"type": "notify", "recipient_property": reporter["id"]}
 
 
 async def test_mcp_creates_pages_and_databases_from_catalog(api: Api, world: World) -> None:

@@ -83,9 +83,11 @@ export function TemplateGallery({
     i18n.resolvedLanguage?.startsWith('it') ? 'it' : 'en',
   )
   const [selection, setSelection] = useState<string | null>(null)
+  const [isBlankPage, setBlankPage] = useState(false)
   const [group, setGroup] = useState<Group>('all')
   const [search, setSearch] = useState('')
   const [destination, setDestination] = useState(request.parent ? 'parent' : source.id)
+  const [blankDestination, setBlankDestination] = useState(destination)
   const [examples, setExamples] = useState(false)
   const whereId = useId()
   const projects = useProjects(workspace.id)
@@ -118,7 +120,9 @@ export function TemplateGallery({
         .toLocaleLowerCase(language)
         .includes(search.trim().toLocaleLowerCase(language)),
   )
-  const template = filtered.find((item) => item.id === selection) ?? filtered[0]
+  const template = isBlankPage
+    ? undefined
+    : (filtered.find((item) => item.id === selection) ?? filtered[0])
   const preset =
     selection === 'blank'
       ? undefined
@@ -128,7 +132,7 @@ export function TemplateGallery({
     ? destinations.filter((project) => project.id === template.project_id)
     : destinations
 
-  function chosenDestination(options: Project[]) {
+  function chosenDestination(options: Project[], destination: string) {
     if (
       request.parent &&
       destination === 'parent' &&
@@ -139,19 +143,21 @@ export function TemplateGallery({
     const project = options.find((item) => item.id === destination) ?? options[0]
     return project ? { project, parent: undefined } : undefined
   }
-  const where = chosenDestination(allowed)
-  const level = levels.data?.find(
-    (item) =>
-      item.rank ===
-      Math.max(
-        template?.level_rank ?? 0,
-        where?.parent?.level_rank ?? where?.project.default_level_rank ?? 0,
-      ),
-  )
+  const where = chosenDestination(allowed, isBlankPage ? blankDestination : destination)
+  const destinationRank = where?.parent?.level_rank ?? where?.project.default_level_rank
+  const levelRank =
+    template?.level_rank == null
+      ? destinationRank
+      : Math.max(template.level_rank, destinationRank ?? 0)
+  const level =
+    workspace.kind !== 'personal' && where
+      ? levels.data?.find((item) => item.rank === levelRank)
+      : undefined
+  const levelId = `${whereId}-level`
   const templateLevel = levels.data?.find((item) => item.rank === template?.level_rank)
 
   const create = useMutation({
-    mutationFn: async (blank: boolean) => {
+    mutationFn: async () => {
       const target = where
       if (!target) throw new Error()
       const params = { path: { project_id: target.project.id } }
@@ -175,20 +181,19 @@ export function TemplateGallery({
         void client.invalidateQueries({ queryKey: databaseKeys.list(workspace.id) })
         return { id: page.id, project: target.project }
       }
-      const page =
-        blank || !template
-          ? await unwrap(
-              api.POST('/api/v1/projects/{project_id}/pages', {
-                params,
-                body: { title: '', kind: 'doc', parent_id },
-              }),
-            )
-          : await unwrap(
-              api.POST('/api/v1/projects/{project_id}/pages/from-template', {
-                params,
-                body: { template_id: template.id, parent_id, language },
-              }),
-            )
+      const page = !template
+        ? await unwrap(
+            api.POST('/api/v1/projects/{project_id}/pages', {
+              params,
+              body: { title: '', kind: 'doc', parent_id, level_rank: levelRank },
+            }),
+          )
+        : await unwrap(
+            api.POST('/api/v1/projects/{project_id}/pages/from-template', {
+              params,
+              body: { template_id: template.id, parent_id, language },
+            }),
+          )
       client.setQueryData(pageKeys.page(page.id), page)
       return { id: page.id, project: target.project }
     },
@@ -202,11 +207,11 @@ export function TemplateGallery({
     ? preset
       ? t('templates.createPreset', { name: preset.name })
       : t('templates.createBlankDatabase')
-    : t('templates.use')
+    : t(isBlankPage ? 'templates.createBlankPage' : 'templates.use')
+  const canCreate = where && (isBlankPage || (query.isSuccess && (isDatabase || template)))
   const submit = (event: FormEvent) => {
     event.preventDefault()
-    if (where && (isDatabase || template) && !query.isPending && !create.isPending)
-      create.mutate(false)
+    if (canCreate && !create.isPending) create.mutate()
   }
   const picker =
     'flex min-h-8 w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-sm text-fg-muted hover:bg-glass-hover aria-pressed:bg-glass-accent aria-pressed:font-semibold aria-pressed:text-fg'
@@ -335,6 +340,7 @@ export function TemplateGallery({
                               type="button"
                               aria-pressed={template?.id === item.id}
                               onClick={() => {
+                                setBlankPage(false)
                                 setSelection(item.id)
                                 create.reset()
                               }}
@@ -360,7 +366,13 @@ export function TemplateGallery({
                     )
                   })}
                 </div>
-                {template ? (
+                {isBlankPage ? (
+                  <section className="lg:border-l lg:border-glass-divider lg:bg-glass-hover lg:p-3">
+                    <h3 className="font-display text-lg font-semibold tracking-heading">
+                      {t('templates.blankPage')}
+                    </h3>
+                  </section>
+                ) : template ? (
                   <section
                     className="min-w-0 space-y-2 lg:max-h-[66dvh] lg:overflow-y-auto lg:border-l lg:border-glass-divider lg:bg-glass-hover lg:p-3"
                     aria-label={t('templates.preview')}
@@ -411,10 +423,12 @@ export function TemplateGallery({
               {where ? (
                 <Select
                   id={whereId}
+                  aria-describedby={level ? levelId : undefined}
                   disabled={create.isPending}
                   value={where.parent ? 'parent' : where.project.id}
                   onChange={(event) => {
-                    setDestination(event.target.value)
+                    if (isBlankPage) setBlankDestination(event.target.value)
+                    else setDestination(event.target.value)
                     create.reset()
                   }}
                   className="min-w-0 max-w-56"
@@ -431,7 +445,11 @@ export function TemplateGallery({
               ) : (
                 <span className="text-fg-subtle">{t('templates.noDestination')}</span>
               )}
-              {level && workspace.kind !== 'personal' && where ? <LevelTag level={level} /> : null}
+              {level ? (
+                <span id={levelId}>
+                  <LevelTag level={level} />
+                </span>
+              ) : null}
               {isDatabase ? (
                 <LanguageSelect
                   language={language}
@@ -448,8 +466,12 @@ export function TemplateGallery({
               <Button
                 type="button"
                 variant="ghost"
-                disabled={!where || create.isPending}
-                onClick={() => create.mutate(true)}
+                aria-pressed={isBlankPage}
+                disabled={create.isPending}
+                onClick={() => {
+                  setBlankPage(!isBlankPage)
+                  create.reset()
+                }}
               >
                 {t('templates.blankPage')}
               </Button>
@@ -458,7 +480,7 @@ export function TemplateGallery({
               type="submit"
               variant="primary"
               loading={create.isPending}
-              disabled={!where || !query.isSuccess || (!isDatabase && !template)}
+              disabled={!canCreate}
             >
               {primary}
             </Button>

@@ -1,4 +1,4 @@
-"""Bilingual database schemas, views, and illustrative rows."""
+"""Bilingual database schemas, views, illustrative rows and suggested rules."""
 
 from dataclasses import dataclass, field
 from typing import Any, Literal
@@ -7,6 +7,7 @@ from syna.databases.models import DatabaseViewLayout as Layout
 from syna.databases.properties import PropertyType as T
 
 Label = tuple[str, str]
+Filter = tuple[str, str, Any]
 DatabasePreset = Literal[
     "issue-tracker", "meeting-notes", "decisions-log", "crm", "content-calendar", "okrs"
 ]
@@ -28,7 +29,7 @@ class View:
     layout: Layout = Layout.TABLE
     group: str | None = None
     date: str | None = None
-    filter: tuple[str, str, Any] | None = None
+    filter: Filter | None = None
     sort: str | None = None
     sum: str | None = None
 
@@ -40,6 +41,14 @@ class Example:
 
 
 @dataclass(frozen=True)
+class Suggestion:
+    name: Label
+    trigger: dict[str, Any]
+    action: dict[str, Any]
+    filters: tuple[Filter, ...] = ()
+
+
+@dataclass(frozen=True)
 class Preset:
     name: Label
     summary: Label
@@ -48,7 +57,7 @@ class Preset:
     columns: tuple[Column, ...]
     views: tuple[View, ...]
     examples: tuple[Example, ...]
-    suggestions: tuple[Label, ...]
+    suggestions: tuple[Suggestion, ...]
 
 
 TITLE = ("Title", "Titolo")
@@ -140,13 +149,22 @@ PRESETS: dict[DatabasePreset, Preset] = {
             ),
         ),
         (
-            (
-                "When an issue is done, notify the reporter.",
-                "Quando lo stato diventa Fatto, avvisa chi l'ha segnalata.",
+            Suggestion(
+                (
+                    "When an issue is done, notify the reporter.",
+                    "Quando lo stato diventa Fatto, avvisa chi l'ha segnalata.",
+                ),
+                {"type": "property_changed", "property": "status", "to": 3},
+                {"type": "notify", "recipient_property": "reporter"},
             ),
-            (
-                "Send a weekly roundup of open high-priority issues.",
-                "Ogni settimana, manda un riepilogo delle segnalazioni Alta ancora aperte.",
+            Suggestion(
+                (
+                    "Send a weekly roundup of open high-priority issues.",
+                    "Ogni settimana, manda un riepilogo delle segnalazioni Alta ancora aperte.",
+                ),
+                {"type": "schedule", "every": "weekly", "weekday": "monday"},
+                {"type": "digest"},
+                (("status", "is_any_of", [0, 1, 2]), ("priority", "equals", 0)),
             ),
         ),
     ),
@@ -193,9 +211,13 @@ PRESETS: dict[DatabasePreset, Preset] = {
             ),
         ),
         (
-            (
-                "After a meeting, create a task for each assigned action.",
-                "Dopo ogni riunione, crea un'attività per ogni azione assegnata.",
+            Suggestion(
+                (
+                    "After a meeting, create a task for each assigned action.",
+                    "Dopo ogni riunione, crea un'attività per ogni azione assegnata.",
+                ),
+                {"type": "date_reached", "property": "date", "offset_days": 1},
+                {"type": "create_tasks_from_actions"},
             ),
         ),
     ),
@@ -247,9 +269,13 @@ PRESETS: dict[DatabasePreset, Preset] = {
             ),
         ),
         (
-            (
-                "On the review date, notify the decision maker.",
-                "Il giorno del riesame, avvisa chi ha deciso.",
+            Suggestion(
+                (
+                    "On the review date, notify the decision maker.",
+                    "Il giorno del riesame, avvisa chi ha deciso.",
+                ),
+                {"type": "date_reached", "property": "review", "offset_days": 0},
+                {"type": "notify", "recipient_property": "owner"},
             ),
         ),
     ),
@@ -313,13 +339,21 @@ PRESETS: dict[DatabasePreset, Preset] = {
             ),
         ),
         (
-            (
-                "When a deal is won, create an onboarding project.",
-                "Quando una trattativa passa a Vinto, crea il progetto di onboarding.",
+            Suggestion(
+                (
+                    "When a deal is won, create an onboarding project.",
+                    "Quando una trattativa passa a Vinto, crea il progetto di onboarding.",
+                ),
+                {"type": "property_changed", "property": "stage", "to": 4},
+                {"type": "create_onboarding_project"},
             ),
-            (
-                "Notify the owner when a follow-up is overdue.",
-                "Se il prossimo passo è scaduto, avvisa il responsabile.",
+            Suggestion(
+                (
+                    "Notify the owner when a follow-up is overdue.",
+                    "Se il prossimo passo è scaduto, avvisa il responsabile.",
+                ),
+                {"type": "date_reached", "property": "followup", "offset_days": 1},
+                {"type": "notify", "recipient_property": "owner"},
             ),
         ),
     ),
@@ -378,9 +412,14 @@ PRESETS: dict[DatabasePreset, Preset] = {
             ),
         ),
         (
-            (
-                "Remind the author when a piece is due tomorrow and still needs work.",
-                "Il giorno prima dell'uscita, ricorda all'autore se lo stato non è Pronto.",
+            Suggestion(
+                (
+                    "Remind the author when a piece is due tomorrow and still needs work.",
+                    "Il giorno prima dell'uscita, ricorda all'autore se lo stato non è Pronto.",
+                ),
+                {"type": "date_reached", "property": "date", "offset_days": -1},
+                {"type": "notify", "recipient_property": "author"},
+                (("status", "is_any_of", [0, 1]),),
             ),
         ),
     ),
@@ -437,9 +476,13 @@ PRESETS: dict[DatabasePreset, Preset] = {
             ),
         ),
         (
-            (
-                "Every Friday, ask each owner for a progress update.",
-                "Ogni venerdì, chiedi a ogni responsabile l'avanzamento.",
+            Suggestion(
+                (
+                    "Every Friday, ask each owner for a progress update.",
+                    "Ogni venerdì, chiedi a ogni responsabile l'avanzamento.",
+                ),
+                {"type": "schedule", "every": "weekly", "weekday": "friday"},
+                {"type": "notify", "recipient_property": "owner"},
             ),
         ),
     ),

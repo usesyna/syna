@@ -87,14 +87,13 @@ def _prune(
 ) -> Json | None:
     kind = node["type"]
     attrs = node.get("attrs", {})
+    if kind == "userMention":
+        return None
     if kind == "memoryCitation" and attrs.get("itemId") not in items:
         return None
     if kind == "pageMention" and attrs.get("pageId") not in mentioned:
         return None
-    if (
-        kind in {"text", "userMention", "memoryCitation", "pageMention", "hardBreak"}
-        and not keep_text
-    ):
+    if kind in {"text", "memoryCitation", "pageMention", "hardBreak"} and not keep_text:
         return None
     if kind in {
         "image",

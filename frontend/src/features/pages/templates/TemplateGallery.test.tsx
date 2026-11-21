@@ -50,7 +50,7 @@ const templates: components['schemas']['PageTemplateOut'][] = [
     description: 'Operations template',
     scope: 'workspace',
     project_id: 'p2',
-    level_rank: 10,
+    level_rank: 20,
     preview: '## Weekly updates',
   },
 ]
@@ -74,7 +74,11 @@ function setup(children: ReactNode) {
   })
   client.setQueryData(queryKeys.me, { user: { id: 'u1' }, workspaces: [workspace] })
   client.setQueryData(queryKeys.projects(workspace.id), [handbook, operations])
-  client.setQueryData(queryKeys.levels(workspace.id), [])
+  client.setQueryData(queryKeys.levels(workspace.id), [
+    { id: 'l0', rank: 0, name: 'Public', color: '#16a34a' },
+    { id: 'l10', rank: 10, name: 'Internal', color: '#2563eb' },
+    { id: 'l20', rank: 20, name: 'Restricted', color: '#d97706' },
+  ])
   client.setQueryData(['page-templates', workspace.id, 'en'], templates)
   client.setQueryData(
     ['page-templates', workspace.id, 'it'],
@@ -143,6 +147,34 @@ describe('the template gallery', () => {
         body: { template_id: 'saved', language: 'en', parent_id: null },
       },
     )
+  })
+
+  it.each([
+    { target: 'parent', projectId: 'p1', parentId: 'parent', rank: 0, level: 'Public' },
+    { target: 'p2', projectId: 'p2', parentId: null, rank: 10, level: 'Internal' },
+  ])('creates a blank page at its previewed $level level', async (scenario) => {
+    const user = userEvent.setup()
+    gallery({
+      kind: 'page',
+      project: handbook,
+      parent: { id: 'parent', title: 'Project plan', level_rank: 0 },
+    })
+    const dialog = within(screen.getByRole('dialog'))
+    await user.click(dialog.getByRole('button', { name: 'By Acme' }))
+    const destination = dialog.getByRole('combobox', { name: 'Create in' })
+    expect(destination).toHaveValue('p2')
+    expect(destination).toHaveAccessibleDescription('Restricted')
+
+    await user.click(dialog.getByRole('button', { name: 'Blank page' }))
+    expect(post).not.toHaveBeenCalled()
+    expect(destination).toHaveValue('parent')
+    await user.selectOptions(destination, scenario.target)
+    expect(destination).toHaveAccessibleDescription(scenario.level)
+    await user.click(dialog.getByRole('button', { name: 'Create blank page' }))
+    expect(post).toHaveBeenCalledExactlyOnceWith('/api/v1/projects/{project_id}/pages', {
+      params: { path: { project_id: scenario.projectId } },
+      body: { title: '', kind: 'doc', parent_id: scenario.parentId, level_rank: scenario.rank },
+    })
   })
 
   it('sends the preset and example option in a single creation request', async () => {

@@ -11,8 +11,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from syna import events, permissions
 from syna.databases import rows, service, views
 from syna.databases.access import DatabaseAccess
-from syna.databases.models import DatabaseViewLayout
-from syna.databases.preset_catalog import PRESETS, DatabasePreset, Preset
+from syna.databases.models import DatabaseAutomation, DatabaseViewLayout
+from syna.databases.preset_catalog import PRESETS, DatabasePreset, Filter, Preset, Suggestion
 from syna.databases.properties import TITLE_ID, Property
 from syna.databases.properties import PropertyType as T
 from syna.pages.template_catalog import BUILT_INS, Language
@@ -106,10 +106,47 @@ def catalog(language: Language) -> list[DatabasePresetOut]:
                 for view in preset.views
             ],
             examples=_examples(preset, lang),
-            suggestions=[suggestion[lang] for suggestion in preset.suggestions],
+            suggestions=[suggestion.name[lang] for suggestion in preset.suggestions],
         )
         for key, preset in PRESETS.items()
     ]
+
+
+def _filter(spec: Filter, properties: dict[str, Property]) -> dict[str, Any]:
+    key, operator, value = spec
+    prop = properties[key]
+    if isinstance(value, list):
+        value = [prop.options[option]["id"] for option in value]
+    elif isinstance(value, int):
+        value = prop.options[value]["id"]
+    return {"property": prop.id, "operator": operator, "value": value}
+
+
+def _automation(
+    suggestion: Suggestion,
+    lang: int,
+    properties: dict[str, Property],
+    database_id: uuid.UUID,
+    created_by_id: uuid.UUID,
+) -> DatabaseAutomation:
+    trigger = suggestion.trigger.copy()
+    if "property" in trigger:
+        prop = properties[trigger["property"]]
+        trigger["property"] = prop.id
+        if "to" in trigger:
+            trigger["to"] = prop.options[trigger["to"]]["id"]
+    action = suggestion.action.copy()
+    if "recipient_property" in action:
+        action["recipient_property"] = properties[action["recipient_property"]].id
+    return DatabaseAutomation(
+        database_id=database_id,
+        name=suggestion.name[lang],
+        enabled=False,
+        trigger=trigger,
+        filters=[_filter(spec, properties) for spec in suggestion.filters],
+        action=action,
+        created_by_id=created_by_id,
+    )
 
 
 async def create_from_database_preset(
@@ -170,13 +207,7 @@ async def create_from_database_preset(
         if view.sum:
             config["calculations"] = {properties[view.sum].id: "sum"}
         if view.filter:
-            key, operator, value = view.filter
-            prop = properties[key]
-            if isinstance(value, list):
-                value = [prop.options[option]["id"] for option in value]
-            elif isinstance(value, int):
-                value = prop.options[value]["id"]
-            config["filter"] = {"property": prop.id, "operator": operator, "value": value}
+            config["filter"] = _filter(view.filter, properties)
         if index == 0:
             await views.update_view(
                 session,
@@ -208,6 +239,10 @@ async def create_from_database_preset(
                 title=example.title,
                 values={properties[key].id: value for key, value in example.values.items()},
             )
+    session.add_all(
+        _automation(suggestion, lang, properties, found.id, access.user_id)
+        for suggestion in preset.suggestions
+    )
     await events.emit(
         session,
         "database.create_from_preset",
