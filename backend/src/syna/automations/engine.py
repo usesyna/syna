@@ -44,6 +44,7 @@ from syna.automations.models import (
     RunStatus,
 )
 from syna.automations.origin import imported_echo
+from syna.automations.schedule import matches_weekday
 from syna.automations.schemas import (
     ITEM_ACTIONS,
     MODEL_ACTIONS,
@@ -508,6 +509,18 @@ async def run_rule(
         assert workspace is not None
         definition = definition_of(rule)
         action = definition.action.type
+        if trigger == "schedule" and action == "living_block":
+            # A scheduled refresh can still be queued after its trigger changes.
+            schedule = definition.trigger
+            if schedule.type != "schedule":
+                return
+            if schedule.every == "weekly" and key is not None:
+                try:
+                    slot = datetime.fromisoformat(key)
+                except ValueError:
+                    return
+                if not matches_weekday(schedule, get_settings(workspace).time_zone, slot):
+                    return
         ready = await model_ready(session, workspace)
         if action in MODEL_ACTIONS and not ready:
             return  # Waiting for a model: shown on the rule, nothing recorded.

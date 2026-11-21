@@ -16,7 +16,7 @@ living blocks, so a change of a living block alone finds its run done.
 import uuid
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import exists, func, or_, select
+from sqlalchemy import exists, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, jobs
@@ -24,7 +24,7 @@ from syna.automations.defaults import ensure_defaults
 from syna.automations.engine import RUN_TASK, definition_of, job_key
 from syna.automations.models import AutomationRule
 from syna.automations.origin import imported_echo, written_by_rule
-from syna.automations.schedule import RELATIVE_INSTRUCTION_SQL, next_run_at, refresh_schedule
+from syna.automations.schedule import matches_weekday, next_run_at
 from syna.automations.schemas import RuleMemoryTrigger, RulePageTrigger
 from syna.memory.models import MemoryItem
 from syna.memory.service import AUTOMATION_SOURCE_TYPE
@@ -150,37 +150,40 @@ events.subscribe(on_workspace_create, actions=["workspace.create"])
 async def enqueue_due(session: AsyncSession, now: datetime | None = None) -> int:
     """Enqueue the scheduled rules that are due and move them to their next time."""
     now = now or datetime.now(UTC)
-    # Pick up existing time-relative rules with no upcoming daily run. Allow for
-    # a clock change between two occurrences of a daily workspace schedule.
-    needs_daily_refresh = (
-        (AutomationRule.action["type"].astext == "living_block")
-        & AutomationRule.action["instruction"].astext.regexp_match(
-            RELATIVE_INSTRUCTION_SQL, flags="i"
-        )
-        & or_(
-            AutomationRule.next_run_at.is_(None),
-            AutomationRule.next_run_at > now + timedelta(hours=26),
-        )
-    )
     due = list(
         await session.scalars(
             select(AutomationRule)
             .where(
                 AutomationRule.enabled,
                 AutomationRule.paused_at.is_(None),
-                or_(AutomationRule.next_run_at <= now, needs_daily_refresh),
+                AutomationRule.next_run_at <= now,
             )
-            .order_by(func.least(AutomationRule.next_run_at, now))
+            .order_by(AutomationRule.next_run_at)
             .limit(SCHEDULE_BATCH)
             .with_for_update(skip_locked=True)
         )
     )
     for rule in due:
-        trigger = refresh_schedule(definition_of(rule))
-        if trigger is None:
+        definition = definition_of(rule)
+        trigger = definition.trigger
+        if trigger.type != "schedule":
             rule.next_run_at = None
             continue
-        slot = min(rule.next_run_at or now, now).isoformat()
+        assert rule.next_run_at is not None
+        workspace = await session.get(Workspace, rule.workspace_id)
+        assert workspace is not None
+        time_zone = get_settings(workspace).time_zone
+        scheduled_at = rule.next_run_at
+        # An earlier refresh policy could leave a daily slot on a weekly living block.
+        if definition.action.type == "living_block" and not matches_weekday(
+            trigger, time_zone, scheduled_at
+        ):
+            scheduled_at = next_run_at(trigger, time_zone, scheduled_at)
+            if scheduled_at > now:
+                rule.next_run_at = scheduled_at
+                continue
+        rule.next_run_at = next_run_at(trigger, time_zone, now)
+        slot = scheduled_at.isoformat()
         await jobs.enqueue(
             session,
             RUN_TASK,
@@ -189,9 +192,6 @@ async def enqueue_due(session: AsyncSession, now: datetime | None = None) -> int
             trigger="schedule",
             key=slot,
         )
-        workspace = await session.get(Workspace, rule.workspace_id)
-        assert workspace is not None
-        rule.next_run_at = next_run_at(trigger, get_settings(workspace).time_zone, now)
     await session.flush()
     return len(due)
 

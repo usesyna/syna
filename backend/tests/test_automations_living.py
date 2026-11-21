@@ -4,6 +4,7 @@ import asyncio
 import json
 import uuid
 from datetime import UTC, datetime, timedelta
+from zoneinfo import ZoneInfo
 
 import pytest
 from httpx import AsyncClient
@@ -14,7 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import llm as llm_module
 from syna.audiences import service as audiences
-from syna.automations import actions, living, triggers
+from syna.automations import actions, engine, living, triggers
 from syna.automations.models import AutomationPageBlock, AutomationRule, RunStatus
 from syna.db import SessionLocal
 from syna.llm import middleware
@@ -282,20 +283,49 @@ async def test_living_block_cites_each_source_once_per_statement(
     ]
 
 
-@pytest.mark.parametrize(
-    ("trigger", "legacy_delay", "next_hour"),
-    [
-        ({"type": "manual"}, None, 6),
-        ({"type": "schedule", "every": "weekly", "weekday": "friday", "time": "09:00"}, 6, 8),
-    ],
-)
-async def test_time_relative_living_blocks_refresh_daily_including_existing_rules(
-    world: World,
-    model: FakeModel,
-    db: AsyncSession,
-    trigger: dict,
-    legacy_delay: int | None,
-    next_hour: int,
+@pytest.mark.parametrize("shared_field", ["title", "external_id", "url"])
+async def test_living_block_groups_different_items_from_the_same_source_within_a_statement(
+    world: World, model: FakeModel, db: AsyncSession, shared_field: str
+) -> None:
+    await only_defaults(world.acme)
+    page = await create(world.owner, world.general, "Risks")
+    first = await imported(
+        db, world.general, "Contract", f"{INSTRUCTION}: contract", url="https://example.com/first"
+    )
+    copy = {"title": "Contract copy", "url": "https://example.com/copy"}
+    copy[shared_field] = getattr(first, shared_field)
+    duplicate = await imported(db, world.general, body=f"{INSTRUCTION}: contract copy", **copy)
+    other = await note(db, world.owner, world.general, "Backups", f"{INSTRUCTION}: backups")
+
+    def answer(body: dict) -> dict:
+        assert set(FakeModel.source_ids(body)) == {
+            str(item.id) for item in (first, duplicate, other)
+        }
+        return {
+            "statements": [
+                {
+                    "text": "The contract needs backups.",
+                    "source_ids": [str(item.id) for item in (first, duplicate, other)],
+                },
+                {"text": "The contract expires in May.", "source_ids": [str(duplicate.id)]},
+            ]
+        }
+
+    model.replies.append(answer)
+    await add_block(world.owner, page)
+    await run_due()
+
+    [block] = living_blocks((await content(world.owner, page))["content"])
+    [group] = json.loads(block["body"])
+    bullets = [container["content"][0]["content"] for container in group["content"]]
+    assert [[node["attrs"]["itemId"] for node in bullet[1:]] for bullet in bullets] == [
+        [str(first.id), str(other.id)],
+        [str(duplicate.id)],
+    ]
+
+
+async def test_living_blocks_default_to_daily_refresh_at_workspace_time(
+    world: World, model: FakeModel, db: AsyncSession
 ) -> None:
     await only_defaults(world.acme)
     settings = await world.owner.client.patch(
@@ -304,34 +334,85 @@ async def test_time_relative_living_blocks_refresh_daily_including_existing_rule
     assert settings.status_code == 200, settings.text
     page = await create(world.owner, world.general, "Risks")
     await note(db, world.owner, world.general, "Contract", f"{INSTRUCTION}: contract")
-    rule = await add_block(world.owner, page, "Vendor risk this week", trigger=trigger)
-    static = await add_block(world.owner, page)
-    assert rule["next_run_at"] is not None
-    assert static["next_run_at"] is None
+    response = await world.owner.client.post(
+        f"/pages/{page['id']}/living-blocks", json={"instruction": INSTRUCTION}
+    )
+    assert response.status_code == 201, response.text
+    rule = response.json()
+    assert (rule["trigger"]["type"], rule["trigger"]["every"], rule["trigger"]["time"]) == (
+        "schedule",
+        "daily",
+        "07:00",
+    )
+    slot = datetime.fromisoformat(rule["next_run_at"])
+    local = slot.astimezone(ZoneInfo("Europe/Rome"))
+    assert (local.hour, local.minute) == (7, 0)
     await run_due()
 
-    now = datetime(2026, 1, 5, 12, tzinfo=UTC)
-    tomorrow = datetime(2026, 1, 6, next_hour, tzinfo=UTC)
+    async with SessionLocal() as session:
+        assert await triggers.enqueue_due(session, slot - timedelta(minutes=1)) == 0
+        assert await triggers.enqueue_due(session, slot) == 1
+        assert await triggers.enqueue_due(session, slot) == 0
+        await session.commit()
+    await run_due()
+    next_slot = (await load_rule(rule["id"])).next_run_at
+    assert next_slot is not None
+    assert next_slot.astimezone(local.tzinfo) == local + timedelta(days=1)
+    assert [run.trigger for run in await runs_of(rule["id"])] == ["manual", "schedule"]
+
+
+async def test_living_blocks_keep_explicit_manual_and_weekly_choices(
+    world: World, model: FakeModel, db: AsyncSession
+) -> None:
+    await only_defaults(world.acme)
+    settings = await world.owner.client.patch(
+        f"/workspaces/{world.acme}/settings", json={"time_zone": "Europe/Rome"}
+    )
+    assert settings.status_code == 200, settings.text
+    page = await create(world.owner, world.general, "Risks")
+    await note(db, world.owner, world.general, "Contract", f"{INSTRUCTION}: contract")
+    manual = await add_block(world.owner, page, "Vendor risk this week")
+    weekly = await add_block(
+        world.owner,
+        page,
+        "Vendor risk this week",
+        trigger={"type": "schedule", "every": "weekly", "weekday": "friday", "time": "09:00"},
+    )
+    assert manual["trigger"]["type"] == "manual"
+    assert manual["next_run_at"] is None
+    assert weekly["trigger"]["every"] == "weekly"
+    local = datetime.fromisoformat(weekly["next_run_at"]).astimezone(ZoneInfo("Europe/Rome"))
+    assert (local.weekday(), local.hour, local.minute) == (4, 9, 0)
+    await run_due()
+
+    # Simulate daily slots persisted or queued by the previous scheduler.
+    monday = datetime(2026, 1, 5, 8, tzinfo=UTC)
+    friday = datetime(2026, 1, 9, 8, tzinfo=UTC)
+    rule_ids = [uuid.UUID(rule["id"]) for rule in (manual, weekly)]
     async with SessionLocal() as session:
         await session.execute(
             sa_update(AutomationRule)
-            .where(AutomationRule.id == uuid.UUID(rule["id"]))
-            .values(next_run_at=now + timedelta(days=legacy_delay) if legacy_delay else None)
+            .where(AutomationRule.id.in_(rule_ids))
+            .values(next_run_at=monday)
         )
-        assert await triggers.enqueue_due(session, now) == 1
+        assert await triggers.enqueue_due(session, monday - timedelta(minutes=1)) == 0
+        await triggers.enqueue_due(session, monday)
+        assert await triggers.enqueue_due(session, friday - timedelta(minutes=1)) == 0
         await session.commit()
-    await run_due()
-    assert (await load_rule(rule["id"])).next_run_at == tomorrow
+    assert await waiting_jobs() == []
+    assert (await load_rule(manual["id"])).next_run_at is None
+    assert (await load_rule(weekly["id"])).next_run_at == friday
+    for rule_id in rule_ids:
+        await engine.run_rule(rule_id=rule_id, trigger="schedule", key=monday.isoformat())
+        assert [run.trigger for run in await runs_of(rule_id)] == ["manual"]
 
     async with SessionLocal() as session:
-        assert await triggers.enqueue_due(session, tomorrow - timedelta(minutes=1)) == 0
-        assert await triggers.enqueue_due(session, tomorrow) == 1
-        assert await triggers.enqueue_due(session, tomorrow) == 0
+        assert await triggers.enqueue_due(session, friday) == 1
+        assert await triggers.enqueue_due(session, friday) == 0
         await session.commit()
     await run_due()
-    assert (await load_rule(rule["id"])).next_run_at == tomorrow + timedelta(days=1)
-    assert [run.trigger for run in await runs_of(rule["id"])] == ["manual", "schedule", "schedule"]
-    assert [run.trigger for run in await runs_of(static["id"])] == ["manual"]
+    assert (await load_rule(weekly["id"])).next_run_at == friday + timedelta(weeks=1)
+    assert [run.trigger for run in await runs_of(weekly["id"])] == ["manual", "schedule"]
 
 
 async def test_a_living_block_is_written_live_without_touching_the_rest_of_the_page(

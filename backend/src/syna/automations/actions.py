@@ -419,6 +419,33 @@ def parse_statements(
     return statements[:limit]
 
 
+def _distinct_statement_sources(
+    cited: list[uuid.UUID], items: dict[uuid.UUID, MemoryItem]
+) -> list[uuid.UUID]:
+    """Keep the first citation for each source, including copies with different item IDs."""
+    groups: dict[uuid.UUID, set[tuple[str, str]]] = {}
+    for item_id in cited:
+        item = items[item_id]
+        keys = {
+            (field, value)
+            for field, value in (
+                ("external_id", item.external_id),
+                ("url", item.url),
+                ("title", " ".join((item.title or "").casefold().split())),
+            )
+            if value
+        }
+        matches = [first for first, known in groups.items() if not known.isdisjoint(keys)]
+        if not matches:
+            groups[item_id] = keys
+            continue
+        first, *duplicates = matches
+        groups[first].update(keys)
+        for duplicate in duplicates:
+            groups[first].update(groups.pop(duplicate))
+    return list(groups)
+
+
 # --- Item actions -------------------------------------------------------------
 
 
@@ -1223,11 +1250,12 @@ async def living_block(ctx: RunContext) -> None:
             schema=STATEMENTS_SCHEMA,
             scope=scope,
         )
-        statements = living.merge_repeated_statements(
-            parse_statements(
-                ctx, data, [source.item_id for source in sources], action.max_statements
+        statements = [
+            (text, _distinct_statement_sources(cited, items))
+            for text, cited in living.merge_repeated_statements(
+                parse_statements(ctx, data, list(texts), action.max_statements)
             )
-        )
+        ]
     ctx.preview["statements"] = statements
     if ctx.dry_run:
         _preview_write(ctx, binding, statements)
