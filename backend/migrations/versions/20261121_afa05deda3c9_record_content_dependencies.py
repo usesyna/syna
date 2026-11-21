@@ -1,7 +1,7 @@
 """record content dependencies
 
 Revision ID: afa05deda3c9
-Revises: 0973cd0667c4
+Revises: 0973cd0667c4, b85f571b1a78, cd19b27b57d2
 Create Date: 2026-11-21 13:00:05.358252
 
 """
@@ -14,7 +14,7 @@ from alembic import op
 from sqlalchemy.dialects import postgresql
 
 revision: str = "afa05deda3c9"
-down_revision: str | Sequence[str] | None = "0973cd0667c4"
+down_revision: str | Sequence[str] | None = ("0973cd0667c4", "b85f571b1a78", "cd19b27b57d2")
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

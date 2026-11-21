@@ -15,7 +15,7 @@ from sqlalchemy.dialects import postgresql
 revision: str = "0973cd0667c4"
 down_revision: str | Sequence[str] | None = "959dd1e16fe8"
 branch_labels: str | Sequence[str] | None = None
-depends_on: str | Sequence[str] | None = ("2c47ac0d5b43", "b85f571b1a78", "cd19b27b57d2")
+depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:
