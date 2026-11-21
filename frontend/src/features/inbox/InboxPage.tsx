@@ -14,6 +14,7 @@ import { FileDialog } from '@/features/capture/FileDialog'
 import { WorkspaceMark } from '@/features/home/WorkspaceMark'
 import { dueDay, localDay } from '@/features/home/feed'
 import { useShortcuts } from '@/features/memories/keys'
+import { useMemoryItem } from '@/features/memories/api'
 import { kindOf } from '@/features/notifications/kinds'
 import {
   ShellPageContext,
@@ -116,7 +117,18 @@ function Queue({
   )
   const ordered = grouped.flat()
   const current = ordered.find((i) => i.id === selection) ?? ordered[0]
+  const review = current?.kind === 'review' ? current : undefined
+  const factQuery = useMemoryItem(review?.id, review?.fact.updated_at)
+  const fact = factQuery.data
+  const reviewedVersion =
+    !factQuery.isError &&
+    fact?.review_status === 'pending' &&
+    fact.evidence.every((source) => source.state === 'available')
+      ? fact.updated_at
+      : undefined
   const allowed = current ? actionsFor(current) : []
+  const reviewAction = (action: (typeof allowed)[number]) =>
+    action === 'approve' || action === 'reject'
   function move(by: number) {
     if (!current) return
     const next = ordered[ordered.indexOf(current) + by]
@@ -128,8 +140,17 @@ function Queue({
   function act(action: (typeof allowed)[number]) {
     if (!current) return
     const index = ordered.indexOf(current)
-    if (action !== 'file') setSelection((ordered[index + 1] ?? ordered[index - 1])?.id ?? null)
-    actions.act(current, action)
+    const next = (ordered[index + 1] ?? ordered[index - 1])?.id ?? null
+    if (reviewAction(action)) {
+      if (reviewedVersion)
+        actions.act(current, action, {
+          version: reviewedVersion,
+          onSuccess: () => setSelection((previous) => (previous === selection ? next : previous)),
+        })
+    } else {
+      if (action !== 'file') setSelection(next)
+      actions.act(current, action)
+    }
   }
   useShortcuts(
     {
@@ -163,13 +184,14 @@ function Queue({
       title={title(current)}
       replyBody={drafts.get(current.id) ?? ''}
       setReplyBody={(body) => writeDraft(current.id, body)}
+      factQuery={factQuery}
     >
       {allowed.map((action) => (
         <Button
           key={action}
           size="sm"
           variant={['approve', 'file', 'done'].includes(action) ? 'secondary' : 'ghost'}
-          disabled={actions.busy}
+          disabled={actions.busy || (reviewAction(action) && !reviewedVersion)}
           onClick={() => act(action)}
         >
           {t(`actions.${action}`)}

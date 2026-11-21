@@ -28,6 +28,7 @@
   "fact": "Il fatto",
   "evidence": "La prova",
   "changed": "La fonte è cambiata dopo l’estrazione di questo fatto.",
+  "factChanged": "Il fatto è cambiato. Rileggilo prima di decidere.",
   "openSource": "Apri la fonte",
   "destination": "Se lo approvi, il fatto sarà disponibile in {{place}}, livello {{level}}, e Chiedi potrà usarlo nelle risposte.",
   "personalCapture": "Cattura nel tuo spazio personale",

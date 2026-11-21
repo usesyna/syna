@@ -28,6 +28,7 @@
   "fact": "The fact",
   "evidence": "Source evidence",
   "changed": "The source has changed since this fact was extracted.",
+  "factChanged": "The fact changed. Read it again before deciding.",
   "openSource": "Open source",
   "destination": "Approving adds this fact to {{place}} at the {{level}} level for use in answers.",
   "personalCapture": "Capture in your personal workspace",

@@ -9,6 +9,15 @@ export function othersOf(conversation: Conversation, me: string): string[] {
   return (conversation.participant_ids ?? []).filter((id) => id !== me)
 }
 
+export function sharesConversationWorkspace(
+  conversation: Conversation,
+  workspaceId: string,
+  peers: string[],
+  hasMember: (id: string) => boolean | undefined,
+): boolean {
+  return conversation.workspace_id === workspaceId || (peers.length > 0 && peers.every(hasMember))
+}
+
 /** The one other person of a direct conversation, whose face stands for it. */
 export function peerOf(conversation: Conversation, me: string): string | undefined {
   const others = othersOf(conversation, me)

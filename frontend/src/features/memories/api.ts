@@ -80,12 +80,13 @@ function fetchItem(itemId: string) {
   )
 }
 
-export function useMemoryItem(itemId: string | undefined) {
+export function useMemoryItem(itemId: string | undefined, inboxVersion?: string) {
+  const key = memoryKeys.item(itemId ?? '')
   return useQuery({
-    queryKey: memoryKeys.item(itemId ?? ''),
+    queryKey: inboxVersion ? [...key, 'inbox', inboxVersion] : key,
     queryFn: () => fetchItem(itemId!),
     enabled: Boolean(itemId),
-    staleTime: 15_000,
+    staleTime: inboxVersion ? 0 : 15_000,
   })
 }
 

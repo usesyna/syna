@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Navigate, useNavigate, useSearchParams } from 'react-router'
 import { errorMessage } from '@/api/errors'
-import { useProjects } from '@/api/hooks'
+import { useProjects, useWorkspaces } from '@/api/hooks'
 import { LoadError } from '@/components/LoadError'
 import { ListLoading } from '@/components/ListLoading'
 import { isGuest } from '@/features/guests/access'
@@ -18,7 +18,7 @@ import {
 import { paths } from '@/lib/paths'
 import { useMediaQuery } from '@/lib/useMediaQuery'
 import { useToast } from '@/lib/toast'
-import { useConversations, useOpenDirect } from '../api'
+import { useAccountConversations, useConversations, useOpenDirect } from '../api'
 import { openDialog } from '../manage/dialogs'
 import { usePeopleDirectory } from '../people'
 import { lastConversation } from '../recent'
@@ -30,18 +30,24 @@ import { ConversationRows } from './ConversationRows'
  */
 export function HomePage() {
   const { t } = useTranslation('conversations')
+  const { t: sidebar } = useTranslation('sidebar')
   const pick = useDestinationPicker()
   const workspace = useCurrentWorkspace()
   const people = usePeopleDirectory()
   const navigate = useNavigate()
   const notify = useToast()
   const [search] = useSearchParams()
+  const all = search.get('scope') === 'all'
+  const title = all ? sidebar('allMessages') : t('nav.title')
   const wide = useMediaQuery('(min-width: 64rem)')
-  const conversations = useConversations(workspace.id)
+  const workspaces = useWorkspaces()
+  const scoped = useConversations(all ? undefined : workspace.id)
+  const account = useAccountConversations(all ? workspaces.map(({ id }) => id) : [])
+  const conversations = all ? account : scoped
   const projects = useProjects(workspace.id).data
   const openDirect = useOpenDirect(workspace.id)
   const asked = useRef(false)
-  usePageTitle(t('nav.title'))
+  usePageTitle(title)
 
   // The palette asked to write to someone without a conversation yet.
   const withUser = search.get('with')
@@ -69,14 +75,14 @@ export function HomePage() {
   if (withUser) return null
   if (conversations.isPending) {
     return (
-      <Page title={t('nav.title')}>
+      <Page title={title}>
         <ListLoading rows={5} />
       </Page>
     )
   }
   if (conversations.isError) {
     return (
-      <Page title={t('nav.title')}>
+      <Page title={title}>
         <LoadError error={conversations.error} onRetry={() => void conversations.refetch()} />
       </Page>
     )
@@ -85,6 +91,7 @@ export function HomePage() {
   const last = lastConversation(workspace.id)
   // Back to a conversation of this workspace: one of another would leave it.
   if (
+    !all &&
     !search.has('list') &&
     wide &&
     last &&
@@ -136,7 +143,7 @@ export function HomePage() {
   }
 
   return (
-    <Page title={t('nav.title')} actions={actions}>
+    <Page title={title} actions={actions}>
       <ConversationRows
         conversations={live}
         people={people}

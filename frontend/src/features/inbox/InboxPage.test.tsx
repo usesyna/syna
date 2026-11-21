@@ -14,6 +14,7 @@ import { InboxPage } from './InboxPage'
 
 const workspace = { id: 'studio', slug: 'studio', name: 'Studio', kind: 'company' } as Workspace
 const at = '2026-11-21T12:00:00Z'
+const nextVersion = '2026-11-21T12:05:00Z'
 const feed: Parameters<typeof entries>[0] = {
   revision: 'fixture',
   next_cursor: null,
@@ -27,6 +28,7 @@ const feed: Parameters<typeof entries>[0] = {
       level: 'Internal',
       project: 'Launch',
       created_at: at,
+      updated_at: at,
     },
   ],
   tasks: [
@@ -66,29 +68,35 @@ const feed: Parameters<typeof entries>[0] = {
 }
 const items = entries(feed, [], [workspace])
 
-async function show(queue: Entry[]) {
+async function show(queue: Entry[], loadFact?: () => Response | Promise<Response>) {
   await i18n.changeLanguage('en')
   const client = new QueryClient({
     defaultOptions: { queries: { staleTime: Infinity, retry: false } },
   })
   client.setQueryData(['me'], { user: { id: 'ada', name: 'Ada' }, workspaces: [workspace] })
-  client.setQueryData(['memory', 'item', 'fact'], {
+  const detail = {
     body: '14 January',
     level_rank: 10,
+    updated_at: at,
+    review_status: 'pending',
     evidence: [
       { state: 'available', id: 'source', title: 'Agreement', excerpt: 'Confirmed for 14 January' },
     ],
-  })
+  }
   const calls: { path: string; body: unknown }[] = []
   vi.stubGlobal('fetch', async (request: Request) => {
-    calls.push({ path: new URL(request.url).pathname, body: await request.json() })
+    const path = new URL(request.url).pathname
+    if (request.method === 'GET' && path.endsWith('/memory/items/fact'))
+      return loadFact?.() ?? Response.json(detail)
+    calls.push({ path, body: await request.json() })
+    if (path.endsWith('/review')) return new Response(null, { status: 204 })
     return Response.json({
       version: 4,
       comment: {},
       references: { users: [], items: [], pages: [] },
     })
   })
-  render(
+  const view = (items: Entry[]) => (
     <QueryClientProvider client={client}>
       <MemoryRouter>
         <ShellPageContext.Provider
@@ -103,7 +111,7 @@ async function show(queue: Entry[]) {
             value={{
               tab: 'all',
               setTab: () => {},
-              items: queue,
+              items,
               counts: [
                 {
                   workspace_id: workspace.id,
@@ -126,9 +134,10 @@ async function show(queue: Entry[]) {
           </InboxContext.Provider>
         </ShellPageContext.Provider>
       </MemoryRouter>
-    </QueryClientProvider>,
+    </QueryClientProvider>
   )
-  return calls
+  const { rerender } = render(view(queue))
+  return { calls, updateQueue: (items: Entry[]) => rerender(view(items)) }
 }
 afterEach(() => vi.unstubAllGlobals())
 
@@ -136,17 +145,69 @@ it.each([
   ['a', 'approve'],
   ['x', 'reject'],
 ])('reviews the selected fact inline using %s', async (key, decision) => {
-  const calls = await show(items.filter((i) => i.kind === 'review'))
-  expect(screen.getByText('Confirmed for 14 January')).toBeVisible()
+  const { calls } = await show(items.filter((i) => i.kind === 'review'))
+  expect(await screen.findByText('Confirmed for 14 January')).toBeVisible()
   expect(screen.getByText(/Studio \/ Launch at the Internal level/)).toBeVisible()
   fireEvent.keyDown(document, { key })
   await waitFor(() =>
-    expect(calls).toContainEqual({ path: '/api/v1/memory/items/fact/review', body: { decision } }),
+    expect(calls).toContainEqual({
+      path: '/api/v1/me/inbox/facts/fact/review',
+      body: { decision, expected_updated_at: at },
+    }),
+  )
+})
+
+it('refreshes the open fact on a feed version change and uses the newly displayed version', async () => {
+  const [entry] = items.filter((item) => item.kind === 'review')
+  let finish!: (response: Response) => void
+  const refreshed = new Promise<Response>((resolve) => {
+    finish = resolve
+  })
+  const load = vi
+    .fn(() => refreshed)
+    .mockResolvedValueOnce(
+      Response.json({
+        body: 'Friday works',
+        evidence: [],
+        level_rank: 10,
+        review_status: 'pending',
+        updated_at: at,
+      }),
+    )
+  const { calls, updateQueue } = await show([entry!], load)
+  expect(await screen.findByText('Friday works')).toBeVisible()
+
+  updateQueue([{ ...entry!, fact: { ...entry!.fact, updated_at: nextVersion } }])
+  await waitFor(() => expect(load).toHaveBeenCalledTimes(2))
+  expect(screen.queryByText('Friday works')).not.toBeInTheDocument()
+  const approve = screen.getByRole('button', { name: /Approve/ })
+  expect(approve).toBeDisabled()
+  fireEvent.keyDown(document, { key: 'a' })
+  expect(calls).toEqual([])
+
+  finish(
+    Response.json({
+      body: 'Monday works',
+      evidence: [],
+      level_rank: 10,
+      review_status: 'pending',
+      updated_at: nextVersion,
+    }),
+  )
+  expect(await screen.findByText('Monday works')).toBeVisible()
+  fireEvent.click(approve)
+  await waitFor(() =>
+    expect(calls).toEqual([
+      {
+        path: '/api/v1/me/inbox/facts/fact/review',
+        body: { decision: 'approve', expected_updated_at: nextVersion },
+      },
+    ]),
   )
 })
 
 it('posts a reply to its original thread and ignores shortcuts while typing', async () => {
-  const calls = await show(items)
+  const { calls } = await show(items)
   const field = screen.getByRole('textbox', { name: 'Reply' })
   fireEvent.keyDown(field, { key: 'j' })
   fireEvent.change(field, { target: { value: 'Friday works' } })
@@ -234,7 +295,7 @@ it('restores each reply draft after the reconnect clears the Inbox feed', async 
 })
 
 it('writes the completion status with the row version and undoes against the new version', async () => {
-  const calls = await show(items.filter((i) => i.kind === 'task'))
+  const { calls } = await show(items.filter((i) => i.kind === 'task'))
   fireEvent.click(screen.getByRole('button', { name: /Mark done/ }))
   await waitFor(() =>
     expect(calls).toContainEqual({

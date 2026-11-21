@@ -20,6 +20,7 @@ export const paths = {
   people: (workspace: string) => settingsPaths.workspace(workspace, 'people'),
   conversations: (workspace: string, view?: 'threads' | 'saved' | 'unread' | 'scheduled') =>
     view ? `/w/${workspace}/c/${view}` : `/w/${workspace}/c`,
+  allMessages: (workspace: string) => `/w/${workspace}/c?scope=all&list=1`,
   /** A conversation; with a message, opened at that message and highlighted. */
   conversation: (workspace: string, conversationId: string, messageId?: string) =>
     `/w/${workspace}/c/${conversationId}${messageId ? `?message=${encodeURIComponent(messageId)}` : ''}`,

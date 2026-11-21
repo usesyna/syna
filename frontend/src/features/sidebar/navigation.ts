@@ -2,12 +2,12 @@ import { useRealtime } from '@/api/RealtimeProvider'
 import { notificationKeys } from '@/features/notifications/api'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, unwrap } from '@/api/client'
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { queryKeys, useProjectNames } from '@/api/hooks'
 import type { Workspace } from '@/api/hooks'
 import { conversationKeys } from '@/features/conversations/api'
 import type { Conversation } from '@/features/conversations/api'
-import { othersOf, peerOf } from '@/features/conversations/names'
+import { othersOf, peerOf, sharesConversationWorkspace } from '@/features/conversations/names'
 
 export interface SidebarThread {
   conversation: Conversation
@@ -27,6 +27,35 @@ function unreadMessages(membership: Conversation['membership'], now: number) {
   if (!membership || membership.muted) return 0
   if (membership.muted_until && Date.parse(membership.muted_until) > now) return 0
   return membership.unread_count
+}
+
+function useMuteClock(conversations: Conversation[] | undefined) {
+  const [now, setNow] = useState(() => Date.now())
+  let next = Infinity
+  for (const conversation of conversations ?? []) {
+    const membership = conversation.membership
+    if (conversation.archived_at || membership?.muted || !membership?.muted_until) continue
+    const until = Date.parse(membership.muted_until)
+    if (until > now) next = Math.min(next, until)
+  }
+  useEffect(() => {
+    if (!Number.isFinite(next)) return
+    let timer: ReturnType<typeof setTimeout>
+    function schedule() {
+      // Browsers clamp larger delays to a signed 32-bit integer.
+      timer = setTimeout(
+        () => {
+          const at = Date.now()
+          if (at < next) schedule()
+          else setNow(at)
+        },
+        Math.min(next - Date.now(), 2 ** 31 - 1),
+      )
+    }
+    schedule()
+    return () => clearTimeout(timer)
+  }, [next])
+  return now
 }
 
 /** Only the home workspace's permission-checked list supplies a conversation and its unread count. */
@@ -51,10 +80,10 @@ export function sidebarThreads(
     const peer = c.kind === 'direct' ? peerOf(c, me) : undefined
     const common =
       peer || c.kind === 'group'
-        ? workspaces.filter(
-            (w) =>
-              w.id === workspace.id ||
-              peers.every((id) => directories.get(w.id)?.some((person) => person.user_id === id)),
+        ? workspaces.filter((w) =>
+            sharesConversationWorkspace(c, w.id, peers, (id) =>
+              directories.get(w.id)?.some((person) => person.user_id === id),
+            ),
           )
         : [workspace]
     if (solo && !common.some((w) => w.id === solo)) continue
@@ -176,6 +205,7 @@ export function useSidebarContents(
     }
   }, [client])
   const { navigation, live } = useSidebarData(me, solo, current)
+  const now = useMuteClock(live.data?.conversations)
   const names = useProjectNames()
   const directories = new Map<string, DirectoryEntry[]>()
   for (const person of live.data?.participants ?? []) {
@@ -199,7 +229,7 @@ export function useSidebarContents(
     new Set(stars.filter((s) => s.item.kind === 'conversation').map((s) => s.item.target_id)),
     directories,
     me,
-    live.dataUpdatedAt,
+    now,
     solo,
   )
   return {
@@ -218,7 +248,7 @@ export function useSidebarContents(
     directories,
     waiting: new Set(
       conversations
-        .filter((c) => !c.archived_at && unreadMessages(c.membership, live.dataUpdatedAt))
+        .filter((c) => !c.archived_at && unreadMessages(c.membership, now))
         .map((c) => c.workspace_id),
     ),
   }

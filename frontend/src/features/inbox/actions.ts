@@ -1,16 +1,18 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { api, unwrap } from '@/api/client'
+import { api, ApiError, unwrap } from '@/api/client'
 import { errorMessage } from '@/api/errors'
 import type { Capture } from '@/features/capture/api'
 import { completeTask } from '@/features/tasks/write'
 import { localDay } from '@/features/home/feed'
 import { useSetRead } from '@/features/notifications/api'
+import { memoryKeys } from '@/features/memories/api'
 import { useToast } from '@/lib/toast'
 import type { Entry } from './feed'
 
 type Undo = () => void | Promise<unknown>
+type Review = { version: string; onSuccess: () => void }
 export type Action = 'approve' | 'reject' | 'file' | 'done' | 'dismiss' | 'snooze'
 export const keyFor = { approve: 'a', reject: 'x', file: 'f', done: 'd', dismiss: 'e', snooze: 's' }
 
@@ -35,7 +37,14 @@ export function useInboxActions(hide: (id: string, until?: string) => void) {
     mutationFn: (op: () => Promise<Undo | void>) => op(),
     onSuccess: (reverse) => setUndo(() => reverse ?? null),
     onError: (error) =>
-      notify({ tone: 'error', title: t('failed'), description: errorMessage(error) }),
+      notify({
+        tone: 'error',
+        title: t('failed'),
+        description:
+          error instanceof ApiError && error.code === 'memory.fact_changed'
+            ? t('factChanged')
+            : errorMessage(error),
+      }),
     onSettled: async () => {
       await Promise.all([
         client.invalidateQueries({ queryKey: ['inbox'] }),
@@ -43,7 +52,7 @@ export function useInboxActions(hide: (id: string, until?: string) => void) {
       ])
     },
   })
-  function act(item: Entry, action: Action) {
+  function act(item: Entry, action: Action, review?: Review) {
     if (mutation.isPending || !actionsFor(item).includes(action)) return
     if (action === 'file' && item.kind === 'file') {
       setFiling(item.capture)
@@ -57,16 +66,22 @@ export function useInboxActions(hide: (id: string, until?: string) => void) {
         await read.mutateAsync({ id: item.id, read: true })
         return () => read.mutateAsync({ id: item.id, read: false })
       })
-    } else if (action === 'approve' || action === 'reject') {
-      mutation.mutate(async () => {
-        await unwrap(
-          api.POST('/api/v1/memory/items/{item_id}/review', {
-            params: { path: { item_id: item.id } },
-            body: { decision: action },
-          }),
-        )
-        await client.invalidateQueries({ queryKey: ['memory'] })
-      })
+    } else if ((action === 'approve' || action === 'reject') && review) {
+      mutation.mutate(
+        async () => {
+          try {
+            await unwrap(
+              api.POST('/api/v1/me/inbox/facts/{fact_id}/review', {
+                params: { path: { fact_id: item.id } },
+                body: { decision: action, expected_updated_at: review.version },
+              }),
+            )
+          } finally {
+            void client.invalidateQueries({ queryKey: memoryKeys.all })
+          }
+        },
+        { onSuccess: review.onSuccess },
+      )
     } else if (action === 'done' && item.kind === 'task' && item.row.status_property) {
       mutation.mutate(() => completeTask(client, item.row))
     }

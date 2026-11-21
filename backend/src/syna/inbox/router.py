@@ -6,7 +6,7 @@ from typing import Annotated, Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import APIRouter, Query
-from pydantic import BaseModel
+from pydantic import AwareDatetime, BaseModel
 from sqlalchemy import (
     DateTime,
     Integer,
@@ -23,6 +23,7 @@ from sqlalchemy import (
     tuple_,
     union_all,
 )
+from sqlalchemy.orm import aliased
 
 from syna import permissions
 from syna.auth.models import User
@@ -33,9 +34,9 @@ from syna.comments.models import Comment
 from syna.databases.assigned import HomeAssignedRow, assigned_query, assigned_rows
 from syna.databases.models import Database, DatabaseRow
 from syna.db import SessionDep
-from syna.errors import ApiError
+from syna.errors import ApiError, responses
 from syna.feed_pagination import FeedCursor, feed_page
-from syna.memory import access
+from syna.memory import access, service
 from syna.memory.models import MemoryItem, ReviewStatus
 from syna.messaging.models import Conversation, Message
 from syna.notifications import service as notifications
@@ -53,6 +54,12 @@ class InboxFact(BaseModel):
     level: str
     title: str
     created_at: datetime
+    updated_at: datetime
+
+
+class InboxReview(BaseModel):
+    decision: service.ReviewDecision
+    expected_updated_at: AwareDatetime
 
 
 class InboxNotice(notifications.NotificationItem):
@@ -96,6 +103,7 @@ def _facts(principal, scope):
                 "title"
             ),
             MemoryItem.created_at,
+            MemoryItem.updated_at,
         )
         .join_from(MemoryItem, scope, access.manageable(principal, scope))
         .join(Project, Project.id == MemoryItem.project_id)
@@ -130,6 +138,7 @@ def _entries(principal: Principal, workspace_id: uuid.UUID | None, zone: ZoneInf
         cast(null(), DateTime(timezone=True)).label("changed_at"),
         cast(null(), Integer).label("row_version"),
         cast(null(), Integer).label("schema_version"),
+        cast(null(), Text).label("metadata"),
     ).where(
         or_(*notifications.visible(principal, workspace_id, targets=True)),
         Notification.read_at.is_(None),
@@ -138,17 +147,22 @@ def _entries(principal: Principal, workspace_id: uuid.UUID | None, zone: ZoneInf
             and_(Notification.kind == "comment_thread_opened", Notification.source_type == "page"),
         ),
     )
-    facts = _facts(principal, scope).with_only_columns(
-        MemoryItem.id,
-        MemoryItem.workspace_id,
-        MemoryItem.created_at,
+    pending = _facts(principal, scope).subquery().c
+    facts = select(
+        pending.id,
+        pending.workspace_id,
+        pending.created_at,
         literal("fact"),
-        MemoryItem.updated_at,
+        pending.updated_at,
         literal(None),
         literal(None),
+        cast(func.row(pending.title, pending.project, pending.level), Text),
     )
+    parent = aliased(Page)
     tasks = (
-        assigned_query(principal, scope, due_by=datetime.now(zone).date(), zone=zone.key)
+        assigned_query(
+            principal, scope, due_by=datetime.now(zone).date(), zone=zone.key, parent=parent
+        )
         .order_by(None)
         .with_only_columns(
             Page.id,
@@ -158,6 +172,9 @@ def _entries(principal: Principal, workspace_id: uuid.UUID | None, zone: ZoneInf
             Page.updated_at,
             DatabaseRow.version,
             Database.schema_version,
+            cast(
+                func.row(Page.title, Project.slug, Project.name, parent.title, scope.c.role), Text
+            ),
         )
     )
     branches = [notices, facts, tasks]
@@ -172,12 +189,32 @@ def _entries(principal: Principal, workspace_id: uuid.UUID | None, zone: ZoneInf
                 Capture.updated_at,
                 literal(None),
                 literal(None),
+                literal(None),
             )
             .join_from(Workspace, spaces, spaces.c.workspace_id == Workspace.id)
             .join(Capture, Capture.owner_id == principal.user_id)
             .where(Workspace.kind == WorkspaceKind.PERSONAL)
         )
     return union_all(*branches).subquery()
+
+
+@router.post("/me/inbox/facts/{fact_id}/review", status_code=204, responses=responses(404, 409))
+async def review_inbox_fact(
+    fact_id: uuid.UUID, payload: InboxReview, principal: PrincipalDep, session: SessionDep
+) -> None:
+    scope = permissions.access_scope_cte(principal)
+    if not await session.scalar(
+        select(_facts(principal, scope).where(MemoryItem.id == fact_id).exists())
+    ):
+        raise ApiError(404, "inbox.fact_not_found", "Pending fact not found")
+    await service.review_fact(
+        session,
+        principal,
+        fact_id,
+        payload.decision,
+        expected_updated_at=payload.expected_updated_at,
+    )
+    await session.commit()
 
 
 def _notice_revision(entries):

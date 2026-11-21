@@ -94,6 +94,47 @@ describe('sidebar scope', () => {
   })
 })
 
+it('restores waiting badges at each mute expiration without refetching the sidebar', async () => {
+  vi.useFakeTimers()
+  vi.setSystemTime(now)
+  const client = new QueryClient()
+  const spaces = [space('a'), space('b')]
+  const key = ['sidebar', 'contents']
+  const fetch = vi.fn()
+  vi.stubGlobal('fetch', fetch)
+  client.setQueryData([...key, 'navigation', 'me', undefined, undefined], {
+    projects: [],
+    favourites: [],
+  })
+  client.setQueryData([...key, 'conversations', 'me', undefined, undefined], {
+    conversations: [
+      direct('1', 'a', 2, false, new Date(now + 1_000).toISOString()),
+      direct('2', 'b', 3, false, new Date(now + 2_000).toISOString()),
+    ],
+    participants: [],
+  })
+  const { result, unmount } = renderHook(() => useSidebarContents(spaces, 'me'), {
+    wrapper: ({ children }: PropsWithChildren) =>
+      createElement(QueryClientProvider, { client }, children),
+  })
+  try {
+    expect(result.current.threads[0]?.unread).toBe(0)
+    expect(result.current.waiting.size).toBe(0)
+    await act(() => vi.advanceTimersByTimeAsync(1_000))
+    expect(result.current.threads[0]?.unread).toBe(2)
+    expect([...result.current.waiting]).toEqual(['a'])
+    await act(() => vi.advanceTimersByTimeAsync(1_000))
+    expect(result.current.threads[0]?.unread).toBe(5)
+    expect([...result.current.waiting]).toEqual(['a', 'b'])
+    expect(fetch).not.toHaveBeenCalled()
+  } finally {
+    unmount()
+    client.clear()
+    vi.unstubAllGlobals()
+    vi.useRealTimers()
+  }
+})
+
 it('refreshes conversations independently and drops access-dependent data before the next response', async () => {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const calls: string[] = []

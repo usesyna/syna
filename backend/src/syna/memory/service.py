@@ -1208,6 +1208,7 @@ async def review_fact(
     *,
     title: str | None = None,
     body: str | None = None,
+    expected_updated_at: datetime | None = None,
 ) -> MemoryItem:
     """Approve or reject a fact (editor role), optionally correcting its text first.
 
@@ -1217,6 +1218,12 @@ async def review_fact(
     """
     fact, _ = await get_manageable(session, principal, fact_id)
     _ensure_fact(fact)
+    if expected_updated_at is not None and (
+        fact.updated_at != expected_updated_at or fact.review_status is not ReviewStatus.PENDING
+    ):
+        raise ApiError(
+            409, "memory.fact_changed", "The fact changed. Read it again before deciding."
+        )
     edits = {key: value for key, value in (("title", title), ("body", body)) if value is not None}
     if decision is ReviewDecision.APPROVE and principal.token_id is not None:
         own_fact = fact.created_by_user_id == principal.user_id and (

@@ -1,4 +1,10 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import {
+  queryOptions,
+  useMutation,
+  useQueries,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query'
 import type { QueryClient } from '@tanstack/react-query'
 import { api, unwrap } from '@/api/client'
 import type { Schemas } from '@/api/client'
@@ -44,25 +50,63 @@ export const conversationKeys = {
 
 // --- Conversations ----------------------------------------------------------
 
-export function fetchConversations(workspaceId: string, includeArchived = false) {
+export function fetchConversations(
+  workspaceId: string,
+  includeArchived = false,
+  signal?: AbortSignal,
+) {
   return unwrap(
     api.GET('/api/v1/workspaces/{workspace_id}/conversations', {
       params: {
         path: { workspace_id: workspaceId },
         query: { include_archived: includeArchived },
       },
+      signal,
     }),
   )
 }
 
-/** The channels the person joined and their direct conversations, with what is unread. */
-export function useConversations(workspaceId: string | undefined) {
-  return useQuery({
+function conversationListOptions(workspaceId: string | undefined) {
+  return queryOptions({
     queryKey: conversationKeys.list(workspaceId ?? ''),
-    queryFn: () => fetchConversations(workspaceId!, true),
+    queryFn: ({ signal }) => fetchConversations(workspaceId!, true, signal),
     enabled: Boolean(workspaceId),
     // Events keep the list fresh; a reload after a gap comes from RESYNC.
     staleTime: 5 * 60_000,
+  })
+}
+
+/** The channels the person joined and their direct conversations, with what is unread. */
+export function useConversations(workspaceId: string | undefined) {
+  return useQuery(conversationListOptions(workspaceId))
+}
+
+export function useAccountConversations(workspaceIds: string[]) {
+  return useQueries({
+    queries: workspaceIds.map(conversationListOptions),
+    combine: (lists) => {
+      const byId = new Map<string, Conversation>()
+      const participants = new Map<string, Conversation['participants']>()
+      lists.forEach(({ data }, index) => {
+        for (const conversation of data ?? []) {
+          if (conversation.workspace_id === workspaceIds[index])
+            byId.set(conversation.id, conversation)
+          if (conversation.participants?.length)
+            participants.set(conversation.id, conversation.participants)
+        }
+      })
+      return {
+        data: [...byId.values()].map((conversation) => ({
+          ...conversation,
+          participants: participants.get(conversation.id) ?? conversation.participants,
+        })),
+        isPending: lists.some((query) => query.isPending),
+        isError: lists.some((query) => query.isError),
+        error: lists.find((query) => query.isError)?.error,
+        refetch: () =>
+          Promise.all(lists.filter((query) => query.isError).map((query) => query.refetch())),
+      }
+    },
   })
 }
 

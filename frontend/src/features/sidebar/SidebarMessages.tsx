@@ -33,7 +33,8 @@ export function SidebarMessages({
   const { t } = useTranslation('sidebar')
   const { t: tc } = useTranslation('conversations')
   const label = useWorkspaceLabel()
-  const { pathname } = useLocation()
+  const { pathname, search } = useLocation()
+  const allMessages = paths.allMessages(workspace.slug)
   const slot = useArrangeSlot()
   const [collapsed, toggle] = useSectionCollapsed(scope, 'conversations')
   const [composing, setComposing] = useState(false)
@@ -69,7 +70,11 @@ export function SidebarMessages({
             />
           </div>
         )}
-        <Link className={rowClasses} to={paths.conversations(workspace.slug) + '?list=1'}>
+        <Link
+          className={rowClasses}
+          to={allMessages}
+          aria-current={pathname + search === allMessages ? 'page' : undefined}
+        >
           <MessagesSquare aria-hidden />
           <span className="flex-1">{t('allMessages')}</span>
           {waiting > 0 && <Count value={waiting} />}

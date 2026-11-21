@@ -31,9 +31,9 @@ import { ConversationsRuntime } from '@/features/conversations/ConversationsRunt
 import { PhotoDirectory } from '@/features/account/avatar/PhotoDirectory'
 import { withConversations } from '@/features/conversations/PaletteConversations'
 import { useSidebarContents } from '@/features/sidebar/navigation'
-import { useConversations } from '@/features/conversations/api'
 import { showsConversations } from '@/features/conversations/sidebar/groups'
 import { ConversationsSection } from '@/features/conversations/sidebar/ConversationsSection'
+import { useSidebarConversations } from '@/features/conversations/sidebar/useSidebarConversations'
 import { SidebarMessages } from '@/features/sidebar/SidebarMessages'
 import { CreateDestination, createWorkspaces } from '@/features/sidebar/CreateDestination'
 import type { CreateKind } from '@/features/sidebar/CreateDestination'
@@ -292,9 +292,7 @@ export function ShellLayout() {
     [sidebarCollapsed, setSidebarCollapsed],
   )
   useSidebarShortcut(!phone, toggleSidebar)
-  const personalConversations = useConversations(
-    solo && workspace?.kind === 'personal' ? workspace.id : undefined,
-  )
+  const soloConversations = useSidebarConversations(solo ? workspace : undefined, me.user.id)
   const conversationCommands = useConversationCommands(workspace)
   const toolWorkspace =
     (solo || workspace?.role !== 'guest' ? workspace : navigationWorkspace)?.slug ?? ''
@@ -344,7 +342,7 @@ export function ShellLayout() {
   const isPersonal = workspace.kind === 'personal'
   const guest = isGuest(workspace)
   const withConversations = solo
-    ? showsConversations(workspace, personalConversations.data)
+    ? showsConversations(workspace, soloConversations.data)
     : workspaces.some((w) => w.kind === 'company')
   const guestSidebar = isGuest(navigationWorkspace)
   const navWs = navigationWorkspace?.slug ?? ws
@@ -563,6 +561,7 @@ export function ShellLayout() {
             solo ? undefined : { items: contents.projects, complete: contents.complete }
           }
           workspace={workspace}
+          conversations={soloConversations.data}
           sections={withConversations ? SECTIONS : PERSONAL_SECTIONS}
           tools={toolEntries}
           toolsSettled={instance.isSuccess && projects.isSuccess}
@@ -606,7 +605,10 @@ export function ShellLayout() {
                   nav={nav}
                   conversations={
                     withConversations && solo ? (
-                      <ConversationsSection workspace={workspace} />
+                      <ConversationsSection
+                        workspace={workspace}
+                        conversations={soloConversations}
+                      />
                     ) : withConversations ? (
                       <SidebarMessages
                         contents={contents}

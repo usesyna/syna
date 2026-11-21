@@ -32,6 +32,100 @@ async def test_facts_require_current_access_to_fact_and_every_source(
     assert not (await inbox(world.editor))["facts"]
 
 
+async def test_approval_requires_the_version_the_reviewer_saw(world: World, db: AsyncSession):
+    await queue_reviews(world, world.general)
+    source = await imported(db, world.general, "Agreement", level_rank=0)
+    fact = await extracted(db, "Friday works", source)
+    item = f"/memory/items/{fact.id}"
+    review = f"/me/inbox/facts/{fact.id}/review"
+    [before] = (await inbox(world.editor))["facts"]
+    detail = await world.editor.client.get(item)
+    assert detail.json()["updated_at"] == before["updated_at"]
+
+    changed = await world.owner.client.patch(item, json={"body": "Monday works"})
+    assert changed.status_code == 200, changed.text
+    [after] = (await inbox(world.editor))["facts"]
+    assert after["updated_at"] != before["updated_at"]
+    assert after["updated_at"] == changed.json()["updated_at"]
+
+    missing_version = await world.editor.client.post(review, json={"decision": "approve"})
+    assert missing_version.status_code == 422
+    stale = await world.editor.client.post(
+        review, json={"decision": "approve", "expected_updated_at": before["updated_at"]}
+    )
+    assert stale.status_code == 409, stale.text
+    assert stale.json()["code"] == "memory.fact_changed"
+    assert (await world.viewer.client.get(item)).status_code == 404
+
+    payload = {"decision": "approve", "expected_updated_at": after["updated_at"]}
+    assert (await world.viewer.client.post(review, json=payload)).status_code == 404
+    approved = await world.editor.client.post(review, json=payload)
+    assert approved.status_code == 204, approved.text
+    visible = await world.viewer.client.get(item)
+    assert visible.json()["body"] == "Monday works"
+    assert not (await inbox(world.editor))["facts"]
+
+
+async def test_older_task_and_fact_labels_change_the_first_page_revision(
+    world: World, db: AsyncSession
+):
+    async def read_page(**params) -> dict:
+        response = await world.editor.client.get("/me/inbox", params={"limit": 1, **params})
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    await queue_reviews(world, world.general)
+    source = await imported(db, world.general, "Agreement", level_rank=0)
+    await extracted(db, "Older fact", source)
+    older = await create_database(world.owner, world.general, "Old database")
+    newer = await create_database(world.owner, world.other_general, "New database")
+    for table in (older, newer):
+        owner = await add_property(world.owner, table, "Owner", "person")
+        due = await add_property(world.owner, table, "Due", "date")
+        await create_row(
+            world.owner,
+            table,
+            "Due task",
+            values={owner["id"]: [str(world.editor.id)], due["id"]: "2000-01-01"},
+        )
+    first = await read_page()
+    second = await read_page(cursor=first["next_cursor"])
+    third = await read_page(cursor=second["next_cursor"])
+    assert second["tasks"][0]["database_title"] == "Old database"
+    assert third["facts"][0]["title"] == "Older fact"
+
+    database = await world.owner.client.patch(
+        f"/pages/{older['id']}", json={"title": "Renamed database"}
+    )
+    assert database.status_code == 200, database.text
+    refreshed = await read_page()
+    assert refreshed["tasks"] == first["tasks"]
+    assert refreshed["revision"] != first["revision"]
+    second = await read_page(cursor=refreshed["next_cursor"])
+    assert second["tasks"][0]["database_title"] == "Renamed database"
+
+    project = await world.owner.client.patch(
+        f"/projects/{world.general}", json={"name": "Renamed project"}
+    )
+    assert project.status_code == 200, project.text
+    renamed = await read_page()
+    assert renamed["tasks"] == first["tasks"]
+    assert renamed["revision"] != refreshed["revision"]
+    second = await read_page(cursor=renamed["next_cursor"])
+    third = await read_page(cursor=second["next_cursor"])
+    assert second["tasks"][0]["project_name"] == "Renamed project"
+    assert third["facts"][0]["project"] == "Renamed project"
+
+    # Renaming a level only changes the fact metadata, not any task or fact row.
+    levels = await world.owner.client.get(f"/workspaces/{world.acme}/levels")
+    level = next(level for level in levels.json() if level["name"] == third["facts"][0]["level"])
+    renamed_level = await world.owner.client.patch(
+        f"/workspaces/{world.acme}/levels/{level['id']}", json={"name": "Review level"}
+    )
+    assert renamed_level.status_code == 200, renamed_level.text
+    assert (await read_page())["revision"] != renamed["revision"]
+
+
 async def test_only_due_assigned_readable_rows(world: World, monkeypatch) -> None:
     table = await create_database(world.owner, world.general)
     person = await add_property(world.owner, table, "Owner", "person")

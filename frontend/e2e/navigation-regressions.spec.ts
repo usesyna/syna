@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { addMember, createWorkspace, signedIn, signInAdmin } from './support'
+import { ada, addMember, createWorkspace, signedIn, signInAdmin } from './support'
 
 test('a public channel favourite opens without waiting for sidebar conversations', async ({
   browser,
@@ -63,5 +63,83 @@ test('a public channel favourite opens without waiting for sidebar conversations
     }
   } finally {
     await context.close()
+  }
+})
+
+test('All messages includes ordinary channels from both spaces and Solo scopes direct messages', async ({
+  browser,
+  request,
+}) => {
+  await signInAdmin(request)
+  const first = await createWorkspace(request, 'First team', 'first-team')
+  const second = await createWorkspace(request, 'Second team', 'second-team')
+  async function channel(workspace: typeof first, name: string) {
+    const project = await request.post(`/api/v1/workspaces/${workspace.id}/projects`, {
+      data: { name: 'Team projects', default_level_rank: 10 },
+    })
+    expect(project.ok()).toBe(true)
+    const created = await request.post(`/api/v1/projects/${(await project.json()).id}/channels`, {
+      data: { name, show_in_all_workspaces: false },
+    })
+    expect(created.ok()).toBe(true)
+    return created.json()
+  }
+  const firstChannel = await channel(first, 'first-channel')
+  const secondChannel = await channel(second, 'second-channel')
+  const person = {
+    email: 'peer.navigation@example.com',
+    name: 'Navigation Peer',
+    password: 'a-navigation-passphrase',
+  }
+  await addMember(request, browser, first.id, person)
+  const adminContext = await signedIn(browser, ada)
+  const peerContext = await signedIn(browser, person)
+  try {
+    const me = (await (await request.get('/api/v1/auth/me')).json()).user.id
+    const dm = await peerContext.request.post(
+      `/api/v1/workspaces/${first.id}/direct-conversations`,
+      { data: { user_ids: [me] } },
+    )
+    expect(dm.ok()).toBe(true)
+    const direct = await dm.json()
+    const message = await peerContext.request.post(`/api/v1/conversations/${direct.id}/messages`, {
+      data: { body: 'Do you have time today?' },
+    })
+    expect(message.ok()).toBe(true)
+
+    const page = await adminContext.newPage()
+    await page.goto(`/w/${first.slug}`)
+    const sidebar = page.getByRole('complementary', { name: 'Workspace' })
+    await sidebar.getByRole('link', { name: /All messages/ }).click()
+    const main = page.getByRole('main')
+    await expect(main.getByRole('link', { name: /#first-channel/ })).toHaveAttribute(
+      'href',
+      `/w/${first.slug}/c/${firstChannel.id}`,
+    )
+    await expect(main.getByRole('link', { name: /#second-channel/ })).toHaveAttribute(
+      'href',
+      `/w/${second.slug}/c/${secondChannel.id}`,
+    )
+    await expect(main.getByRole('link', { name: /Navigation Peer/ })).toHaveCount(1)
+
+    await sidebar.getByRole('button', { name: /All workspaces/ }).click()
+    await page.getByRole('menuitemradio', { name: /Only First team/ }).click()
+    await expect(
+      sidebar.getByRole('link', { name: /Navigation Peer, 1 waiting for you/ }),
+    ).toBeVisible()
+    const conversations = sidebar.getByRole('button', { name: 'Conversations', exact: true })
+    await conversations.click()
+    await expect(sidebar.getByLabel('1 waiting for you', { exact: true })).toBeVisible()
+
+    await sidebar.getByRole('button', { name: /Switch workspace.*First team/ }).click()
+    await page.getByRole('menuitemradio', { name: /Only Second team/ }).click()
+    await expect(sidebar.getByRole('link', { name: 'second-channel' })).toBeVisible()
+    await expect(sidebar.getByRole('link', { name: /Navigation Peer/ })).toHaveCount(0)
+    await conversations.click()
+    await expect(conversations).toHaveAttribute('aria-expanded', 'false')
+    await expect(sidebar.getByLabel('1 waiting for you', { exact: true })).toHaveCount(0)
+  } finally {
+    await peerContext.close()
+    await adminContext.close()
   }
 })

@@ -4334,6 +4334,23 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/me/inbox/facts/{fact_id}/review': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /** Review Inbox Fact */
+    post: operations['review_inbox_fact']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/me/projects': {
     parameters: {
       query?: never
@@ -13670,6 +13687,11 @@ export interface components {
       /** Title */
       title: string
       /**
+       * Updated At
+       * Format: date-time
+       */
+      updated_at: string
+      /**
        * Workspace Id
        * Format: uuid
        */
@@ -13747,6 +13769,15 @@ export interface components {
        * Format: uuid
        */
       workspace_id: string
+    }
+    /** InboxReview */
+    InboxReview: {
+      decision: components['schemas']['ReviewDecision']
+      /**
+       * Expected Updated At
+       * Format: date-time
+       */
+      expected_updated_at: string
     }
     /** IncomingWebhookCreate */
     IncomingWebhookCreate: {
@@ -34671,6 +34702,75 @@ export interface operations {
       }
       /** @description Not signed in, or the credential is invalid or expired. */
       401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  review_inbox_fact: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        fact_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['InboxReview']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
         headers: {
           [name: string]: unknown
         }

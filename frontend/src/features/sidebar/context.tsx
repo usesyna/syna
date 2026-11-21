@@ -4,7 +4,6 @@ import { useTranslation } from 'react-i18next'
 import { errorMessage } from '@/api/errors'
 import type { Project, Workspace } from '@/api/hooks'
 import { useProjects } from '@/api/hooks'
-import { useConversations } from '@/features/conversations/api'
 import type { Conversation } from '@/features/conversations/api'
 import { conversationGroups } from '@/features/conversations/sidebar/groups'
 import type { ConversationGroup } from '@/features/conversations/sidebar/groups'
@@ -113,6 +112,7 @@ export function WithoutArrangement({ children }: { children: ReactNode }) {
 export function SidebarArrangementProvider({
   workspace,
   mixedProjects,
+  conversations,
   projectLabels,
   sections,
   tools,
@@ -124,6 +124,7 @@ export function SidebarArrangementProvider({
   workspace: Workspace
   projectLabels?: { id: string; name: string; workspaceName?: string; recent?: number }[]
   mixedProjects?: { items: Project[]; complete: boolean }
+  conversations: Conversation[] | undefined
   /** The sections this workspace has, in their default order. */
   sections: SectionKey[]
   /** The tool entries this person sees, in their default order. */
@@ -152,7 +153,6 @@ export function SidebarArrangementProvider({
       ? projectsQuery.data
       : undefined
   const hasConversations = !mixedProjects && sections.includes('conversations')
-  const conversationsQuery = useConversations(hasConversations ? workspace.id : undefined)
   const [message, setMessage] = useState('')
 
   const announce = useCallback((next: string) => {
@@ -162,8 +162,8 @@ export function SidebarArrangementProvider({
   }, [])
 
   const groups = useMemo(
-    () => (hasConversations ? conversationGroups(conversationsQuery.data, projectsQuery.data) : []),
-    [hasConversations, conversationsQuery.data, projectsQuery.data],
+    () => (hasConversations ? conversationGroups(conversations, projectsQuery.data) : []),
+    [hasConversations, conversations, projectsQuery.data],
   )
   const toolKeys = tools.map((tool) => tool.id).join(' ')
   const arrangement = useMemo(() => {
@@ -177,7 +177,7 @@ export function SidebarArrangementProvider({
           availableProjects &&
           sortedProjectIds(projectLabels ?? availableProjects, layout.project_sort),
         conversationGroups:
-          !hasConversations || conversationsQuery.data
+          !hasConversations || conversations
             ? groups.map((group) => ({
                 key: group.key,
                 ids: group.conversations.map((item) => item.id),
@@ -199,7 +199,7 @@ export function SidebarArrangementProvider({
     projectLabels,
     hasConversations,
     workspace.kind,
-    conversationsQuery.data,
+    conversations,
     groups,
   ])
 
@@ -244,7 +244,7 @@ export function SidebarArrangementProvider({
       canDrag: canDrag && customisable && ready,
       tools: byId(tools),
       projects: byId(availableProjects),
-      conversations: byId(conversationsQuery.data),
+      conversations: byId(conversations),
       groups,
       place: (kind, list, key, placement, name) => {
         commit(moveEntry(base, kind, list.order, key, placement))
@@ -302,7 +302,7 @@ export function SidebarArrangementProvider({
     ready,
     tools,
     availableProjects,
-    conversationsQuery.data,
+    conversations,
     groups,
     commit,
     announce,

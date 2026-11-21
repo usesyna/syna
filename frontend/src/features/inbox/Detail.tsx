@@ -17,18 +17,23 @@ import { postMessage, conversationKeys } from '@/features/conversations/api'
 import { dueDay } from '@/features/home/feed'
 import { WorkspaceMark } from '@/features/home/WorkspaceMark'
 import { useShortcuts } from '@/features/memories/keys'
-import { useMemoryItem } from '@/features/memories/api'
+import type { useMemoryItem } from '@/features/memories/api'
 import { useWorkspaceLabel } from '@/features/shell/workspaceLabel'
 import { formatDate, formatRelative } from '@/lib/format'
 import { paths } from '@/lib/paths'
 import { useToast } from '@/lib/toast'
 import type { Entry } from './feed'
 
-function Fact({ entry }: { entry: Entry & { kind: 'review' } }) {
+function Fact({
+  entry,
+  query,
+}: {
+  entry: Entry & { kind: 'review' }
+  query: ReturnType<typeof useMemoryItem>
+}) {
   const { t } = useTranslation('inbox')
   const { t: common } = useTranslation()
   const label = useWorkspaceLabel()
-  const query = useMemoryItem(entry.id)
   if (query.isError) return <LoadError error={query.error} onRetry={() => void query.refetch()} />
   if (!query.data) return <ListLoading rows={2} />
   const fact = query.data
@@ -38,7 +43,7 @@ function Fact({ entry }: { entry: Entry & { kind: 'review' } }) {
       <div className="mt-5 grid items-start gap-4 xl:grid-cols-2">
         <div>
           <h3 className="text-xs font-semibold text-fg-muted">{t('fact')}</h3>
-          <p className="my-2 whitespace-pre-wrap break-words">{fact.body || entry.title}</p>
+          <p className="my-2 whitespace-pre-wrap break-words">{fact.body || fact.title}</p>
           {fact.origin === 'auto' && <AutoExtractedBadge />}
         </div>
         {fact.evidence.map((source) => (
@@ -161,12 +166,14 @@ export function Detail({
   title,
   replyBody,
   setReplyBody,
+  factQuery,
   children,
 }: {
   entry: Entry
   title: string
   replyBody: string
   setReplyBody: (body: string) => void
+  factQuery: ReturnType<typeof useMemoryItem>
   children: React.ReactNode
 }) {
   const { t, i18n } = useTranslation('inbox')
@@ -183,7 +190,7 @@ export function Detail({
       <h2 className="mt-2 text-balance font-display text-2xl font-semibold">
         {entry.kind === 'review' ? t('tabs.review') : title}
       </h2>
-      {entry.kind === 'review' && <Fact entry={entry} />}
+      {entry.kind === 'review' && <Fact entry={entry} query={factQuery} />}
       {entry.kind === 'people' && <Reply entry={entry} body={replyBody} setBody={setReplyBody} />}
       {entry.kind === 'task' && (
         <dl className="mt-5 grid grid-cols-[auto_1fr] gap-x-5 gap-y-2 text-sm">

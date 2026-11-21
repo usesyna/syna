@@ -44,7 +44,7 @@ import { useArrangeSlot } from '@/features/sidebar/slot'
 import { useSortable } from '@/features/sidebar/sortable'
 import { useSectionCollapsed } from '@/features/sidebar/collapsed'
 import { SectionToggle } from '@/features/sidebar/SectionToggle'
-import { useBrowseChannels, useConversations } from '../api'
+import { useBrowseChannels } from '../api'
 import type { Conversation } from '../api'
 import { draftKey, useDrafts } from '../composer/drafts'
 import { HomeWorkspaceTag, homeWorkspaceOf } from '../home'
@@ -59,18 +59,24 @@ import { prefetchTimeline } from '../view/useTimeline'
 import { ConversationViews } from './ConversationViews'
 import { LOOSE_GROUP, conversationGroups, unreadOf } from './groups'
 import type { ConversationGroup } from './groups'
+import type { useSidebarConversations } from './useSidebarConversations'
 
 const ghostOnCanvas = 'hover:not-disabled:bg-glass-hover active:not-disabled:bg-glass-active'
 
 export { unreadOf }
 
 /** The conversations of the workspace in the sidebar: channels by project, then direct ones. */
-export function ConversationsSection({ workspace }: { workspace: Workspace }) {
+export function ConversationsSection({
+  workspace,
+  conversations,
+}: {
+  workspace: Workspace
+  conversations: ReturnType<typeof useSidebarConversations>
+}) {
   const { t } = useTranslation('conversations')
   const { t: tSidebar } = useTranslation('sidebar')
   const { pathname } = useLocation()
   const people = usePeopleDirectory()
-  const conversations = useConversations(workspace.id)
   const projects = useProjects(workspace.id).data
   const levels = useLevels(workspace.id).data
   const sections = useCollapsedSections(people.me)
