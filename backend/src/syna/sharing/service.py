@@ -151,6 +151,9 @@ def _refusal(found: PageAccess, workspace: Workspace) -> ApiError | None:
 
 async def ensure_can_publish(session: AsyncSession, found: PageAccess) -> Workspace:
     workspace = await session.get_one(Workspace, found.page.workspace_id)
+    # An inserted answer carries its sources too: it is refused as an answer first.
+    if found.page.has_inserted_answer:
+        raise _answer_conflict()
     if await session.scalar(select(dependencies.has_inputs(found.page.id))):
         raise _forbidden(
             "public_link.source_audience",

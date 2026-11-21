@@ -68,7 +68,10 @@ def _visible(principal: Principal, workspace_id: uuid.UUID) -> Select:
 
 
 async def _audited_template(
-    session: AsyncSession, principal: Principal, workspace_id: uuid.UUID
+    session: AsyncSession,
+    principal: Principal,
+    workspace_id: uuid.UUID,
+    _include_deleted: bool = False,
 ) -> ColumnElement[bool]:
     visible_ids = _visible(principal, workspace_id).with_only_columns(cast(PageTemplate.id, Text))
     return AuditEvent.target_id.in_(visible_ids)

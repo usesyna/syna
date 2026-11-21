@@ -246,7 +246,7 @@ export function ShellLayout() {
   const [gallery, setGallery] = useState<GalleryRequest | null>(null)
   const openGallery = useCallback<OpenGallery>((kind, project, parent) => {
     requestAnimationFrame(() => setGallery({ kind, project, parent }))
-  }, [])
+  }, [setGallery])
   const pageValue = useMemo<ShellPageValue | null>(
     () =>
       workspace

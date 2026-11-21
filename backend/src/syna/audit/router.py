@@ -155,6 +155,9 @@ async def _event_page(
     session: AsyncSession,
     in_log: ColumnElement[bool],
     filters: AuditFilters,
+    *,
+    reader: Principal | None = None,
+    workspace_id: uuid.UUID | None = None,
 ) -> AuditPage:
     order = tuple_(AuditEvent.created_at, AuditEvent.id)
     stmt = select(AuditEvent, User.name, User.email).outerjoin(
@@ -231,7 +234,7 @@ async def list_events(
         in_log = await _workspace_log(session, reader, workspace_id, include_deleted=True)
     else:
         in_log = AuditEvent.workspace_id == workspace_id
-    return await _event_page(session, in_log, filters)
+    return await _event_page(session, in_log, filters, reader=reader, workspace_id=workspace_id)
 
 
 @router.get("/mcp/activity", responses=responses(422))

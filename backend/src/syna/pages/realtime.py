@@ -1290,7 +1290,6 @@ async def _frame_access(room: Room, connection: Connection, token: str | None):
     # Under the room lock first: a store of this room locks the row after it, and commits
     # its new version before updating the room in memory.
     async with room.lock, SessionLocal() as session:
-        await connection.checked.wait()
         principal = await principal_from_session_token(session, token) if token else None
         if principal is None or principal.user_id != connection.user_id:
             raise _Denied(CLOSE_UNAUTHENTICATED)

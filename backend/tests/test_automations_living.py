@@ -279,7 +279,8 @@ async def test_source_tenancy_gates_blocks_mirrors_answers_and_archives(
     await db.commit()
     archive = await build(await request_export(world.owner, world.acme, project_id=world.general))
     with await download(world.owner, archive) as zip_file:
-        assert any(
+        # Exports leave generated blocks out (``exports.service._without_generated``).
+        assert not any(
             b"Everything is on track." in zip_file.read(path)
             for path in zip_file.namelist()
             if path.endswith(".md")

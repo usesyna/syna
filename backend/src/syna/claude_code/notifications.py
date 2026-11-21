@@ -25,6 +25,11 @@ TASK_REPORT = "claude_code_task_report"
 class _TaskReportSource:
     name = TASK_REPORT
 
+    def tenancy(self) -> Select:
+        return select(ClaudeCodeTaskReport.id, Page.workspace_id, Page.project_id).join(
+            Page, Page.id == ClaudeCodeTaskReport.tracker_id
+        )
+
     def readable(self, principal: Principal, workspace_id: uuid.UUID | None) -> Select:
         reader = Reader(principal)
         row = aliased(Page)

@@ -25,7 +25,12 @@ from syna.permissions import Principal, ProjectAccess
 from syna.workspaces.models import Project, Role
 
 
-async def _legacy_rule_audit(session: AsyncSession, principal: Principal, workspace_id: uuid.UUID):
+async def _legacy_rule_audit(
+    session: AsyncSession,
+    principal: Principal,
+    workspace_id: uuid.UUID,
+    _include_deleted: bool = False,
+):
     # Earlier preset creation events named only the project. The immutable entry
     # can be shown when its rule still identifies a database the reader can open.
     scope = permissions.access_scope(principal, workspace_id=workspace_id).cte("preset_rule_scope")

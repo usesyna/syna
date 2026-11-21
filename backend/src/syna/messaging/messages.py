@@ -226,13 +226,43 @@ async def withheld(
     if reader is CHECKED:
         return set()
     if isinstance(reader, Principal):
-        return set(
-            await session.scalars(
-                select(Message.id).where(
-                    Message.id.in_([message.id for message in answers]), ~answer_visible(reader)
+        hidden = (
+            set(
+                await session.scalars(
+                    select(Message.id).where(
+                        Message.id.in_([message.id for message in answers]),
+                        ~answer_visible(reader),
+                    )
                 )
             )
+            if answers
+            else set()
         )
+        # Messages a rule wrote from items follow those items, as for answers.
+        derived_inputs: dict[uuid.UUID, set[uuid.UUID]] = {}
+        for message in messages:
+            if message.deleted_at is not None or "input_ids" not in (message.integration or {}):
+                continue
+            ids = message.integration["input_ids"]
+            if ids is None:
+                hidden.add(message.id)
+            else:
+                derived_inputs[message.id] = {uuid.UUID(item_id) for item_id in ids}
+        if derived_inputs:
+            from syna.memory.access import ReferenceState, resolve_references
+
+            references = await resolve_references(
+                session, reader, set().union(*derived_inputs.values())
+            )
+            readable = {
+                item_id
+                for item_id, reference in references.items()
+                if reference.state is ReferenceState.AVAILABLE
+            }
+            hidden |= {
+                message_id for message_id, ids in derived_inputs.items() if not ids <= readable
+            }
+        return hidden
     rows = (
         (
             await session.execute(

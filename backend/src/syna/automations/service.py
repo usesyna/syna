@@ -170,7 +170,7 @@ async def get_rule(
     return RuleAccess(rule, can_edit)
 
 
-async def _audited_rule(session, principal, workspace_id):
+async def _audited_rule(session, principal, workspace_id, _include_deleted=False):
     scope = permissions.access_scope(principal, workspace_id=workspace_id).cte()
     page_ids = select(Page.id).join(
         scope,

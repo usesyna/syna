@@ -66,7 +66,6 @@ from syna.messaging.access import active_conversation
 from syna.messaging.integration_models import Bot, BotDelivery, BotDeliveryStatus, ConversationBot
 from syna.messaging.integration_schemas import BotDeliveryOut, BotEventsOut
 from syna.messaging.models import Conversation, Message
-from syna.messaging.models import Message
 from syna.messaging.references import filter_message_payload
 from syna.realtime import Recipients
 from syna.realtime.publishing import on_forget, on_publish

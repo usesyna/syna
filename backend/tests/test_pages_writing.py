@@ -598,9 +598,17 @@ async def test_inserted_answer_without_citations_blocks_publication(
         f"/pages/{public_root['id']}/duplicate", json={"include_subpages": include_memory}
     )
     assert copied.status_code == 201, copied.text
-    assert (await preview(owner, copied.json()["id"], expect=409, include_subpages=include_memory))[
-        "code"
-    ] == "public_link.answer_blocks"
+    # A copied parent depends on its original (``pages.dependencies.inherit``): it is refused
+    # for that before its subpages' answers are looked at.
+    copy_refused = await preview(
+        owner,
+        copied.json()["id"],
+        expect=403 if include_memory else 409,
+        include_subpages=include_memory,
+    )
+    assert copy_refused["code"] == (
+        "public_link.source_audience" if include_memory else "public_link.answer_blocks"
+    )
     restored = await owner.client.post(f"{url}/revisions/{inserted['id']}/restore")
     assert restored.status_code == 201, restored.text
     assert "Uncited answer marker." in (await owner.client.get(f"{url}/content")).json()["text"]
@@ -1153,11 +1161,14 @@ async def test_migrate_legacy_answers_and_keep_nested_blocks(world, db):
     document.replace_content(changed, saved.content_json)
     author = RevisionChangeAuthor(name=None, agent=None, at=datetime.now(UTC))
 
-    async def history():
-        yield changed.get_update(), author
-
-    changes = await revisions.compare(
-        saved.state, changed.get_update(), history=history(), final_author=author, can_restore=True
+    changes = revisions.compare(
+        saved.state,
+        changed.get_update(),
+        old_version=saved.version,
+        new_version=saved.version + 1,
+        history=[(saved.version + 1, changed.get_update(), author)],
+        final_author=author,
+        can_restore=True,
     )
     entry = next(entry for entry in changes if entry.id == original_child)
     assert (entry.kind, entry.can_restore, entry.after.text) == ("changed", True, "Changed note")

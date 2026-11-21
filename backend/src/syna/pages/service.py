@@ -1910,6 +1910,7 @@ async def keep_writing_version(
         page_version=version,
         level_rank=page.level_rank,
         user_id=user_id,
+        content_author_id=user_id,
         agent=agent,
     )
 

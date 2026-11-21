@@ -5,7 +5,7 @@ import json
 import uuid
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import Uuid, delete, func, null, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, permissions, realtime, weblinks
@@ -516,6 +516,10 @@ class PrivacyNoticeSource:
     """A personal Inbox notice scoped to the workspace. It carries no page reference."""
 
     name = "page_privacy"
+
+    def tenancy(self):
+        # The notice is about its workspace: no project holds it.
+        return select(Workspace.id, Workspace.id, null().cast(Uuid))
 
     def readable(self, principal, workspace_id):
         return permissions.workspace_scope(principal, workspace_id=workspace_id).with_only_columns(
