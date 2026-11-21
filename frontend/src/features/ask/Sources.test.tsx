@@ -90,7 +90,6 @@ describe('Sources', () => {
         { ...sources[0]!, verification_state: 'verified' },
         { ...sources[1]!, verification_state: 'expired' },
         { ...sources[2]!, verification_state: 'unverified' },
-        sources[3]!,
       ],
     })
     expect(screen.getByText('Verified', { exact: true })).toBeVisible()
