@@ -49,6 +49,7 @@
     "action_other": "Approve {{count}} safe",
     "title_one": "Approve {{count}} fact?",
     "title_other": "Approve {{count}} facts?",
+    "none": "No selected facts are still eligible",
     "body": "Only the facts whose sources you can all read and that haven't changed since are included. Anything else stays here for a closer look.",
     "confirm_one": "Approve {{count}}",
     "confirm_other": "Approve {{count}}",

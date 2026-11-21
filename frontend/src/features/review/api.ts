@@ -70,6 +70,16 @@ export function isSafeToBulkApprove(entry: ReviewEntry): boolean {
   )
 }
 
+export function currentSafeSelection(
+  selection: ReviewEntry[],
+  queue: ReviewEntry[],
+): ReviewEntry[] {
+  const eligible = new Map(
+    queue.filter(isSafeToBulkApprove).map(({ item }) => [item.id, item.review_revision]),
+  )
+  return selection.filter(({ item }) => eligible.get(item.id) === item.review_revision)
+}
+
 /** Sends one decision. Edits of the text go with an approval. */
 export async function sendDecision(entry: ReviewEntry, decision: Decision, edit?: ReviewEdit) {
   if (decision === 'approve' || decision === 'reject') {
@@ -101,6 +111,7 @@ export async function approveAll(entries: ReviewEntry[]) {
   return unwrap(
     api.POST('/api/v1/memory/review/decisions', {
       body: {
+        safe_only: true,
         decisions: entries.map((entry) => ({
           item_id: entry.item.id,
           decision: 'approve' as const,

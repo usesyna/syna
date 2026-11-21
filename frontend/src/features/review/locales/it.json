@@ -49,6 +49,7 @@
     "action_other": "Approva i {{count}} sicuri",
     "title_one": "Approvare {{count}} fatto?",
     "title_other": "Approvare {{count}} fatti?",
+    "none": "Nessun fatto selezionato è ancora idoneo",
     "body": "Sono inclusi solo i fatti di cui puoi leggere tutte le fonti e che da allora non sono cambiate. Gli altri restano qui per uno sguardo più attento.",
     "confirm_one": "Approva {{count}}",
     "confirm_other": "Approva {{count}}",

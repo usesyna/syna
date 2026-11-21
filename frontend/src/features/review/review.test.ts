@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { approveAll, isSafeToBulkApprove, sendDecision } from './api'
+import { approveAll, currentSafeSelection, isSafeToBulkApprove, sendDecision } from './api'
 import type { ReviewEntry } from './api'
 import { highlight, keywords } from './highlight'
 
@@ -83,8 +83,38 @@ describe('approval requests', () => {
         title: 'Corrected',
         body: 'New body',
       },
-      { decisions: [{ item_id: 'fact-id', decision: 'approve', review_revision: 'current' }] },
+      {
+        safe_only: true,
+        decisions: [{ item_id: 'fact-id', decision: 'approve', review_revision: 'current' }],
+      },
     ])
+  })
+})
+
+describe('currentSafeSelection', () => {
+  it('keeps only original facts that are still pending, safe and at the same revision', () => {
+    function namedFact(id: string) {
+      const fact = entry([{}])
+      fact.item.id = id
+      return fact
+    }
+    const rejected = namedFact('rejected')
+    const missing = namedFact('missing')
+    const stale = namedFact('stale')
+    const unsafe = namedFact('unsafe')
+    const unchanged = namedFact('unchanged')
+    const added = namedFact('added')
+    const current = [
+      { ...rejected, item: { ...rejected.item, review_status: 'rejected' as const } },
+      { ...stale, item: { ...stale.item, review_revision: 'new' } },
+      { ...unsafe, item: { ...unsafe.item, evidence_changed: true } },
+      unchanged,
+      added,
+    ]
+    expect(currentSafeSelection([rejected, missing, stale, unsafe, unchanged], current)).toEqual([
+      unchanged,
+    ])
+    expect(currentSafeSelection([rejected], current)).toEqual([])
   })
 })
 

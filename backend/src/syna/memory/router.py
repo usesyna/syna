@@ -510,6 +510,7 @@ async def review_memory_facts(
                     decision.item_id,
                     decision.decision,
                     review_revision=decision.review_revision,
+                    safe_only=payload.safe_only,
                     **decision.model_dump(include={"title", "body"}, exclude_unset=True),
                 )
         except HTTPException as exc:

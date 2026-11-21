@@ -16,9 +16,10 @@ from .conftest import Api, World
 from .migration_support import run_migration
 from .test_memory_api import extracted, get, note, queue_reviews, status_of
 
-REVISION = "9767ee78e747"
-PREVIOUS = "be6e6f13dae8"
-FOLLOWUP = "64caded51bf3"
+REVISION = "a5b1cf20e6d9"
+LEGACY_REVISION = "be6e6f13dae8"
+HEAD = "64caded51bf3"
+BASE = "1a8e679fd821"
 
 
 async def test_repair_reconstructs_legacy_fact_review_and_can_be_downgraded(
@@ -113,27 +114,43 @@ async def test_repair_reconstructs_legacy_fact_review_and_can_be_downgraded(
     denied = await token_client.post(review_url, json=decision)
     assert denied.status_code == 403
     assert denied.json()["code"] == "fact.self_review"
-    assert independently_approved.review_status is ReviewStatus.APPROVED
+    assert independently_approved.review_status is ReviewStatus.PENDING
     assert independently_approved.verified is False
     assert independently_approved.fact_text_authors["title"] == {"user_id": str(world.owner.id)}
-    assert human_verified.review_status is ReviewStatus.APPROVED
-    assert human_verified.verified
-    assert human_verified.verified_by_id == world.admin.id
+    assert human_verified.review_status is ReviewStatus.PENDING
+    assert not human_verified.verified
+    assert human_verified.verified_by_id is None
     assert self_approved.review_status is ReviewStatus.PENDING
-    assert auto.review_status is ReviewStatus.APPROVED
+    assert auto.review_status is ReviewStatus.PENDING
     assert not auto.verified
     await db.commit()
 
     approved = await world.admin.client.post(review_url, json=decision)
     assert approved.status_code == 200, approved.text
     await run_migration(REVISION, downgrade=True)
-    restored = await db.get(MemoryItem, fact_ids[0], populate_existing=True)
-    assert restored.origin is FactOrigin.MANUAL
-    assert restored.created_by_token_id is None
-    assert restored.review_status is ReviewStatus.APPROVED
-    assert restored.verified
-    assert restored.verified_by_id == world.editor.id
-    changed = await db.get(MemoryItem, fact_ids[1], populate_existing=True)
+    restored = (
+        await db.execute(
+            select(
+                MemoryItem.origin,
+                MemoryItem.created_by_token_id,
+                MemoryItem.review_status,
+                MemoryItem.verified,
+                MemoryItem.verified_by_id,
+            ).where(MemoryItem.id == fact_ids[0])
+        )
+    ).one()
+    assert restored.origin is FactOrigin.AUTO
+    assert restored.created_by_token_id == token_id
+    assert restored.review_status is ReviewStatus.PENDING
+    assert not restored.verified
+    assert restored.verified_by_id is None
+    changed = (
+        await db.execute(
+            select(MemoryItem.review_status, MemoryItem.fact_text_authors).where(
+                MemoryItem.id == fact_ids[1]
+            )
+        )
+    ).one()
     assert changed.review_status is ReviewStatus.APPROVED
     assert changed.fact_text_authors == authors
     await db.commit()
@@ -158,62 +175,147 @@ def token_event(
     )
 
 
-async def run_legacy_repairs() -> None:
-    await run_migration(FOLLOWUP, downgrade=True)
-    await run_migration(PREVIOUS, downgrade=True)
+async def run_consolidated_repair() -> None:
     await run_migration(REVISION, downgrade=True)
     await run_migration(REVISION)
-    await run_migration(PREVIOUS)
-    await run_migration(FOLLOWUP)
 
 
-async def test_upgrade_from_previous_revision_reopens_a_fact_after_token_rejection(
-    api: Api, world: World, db: AsyncSession
+async def install_legacy_schema(db: AsyncSession, *, published: bool) -> None:
+    """The two layouts that were recorded under the same Alembic revision."""
+    await db.execute(text("CREATE SEQUENCE recent_changes_seq AS bigint"))
+    await db.execute(
+        text(
+            """
+            CREATE TABLE recent_changes_feed (
+                singleton boolean PRIMARY KEY DEFAULT true CHECK (singleton),
+                generation text NOT NULL DEFAULT replace(gen_random_uuid()::text, '-', '')
+            )
+            """
+        )
+    )
+    await db.execute(text("INSERT INTO recent_changes_feed DEFAULT VALUES"))
+    recovery_tables = ["fact_review_backfill"]
+    if not published:
+        recovery_tables.append("fact_review_followup_backfill")
+    for table in recovery_tables:
+        await db.execute(
+            text(
+                f"""
+                CREATE TABLE {table} (
+                    item_id uuid PRIMARY KEY REFERENCES memory_items (id) ON DELETE CASCADE,
+                    previous jsonb NOT NULL,
+                    repaired_at timestamptz NOT NULL
+                )
+                """
+            )
+        )
+    if published:
+        await db.execute(
+            text(
+                "ALTER TABLE memory_items ADD COLUMN "
+                "evidence_needs_confirmation boolean NOT NULL DEFAULT false"
+            )
+        )
+    function = "publish_recent_change" if published else "stamp_recent_change"
+    await db.execute(
+        text(
+            f"CREATE FUNCTION {function}() RETURNS trigger LANGUAGE plpgsql AS $$ "
+            "BEGIN RETURN NULL; END $$"
+        )
+    )
+    for table in ("memory_items", "pages", "whiteboards"):
+        await db.execute(
+            text(
+                f"ALTER TABLE {table} ADD COLUMN change_seq bigint, "
+                "ADD COLUMN created_change_seq bigint"
+            )
+        )
+        await db.execute(text(f"CREATE INDEX ix_{table}_change_seq ON {table} (change_seq)"))
+        if published:
+            await db.execute(text(f"ALTER TABLE {table} ADD COLUMN change_at timestamptz"))
+        commands = [("stamp_recent_change", "INSERT")]
+        if published:
+            commands.append(("stamp_recent_change_update", "UPDATE OF updated_at"))
+        else:
+            commands = [("stamp_recent_change", "INSERT OR UPDATE OF updated_at")]
+        for trigger, event in commands:
+            await db.execute(
+                text(
+                    f"CREATE CONSTRAINT TRIGGER {trigger} AFTER {event} ON {table} "
+                    f"DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION {function}()"
+                )
+            )
+
+
+@pytest.mark.parametrize("published", [False, True], ids=["recovery-table", "baf217f0"])
+async def test_upgrade_reconciles_both_layouts_of_the_previous_revision(
+    api: Api, world: World, db: AsyncSession, published: bool
 ) -> None:
-    token, _ = await api.token(world.editor)
+    _, credential = await api.token(world.editor)
     source_data = await note(world.editor, world.general, "Evidence", level_rank=0)
     source = await db.get_one(MemoryItem, uuid.UUID(source_data["id"]))
     fact = await extracted(db, "Fact from evidence", source)
-    url = f"/memory/items/{fact.id}"
-
-    rejected = await token.post(f"{url}/review", json={"decision": "reject"})
-    assert rejected.status_code == 200, rejected.text
-    approved = await world.admin.client.post(
-        f"{url}/review",
-        json={"decision": "approve", "review_revision": rejected.json()["review_revision"]},
-    )
-    assert approved.status_code == 200, approved.text
+    fact_id, pin_hash = fact.id, source.content_hash
+    url = f"/memory/items/{fact_id}"
+    verified = await world.admin.client.put(f"{url}/verified", json={"verified": True})
+    assert verified.status_code == 200, verified.text
+    await db.refresh(fact)
+    fact.verified = False
+    fact.verified_by_id = None
+    fact.verified_at = None
+    token_event(db, fact, world, uuid.UUID(credential["id"]), "unverify")
+    await db.commit()
     verified = await world.admin.client.put(f"{url}/verified", json={"verified": True})
     assert verified.status_code == 200, verified.text
     assert verified.json()["verified"]
-    assert not verified.json()["evidence_changed"]
-    assert await status_of(world.viewer, fact.id) == 200
+    assert await status_of(world.viewer, fact_id) == 200
 
     config = alembic_config()
-    await asyncio.to_thread(command.downgrade, config, PREVIOUS)
+    await asyncio.to_thread(command.downgrade, config, BASE)
     try:
-        assert await db.scalar(text("SELECT version_num FROM alembic_version")) == PREVIOUS
-        assert (
-            await db.scalar(
+        await asyncio.to_thread(command.upgrade, config, LEGACY_REVISION)
+        await install_legacy_schema(db, published=published)
+        if not published:
+            await db.execute(
                 text(
-                    "SELECT count(*) FROM information_schema.columns "
-                    "WHERE table_schema = 'public' AND table_name = 'memory_items' "
-                    "AND column_name IN "
-                    "('evidence_needs_confirmation', 'change_at', 'created_change_at')"
-                )
+                    """
+                    INSERT INTO fact_review_followup_backfill (item_id, previous, repaired_at)
+                    SELECT fact_id, jsonb_build_object(
+                        'evidence_hashes', jsonb_build_object(id, content_hash)
+                    ), now()
+                    FROM memory_fact_evidence WHERE fact_id = :id
+                    """
+                ),
+                {"id": fact_id},
             )
-            == 0
-        )
+            await db.execute(
+                text("UPDATE memory_fact_evidence SET content_hash = '' WHERE fact_id = :id"),
+                {"id": fact_id},
+            )
+        else:
+            await db.execute(
+                text(
+                    """
+                    UPDATE memory_items
+                    SET change_seq = nextval('recent_changes_seq'),
+                        created_change_seq = currval('recent_changes_seq'),
+                        change_at = clock_timestamp()
+                    WHERE id = (SELECT source_id FROM memory_fact_evidence WHERE fact_id = :id)
+                    """
+                ),
+                {"id": fact_id},
+            )
+        await db.commit()
     finally:
         await db.rollback()
         await asyncio.to_thread(command.upgrade, config, "head")
 
-    assert await db.scalar(text("SELECT version_num FROM alembic_version")) == FOLLOWUP
+    assert await db.scalar(text("SELECT version_num FROM alembic_version")) == HEAD
     await db.refresh(fact)
     assert fact.change_at is not None
     assert fact.evidence_needs_confirmation
-    assert await status_of(world.viewer, fact.id) == 404
-    reopened = await get(world.admin, fact.id)
+    assert await status_of(world.viewer, fact_id) == 404
+    reopened = await get(world.admin, fact_id)
     assert (reopened["review_status"], reopened["verified"], reopened["evidence_changed"]) == (
         "pending",
         False,
@@ -221,6 +323,14 @@ async def test_upgrade_from_previous_revision_reopens_a_fact_after_token_rejecti
     )
     assert (reopened["verified_by_id"], reopened["verified_at"]) == (None, None)
     assert [link["changed"] for link in reopened["evidence"]] == [False]
+    assert (
+        await db.scalar(select(FactEvidence.content_hash).where(FactEvidence.fact_id == fact_id))
+        == pin_hash
+    )
+    if published:
+        await db.refresh(source)
+        assert source.created_change_at == source.change_at
+        assert source.change_seq < fact.change_seq
 
 
 async def test_repair_checks_text_authorship_at_approval_time(
@@ -245,7 +355,7 @@ async def test_repair_checks_text_authorship_at_approval_time(
     item.fact_text_authors = {}
     await db.commit()
 
-    await run_legacy_repairs()
+    await run_consolidated_repair()
 
     assert await status_of(world.viewer, item.id) == 404
     repaired = await get(world.admin, item.id)
@@ -288,7 +398,7 @@ async def test_earlier_browser_verification_does_not_preserve_later_token_approv
     token_event(db, fact, world, uuid.UUID(reviewer["id"]), "approve", edited=[])
     await db.commit()
 
-    await run_legacy_repairs()
+    await run_consolidated_repair()
 
     assert await status_of(world.viewer, fact.id) == 404
     repaired = await get(world.admin, fact.id)
@@ -334,7 +444,7 @@ async def test_reopening_a_token_verified_fact_preserves_its_stale_evidence_pin(
     assert pin.content_hash == original_hash
     await db.commit()
 
-    await run_legacy_repairs()
+    await run_consolidated_repair()
 
     assert await status_of(world.viewer, derived.id) == 404
     repaired = await get(world.admin, derived.id)
@@ -385,12 +495,12 @@ async def test_downgrade_keeps_pending_review_and_evidence_hash_after_a_label_ed
     token_event(db, derived, world, uuid.UUID(credential["id"]), "verify")
     await db.commit()
 
-    await run_legacy_repairs()
+    await run_consolidated_repair()
     edited = await world.admin.client.patch(f"/memory/items/{fact_id}", json={"labels": ["legacy"]})
     assert edited.status_code == 200, edited.text
     assert edited.json()["review_status"] == "pending"
 
-    await run_migration(FOLLOWUP, downgrade=True)
+    await run_migration(REVISION, downgrade=True)
     try:
         result = await db.execute(
             text(
@@ -407,7 +517,7 @@ async def test_downgrade_keeps_pending_review_and_evidence_hash_after_a_label_ed
         assert result.one() == ("pending", False, None, None, True, ["legacy"], pinned_hash)
     finally:
         await db.rollback()
-        await run_migration(FOLLOWUP)
+        await run_migration(REVISION)
 
 
 @pytest.mark.parametrize(
@@ -463,10 +573,10 @@ async def test_historical_review_reopens_facts_with_successful_token_mutations(
     )
     assert confirmed.status_code == 200, confirmed.text
     await db.refresh(unaffected)
-    unaffected_before = (unaffected.updated_at, unaffected.change_seq, unaffected.verified_at)
+    unaffected_before = (unaffected.updated_at, unaffected.verified_at)
     await db.commit()
 
-    await run_legacy_repairs()
+    await run_consolidated_repair()
 
     await db.refresh(fact)
     assert fact.review_status is (ReviewStatus.PENDING if reopened else status)
@@ -477,8 +587,4 @@ async def test_historical_review_reopens_facts_with_successful_token_mutations(
     assert unaffected.review_status is ReviewStatus.APPROVED
     assert unaffected.verified
     assert not unaffected.evidence_changed
-    assert (
-        unaffected.updated_at,
-        unaffected.change_seq,
-        unaffected.verified_at,
-    ) == unaffected_before
+    assert (unaffected.updated_at, unaffected.verified_at) == unaffected_before

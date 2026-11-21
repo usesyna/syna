@@ -23966,6 +23966,11 @@
             "minItems": 1,
             "title": "Decisions",
             "type": "array"
+          },
+          "safe_only": {
+            "description": "Only approve pending facts with readable, unchanged evidence and no reports.",
+            "title": "Safe Only",
+            "type": "boolean"
           }
         },
         "required": [

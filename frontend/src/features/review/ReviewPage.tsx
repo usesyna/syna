@@ -50,6 +50,7 @@ import { paths } from '@/lib/paths'
 import { useToast } from '@/lib/toast'
 import {
   approveAll,
+  currentSafeSelection,
   isPendingFact,
   isSafeToBulkApprove,
   reviewKeys,
@@ -71,6 +72,7 @@ interface Pending {
 
 export function ReviewPage() {
   const { t } = useTranslation('review')
+  const { t: tCommon } = useTranslation()
   const workspace = useCurrentWorkspace()
   const scope = useProjectScope()
   const writable = useWritableProjects(workspace)
@@ -96,6 +98,7 @@ export function ReviewPage() {
   const current = open.find((entry) => entry.item.id === currentId) ?? open[0]
   const position = current ? open.indexOf(current) : -1
   const safe = open.filter(isSafeToBulkApprove)
+  const bulkSelection = bulkEntries ? currentSafeSelection(bulkEntries, open) : []
 
   const commit = useCallback(
     (item: Pending) => {
@@ -201,13 +204,17 @@ export function ReviewPage() {
 
   async function bulkApprove() {
     if (!bulkEntries) return
+    if (bulkSelection.length === 0) {
+      setBulkEntries(null)
+      return
+    }
     setBulkPending(true)
     try {
       if (pending.current) {
         commit(pending.current)
         pending.current = null
       }
-      const result = await approveAll(bulkEntries)
+      const result = await approveAll(bulkSelection)
       const done = result.results.filter((outcome) => outcome.ok).map((outcome) => outcome.item_id)
       setDecided((set) => new Set([...set, ...done]))
       notify({ title: t('bulk.done', { count: done.length }) })
@@ -347,12 +354,18 @@ export function ReviewPage() {
         onOpenChange={(open) => {
           if (!open) setBulkEntries(null)
         }}
-        title={t('bulk.title', { count: bulkEntries?.length ?? 0 })}
-        confirmLabel={t('bulk.confirm', { count: bulkEntries?.length ?? 0 })}
+        title={
+          bulkSelection.length ? t('bulk.title', { count: bulkSelection.length }) : t('bulk.none')
+        }
+        confirmLabel={
+          bulkSelection.length
+            ? t('bulk.confirm', { count: bulkSelection.length })
+            : tCommon('ui.close')
+        }
         onConfirm={() => void bulkApprove()}
         pending={bulkPending}
       >
-        <p>{t('bulk.body')}</p>
+        {bulkSelection.length > 0 ? <p>{t('bulk.body')}</p> : null}
       </ConfirmDialog>
       <UndoToast message={undo} onDismiss={() => setUndo(null)} duration={UNDO_WINDOW} />
     </div>

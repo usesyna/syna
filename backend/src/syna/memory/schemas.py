@@ -492,6 +492,10 @@ class ReviewBatchItem(ReviewRequest):
 
 class ReviewBatch(BaseModel):
     decisions: list[ReviewBatchItem] = Field(min_length=1, max_length=MAX_BATCH_SIZE)
+    safe_only: bool = Field(
+        default=False,
+        description="Only approve pending facts with readable, unchanged evidence and no reports.",
+    )
 
 
 class ReviewBatchOutcome(BaseModel):

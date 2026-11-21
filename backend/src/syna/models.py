@@ -12,7 +12,7 @@ domains.import_models()
 
 # Tables created by migrations from another library's schema (the job queue).
 EXTERNAL_TABLE_PREFIXES = ("procrastinate_",)
-MIGRATION_TABLES = {"fact_review_backfill", "fact_review_followup_backfill", "recent_changes_feed"}
+MIGRATION_TABLES = {"recent_changes_feed"}
 
 
 def include_name(name: str | None, type_: str, parent_names: dict) -> bool:

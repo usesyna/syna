@@ -17831,6 +17831,11 @@ export interface components {
     ReviewBatch: {
       /** Decisions */
       decisions: components['schemas']['ReviewBatchItem'][]
+      /**
+       * Safe Only
+       * @description Only approve pending facts with readable, unchanged evidence and no reports.
+       */
+      safe_only?: boolean
     }
     /** ReviewBatchItem */
     ReviewBatchItem: {

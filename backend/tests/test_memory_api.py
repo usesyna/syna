@@ -1325,6 +1325,61 @@ async def test_batch_decisions_succeed_or_fail_one_by_one(db: AsyncSession, worl
     assert too_many.status_code == 422
 
 
+async def test_safe_batch_rechecks_pending_status_evidence_and_reviewed_text(
+    db: AsyncSession, world: World
+) -> None:
+    await queue_reviews(world, world.general)
+    source = await db.get_one(
+        MemoryItem,
+        uuid.UUID((await note(world.editor, world.general, "Source", level_rank=0))["id"]),
+    )
+    other_source = await db.get_one(
+        MemoryItem,
+        uuid.UUID((await note(world.editor, world.general, "Other", level_rank=0))["id"]),
+    )
+    rejected, edited, safe = [
+        await extracted(db, body, source) for body in ("Rejected", "Edited", "Safe")
+    ]
+    changed_evidence = await extracted(db, "Changed evidence", other_source)
+    without_evidence = await extracted(
+        db, "No evidence", project_id=uuid.UUID(world.general), level_rank=0
+    )
+    revisions = {
+        row["item"]["id"]: row["item"]["review_revision"] for row in await inbox(world.admin)
+    }
+    decisions = [
+        {"item_id": str(item.id), "decision": "approve", "review_revision": revisions[str(item.id)]}
+        for item in (rejected, changed_evidence, without_evidence, edited, safe)
+    ]
+    await service.update_item(db, world.editor.principal, other_source.id, {"body": "New source"})
+    await service.update_item(db, world.editor.principal, edited.id, {"body": "New fact"})
+    await service.review_fact(
+        db, world.editor.principal, rejected.id, service.ReviewDecision.REJECT
+    )
+    assert rejected.review_revision == revisions[str(rejected.id)]
+
+    approval = asyncio.create_task(
+        world.admin.client.post(
+            "/memory/review/decisions", json={"safe_only": True, "decisions": decisions}
+        )
+    )
+    await wait_until_blocked(approval)
+    assert not approval.done()
+    await db.commit()
+    response = await approval
+    assert response.status_code == 200, response.text
+    results = response.json()["results"]
+    assert [result["ok"] for result in results] == [False, False, False, False, True]
+    assert [result["error"] for result in results[:4]] == [
+        "This fact is no longer eligible for safe approval.",
+        "This fact is no longer eligible for safe approval.",
+        "This fact is no longer eligible for safe approval.",
+        "The fact changed. Read it again before approving.",
+    ]
+    assert (await get(world.admin, rejected.id))["review_status"] == "rejected"
+    assert await titles(world.viewer, kind="fact") == {"Safe"}
+
+
 @pytest.mark.parametrize("batch", [False, True], ids=["single", "batch"])
 async def test_approval_distinguishes_a_cleared_title_from_an_omitted_title(
     api: Api, db: AsyncSession, world: World, batch: bool

@@ -26,7 +26,9 @@ from syna.config import get_settings
 from syna.errors import ApiError
 from syna.memory.access import (
     CONVERSATION_SOURCE_TYPE,
+    ReferenceState,
     audience_size,
+    evidence_of,
     get_manageable,
     get_readable,
     reachable,
@@ -1223,6 +1225,7 @@ async def review_fact(
     decision: ReviewDecision,
     *,
     review_revision: str | None = None,
+    safe_only: bool = False,
     title: str | None = _UNSET_TITLE,
     body: str | None = None,
     expected_updated_at: datetime | None = None,
@@ -1246,6 +1249,12 @@ async def review_fact(
         edits["title"] = title
     if body is not None:
         edits["body"] = body
+    if safe_only and (decision is not ReviewDecision.APPROVE or edits):
+        raise ApiError(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "fact.safe_approval_requires_approval",
+            "Safe approval only accepts approvals without edits.",
+        )
     if decision is ReviewDecision.APPROVE and principal.token_id is not None:
         own_fact = fact.created_by_user_id == principal.user_id and (
             fact.created_by_token_id is not None
@@ -1275,6 +1284,8 @@ async def review_fact(
                 "fact.revision_conflict",
                 "The fact changed. Read it again before approving.",
             )
+    if safe_only:
+        await _require_safe_approval(session, principal, fact)
     changed = _apply_edit(fact, edits, principal)
     previous = fact.review_status
     fact.review_status = (
@@ -1284,6 +1295,29 @@ async def review_fact(
     if changed or fact.review_status is not previous:
         await _emit(session, decision.value, fact, previous=previous, edited=changed)
     return fact
+
+
+async def _require_safe_approval(
+    session: AsyncSession, principal: Principal, fact: MemoryItem
+) -> None:
+    if fact.review_status is ReviewStatus.PENDING and not fact.evidence_changed:
+        evidence = (await evidence_of(session, principal, [fact.id]))[fact.id]
+        if evidence and all(
+            link.reference.state is ReferenceState.AVAILABLE and not link.changed
+            for link in evidence
+        ):
+            report = await session.scalar(
+                select(MemoryReport.id)
+                .where(MemoryReport.item_id == fact.id, MemoryReport.status == ReportStatus.OPEN)
+                .limit(1)
+            )
+            if report is None:
+                return
+    raise ApiError(
+        status.HTTP_409_CONFLICT,
+        "fact.safe_approval_ineligible",
+        "This fact is no longer eligible for safe approval.",
+    )
 
 
 async def set_verified(

@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from syna import crypto
 from syna.db import SessionLocal
 from syna.memory import service as memory
+from syna.memory.models import MemoryItem
 from syna.pages.models import Page, PageKind
 from syna.whiteboards.models import Whiteboard
 from syna.workspaces.models import Project, Workspace
@@ -45,6 +46,7 @@ async def test_recent_changes_compact_response_fits_client_budget(
     for index in range(101):
         db.add(
             Page(
+                id=uuid.UUID(int=index + 1),
                 workspace_id=uuid.UUID(world.acme),
                 project_id=uuid.UUID(world.general),
                 kind=PageKind.DOC,
@@ -112,7 +114,7 @@ async def test_recent_changes_budgets_escaped_names_titles_and_cursor(
     workspace.name = project.name = '"' * 120
     pages = [
         Page(
-            id=uuid.uuid4(),
+            id=uuid.UUID(int=8 - index),
             workspace_id=workspace_id,
             project_id=project_id,
             kind=PageKind.DOC,
@@ -120,7 +122,7 @@ async def test_recent_changes_budgets_escaped_names_titles_and_cursor(
             title='"' * length,
             created_at=since,
         )
-        for length in [255] * 6 + [121, 255]
+        for index, length in enumerate([255] * 6 + [121, 255])
     ]
     db.add_all(reversed(pages))
     await db.commit()
@@ -347,7 +349,8 @@ async def test_recent_changes_rejects_legacy_cursors_and_checkpoints(
 
         restarted = await ok(client, "recent_changes", **options)
         assert [entry["id"] for entry in restarted.data["changes"]] == [
-            str(item.id) for item in (late, boundary, older)
+            str(late.id),
+            *sorted((str(boundary.id), str(older.id)), reverse=True),
         ]
 
 
@@ -371,11 +374,8 @@ async def test_recent_changes_rejects_previous_generation_after_sequence_recreat
         old_position = await db.scalar(select(func.max(Page.change_seq)))
         await db.commit()
 
-        revisions = ["64caded51bf3", "be6e6f13dae8", "9767ee78e747", "3f71d526a58c"]
-        for revision in revisions:
-            await run_migration(revision, downgrade=True)
-        for revision in reversed(revisions):
-            await run_migration(revision)
+        await run_migration("a5b1cf20e6d9", downgrade=True)
+        await run_migration("a5b1cf20e6d9")
 
         after = Page(title="After recreation", **fields)
         db.add(after)
@@ -482,6 +482,57 @@ async def test_recent_changes_since_orders_and_labels_writes_by_publication_time
         await db.commit()
         await db.refresh(new_note)
         assert new_note.created_change_at == created_at < new_note.change_at
+
+
+async def test_recent_changes_since_includes_every_row_published_in_the_same_commit(
+    api: Api, world: World, db: AsyncSession
+) -> None:
+    _, credential = await api.token(world.editor)
+    items = [
+        {
+            "project_id": world.general,
+            "title": name,
+            "body": name,
+            "external_id": name,
+            "item_type": "note",
+            "level_rank": 0,
+        }
+        for name in ("First", "Second")
+    ]
+
+    async def ingest_batch() -> list[uuid.UUID]:
+        response = await world.editor.client.post("/ingest/batch", json={"items": items})
+        assert response.status_code == 200, response.text
+        return sorted(
+            [uuid.UUID(row["item"]["id"]) for row in response.json()["results"]], reverse=True
+        )
+
+    ids = await ingest_batch()
+    created = [await db.get_one(MemoryItem, item_id) for item_id in ids]
+    cutoff = max(item.change_at for item in created)
+    assert all(item.change_at == item.created_change_at == cutoff for item in created)
+    assert created[0].change_seq != created[1].change_seq
+
+    async with connect(credential["token"]) as client:
+        options = {"project_id": world.general, "kinds": ["source"], "limit": 1}
+        for expected_change in ("created", "updated"):
+            if expected_change == "updated":
+                for item in items:
+                    item["body"] = "Updated"
+                assert await ingest_batch() == ids
+                for item in created:
+                    await db.refresh(item)
+                cutoff = max(item.change_at for item in created)
+                assert all(item.created_change_at < cutoff == item.change_at for item in created)
+            start = {"since": cutoff.isoformat(), **options}
+            first = await ok(client, "recent_changes", **start)
+            last = await ok(client, "recent_changes", **start, cursor=first.data["next_cursor"])
+            assert [
+                (row["id"], row["change"], datetime.fromisoformat(row["at"]))
+                for result in (first, last)
+                for row in result.data["changes"]
+            ] == [(str(item_id), expected_change, cutoff) for item_id in ids]
+            assert not last.data["more"]
 
 
 async def test_recent_changes_ignores_unchanged_connector_resyncs(
