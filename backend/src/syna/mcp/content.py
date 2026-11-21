@@ -138,18 +138,21 @@ def to_markdown(
     """Markdown of a doc page, with citations, mentions and embedded whiteboards as
     ``syna://`` links.
 
-    ``cited``, ``mentioned`` and ``whiteboards`` hold the title of each target the
-    reader can read. Other targets are omitted.
+    ``cited``, ``mentioned`` and ``whiteboards`` include only targets whose IDs
+    may be disclosed. An entry with no title can still round-trip its address.
     """
     if not content:
         return ""
     titles = {"memory": cited, "page": mentioned}
     boards = whiteboards or {}
 
-    def line(title: str | None, href: str) -> Json | None:
-        if title is None:
+    def label(titles: dict[uuid.UUID, str | None], target: uuid.UUID | None) -> str | None:
+        if target is None or target not in titles:
             return None
-        text = title or "untitled"
+        title = titles[target]
+        return "restricted" if title is None else title or "untitled"
+
+    def line(text: str, href: str) -> Json:
         return {
             "type": "paragraph",
             "content": [{"type": "text", "text": text, "marks": [_link_mark(href)]}],
@@ -158,26 +161,23 @@ def to_markdown(
     def link(node: Json) -> Json | None:
         if node.get("type") == document.WHITEBOARD_BLOCK:
             target = _uuid_attr(node, document.WHITEBOARD_ATTRIBUTE)
-            return line(boards.get(target), whiteboard_uri(target)) if target else None
+            if target is None or (text := label(boards, target)) is None:
+                return None
+            return line(text, whiteboard_uri(target))
         if node.get("type") == document.DATABASE_VIEW_BLOCK:
             # A database is a page: its title is the one of a mentioned page.
             target = _uuid_attr(node, document.DATABASE_ATTRIBUTE)
-            if target is None:
+            if target is None or (text := label(mentioned, target)) is None:
                 return None
             view = _uuid_attr(node, document.VIEW_ATTRIBUTE)
-            return line(mentioned.get(target), database_uri(target, view))
+            return line(text, database_uri(target, view))
         for kind, (node_type, attribute) in _REFERENCE_NODES.items():
             if node.get("type") != node_type:
                 continue
-            try:
-                target = uuid.UUID(str((node.get("attrs") or {}).get(attribute)))
-            except ValueError:
+            target = _uuid_attr(node, attribute)
+            if target is None or (text := label(titles[kind], target)) is None:
                 return None
-            title = titles[kind].get(target)
             href = memory_uri(target) if kind == "memory" else page_uri(target)
-            if title is None:
-                return None
-            text = title or "untitled"
             return {"type": "text", "text": text, "marks": [_link_mark(href)]}
         return node
 

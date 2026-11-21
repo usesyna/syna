@@ -1849,6 +1849,8 @@ async def save_version(
     session: AsyncSession,
     found: PageAccess,
     label: str | None,
+    *,
+    agent: PageRevisionAgent | None = None,
 ) -> PageRevision:
     """Keep the stored content of a page as a revision, on request."""
     found = await lock_for_content(session, found)
@@ -1870,6 +1872,7 @@ async def save_version(
         user_id=found.access.user_id,
         content_author_id=content_author_id,
         label=label,
+        agent=agent,
     )
 
 

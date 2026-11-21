@@ -889,7 +889,12 @@ def _edited(proposal: AskProposal, edits: AskProposalEdits) -> Json:
 
 
 async def _lock_grants(
-    session: AsyncSession, stored: Provenance, target: Target, *, save_artifact: bool
+    session: AsyncSession,
+    stored: Provenance,
+    target: Target,
+    *,
+    save_artifact: bool,
+    room_write: bool,
 ) -> None:
     """Until the write's call ends, what deciding where it may go and who reads it rests on,
     in the order changes of access take it, so that one waits for the other and none crosses:
@@ -932,7 +937,8 @@ async def _lock_grants(
             select(Project.id)
             .where(Project.id.in_(project_ids))
             .order_by(Project.id)
-            .with_for_update(read=not save_artifact, key_share=True)
+            # The room takes its own share lock in the transaction storing the content.
+            .with_for_update(read=room_write or not save_artifact, key_share=not room_write)
         )
     if workspace_id is not None:
         people = select(WorkspaceMember.user_id).where(WorkspaceMember.workspace_id == workspace_id)
@@ -993,13 +999,21 @@ def _hold(
 
     async def before(call: "tools.Call") -> None:
         save_artifact = tool not in TRASH_TOOLS and bool(stored.sources)
-        await _lock_grants(call.session, stored, confirmed, save_artifact=save_artifact)
+        room_target = None
+        if tool == "update_page":
+            room_target = model.id
+        elif tool in {"add_whiteboard_elements", "add_whiteboard_diagram"}:
+            room_target = model.whiteboard_id
+        await _lock_grants(
+            call.session,
+            stored,
+            confirmed,
+            save_artifact=save_artifact,
+            room_write=room_target is not None,
+        )
         if save_artifact:
             # The room locks its own target in its content transaction. The project
             # lock above already serializes changes to that target's placement.
-            room_target = getattr(model, "whiteboard_id", None)
-            if tool == "update_page":
-                room_target = model.id
             ids = {s.id for s in stored.sources.values()} - {room_target}
             for model_type in (Page, Whiteboard, MemoryItem, Conversation, Message, Attachment):
                 await call.session.execute(

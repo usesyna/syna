@@ -2114,7 +2114,7 @@ async def create_page_from_template(call: Call, args: CreatePageFromTemplate) ->
     )
     found = await pages.get_page(call.session, call.principal, page.id, Role.EDITOR)
     revision = await pages.save_version(
-        call.session, found, _agent_label(call), revision_agent(call)
+        call.session, found, _agent_label(call), agent=revision_agent(call)
     )
     await _audit_write(call, workspace_id=page.workspace_id, target_type="page", target_id=page.id)
     names = await Names.load(call.session, [page.workspace_id], [page.project_id])

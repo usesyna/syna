@@ -634,6 +634,14 @@ async def sync_step(session: AsyncSession, conversation_id: uuid.UUID) -> bool:
     ).all()
     if not marked:
         return False
+    # Rebuilding an item can withdraw a reply and mark it again in this transaction.
+    # Clear the original marks first so that the next batch also sees those withdrawals.
+    await session.execute(
+        update(Message)
+        .where(Message.id.in_([row.id for row in marked]))
+        .values(memory_sync_requested_at=None)
+        .execution_options(synchronize_session=False)
+    )
     placement = await _placement(session, conversation)
     if placement is not None:
         roots = {row.thread_root_id or row.id for row in marked}
@@ -645,12 +653,6 @@ async def sync_step(session: AsyncSession, conversation_id: uuid.UUID) -> bool:
             # back when the last one is deleted.
             for day in sorted({at.astimezone(UTC).date() for at in started}):
                 await _mirror_day(session, conversation, placement, day)
-    await session.execute(
-        update(Message)
-        .where(Message.id.in_([row.id for row in marked]))
-        .values(memory_sync_requested_at=None)
-        .execution_options(synchronize_session=False)
-    )
     more = await session.scalar(
         select(exists().where(Message.conversation_id == conversation_id, _MARKED))
     )

@@ -821,6 +821,7 @@ async def test_content_is_written_with_a_version_check(world: World) -> None:
         "version": 0,
         "text": "",
         "content": None,
+        "snapshot_only": False,
     }
 
     first = await world.editor.client.put(
@@ -1072,7 +1073,8 @@ async def test_events_carry_content_to_subscribers_and_never_to_the_audit_log(
     }
     assert by_action["page.change_content"].actor_user_id == world.editor.id
     assert by_action["page.change_level"].payload == {
-        "page_ids": [uuid.UUID(page["id"]), uuid.UUID(child["id"])]
+        "page_ids": [uuid.UUID(page["id"]), uuid.UUID(child["id"])],
+        "access_user_ids": [world.editor.id],
     }
     assert by_action["page.purge"].payload == {"page_ids": [uuid.UUID(page["id"])]}
 

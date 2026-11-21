@@ -636,9 +636,15 @@ async def test_the_rows_behind_a_database_answer_are_held_by_the_turn(
     database = await create_database(world.editor, world.general, "Deals", level_rank=0)
     first = await create_row(world.editor, database, "Renewal")
     second = await create_row(world.editor, database, "Upsell")
+
+    def cite_database(body: dict) -> Reply:
+        [result] = tool_results(body)
+        assert re.findall(r"\[(\d+)\] page “([^”]+)”", result) == [("1", "Deals")]
+        return "There are two deals [1]."
+
     agent.script = [
         ("", [("calculate_database", {"database_id": database["id"]})]),
-        "There are two deals [1].",
+        cite_database,
     ]
 
     events = await ask_stream(world.editor.client, "How many deals?", workspace_id=world.acme)

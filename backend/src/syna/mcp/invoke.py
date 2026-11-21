@@ -179,6 +179,7 @@ async def invoke(
     excerpts = {}
     excerpt_inputs = {}
     inherited = Provenance()
+    tool_reads: Loaded | None = None
     async with SessionLocal() as session:
         if snapshot:
             await session.connection(execution_options={"isolation_level": "REPEATABLE READ"})
@@ -197,11 +198,11 @@ async def invoke(
             if after is not None:
                 await after(call, outcome)
             if snapshot:
+                # Resolving lineage also loads rows that were never shown in the result.
+                tool_reads = dict(call.authorization.loaded)
                 # Read the lineage in the same snapshot as the tool's text. Withdrawing
                 # a region can leave its host readable and consume its dependency.
-                cited_keys = (
-                    call.authorization.loaded.keys() | _shown(call) | call.authorization.seen.keys()
-                )
+                cited_keys = tool_reads.keys() | _shown(call) | call.authorization.seen.keys()
                 ids = {key[0] for _, key in cited_keys | call.authorization.depends.keys()}
                 inputs = await dependencies.inherited_inputs(
                     session, ids, inherited, by_target=excerpt_inputs
@@ -263,7 +264,7 @@ async def invoke(
             # A room committed the change with its audit entry: it happened, whatever
             # failed after. The answer says so by id and version, nothing else.
             outcome, error = call.committed[-1], None
-        loaded = dict(call.authorization.loaded)
+        loaded = tool_reads if tool_reads is not None else dict(call.authorization.loaded)
         shown: Loaded = {}
         if error is None:
             shown = {key: {} for key in _shown(call)} | call.authorization.seen

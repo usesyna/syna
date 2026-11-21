@@ -325,7 +325,7 @@ def test_the_public_sanitiser_keeps_columns_and_removes_what_it_removes_at_the_t
     [column_list] = find(public, "columnList")
     assert [column["attrs"]["width"] for column in column_list["content"]] == [1.5, 1]
     assert column_texts(public) == [["Left by hand"], ["Right by hand "]]
-    assert find(public, "citationPlaceholder") != []
+    assert find(public, "citationPlaceholder") == []
 
 
 def test_the_public_sanitiser_drops_a_column_list_left_empty_and_odd_widths() -> None:
@@ -403,7 +403,7 @@ async def test_a_public_link_serves_columns_without_anything_embedded_or_generat
         counts["embedded_databases"],
         counts["living_blocks"],
         counts["citations"],
-    ) == (2, 1, 1, 1)
+    ) == (2, 1, 1, 0)
     token = (await publish(world.owner, root["id"]))["link"]["token"]
     served = await read(anonymous, token)
     assert served.status_code == 200, served.text
@@ -417,6 +417,7 @@ async def test_a_public_link_serves_columns_without_anything_embedded_or_generat
         "whiteboard",
         "databaseView",
         "livingBlock",
+        "citationPlaceholder",
         "Napkin plan",
         "Payroll",
         "Salary of Ada",

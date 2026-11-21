@@ -44,6 +44,7 @@ from .conftest import BACKEND_DIR, PASSWORD, Actor, Api, World
 from .database_support import create_database, create_row
 from .mcp_support import connect as connect_mcp
 from .mcp_support import ok
+from .migration_support import run_migration
 from .search_support import imported, note, run_jobs
 from .test_exports import build, request
 from .test_imports import run_import
@@ -692,9 +693,10 @@ async def test_committed_answer_is_authored_page_content_across_reads_and_round_
         assert "Derived answer marker" in document.plain_text(doc)
     admin = world.admin.client
     derived = "Derived answer marker"
+    cited = answer["sources"][0]["item_id"]
     before = await admin.get(f"{url}/content")
     assert derived in before.json()["text"]
-    assert "memoryCitation" in before.text
+    assert document.references(before.json()["content"])[0] == {uuid.UUID(cited)}
     history = (await admin.get(f"{url}/revisions")).json()
     assert history[0]["agent"] is None
     assert history[0]["created_by_id"] == str(world.owner.id)
@@ -749,17 +751,22 @@ async def test_committed_answer_is_authored_page_content_across_reads_and_round_
     assert (await publish(world.owner, page["id"], expect=409))[
         "code"
     ] == "public_link.answer_blocks"
-    cited = answer["sources"][0]["item_id"]
     for id in (uncited.id, cited):
         raised = await world.owner.client.put(f"/memory/items/{id}/level", json={"level_rank": 30})
         assert raised.status_code == 200, raised.text
     after = (await admin.get(f"{url}/content")).json()
     assert derived in after["text"]
-    assert "memoryCitation" in str(after["content"])
+    assert cited not in str(after["content"])
+    assert "memoryCitation" not in str(after["content"])
+    owner_content = (await world.owner.client.get(f"{url}/content")).json()["content"]
+    assert document.references(owner_content)[0] == {uuid.UUID(cited)}
     async with connect_mcp(token) as client:
         result = await ok(client, "get_page", id=page["id"])
         assert derived in result.data["markdown"]
-        assert "restricted" in result.data["markdown"]
+        assert cited not in result.dump()
+        assert "Falcon cited" not in result.dump()
+        assert "Falcon extra" not in result.dump()
+        assert "restricted" not in result.data["markdown"]
     page_id = uuid.UUID(page["id"])
     assert await mirror.sync_page(db, page_id)
     await db.commit()
@@ -1164,15 +1171,15 @@ async def test_migrate_legacy_answers_and_keep_nested_blocks(world, db):
     changes = revisions.compare(
         saved.state,
         changed.get_update(),
-        old_version=saved.version,
-        new_version=saved.version + 1,
-        history=[(saved.version + 1, changed.get_update(), author)],
+        old_version=1,
+        new_version=2,
+        history=[(2, changed.get_update(), author)],
         final_author=author,
         can_restore=True,
     )
     entry = next(entry for entry in changes if entry.id == original_child)
     assert (entry.kind, entry.can_restore, entry.after.text) == ("changed", True, "Changed note")
-    assert revisions.restore(changed, saved.state, original_child, section=False)
+    assert revisions.restore(changed, saved.state, original_child)
     assert document.plain_text(changed) == saved.content_text
 
 
@@ -1296,10 +1303,8 @@ async def test_marker_migration_refuses_downgrade_with_marked_content(world, db,
     )
     await db.commit()
 
-    config = Config(BACKEND_DIR / "alembic.ini")
     with pytest.raises(RuntimeError, match=r"Cannot downgrade.*have inserted answers"):
-        await asyncio.to_thread(command.downgrade, config, "ee42eb066cd1")
-    assert await db.scalar(text("SELECT version_num FROM alembic_version")) == "2c47ac0d5b43"
+        await run_migration("2c47ac0d5b43", downgrade=True)
     assert await db.scalar(select(model.has_inserted_answer).where(model.id == uuid.UUID(id)))
 
 
@@ -1364,7 +1369,7 @@ def test_nested_answer_paragraph_round_trips_with_unavailable_inline_citation():
         {"type": "blockGroup", "content": [paragraph(t("Answer "), cite(str(id)))]}
     )
     snapshot = {"type": "doc", "content": [{"type": "blockGroup", "content": [parent]}]}
-    markdown = mcp_content.to_markdown(snapshot, {}, {})
+    markdown = mcp_content.to_markdown(snapshot, {id: None}, {})
     restored = mcp_content.from_markdown(markdown)
     [outer] = restored["content"][0]["content"]
     [nested] = outer["content"][1]["content"]

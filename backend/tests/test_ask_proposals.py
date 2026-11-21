@@ -654,10 +654,9 @@ async def test_someone_joining_a_group_inside_the_write_gets_nothing(
 
 
 async def test_a_source_project_made_private_inside_the_write_stops_it(
-    db: AsyncSession, api: Api, world: World, monkeypatch: pytest.MonkeyPatch
+    db: AsyncSession, api: Api, world: World
 ) -> None:
-    """Where a write may go depends on the visibility of its inputs' projects: read again
-    when it is stored."""
+    """A write waits for a pending visibility change and checks where its inputs may go."""
     ops = await api.create_project(world.owner, world.acme, "Ops")
     await add_to_project(world.owner, ops["id"], world.editor)
     source = await create_page(world.owner, ops["id"], "Runbook", level_rank=10)
@@ -669,15 +668,17 @@ async def test_a_source_project_made_private_inside_the_write_stops_it(
         {"project_id": world.general, "title": "Summary", "level_rank": 10},
         [(Page, uuid.UUID(source["id"]))],
     )
-    _changed_in_the_write(
-        monkeypatch,
-        "create_page",
-        update(Project)
-        .where(Project.id == uuid.UUID(ops["id"]))
-        .values(visibility=ProjectVisibility.PRIVATE),
-    )
-
-    response = await _apply(world.editor, conversation, proposed.proposal.id)
+    async with SessionLocal() as changing:
+        await changing.execute(
+            update(Project)
+            .where(Project.id == uuid.UUID(ops["id"]))
+            .values(visibility=ProjectVisibility.PRIVATE)
+        )
+        applying = asyncio.create_task(_apply(world.editor, conversation, proposed.proposal.id))
+        await wait_until_blocked(applying)
+        assert not applying.done()
+        await changing.commit()
+    response = await applying
 
     assert response.status_code == 409, response.text
     assert response.json()["code"] == "ask.proposal_outdated"
