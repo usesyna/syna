@@ -112,7 +112,11 @@
     "delete": "Delete view",
     "deleted": "View “{{name}}” deleted",
     "created": "View “{{name}}” added",
-    "moved": "“{{name}}” is now view {{position}}"
+    "moved": "“{{name}}” is now view {{position}}",
+    "missingPropertiesLabel": "Missing properties",
+    "missingProperties": "This view’s settings refer to properties that are no longer available.",
+    "repair": "Remove missing references",
+    "repaired": "Missing references removed from the view."
   },
   "toolbar": {
     "label": "View options",

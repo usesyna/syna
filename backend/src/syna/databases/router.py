@@ -135,8 +135,20 @@ def _property(prop: Property) -> DatabasePropertyOut:
     return DatabasePropertyOut.model_validate(prop.dump())
 
 
-def _view(view: DatabaseView) -> DatabaseViewOut:
-    return DatabaseViewOut.model_validate(view, from_attributes=True)
+def _view(view: DatabaseView, schema: Schema) -> DatabaseViewOut:
+    config = view.active_config
+    return DatabaseViewOut(
+        id=view.id,
+        database_id=view.database_id,
+        name=view.name,
+        layout=view.layout,
+        position=view.position,
+        config=config,
+        filter_revision=view.filter_revision,
+        has_missing_properties=views.has_missing_properties(config, schema),
+        created_at=view.created_at,
+        updated_at=view.updated_at,
+    )
 
 
 async def _template(
@@ -167,7 +179,7 @@ async def _database_out(
         properties=[_property(prop) for prop in schema.active],
         deleted_properties=[_property(prop) for prop in schema.all if prop.deleted_at],
         schema_version=found.database.schema_version,
-        views=[_view(view) for view in await views.list_views(session, page.id)],
+        views=[_view(view, schema) for view in await views.list_views(session, page.id)],
         templates=[
             await _template(session, principal, schema, t)
             for t in await rows.list_templates(session, page.id)
@@ -405,7 +417,8 @@ async def _view_and_database(
 async def list_database_views(
     found: ReadableDatabase, session: SessionDep
 ) -> list[DatabaseViewOut]:
-    return [_view(view) for view in await views.list_views(session, found.id)]
+    schema = Schema(found.database.properties)
+    return [_view(view, schema) for view in await views.list_views(session, found.id)]
 
 
 @router.post("/databases/{database_id}/views", status_code=status.HTTP_201_CREATED)
@@ -416,7 +429,7 @@ async def create_database_view(
         session, found, name=payload.name, layout=payload.layout, config=payload.config
     )
     await session.commit()
-    return _view(view)
+    return _view(view, Schema(found.database.properties))
 
 
 @router.post("/database-views/{view_id}/duplicate", status_code=status.HTTP_201_CREATED)
@@ -425,8 +438,9 @@ async def duplicate_database_view(
 ) -> DatabaseViewOut:
     _, found = await _view_and_database(view_id, principal, session, Role.EDITOR)
     view = await views.duplicate_view(session, found, view_id, payload.name)
+    out = _view(view, Schema(found.database.properties))
     await session.commit()
-    return _view(view)
+    return out
 
 
 @router.patch("/database-views/{view_id}", responses=responses(409))
@@ -437,8 +451,9 @@ async def update_database_view(
     view, found = await _view_and_database(view_id, principal, session, Role.EDITOR)
     view = await views.update_view(session, found, view, payload.model_dump(exclude_unset=True))
     await session.refresh(view)
+    out = _view(view, Schema(found.database.properties))
     await session.commit()
-    return _view(view)
+    return out
 
 
 @router.post("/database-views/{view_id}/move")
@@ -448,7 +463,8 @@ async def move_database_view(
     view, found = await _view_and_database(view_id, principal, session, Role.EDITOR)
     await views.move_view(session, found, view, payload.before_id)
     await session.commit()
-    return [_view(item) for item in await views.list_views(session, found.id)]
+    schema = Schema(found.database.properties)
+    return [_view(item, schema) for item in await views.list_views(session, found.id)]
 
 
 @router.delete("/database-views/{view_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -466,8 +482,9 @@ async def restore_database_view(
 ) -> DatabaseViewOut:
     view = await views.restore_view(session, found, view_id)
     await session.refresh(view)
+    out = _view(view, Schema(found.database.properties))
     await session.commit()
-    return _view(view)
+    return out
 
 
 # --- Query ------------------------------------------------------------------

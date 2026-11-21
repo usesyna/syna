@@ -1,4 +1,12 @@
-import { ChevronLeft, ChevronRight, Copy, PencilLine, Plus, Trash2 } from 'lucide-react'
+import {
+  ChevronLeft,
+  ChevronRight,
+  Copy,
+  PencilLine,
+  Plus,
+  Trash2,
+  TriangleAlert,
+} from 'lucide-react'
 import { useRef, useState } from 'react'
 import type { KeyboardEvent } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -136,6 +144,12 @@ export function ViewTabs({ view, onSelect }: { view: View; onSelect: (id: string
             >
               <Icon aria-hidden className="size-3.5" />
               <span className="truncate">{item.name}</span>
+              {item.has_missing_properties ? (
+                <>
+                  <TriangleAlert aria-hidden className="size-3.5 shrink-0 text-warning-text" />
+                  <span className="sr-only">{t('view.missingPropertiesLabel')}</span>
+                </>
+              ) : null}
             </button>
           )
           if (!canEdit || !active)

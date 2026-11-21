@@ -246,6 +246,7 @@ export function useDatabaseActions(database: Database) {
           }),
         )
         void invalidateDatabase(queryClient, id)
+        void invalidateRows(queryClient, id)
         notifyUndo(
           {
             title: t('property.deleted', { name: prop.name }),
@@ -369,7 +370,7 @@ export function useDatabaseActions(database: Database) {
       const savesFilter = body.config?.filter !== undefined
       if (savesFilter && isFilterSavePending(viewId)) return null
       const before = current()?.views.find((view) => view.id === viewId)
-      if (before && !savesFilter) {
+      if (before && !savesFilter && !body.repair_missing_properties) {
         setView({
           ...before,
           name: body.name ?? before.name,
@@ -380,7 +381,7 @@ export function useDatabaseActions(database: Database) {
       try {
         const view = await (savesFilter ? saveFilter({ viewId, body }) : patchView(viewId, body))
         setView(view)
-        if (savesFilter) {
+        if (savesFilter || body.repair_missing_properties) {
           void invalidateRows(queryClient, id)
         } else if (view.layout === 'chart') {
           void queryClient.invalidateQueries({ queryKey: databaseKeys.charts(id) })

@@ -992,7 +992,7 @@ async def plan_for_reader(
         if view is None or view.database_id != database.id or view.deleted_at is not None:
             raise not_found("View")
         layout = view.layout
-        config = dict(view.config)
+        config = view.active_config
         filter_revision = view.filter_revision
     saved_filter = config.get("filter")
     suspended = any(leaf.get("needs_repair") is True for leaf in _leaves(saved_filter))

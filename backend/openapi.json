@@ -10700,6 +10700,11 @@
             "title": "Filter Revision",
             "type": "integer"
           },
+          "has_missing_properties": {
+            "description": "Whether the saved view still refers to missing properties.",
+            "title": "Has Missing Properties",
+            "type": "boolean"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -10730,6 +10735,7 @@
           "position",
           "config",
           "filter_revision",
+          "has_missing_properties",
           "created_at",
           "updated_at"
         ],
@@ -10786,6 +10792,11 @@
               }
             ],
             "title": "Name"
+          },
+          "repair_missing_properties": {
+            "description": "Remove references to missing properties from the saved view.",
+            "title": "Repair Missing Properties",
+            "type": "boolean"
           },
           "schema_version": {
             "anyOf": [

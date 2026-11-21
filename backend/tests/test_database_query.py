@@ -1,10 +1,13 @@
 """Database queries: filters and sorts per type, views, groups and pagination."""
 
 from datetime import UTC, date, datetime, timedelta
+from uuid import UUID
 
 import pytest
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.databases import query as query_module
+from syna.databases.models import DatabaseView
 
 from .conftest import World
 from .database_support import (
@@ -504,6 +507,138 @@ async def test_obsolete_saved_or_branch_does_not_match_every_row(
     assert await titles(world.editor, database, view_id=view["id"]) == await titles(
         world.editor, database, filter=remaining
     )
+
+
+async def test_delete_and_restore_properties_updates_every_saved_view(
+    world: World, catalog: dict
+) -> None:
+    database, props = catalog["database"], catalog["props"]
+    kind, price = props["Kind"]["id"], props["Price"]["id"]
+    film, book = option_id(props["Kind"], "Film"), option_id(props["Kind"], "Book")
+    name = leaf(catalog, "Name", "equals", "Dune")
+    cheap = leaf(catalog, "Price", "less_than", 6)
+    client = world.editor.client
+    url = f"/databases/{database['id']}"
+    saved = await client.post(
+        f"{url}/views",
+        json={
+            "name": "Board",
+            "layout": "board",
+            "config": {
+                "group_by": kind,
+                "group_order": [film, None],
+                "hidden_groups": [book],
+                "filter": {"or": [{"and": [leaf(catalog, "Kind", "equals", film), cheap]}, name]},
+                "sorts": [{"property": kind}, {"property": price}],
+                "visible_properties": [kind, "title", price],
+                "property_widths": {kind: 150, price: 120},
+                "calculations": {kind: "count_values", price: "sum"},
+            },
+        },
+    )
+    assert saved.status_code == 201, saved.text
+    board = saved.json()
+    other = await client.patch(
+        f"/database-views/{database['views'][0]['id']}",
+        json={"config": {"visible_properties": [kind, price]}},
+    )
+    assert other.status_code == 200, other.text
+    before = await run_query(world.editor, database, view_id=board["id"])
+    assert before["groups"] is not None
+
+    deleted = await client.delete(f"{url}/properties/{kind}")
+    assert deleted.status_code == 200, deleted.text
+    table, ungrouped = (await client.get(url)).json()["views"]
+    assert table["config"]["visible_properties"] == [price]
+    assert ungrouped["has_missing_properties"] is False
+    assert ungrouped["config"] == {
+        **board["config"],
+        "group_by": None,
+        "group_order": [],
+        "hidden_groups": [],
+        "filter": {"or": [{"and": [cheap]}, name]},
+        "sorts": [{"property": price, "direction": "ascending"}],
+        "visible_properties": ["title", price],
+        "property_widths": {price: 120},
+        "calculations": {price: "sum"},
+    }
+    result = await run_query(world.editor, database, view_id=board["id"])
+    assert result["groups"] is None
+    assert [row["title"] for row in result["rows"]] == ["Alien", "Dune"]
+
+    assert (await client.delete(f"{url}/properties/{price}")).status_code == 200
+    assert await titles(world.editor, database, view_id=board["id"]) == ["Dune"]
+    changed = await client.patch(
+        f"/database-views/{board['id']}", json={"config": {"wrap_cells": True}}
+    )
+    assert changed.status_code == 200, changed.text
+    assert (await client.post(f"{url}/properties/{kind}/restore")).status_code == 200
+    table, regrouped = (await client.get(url)).json()["views"]
+    assert table["config"]["visible_properties"] == [kind]
+    assert regrouped["config"]["group_by"] == kind
+    assert regrouped["config"]["visible_properties"] == [kind, "title"]
+    assert regrouped["has_missing_properties"] is False
+
+    assert (await client.post(f"{url}/properties/{price}/restore")).status_code == 200
+    table, restored = (await client.get(url)).json()["views"]
+    assert table["config"] == other.json()["config"]
+    assert restored["config"] == {**board["config"], "wrap_cells": True}
+    after = await run_query(world.editor, database, view_id=board["id"])
+    assert after["groups"] == before["groups"]
+    assert [row["title"] for row in after["rows"]] == [row["title"] for row in before["rows"]]
+
+
+async def test_legacy_view_repair_keeps_other_options_and_detached_references(
+    world: World, db: AsyncSession
+) -> None:
+    database = await create_database(world.owner, world.general, level_rank=0)
+    note = (await add_property(world.owner, database, "Note", "text"))["id"]
+    view = await db.get(DatabaseView, UUID(database["views"][0]["id"]))
+    assert view is not None
+    deleted_filter = {"property": note, "operator": "equals", "value": "keep"}
+    missing = "old_property"
+    view.config = {
+        **view.config,
+        "group_by": missing,
+        "group_order": ["old_option"],
+        "hidden_groups": ["old_option"],
+        "date_property": missing,
+        "cover": missing,
+        "visible_properties": [missing, note, "title"],
+        "filter": {"or": [{"property": missing, "operator": "is_empty"}, deleted_filter]},
+        "wrap_cells": True,
+    }
+    await db.commit()
+
+    url = f"/databases/{database['id']}"
+    views = await world.viewer.client.get(f"{url}/views")
+    assert views.json()[0]["has_missing_properties"] is True
+    view_url = f"/database-views/{view.id}"
+    repair = {"repair_missing_properties": True}
+    assert (await world.viewer.client.patch(view_url, json=repair)).status_code == 403
+
+    client = world.owner.client
+    assert (await client.delete(f"{url}/properties/{note}")).status_code == 200
+    detail = (await client.get(url)).json()
+    assert detail["views"][0]["has_missing_properties"] is True
+    repaired = await client.patch(view_url, json=repair)
+    assert repaired.status_code == 200, repaired.text
+    assert repaired.json()["has_missing_properties"] is False
+    config = repaired.json()["config"]
+    assert config["filter"] is None
+    assert config["visible_properties"] == ["title"]
+    assert config["group_by"] is config["date_property"] is config["cover"] is None
+    assert config["group_order"] == config["hidden_groups"] == []
+    assert config["wrap_cells"] is True
+
+    assert (await client.post(f"{url}/properties/{note}/restore")).status_code == 200
+    [restored] = (await client.get(url)).json()["views"]
+    assert restored["has_missing_properties"] is False
+    assert restored["config"] == {
+        **config,
+        "visible_properties": [note, "title"],
+        "filter": {"or": [deleted_filter]},
+    }
 
 
 async def test_unmapped_type_change_suspends_only_views_using_the_property(

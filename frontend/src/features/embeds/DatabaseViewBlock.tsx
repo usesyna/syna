@@ -49,6 +49,7 @@ import type { ViewControls } from '@/features/databases/viewContext'
 import { AdhocBar } from '@/features/databases/view/AdhocBar'
 import { LayoutBody } from '@/features/databases/view/LayoutBody'
 import { Toolbar } from '@/features/databases/view/Toolbar'
+import { ViewRepairNotice } from '@/features/databases/view/ViewRepairNotice'
 import { ViewTabs } from '@/features/databases/view/ViewTabs'
 import { pagePaths } from '@/features/pages/paths'
 import { canEdit as roleCanEdit } from '@/features/pages/roles'
@@ -503,6 +504,7 @@ export function EmbeddedView({
                 onToggle: () => setChartSettingsView(chartSettingsOpen ? null : view.id),
               }}
             />
+            <ViewRepairNotice key={view.id} />
             <AdhocBar />
             {ui.noted ? (
               <p className="flex items-center gap-2 pb-1 text-xs text-fg-subtle" role="status">

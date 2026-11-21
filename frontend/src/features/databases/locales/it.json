@@ -112,7 +112,11 @@
     "delete": "Elimina la vista",
     "deleted": "Vista «{{name}}» eliminata",
     "created": "Vista «{{name}}» aggiunta",
-    "moved": "«{{name}}» ora è la vista {{position}}"
+    "moved": "«{{name}}» ora è la vista {{position}}",
+    "missingPropertiesLabel": "Proprietà mancanti",
+    "missingProperties": "Le impostazioni di questa vista fanno riferimento a proprietà non più disponibili.",
+    "repair": "Rimuovi i riferimenti mancanti",
+    "repaired": "Riferimenti mancanti rimossi dalla vista."
   },
   "toolbar": {
     "label": "Opzioni della vista",

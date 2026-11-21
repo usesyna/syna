@@ -21,12 +21,11 @@ an update replaces only the keys it names:
   ``syna.databases.calculations``); an update replaces the whole map, and
   ``"none"`` leaves a property out.
 
-A view that refers to a property deleted since keeps the reference: the query
-ignores it, and it works again if the property is restored.
+Options that refer to a deleted property are detached until it is restored.
 """
 
 import uuid
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from copy import deepcopy
 from datetime import UTC, datetime
 from typing import Any
@@ -38,7 +37,7 @@ from syna import events, permissions
 from syna.databases import calculations, query
 from syna.databases.access import DatabaseAccess, conflict, load_database, not_found
 from syna.databases.charts import clean_chart
-from syna.databases.models import DatabaseView, DatabaseViewLayout
+from syna.databases.models import DETACHED_VIEW_OPTIONS, DatabaseView, DatabaseViewLayout
 from syna.databases.properties import PropertyType, Schema, invalid
 from syna.errors import ApiError
 from syna.workspaces.models import Role
@@ -68,6 +67,86 @@ def default_config() -> dict[str, Any]:
         key: (value.copy() if isinstance(value, dict | list) else value)
         for key, value in _DEFAULTS.items()
     }
+
+
+def _prune_filter(node: dict[str, Any], missing: Callable[[str], bool]) -> dict[str, Any] | None:
+    for key in ("and", "or"):
+        if key in node:
+            children = [kept for child in node[key] if (kept := _prune_filter(child, missing))]
+            return {key: children} if children or not node[key] else None
+    return None if missing(node["property"]) else node
+
+
+def _prune_config(config: dict[str, Any], missing: Callable[[str], bool]) -> dict[str, Any]:
+    """Remove references to selected properties while keeping the other options and their order."""
+    clean = config.copy()
+    for key in ("group_by", "date_property", "cover"):
+        if (
+            (property_id := config.get(key))
+            and (key != "cover" or property_id != "body")
+            and missing(property_id)
+        ):
+            clean[key] = None
+            if key == "group_by":
+                for option in ("group_order", "hidden_groups"):
+                    if option in config:
+                        clean[option] = []
+    for key in ("property_widths", "calculations"):
+        if key in config:
+            clean[key] = {prop: value for prop, value in config[key].items() if not missing(prop)}
+    if config.get("visible_properties") is not None:
+        clean["visible_properties"] = [p for p in config["visible_properties"] if not missing(p)]
+    if "sorts" in config:
+        clean["sorts"] = [sort for sort in config["sorts"] if not missing(sort["property"])]
+    if config.get("filter"):
+        clean["filter"] = _prune_filter(config["filter"], missing)
+    return clean
+
+
+def has_missing_properties(config: dict[str, Any], schema: Schema) -> bool:
+    return _prune_config(config, lambda property_id: schema.get(property_id) is None) != config
+
+
+def _restorable_config(view: DatabaseView) -> tuple[dict[str, Any], set[str]]:
+    detached = view.config.get(DETACHED_VIEW_OPTIONS, {})
+    return {**view.active_config, **detached.get("options", {})}, set(
+        detached.get("properties", [])
+    )
+
+
+def _save_config(
+    view: DatabaseView, config: dict[str, Any], detached_ids: set[str], *, bump: bool = True
+) -> None:
+    """Keep the original values of changed options so lists and filter trees restore in order."""
+    active = _prune_config(config, detached_ids.__contains__) if detached_ids else config.copy()
+    options = {key: value for key, value in config.items() if value != active.get(key)}
+    if options:
+        active[DETACHED_VIEW_OPTIONS] = {"properties": sorted(detached_ids), "options": options}
+    if active != view.config:
+        if bump and active.get("filter") != view.config.get("filter"):
+            view.filter_revision += 1
+        view.config = active
+
+
+async def sync_property_references(
+    session: AsyncSession,
+    database_id: uuid.UUID,
+    *,
+    deleted: str | None,
+    restored: str | None,
+    expired: set[str],
+) -> None:
+    """Update views while the owning database's schema is locked for a property change."""
+    for view in await list_views(session, database_id):
+        config, detached_ids = _restorable_config(view)
+        if deleted is not None and _prune_config(config, lambda prop: prop == deleted) != config:
+            detached_ids.add(deleted)
+        if expired_ids := detached_ids & expired:
+            config = _prune_config(config, expired_ids.__contains__)
+        detached_ids.difference_update(expired)
+        if restored is not None:
+            detached_ids.discard(restored)
+        _save_config(view, config, detached_ids)
 
 
 def _property(schema: Schema, value: Any, kinds: frozenset[PropertyType], what: str) -> str | None:
@@ -199,6 +278,7 @@ async def list_views(session: AsyncSession, database_id: uuid.UUID) -> list[Data
         select(DatabaseView)
         .where(DatabaseView.database_id == database_id, DatabaseView.deleted_at.is_(None))
         .order_by(DatabaseView.position, DatabaseView.created_at, DatabaseView.id)
+        .execution_options(populate_existing=True)
     )
     return list(views)
 
@@ -302,28 +382,39 @@ async def update_view(
 ) -> DatabaseView:
     """Rename, change the layout, or replace some keys of the configuration."""
     permissions.ensure_role(found.access, Role.EDITOR)
-    config = changes.get("config")
+    patch = changes.get("config")
     database = await load_database(session, found.id, for_share=True)
     view = await get_view(session, found, view.id, for_update=True)
-    if config is not None:
-        if "filter" in config:
-            if (
-                changes.get("filter_revision") != view.filter_revision
-                or changes.get("schema_version") != database.schema_version
-            ):
-                raise ApiError(
-                    409,
-                    "database_view.filter_revision_conflict",
-                    "The saved filter or schema has changed. Reload the view and try again.",
-                )
-            view.filter_revision += 1
-        view.config = clean_config(config, Schema(database.properties), view.config)
+    if patch is not None and "filter" in patch:
+        if (
+            changes.get("filter_revision") != view.filter_revision
+            or changes.get("schema_version") != database.schema_version
+        ):
+            raise ApiError(
+                409,
+                "database_view.filter_revision_conflict",
+                "The saved filter or schema has changed. Reload the view and try again.",
+            )
+        view.filter_revision += 1
     if changes.get("name") is not None:
         view.name = _name(changes["name"])
     if changes.get("layout") is not None:
         view.layout = DatabaseViewLayout(changes["layout"])
+    repair = changes.get("repair_missing_properties", False)
+    if repair or patch is not None:
+        schema = Schema(database.properties)
+        config, detached_ids = _restorable_config(view)
+        if repair:
+            config = _prune_config(
+                config, lambda prop: prop not in detached_ids and schema.get(prop) is None
+            )
+        if patch is not None:
+            if "group_by" in patch and config.get("group_by") in detached_ids:
+                config.update(group_order=[], hidden_groups=[])
+            config = clean_config(patch, schema, config)
+        _save_config(view, config, detached_ids, bump=patch is None or "filter" not in patch)
     await session.flush()
-    await _record(session, found, "database_view.update", view, audit=False)
+    await _record(session, found, "database_view.update", view, audit=repair)
     return view
 
 

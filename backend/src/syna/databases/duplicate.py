@@ -87,7 +87,7 @@ async def copy_database(
             name=view.name,
             layout=view.layout,
             position=view.position,
-            config=copy.deepcopy(view.config),
+            config=copy.deepcopy(view.active_config),
             created_by_id=access.user_id,
         )
         session.add(new)

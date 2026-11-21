@@ -21,6 +21,7 @@ import { useAnnounce } from '../components/Announcer'
 import { GroupLabel, groupName } from '../components/GroupLabel'
 import { RowCard } from '../components/RowCard'
 import { useDatabaseContext } from '../context'
+import { ListView } from '../list/ListView'
 import { GROUPABLE_TYPES } from '../model/types'
 import type { GroupKey, Property, QueryGroup, Row } from '../model/types'
 import { orderGroups } from '../model/viewState'
@@ -350,7 +351,13 @@ export function BoardView() {
     })
   }
 
-  if (!usable) return <BoardSetup />
+  if (!usable)
+    return (
+      <>
+        <BoardSetup />
+        <ListView />
+      </>
+    )
 
   return (
     <div

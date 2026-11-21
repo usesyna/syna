@@ -64,6 +64,7 @@ import { ViewControlsContext } from './viewContext'
 import type { ViewControls } from './viewContext'
 import { Toolbar } from './view/Toolbar'
 import { ViewTabs } from './view/ViewTabs'
+import { ViewRepairNotice } from './view/ViewRepairNotice'
 import { AdhocBar } from './view/AdhocBar'
 import { LayoutBody } from './view/LayoutBody'
 
@@ -456,6 +457,7 @@ function DatabaseView({
                     onToggle: () => setChartSettingsView(chartSettingsOpen ? null : view.id),
                   }}
                 />
+                <ViewRepairNotice key={view.id} />
                 <AdhocBar />
                 <IndexingNote databaseId={database.id} />
               </div>

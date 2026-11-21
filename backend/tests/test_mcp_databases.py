@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.databases import access as database_access
 from syna.databases import calculations, compute, rows
+from syna.databases.models import DatabaseView
 from syna.mcp import content
 from syna.mcp.server import rate_limit
 from syna.pages.realtime import CLOSE_FORBIDDEN
@@ -298,6 +299,41 @@ async def test_get_database_reads_its_properties_and_views(
     assert missing.error["code"] == "database.not_found"
     same_refusal(hidden, missing)
     same_refusal(row, missing)
+
+
+async def test_mcp_property_delete_and_restore_updates_views_and_flags_legacy_references(
+    api: Api, world: World, tasks: dict, db: AsyncSession
+) -> None:
+    database_id = tasks["database"]["id"]
+    status_id = tasks["status"]["id"]
+    async with connect(await token(api, world.editor)) as client:
+        created = await ok(
+            client,
+            "create_view",
+            database_id=database_id,
+            name="Board",
+            layout="board",
+            config={"group_by": "Status", "visible_properties": ["Status"]},
+        )
+        await ok(client, "delete_property", database_id=database_id, property="Status")
+        after_delete = await ok(client, "get_database", database_id=database_id)
+        board = after_delete.data["views"][-1]
+        assert board["config"]["group_by"] is None
+        assert board["config"]["visible_properties"] == []
+        assert board["has_missing_properties"] is False
+        await ok(client, "restore_property", database_id=database_id, property="Status")
+        after_restore = await ok(client, "get_database", database_id=database_id)
+        board = after_restore.data["views"][-1]
+        assert board["config"] == created.data["view"]["config"]
+        assert board["config"]["group_by"] == status_id
+
+        stored = await db.get(DatabaseView, uuid.UUID(board["id"]))
+        assert stored is not None
+        stored.config = {**stored.config, "group_by": "missing_property"}
+        await db.commit()
+        legacy = await ok(client, "get_database", database_id=database_id)
+        assert legacy.data["views"][-1]["has_missing_properties"] is True
+        assert "refers to missing properties" in legacy.text
 
 
 async def test_query_database_takes_names_and_returns_values_by_id(

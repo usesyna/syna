@@ -92,6 +92,9 @@ class DatabaseViewLayout(enum.StrEnum):
     CHART = "chart"
 
 
+DETACHED_VIEW_OPTIONS = "_detached_options"
+
+
 class DatabaseView(UpdatedAtMixin, Base):
     __tablename__ = "database_views"
     __table_args__ = (Index(None, "database_id", "position"),)
@@ -106,6 +109,10 @@ class DatabaseView(UpdatedAtMixin, Base):
     created_by_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL")
     )
+
+    @property
+    def active_config(self) -> dict[str, Any]:
+        return {key: value for key, value in self.config.items() if key != DETACHED_VIEW_OPTIONS}
 
 
 class DatabaseTemplate(UpdatedAtMixin, Base):

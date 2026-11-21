@@ -86,6 +86,9 @@ class DatabaseViewOut(BaseModel):
     position: int
     config: dict[str, Any] = Field(description="See the view options in the API description.")
     filter_revision: int
+    has_missing_properties: bool = Field(
+        description="Whether the saved view still refers to missing properties."
+    )
     created_at: datetime
     updated_at: datetime
 
@@ -423,6 +426,9 @@ class DatabaseViewUpdate(BaseModel):
         ge=0,
         strict=True,
         description="The schema version the filter change is based on.",
+    )
+    repair_missing_properties: bool = Field(
+        default=False, description="Remove references to missing properties from the saved view."
     )
 
 

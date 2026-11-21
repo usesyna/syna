@@ -12101,6 +12101,11 @@ export interface components {
       /** Filter Revision */
       filter_revision: number
       /**
+       * Has Missing Properties
+       * @description Whether the saved view still refers to missing properties.
+       */
+      has_missing_properties: boolean
+      /**
        * Id
        * Format: uuid
        */
@@ -12133,6 +12138,11 @@ export interface components {
       layout?: components['schemas']['DatabaseViewLayout'] | null
       /** Name */
       name?: string | null
+      /**
+       * Repair Missing Properties
+       * @description Remove references to missing properties from the saved view.
+       */
+      repair_missing_properties?: boolean
       /**
        * Schema Version
        * @description The schema version the filter change is based on.

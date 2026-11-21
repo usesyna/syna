@@ -330,19 +330,21 @@ def _property_line(prop: Property) -> str:
     return f"- {prop.name} ({prop.type}{detail}) id={prop.id}"
 
 
-def _view(view: DatabaseView) -> Json:
+def _view(view: DatabaseView, schema: Schema) -> Json:
+    config = view.active_config
     return {
         "id": view.id,
         "name": view.name,
         "layout": view.layout,
         "position": view.position,
-        "config": view.config,
+        "config": config,
         "filter_revision": view.filter_revision,
+        "has_missing_properties": views.has_missing_properties(config, schema),
     }
 
 
 def _view_line(view: DatabaseView, schema: Schema) -> str:
-    config = view.config or {}
+    config = view.active_config
     parts = [str(view.layout)]
     if config.get("group_by") and (prop := schema.get(config["group_by"])):
         parts.append(f"grouped by {prop.name}")
@@ -350,6 +352,8 @@ def _view_line(view: DatabaseView, schema: Schema) -> str:
         parts.append("filtered")
     if config.get("sorts"):
         parts.append("sorted")
+    if views.has_missing_properties(config, schema):
+        parts.append("refers to missing properties")
     return f"- {view.name} [{', '.join(parts)}] id={view.id}"
 
 
@@ -490,7 +494,7 @@ async def _database(call: Call, found: DatabaseAccess) -> Outcome:
         },
         "properties": [_property(prop) for prop in schema.active],
         "deleted_properties": [_property(prop) for prop in schema.all if prop.deleted_at],
-        "views": [_view(view) for view in saved],
+        "views": [_view(view, schema) for view in saved],
     }
     description = (found.database.description or "").strip()
     lines = [
@@ -1463,7 +1467,8 @@ async def delete_property(call: Call, args: PropertyTarget) -> Outcome:
     writes=True,
     description=(
         "Bring back a property deleted in the last 30 days, with its values (get_database "
-        "lists them as deleted_properties). A relation comes back one-way."
+        "lists them as deleted_properties) and its saved view references. A relation comes back "
+        "one-way."
     ),
 )
 async def restore_property(call: Call, args: PropertyTarget) -> Outcome:
@@ -1535,8 +1540,8 @@ async def _view_outcome(
         {
             "database_id": found.id,
             "schema_version": found.database.schema_version,
-            "view": _view(view),
-            "views": [_view(v) for v in saved],
+            "view": _view(view, schema),
+            "views": [_view(v, schema) for v in saved],
         },
         "\n".join(
             [
@@ -1679,7 +1684,7 @@ async def delete_view(call: Call, args: DeleteView) -> Outcome:
     remaining = await views.list_views(call.session, found.id)
     schema = Schema(found.database.properties)
     return Outcome(
-        {"database_id": found.id, "views": [_view(v) for v in remaining]},
+        {"database_id": found.id, "views": [_view(v, schema) for v in remaining]},
         "\n".join(["Deleted the view. Views left:", *(_view_line(v, schema) for v in remaining)]),
     )
 

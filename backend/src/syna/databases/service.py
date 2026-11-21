@@ -214,7 +214,14 @@ def _related_of(found: DatabaseAccess, property_id: str) -> set[uuid.UUID]:
     return _target(prop.config.get("database_id"))
 
 
-async def _save(session: AsyncSession, database: Database, schema: Schema) -> None:
+async def _save(
+    session: AsyncSession,
+    database: Database,
+    schema: Schema,
+    *,
+    deleted: str | None = None,
+    restored: str | None = None,
+) -> None:
     """Store the schema, dropping the properties deleted longer than the retention."""
     cutoff = datetime.now(UTC) - PROPERTY_RETENTION
     expired = [
@@ -245,6 +252,10 @@ async def _save(session: AsyncSession, database: Database, schema: Schema) -> No
             )
     database.properties = schema.dump()
     database.schema_version += 1
+    if deleted is not None or restored is not None or expired:
+        await views.sync_property_references(
+            session, database.id, deleted=deleted, restored=restored, expired=set(expired)
+        )
     await session.flush()
 
 
@@ -582,7 +593,7 @@ async def delete_property(
     if prop.type is T.RELATION and prop.config.get("two_way"):
         await _unpair(session, found, schema, prop)
     prop.deleted_at = datetime.now(UTC).isoformat()
-    await _save(session, database, schema)
+    await _save(session, database, schema, deleted=prop.id)
     await _record(session, found, "database_property.delete", prop)
     return prop
 
@@ -590,7 +601,7 @@ async def delete_property(
 async def restore_property(
     session: AsyncSession, found: DatabaseAccess, property_id: str
 ) -> Property:
-    """Bring back a deleted property with its values (a relation comes back one-way)."""
+    """Bring back a deleted property with its values and saved view references."""
     permissions.ensure_role(found.access, Role.EDITOR)
     database, schema = await _locked(session, found)
     prop = schema.get(property_id, deleted=True)
@@ -598,7 +609,7 @@ async def restore_property(
         raise not_found("Deleted property")
     prop.deleted_at = None
     prop.name = _unique_name(schema, prop.name, exclude=prop.id)
-    await _save(session, database, schema)
+    await _save(session, database, schema, restored=prop.id)
     await _record(session, found, "database_property.restore", prop)
     return prop
 
