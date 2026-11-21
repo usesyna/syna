@@ -1,11 +1,15 @@
-# Checks of pull requests and of main. `ci-ok` is the only required check: it
-# passes when every job passed or was skipped because its paths did not change.
+# `ci-ok` is the only required check. Image publishing starts after it passes.
 name: ci
 
 on:
   pull_request:
   push:
     branches: [main]
+    tags: ["v*.*.*"]
+  schedule:
+    - cron: "23 4 * * 0"
+  # On main, run the full checks and rebuild edge images by hand.
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -33,31 +37,29 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
-    # main always runs everything; a pull request runs what its files can break.
     outputs:
-      backend: ${{ github.event_name != 'pull_request' || steps.filter.outputs.backend == 'true' }}
-      frontend: ${{ github.event_name != 'pull_request' || steps.filter.outputs.frontend == 'true' }}
+      backend: ${{ steps.filter.outcome == 'skipped' || steps.filter.outputs.backend == 'true' }}
+      frontend: ${{ steps.filter.outcome == 'skipped' || steps.filter.outputs.frontend == 'true' }}
+      e2e: ${{ steps.filter.outcome == 'skipped' || steps.filter.outputs.e2e == 'true' }}
+      images: ${{ steps.filter.outcome == 'skipped' || steps.filter.outputs.images == 'true' }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: ${{ github.event_name == 'pull_request' && 1 || 0 }}
+          persist-credentials: false
+      # Tags, the weekly run, manual runs and branch rewrites run the full matrix.
       - name: Changed paths
-        if: github.event_name == 'pull_request'
+        if: >-
+          github.event_name == 'pull_request' ||
+          (github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+          !github.event.created && !github.event.forced)
         id: filter
         uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         with:
-          filters: |
-            shared: &shared
-              - '.github/**'
-              - 'pyproject.toml'
-              - 'uv.lock'
-              - '.python-version'
-              - 'Makefile'
-            backend:
-              - *shared
-              - 'backend/**'
-              - 'packages/**'
-              - 'connectors/**'
-            frontend:
-              - *shared
-              - 'frontend/**'
+          base: ${{ github.event_name == 'push' && github.event.before || '' }}
+          ref: ${{ github.event_name == 'push' && github.sha || '' }}
+          filters: .github/ci-paths.yml
+          predicate-quantifier: some-with-excludes
 
   # Lint, the committed schema and the packages' own tests take seconds each: one job
   # (one setup, one rounded-up minute) for all of them.
@@ -78,6 +80,8 @@ jobs:
           cache-dependency-glob: uv.lock
           prune-cache: true
       - run: uv sync --locked
+      - name: CI script tests
+        run: python3 -m unittest discover -s .github/scripts -p test_ci.py
       - name: Lint
         run: make lint
         env:
@@ -111,8 +115,8 @@ jobs:
       matrix:
         # Two pytest processes per runner (BACKEND_PROCESSES), each with its own database:
         # a process is busy on the CPU less than half of the time (44% measured), so two
-        # share the two vCPUs of a runner for a private repository. 8 x 2 = 16 shards of
-        # about 131 s each by the recorded durations (2094 s for the whole suite).
+        # share the two vCPUs of a runner for a private repository. Durations from the
+        # last full run balance the 16 processes by file.
         shard: [1, 2, 3, 4, 5, 6, 7, 8]
     # One database server per runner, a database per process: the suite runs one
     # process per database.
@@ -155,9 +159,9 @@ jobs:
         run: >-
           .github/scripts/run_shard.sh backend
           ${{ strategy.job-total }} ${{ matrix.shard }} ${{ env.BACKEND_PROCESSES }}
-      # The reports of main refresh .github/backend-test-durations.json (see test_shards.py).
+      # Main, scheduled and tag runs provide timing data for test_shards.py.
       - name: Durations for the shard file
-        if: ${{ !cancelled() && github.event_name == 'push' }}
+        if: ${{ !cancelled() && github.event_name != 'pull_request' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: backend-junit-${{ matrix.shard }}
@@ -199,15 +203,14 @@ jobs:
   e2e:
     name: e2e (${{ matrix.shard }})
     needs: changes
-    if: needs.changes.outputs.backend == 'true' || needs.changes.outputs.frontend == 'true'
+    if: needs.changes.outputs.e2e == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        # Spec files balanced by .github/e2e-test-durations.json: 6 shards of about 111 s
-        # each (665 s for the whole suite). One stack (API, worker, web server, browser) per
-        # runner: a stack alone keeps about 1.4 cores busy, more than half of a runner.
+        # Spec files balanced by .github/e2e-test-durations.json. One stack (API, worker,
+        # web server, browser) per runner because each stack keeps about 1.4 cores busy.
         shard: [1, 2, 3, 4, 5, 6]
     services:
       postgres:
@@ -280,9 +283,9 @@ jobs:
             ${{ runner.temp }}/e2e-*.log
           retention-days: 7
           if-no-files-found: ignore
-      # The reports of main refresh .github/e2e-test-durations.json (see test_shards.py).
+      # Main, scheduled and tag runs provide timing data for test_shards.py.
       - name: Durations for the shard file
-        if: ${{ !cancelled() && github.event_name == 'push' }}
+        if: ${{ !cancelled() && github.event_name != 'pull_request' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: e2e-report-${{ matrix.shard }}
@@ -305,3 +308,14 @@ jobs:
           for result in $RESULTS; do
             case "$result" in success | skipped) ;; *) exit 1 ;; esac
           done
+
+  publish-images:
+    needs: [changes, ci-ok]
+    if: >-
+      needs.ci-ok.result == 'success' &&
+      ((github.event_name == 'push' && needs.changes.outputs.images == 'true') ||
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))
+    permissions:
+      contents: write
+      packages: write
+    uses: ./.github/workflows/docker.yml

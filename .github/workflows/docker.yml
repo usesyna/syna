@@ -2,29 +2,14 @@
 #   main:          edge and sha-<short>
 #   tag v1.2.3:    1.2.3, 1.2, 1 (from 1.0.0 on) and latest, then the GitHub release
 #   pull request:  built for amd64 and not pushed, when the paths the images depend on change
-#   by hand:       Actions, docker, "Run workflow" on main: the same images as a push to main
+#   by hand:       Actions, ci, "Run workflow" on main: rebuilds edge after the checks
 # The backend builds each platform on a native runner. The web image only copies files
 # into its final stage (no RUN), so one amd64 runner builds both of its platforms
 # without emulation. One job then tags both images.
 name: docker
 
 on:
-  push:
-    branches: [main]
-    tags: ["v*.*.*"]
-    # What the images are built from (.dockerignore): a push to main that changes none of
-    # it (documentation, tests, the website) publishes nothing new. Tags always build.
-    paths:
-      - ".github/workflows/docker.yml"
-      - ".github/scripts/smoke_image.sh"
-      - ".dockerignore"
-      - "docker/**"
-      - "pyproject.toml"
-      - "uv.lock"
-      - "backend/**"
-      - "packages/**"
-      - "connectors/**"
-      - "frontend/**"
+  workflow_call:
   pull_request:
     paths:
       - ".github/workflows/docker.yml"
@@ -38,22 +23,23 @@ on:
       - "frontend/package.json"
       - "frontend/pnpm-lock.yaml"
       - "frontend/vite.config.ts"
-  # For the cases a push does not cover: a rewritten history, a rebuilt base image.
-  workflow_dispatch:
 
 permissions:
   contents: read
 
-# Pull requests: a new push cancels the previous build. main and tags: one run at a
-# time, never cancelled once started, so `edge` always ends on the latest commit.
+# Serialize publishing builds per ref. Keep pending builds queued even when their
+# CI checks finish out of order.
 concurrency:
-  group: docker-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: docker-${{ github.event_name == 'pull_request' && github.run_id || github.ref }}
+  queue: max
 
 jobs:
   pull-request:
     name: build ${{ matrix.image }} (amd64, not pushed)
     if: github.event_name == 'pull_request'
+    concurrency:
+      group: docker-pr-${{ github.ref }}-${{ matrix.image }}
+      cancel-in-progress: true
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     # packages: write for the build cache only, which a pull request from a fork cannot write.
@@ -175,6 +161,31 @@ jobs:
       contents: read
       packages: write
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: github.ref == 'refs/heads/main'
+        with:
+          ref: refs/heads/main
+          fetch-depth: 0
+          persist-credentials: false
+      # Checks on successive pushes can finish out of order. Keep the SHA tag for
+      # each successful build, but move edge only when the image inputs are current.
+      - name: Check that the tested commit is still on main
+        if: github.ref == 'refs/heads/main'
+        id: on-main
+        run: |
+          head=$(git rev-parse HEAD)
+          if git merge-base --is-ancestor "$GITHUB_SHA" "$head"; then
+            echo "head=$head" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Check for newer image inputs
+        if: steps.on-main.outputs.head != ''
+        id: newer-inputs
+        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        with:
+          base: ${{ github.sha }}
+          ref: ${{ steps.on-main.outputs.head }}
+          filters: .github/ci-paths.yml
+          predicate-quantifier: some-with-excludes
       - name: Image names
         run: echo "PREFIX=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/syna" >> "$GITHUB_ENV"
       # One folder per build job: digests-<image>-<arch>.
@@ -197,7 +208,7 @@ jobs:
             ${{ env.PREFIX }}-backend
             ${{ env.PREFIX }}-web
           tags: |
-            type=edge,branch=main
+            type=edge,branch=main,enable=${{ steps.newer-inputs.outputs.images == 'false' }}
             type=sha,prefix=sha-,format=short,enable=${{ github.ref == 'refs/heads/main' }}
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}

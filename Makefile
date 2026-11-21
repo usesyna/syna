@@ -1,4 +1,6 @@
 BACKEND := uv run --directory backend
+# Use the CI duration-balanced file shards, with a separate database per process.
+TEST_PROCESSES ?= $(shell python3 -c 'import os; print(min(8, os.cpu_count() or 1))')
 
 .PHONY: db-up migrate api worker demo test lint format openapi
 
@@ -19,7 +21,8 @@ demo:
 	$(BACKEND) syna demo seed
 
 test:
-	$(BACKEND) pytest
+	uv sync --locked
+	.github/scripts/run_shard.sh backend 1 1 $(TEST_PROCESSES)
 
 lint:
 	uv run ruff format --check .

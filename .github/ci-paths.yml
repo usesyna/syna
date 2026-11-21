@@ -1,0 +1,48 @@
+backend:
+  - &ci
+    - '.github/ci-paths.yml'
+    - '.github/workflows/ci.yml'
+    - '.github/scripts/run_shard.sh'
+    - '.github/scripts/test_*.py'
+    - 'Makefile'
+  - &python
+    - '.python-version'
+    - 'pyproject.toml'
+    - 'uv.lock'
+  - '.github/backend-test-durations.json'
+  - '.github/scripts/smoke_image.sh'
+  - 'backend/**'
+  - 'packages/**'
+  - 'connectors/**'
+frontend:
+  - *ci
+  - 'frontend/**'
+e2e:
+  - *ci
+  - *python
+  - '.github/e2e-test-durations.json'
+  - &backend-app
+    - 'backend/alembic.ini'
+    - 'backend/pyproject.toml'
+    - 'backend/migrations/**'
+    - 'backend/src/**'
+  - &connector-app
+    - '{packages,connectors}/**'
+    - '!{packages,connectors}/*/tests/**'
+  - &frontend-app
+    - 'frontend/**'
+    - '!frontend/src/**/*.test.{ts,tsx}'
+    - '!frontend/src/test-setup.ts'
+    - '!frontend/{eslint.config.js,.prettier*}'
+images:
+  - '.github/workflows/docker.yml'
+  - '.github/scripts/smoke_image.sh'
+  - '.dockerignore'
+  - 'docker/**'
+  - 'pyproject.toml'
+  - 'uv.lock'
+  - *backend-app
+  - *connector-app
+  - *frontend-app
+  - '!frontend/e2e/**'
+  - '!frontend/playwright.config.ts'

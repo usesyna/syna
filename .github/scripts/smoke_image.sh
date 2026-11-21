@@ -58,9 +58,12 @@ start_api() {
     fi
     local key=${SMOKE_SECRET_KEY:-$(openssl rand -hex 32)}
     local env=(-e "SYNA_DATABASE_URL=$database" -e "SYNA_SECRET_KEY=$key")
+    local revision
     docker run --rm --network "$name" "${env[@]}" "$1" alembic upgrade head
-    docker run --rm --network "$name" "${env[@]}" "$1" alembic current | grep -q '(head)' \
-        || fail "the database is not at the latest migration"
+    if ! revision=$(docker run --rm --network "$name" "${env[@]}" "$1" alembic current) ||
+        ! grep -q '(head)' <<< "$revision"; then
+        fail "the database is not at the latest migration"
+    fi
     docker run -d --name "$name-api" --network "$name" --network-alias api "${env[@]}" "$1" >/dev/null
     wait_healthy "$name-api" 90
     docker exec "$name-api" sh -c 'pg_dump --version && pg_restore --version && git --version'
@@ -80,14 +83,22 @@ case "$kind" in
         docker run -d --name "$name-web" --network "$name" "$image" >/dev/null
         wait_healthy "$name-web" 30
         [ "$(docker exec "$name-web" id -u)" != 0 ] || fail "the web server runs as root"
-        get / | grep -q '<div id="root">' || fail "/ is not the app"
-        get /some/page/of/the/app | grep -q '<div id="root">' || fail "app routes do not fall back to the app"
-        script=$(get / | grep -o -m 1 '/assets/[^"]*\.js' | head -n 1 || true)
+        # Read the whole response before matching so an early match cannot break wget's pipe.
+        if ! html=$(get /) || ! grep -q '<div id="root">' <<< "$html"; then
+            fail "/ is not the app"
+        fi
+        if ! route=$(get /some/page/of/the/app) || ! grep -q '<div id="root">' <<< "$route"; then
+            fail "app routes do not fall back to the app"
+        fi
+        scripts=$(grep -o -m 1 '/assets/[^"]*\.js' <<< "$html" || true)
+        script=${scripts%%$'\n'*}
         if [ -z "$script" ] || ! get "$script" >/dev/null; then
             fail "the app's script is not served"
         fi
         if [ -n "$backend" ]; then
-            get /api/v1/health | grep -q '"ok"' || fail "/api/v1/health does not reach the API"
+            if ! health=$(get /api/v1/health) || ! grep -q '"ok"' <<< "$health"; then
+                fail "/api/v1/health does not reach the API"
+            fi
         else
             answer=$(docker exec "$name-web" wget -q -O /dev/null http://127.0.0.1/api/v1/health 2>&1 || true)
             grep -q 502 <<<"$answer" || fail "/api is not proxied ($answer)"
