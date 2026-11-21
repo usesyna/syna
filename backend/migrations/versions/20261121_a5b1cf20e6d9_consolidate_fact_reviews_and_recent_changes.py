@@ -266,7 +266,6 @@ def downgrade() -> None:
         $$
         """
     )
-    # Retain the cutoff so an allowed downgrade does not cause a second repair.
     op.execute("SET CONSTRAINTS stamp_recent_change, stamp_recent_change_update IMMEDIATE")
     for table in reversed(TABLES):
         op.execute(f"DROP TRIGGER stamp_recent_change_update ON {table}")
@@ -282,3 +281,5 @@ def downgrade() -> None:
     op.execute("DROP FUNCTION publish_recent_change()")
     op.execute("DROP SEQUENCE recent_changes_seq")
     op.execute("DROP TABLE recent_changes_feed")
+    op.execute("ALTER TABLE memory_items DROP COLUMN evidence_needs_confirmation")
+    op.execute("DROP TABLE IF EXISTS fact_review_repair")

@@ -149,13 +149,23 @@ jobs:
           enable-cache: true
           cache-dependency-glob: uv.lock
           prune-cache: true
-      - name: Database without durability (a throwaway server)
-        run: >-
-          docker exec ${{ job.services.postgres.id }} psql -U syna -d syna -q
-          -c "ALTER SYSTEM SET fsync = off"
-          -c "ALTER SYSTEM SET synchronous_commit = off"
-          -c "ALTER SYSTEM SET full_page_writes = off"
-          -c "SELECT pg_reload_conf()"
+      - name: Configure the test database
+        env:
+          TEST_POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          docker exec "$TEST_POSTGRES_CONTAINER" psql -U syna -d postgres -q -v ON_ERROR_STOP=1 \
+            -c "ALTER SYSTEM SET track_commit_timestamp = on" \
+            -c "ALTER SYSTEM SET fsync = off" \
+            -c "ALTER SYSTEM SET synchronous_commit = off" \
+            -c "ALTER SYSTEM SET full_page_writes = off"
+          docker restart "$TEST_POSTGRES_CONTAINER"
+          for _ in {1..30}; do
+            if docker exec "$TEST_POSTGRES_CONTAINER" pg_isready -U syna -d postgres; then
+              exit 0
+            fi
+            sleep 1
+          done
+          exit 1
       - run: uv sync --locked
       - name: Tests of this shard
         env:

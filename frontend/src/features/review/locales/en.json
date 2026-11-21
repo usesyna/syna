@@ -32,6 +32,9 @@
   "changed": "Changed since the fact was drawn from it",
   "editTitle": "Title of the fact",
   "editBody": "Text of the fact",
+  "conflictLoading": "The fact changed while you were editing. Loading the latest version.",
+  "conflictHelp": "The fact changed while you were editing. Compare the current version below with your draft.",
+  "conflictDraft": "Your draft",
   "saveApprove": "Save and approve",
   "cancelEdit": "Cancel",
   "done": {

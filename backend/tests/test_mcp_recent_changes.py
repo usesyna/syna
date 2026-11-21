@@ -604,6 +604,46 @@ async def test_recent_changes_checkpoints_recover_a_batch_stamped_before_since(
             assert repeated.data["changes"] == []
 
 
+async def test_recent_changes_initial_poll_includes_a_batch_committed_after_since(
+    world: World, db: AsyncSession
+) -> None:
+    assert await db.scalar(text("SHOW track_commit_timestamp")) == "on"
+    fields = {
+        "workspace_id": uuid.UUID(world.acme),
+        "project_id": uuid.UUID(world.general),
+        "kind": PageKind.DOC,
+        "level_rank": 0,
+    }
+    older = Page(title="Committed before cutoff", **fields)
+    db.add(older)
+    await db.commit()
+
+    first = Page(title="Published before cutoff", **fields)
+    db.add(first)
+    await db.flush()
+    await db.execute(text("SET CONSTRAINTS stamp_recent_change IMMEDIATE"))
+    await db.execute(text("SET CONSTRAINTS stamp_recent_change DEFERRED"))
+    cutoff = await db.scalar(select(func.clock_timestamp()))
+    second = Page(title="Published after cutoff", **fields)
+    db.add(second)
+    await db.commit()
+    await db.refresh(first)
+    await db.refresh(second)
+    assert first.change_at == second.change_at < cutoff
+
+    call = Call(db, world.editor.principal, None, "recent_changes")
+    options = {"project_id": fields["project_id"], "kinds": ["doc"]}
+    initial = await recent_changes(call, RecentChanges(since=cutoff, **options))
+    assert {row["id"]: row["change"] for row in initial.data["changes"]} == {
+        first.id: "created",
+        second.id: "created",
+    }
+    resumed = await recent_changes(
+        call, RecentChanges(checkpoint=initial.data["checkpoint"], **options)
+    )
+    assert resumed.data["changes"] == []
+
+
 async def test_recent_changes_checkpoint_recovers_own_insert_after_savepoint_rollback(
     api: Api, world: World, db: AsyncSession
 ) -> None:

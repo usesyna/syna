@@ -24,7 +24,7 @@ from typing import Annotated, Any, Literal
 from pycrdt import Doc
 from pydantic import AfterValidator, AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints
 from pydantic_core import to_json
-from sqlalchemy import Select, event, func, or_, select, tuple_
+from sqlalchemy import BigInteger, Select, String, case, event, func, or_, select, tuple_
 from sqlalchemy import text as sql_text
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -1398,7 +1398,10 @@ def _changes_page_info(
 
 def _change_kind(entry: ChangeEntry, since: datetime | None, after: int) -> str:
     if since is not None:
-        created = (entry.created_change_at or entry.created_at) >= since
+        # A creation published with the latest change passed the same commit-time filter.
+        created = (
+            entry.created_change_at is not None and entry.created_change_at == entry.change_at
+        ) or (entry.created_change_at or entry.created_at) >= since
     else:
         created = entry.created_change_seq is not None and entry.created_change_seq > after
     return "created" if created else "updated"
@@ -1512,9 +1515,14 @@ async def _read_recent_changes(call: Call, args: RecentChanges) -> Outcome:
         await permissions.require_project_access(call.session, call.principal, args.project_id)
     if args.workspace_id is not None:
         await permissions.require_workspace_access(call.session, call.principal, args.workspace_id)
-    generation = (
-        await call.session.execute(sql_text("SELECT generation FROM recent_changes_feed"))
-    ).scalar_one()
+    generation, track_commits = (
+        await call.session.execute(
+            sql_text(
+                "SELECT generation, current_setting('track_commit_timestamp') = 'on' "
+                "FROM recent_changes_feed"
+            )
+        )
+    ).one()
     after = (
         _decode_changes_checkpoint(args.checkpoint, generation)
         if args.checkpoint is not None
@@ -1582,8 +1590,23 @@ async def _read_recent_changes(call: Call, args: RecentChanges) -> Outcome:
     for model, stmt in sources:
         at = func.coalesce(model.change_at, model.updated_at)
         if args.since is not None:
+            since_at = at
+            if track_commits:
+                # Use the publisher's xid even if maintenance has rewritten the row.
+                # Ignore xids old enough to refer to another transaction after conversion to xid.
+                xmax = func.pg_snapshot_xmax(func.pg_current_snapshot()).cast(String)
+                commit_at = case(
+                    (
+                        model.change_at.is_not(None)
+                        & (model.change_xid > xmax.cast(BigInteger) - 2**31),
+                        func.pg_xact_commit_timestamp(
+                            func.xid(func.xid8(model.change_xid.cast(String)))
+                        ),
+                    )
+                )
+                since_at = func.coalesce(commit_at, at)
             stmt = stmt.where(
-                at >= args.since,
+                since_at >= args.since,
                 or_(model.change_seq.is_(None), model.change_seq <= through),
             )
         else:

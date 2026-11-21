@@ -20,6 +20,7 @@ x-backend: &backend
 services:
   db:
     image: pgvector/pgvector:pg17
+    command: ["postgres", "-c", "track_commit_timestamp=on"]
     restart: unless-stopped
     environment:
       POSTGRES_USER: syna

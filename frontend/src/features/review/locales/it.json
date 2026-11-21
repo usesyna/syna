@@ -32,6 +32,9 @@
   "changed": "Cambiata da quando ne è stato ricavato il fatto",
   "editTitle": "Titolo del fatto",
   "editBody": "Testo del fatto",
+  "conflictLoading": "Il fatto è cambiato durante la modifica. Sto caricando la versione più recente.",
+  "conflictHelp": "Il fatto è cambiato durante la modifica. Confronta la versione attuale qui sotto con la tua bozza.",
+  "conflictDraft": "La tua bozza",
   "saveApprove": "Salva e approva",
   "cancelEdit": "Annulla",
   "done": {

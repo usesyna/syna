@@ -14,7 +14,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from fastapi import HTTPException, status
-from sqlalchemy import ColumnElement, and_, delete, or_, select, update
+from sqlalchemy import ColumnElement, String, and_, delete, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
@@ -37,6 +37,7 @@ from syna.memory.access import (
 from syna.memory.content import Provenance, SourceItem, content_hash
 from syna.memory.errors import Conflict, Forbidden, ItemNotFound, RuleViolation
 from syna.memory.models import (
+    WHITEBOARD_SOURCE_TYPE,
     FactEvidence,
     FactOrigin,
     MemoryItem,
@@ -47,7 +48,9 @@ from syna.memory.models import (
     ReviewStatus,
     TrashReason,
 )
+from syna.pages.models import Page
 from syna.permissions import Principal, ProjectAccess, Role
+from syna.whiteboards.models import MirrorState, Whiteboard
 from syna.workspaces.models import FactReviewMode, Project
 from syna.workspaces.service import ensure_level_exists
 
@@ -1316,13 +1319,48 @@ async def _require_safe_approval(
                 .where(MemoryReport.item_id == fact.id, MemoryReport.status == ReportStatus.OPEN)
                 .limit(1)
             )
-            if report is None:
+            if report is None and not await _has_stale_mirror_evidence(session, principal, fact):
                 return
     raise ApiError(
         status.HTTP_409_CONFLICT,
         "fact.safe_approval_ineligible",
         "This fact is no longer eligible for safe approval.",
     )
+
+
+async def _has_stale_mirror_evidence(
+    session: AsyncSession, principal: Principal, fact: MemoryItem
+) -> bool:
+    scope = permissions.access_scope_cte(principal, project_id=fact.project_id)
+    pending_page = select(Page.id).where(
+        MemoryItem.source_type != WHITEBOARD_SOURCE_TYPE,
+        Page.id.cast(String) == MemoryItem.external_id,
+        Page.project_id == MemoryItem.project_id,
+        Page.memory_sync_requested_at.is_not(None),
+    )
+    pending_board = select(Whiteboard.id).where(
+        MemoryItem.source_type == WHITEBOARD_SOURCE_TYPE,
+        Whiteboard.id.cast(String) == MemoryItem.external_id,
+        Whiteboard.project_id == MemoryItem.project_id,
+        Whiteboard.mirror_state == MirrorState.PENDING,
+    )
+    # A refresh can clear the pending marker after evidence_of read the old hash.
+    # Check the marker and the current hash in the same database snapshot.
+    stale = (
+        select(MemoryItem.id)
+        .join(scope, reachable(principal, scope))
+        .join(FactEvidence, FactEvidence.source_id == MemoryItem.id)
+        .where(
+            FactEvidence.fact_id == fact.id,
+            MemoryItem.kind == MemoryKind.PAGE,
+            or_(
+                MemoryItem.content_hash != FactEvidence.content_hash,
+                pending_page.exists(),
+                pending_board.exists(),
+            ),
+        )
+    )
+    return bool(await session.scalar(select(stale.exists())))
 
 
 async def set_verified(

@@ -19,8 +19,14 @@ from syna.extensions import registry
 from syna.memory import service
 from syna.memory.content import SourceItem
 from syna.memory.models import FactOrigin, MemoryItem
+from syna.pages import tasks as page_tasks
+from syna.whiteboards import tasks as whiteboard_tasks
 
 from .conftest import Actor, Api, World, wait_until_blocked
+from .test_page_memory import create as create_page
+from .test_page_memory import store as save_page
+from .test_whiteboards import create as create_whiteboard
+from .test_whiteboards import label, put_scene
 
 READ_ONLY = "This access token is read-only"
 
@@ -1449,6 +1455,52 @@ async def test_safe_batch_rejects_a_fact_that_lost_evidence(
     assert not result["ok"]
     assert result["error"] == "This fact is no longer eligible for safe approval."
     assert (await get(world.admin, manual["id"]))["review_status"] == "pending"
+
+
+@pytest.mark.parametrize("kind", ["page", "whiteboard"])
+async def test_safe_batch_refuses_evidence_with_a_pending_mirror(
+    db: AsyncSession, world: World, kind: str
+) -> None:
+    await queue_reviews(world, world.general)
+    actor = world.editor
+    if kind == "page":
+        original = await create_page(actor, world.general, level_rank=0)
+        await save_page(original["id"], ["Original text"])
+        await page_tasks.sync_memory.func(page_id=original["id"])
+    else:
+        original = await create_whiteboard(actor, world.general, level_rank=0)
+        assert (await put_scene(actor, original, [label("a", "Original text")])).status_code == 200
+        await whiteboard_tasks.mirror.func(whiteboard_id=original["id"])
+    source = await db.scalar(select(MemoryItem).where(MemoryItem.external_id == original["id"]))
+    assert source.body == "Original text"
+    derived = await extracted(db, "Fact from original text", source)
+    item_id = str(derived.id)
+
+    if kind == "page":
+        await save_page(original["id"], ["Edited text"])
+    else:
+        assert (await put_scene(actor, original, [label("a", "Edited text")])).status_code == 200
+    [entry] = await inbox(world.admin)
+    assert entry["evidence"][0]["changed"] is False
+
+    response = await world.admin.client.post(
+        "/memory/review/decisions",
+        json={
+            "safe_only": True,
+            "decisions": [
+                {
+                    "item_id": item_id,
+                    "decision": "approve",
+                    "review_revision": entry["item"]["review_revision"],
+                }
+            ],
+        },
+    )
+    assert response.status_code == 200, response.text
+    [result] = response.json()["results"]
+    assert result["ok"] is False
+    assert result["error"] == "This fact is no longer eligible for safe approval."
+    assert (await get(world.admin, item_id))["review_status"] == "pending"
 
 
 @pytest.mark.parametrize("batch", [False, True], ids=["single", "batch"])

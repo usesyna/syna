@@ -42,6 +42,10 @@ Every feature is built for a specific person doing a specific job. When a trade-
 
 Python code is a uv workspace rooted at the repository root. The frontend uses pnpm. The Python import package of the backend is `syna`.
 
+The Compose database enables PostgreSQL's `track_commit_timestamp` for initial MCP
+`recent_changes` polls. Enable it and restart PostgreSQL if you run your own server.
+When a commit timestamp is unavailable, the feed uses the stored publication time.
+
 ### Tenancy
 
 Instance → Workspace (`company` or `personal`) → Project.

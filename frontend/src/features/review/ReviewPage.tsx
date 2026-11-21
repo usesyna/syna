@@ -15,6 +15,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
+import { ApiError } from '@/api/client'
 import { errorMessage } from '@/api/errors'
 import { useProjects } from '@/api/hooks'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
@@ -86,7 +87,8 @@ export function ReviewPage() {
 
   const [decided, setDecided] = useState<Set<string>>(new Set())
   const [currentId, setCurrentId] = useState<string | null>(null)
-  const [editing, setEditing] = useState(false)
+  const [editingId, setEditingId] = useState<string | null>(null)
+  const [conflictDrafts, setConflictDrafts] = useState<Record<string, ReviewEdit>>({})
   const [undo, setUndo] = useState<UndoMessage | null>(null)
   const [showKeys, setShowKeys] = useState(false)
   const [bulkEntries, setBulkEntries] = useState<ReviewEntry[] | null>(null)
@@ -95,7 +97,9 @@ export function ReviewPage() {
 
   const all = useMemo(() => queue.data?.pages.flatMap((page) => page.items) ?? [], [queue.data])
   const open = all.filter((entry) => !decided.has(entry.item.id))
-  const current = open.find((entry) => entry.item.id === currentId) ?? open[0]
+  const current = open.find((entry) => entry.item.id === (editingId ?? currentId)) ?? open[0]
+  const draft = current && isPendingFact(current) ? conflictDrafts[current.item.id] : undefined
+  const editing = Boolean(current && (editingId === current.item.id || draft))
   const position = current ? open.indexOf(current) : -1
   const safe = open.filter(isSafeToBulkApprove)
   const bulkSelection = bulkEntries ? currentSafeSelection(bulkEntries, open) : []
@@ -112,9 +116,15 @@ export function ReviewPage() {
         )
         .catch((error: unknown) => {
           // The decision did not stick: bring the entry back.
+          const id = item.entry.item.id
+          if (item.edit && error instanceof ApiError && error.code === 'fact.revision_conflict') {
+            const edit = item.edit
+            setConflictDrafts((drafts) => ({ ...drafts, [id]: edit }))
+            setCurrentId(id)
+          }
           setDecided((set) => {
             const next = new Set(set)
-            next.delete(item.entry.item.id)
+            next.delete(id)
             return next
           })
           notify({ tone: 'error', title: t('failed'), description: errorMessage(error) })
@@ -131,6 +141,19 @@ export function ReviewPage() {
     },
     [commit],
   )
+
+  function setEditing(edit: boolean) {
+    if (!current) return
+    setEditingId(edit ? current.item.id : null)
+    if (!edit && draft) {
+      const id = current.item.id
+      setConflictDrafts((drafts) => {
+        const next = { ...drafts }
+        delete next[id]
+        return next
+      })
+    }
+  }
 
   function decide(decision: Decision, edit?: Pending['edit']) {
     if (!current) return
@@ -175,7 +198,7 @@ export function ReviewPage() {
     const target = open[position + step]
     if (target) {
       setCurrentId(target.item.id)
-      setEditing(false)
+      setEditingId(null)
     }
   }
 
@@ -305,6 +328,7 @@ export function ReviewPage() {
               key={current.item.id}
               entry={current}
               editing={editing}
+              draft={draft}
               onEdit={setEditing}
               onDecide={decide}
             />
@@ -312,7 +336,7 @@ export function ReviewPage() {
               entries={open.slice(position + 1, position + 6)}
               onPick={(id) => {
                 setCurrentId(id)
-                setEditing(false)
+                setEditingId(null)
               }}
             />
           </>
@@ -464,11 +488,13 @@ function ReviewSkeleton() {
 function EntryView({
   entry,
   editing,
+  draft,
   onEdit,
   onDecide,
 }: {
   entry: ReviewEntry
   editing: boolean
+  draft?: ReviewEdit
   onEdit: (editing: boolean) => void
   onDecide: (decision: Decision, edit?: ReviewEdit) => void
 }) {
@@ -517,14 +543,17 @@ function EntryView({
               {[typeName(item), project?.name].filter(Boolean).join(' · ')}
             </span>
           </div>
-          {editing ? (
-            <EditForm
-              entry={entry}
-              onCancel={() => onEdit(false)}
-              onSave={(edit) => onDecide('approve', edit)}
-            />
-          ) : (
+          {!editing || draft ? (
             <>
+              {draft ? (
+                <p className="mt-3 text-sm text-fg-muted" role="status">
+                  {t(
+                    draft.reviewRevision === item.review_revision
+                      ? 'conflictLoading'
+                      : 'conflictHelp',
+                  )}
+                </p>
+              ) : null}
               <h2
                 id="review-title"
                 className={cn(
@@ -544,7 +573,19 @@ function EntryView({
                 </div>
               )}
             </>
+          ) : (
+            <h2 id="review-title" className="sr-only">
+              {t('editApprove')}
+            </h2>
           )}
+          {editing && (!draft || draft.reviewRevision !== item.review_revision) ? (
+            <EditForm
+              entry={entry}
+              draft={draft}
+              onCancel={() => onEdit(false)}
+              onSave={(edit) => onDecide('approve', edit)}
+            />
+          ) : null}
         </div>
 
         {entry.reports.length ? <Reports entry={entry} /> : null}
@@ -749,16 +790,18 @@ function Reports({ entry }: { entry: ReviewEntry }) {
 
 function EditForm({
   entry,
+  draft,
   onCancel,
   onSave,
 }: {
   entry: ReviewEntry
+  draft?: ReviewEdit
   onCancel: () => void
   onSave: (edit: ReviewEdit) => void
 }) {
   const { t } = useTranslation('review')
-  const [title, setTitle] = useState(entry.item.title ?? '')
-  const [body, setBody] = useState(entry.body)
+  const [title, setTitle] = useState((draft ? draft.title : entry.item.title) ?? '')
+  const [body, setBody] = useState(draft?.body ?? entry.body)
   const [reviewRevision] = useState(entry.item.review_revision)
 
   function submit(event?: FormEvent) {
@@ -781,6 +824,7 @@ function EditForm({
       }}
       className="mt-3 grid gap-3"
     >
+      {draft ? <p className="text-sm font-semibold text-fg">{t('conflictDraft')}</p> : null}
       <Input
         aria-label={t('editTitle')}
         value={title}

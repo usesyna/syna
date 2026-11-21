@@ -210,6 +210,25 @@ async def test_downgrade_refuses_to_discard_a_fact_review(
     }
 
 
+async def test_downgrade_removes_review_repair_objects(db: AsyncSession) -> None:
+    config = alembic_config()
+    revision = "30310051e284"
+    try:
+        await asyncio.to_thread(command.downgrade, config, revision)
+        assert await db.scalar(text("SELECT version_num FROM alembic_version")) == revision
+        assert await db.scalar(text("SELECT to_regclass('fact_review_repair')")) is None
+        assert not await db.scalar(
+            text(
+                "SELECT EXISTS (SELECT 1 FROM information_schema.columns "
+                "WHERE table_schema = current_schema() AND table_name = 'memory_items' "
+                "AND column_name = 'evidence_needs_confirmation')"
+            )
+        )
+    finally:
+        await db.rollback()
+        await asyncio.to_thread(command.upgrade, config, "head")
+
+
 async def test_downgrade_refuses_to_discard_fact_text_authorship(
     api: Api, world: World, db: AsyncSession
 ) -> None:
@@ -279,20 +298,12 @@ async def run_consolidated_repair() -> None:
     config = alembic_config()
     try:
         await downgrade_legacy_fixture(config)
-        async with engine.begin() as conn:
-            # The test data represents a database that has never run the repair.
-            await conn.execute(text("DROP TABLE fact_review_repair"))
-            await conn.execute(
-                text("ALTER TABLE memory_items DROP COLUMN evidence_needs_confirmation")
-            )
     finally:
         await asyncio.to_thread(command.upgrade, config, "head")
 
 
 async def install_legacy_schema(db: AsyncSession, *, published: bool) -> None:
     """The two layouts that were recorded under the same Alembic revision."""
-    await db.execute(text("DROP TABLE fact_review_repair"))
-    await db.execute(text("ALTER TABLE memory_items DROP COLUMN evidence_needs_confirmation"))
     await db.execute(text("CREATE SEQUENCE recent_changes_seq AS bigint"))
     await db.execute(
         text(
@@ -658,6 +669,21 @@ async def test_upgrade_restores_evidence_changed_when_confirmation_is_pending(
         await asyncio.to_thread(command.downgrade, config, BASE)
         # Simulate a database left by an earlier rollback. The old backend cleared
         # evidence_changed once the source matched the original evidence pin.
+        await db.execute(
+            text(
+                "CREATE TABLE fact_review_repair "
+                "(singleton boolean PRIMARY KEY, cutoff timestamptz NOT NULL)"
+            )
+        )
+        await db.execute(
+            text("INSERT INTO fact_review_repair VALUES (true, :cutoff)"), {"cutoff": cutoff}
+        )
+        await db.execute(
+            text(
+                "ALTER TABLE memory_items ADD COLUMN "
+                "evidence_needs_confirmation boolean NOT NULL DEFAULT false"
+            )
+        )
         await db.execute(
             text("UPDATE memory_items SET evidence_needs_confirmation = true WHERE id = :id"),
             {"id": fact_id},
