@@ -228,8 +228,9 @@ class MemoryItem(ChangeSequence, UpdatedAtMixin, Base):
         ForeignKey("users.id", ondelete="SET NULL")
     )
     verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    # The content of some evidence is no longer what the fact was derived from.
+    # The evidence changed or must be confirmed again.
     evidence_changed: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    evidence_needs_confirmation: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
     # Some evidence was purged: set on the manual and verified facts that outlive it.
     evidence_lost: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
 

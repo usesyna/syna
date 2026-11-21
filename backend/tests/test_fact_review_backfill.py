@@ -1,15 +1,13 @@
 import uuid
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import func, select
+import pytest
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.audit.models import AuditEvent
-from syna.db import SessionLocal
 from syna.memory import service
-from syna.memory.content import content_hash
-from syna.memory.models import FactEvidence, FactOrigin, MemoryItem, MemoryKind, ReviewStatus
-from syna.workspaces.models import Project
+from syna.memory.models import FactEvidence, FactOrigin, MemoryItem, ReviewStatus
 
 from .conftest import Api, World
 from .migration_support import run_migration
@@ -200,46 +198,78 @@ async def test_repair_checks_text_authorship_at_approval_time(
     assert approved.status_code == 200, approved.text
 
 
-async def test_repair_flags_evidence_overwritten_by_token_verification(
+async def test_earlier_browser_verification_does_not_preserve_later_token_approval(
+    api: Api, world: World, db: AsyncSession
+) -> None:
+    await queue_reviews(world, world.general)
+    _, writer = await api.token(world.editor)
+    _, reviewer = await api.token(world.editor)
+    fact = await extracted(
+        db, "A legacy manual fact", project_id=uuid.UUID(world.general), level_rank=0
+    )
+    fact.origin = FactOrigin.MANUAL
+    fact.source_type = "manual"
+    fact.created_by_user_id = world.editor.id
+    fact.review_status = ReviewStatus.APPROVED
+    token_event(db, fact, world, uuid.UUID(writer["id"]), "create", origin="manual")
+    await db.commit()
+
+    url = f"/memory/items/{fact.id}"
+    confirmed = await world.admin.client.put(f"{url}/verified", json={"verified": True})
+    assert confirmed.status_code == 200, confirmed.text
+    rejected = await world.admin.client.post(f"{url}/review", json={"decision": "reject"})
+    assert rejected.status_code == 200, rejected.text
+    assert rejected.json()["verified"]
+
+    await db.refresh(fact)
+    fact.review_status = ReviewStatus.APPROVED
+    token_event(db, fact, world, uuid.UUID(reviewer["id"]), "approve", edited=[])
+    await db.commit()
+
+    await run_legacy_repairs()
+
+    assert await status_of(world.viewer, fact.id) == 404
+    repaired = await get(world.admin, fact.id)
+    assert repaired["review_status"] == "pending"
+    assert repaired["evidence_changed"]
+    assert (repaired["verified"], repaired["verified_by_id"], repaired["verified_at"]) == (
+        False,
+        None,
+        None,
+    )
+
+
+async def test_reopening_a_token_verified_fact_preserves_its_stale_evidence_pin(
     api: Api, world: World, db: AsyncSession
 ) -> None:
     await queue_reviews(world, world.general)
     _, credential = await api.token(world.editor)
-    original, stable = [
-        await note(world.editor, world.general, title, level_rank=0)
-        for title in ("Changed source", "Stable source")
-    ]
-    source_id, stable_id = uuid.UUID(original["id"]), uuid.UUID(stable["id"])
-    async with SessionLocal() as writer:
-        # Establish the transaction timestamp before the evidence is pinned.
-        await writer.scalar(select(func.now()))
-        source = await db.get_one(MemoryItem, source_id)
-        unchanged = await db.get_one(MemoryItem, stable_id)
-        derived = await extracted(db, "Fact from evidence", source, unchanged)
-        url = f"/memory/items/{derived.id}"
-        approved = await world.admin.client.post(
-            f"{url}/review",
-            json={"decision": "approve", "review_revision": derived.review_revision},
-        )
-        assert approved.status_code == 200, approved.text
-        await service.update_item(writer, world.editor.principal, source_id, {"body": "New text"})
-        await writer.commit()
+    original = await note(world.editor, world.general, "Source", level_rank=0)
+    source_id = uuid.UUID(original["id"])
+    source = await db.get_one(MemoryItem, source_id)
+    derived = await extracted(db, "Fact from evidence", source)
+    url = f"/memory/items/{derived.id}"
+    approved = await world.admin.client.post(
+        f"{url}/review",
+        json={"decision": "approve", "review_revision": derived.review_revision},
+    )
+    assert approved.status_code == 200, approved.text
 
-    derived = await db.get_one(MemoryItem, derived.id, populate_existing=True)
-    source = await db.get_one(MemoryItem, source_id, populate_existing=True)
-    overwritten_hash = source.content_hash
-    stable_hash = unchanged.content_hash
-    assert derived.evidence_changed
-    pin = await db.scalar(select(FactEvidence).filter_by(fact_id=derived.id, source_id=source_id))
-    assert pin is not None
-    assert source.updated_at < pin.created_at
-    assert pin.content_hash != overwritten_hash
-    pin.content_hash = overwritten_hash
-    derived.evidence_changed = False
+    await db.refresh(derived)
     derived.verified = True
     derived.verified_at = datetime.now(UTC)
     derived.verified_by_id = world.editor.id
     token_event(db, derived, world, uuid.UUID(credential["id"]), "verify")
+    original_hash = source.content_hash
+    await db.commit()
+
+    edited = await world.editor.client.patch(
+        f"/memory/items/{source_id}", json={"body": "Changed after token verification"}
+    )
+    assert edited.status_code == 200, edited.text
+    pin = await db.scalar(select(FactEvidence).filter_by(fact_id=derived.id, source_id=source_id))
+    assert pin is not None
+    assert pin.content_hash == original_hash
     await db.commit()
 
     await run_legacy_repairs()
@@ -253,35 +283,21 @@ async def test_repair_flags_evidence_overwritten_by_token_verification(
     )
     assert {entry["id"]: entry["changed"] for entry in repaired["evidence"]} == {
         str(source_id): True,
-        str(stable_id): False,
     }
-    stable_pin = await db.scalar(
-        select(FactEvidence).filter_by(fact_id=derived.id, source_id=stable_id)
-    )
-    assert stable_pin is not None
-    assert stable_pin.content_hash == stable_hash
+    await db.refresh(pin)
+    assert pin.content_hash == original_hash
     await db.commit()
 
-    await run_migration(FOLLOWUP, downgrade=True)
-    try:
-        rolled_back = await get(world.viewer, derived.id)
-        assert rolled_back["review_status"] == "approved"
-        assert not rolled_back["evidence_changed"]
-        await db.refresh(pin)
-        assert pin.content_hash == overwritten_hash
-        await db.commit()
-    finally:
-        await db.rollback()
-        await run_migration(FOLLOWUP)
-
-    edited = await world.editor.client.patch(
+    reverted = await world.editor.client.patch(
         f"/memory/items/{source_id}", json={"body": original["excerpt"]}
     )
-    assert edited.status_code == 200, edited.text
-    current = await get(world.admin, derived.id)
-    assert current["evidence_changed"]
+    assert reverted.status_code == 200, reverted.text
+    waiting = await get(world.admin, derived.id)
+    assert waiting["evidence_changed"]
+    assert not waiting["evidence"][0]["changed"]
     approved = await world.admin.client.post(
-        f"{url}/review", json={"decision": "approve", "review_revision": current["review_revision"]}
+        f"{url}/review",
+        json={"decision": "approve", "review_revision": repaired["review_revision"]},
     )
     assert approved.status_code == 200, approved.text
     confirmed = await world.admin.client.put(f"{url}/verified", json={"verified": True})
@@ -289,56 +305,117 @@ async def test_repair_flags_evidence_overwritten_by_token_verification(
     assert not confirmed.json()["evidence_changed"]
 
 
-async def test_repair_uses_the_audited_project_mode_at_each_token_write(
+async def test_downgrade_keeps_pending_review_and_evidence_hash_after_a_label_edit(
     api: Api, world: World, db: AsyncSession
 ) -> None:
     _, credential = await api.token(world.editor)
-    token_id = uuid.UUID(credential["id"])
-
-    async def legacy_creation(project_id: str) -> MemoryItem:
-        project = await db.get_one(Project, uuid.UUID(project_id))
-        item = MemoryItem(
-            kind=MemoryKind.FACT,
-            workspace_id=project.workspace_id,
-            project_id=project.id,
-            level_rank=0,
-            origin=FactOrigin.MANUAL,
-            item_type="fact",
-            source_type="manual",
-            created_by_user_id=world.editor.id,
-            review_status=ReviewStatus.APPROVED,
-            body="Token fact",
-            content_hash=content_hash(item_type="fact", title=None, body="Token fact"),
-        )
-        db.add(item)
-        await db.flush()
-        token_event(db, item, world, token_id, "create", origin="manual", review_status="approved")
-        await db.commit()
-        return item
-
-    async def enable_auto(project_id: str) -> None:
-        response = await world.owner.client.patch(
-            f"/projects/{project_id}", json={"fact_review_mode": "auto"}
-        )
-        assert response.status_code == 200, response.text
-
-    auto_created = await legacy_creation(world.general)
-    await queue_reviews(world, world.general)
-    await enable_auto(world.general)
-    auto_edited = await extracted(
-        db, "Auto fact", project_id=uuid.UUID(world.general), level_rank=0, title="Original"
-    )
-    auto_edited.title = "Token edit"
-    token_event(db, auto_edited, world, token_id, "update", changed=["title"])
+    original = await note(world.editor, world.general, "Source", level_rank=0)
+    source = await db.get_one(MemoryItem, uuid.UUID(original["id"]))
+    derived = await extracted(db, "Fact from evidence", source)
+    pin = await db.scalar(select(FactEvidence).filter_by(fact_id=derived.id, source_id=source.id))
+    assert pin is not None
+    assert pin.content_hash == source.content_hash
+    pin_id, pinned_hash, fact_id = pin.id, pin.content_hash, derived.id
+    await service.update_item(db, world.editor.principal, source.id, {"body": "New source text"})
+    derived.verified = True
+    derived.verified_at = datetime.now(UTC)
+    derived.verified_by_id = world.editor.id
+    token_event(db, derived, world, uuid.UUID(credential["id"]), "verify")
     await db.commit()
-    await queue_reviews(world, world.general)
 
-    await queue_reviews(world, world.other_general)
-    queue_created = await legacy_creation(world.other_general)
-    await enable_auto(world.other_general)
+    await run_legacy_repairs()
+    edited = await world.admin.client.patch(f"/memory/items/{fact_id}", json={"labels": ["legacy"]})
+    assert edited.status_code == 200, edited.text
+    assert edited.json()["review_status"] == "pending"
+
+    await run_migration(FOLLOWUP, downgrade=True)
+    try:
+        result = await db.execute(
+            text(
+                """
+                SELECT review_status, verified, verified_by_id, verified_at, evidence_changed,
+                       labels, evidence.content_hash
+                FROM memory_items fact JOIN memory_fact_evidence evidence
+                  ON evidence.fact_id = fact.id
+                WHERE evidence.id = :id
+                """
+            ),
+            {"id": pin_id},
+        )
+        assert result.one() == ("pending", False, None, None, True, ["legacy"], pinned_hash)
+    finally:
+        await db.rollback()
+        await run_migration(FOLLOWUP)
+
+
+@pytest.mark.parametrize(
+    ("action", "status", "verified", "outcome", "edited", "reopened"),
+    [
+        ("create", ReviewStatus.APPROVED, False, "success", [], True),
+        ("update", ReviewStatus.APPROVED, False, "success", [], True),
+        ("approve", ReviewStatus.APPROVED, False, "success", [], True),
+        ("verify", ReviewStatus.REJECTED, True, "success", [], True),
+        ("reject", ReviewStatus.APPROVED, False, "success", ["title"], True),
+        ("reject", ReviewStatus.APPROVED, False, "success", [], False),
+        ("approve", ReviewStatus.APPROVED, False, "failure", [], False),
+        ("create", ReviewStatus.PENDING, False, "success", [], False),
+        ("update", ReviewStatus.REJECTED, False, "success", [], False),
+    ],
+)
+async def test_historical_review_requires_a_current_approval_or_verification_and_token_history(
+    api: Api,
+    world: World,
+    db: AsyncSession,
+    action: str,
+    status: ReviewStatus,
+    verified: bool,
+    outcome: str,
+    edited: list[str],
+    reopened: bool,
+) -> None:
+    _, credential = await api.token(world.editor)
+    token_id = uuid.UUID(credential["id"])
+    fields = {"project_id": uuid.UUID(world.general), "level_rank": 0}
+    fact = await extracted(db, "Token activity", **fields)
+    unaffected = await extracted(db, "Browser verification", **fields)
+    fact.review_status = status
+    if verified:
+        fact.verified = True
+        fact.verified_at = datetime.now(UTC)
+        fact.verified_by_id = world.editor.id
+    db.add(
+        AuditEvent(
+            workspace_id=fact.workspace_id,
+            action=f"memory_item.{action}",
+            target_type="memory_item",
+            target_id=str(fact.id),
+            outcome=outcome,
+            actor_user_id=world.editor.id,
+            actor_token_id=token_id,
+            details={"edited": edited},
+        )
+    )
+    await db.commit()
+    confirmed = await world.admin.client.put(
+        f"/memory/items/{unaffected.id}/verified", json={"verified": True}
+    )
+    assert confirmed.status_code == 200, confirmed.text
+    await db.refresh(unaffected)
+    unaffected_before = (unaffected.updated_at, unaffected.change_seq, unaffected.verified_at)
+    await db.commit()
 
     await run_legacy_repairs()
 
-    assert (await get(world.viewer, auto_created.id))["review_status"] == "approved"
-    assert (await get(world.viewer, auto_edited.id))["review_status"] == "approved"
-    assert (await get(world.owner, queue_created.id))["review_status"] == "pending"
+    await db.refresh(fact)
+    assert fact.review_status is (ReviewStatus.PENDING if reopened else status)
+    assert fact.verified is False
+    assert fact.evidence_changed is reopened
+    await db.refresh(unaffected)
+    assert unaffected.review_status is ReviewStatus.APPROVED
+    assert unaffected.verified
+    assert not unaffected.evidence_changed
+    assert (
+        unaffected.updated_at,
+        unaffected.change_seq,
+        unaffected.verified_at,
+    ) == unaffected_before

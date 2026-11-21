@@ -4,7 +4,7 @@ import uuid
 from datetime import UTC, datetime, timedelta
 
 from pydantic_core import to_json
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import crypto
@@ -19,6 +19,7 @@ from .database_support import create_database, create_row
 from .mcp_support import Result, call, connect, ok
 from .migration_support import run_migration
 from .search_support import note
+from .test_memory_service import Connection
 
 
 def _compact_text(result: Result) -> dict:
@@ -104,7 +105,7 @@ async def test_recent_changes_compact_response_fits_client_budget(
 async def test_recent_changes_budgets_escaped_names_titles_and_cursor(
     api: Api, world: World, db: AsyncSession
 ) -> None:
-    since = datetime.now(UTC).replace(microsecond=1) + timedelta(seconds=1)
+    since = datetime.now(UTC).replace(microsecond=1) - timedelta(seconds=1)
     workspace_id, project_id = uuid.UUID(world.acme), uuid.UUID(world.general)
     workspace = await db.get(Workspace, workspace_id)
     project = await db.get(Project, project_id)
@@ -316,7 +317,7 @@ async def test_recent_changes_checkpoint_catches_late_commits_across_pages(
 async def test_recent_changes_rejects_legacy_cursors_and_checkpoints(
     api: Api, world: World, db: AsyncSession
 ) -> None:
-    since = datetime.now(UTC)
+    since = datetime.now(UTC) - timedelta(seconds=1)
     fields = {
         "workspace_id": uuid.UUID(world.acme),
         "project_id": uuid.UUID(world.general),
@@ -397,3 +398,82 @@ async def test_recent_changes_rejects_previous_generation_after_sequence_recreat
             client, "recent_changes", checkpoint=restarted.data["checkpoint"], **options
         )
         assert resumed.data["changes"] == []
+
+
+async def test_recent_changes_since_includes_writes_from_an_older_transaction(
+    api: Api, world: World, db: AsyncSession
+) -> None:
+    started = await db.scalar(select(func.now()))
+    since = await db.scalar(select(func.clock_timestamp()))
+    assert started < since
+    project_id = uuid.UUID(world.general)
+    new_note = await memory.create_note(
+        db, world.editor.principal, project_id=project_id, title="New note", body="Note"
+    )
+    assert new_note.updated_at == started
+    await db.commit()
+    await db.refresh(new_note)
+    assert new_note.change_at >= since
+
+    # Existing rows can have a position but lack the publication timestamp.
+    fields = {
+        "workspace_id": uuid.UUID(world.acme),
+        "project_id": project_id,
+        "kind": PageKind.DOC,
+        "level_rank": 0,
+    }
+    legacy = Page(title="Legacy update", updated_at=since, **fields)
+    older = Page(title="Older legacy update", updated_at=started, **fields)
+    db.add_all([legacy, older])
+    await db.commit()
+    await db.execute(
+        text("UPDATE pages SET change_at = NULL WHERE id IN (:legacy, :older)"),
+        {"legacy": legacy.id, "older": older.id},
+    )
+    await db.commit()
+
+    _, credential = await api.token(world.editor)
+    async with connect(credential["token"]) as client:
+        options = {"project_id": world.general, "kinds": ["source", "doc"]}
+        initial = await ok(client, "recent_changes", since=since.isoformat(), **options)
+        assert {entry["id"] for entry in initial.data["changes"]} == {
+            str(new_note.id),
+            str(legacy.id),
+        }
+        repeated = await ok(
+            client, "recent_changes", checkpoint=initial.data["checkpoint"], **options
+        )
+        assert repeated.data["changes"] == []
+
+
+async def test_recent_changes_ignores_unchanged_connector_resyncs(
+    api: Api, world: World, db: AsyncSession
+) -> None:
+    connector = Connection(db, world.general, level_rank=0)
+    since = datetime.now(UTC)
+    source = (await connector.upsert("issue-1", body="same", seen_at=since)).item
+    _, credential = await api.token(world.editor)
+    async with connect(credential["token"]) as client:
+        options = {"project_id": world.general, "kinds": ["source"]}
+        initial = await ok(client, "recent_changes", since=since.isoformat(), **options)
+        assert [(entry["id"], entry["change"]) for entry in initial.data["changes"]] == [
+            (str(source.id), "created")
+        ]
+
+        next_sync = since + timedelta(hours=1)
+        await connector.upsert("issue-1", body="same", seen_at=next_sync)
+        await db.refresh(source)
+        assert source.last_seen_at == next_sync
+        await db.commit()
+        unchanged = await ok(
+            client, "recent_changes", checkpoint=initial.data["checkpoint"], **options
+        )
+        assert unchanged.data["changes"] == []
+
+        await connector.upsert("issue-1", body="changed", seen_at=next_sync)
+        changed = await ok(
+            client, "recent_changes", checkpoint=unchanged.data["checkpoint"], **options
+        )
+        assert [(entry["id"], entry["change"]) for entry in changed.data["changes"]] == [
+            (str(source.id), "updated")
+        ]

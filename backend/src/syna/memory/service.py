@@ -254,7 +254,7 @@ async def _refresh_evidence_changed(
         )
     )
     for fact in facts:
-        fact.evidence_changed = fact.id in outdated
+        fact.evidence_changed = fact.evidence_needs_confirmation or fact.id in outdated
     await session.flush()
 
 
@@ -1291,6 +1291,7 @@ async def set_verified(
         fact.verified_by_id = principal.user_id
         fact.verified_at = datetime.now(UTC)
         fact.evidence_changed = False
+        fact.evidence_needs_confirmation = False
         source = aliased(MemoryItem)
         await session.execute(
             update(FactEvidence)

@@ -1526,7 +1526,7 @@ async def recent_changes(call: Call, args: RecentChanges) -> Outcome:
     async def append_changes(stmt: Select, model: type[ChangeEntry]) -> None:
         if args.since is not None:
             stmt = stmt.where(
-                model.updated_at >= args.since,
+                func.coalesce(model.change_at, model.updated_at) >= args.since,
                 or_(model.change_seq.is_(None), model.change_seq <= through),
             )
         else:

@@ -18,6 +18,7 @@ import shutil
 import subprocess
 import tarfile
 import uuid
+from datetime import UTC, datetime
 from functools import cache
 from pathlib import Path
 
@@ -32,10 +33,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import backup, cli, crypto
 from syna.config import get_settings
+from syna.db import engine
 from syna.storage.backend import LocalStorage
 
 from .conftest import TEST_DATABASE_URL, Api, World
 from .connection_fakes import TOKEN, Scenario, install
+from .mcp_support import call, connect, ok
 from .test_connections_api import create as create_connection
 from .test_page_memory import create
 
@@ -249,6 +252,42 @@ async def test_a_backup_restores_into_another_database_and_blob_store(
     [note] = notes
     assert f"replacing the database {RESTORE_DATABASE}" in note
     assert _count(restored, "SELECT count(*) FROM pages") == 1
+
+
+async def test_restore_rejects_a_checkpoint_from_before_the_restore(
+    api: Api, world: World, source: backup.Target, container: str | None, tmp_path: Path
+) -> None:
+    source = _with_tools(source, container)
+    archive = tmp_path / "feed.tar"
+    since = datetime.now(UTC).isoformat()
+    _, credential = await api.token(world.editor)
+    await create(world.owner, world.general, "Before backup", level_rank=0)
+    await asyncio.to_thread(backup.create, archive, source)
+
+    for index in range(3):
+        await create(world.owner, world.general, f"After backup {index}", level_rank=0)
+    options = {"project_id": world.general, "kinds": ["doc"]}
+    async with connect(credential["token"]) as client:
+        first = await ok(client, "recent_changes", since=since, limit=1, **options)
+        complete = await ok(client, "recent_changes", since=since, **options)
+    max_position = "SELECT max(change_seq) FROM pages"
+    old_position = _count(source, max_position)
+
+    await engine.dispose()
+    await asyncio.to_thread(backup.restore, archive, force=True, target=source)
+    after = await create(world.owner, world.general, "After restore", level_rank=0)
+    assert _count(source, max_position) <= old_position
+
+    async with connect(credential["token"]) as client:
+        for start in (
+            {"checkpoint": complete.data["checkpoint"]},
+            {"since": since, "cursor": first.data["next_cursor"]},
+        ):
+            invalid = await call(client, "recent_changes", **start, **options)
+            assert invalid.error["code"] == "request.invalid"
+            assert "Restart with since" in invalid.text
+        restarted = await ok(client, "recent_changes", since=since, **options)
+        assert restarted.data["changes"][0]["id"] == after["id"]
 
 
 def test_an_older_backup_is_migrated_forward(

@@ -64,7 +64,7 @@ from alembic.script import ScriptDirectory
 from alembic.script.revision import RevisionError
 from alembic.util import CommandError
 from psycopg import sql
-from sqlalchemy import make_url
+from sqlalchemy import make_url, text
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 from sqlalchemy.pool import NullPool
 
@@ -343,12 +343,14 @@ async def _add_blobs(
 
 
 async def _record(database_url: str, action: str, metadata: dict[str, Any]) -> None:
-    """An audit event in the instance's log; a restore first checks that the key decrypts."""
+    """Audit a backup or finalize a restore in the target database."""
     engine = create_async_engine(database_url, poolclass=NullPool)
     try:
         async with AsyncSession(engine) as session:
             if action == "instance.restore":
                 await crypto.verify_secret_key(session)
+                # The archive can reuse feed positions that clients already checkpointed.
+                await session.execute(text("UPDATE recent_changes_feed SET generation = DEFAULT"))
             await events.emit(
                 session, action, target_type="instance", metadata={**metadata, "via": "cli"}
             )
