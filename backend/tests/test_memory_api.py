@@ -1380,6 +1380,48 @@ async def test_safe_batch_rechecks_pending_status_evidence_and_reviewed_text(
     assert await titles(world.viewer, kind="fact") == {"Safe"}
 
 
+async def test_safe_batch_rejects_a_fact_that_lost_evidence(
+    api: Api, db: AsyncSession, world: World
+) -> None:
+    await queue_reviews(world, world.general)
+    lost = await note(world.editor, world.general, "Lost source", level_rank=0)
+    kept = await note(world.editor, world.general, "Surviving source", level_rank=0)
+    manual = await fact(world.editor, "Original text", evidence_ids=[lost["id"], kept["id"]])
+    assert (manual["origin"], manual["review_status"]) == ("manual", "approved")
+
+    token, _ = await api.token(world.editor)
+    edited = await token.patch(f"/memory/items/{manual['id']}", json={"body": "Revised text"})
+    assert edited.status_code == 200, edited.text
+    assert edited.json()["review_status"] == "pending"
+    assert await service.purge_item(db, uuid.UUID(lost["id"])) == 1
+    await db.commit()
+
+    [pending] = await inbox(world.admin)
+    assert pending["item"]["id"] == manual["id"]
+    assert pending["item"]["evidence_lost"] is True
+    assert pending["item"]["evidence_changed"] is False
+    assert pending["reports"] == []
+    [evidence] = pending["evidence"]
+    assert (evidence["title"], evidence["state"], evidence["changed"]) == (
+        kept["title"],
+        "available",
+        False,
+    )
+    decision = {
+        "item_id": manual["id"],
+        "decision": "approve",
+        "review_revision": pending["item"]["review_revision"],
+    }
+    response = await world.admin.client.post(
+        "/memory/review/decisions", json={"safe_only": True, "decisions": [decision]}
+    )
+    assert response.status_code == 200, response.text
+    [result] = response.json()["results"]
+    assert not result["ok"]
+    assert result["error"] == "This fact is no longer eligible for safe approval."
+    assert (await get(world.admin, manual["id"]))["review_status"] == "pending"
+
+
 @pytest.mark.parametrize("batch", [False, True], ids=["single", "batch"])
 async def test_approval_distinguishes_a_cleared_title_from_an_omitted_title(
     api: Api, db: AsyncSession, world: World, batch: bool

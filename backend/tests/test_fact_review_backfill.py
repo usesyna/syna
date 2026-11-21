@@ -18,7 +18,7 @@ from .test_memory_api import extracted, get, note, queue_reviews, status_of
 
 REVISION = "a5b1cf20e6d9"
 LEGACY_REVISION = "be6e6f13dae8"
-HEAD = "64caded51bf3"
+HEAD = "668d24a45437"
 BASE = "1a8e679fd821"
 
 
@@ -92,8 +92,7 @@ async def test_repair_reconstructs_legacy_fact_review_and_can_be_downgraded(
     verified(auto)
     await db.commit()
 
-    await run_migration(REVISION, downgrade=True)
-    await run_migration(REVISION)
+    await run_consolidated_repair()
 
     bypassed, pending, independently_approved, human_verified, self_approved, auto = [
         await db.get(MemoryItem, item_id, populate_existing=True) for item_id in fact_ids
@@ -127,6 +126,7 @@ async def test_repair_reconstructs_legacy_fact_review_and_can_be_downgraded(
 
     approved = await world.admin.client.post(review_url, json=decision)
     assert approved.status_code == 200, approved.text
+    await run_migration(HEAD, downgrade=True)
     await run_migration(REVISION, downgrade=True)
     restored = (
         await db.execute(
@@ -155,6 +155,7 @@ async def test_repair_reconstructs_legacy_fact_review_and_can_be_downgraded(
     assert changed.fact_text_authors == authors
     await db.commit()
     await run_migration(REVISION)
+    await run_migration(HEAD)
 
 
 def token_event(
@@ -176,8 +177,10 @@ def token_event(
 
 
 async def run_consolidated_repair() -> None:
+    await run_migration(HEAD, downgrade=True)
     await run_migration(REVISION, downgrade=True)
     await run_migration(REVISION)
+    await run_migration(HEAD)
 
 
 async def install_legacy_schema(db: AsyncSession, *, published: bool) -> None:

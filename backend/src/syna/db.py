@@ -50,9 +50,10 @@ class UpdatedAtMixin:
 
 
 class ChangeSequence:
-    """Positions and publication times for the recent changes feed."""
+    """Positions, writer transaction and publication times for the recent changes feed."""
 
     change_seq: Mapped[int | None] = mapped_column(BigInteger, index=True)
+    change_xid: Mapped[int | None] = mapped_column(BigInteger)
     created_change_seq: Mapped[int | None] = mapped_column(BigInteger)
     change_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_change_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

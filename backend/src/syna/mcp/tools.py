@@ -24,7 +24,8 @@ from typing import Annotated, Any, Literal
 from pycrdt import Doc
 from pydantic import AfterValidator, AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints
 from pydantic_core import to_json
-from sqlalchemy import Select, event, func, or_, select, tuple_
+from sqlalchemy import BigInteger, Select, cast, event, func, or_, select, tuple_
+from sqlalchemy import Text as SqlText
 from sqlalchemy import text as sql_text
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -1512,19 +1513,34 @@ async def recent_changes(call: Call, args: RecentChanges) -> Outcome:
         checkpoint = position[2]
         through = _decode_changes_checkpoint(checkpoint, generation)
     else:
-        # Read the watermark in one snapshot. The sequence itself can be ahead
-        # of this snapshot when a writer is still committing.
+        # The publication lock keeps invisible publishers beyond the visible positions.
+        # Check writer IDs at or above xmin against the full snapshot. Own writes
+        # can be visible to this query even though they are still in flight.
+        snapshot = func.pg_current_snapshot()
+        xmin = cast(cast(func.pg_snapshot_xmin(snapshot), SqlText), BigInteger)
+        current_xid = func.pg_current_xact_id_if_assigned()
+        models = (MemoryItem, Page, Whiteboard)
+        newest = func.greatest(
+            *(select(func.max(model.change_seq)).scalar_subquery() for model in models)
+        )
+        unsettled = []
+        for model in models:
+            writer_xid = func.xid8(cast(model.change_xid, SqlText))
+            unsettled.append(
+                select(func.min(model.change_seq))
+                .where(
+                    model.change_seq > after,
+                    model.change_xid >= xmin,
+                    or_(
+                        writer_xid == current_xid,
+                        ~func.pg_visible_in_snapshot(writer_xid, snapshot),
+                    ),
+                )
+                .scalar_subquery()
+            )
         through = (
             await call.session.execute(
-                select(
-                    func.greatest(
-                        after,
-                        *(
-                            select(func.max(model.change_seq)).scalar_subquery()
-                            for model in (MemoryItem, Page, Whiteboard)
-                        ),
-                    )
-                )
+                select(func.greatest(after, func.least(newest, *(seq - 1 for seq in unsettled))))
             )
         ).scalar_one()
         checkpoint = _encode_changes_checkpoint(generation, through)

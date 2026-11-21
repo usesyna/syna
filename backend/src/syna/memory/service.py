@@ -1300,7 +1300,11 @@ async def review_fact(
 async def _require_safe_approval(
     session: AsyncSession, principal: Principal, fact: MemoryItem
 ) -> None:
-    if fact.review_status is ReviewStatus.PENDING and not fact.evidence_changed:
+    if (
+        fact.review_status is ReviewStatus.PENDING
+        and not fact.evidence_changed
+        and not fact.evidence_lost
+    ):
         evidence = (await evidence_of(session, principal, [fact.id]))[fact.id]
         if evidence and all(
             link.reference.state is ReferenceState.AVAILABLE and not link.changed

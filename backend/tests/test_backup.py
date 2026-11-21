@@ -262,6 +262,7 @@ async def test_restore_rejects_a_checkpoint_from_before_the_restore(
     since = datetime.now(UTC).isoformat()
     _, credential = await api.token(world.editor)
     await create(world.owner, world.general, "Before backup", level_rank=0)
+    assert _count(source, "SELECT count(change_xid) FROM pages") == 1
     await asyncio.to_thread(backup.create, archive, source)
 
     for index in range(3):
@@ -275,6 +276,7 @@ async def test_restore_rejects_a_checkpoint_from_before_the_restore(
 
     await engine.dispose()
     await asyncio.to_thread(backup.restore, archive, force=True, target=source)
+    assert _count(source, "SELECT count(change_xid) FROM pages") == 0
     after = await create(world.owner, world.general, "After restore", level_rank=0)
     assert _count(source, max_position) <= old_position
 

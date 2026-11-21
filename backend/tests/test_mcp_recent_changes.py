@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import crypto
 from syna.db import SessionLocal
+from syna.mcp.tools import Call, RecentChanges, recent_changes
 from syna.memory import service as memory
 from syna.memory.models import MemoryItem
 from syna.pages.models import Page, PageKind
@@ -21,6 +22,8 @@ from .mcp_support import Result, call, connect, ok
 from .migration_support import run_migration
 from .search_support import note
 from .test_memory_service import Connection
+
+WRITER_XID_REVISION = "668d24a45437"
 
 
 def _compact_text(result: Result) -> dict:
@@ -315,6 +318,63 @@ async def test_recent_changes_checkpoint_catches_late_commits_across_pages(
         assert invalid.error["code"] == "request.invalid"
 
 
+async def test_recent_changes_checkpoints_recover_a_batch_stamped_before_since(
+    api: Api, world: World, db: AsyncSession
+) -> None:
+    _, credential = await api.token(world.editor)
+    fields = {
+        "workspace_id": uuid.UUID(world.acme),
+        "project_id": uuid.UUID(world.general),
+        "kind": PageKind.DOC,
+        "level_rank": 0,
+    }
+    async with connect(credential["token"]) as client:
+        options = {"project_id": world.general, "kinds": ["doc"]}
+        initial = await ok(client, "recent_changes", since=datetime.now(UTC).isoformat(), **options)
+        first, second = Page(title="First", **fields), Page(title="Second", **fields)
+        db.add(first)
+        await db.flush()
+        # Fire the first deferred trigger, then keep its batch open through the polls.
+        await db.execute(text("SET CONSTRAINTS stamp_recent_change IMMEDIATE"))
+        await db.execute(text("SET CONSTRAINTS stamp_recent_change DEFERRED"))
+        await db.refresh(first)
+        db.add(second)
+        await db.flush()
+        cutoff = await db.scalar(select(func.clock_timestamp()))
+        assert first.change_at < cutoff
+        polls = [
+            await asyncio.wait_for(ok(client, "recent_changes", **start, **options), timeout=5)
+            for start in (
+                {"since": cutoff.isoformat()},
+                {"checkpoint": initial.data["checkpoint"]},
+            )
+        ]
+        assert all(poll.data["changes"] == [] and not poll.data["more"] for poll in polls)
+        # Advance the snapshot's upper bound with an independent commit. The writing
+        # session can see its own publication, and its XID is absent from the snapshot's list.
+        await api.token(world.editor)
+        local = await recent_changes(
+            Call(db, world.editor.principal, None, "recent_changes"),
+            RecentChanges(since=cutoff, project_id=uuid.UUID(world.general), kinds=["doc"]),
+        )
+        assert local.data["changes"] == []
+        await db.commit()
+        await db.refresh(second)
+        assert second.change_xid == first.change_xid
+        assert first.change_xid is not None
+        assert second.change_at == first.change_at < cutoff
+        for checkpoint in [*(poll.data["checkpoint"] for poll in polls), local.data["checkpoint"]]:
+            resumed = await ok(client, "recent_changes", checkpoint=checkpoint, **options)
+            assert {row["id"]: row["change"] for row in resumed.data["changes"]} == {
+                str(first.id): "created",
+                str(second.id): "created",
+            }
+            repeated = await ok(
+                client, "recent_changes", checkpoint=resumed.data["checkpoint"], **options
+            )
+            assert repeated.data["changes"] == []
+
+
 async def test_recent_changes_rejects_legacy_cursors_and_checkpoints(
     api: Api, world: World, db: AsyncSession
 ) -> None:
@@ -374,8 +434,10 @@ async def test_recent_changes_rejects_previous_generation_after_sequence_recreat
         old_position = await db.scalar(select(func.max(Page.change_seq)))
         await db.commit()
 
+        await run_migration(WRITER_XID_REVISION, downgrade=True)
         await run_migration("a5b1cf20e6d9", downgrade=True)
         await run_migration("a5b1cf20e6d9")
+        await run_migration(WRITER_XID_REVISION)
 
         after = Page(title="After recreation", **fields)
         db.add(after)

@@ -351,6 +351,11 @@ async def _record(database_url: str, action: str, metadata: dict[str, Any]) -> N
                 await crypto.verify_secret_key(session)
                 # The archive can reuse feed positions that clients already checkpointed.
                 await session.execute(text("UPDATE recent_changes_feed SET generation = DEFAULT"))
+                # Restored positions are settled and their transaction IDs are cluster-local.
+                for table in ("memory_items", "pages", "whiteboards"):
+                    await session.execute(
+                        text(f"UPDATE {table} SET change_xid = NULL WHERE change_xid IS NOT NULL")
+                    )
             await events.emit(
                 session, action, target_type="instance", metadata={**metadata, "via": "cli"}
             )

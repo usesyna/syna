@@ -11,6 +11,7 @@ function entry(evidence: Partial<ReviewEntry['evidence'][number]>[], reports = 0
       review_status: 'pending',
       review_revision: 'current',
       evidence_changed: false,
+      evidence_lost: false,
     },
     body: 'x',
     evidence: evidence.map((item) => ({ state: 'available', changed: false, ...item })),
@@ -31,6 +32,13 @@ describe('isSafeToBulkApprove', () => {
     const fact = entry([{}])
     fact.item.evidence_changed = true
     expect(isSafeToBulkApprove(fact)).toBe(false)
+  })
+
+  it('excludes facts that lost evidence even when their remaining sources are unchanged', () => {
+    const fact = entry([{}])
+    const afterPurge = { ...fact, item: { ...fact.item, evidence_lost: true } }
+    expect(isSafeToBulkApprove(afterPurge)).toBe(false)
+    expect(currentSafeSelection([fact], [afterPurge])).toEqual([])
   })
 })
 

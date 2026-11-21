@@ -64,6 +64,7 @@ export function isSafeToBulkApprove(entry: ReviewEntry): boolean {
   return (
     isPendingFact(entry) &&
     !entry.item.evidence_changed &&
+    !entry.item.evidence_lost &&
     entry.reports.length === 0 &&
     entry.evidence.length > 0 &&
     entry.evidence.every((evidence) => evidence.state === 'available' && !evidence.changed)
