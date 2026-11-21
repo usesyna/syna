@@ -391,6 +391,10 @@ export function ShellLayout() {
         href,
         current: pathname === href || pathname.startsWith(href + '/'),
         recent,
+        marker:
+          home.id === workspace?.id && sourceShell.attention.has(project.id) ? (
+            <SourceAttention workspace={home.slug} project={project} />
+          ) : null,
       }
 
     return {

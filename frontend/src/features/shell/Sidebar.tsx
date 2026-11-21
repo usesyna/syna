@@ -96,6 +96,8 @@ export interface SidebarProject {
   current?: boolean
   /** Replaces the row and the items above with a rendering of its own, such as a page tree. */
   node?: ReactNode
+  /** A quiet mark after a plain row, such as a source that needs attention. */
+  marker?: ReactNode
 }
 
 export interface SidebarWorkspace {
@@ -226,7 +228,8 @@ export function Sidebar({
         e.shiftKey ||
         document.querySelector('[role="dialog"],[role="menu"]') ||
         (e.target instanceof HTMLElement &&
-          e.target.closest('input,textarea,select,[contenteditable="true"]'))
+          (e.target.isContentEditable || e.target.closest('input,textarea,select'))) ||
+        (document.activeElement instanceof HTMLElement && document.activeElement.isContentEditable)
       )
         return
       const digit = /^Digit([0-9])$/.exec(e.code)?.[1]
@@ -879,6 +882,7 @@ function ProjectTree({ project }: { project: SidebarProject }) {
           />
           <span className="min-w-0 flex-1 truncate">{project.name}</span>
         </Link>
+        {project.marker}
         {slot?.menu}
       </div>
     )
