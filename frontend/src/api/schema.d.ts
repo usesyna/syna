@@ -16874,11 +16874,6 @@ export interface components {
        * @enum {string}
        */
       kind: 'same' | 'added' | 'removed' | 'changed'
-      /**
-       * Moved
-       * @default false
-       */
-      moved: boolean
     }
     /** RevisionBlockPreview */
     RevisionBlockPreview: {

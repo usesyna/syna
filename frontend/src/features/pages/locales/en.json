@@ -172,7 +172,6 @@
     "mediaBlock": "Media block",
     "embeddedBlock": "Embedded block",
     "settingsChanged": "Block formatting or settings changed",
-    "blockMoved": "Block moved",
     "livingExcluded": "Living blocks are excluded from comparisons.",
     "restoreBlock": "Restore this block",
     "confirmBlock": "Restore this block?",
@@ -183,7 +182,6 @@
     "stale": "The page changed. Refresh the comparison and try again.",
     "refresh": "Refresh comparison",
     "restoreLevel": "Raise the page’s confidentiality to restore this content.",
-    "restorePosition": "The original position of this block is no longer available.",
     "alreadyCurrent": "This content is already current.",
     "blockUnavailable": "This block is unavailable for restore."
   },

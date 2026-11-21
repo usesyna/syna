@@ -245,13 +245,12 @@ function ComparisonRow({
           tone={row.kind === 'removed' ? 'old' : row.kind === 'added' ? 'new' : undefined}
         />
       )}
-      {matchingPreviews && !row.moved && (
+      {matchingPreviews && (
         <p className="mt-1 text-xs text-fg-muted">{t('versions.settingsChanged')}</p>
       )}
       {row.kind !== 'same' && (
         <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-fg-muted">
           <Badge tone={tones[row.kind]}>{t(`versions.${row.kind}`)}</Badge>
-          {row.moved && <span>{t('versions.blockMoved')}</span>}
           {row.author && (
             <span>
               {by
@@ -368,14 +367,11 @@ function RestoreAction({ context, blockId }: { context: RestoreContext; blockId:
       ? t('versions.stale')
       : error === 'page.revision_level'
         ? t('versions.restoreLevel')
-        : error === 'page.revision_block_position'
-          ? t('versions.restorePosition')
-          : error === 'page.revision_block_unchanged'
-            ? t('versions.alreadyCurrent')
-            : error === 'page.revision_block_not_found' ||
-                error === 'page.revision_block_unavailable'
-              ? t('versions.blockUnavailable')
-              : errorMessage(restore.error)
+        : error === 'page.revision_block_unchanged'
+          ? t('versions.alreadyCurrent')
+          : error === 'page.revision_block_not_found' || error === 'page.revision_block_unavailable'
+            ? t('versions.blockUnavailable')
+            : errorMessage(restore.error)
 
   return (
     <Popover open={open} onOpenChange={setOpen}>

@@ -1117,7 +1117,6 @@ async def test_block_restore_keeps_live_children_with_anchors_and_offline_edits(
     )
     result = comparison.json()
     target = next(row for row in result["rows"] if row["id"] == "parent")
-    assert not target["moved"]
     assert target["can_restore"]
     restored = await owner.post(
         f"{url}/revisions/{saved['id']}/restore-block",

@@ -1452,6 +1452,8 @@ class AgentRevision:
     title: str | None = None
     renamed_by_id: uuid.UUID | None = None
     expected_title: str | None = None
+    authorize_rename_retry: Callable[[AsyncSession], Awaitable[bool]] | None = None
+    retry: bool = False
 
 
 async def _add_revision(
@@ -1573,6 +1575,13 @@ async def store_content(
         agent_revision is not None
         and agent_revision.title is not None
         and agent_revision.expected_title == page.title
+        and (
+            not agent_revision.retry
+            or (
+                agent_revision.authorize_rename_retry is not None
+                and await agent_revision.authorize_rename_retry(session)
+            )
+        )
     ):
         title = agent_revision.title
         renamed_by_id = agent_revision.renamed_by_id

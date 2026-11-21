@@ -26,7 +26,6 @@ const comparison: PageRevisionComparison = {
     {
       id: 'first',
       kind: 'changed',
-      moved: false,
       before: { type: 'paragraph', text: 'Launch in April', checked: null },
       after: { type: 'paragraph', text: 'Launch in May', checked: null },
       author: { name: 'Giulia', agent: 'assistant', at: '2026-11-17T10:00:00Z' },
@@ -35,7 +34,6 @@ const comparison: PageRevisionComparison = {
     {
       id: 'second',
       kind: 'added',
-      moved: false,
       before: null,
       after: { type: 'paragraph', text: 'Book the venue', checked: null },
       author: { name: 'Giulia', agent: 'mcp', at: '2026-11-18T10:00:00Z' },
@@ -44,10 +42,17 @@ const comparison: PageRevisionComparison = {
     {
       id: 'third',
       kind: 'changed',
-      moved: true,
       before: { type: 'paragraph', text: 'Order supplies', checked: null },
       after: { type: 'paragraph', text: 'Order supplies', checked: null },
       author: { name: null, agent: null, at: '2026-11-18T10:00:00Z' },
+      can_restore: false,
+    },
+    {
+      id: 'fourth',
+      kind: 'same',
+      before: { type: 'paragraph', text: 'Send invitations', checked: null },
+      after: { type: 'paragraph', text: 'Send invitations', checked: null },
+      author: null,
       can_restore: false,
     },
   ],
@@ -100,10 +105,12 @@ it('highlights and attributes changes inline and confirms a versioned restore', 
   expect(within(list).getByText('May').tagName).toBe('INS')
   expect(within(list).getByText(/by the assistant on behalf of Giulia/)).toBeVisible()
   expect(within(list).getByText(/by Giulia via an agent/)).toBeVisible()
-  const moved = within(list).getByText('Order supplies').closest('li')!
-  expect(within(moved).getByText('Block moved')).toBeVisible()
-  expect(within(moved).getByText('Unknown author')).toBeVisible()
-  expect(within(moved).queryByText(/formatting or settings/)).toBeNull()
+  const formatting = within(list).getByText('Order supplies').closest('li')!
+  expect(within(formatting).getByText('Block formatting or settings changed')).toBeVisible()
+  expect(within(formatting).getByText('Unknown author')).toBeVisible()
+  const unchanged = within(list).getByText('Send invitations').closest('li')!
+  expect(unchanged).toHaveTextContent(/^Send invitations$/)
+  expect(screen.getByText('2 changed')).toBeVisible()
   expect(screen.queryByRole('radio', { name: 'Side by side' })).toBeNull()
 
   await user.click(within(list).getByRole('button', { name: 'Restore this block' }))

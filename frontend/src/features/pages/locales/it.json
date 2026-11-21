@@ -172,7 +172,6 @@
     "mediaBlock": "Blocco multimediale",
     "embeddedBlock": "Blocco incorporato",
     "settingsChanged": "Formattazione o impostazioni del blocco modificate",
-    "blockMoved": "Blocco spostato",
     "livingExcluded": "I blocchi vivi sono esclusi dal confronto.",
     "restoreBlock": "Ripristina questo blocco",
     "confirmBlock": "Ripristinare questo blocco?",
@@ -183,7 +182,6 @@
     "stale": "La pagina è cambiata. Aggiorna il confronto e riprova.",
     "refresh": "Aggiorna il confronto",
     "restoreLevel": "Aumenta il livello di riservatezza della pagina per ripristinare questo contenuto.",
-    "restorePosition": "La posizione originale di questo blocco non è più disponibile.",
     "alreadyCurrent": "Questo contenuto è già nella versione attuale.",
     "blockUnavailable": "Questo blocco non è disponibile per il ripristino."
   },

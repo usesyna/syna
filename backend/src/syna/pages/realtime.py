@@ -565,7 +565,7 @@ class Room:
     ) -> None:
         self._dirty = True
         self.content_editors.update(editors)
-        self.agent_revision = agent_revision
+        self.agent_revision = replace(agent_revision, retry=True) if agent_revision else None
         self._mark_agent_revision_unknown()
 
     async def _stored(self, session: AsyncSession) -> Any:

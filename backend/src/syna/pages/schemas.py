@@ -337,7 +337,6 @@ class RevisionBlockPreview(BaseModel):
 class RevisionBlockChange(BaseModel):
     id: str
     kind: Literal["same", "added", "removed", "changed"]
-    moved: bool = False
     before: RevisionBlockPreview | None = None
     after: RevisionBlockPreview | None = None
     author: RevisionChangeAuthor | None = None

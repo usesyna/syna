@@ -292,6 +292,74 @@ async def test_retry_keeps_the_checkpoint_with_unknown_attribution(
         )
 
 
+@pytest.mark.parametrize("access_change", ["demote_editor", "revoke_token"])
+async def test_retry_drops_pending_rename_when_original_credential_loses_write_access(
+    api: Api, world: World, monkeypatch: pytest.MonkeyPatch, access_change: str
+) -> None:
+    _, token = await api.token(world.editor)
+    async with connect(token["token"]) as client:
+        page = (
+            await ok(
+                client, "create_page", project_id=world.general, title="Plan", markdown="Start."
+            )
+        ).data["page"]
+        page_id = uuid.UUID(page["id"])
+        url = f"/pages/{page_id}"
+        owner = world.owner.client
+        commit = AsyncSession.commit
+        store_content = pages_service.store_content
+        failed = False
+
+        async def mark_commit(session, *args, **kwargs):
+            version = await store_content(session, *args, **kwargs)
+            if kwargs.get("agent_revision") is not None and not failed:
+                session.info["fail_first_store"] = True
+            return version
+
+        async def fail_first_store(session):
+            nonlocal failed
+            if session.info.pop("fail_first_store", False):
+                await session.rollback()
+                failed = True
+                raise OSError("The room transaction rolled back")
+            await commit(session)
+
+        monkeypatch.setattr(pages_service, "store_content", mark_commit)
+        monkeypatch.setattr(AsyncSession, "commit", fail_first_store)
+        monkeypatch.setattr(realtime, "SAVE_DEBOUNCE_SECONDS", 120)
+        async with rooms.open(page_id) as room:
+            result = await call(
+                client,
+                "update_page",
+                id=page["id"],
+                markdown="Pending edit",
+                mode="append",
+                title="Pending title",
+            )
+            assert result.is_error
+            assert failed
+            assert room.dirty
+            assert (await owner.get(url)).json()["title"] == "Plan"
+
+            if access_change == "demote_editor":
+                member = await owner.patch(
+                    f"/workspaces/{world.acme}/members/{world.editor.id}", json={"role": "viewer"}
+                )
+                assert member.status_code == 200, member.text
+                assert (await world.editor.client.get(url)).json()["role"] == "viewer"
+            else:
+                await revoke(token["id"])
+
+            await rooms.flush(page_id)
+            assert not room.dirty
+            assert (await owner.get(url)).json()["title"] == "Plan"
+            saved, original = (await owner.get(f"{url}/revisions")).json()
+            assert saved["title"] == original["title"] == "Plan"
+            assert saved["agent"] is None
+            assert (await owner.get(f"{url}/content")).json()["text"] == "Start.\nPending edit"
+            assert not await api.audit(world.owner, world.acme, action="page.rename")
+
+
 @pytest.mark.parametrize("browser_edit", [False, True])
 async def test_retry_only_stores_pending_edits_after_commit_ack_is_lost(
     api: Api, world: World, monkeypatch: pytest.MonkeyPatch, browser_edit: bool

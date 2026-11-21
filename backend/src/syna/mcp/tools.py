@@ -1895,6 +1895,18 @@ async def update_page(call: Call, args: UpdatePage) -> Outcome:
 
     result: Outcome | None = None
 
+    async def authorize_rename_retry(session: AsyncSession) -> bool:
+        # The original call may have ended and released its access locks.
+        principal = call.principal
+        if await Authorization().verify(session, principal, lock=True) is not None:
+            return False
+        fresh = await pages.find_page(session, principal, page_id)
+        return (
+            fresh is not None
+            and fresh.page.trashed_at is None
+            and fresh.access.role.at_least(Role.EDITOR)
+        )
+
     async def capture_result(session: AsyncSession, version: int) -> None:
         nonlocal result
         fresh = await pages.find_page(session, call.principal, page_id)
@@ -1924,6 +1936,7 @@ async def update_page(call: Call, args: UpdatePage) -> Outcome:
                 _agent_label(call),
                 title=args.title,
                 renamed_by_id=found.access.user_id if args.title is not None else None,
+                authorize_rename_retry=authorize_rename_retry,
             ),
             capture_result=capture_result,
         )
