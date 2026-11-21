@@ -23,6 +23,7 @@ export interface CollaborativeEditorProps {
   /** Local edits kept by the page while the redacted snapshot replaces its editor. */
   offlineUpdates?: RefObject<Uint8Array[]>
   pageId: string
+  openTemplates?: () => void
   writing?: { workspaceId: string; workspaceSlug: string; levelRank: number; active: boolean }
   user: { id: string; name: string }
   /** Whether this person may change the page at all (editors and above). */

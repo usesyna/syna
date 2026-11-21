@@ -1,11 +1,10 @@
 import { useMutation, useQueries, useQueryClient } from '@tanstack/react-query'
-import { FilePlus, MoveHorizontal, Table2 } from 'lucide-react'
+import { FilePlus, Files, MoveHorizontal, Table2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'
 import { api, unwrap } from '@/api/client'
 import { useProjects } from '@/api/hooks'
 import type { Workspace } from '@/api/hooks'
-import { useCreateDatabase } from '@/features/databases/useCreateDatabase'
 import type { PaletteCommand } from '@/features/shell/CommandPalette'
 import { PHONE, useMediaQuery } from '@/lib/useMediaQuery'
 import { useToast } from '@/lib/toast'
@@ -14,6 +13,7 @@ import { invalidatePages, pageKeys, usePage, useUpdatePage } from './api'
 import { PageIcon } from './PageIcon'
 import { pagePaths } from './paths'
 import { recentPageIds } from './recent'
+import type { OpenGallery } from './templates/galleryContext'
 import { canEdit, canEditIn } from './roles'
 import { pageIdIn } from './usePageActions'
 
@@ -21,10 +21,10 @@ import { pageIdIn } from './usePageActions'
 export function usePageCommands(
   workspace: Workspace | undefined,
   pathname: string,
+  openGallery: OpenGallery,
 ): PaletteCommand[] {
   const { t } = useTranslation('pages')
   const { t: tDb } = useTranslation('databases')
-  const databases = useCreateDatabase(workspace)
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const projects = useProjects(workspace?.id).data ?? []
@@ -79,12 +79,27 @@ export function usePageCommands(
         }),
     })
     commands.push({
+      id: 'page-from-template',
+      label: t('templates.newPage'),
+      group: t('palette.group'),
+      icon: <Files aria-hidden />,
+      keywords: ['new', 'create', 'template', 'nuova', 'crea', 'modello'],
+      onSelect: () =>
+        openGallery(
+          'page',
+          here,
+          viewed?.project_id === here.id && !viewed.trashed_at && viewed.kind !== 'database'
+            ? viewed
+            : undefined,
+        ),
+    })
+    commands.push({
       id: 'database-new',
       label: tDb('palette.newDatabase', { project: here.name }),
       group: t('palette.group'),
       icon: <Table2 aria-hidden />,
       keywords: ['new', 'create', 'database', 'table', 'nuovo', 'crea', 'tabella'],
-      onSelect: () => databases.createDatabase(here, null),
+      onSelect: () => openGallery('database', here),
     })
   }
   if (viewed && !phone && canEdit(viewed.role) && !viewed.trashed_at) {

@@ -5902,6 +5902,23 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/pages/{page_id}/templates': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /** Save Page Template */
+    post: operations['save_page_template']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/pages/{page_id}/verification': {
     parameters: {
       query?: never
@@ -6069,6 +6086,23 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/projects/{project_id}/databases/from-preset': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /** Create Database From Preset */
+    post: operations['create_database_from_preset']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/projects/{project_id}/files': {
     parameters: {
       query?: never
@@ -6210,6 +6244,23 @@ export interface paths {
      * @description Create a page. Its level defaults to the parent's, or to the project's at the root.
      */
     post: operations['create_page']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/projects/{project_id}/pages/from-template': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /** Create Page From Template */
+    post: operations['create_page_from_template']
     delete?: never
     options?: never
     head?: never
@@ -7271,6 +7322,23 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/workspaces/{workspace_id}/database-presets': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /** List Database Presets */
+    get: operations['list_database_presets']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/workspaces/{workspace_id}/databases': {
     parameters: {
       query?: never
@@ -7863,6 +7931,23 @@ export interface paths {
      * @description Count and list only live pages the caller can open that set a display override.
      */
     get: operations['list_page_display_overrides']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/workspaces/{workspace_id}/page-templates': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /** List Page Templates */
+    get: operations['list_page_templates']
     put?: never
     post?: never
     delete?: never
@@ -11693,6 +11778,36 @@ export interface components {
       /** Topic */
       topic?: string | null
     }
+    /** CreateFromDatabasePreset */
+    CreateFromDatabasePreset: {
+      /** Example Rows */
+      example_rows?: boolean
+      /**
+       * Language
+       * @enum {string}
+       */
+      language?: 'en' | 'it'
+      /** Parent Id */
+      parent_id?: string | null
+      /**
+       * Preset
+       * @enum {string}
+       */
+      preset:
+        'issue-tracker' | 'meeting-notes' | 'decisions-log' | 'crm' | 'content-calendar' | 'okrs'
+    }
+    /** CreateFromPageTemplate */
+    CreateFromPageTemplate: {
+      /**
+       * Language
+       * @enum {string}
+       */
+      language?: 'en' | 'it'
+      /** Parent Id */
+      parent_id?: string | null
+      /** Template Id */
+      template_id: string
+    }
     /** CustomEmojiOut */
     CustomEmojiOut: {
       /** Created At */
@@ -12024,6 +12139,28 @@ export interface components {
        * Format: uuid
        */
       workspace_id: string
+    }
+    /** DatabasePresetOut */
+    DatabasePresetOut: {
+      /** Description */
+      description: string
+      /** Examples */
+      examples: components['schemas']['PresetExampleOut'][]
+      /**
+       * Id
+       * @enum {string}
+       */
+      id: 'issue-tracker' | 'meeting-notes' | 'decisions-log' | 'crm' | 'content-calendar' | 'okrs'
+      /** Name */
+      name: string
+      /** Properties */
+      properties: components['schemas']['PresetPropertyOut'][]
+      /** Suggestions */
+      suggestions: string[]
+      /** Summary */
+      summary: string
+      /** Views */
+      views: components['schemas']['PresetViewOut'][]
     }
     /** DatabasePropertyConversion */
     DatabasePropertyConversion: {
@@ -16966,6 +17103,26 @@ export interface components {
        */
       reason: 'linked_database' | 'whiteboard'
     }
+    /** PageTemplateOut */
+    PageTemplateOut: {
+      /** Description */
+      description: string
+      /** Id */
+      id: string
+      /** Level Rank */
+      level_rank: number | null
+      /** Name */
+      name: string
+      /** Preview */
+      preview: string
+      /** Project Id */
+      project_id: string | null
+      /**
+       * Scope
+       * @enum {string}
+       */
+      scope: 'built_in' | 'workspace' | 'personal'
+    }
     /**
      * PageUpdate
      * @description Only the fields present in the body change. A null icon or cover removes it.
@@ -17198,6 +17355,35 @@ export interface components {
        * Format: uuid
        */
       user_id: string
+    }
+    /** PresetExampleOut */
+    PresetExampleOut: {
+      /** Title */
+      title: string
+      /** Values */
+      values: {
+        [key: string]: string | number | string[]
+      }
+    }
+    /** PresetPropertyOut */
+    PresetPropertyOut: {
+      /** Key */
+      key: string
+      /** Name */
+      name: string
+      /** Options */
+      options: string[]
+      type: components['schemas']['PropertyType']
+    }
+    /** PresetViewOut */
+    PresetViewOut: {
+      /** Date */
+      date: string | null
+      /** Group */
+      group: string | null
+      layout: components['schemas']['DatabaseViewLayout']
+      /** Name */
+      name: string
     }
     /**
      * ProblemCode
@@ -18944,6 +19130,17 @@ export interface components {
       offered: boolean
       /** @description The sample workspace the caller created, while it exists. */
       sample: components['schemas']['SampleWorkspaceProgress'] | null
+    }
+    /** SavePageTemplate */
+    SavePageTemplate: {
+      /** Description */
+      description?: string
+      /** Name */
+      name: string
+      /** Shared */
+      shared?: boolean
+      /** Structure Only */
+      structure_only?: boolean
     }
     /** SavedMessageOut */
     SavedMessageOut: {
@@ -40208,6 +40405,59 @@ export interface operations {
       }
     }
   }
+  save_page_template: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        page_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['SavePageTemplate']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': string
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
   verify_page: {
     parameters: {
       query?: never
@@ -40931,6 +41181,68 @@ export interface operations {
       }
     }
   }
+  create_database_from_preset: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        project_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['CreateFromDatabasePreset']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['DatabaseOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
   list_memory_files: {
     parameters: {
       query?: {
@@ -41571,6 +41883,68 @@ export interface operations {
     requestBody: {
       content: {
         'application/json': components['schemas']['PageCreate']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['PageOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  create_page_from_template: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        project_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['CreateFromPageTemplate']
       }
     }
     responses: {
@@ -45021,6 +45395,66 @@ export interface operations {
       }
     }
   }
+  list_database_presets: {
+    parameters: {
+      query?: {
+        language?: 'en' | 'it'
+      }
+      header?: never
+      path: {
+        workspace_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['DatabasePresetOut'][]
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
   list_workspace_databases: {
     parameters: {
       query?: never
@@ -47223,6 +47657,48 @@ export interface operations {
       }
       /** @description Not found, or out of the caller's reach. */
       404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  list_page_templates: {
+    parameters: {
+      query?: {
+        language?: 'en' | 'it'
+      }
+      header?: never
+      path: {
+        workspace_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['PageTemplateOut'][]
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
         headers: {
           [name: string]: unknown
         }

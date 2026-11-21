@@ -11,7 +11,16 @@ from pydantic import ValidationError
 from sqlalchemy.exc import DBAPIError
 
 from syna.auth.principal import PrincipalDep
-from syna.databases import calculations, csvio, formula, rows, service, spreadsheet, views
+from syna.databases import (
+    calculations,
+    csvio,
+    formula,
+    presets,
+    rows,
+    service,
+    spreadsheet,
+    views,
+)
 from syna.databases.access import (
     DatabaseAccess,
     Reader,
@@ -81,6 +90,7 @@ from syna.errors import ApiError, responses
 from syna.pages import display
 from syna.pages import service as pages
 from syna.pages.realtime import rooms
+from syna.pages.template_catalog import Language
 from syna.permissions import (
     Principal,
     ProjectAccess,
@@ -302,6 +312,25 @@ async def create_database(
         level_rank=payload.level_rank,
         properties=[spec.model_dump() for spec in payload.properties],
     )
+    await session.commit()
+    return await _database_out(session, principal, found.id)
+
+
+@router.get("/workspaces/{workspace_id}/database-presets")
+async def list_database_presets(
+    access: AsWorkspaceMember, language: Language = "en"
+) -> list[presets.DatabasePresetOut]:
+    return presets.catalog(language)
+
+
+@router.post("/projects/{project_id}/databases/from-preset", status_code=status.HTTP_201_CREATED)
+async def create_database_from_preset(
+    payload: presets.CreateFromDatabasePreset,
+    access: AsProjectEditor,
+    principal: PrincipalDep,
+    session: SessionDep,
+) -> DatabaseOut:
+    found = await presets.create_from_database_preset(session, principal, access, payload)
     await session.commit()
     return await _database_out(session, principal, found.id)
 

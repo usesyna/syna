@@ -3,6 +3,7 @@ import { createContext, useContext, useEffect } from 'react'
 import type { ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import type { Workspace } from '@/api/hooks'
+import type { OpenGallery } from '@/features/pages/templates/galleryContext'
 import type { Crumb } from './TopBar'
 
 /** Places in the top bar that the current page fills with its own controls. */
@@ -28,6 +29,7 @@ export interface ShellPageValue {
   /** Sets the breadcrumb and the document title. Ancestors first. */
   setTitle: (crumbs: (string | Crumb)[]) => void
   topBarSlots: TopBarSlots
+  openGallery?: OpenGallery
 }
 
 export const ShellPageContext = createContext<ShellPageValue | null>(null)

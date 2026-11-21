@@ -2,7 +2,7 @@ import { insertOrUpdateBlockForSlashMenu } from '@blocknote/core'
 import { getDefaultReactSlashMenuItems } from '@blocknote/react'
 import type { DefaultReactSuggestionItem } from '@blocknote/react'
 import type { TFunction } from 'i18next'
-import { FilePlus, FileSymlink, Flag, ListTree, Quote } from 'lucide-react'
+import { FilePlus, Files, FileSymlink, Flag, ListTree, Quote } from 'lucide-react'
 import { livingBlockSlashItem } from '@/features/automations/living/slash'
 import { embedSlashItems } from '@/features/embeds/slash'
 import { withColumnItems } from './columns'
@@ -30,6 +30,7 @@ export function slashMenuItems(
   pageId: string,
   /** Makes a sub-page and mentions it where the menu was opened. */
   createSubPage: () => void,
+  openTemplates?: () => void,
 ): DefaultReactSuggestionItem[] {
   const items = withColumnItems(getDefaultReactSlashMenuItems(editor), editor)
   const quoteTitle = editor.dictionary.slash_menu.quote.title
@@ -81,5 +82,14 @@ export function slashMenuItems(
       onItemClick: () => openReferencePicker(editor, 'page'),
     },
   ]
+  if (openTemplates) {
+    references.splice(1, 0, {
+      title: t('templates.newPage'),
+      aliases: ['template', 'modello'],
+      group: t('references.group'),
+      icon: <Files size={18} aria-hidden />,
+      onItemClick: openTemplates,
+    })
+  }
   return [...items, ...references, livingBlockSlashItem(editor), ...embedSlashItems(editor, pageId)]
 }

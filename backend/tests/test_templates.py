@@ -1,0 +1,222 @@
+"""Page templates and database presets through REST and MCP."""
+
+import pytest
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from syna.pages.markdown import markdown_blocks
+
+from .conftest import Actor, Api, World
+from .database_support import run_query
+from .mcp_support import connect, ok
+from .search_support import note
+from .test_pages import create, write
+from .test_sharing import cite, paragraph, store, t
+
+
+async def save(actor: Actor, page: dict, name: str, **fields: object) -> str:
+    response = await actor.client.post(
+        f"/pages/{page['id']}/templates", json={"name": name, **fields}
+    )
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
+async def gallery(actor: Actor, workspace: str) -> dict:
+    response = await actor.client.get(f"/workspaces/{workspace}/page-templates")
+    assert response.status_code == 200, response.text
+    return {entry["id"]: entry for entry in response.json()}
+
+
+async def test_save_and_use_shared_and_personal_templates(world: World) -> None:
+    source = await create(world.editor, world.general, "Original", icon="📄")
+    await write(world.editor, source, "The saved text.")
+    private = await save(world.editor, source, "Personal plan")
+    shared = await save(world.editor, source, "Shared plan", shared=True)
+    await write(world.editor, source, "A later edit.")
+
+    owner = await gallery(world.owner, world.acme)
+    editor = await gallery(world.editor, world.acme)
+    viewer = await gallery(world.viewer, world.acme)
+    assert private not in owner
+    assert shared not in viewer
+    assert editor[private]["scope"] == "personal"
+    assert editor[shared]["scope"] == "workspace"
+    assert owner[shared]["preview"].strip() == "The saved text."
+
+    audit = await world.owner.client.get(
+        f"/workspaces/{world.acme}/audit", params={"action": "page_template.save"}
+    )
+    assert audit.status_code == 200, audit.text
+    assert [event["target_id"] for event in audit.json()["items"]] == [shared]
+
+    parent = await create(world.admin, world.general, "Restricted parent", level_rank=20)
+    url = f"/projects/{world.general}/pages/from-template"
+    made = await world.admin.client.post(
+        url, json={"template_id": shared, "parent_id": parent["id"]}
+    )
+    assert made.status_code == 201, made.text
+    page = made.json()
+    assert (page["title"], page["level_rank"], page["parent_id"], page["icon"]) == (
+        "Shared plan",
+        20,
+        parent["id"],
+        "📄",
+    )
+    body = (await world.admin.client.get(f"/pages/{page['id']}/content")).json()
+    assert body["text"] == "The saved text."
+    assert (await world.admin.client.post(url, json={"template_id": private})).status_code == 404
+    cross_project = await world.owner.client.post(
+        f"/projects/{world.secret}/pages/from-template", json={"template_id": shared}
+    )
+    assert cross_project.status_code == 404
+
+    raised = await world.owner.client.put(f"/pages/{source['id']}/level", json={"level_rank": 20})
+    assert raised.status_code == 200, raised.text
+    assert shared not in await gallery(world.editor, world.acme)
+    assert (await world.editor.client.post(url, json={"template_id": shared})).status_code == 404
+
+
+async def test_private_project_templates_are_invisible_to_other_members(world: World) -> None:
+    source = await create(world.owner, world.secret, "Secret", level_rank=0)
+    saved = await save(world.owner, source, "Secret title", shared=True)
+    assert saved not in await gallery(world.editor, world.acme)
+    assert saved in await gallery(world.owner, world.acme)
+
+
+async def test_citations_are_checked_at_save_and_at_use(world: World, db: AsyncSession) -> None:
+    common = await note(db, world.owner, world.general, "General note", level_rank=10)
+    restricted = await note(db, world.owner, world.secret, "Other project", level_rank=10)
+    above = await note(db, world.owner, world.general, "Higher level", level_rank=20)
+    gone = await note(db, world.owner, world.general, "Raised later", level_rank=10)
+    source = await create(world.owner, world.general, "Plan")
+    await store(
+        source["id"],
+        paragraph(
+            t("Keep the readable citation."),
+            cite(str(common.id)),
+            cite(str(restricted.id)),
+            cite(str(above.id)),
+            cite(str(gone.id)),
+        ),
+    )
+    template = await save(world.owner, source, "Plan template", shared=True)
+    raised = await world.owner.client.put(f"/memory/items/{gone.id}/level", json={"level_rank": 20})
+    assert raised.status_code == 200, raised.text
+    made = await world.editor.client.post(
+        f"/projects/{world.general}/pages/from-template", json={"template_id": template}
+    )
+    assert made.status_code == 201, made.text
+    body = await world.editor.client.get(f"/pages/{made.json()['id']}/content")
+    assert body.status_code == 200
+    assert str(common.id) in body.text
+    assert all(str(item.id) not in body.text for item in (restricted, above, gone))
+
+
+async def test_structure_only_preserves_headings_and_resets_checklists(world: World) -> None:
+    source = await create(world.editor, world.general, "Planning")
+    await store(
+        source["id"], *markdown_blocks("## Heading\n\nExample body.\n\n- [x] Finished action")
+    )
+    editor = world.editor.client
+    template = await save(world.editor, source, "Structure", structure_only=True)
+    made = await editor.post(
+        f"/projects/{world.general}/pages/from-template", json={"template_id": template}
+    )
+    assert made.status_code == 201, made.text
+    body = (await editor.get(f"/pages/{made.json()['id']}/content")).json()
+    assert body["text"] == "Heading"
+    blocks = body["content"]["content"][0]["content"]
+    assert blocks[-1]["content"][0]["type"] == "checkListItem"
+    assert blocks[-1]["content"][0]["attrs"]["checked"] is False
+
+
+async def test_built_in_page_template_is_created_in_selected_language(world: World) -> None:
+    catalog = await world.editor.client.get(
+        f"/workspaces/{world.acme}/page-templates", params={"language": "it"}
+    )
+    assert catalog.status_code == 200
+    assert len(catalog.json()) == 8
+    page = await world.editor.client.post(
+        f"/projects/{world.general}/pages/from-template",
+        json={"template_id": "meeting-notes", "language": "it"},
+    )
+    assert page.status_code == 201, page.text
+    assert page.json()["title"] == "Verbale di riunione"
+    body = (await world.editor.client.get(f"/pages/{page.json()['id']}/content")).json()
+    assert "Ordine del giorno" in body["text"]
+
+
+@pytest.mark.parametrize(
+    ("preset", "language", "examples"),
+    [
+        ("issue-tracker", "it", True),
+        ("meeting-notes", "en", False),
+        ("decisions-log", "it", True),
+        ("crm", "en", True),
+        ("content-calendar", "it", True),
+        ("okrs", "en", True),
+    ],
+)
+async def test_presets_create_the_previewed_schema_and_views(
+    world: World, preset: str, language: str, examples: bool
+) -> None:
+    project = world.general
+    parent = await create(world.editor, project, "Parent")
+    options = await world.editor.client.get(
+        f"/workspaces/{world.acme}/database-presets", params={"language": language}
+    )
+    assert options.status_code == 200
+    assert len(options.json()) == 6
+    preview = next(item for item in options.json() if item["id"] == preset)
+    response = await world.editor.client.post(
+        f"/projects/{project}/databases/from-preset",
+        json={
+            "preset": preset,
+            "language": language,
+            "example_rows": examples,
+            "parent_id": parent["id"],
+        },
+    )
+    assert response.status_code == 201, response.text
+    created = response.json()
+    assert created["title"] == preview["name"]
+    assert created["parent_id"] == parent["id"]
+    assert created["level_rank"] == parent["level_rank"]
+    assert [(col["name"], col["type"]) for col in created["properties"]] == [
+        (col["name"], col["type"]) for col in preview["properties"]
+    ]
+    assert [(view["name"], view["layout"]) for view in created["views"]] == [
+        (view["name"], view["layout"]) for view in preview["views"]
+    ]
+    result = await run_query(world.editor, created)
+    assert {row["title"] for row in result["rows"]} == (
+        {row["title"] for row in preview["examples"]} if examples else set()
+    )
+    if preset == "meeting-notes":
+        assert created["templates"][0]["name"] == "Meeting notes"
+    if preset == "issue-tracker":
+        assert (
+            next(col for col in created["properties"] if col["type"] == "unique_id")["config"][
+                "prefix"
+            ]
+            == "GENERAL"
+        )
+
+
+async def test_mcp_creates_pages_and_databases_from_catalog(api: Api, world: World) -> None:
+    _, token = await api.token(world.editor)
+    async with connect(token["token"]) as client:
+        catalog = await ok(client, "list_page_templates", workspace_id=world.acme)
+        assert any(item["id"] == "decision" for item in catalog.data["templates"])
+        page = await ok(
+            client, "create_page_from_template", project_id=world.general, template_id="decision"
+        )
+        assert page.data["page"]["title"] == "Decision document"
+        database = await ok(
+            client,
+            "create_database_from_preset",
+            project_id=world.general,
+            preset="content-calendar",
+            parent_id=page.data["page"]["id"],
+        )
+        assert any(view["layout"] == "calendar" for view in database.data["views"])

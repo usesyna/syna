@@ -42,6 +42,9 @@ import { ActivityDock } from '@/features/files/ActivityDock'
 import { useImportCommands } from '@/features/imports/useImportCommands'
 import { useAutomationShell } from '@/features/automations/useAutomationShell'
 import { ProjectPageTree } from '@/features/pages/tree/ProjectPageTree'
+import { TemplateGallery } from '@/features/pages/templates/TemplateGallery'
+import type { GalleryRequest } from '@/features/pages/templates/TemplateGallery'
+import type { OpenGallery } from '@/features/pages/templates/galleryContext'
 import { usePageCommands } from '@/features/pages/usePageCommands'
 import { CreateProjectDialog } from '@/features/projects/CreateProjectDialog'
 import { UserMenuSheet } from '@/features/account/status/UserMenu'
@@ -240,6 +243,10 @@ export function ShellLayout() {
   )
   const firstCreateKind = allowedKinds[0]
   const showAllWorkspaces = useCallback(() => selectMode('all'), [selectMode])
+  const [gallery, setGallery] = useState<GalleryRequest | null>(null)
+  const openGallery = useCallback<OpenGallery>((kind, project, parent) => {
+    requestAnimationFrame(() => setGallery({ kind, project, parent }))
+  }, [])
   const pageValue = useMemo<ShellPageValue | null>(
     () =>
       workspace
@@ -252,6 +259,7 @@ export function ShellLayout() {
             firstCreateKind,
             showAllWorkspaces,
             selectWorkspace: selectMode,
+            openGallery,
           }
         : null,
     [
@@ -263,6 +271,7 @@ export function ShellLayout() {
       firstCreateKind,
       showAllWorkspaces,
       selectMode,
+      openGallery,
     ],
   )
 
@@ -272,7 +281,7 @@ export function ShellLayout() {
     Boolean(workspace) && workspaceTabs(workspace!, projects.data ?? []).includes('review')
   const reviewCount = useReviewCount(workspace?.id ?? '', undefined, reviews).data
   const instance = useInstance()
-  const pageCommands = usePageCommands(workspace, pathname)
+  const pageCommands = usePageCommands(workspace, pathname, openGallery)
   const sourceShell = useSourceShell(workspace, pathname)
   const whiteboardCommands = useWhiteboardCommands(workspace, pathname)
   const whiteboards = useWhiteboardCreator(workspace)
@@ -725,6 +734,9 @@ export function ShellLayout() {
       {/* In a personal workspace too: it keeps the conversations of other workspaces live. */}
       <ConversationsRuntime workspace={workspace} />
       <PhotoDirectory workspace={isPersonal ? undefined : workspace} />
+      {gallery && gallery.project.workspace_id === workspace.id ? (
+        <TemplateGallery workspace={workspace} request={gallery} onClose={() => setGallery(null)} />
+      ) : null}
     </ShellPageContext.Provider>
   )
 }

@@ -202,6 +202,9 @@ test('Sub-pages shows readable chips and creates a child at the row level', asyn
 test('create a database and give it properties of several types', async () => {
   await page.goto(projectPath)
   await page.getByRole('button', { name: 'New database' }).click()
+  const gallery = page.getByRole('dialog', { name: 'New database' })
+  await gallery.getByRole('button', { name: 'Empty database', exact: true }).click()
+  await gallery.getByRole('button', { name: 'Create empty database' }).click()
   await expect(page).toHaveURL(/\/pages\/[0-9a-f-]+$/)
   databaseUrl = page.url()
   databaseId = databaseUrl.split('/').pop()!
@@ -1292,4 +1295,15 @@ test('wrap columns independently and keep variable-height rows aligned while scr
   await expect(titleText).toHaveCSS('text-overflow', 'ellipsis')
   await page.getByRole('tab', { name: 'Table', exact: true }).click()
   await expect(notesText).toHaveCSS('white-space', 'nowrap')
+})
+
+test('create a database from a preset with example rows', async () => {
+  await page.goto(projectPath)
+  await page.getByRole('button', { name: 'New database', exact: true }).click()
+  const gallery = page.getByRole('dialog', { name: 'New database' })
+  await expect(gallery.getByRole('heading', { name: 'Issue tracker' })).toBeVisible()
+  await gallery.getByRole('checkbox', { name: 'Add example rows' }).check()
+  await gallery.getByRole('button', { name: 'Create “Issue tracker”' }).click()
+  await expect(page.getByRole('textbox', { name: 'Database title' })).toHaveValue('Issue tracker')
+  await expect(page.getByText('Invoice PDF omits the discount', { exact: true })).toBeVisible()
 })

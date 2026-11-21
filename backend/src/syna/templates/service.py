@@ -1,0 +1,351 @@
+"""Save and reuse a page snapshot without widening access to its content."""
+
+import uuid
+from typing import Annotated, Any, Literal
+
+from pydantic import BaseModel, Field, StringConstraints
+from sqlalchemy import ColumnElement, Select, Text, cast, func, or_, select
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import defer
+
+from syna import events, permissions
+from syna.audit import router as audit
+from syna.audit.models import AuditEvent
+from syna.errors import ApiError
+from syna.memory import access as memory
+from syna.pages import document, markdown, references
+from syna.pages import service as pages
+from syna.pages.models import Page, PageKind
+from syna.pages.realtime import rooms
+from syna.pages.template_catalog import BUILT_INS, Language
+from syna.permissions import Principal, ProjectAccess
+from syna.templates.models import PageTemplate
+from syna.workspaces.models import Project, Role
+
+type Json = dict[str, Any]
+
+
+class SavePageTemplate(BaseModel):
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
+    description: str = Field(default="", max_length=500)
+    shared: bool = False
+    structure_only: bool = False
+
+
+class CreateFromPageTemplate(BaseModel):
+    template_id: str = Field(max_length=64)
+    language: Language = "en"
+    parent_id: uuid.UUID | None = None
+
+
+class PageTemplateOut(BaseModel):
+    id: str
+    name: str
+    description: str
+    scope: Literal["built_in", "workspace", "personal"]
+    project_id: uuid.UUID | None = None
+    level_rank: int | None = None
+    preview: str
+
+
+def _visible(principal: Principal, workspace_id: uuid.UUID) -> Select:
+    scope = permissions.access_scope(principal, workspace_id=workspace_id).cte("template_scope")
+    return (
+        select(PageTemplate, func.greatest(PageTemplate.level_rank, Page.level_rank))
+        .join(Page, Page.id == PageTemplate.source_id)
+        .join(scope, scope.c.project_id == Page.project_id)
+        .where(
+            PageTemplate.workspace_id == workspace_id,
+            Page.project_id == PageTemplate.project_id,
+            Page.trashed_at.is_(None),
+            permissions.content_visible(principal, scope, Page.project_id, Page.level_rank),
+            permissions.content_visible(
+                principal, scope, PageTemplate.project_id, PageTemplate.level_rank
+            ),
+            or_(PageTemplate.shared, PageTemplate.created_by_id == principal.user_id),
+        )
+    )
+
+
+async def _audited_template(
+    session: AsyncSession, principal: Principal, workspace_id: uuid.UUID
+) -> ColumnElement[bool]:
+    visible_ids = _visible(principal, workspace_id).with_only_columns(cast(PageTemplate.id, Text))
+    return AuditEvent.target_id.in_(visible_ids)
+
+
+audit.restrict_to_readers("page_template", _audited_template)
+
+
+def _prune(
+    node: Json,
+    *,
+    items: set[str],
+    mentioned: set[str],
+    structure_only: bool = False,
+    keep_text: bool = True,
+) -> Json | None:
+    kind = node["type"]
+    attrs = node.get("attrs", {})
+    if kind == "memoryCitation" and attrs.get("itemId") not in items:
+        return None
+    if kind == "pageMention" and attrs.get("pageId") not in mentioned:
+        return None
+    if (
+        kind in {"text", "userMention", "memoryCitation", "pageMention", "hardBreak"}
+        and not keep_text
+    ):
+        return None
+    if kind in {
+        "image",
+        "video",
+        "audio",
+        "file",
+        "databaseView",
+        "whiteboard",
+        "embed",
+        "childPages",
+    }:
+        return {"type": "paragraph"}
+    result = node.copy()
+    if kind == "checkListItem":
+        result["attrs"] = {**attrs, "checked": False}
+    if "content" in node:
+        retain = keep_text
+        if structure_only and kind not in {
+            "doc",
+            "blockGroup",
+            "blockContainer",
+            "heading",
+            "columnList",
+            "column",
+            "table",
+            "tableRow",
+            "tableCell",
+            "tableHeader",
+        }:
+            retain = False
+        result["content"] = [
+            kept
+            for child in node["content"]
+            if (
+                kept := _prune(
+                    child,
+                    items=items,
+                    mentioned=mentioned,
+                    structure_only=structure_only,
+                    keep_text=retain,
+                )
+            )
+            is not None
+        ]
+    return result
+
+
+async def _filtered(
+    session: AsyncSession,
+    principal: Principal,
+    workspace_id: uuid.UUID,
+    project_id: uuid.UUID,
+    content: Json | None,
+    rank: int,
+    *,
+    structure_only: bool = False,
+) -> Json | None:
+    if content is None:
+        return None
+    item_ids, page_ids = document.references(content)
+    resolved = await memory.resolve_references(
+        session, principal, item_ids, workspace_id=workspace_id
+    )
+    mentions = await references.resolve_mentions(
+        session, principal, sorted(page_ids), workspace_id=workspace_id
+    )
+    # The copy may have other readers. Only in-project references without a narrower
+    # audience can travel with it.
+    return _prune(
+        content,
+        items={
+            str(item_id)
+            for item_id, ref in resolved.items()
+            if ref.item is not None
+            and ref.item.project_id == project_id
+            and ref.item.audience_id is None
+            and ref.item.level_rank <= rank
+        },
+        mentioned={
+            str(target.page_id)
+            for target in mentions
+            if target.project_id == project_id
+            and target.level_rank is not None
+            and target.level_rank <= rank
+        },
+        structure_only=structure_only,
+    )
+
+
+async def list_page_templates(
+    session: AsyncSession,
+    principal: Principal,
+    workspace_id: uuid.UUID,
+    language: Language,
+    *,
+    with_preview: bool = True,
+) -> list[PageTemplateOut]:
+    await permissions.require_workspace_access(session, principal, workspace_id)
+    result = [
+        PageTemplateOut(
+            id=key,
+            name=name,
+            description=description,
+            scope="built_in",
+            preview=body if with_preview else "",
+        )
+        for key, variants in BUILT_INS.items()
+        for name, description, body in [variants[language]]
+    ]
+    query = _visible(principal, workspace_id).order_by(PageTemplate.name, PageTemplate.id)
+    if not with_preview:
+        query = query.options(defer(PageTemplate.content))
+    for template, rank in await session.execute(query):
+        snapshot = (
+            await _filtered(
+                session, principal, workspace_id, template.project_id, template.content, rank
+            )
+            if with_preview
+            else None
+        )
+        result.append(
+            PageTemplateOut(
+                id=str(template.id),
+                name=template.name,
+                description=template.description,
+                scope="workspace" if template.shared else "personal",
+                project_id=template.project_id,
+                level_rank=rank,
+                preview=markdown.page_content_to_markdown(snapshot),
+            )
+        )
+    return result
+
+
+async def save_page_template(
+    session: AsyncSession, principal: Principal, page_id: uuid.UUID, args: SavePageTemplate
+) -> uuid.UUID:
+    found = await pages.get_page(session, principal, page_id, Role.EDITOR, in_trash=False)
+    await rooms.flush(page_id)
+    found = await pages.lock_for_content(session, found)
+    page = found.page
+    if page.kind is not PageKind.DOC:
+        raise ApiError(
+            409, "page_template.source_kind", "Only document pages can be saved as templates"
+        )
+    state = await session.scalar(select(Page.state).where(Page.id == page.id))
+    _, snapshot = document.derive(document.for_copy(state)) if state else ("", None)
+    template = PageTemplate(
+        workspace_id=page.workspace_id,
+        project_id=page.project_id,
+        source_id=page.id,
+        created_by_id=principal.user_id,
+        shared=args.shared,
+        name=args.name,
+        description=args.description,
+        level_rank=page.level_rank,
+        icon=page.icon,
+        content=await _filtered(
+            session,
+            principal,
+            page.workspace_id,
+            page.project_id,
+            snapshot,
+            page.level_rank,
+            structure_only=args.structure_only,
+        ),
+    )
+    session.add(template)
+    await session.flush()
+    await events.emit(
+        session,
+        "page_template.save",
+        workspace_id=page.workspace_id,
+        target_type="page_template",
+        target_id=template.id,
+    )
+    return template.id
+
+
+async def create_from_page_template(
+    session: AsyncSession, principal: Principal, access: ProjectAccess, args: CreateFromPageTemplate
+) -> Page:
+    permissions.ensure_role(access, Role.EDITOR)
+    await permissions.require_workspace_access(session, principal, access.workspace_id)
+    icon = None
+    rank = None
+    if args.template_id in BUILT_INS:
+        title, _, body = BUILT_INS[args.template_id][args.language]
+        snapshot = markdown.markdown_to_page_content(body)
+    else:
+        try:
+            template_id = uuid.UUID(args.template_id)
+        except ValueError:
+            template_id = None
+        # Lock before checking source and parent levels again. Saved templates stay in their
+        # original project so audiences cannot diverge between the source and the copy.
+        await pages.lock_tree(session, access.project_id)
+        result = (
+            await session.execute(
+                _visible(principal, access.workspace_id).where(
+                    PageTemplate.id == template_id,
+                    PageTemplate.project_id == access.project_id,
+                )
+            )
+        ).one_or_none()
+        if result is None:
+            raise ApiError(
+                404, "page_template.not_found", "Page template not found in this project"
+            )
+        template, rank = result
+        title, icon = template.name, template.icon
+        if args.parent_id is None:
+            parent_rank = await session.scalar(
+                select(Project.default_level_rank).where(Project.id == access.project_id)
+            )
+        else:
+            parent = await pages.get_page(session, principal, args.parent_id, in_trash=False)
+            if parent.page.project_id != access.project_id:
+                raise ApiError(404, "page.not_found", "Parent page not found")
+            parent_rank = parent.page.level_rank
+        rank = max(rank, parent_rank or 0)
+        snapshot = await _filtered(
+            session, principal, access.workspace_id, access.project_id, template.content, rank
+        )
+    page = await pages.create_page(
+        session,
+        principal,
+        access,
+        title=title,
+        kind=PageKind.DOC,
+        icon=icon,
+        parent_id=args.parent_id,
+        level_rank=rank,
+    )
+    if snapshot is not None:
+        doc = document.load(None)
+        document.replace_content(doc, snapshot)
+        text, content = document.derive(doc)
+        await pages.store_content(
+            session,
+            page.id,
+            state=doc.get_update(),
+            text=text,
+            snapshot=content,
+            editor_id=access.user_id,
+        )
+    await events.emit(
+        session,
+        "page_template.use",
+        workspace_id=page.workspace_id,
+        target_type="page",
+        target_id=page.id,
+    )
+    return page

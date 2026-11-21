@@ -8,6 +8,7 @@ import {
   ChevronRight,
   Ellipsis,
   FilePlus,
+  Files,
   FileUp,
   FolderInput,
   PencilLine,
@@ -56,7 +57,7 @@ import { PageIcon } from '../PageIcon'
 import { pagePaths } from '../paths'
 import { pageIdIn, usePageActions } from '../usePageActions'
 import { canEditIn } from '../roles'
-import { useCreateDatabase } from '@/features/databases/useCreateDatabase'
+import { useOpenTemplateGallery } from '../templates/galleryContext'
 import { FavouriteMenuItem, useFavouriteControls } from '@/features/sidebar/FavouriteControls'
 import { isProjectCurrent } from '@/features/sidebar/places'
 import { useArrangeSlot } from '@/features/sidebar/slot'
@@ -140,7 +141,6 @@ interface TreeContext {
   boards: ReturnType<typeof useWhiteboardActions>
   /** The project shows other rows, so it is not empty without pages. */
   hasOtherRows: boolean
-  createDatabase: (parentId: string | null) => void
 }
 
 /** Something else to create from the "+" of a project, next to a page. */
@@ -179,7 +179,7 @@ export function ProjectPageTree({
   const { t: tDb } = useTranslation('databases')
   const { t: tCommon } = useTranslation()
   const notify = useToast()
-  const databases = useCreateDatabase(workspace)
+  const openGallery = useOpenTemplateGallery()
   const href = paths.project(workspace.slug, project.slug)
   const inside = pathname === href || pathname.startsWith(`${href}/`)
   const activeId = inside ? pageIdIn(pathname) : null
@@ -243,7 +243,6 @@ export function ProjectPageTree({
     openBoardMoveDialog: setMovingBoard,
     boards,
     hasOtherRows,
-    createDatabase: (parentId) => databases.createDatabase(project, parentId),
   }
 
   const branchId = `project-${project.id}-pages`
@@ -307,7 +306,7 @@ export function ProjectPageTree({
                     size="xs"
                     label={t('tree.addTo', { name: project.name })}
                     icon={<Plus aria-hidden className={iconSm} />}
-                    disabled={actions.creating || databases.creating}
+                    disabled={actions.creating}
                     className={ghostOnCanvas}
                   />
                 </DropdownMenuTrigger>
@@ -323,10 +322,16 @@ export function ProjectPageTree({
                     {t('project.newPage')}
                   </DropdownMenuItem>
                   <DropdownMenuItem
+                    icon={<Files aria-hidden />}
+                    onSelect={() => openGallery('page', project)}
+                  >
+                    {t('templates.newPage')}
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
                     icon={<Table2 aria-hidden />}
                     onSelect={() => {
                       setExpanded(true)
-                      context.createDatabase(null)
+                      openGallery('database', project)
                     }}
                   >
                     {tDb('tree.newDatabase')}
@@ -822,7 +827,7 @@ function PageRow({
                   />
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="start" className="min-w-44">
-                  <NewInsideItems context={context} pageId={page.id} />
+                  <NewInsideItems context={context} page={page} />
                 </DropdownMenuContent>
               </DropdownMenu>
             )}
@@ -840,7 +845,7 @@ function PageRow({
                 {canEdit ? (
                   <>
                     {favourites ? <DropdownMenuSeparator /> : null}
-                    {isDatabase ? null : <NewInsideItems context={context} pageId={page.id} />}
+                    {isDatabase ? null : <NewInsideItems context={context} page={page} />}
                     <DropdownMenuItem
                       icon={<FileUp aria-hidden />}
                       onSelect={() =>
@@ -909,7 +914,9 @@ function PageRow({
 }
 
 /** What can be made inside a page: a sub-page, a database or a whiteboard. */
-function NewInsideItems({ context, pageId }: { context: TreeContext; pageId: string }) {
+function NewInsideItems({ context, page }: { context: TreeContext; page: PageNode }) {
+  const pageId = page.id
+  const openGallery = useOpenTemplateGallery()
   const { t } = useTranslation('pages')
   const { t: tDb } = useTranslation('databases')
   const { t: tBoards } = useTranslation('whiteboards')
@@ -927,10 +934,16 @@ function NewInsideItems({ context, pageId }: { context: TreeContext; pageId: str
         {t('tree.addSubpage')}
       </DropdownMenuItem>
       <DropdownMenuItem
+        icon={<Files aria-hidden />}
+        onSelect={() => openGallery('page', context.project, page)}
+      >
+        {t('templates.newPage')}
+      </DropdownMenuItem>
+      <DropdownMenuItem
         icon={<Table2 aria-hidden />}
         onSelect={() => {
           open()
-          context.createDatabase(pageId)
+          openGallery('database', context.project, page)
         }}
       >
         {tDb('tree.addDatabase')}

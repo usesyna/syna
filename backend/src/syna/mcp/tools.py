@@ -48,10 +48,12 @@ from syna.pages import references as page_references
 from syna.pages import service as pages
 from syna.pages.models import DOCUMENT_KINDS, Page, PageKind, PageRevisionAgent
 from syna.pages.realtime import DocumentTooLarge, PageGone, RoomManager, VersionConflict, rooms
+from syna.pages.template_catalog import Language
 from syna.permissions import Principal, Role
 from syna.search import service as search_service
 from syna.search.text import SnippetPart
 from syna.storage.models import Attachment
+from syna.templates import service as page_templates
 from syna.whiteboards import cards as board_cards
 from syna.whiteboards import service as whiteboards
 from syna.whiteboards.models import Whiteboard
@@ -2002,6 +2004,79 @@ async def create_page(call: Call, args: CreatePage) -> Outcome:
     return Outcome(
         {"page": {**_page_summary(page, names), "version": version}},
         f"Created the page: {_page_line(page, names)} (version {version})",
+    )
+
+
+class ListPageTemplates(Arguments):
+    workspace_id: Id
+    language: Language = "en"
+
+
+@tool(
+    "list_page_templates",
+    ListPageTemplates,
+    target="workspace",
+    description="List the page templates you may use, with their IDs, language and project scope.",
+)
+async def list_page_templates(call: Call, args: ListPageTemplates) -> Outcome:
+    templates = await page_templates.list_page_templates(
+        call.session, call.principal, args.workspace_id, args.language, with_preview=False
+    )
+
+    async def check() -> None:
+        current = await page_templates.list_page_templates(
+            call.session, call.principal, args.workspace_id, args.language, with_preview=False
+        )
+        if [item.model_dump(exclude={"preview"}) for item in current] != summaries:
+            raise ToolError("page_template.changed", "The available templates changed: try again")
+
+    summaries = [item.model_dump(exclude={"preview"}) for item in templates]
+    call.authorization.guard(check)
+    return Outcome(
+        {"templates": [item.model_dump(mode="json", exclude={"preview"}) for item in templates]},
+        "\n".join(f"{item.name}: {item.id}" for item in templates),
+    )
+
+
+class CreatePageFromTemplate(Arguments):
+    project_id: Id
+    template_id: str = Field(max_length=64)
+    language: Language = "en"
+    parent_id: Id | None = None
+
+
+@tool(
+    "create_page_from_template",
+    CreatePageFromTemplate,
+    target="project",
+    writes=True,
+    description=(
+        "Create a document from a built-in or saved template. Use list_page_templates for IDs. "
+        "Use saved templates in their original project. The new page inherits its destination's "
+        "level or the template's level, whichever is higher."
+    ),
+)
+async def create_page_from_template(call: Call, args: CreatePageFromTemplate) -> Outcome:
+    access = await permissions.require_project_access(
+        call.session, call.principal, args.project_id, Role.EDITOR
+    )
+    page = await page_templates.create_from_page_template(
+        call.session,
+        call.principal,
+        access,
+        page_templates.CreateFromPageTemplate(
+            template_id=args.template_id, language=args.language, parent_id=args.parent_id
+        ),
+    )
+    found = await pages.get_page(call.session, call.principal, page.id, Role.EDITOR)
+    revision = await pages.save_version(
+        call.session, found, _agent_label(call), revision_agent(call)
+    )
+    await _audit_write(call, workspace_id=page.workspace_id, target_type="page", target_id=page.id)
+    names = await Names.load(call.session, [page.workspace_id], [page.project_id])
+    return Outcome(
+        {"page": {**_page_summary(page, names), "version": revision.page_version}},
+        f"Created the page: {_page_line(page, names)}",
     )
 
 

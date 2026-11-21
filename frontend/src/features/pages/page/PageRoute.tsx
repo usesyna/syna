@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { Ellipsis, FolderInput, History, ImagePlus, SmilePlus, Trash2 } from 'lucide-react'
+import { Ellipsis, Files, FolderInput, History, ImagePlus, SmilePlus, Trash2 } from 'lucide-react'
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import { Link, Navigate, useLocation, useParams } from 'react-router'
@@ -49,6 +49,8 @@ import { MoveDialog } from '../tree/MoveDialog'
 import { usePageActions } from '../usePageActions'
 import { DuplicateItems } from '../DuplicateItems'
 import { CoverPicker, PageCover } from './Cover'
+import { SaveTemplateDialog } from '../templates/SaveTemplateDialog'
+import { useOpenTemplateGallery } from '../templates/galleryContext'
 import { PageDisplayMenu } from './PageDisplayMenu'
 import { LevelControl } from './LevelControl'
 import { NoAccessNotice, RefusedNotice, SignedOutNotice, TrashedNotice } from './PageNotices'
@@ -176,6 +178,8 @@ function PageView({
   const [people, setPeople] = useState<PagePerson[]>([])
   const [titlePending, setTitlePending] = useState(false)
   const [versionsOpen, setVersionsOpen] = useState(false)
+  const [savingTemplate, setSavingTemplate] = useState(false)
+  const openGallery = useOpenTemplateGallery()
   const [moving, setMoving] = useState(false)
   const [iconOpen, setIconOpen] = useState(false)
   // Chosen in the page's menu: the picker opens once the menu has let go of the focus.
@@ -402,6 +406,14 @@ function PageView({
                       {page.cover ? t('cover.change') : t('cover.add')}
                     </DropdownMenuItem>
                   )}
+                  {!closed && page.kind === 'doc' ? (
+                    <DropdownMenuItem
+                      icon={<Files aria-hidden />}
+                      onSelect={() => requestAnimationFrame(() => setSavingTemplate(true))}
+                    >
+                      {t('templates.save')}
+                    </DropdownMenuItem>
+                  ) : null}
                   <DuplicateItems
                     page={page}
                     onDuplicate={(all) => actions.duplicatePage(page, all)}
@@ -602,6 +614,7 @@ function PageView({
           }
           offlineUpdates={offlineUpdates}
           pageId={page.id}
+          openTemplates={() => openGallery('page', project, page)}
           writing={{
             workspaceId: workspace.id,
             workspaceSlug: workspace.slug,
@@ -636,6 +649,14 @@ function PageView({
           project={project}
           page={page}
           onClose={() => setMoving(false)}
+        />
+      ) : null}
+      {savingTemplate && canEdit ? (
+        <SaveTemplateDialog
+          page={page}
+          workspaceId={workspace.id}
+          personalWorkspace={isPersonal}
+          onClose={() => setSavingTemplate(false)}
         />
       ) : null}
       <CommentsPanel />

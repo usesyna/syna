@@ -121,6 +121,7 @@ function BoundEditor({
   session,
   offlineUpdates,
   pageId,
+  openTemplates,
   writing,
   user,
   canEdit,
@@ -215,7 +216,12 @@ function BoundEditor({
     <>
       <CommentsInEditor />
       <SelectionToolbar />
-      <EditorSlashMenu editor={editor} pageId={pageId} createSubPage={createSubPage} />
+      <EditorSlashMenu
+        editor={editor}
+        pageId={pageId}
+        createSubPage={createSubPage}
+        openTemplates={editable ? openTemplates : undefined}
+      />
     </>
   )
 
@@ -267,10 +273,12 @@ function EditorSlashMenu({
   editor,
   pageId,
   createSubPage,
+  openTemplates,
 }: {
   editor: PageEditor
   pageId: string
   createSubPage: () => void
+  openTemplates?: () => void
 }) {
   const { t } = useTranslation('pages')
   const writing = useWritingControls()
@@ -278,7 +286,7 @@ function EditorSlashMenu({
     <SuggestionMenuController
       triggerCharacter="/"
       getItems={async (query) => {
-        const items = slashMenuItems(editor, t, pageId, createSubPage)
+        const items = slashMenuItems(editor, t, pageId, createSubPage, openTemplates)
         if (writing?.enabled && writing.editable) {
           items.push(
             {

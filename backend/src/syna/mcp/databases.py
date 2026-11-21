@@ -25,7 +25,7 @@ from sqlalchemy import Text, cast, func, literal_column, select, tuple_
 from sqlalchemy.dialects.postgresql import aggregate_order_by
 
 from syna import permissions
-from syna.databases import calculations, csvio, rows, service, views
+from syna.databases import calculations, csvio, presets, rows, service, views
 from syna.databases.access import (
     DatabaseAccess,
     Reader,
@@ -69,6 +69,7 @@ from syna.mcp.tools import (
 from syna.pages import service as pages
 from syna.pages.models import Page, PageKind
 from syna.pages.realtime import rooms
+from syna.pages.template_catalog import Language
 from syna.permissions import Role
 from syna.storage.models import Attachment
 
@@ -1246,6 +1247,46 @@ async def create_database(call: Call, args: CreateDatabase) -> Outcome:
         parent_id=args.parent_id,
         level_rank=args.level_rank,
         properties=[prop.model_dump() for prop in args.properties],
+    )
+    await _audit_write(
+        call, workspace_id=found.page.workspace_id, target_type="database", target_id=found.id
+    )
+    created = await _reloaded(call, found.id)
+    return Outcome(created.data, f"Created the database:\n{created.text}")
+
+
+class CreateDatabaseFromPreset(Arguments):
+    project_id: Id
+    preset: presets.DatabasePreset
+    language: Language = "en"
+    parent_id: Id | None = None
+    example_rows: bool = False
+
+
+@tool(
+    "create_database_from_preset",
+    CreateDatabaseFromPreset,
+    target="project",
+    writes=True,
+    description=(
+        "Create a database with the properties and saved views of a built-in preset. "
+        "Choose a project where you can write and optionally a parent page and example rows."
+    ),
+)
+async def create_database_from_preset(call: Call, args: CreateDatabaseFromPreset) -> Outcome:
+    access = await permissions.require_project_access(
+        call.session, call.principal, args.project_id, Role.EDITOR
+    )
+    found = await presets.create_from_database_preset(
+        call.session,
+        call.principal,
+        access,
+        presets.CreateFromDatabasePreset(
+            preset=args.preset,
+            language=args.language,
+            parent_id=args.parent_id,
+            example_rows=args.example_rows,
+        ),
     )
     await _audit_write(
         call, workspace_id=found.page.workspace_id, target_type="database", target_id=found.id
