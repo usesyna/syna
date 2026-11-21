@@ -1231,6 +1231,19 @@
             "title": "Question",
             "type": "string"
           },
+          "starter_page_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Use this page as context when it is readable and sendable.",
+            "title": "Starter Page Id"
+          },
           "workspace_id": {
             "anyOf": [
               {
@@ -1252,7 +1265,7 @@
         "type": "object"
       },
       "AskSourceOut": {
-        "description": "A source of an answer. Only `available` sources carry anything but their state:\nthe others are placeholders, with no title, number or count of what is hidden.",
+        "description": "A readable source of an answer.",
         "properties": {
           "chunk_id": {
             "anyOf": [
@@ -1488,12 +1501,18 @@
       },
       "AskStarterTopic": {
         "properties": {
+          "page_id": {
+            "format": "uuid",
+            "title": "Page Id",
+            "type": "string"
+          },
           "title": {
             "title": "Title",
             "type": "string"
           }
         },
         "required": [
+          "page_id",
           "title"
         ],
         "title": "AskStarterTopic",
@@ -1780,6 +1799,12 @@
             "title": "Sources",
             "type": "array"
           },
+          "sources_unavailable": {
+            "default": false,
+            "description": "Some of the saved sources are no longer available.",
+            "title": "Sources Unavailable",
+            "type": "boolean"
+          },
           "steps": {
             "description": "Agent mode: the tools the assistant called, in order.",
             "items": {
@@ -1815,6 +1840,7 @@
           "answer",
           "withheld",
           "sources",
+          "sources_unavailable",
           "ceiling_limited",
           "workspaces_left_out",
           "retryable",
@@ -29209,7 +29235,7 @@
     },
     "/api/v1/ask/starter-topic": {
       "get": {
-        "description": "One recently updated, readable page in the selected search scope.",
+        "description": "The latest readable page in scope, when its title is within the processing ceiling.",
         "operationId": "get_ask_starter_topic",
         "parameters": [
           {

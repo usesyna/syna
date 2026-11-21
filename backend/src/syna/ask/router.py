@@ -49,7 +49,7 @@ import uuid
 from collections import deque
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 from typing import Annotated
 
 import anyio
@@ -59,7 +59,7 @@ from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import errors, events, permissions
-from syna.ask import agent, conversations, health, proposals, service
+from syna.ask import agent, conversations, health, proposals, service, starters
 from syna.ask.models import AskConversation
 from syna.ask.schemas import (
     AskAnswerAction,
@@ -216,6 +216,7 @@ def _events(
         filters=payload.filters.search_filters(),
         history=ask.history,
         mode=payload.answer_mode(),
+        starter_page_id=payload.starter_page_id,
     )
 
 
@@ -249,7 +250,7 @@ async def _save(
         await conversations.title_from_question(
             principal,
             result.question,
-            ask.workspace_id or (result.workspace_id if result.model else None),
+            result.workspace_id if result.model else None,
         )
         if saved.conversation_id is None and saved.mode != "sources_only"
         else None
@@ -397,6 +398,7 @@ async def ask_question_stream(
                     conversation_id=ask.conversation_id or uuid.uuid4(),
                     conversation_exists=ask.conversation_id is not None,
                     history=ask.history,
+                    starter_page_id=payload.starter_page_id,
                 )
                 events: AsyncIterator[object] = turn.run()
             else:
@@ -786,25 +788,20 @@ async def get_ask_starter_topic(
     workspace_id: uuid.UUID | None = None,
     project_id: uuid.UUID | None = None,
 ) -> AskStarterTopic | None:
-    """One recently updated, readable page in the selected search scope."""
+    """The latest readable page in scope, when its title is within the processing ceiling."""
     if project_id is not None:
         project = await permissions.require_project_access(session, principal, project_id)
         if workspace_id is not None and workspace_id != project.workspace_id:
             raise _scope_mismatch()
     elif workspace_id is not None:
         await permissions.require_workspace_access(session, principal, workspace_id)
-    topic = await session.scalar(
-        access.readable_items(principal, workspace_id=workspace_id, project_id=project_id)
-        .with_only_columns(MemoryItem.title)
-        .where(
-            MemoryItem.kind == MemoryKind.PAGE,
-            MemoryItem.title.is_not(None),
-            MemoryItem.updated_at >= datetime.now(UTC) - timedelta(days=7),
-        )
-        .order_by(MemoryItem.updated_at.desc(), MemoryItem.id)
-        .limit(1)
+    topic = await starters.topic(
+        session,
+        principal,
+        workspace_ids=[workspace_id] if workspace_id else None,
+        project_ids=[project_id] if project_id else None,
     )
-    return AskStarterTopic(title=topic) if topic else None
+    return AskStarterTopic(page_id=topic[0], title=topic[1]) if topic else None
 
 
 def suggested_question(title: str) -> str:

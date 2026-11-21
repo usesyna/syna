@@ -5,6 +5,8 @@
     "returning": "Da dove partire",
     "changed": "Cosa è cambiato",
     "changedQuestion": "Cosa è cambiato di recente in «{{title}}»?",
+    "changedGeneric": "Cosa è cambiato di recente?",
+    "selectedPage": "Riguardo a «{{title}}»",
     "upcoming": "Cosa ti aspetta",
     "upcomingQuestion": "Per quali scadenze o traguardi dovrei prepararmi questa settimana?",
     "activities": "Le tue attività",

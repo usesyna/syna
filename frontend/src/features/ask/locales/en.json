@@ -5,6 +5,8 @@
     "returning": "Where to start",
     "changed": "What changed",
     "changedQuestion": "What changed recently in “{{title}}”?",
+    "changedGeneric": "What changed recently?",
+    "selectedPage": "About “{{title}}”",
     "upcoming": "What’s coming up",
     "upcomingQuestion": "What deadlines or milestones should I prepare for this week?",
     "activities": "Your activities",

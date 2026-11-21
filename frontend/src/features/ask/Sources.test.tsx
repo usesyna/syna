@@ -45,8 +45,6 @@ const sources = [
   source(1, 'Release plan', 10),
   source(2, 'Security review', 30),
   source(3, 'Release channel', 20),
-  { state: 'restricted', number: null } as AskSource,
-  { state: 'removed', number: null } as AskSource,
 ]
 
 function view(props: Partial<Parameters<typeof Sources>[0]> = {}) {
@@ -56,6 +54,7 @@ function view(props: Partial<Parameters<typeof Sources>[0]> = {}) {
       <Sources
         turnKey="t1"
         sources={sources}
+        unavailable
         active={null}
         onActive={vi.fn()}
         onOpen={onOpen}
@@ -103,6 +102,13 @@ describe('Sources', () => {
     view({ passages: true, title: 'Best matching passages' })
     expect(screen.getByRole('region', { name: 'Best matching passages' })).toBeInTheDocument()
     expect(screen.getByText('Excerpt of Release plan')).toBeVisible()
+  })
+
+  it('shows an unnumbered notice when none of the saved sources are available', () => {
+    view({ sources: [] })
+    expect(screen.getByText('Some sources are no longer available')).toBeVisible()
+    expect(screen.queryByRole('button')).toBeNull()
+    expect(screen.queryAllByRole('listitem')).toHaveLength(0)
   })
 
   it('says the level only when a source shows one', () => {

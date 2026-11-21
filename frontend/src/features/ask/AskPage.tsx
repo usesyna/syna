@@ -31,7 +31,14 @@ import { useWorkspaceLabel } from '@/features/shell/workspaceLabel'
 import { paths } from '@/lib/paths'
 import { NARROW_SCREEN, PHONE, useMediaQuery } from '@/lib/useMediaQuery'
 import { askKeys, useClaimIntro, useConversation, usePreferences, useStarterTopic } from './api'
-import type { AskRequest, AskSource, AskTurn, Conversation, ConversationDetail } from './api'
+import type {
+  AskRequest,
+  AskSource,
+  AskTurn,
+  Conversation,
+  ConversationDetail,
+  StarterTopic,
+} from './api'
 import { Composer, KeyHint, SCOPE_ID, ScopeMenu } from './Composer'
 import { Conversations, ConversationTitleInput } from './Conversations'
 import { askPaths } from './paths'
@@ -43,6 +50,7 @@ import {
   scopeOfConversation,
   scopeParams,
   scopeRequest,
+  starterTopicScope,
 } from './scope'
 import type { Scope } from './scope'
 import { isHistoryShortcut, isScopeShortcut } from './shortcut'
@@ -83,7 +91,11 @@ export function AskPage() {
     isAdmin ||
     (scope.kind === 'project' && canEdit(projects?.find((p) => p.id === scope.project.id)?.role))
 
-  const [draft, setDraft] = useState('')
+  const [{ text: draft, topic: draftTopic }, setDraft] = useState<{
+    text: string
+    topic?: StarterTopic
+  }>({ text: '' })
+  const changeDraft = (text: string) => setDraft({ text })
   const [sourcesOnly, setSourcesOnly] = useState(false)
   // Agent mode is on by default where it can answer; the switch goes back to answer mode.
   const [agentOn, setAgentOn] = useState(true)
@@ -157,7 +169,7 @@ export function AskPage() {
   const live = useLiveAnswer({
     onResult,
     onRestore: (question) => {
-      setDraft(question)
+      changeDraft(question)
       focusComposer()
     },
   })
@@ -197,7 +209,10 @@ export function AskPage() {
     element?.scrollTo({ top: element.scrollHeight })
   }, [conversationId, reset, followingRef])
 
-  const ask = (text: string, options: { scope?: Scope; fresh?: boolean } = {}) => {
+  const ask = (
+    text: string,
+    options: { scope?: Scope; fresh?: boolean; starterPageId?: string } = {},
+  ) => {
     const question = text.trim()
     if (!question || live.busy) return
     const fresh = options.fresh || !conversationId
@@ -209,10 +224,11 @@ export function AskPage() {
       })
     }
     followingRef.current = true
-    setDraft('')
+    changeDraft('')
     setAnnouncement(t('live.asking'))
     void live.ask({
       question,
+      starter_page_id: options.starterPageId,
       mode: requestMode(sourcesOnly, agentOn, agentUnavailable(target, chatTools, agentEnabled)),
       // A conversation keeps its own scope: only new ones say where to search.
       ...(fresh ? scopeRequest(target, workspace) : { conversation_id: conversationId }),
@@ -285,7 +301,7 @@ export function AskPage() {
 
   const startNew = (keepHistory = false) => {
     if (!keepHistory) setHistoryOpen(false)
-    setDraft('')
+    changeDraft('')
     // Outside a transition: the composer that takes the keyboard is the new one.
     void navigate(`${paths.ask(workspace.slug)}?${scopeParams(new URLSearchParams(), scope)}`, {
       flushSync: true,
@@ -308,7 +324,7 @@ export function AskPage() {
           },
     onAskAgain: (question) => ask(question),
     onRephrase: (question) => {
-      setDraft(question)
+      changeDraft(question)
       focusComposer(true)
     },
     onWiden: (question) => ask(question, { scope: { kind: 'all' }, fresh: true }),
@@ -438,9 +454,9 @@ export function AskPage() {
               </>
             ) : (
               <Welcome
-                scope={scopeRequest(scope, workspace)}
-                onPick={(question) => {
-                  setDraft(question)
+                scope={starterTopicScope(params, scope, workspace)}
+                onPick={(text, topic) => {
+                  setDraft({ text, topic })
                   focusComposer()
                 }}
               />
@@ -451,14 +467,19 @@ export function AskPage() {
           under the hints, so that they never sit on top of the text. */}
           <div className="sticky bottom-0 z-(--z-bar) bg-linear-to-t from-surface from-40% to-transparent px-2 pt-6 pb-2 sm:px-8 sm:pb-3">
             <div className="mx-auto w-full max-w-[calc(var(--measure)+var(--space-6))]">
+              {draftTopic ? (
+                <p className="mb-1 truncate text-sm text-fg-muted" title={draftTopic.title}>
+                  {t('welcome.selectedPage', { title: draftTopic.title })}
+                </p>
+              ) : null}
               <Composer
                 inputRef={inputRef}
                 value={draft}
-                onChange={setDraft}
-                onSubmit={() => ask(draft)}
+                onChange={(text) => setDraft({ text, topic: text.trim() ? draftTopic : undefined })}
+                onSubmit={() => ask(draft, { starterPageId: draftTopic?.page_id })}
                 onStop={live.stop}
                 busy={live.busy}
-                onEditLast={lastQuestion ? () => setDraft(lastQuestion) : undefined}
+                onEditLast={lastQuestion ? () => changeDraft(lastQuestion) : undefined}
                 sourcesOnly={sourcesOnly}
                 onSourcesOnly={setSourcesOnly}
                 notice={live.notice}
@@ -474,6 +495,7 @@ export function AskPage() {
                     open={scopeOpen}
                     onOpenChange={setScopeOpen}
                     onChange={(next) => {
+                      if (draftTopic) changeDraft(draft)
                       setParams(scopeParams(params, next), { replace: true })
                       focusComposer()
                     }}
@@ -626,8 +648,8 @@ function Welcome({
   scope,
   onPick,
 }: {
-  scope: Pick<AskRequest, 'workspace_id' | 'project_id'>
-  onPick: (question: string) => void
+  scope?: Pick<AskRequest, 'workspace_id' | 'project_id'>
+  onPick: (question: string, topic?: StarterTopic) => void
 }) {
   const { t } = useTranslation('ask')
   const { mutate, data } = useClaimIntro()
@@ -637,11 +659,14 @@ function Welcome({
     claimed.current = true
     mutate()
   }, [mutate])
-  const topic = useStarterTopic(scope).data?.title
+  const topic = useStarterTopic(scope).data ?? undefined
   const starters = [
-    ...(topic
-      ? [{ label: t('welcome.changed'), question: t('welcome.changedQuestion', { title: topic }) }]
-      : []),
+    {
+      label: t('welcome.changed'),
+      question: t('welcome.changedGeneric'),
+      preview: topic ? t('welcome.changedQuestion', { title: topic.title }) : undefined,
+      topic,
+    },
     { label: t('welcome.upcoming'), question: t('welcome.upcomingQuestion') },
     { label: t('welcome.activities'), question: t('welcome.activitiesQuestion') },
   ]
@@ -656,17 +681,17 @@ function Welcome({
         </p>
       ) : null}
       <ul className="mt-6 grid divide-y divide-border border-y border-border">
-        {starters.map(({ label, question }) => (
+        {starters.map(({ label, question, preview = question, topic }) => (
           <li key={label}>
             <button
               type="button"
-              onClick={() => onPick(question)}
+              onClick={() => onPick(question, topic)}
               className="group grid w-full cursor-pointer grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 px-2 py-2.5 text-left transition-colors duration-(--duration-fast) ease-out hover:bg-subtle focus-visible:shadow-focus focus-visible:outline-none sm:px-3"
             >
               <span className="min-w-0">
                 <span className="block text-xs font-semibold text-fg-muted">{label}</span>
-                <span className="block truncate text-sm text-fg" title={question}>
-                  {question}
+                <span className="block truncate text-sm text-fg" title={preview}>
+                  {preview}
                 </span>
               </span>
               <ArrowUpRight aria-hidden className="size-4 text-fg-subtle group-hover:text-fg" />

@@ -184,6 +184,7 @@ function TurnBody({
     active,
     onActive,
     onOpen: context.onOpenSource,
+    unavailable: view.turn?.sources_unavailable,
   }
 
   if (view.phase === 'searching') {
@@ -258,7 +259,7 @@ function TurnBody({
           </Button>
         </div>
         {proposal}
-        {savedStop?.sources.length ? (
+        {savedStop && (savedStop.sources.length > 0 || savedStop.sources_unavailable) ? (
           <Sources sources={savedStop.sources} {...sourcesProps} />
         ) : null}
       </>
@@ -282,7 +283,7 @@ function TurnBody({
           {t('withheld.body')}
         </Notice>
         {proposal}
-        {turn.sources.length ? (
+        {turn.sources.length > 0 || turn.sources_unavailable ? (
           <Sources sources={turn.sources} defaultOpen {...sourcesProps} />
         ) : null}
       </>
@@ -482,6 +483,7 @@ function NoModel({
   context: TurnContext
   proposal?: ReactNode
   turnKey: string
+  unavailable?: boolean
   active: number | null
   onActive: (number: number | null) => void
   onOpen: (source: AskSource) => void
@@ -536,6 +538,7 @@ function AnswerFooter({
   turn: AskTurn
   context: TurnContext
   turnKey: string
+  unavailable?: boolean
   active: number | null
   onActive: (number: number | null) => void
   onOpen: (source: AskSource) => void

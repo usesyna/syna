@@ -1143,16 +1143,49 @@ async def _passages(
         match,
         rewritten,
     )
-    top = scored[:k]
-    loaded = await _load(session, visibility, [entry.candidate.chunk_id for entry in top])
+    return await _retrieved(
+        session, visibility, [(entry.candidate.chunk_id, entry.score) for entry in scored[:k]]
+    )
+
+
+async def retrieve_page(
+    session: AsyncSession,
+    principal: Principal,
+    page_id: uuid.UUID,
+    *,
+    workspace_ids: Sequence[uuid.UUID] | None,
+    project_ids: Sequence[uuid.UUID] | None,
+    filters: SearchFilters,
+    k: int,
+    within_ceiling: bool,
+) -> list[RetrievedChunk]:
+    """Read the first passages of a selected page without embedding a query."""
+    workspaces = await _workspaces(session, principal, workspace_ids)
+    visibility = _visibility(principal)
+    stmt = (
+        _readable_chunks(
+            visibility, [MemoryChunk.id], workspaces, project_ids, filters, within_ceiling
+        )
+        .where(MemoryItem.kind == MemoryKind.PAGE, MemoryItem.external_id == str(page_id))
+        .order_by(MemoryChunk.ordinal, MemoryChunk.id)
+        .limit(k)
+    )
+    chunk_ids = await session.scalars(stmt)
+    return await _retrieved(session, visibility, [(chunk_id, 1 / RRF_K) for chunk_id in chunk_ids])
+
+
+async def _retrieved(
+    session: AsyncSession, visibility: _Visibility, ranked: Sequence[tuple[uuid.UUID, float]]
+) -> list[RetrievedChunk]:
+    loaded = await _load(session, visibility, [chunk_id for chunk_id, _ in ranked])
     passages = []
-    for entry in top:
-        if entry.candidate.chunk_id not in loaded:
+    for chunk_id, score in ranked:
+        if chunk_id not in loaded:
             continue
-        item, body = loaded[entry.candidate.chunk_id]
+        item, body = loaded[chunk_id]
         passages.append(
             RetrievedChunk(
-                chunk_id=entry.candidate.chunk_id,
+                chunk_id=chunk_id,
                 item_id=item.id,
                 workspace_id=item.workspace_id,
                 project_id=item.project_id,
@@ -1168,7 +1201,7 @@ async def _passages(
                 origin=item.origin,
                 verified=item.verified,
                 occurred_at=item.occurred_at,
-                score=entry.score,
+                score=score,
             )
         )
     return passages

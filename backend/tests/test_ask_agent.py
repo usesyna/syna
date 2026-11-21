@@ -221,6 +221,40 @@ async def test_a_read_tool_then_a_cited_answer(
     assert ("ask.agent.tool", "tool", "search") in usage
 
 
+async def test_a_stale_page_starter_is_dropped_before_the_first_agent_call(
+    world: World, agent: ScriptedAgent
+) -> None:
+    title = "Confidential launch schedule"
+    page = await create_page(world.owner, world.general, title, level_rank=20)
+    url = "/ask/starter-topic"
+    scope = {"workspace_id": world.acme}
+    topic = await world.owner.client.get(url, params=scope)
+    assert topic.json() == {"page_id": page["id"], "title": title}
+
+    ceiling = await world.admin.client.patch(
+        f"/workspaces/{world.acme}/settings", json={"external_processing_max_rank": 0}
+    )
+    assert ceiling.status_code == 200, ceiling.text
+    assert (await world.owner.client.get(url, params=scope)).json() is None
+    question = "What changed recently?"
+    agent.script = ["[NOT_COVERED]"]
+
+    turn = _result(
+        await ask_stream(
+            world.owner.client, question, mode="agent", starter_page_id=page["id"], **scope
+        )
+    )
+
+    assert turn["mode"] == "agent"
+    assert turn["question"] == turn["conversation_title"] == question
+    [request] = agent.requests
+    opening = request["messages"][-1]["content"]
+    assert question in opening
+    assert title not in opening
+    assert page["id"] not in opening
+    assert not agent.fake.sent(title)
+
+
 async def test_tool_results_reach_the_model_as_untrusted_data(
     world: World, agent: ScriptedAgent, falcon: MemoryItem
 ) -> None:
@@ -1226,13 +1260,14 @@ async def test_a_page_read_by_a_tool_is_a_source_of_the_saved_turn(
 
     [source] = result["sources"]
     assert (source["page_id"], source["item_id"]) == (page["id"], None)
-    # Out of the editor's reach, the answer is withheld and the source a placeholder.
+    # Out of the editor's reach, the answer is withheld and the source list is empty.
     response = await world.owner.client.put(f"/pages/{page['id']}/level", json={"level_rank": 20})
     assert response.status_code == 200, response.text
     detail = await world.editor.client.get(f"/ask/conversations/{result['conversation_id']}")
     [turn] = detail.json()["turns"]
     assert (turn["withheld"], turn["answer"]) == (True, None)
-    assert [shown["state"] for shown in turn["sources"]] == ["restricted"]
+    assert turn["sources_unavailable"] is True
+    assert turn["sources"] == []
 
 
 # --- Actions on a saved answer -------------------------------------------------------------------

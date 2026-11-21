@@ -281,8 +281,7 @@ async def test_a_raised_level_withholds_a_saved_answer(
 
     shown = await _shown(world.editor.client, turn["conversation_id"])
     _withheld(shown)
-    assert {"state": "restricted"}.items() <= shown["turns"][0]["sources"][-1].items()
-    assert shown["turns"][0]["sources"][-1]["title"] is None
+    assert shown["turns"][0]["sources_unavailable"] is True
     # Stored, never exposed: not in the list, a vote, nor a follow-up's prompt.
     assert "internal tower" in await _stored_answer(db, turn["id"])
     listed = await world.editor.client.get("/ask/conversations")
@@ -310,7 +309,36 @@ async def test_a_trashed_source_withholds_a_saved_answer(
 
     shown = await _shown(world.editor.client, turn["conversation_id"])
     _withheld(shown)
-    assert [source["state"] for source in shown["turns"][0]["sources"]] == ["removed"]
+    assert shown["turns"][0]["sources_unavailable"] is True
+    assert shown["turns"][0]["sources"] == []
+
+
+async def test_reopening_sources_only_renumbers_the_visible_passages(
+    db: AsyncSession, world: World, fake: FakeChat
+) -> None:
+    for name in ("first", "second", "third"):
+        await note(
+            db, world.owner, world.general, f"Falcon {name}", f"Falcon {name}.", level_rank=0
+        )
+    await run_jobs()
+    turn = await ask(world.editor.client, "falcon", project_id=world.general, mode="sources_only")
+    first, second, third = turn["sources"]
+    assert [source["number"] for source in (first, second, third)] == [1, 2, 3]
+    assert turn["sources_unavailable"] is False
+
+    await memory.raise_level(db, world.owner.principal, uuid.UUID(first["item_id"]), 20)
+    await memory.trash_item(db, world.owner.principal, uuid.UUID(second["item_id"]))
+    await db.commit()
+
+    [reopened] = (await _shown(world.editor.client, turn["conversation_id"]))["turns"]
+    assert reopened["sources_unavailable"] is True
+    assert reopened["sources"] == [{**third, "number": 1}]
+
+
+def test_removed_citations_do_not_leave_gaps_or_change_visible_references() -> None:
+    assert service.remap_citations("One [1]. Two [2, 3; 4]. Four [4].", {3: 1, 4: 2}) == (
+        "One. Two [1, 2]. Four [2]."
+    )
 
 
 async def test_leaving_the_workspace_withholds_its_answers_at_once(
@@ -682,5 +710,5 @@ async def test_a_purged_item_leaves_no_excerpt_nor_answer_behind(
     assert untouched.answer == kept["answer"]
     shown = await _shown(world.editor.client, turn["conversation_id"])
     _withheld(shown)
-    # Gone for good: the same placeholder as what the reader cannot access.
-    assert [source["state"] for source in shown["turns"][0]["sources"]] == ["restricted"]
+    assert shown["turns"][0]["sources_unavailable"] is True
+    assert shown["turns"][0]["sources"] == []

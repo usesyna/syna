@@ -244,7 +244,7 @@ export interface paths {
     }
     /**
      * Get Ask Starter Topic
-     * @description One recently updated, readable page in the selected search scope.
+     * @description The latest readable page in scope, when its title is within the processing ceiling.
      */
     get: operations['get_ask_starter_topic']
     put?: never
@@ -7974,6 +7974,11 @@ export interface components {
       /** Question */
       question: string
       /**
+       * Starter Page Id
+       * @description Use this page as context when it is readable and sendable.
+       */
+      starter_page_id?: string | null
+      /**
        * Workspace Id
        * @description Ask one workspace. Without it and `project_id`: every workspace.
        */
@@ -7981,8 +7986,7 @@ export interface components {
     }
     /**
      * AskSourceOut
-     * @description A source of an answer. Only `available` sources carry anything but their state:
-     *     the others are placeholders, with no title, number or count of what is hidden.
+     * @description A readable source of an answer.
      */
     AskSourceOut: {
       /** Chunk Id */
@@ -8043,6 +8047,11 @@ export interface components {
     }
     /** AskStarterTopic */
     AskStarterTopic: {
+      /**
+       * Page Id
+       * Format: uuid
+       */
+      page_id: string
       /** Title */
       title: string
     }
@@ -8177,6 +8186,12 @@ export interface components {
       retryable: boolean
       /** Sources */
       sources: components['schemas']['AskSourceOut'][]
+      /**
+       * Sources Unavailable
+       * @description Some of the saved sources are no longer available.
+       * @default false
+       */
+      sources_unavailable: boolean
       /**
        * Steps
        * @description Agent mode: the tools the assistant called, in order.

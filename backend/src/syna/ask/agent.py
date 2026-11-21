@@ -67,7 +67,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import llm
-from syna.ask import asker, conversations, proposals
+from syna.ask import asker, conversations, proposals, starters
 from syna.ask.models import AskConversation
 from syna.ask.provenance import (
     ContentRow,
@@ -375,6 +375,7 @@ class AgentTurn:
     conversation_id: uuid.UUID
     conversation_exists: bool
     history: Sequence[HistoryTurn] = ()
+    starter_page_id: uuid.UUID | None = None
     turn_id: uuid.UUID = field(default_factory=uuid.uuid4)
 
     nonce: str = field(default_factory=lambda: secrets.token_hex(8))
@@ -542,6 +543,14 @@ class AgentTurn:
             project = await self.session.get_one(Project, self.project_id)
             scope += f", about its project “{project.name}” (id {project.id})"
         parts.append(scope + ".")
+        if self.starter_page_id is not None and await starters.topic(
+            self.session,
+            self.principal,
+            workspace_ids=[self.workspace_id],
+            project_ids=[self.project_id] if self.project_id else None,
+            page_id=self.starter_page_id,
+        ):
+            parts.append(f"The question is about the page with id {self.starter_page_id}.")
         parts.append(f"Question:\n<question-{nonce}>\n{self.question}\n</question-{nonce}>")
         return "\n\n".join(parts)
 

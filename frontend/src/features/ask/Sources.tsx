@@ -35,6 +35,7 @@ interface SourcesProps {
   /** For ids that tie citations to their source. */
   turnKey: string
   sources: AskSource[]
+  unavailable?: boolean
   /** The number highlighted by a citation under the pointer or the focus. */
   active: number | null
   onActive: (number: number | null) => void
@@ -72,6 +73,7 @@ export function highestSource(
 export function Sources({
   turnKey,
   sources,
+  unavailable = false,
   active,
   onActive,
   onOpen,
@@ -86,7 +88,6 @@ export function Sources({
   const [open, setOpen] = useState(defaultOpen)
   const rows = useLeavingRows(sources)
   const available = sources.filter((source) => source.state === 'available').length
-  const unavailable = sources.some((source) => source.state !== 'available')
   const highest = showLevel ? highestSource(sources, isPersonal) : null
   const listId = `${turnKey}-sources`
 

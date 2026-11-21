@@ -70,7 +70,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import llm, permissions
-from syna.ask import asker
+from syna.ask import asker, starters
 from syna.ask.provenance import Provenance, Source, SourceKind
 from syna.auth.principal import still_valid
 from syna.llm import settings as llm_settings
@@ -297,6 +297,15 @@ def clean_answer(text: str, source_count: int) -> CleanAnswer:
 
     text = _CITATION.sub(citation, text)
     return CleanAnswer(_SPACES.sub(" ", text), cited, dropped)
+
+
+def remap_citations(text: str, numbers: dict[int, int]) -> str:
+    def citation(match: re.Match) -> str:
+        original = map(int, re.findall(r"\d+", match.group(2)))
+        visible = [str(numbers[number]) for number in original if number in numbers]
+        return f"{match.group(1)}[{', '.join(visible)}]" if visible else ""
+
+    return _CITATION.sub(citation, text)
 
 
 def _stable_end(raw: str) -> int:
@@ -939,6 +948,7 @@ async def stream(
     filters: SearchFilters = NO_FILTERS,
     history: Sequence[HistoryTurn] | None = None,
     mode: Mode = "answer",
+    starter_page_id: uuid.UUID | None = None,
 ) -> AsyncIterator[AskStart | str | AskResult]:
     """Answer ``question`` from what ``principal`` can read, as a stream of events.
 
@@ -949,6 +959,19 @@ async def stream(
     simply yield nothing, as in search.
     """
     workspaces = await _scope_workspaces(session, principal, workspace_ids)
+
+    async def starter_available() -> bool:
+        return starter_page_id is not None and bool(
+            await starters.topic(
+                session,
+                principal,
+                workspace_ids=workspace_ids,
+                project_ids=project_ids,
+                page_id=starter_page_id,
+            )
+        )
+
+    starter = starter_page_id if await starter_available() else None
     about = (
         await asker.about(session, principal, workspace_ids=workspace_ids, project_ids=project_ids)
         if mode == "answer"
@@ -958,6 +981,17 @@ async def stream(
     async def retriever(
         query: str, within_ceiling: bool, rewritten: search.Rewritten | None
     ) -> list[RetrievedChunk]:
+        if starter is not None and await starter_available():
+            return await search.retrieve_page(
+                session,
+                principal,
+                starter,
+                workspace_ids=workspace_ids,
+                project_ids=project_ids,
+                filters=filters,
+                k=PASSAGES,
+                within_ceiling=within_ceiling,
+            )
         return await search.retrieve(
             session,
             principal,
@@ -973,6 +1007,8 @@ async def stream(
     async def recheck(item_ids: Collection[uuid.UUID]) -> dict[uuid.UUID, Readable] | None:
         if not await still_valid(session, principal):
             return None
+        if starter is not None and not await starter_available():
+            return {}
         return await search.readable_now(
             session, principal, item_ids, workspace_ids=workspace_ids, project_ids=project_ids
         )

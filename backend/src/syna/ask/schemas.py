@@ -41,6 +41,9 @@ Notice = Literal["agent_unavailable", "agent_disabled"]
 
 class AskRequest(BaseModel):
     question: Question
+    starter_page_id: uuid.UUID | None = Field(
+        default=None, description="Use this page as context when it is readable and sendable."
+    )
     workspace_id: uuid.UUID | None = Field(
         default=None, description="Ask one workspace. Without it and `project_id`: every workspace."
     )
@@ -67,8 +70,7 @@ SourceState = Literal["available", "restricted", "removed"]
 
 
 class AskSourceOut(BaseModel):
-    """A source of an answer. Only `available` sources carry anything but their state:
-    the others are placeholders, with no title, number or count of what is hidden."""
+    """A readable source of an answer."""
 
     state: SourceState
     number: int | None = Field(default=None, description="What the answer cites, as [number].")
@@ -210,6 +212,9 @@ class AskTurnOut(BaseModel):
         "question is shown."
     )
     sources: list[AskSourceOut]
+    sources_unavailable: bool = Field(
+        default=False, description="Some of the saved sources are no longer available."
+    )
     ceiling_limited: bool = Field(
         description="Some readable sources could not be used because of their "
         "confidentiality level (the external processing ceiling)."
@@ -339,6 +344,7 @@ class AskIntro(BaseModel):
 
 
 class AskStarterTopic(BaseModel):
+    page_id: uuid.UUID
     title: str
 
 
