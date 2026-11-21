@@ -52,10 +52,42 @@
     "count_other": "{{formatted}} progetti che puoi aprire",
     "create": "Nuovo progetto",
     "default": "Predefinito",
-    "toReview_one": "{{count}} da revisionare",
-    "toReview_other": "{{count}} da revisionare",
+    "toReview_one": "{{count}} da rivedere",
+    "toReview_other": "{{count}} da rivedere",
     "emptyTitle": "Ancora nessun progetto da aprire",
     "emptyBody": "Un progetto raccoglie le pagine e le fonti di un argomento, un team o un cliente. Crea il primo per cominciare.",
     "emptyBodyMember": "Non fai ancora parte di nessun progetto. Può aggiungerti un proprietario o un amministratore dello spazio di lavoro."
+  },
+  "directory": {
+    "leadAll_one": "I progetti che puoi aprire, da {{count}} spazio. Aprirne uno non cambia cosa mostra la barra laterale.",
+    "leadAll_other": "I progetti che puoi aprire, da {{count}} spazi. Aprirne uno non cambia cosa mostra la barra laterale.",
+    "leadSolo": "I progetti che puoi aprire in {{name}}. Aprirne uno non cambia cosa mostra la barra laterale.",
+    "search": "Filtra per progetto o spazio",
+    "group": "Raggruppa i progetti",
+    "grouped": "Per spazio",
+    "flat": "Elenco unico",
+    "filters": {
+      "review": "Con cose da rivedere",
+      "attention": "Fonti da sistemare",
+      "writable": "Dove posso scrivere"
+    },
+    "workspaceFilter": "Filtra per spazio",
+    "allSpaces": "Tutti gli spazi",
+    "columns": {
+      "project": "Progetto",
+      "workspace": "Spazio",
+      "role": "Il tuo ruolo",
+      "review": "Revisione",
+      "sources": "Fonti",
+      "updated": "Aggiornato"
+    },
+    "count_one": "{{count}} progetto",
+    "count_other": "{{count}} progetti",
+    "only": "Solo {{name}}",
+    "attention": "Da sistemare",
+    "healthy": "In ordine",
+    "noMatch": "Nessun progetto con questi filtri",
+    "noMatchBody": "Togli un filtro o prova un’altra ricerca.",
+    "clear": "Cancella filtri"
   }
 }

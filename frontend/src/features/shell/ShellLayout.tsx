@@ -153,9 +153,12 @@ export function ShellLayout() {
       } catch {
         /* Storage is optional. */
       }
-      if (target && !stay) void navigate(paths.workspace(target.slug))
+      if (target && !stay) {
+        const inDirectory = workspace && pathname === paths.projects(workspace.slug)
+        void navigate(inDirectory ? paths.projects(target.slug) : paths.workspace(target.slug))
+      }
     },
-    [workspaces, modeKey, navigate],
+    [workspaces, modeKey, navigate, workspace, pathname],
   )
   const contents = useSidebarContents(workspaces, me.user.id, solo ? workspace?.id : undefined)
   const navigationWorkspace = solo
@@ -234,9 +237,19 @@ export function ShellLayout() {
             requestCreate: setDestination,
             firstCreateKind,
             showAllWorkspaces,
+            selectWorkspace: selectMode,
           }
         : null,
-    [workspace, setTitle, topBarSlots, solo, setDestination, firstCreateKind, showAllWorkspaces],
+    [
+      workspace,
+      setTitle,
+      topBarSlots,
+      solo,
+      setDestination,
+      firstCreateKind,
+      showAllWorkspaces,
+      selectMode,
+    ],
   )
 
   const projects = useProjects(workspace?.id)

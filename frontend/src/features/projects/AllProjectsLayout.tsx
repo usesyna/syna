@@ -1,7 +1,8 @@
+import { useContext } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Outlet, useMatch } from 'react-router'
 import { useProjects } from '@/api/hooks'
-import { useCurrentWorkspace } from '@/features/shell/WorkspaceContext'
+import { ShellPageContext, useCurrentWorkspace } from '@/features/shell/WorkspaceContext'
 import { useSourcesTab } from '@/features/sources/scope'
 import { formatNumber } from '@/lib/format'
 import { ScopeFrame } from './ScopeFrame'
@@ -13,6 +14,12 @@ import { workspaceTabs } from './tabs'
  * and the pages they lead to, such as a rule or the trash.
  */
 export function AllProjectsLayout() {
+  const all = useContext(ShellPageContext)?.allWorkspaces
+  const onDirectory = useMatch('/w/:workspace/projects')
+  return all && onDirectory ? <Outlet /> : <WorkspaceToolsLayout />
+}
+
+function WorkspaceToolsLayout() {
   const { t, i18n } = useTranslation('projects')
   const workspace = useCurrentWorkspace()
   const projects = useProjects(workspace.id)

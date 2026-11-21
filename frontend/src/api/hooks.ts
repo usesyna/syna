@@ -92,10 +92,10 @@ export function projectQuery(workspaceId: string) {
   }
 }
 
-export function useProjectNames() {
+export function useProjectNames<T extends Pick<Project, 'name' | 'is_default'> = Project>() {
   const { t } = useTranslation('projects')
   return useCallback(
-    (projects: Project[]) =>
+    (projects: T[]) =>
       projects.map((project) =>
         project.is_default && project.name === DEFAULT_PROJECT_NAME
           ? { ...project, name: t('defaultName') }

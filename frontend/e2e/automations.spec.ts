@@ -124,11 +124,12 @@ function ruleRow(name: string) {
 
 test('the default rules are listed, waiting for a model, with the way to set one up', async () => {
   await page.goto(`/w/${WORKSPACE}`)
-  // From the sidebar's "All projects" row, then its Automations tab.
+  // Open the workspace's tools from its group in All projects.
   await page
     .getByRole('complementary', { name: 'Workspace' })
     .getByRole('link', { name: 'All projects' })
     .click()
+  await page.getByRole('table').getByRole('button', { name: 'Only Automation Lab' }).click()
   await page
     .getByRole('navigation', { name: 'Sections of all projects' })
     .getByRole('link', { name: 'Automations' })

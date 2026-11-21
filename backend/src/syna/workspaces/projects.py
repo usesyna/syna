@@ -1,14 +1,21 @@
 """Projects and their explicit members."""
 
 import uuid
+from datetime import UTC, datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, status
+from pydantic import BaseModel
+from sqlalchemy import func, select
 
 from syna import permissions
 from syna.auth.principal import PrincipalDep
+from syna.connections.models import ConnectionState
+from syna.connections.service import list_connections
 from syna.db import SessionDep
 from syna.errors import responses
+from syna.memory.models import MemoryItem
+from syna.memory.router import _review_inbox
 from syna.permissions import (
     ProjectAccess,
     WorkspaceAccess,
@@ -33,6 +40,63 @@ AsWorkspaceMember = Annotated[WorkspaceAccess, Depends(require_workspace_role(Ro
 AsWorkspaceAdmin = Annotated[WorkspaceAccess, Depends(require_workspace_role(Role.ADMIN))]
 AsProjectMember = Annotated[ProjectAccess, Depends(require_project_role(Role.VIEWER))]
 AsProjectAdmin = Annotated[ProjectAccess, Depends(require_project_role(Role.ADMIN))]
+
+
+class DirectoryProject(BaseModel):
+    id: uuid.UUID
+    workspace_id: uuid.UUID
+    slug: str
+    name: str
+    is_default: bool
+    role: Role
+    updated_at: datetime
+    review_count: int
+    sources_need_attention: bool
+
+
+@router.get("/me/projects")
+async def project_directory(
+    principal: PrincipalDep, session: SessionDep, workspace_id: uuid.UUID | None = None
+) -> list[DirectoryProject]:
+    """Reachable projects, with review and source indicators computed under the caller's access."""
+    reviews, _ = _review_inbox(principal, workspace_id, None)
+    counts = (
+        reviews.with_only_columns(MemoryItem.project_id, func.count().label("count"))
+        .group_by(MemoryItem.project_id)
+        .subquery()
+    )
+    scope = permissions.access_scope(principal, workspace_id=workspace_id).subquery()
+    projects = (
+        select(
+            Project.id,
+            Project.workspace_id,
+            Project.slug,
+            Project.name,
+            Project.is_default,
+            scope.c.role,
+            Project.updated_at,
+            func.coalesce(counts.c.count, 0).label("review_count"),
+        )
+        .join_from(Project, scope, scope.c.project_id == Project.id)
+        .outerjoin(counts, counts.c.project_id == Project.id)
+        .order_by(Project.name, Project.id)
+    )
+    connections = await list_connections(session, principal, workspace_id=workspace_id)
+    now = datetime.now(UTC)
+    attention = {
+        source.project_id
+        for source in connections
+        if source.state == ConnectionState.ERROR
+        or (
+            source.state == ConnectionState.ACTIVE
+            and source.consecutive_failures > 0
+            and (source.lease_until is None or source.lease_until <= now)
+        )
+    }
+    return [
+        DirectoryProject(**row, sources_need_attention=row["id"] in attention)
+        for row in (await session.execute(projects)).mappings()
+    ]
 
 
 @router.get("/workspaces/{workspace_id}/projects")

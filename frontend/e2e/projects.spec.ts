@@ -1,6 +1,14 @@
 import { expect, test } from '@playwright/test'
 import type { BrowserContext, Page } from '@playwright/test'
-import { addMember, backend, createWorkspace, signInAdmin, signedIn, watchConsole } from './support'
+import {
+  ada,
+  addMember,
+  backend,
+  createWorkspace,
+  signInAdmin,
+  signedIn,
+  watchConsole,
+} from './support'
 import type { Person } from './support'
 
 // A project's page with tabs, "All projects", and the settings that moved, told in order.
@@ -115,13 +123,10 @@ test("a project's review tab and count are its own, and all projects sum them up
 
   await page.goto(`/w/${WORKSPACE}/projects`)
   await expect(page.getByRole('heading', { name: 'All projects', level: 1 })).toBeVisible()
-  const list = page.getByRole('list', { name: 'All projects' })
-  await expect(list.getByRole('listitem').filter({ hasText: 'Launch' })).toContainText(
-    '4 to review',
-  )
-  await expect(list.getByRole('listitem').filter({ hasText: 'Quiet' })).not.toContainText(
-    'to review',
-  )
+  const list = page.getByRole('table', { name: 'All projects' })
+  await expect(list.getByRole('row').filter({ hasText: 'Launch' })).toContainText('4 to review')
+  await expect(list.getByRole('row').filter({ hasText: 'Quiet' })).not.toContainText('to review')
+  await list.getByRole('button', { name: 'Only Project Tabs' }).click()
   const allBar = tabs(page, 'Sections of all projects')
   await expect(allBar.getByRole('link', { name: /^Review inbox/ })).toContainText('4')
   await allBar.getByRole('link', { name: /^Review inbox/ }).click()
@@ -197,6 +202,7 @@ test('a reader sees only the tabs they can use, and the others answer as before'
   ).toBeVisible()
   await expect(readerPage.getByRole('textbox', { name: 'Project name' })).toHaveCount(0)
   await readerPage.goto(`/w/${WORKSPACE}/projects`)
+  await readerPage.getByRole('table').getByRole('button', { name: 'Only Project Tabs' }).click()
   await expect(tabs(readerPage, 'Sections of all projects').getByRole('link')).toHaveText([
     'Overview',
     'Memories',
@@ -226,6 +232,80 @@ test('a member opens People and Connect an agent from Settings, and reads the re
   await memberPage.goto(`/settings/w/${WORKSPACE}/access`)
   await expect(
     memberPage.getByText(/^Only the owners and admins of .+ open this page\.$/),
+  ).toBeVisible()
+  await own.close()
+})
+
+test('All projects filters and sorts across workspaces and keeps the sidebar mode on open', async ({
+  browser,
+}) => {
+  const second = await createWorkspace(context.request, 'Directory South', 'directory-south')
+  const res = await context.request.post(`/api/v1/workspaces/${second.id}/projects`, {
+    data: { name: 'Zephyr', default_level_rank: 10 },
+  })
+  expect(res.ok()).toBeTruthy()
+  const me = await (await context.request.get('/api/v1/auth/me')).json()
+  backend('seed_connections.py', workspaceId, launch.id, me.user.id)
+  const privateProject = await context.request.post(`/api/v1/workspaces/${workspaceId}/projects`, {
+    data: { name: 'Private register', visibility: 'private', default_level_rank: 10 },
+  })
+  expect(privateProject.ok()).toBeTruthy()
+
+  const fresh = await signedIn(browser, ada)
+  const mixed = await fresh.newPage()
+  await mixed.goto(`/w/${WORKSPACE}/projects`)
+  const main = mixed.getByRole('main')
+  const table = main.getByRole('table', { name: 'All projects' })
+  const ws = main.getByRole('combobox', { name: 'Filter by workspace' })
+  await expect(table.getByRole('link', { name: 'Zephyr' })).toBeVisible()
+  await ws.selectOption(second.id)
+  await expect(table.getByRole('link', { name: 'Launch' })).toHaveCount(0)
+  await ws.selectOption('')
+  await main.getByRole('button', { name: 'With items to review' }).click()
+  await main.getByRole('button', { name: 'Sources needing attention' }).click()
+  await expect(table.getByRole('link', { name: 'Launch' })).toBeVisible()
+  await expect(table.getByRole('link', { name: 'Zephyr' })).toHaveCount(0)
+  await main.getByRole('searchbox').fill('Directory South')
+  await expect(main.getByRole('heading', { name: 'No projects match these filters' })).toBeVisible()
+  await main.getByRole('button', { name: 'Clear filters' }).click()
+  await main.getByRole('radio', { name: 'Flat list' }).click()
+  await table.getByRole('button', { name: 'Project', exact: true }).click()
+  await expect(table.getByRole('columnheader', { name: 'Project', exact: true })).toHaveAttribute(
+    'aria-sort',
+    'descending',
+  )
+  await expect(table.getByRole('row').nth(1)).toContainText('Zephyr')
+  await table.getByRole('link', { name: 'Zephyr' }).click()
+  await expect(mixed).toHaveURL(/\/w\/directory-south\/p\/zephyr$/)
+  await expect(
+    mixed.getByRole('button', { name: /Switch workspace.*All workspaces/i }),
+  ).toBeVisible()
+  await mixed.setViewportSize({ width: 390, height: 844 })
+  await mixed.goto(`/w/${WORKSPACE}/projects`)
+  await main.getByRole('radio', { name: 'Flat list' }).click()
+  await expect(
+    table.getByRole('link', { name: 'General Directory South', exact: true }),
+  ).toBeVisible()
+  await main.getByRole('radio', { name: 'By workspace' }).click()
+  await table.getByRole('button', { name: 'Only Directory South', exact: true }).click()
+  await expect(mixed).toHaveURL(/\/w\/directory-south\/projects$/)
+  await expect(table.getByRole('link', { name: 'Zephyr' })).toBeVisible()
+  await expect(table.getByRole('link', { name: 'Launch' })).toHaveCount(0)
+  await fresh.close()
+
+  const own = await signedIn(browser, reader)
+  const readerPage = await own.newPage()
+  await readerPage.goto(`/w/${WORKSPACE}/projects`)
+  const directory = readerPage.getByRole('main')
+  const search = directory.getByRole('searchbox')
+  await expect(directory.getByRole('link', { name: 'Launch' })).toBeVisible()
+  await expect(directory).not.toContainText(
+    /Zephyr|Directory South|Private register|Needs attention|4 to review/,
+  )
+  await search.fill('project tabs')
+  await directory.getByRole('button', { name: 'Where I can write' }).click()
+  await expect(
+    directory.getByRole('heading', { name: 'No projects match these filters' }),
   ).toBeVisible()
   await own.close()
 })

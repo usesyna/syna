@@ -324,7 +324,7 @@ test('change the settings and the members of a project', async () => {
   // Projects are listed under "All projects"; their Settings tab leads to them in Settings.
   await page.goto('/w/acme-corp/projects')
   await page
-    .getByRole('list', { name: 'All projects' })
+    .getByRole('table', { name: 'All projects' })
     .getByRole('link', { name: 'Atlas' })
     .click()
   await page

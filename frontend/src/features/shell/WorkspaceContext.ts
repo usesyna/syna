@@ -20,6 +20,7 @@ export interface TopBarSlots {
 export interface ShellPageValue {
   allWorkspaces?: boolean
   firstCreateKind?: CreateKind
+  selectWorkspace?: (id: string) => void
   showAllWorkspaces?: () => void
   requestCreate?: (kind: CreateKind) => void
   /** The workspace shown in the shell: the one in the URL, or the one used last. */

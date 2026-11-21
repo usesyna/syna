@@ -57,5 +57,37 @@
     "emptyTitle": "No projects to open yet",
     "emptyBody": "A project groups the pages and sources of one topic, team or client. Create the first one to start.",
     "emptyBodyMember": "You haven't been added to a project yet. An owner or an admin of the workspace can add you."
+  },
+  "directory": {
+    "leadAll_one": "The projects you can open across {{count}} workspace. Opening a project keeps your sidebar in its current mode.",
+    "leadAll_other": "The projects you can open across {{count}} workspaces. Opening a project keeps your sidebar in its current mode.",
+    "leadSolo": "The projects you can open in {{name}}. Opening a project keeps your sidebar in its current mode.",
+    "search": "Filter by project or workspace",
+    "group": "Group projects",
+    "grouped": "By workspace",
+    "flat": "Flat list",
+    "filters": {
+      "review": "With items to review",
+      "attention": "Sources needing attention",
+      "writable": "Where I can write"
+    },
+    "workspaceFilter": "Filter by workspace",
+    "allSpaces": "All workspaces",
+    "columns": {
+      "project": "Project",
+      "workspace": "Workspace",
+      "role": "Your role",
+      "review": "Review",
+      "sources": "Sources",
+      "updated": "Updated"
+    },
+    "count_one": "{{count}} project",
+    "count_other": "{{count}} projects",
+    "only": "Only {{name}}",
+    "attention": "Needs attention",
+    "healthy": "In order",
+    "noMatch": "No projects match these filters",
+    "noMatchBody": "Remove a filter or try another search.",
+    "clear": "Clear filters"
   }
 }

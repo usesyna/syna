@@ -4300,6 +4300,26 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/me/projects': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Project Directory
+     * @description Reachable projects, with review and source indicators computed under the caller's access.
+     */
+    get: operations['project_directory']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/me/sidebar': {
     parameters: {
       query?: never
@@ -12353,6 +12373,35 @@ export interface components {
        * @description The other people. One opens the direct conversation with that person, several a group conversation, none the caller's own notes.
        */
       user_ids: string[]
+    }
+    /** DirectoryProject */
+    DirectoryProject: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      /** Is Default */
+      is_default: boolean
+      /** Name */
+      name: string
+      /** Review Count */
+      review_count: number
+      role: components['schemas']['Role']
+      /** Slug */
+      slug: string
+      /** Sources Need Attention */
+      sources_need_attention: boolean
+      /**
+       * Updated At
+       * Format: date-time
+       */
+      updated_at: string
+      /**
+       * Workspace Id
+       * Format: uuid
+       */
+      workspace_id: string
     }
     /** DiscoveredResource */
     DiscoveredResource: {
@@ -34146,6 +34195,46 @@ export interface operations {
         }
         content: {
           'application/json': components['schemas']['HomeFeed']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  project_directory: {
+    parameters: {
+      query?: {
+        workspace_id?: string | null
+      }
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['DirectoryProject'][]
         }
       }
       /** @description Not signed in, or the credential is invalid or expired. */
