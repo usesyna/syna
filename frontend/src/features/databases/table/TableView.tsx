@@ -1,5 +1,5 @@
 import { useVirtualizer } from '@tanstack/react-virtual'
-import { ChevronDown, ChevronRight, Maximize2, PanelRight, Plus } from 'lucide-react'
+import { ChevronDown, ChevronRight, GripVertical, Maximize2, PanelRight, Plus } from 'lucide-react'
 import { ContextMenu as ContextMenuPrimitive } from 'radix-ui'
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type {
@@ -805,26 +805,55 @@ export function TableView({ scroller }: { scroller: HTMLElement | null }) {
     window.addEventListener('pointerup', onUp)
   }
 
+  const [openColumnMenu, setOpenColumnMenu] = useState<string | null>(null)
   const [dragColumn, setDragColumn] = useState<string | null>(null)
   const [dropBefore, setDropBefore] = useState<string | null | undefined>(undefined)
   const order = visible.filter((prop) => prop.type !== 'title').map((prop) => prop.id)
 
-  function onHeaderDragOver(event: DragEvent, prop: Property) {
-    if (!dragColumn || prop.type === 'title') return
-    event.preventDefault()
-    const box = event.currentTarget.getBoundingClientRect()
-    const after = event.clientX > box.left + box.width / 2
-    const index = order.indexOf(prop.id)
-    setDropBefore(after ? (order[index + 1] ?? null) : prop.id)
+  function startColumnDrag(event: DragEvent, prop: Property) {
+    event.stopPropagation()
+    event.dataTransfer.effectAllowed = 'move'
+    event.dataTransfer.setData('application/x-syna-column', 'move')
+    const header = event.currentTarget.closest('button')!
+    const box = header.getBoundingClientRect()
+    event.dataTransfer.setDragImage(header, event.clientX - box.left, event.clientY - box.top)
+    setDragColumn(prop.id)
   }
 
-  function onHeaderDrop() {
-    if (dragColumn && dropBefore !== undefined && dropBefore !== dragColumn) {
-      controls.saveConfig({ visible_properties: moveVisible(order, dragColumn, dropBefore) })
-      announce(t('announce.columnMoved'))
+  function columnDropTarget(event: DragEvent, prop: Property) {
+    if (!canEdit || !dragColumn || prop.type === 'title' || prop.id === dragColumn) return
+    const source = order.indexOf(dragColumn)
+    if (source === -1) return
+    const box = event.currentTarget.getBoundingClientRect()
+    const after = event.clientX > box.left + box.width / 2
+    const before = after ? (order[order.indexOf(prop.id) + 1] ?? null) : prop.id
+    if (before !== dragColumn && before !== (order[source + 1] ?? null)) return before
+  }
+
+  function onHeaderDragOver(event: DragEvent, prop: Property) {
+    if (!dragColumn) return
+    event.stopPropagation()
+    const before = columnDropTarget(event, prop)
+    setDropBefore(before)
+    if (before !== undefined) {
+      event.preventDefault()
+      event.dataTransfer.dropEffect = 'move'
     }
+  }
+
+  function endColumnDrag() {
     setDragColumn(null)
     setDropBefore(undefined)
+  }
+
+  function onHeaderDrop(event: DragEvent, prop: Property) {
+    const before = columnDropTarget(event, prop)
+    if (!dragColumn || before === undefined) return
+    event.stopPropagation()
+    event.preventDefault()
+    controls.saveConfig({ visible_properties: moveVisible(order, dragColumn, before) })
+    announce(t('announce.columnMoved'))
+    endColumnDrag()
   }
 
   // --- Property dialogs ------------------------------------------------------
@@ -854,6 +883,10 @@ export function TableView({ scroller }: { scroller: HTMLElement | null }) {
   const selectedRows = useMemo(() => rows.filter((row) => selected.has(row.id)), [rows, selected])
   const allSelected = rows.length > 0 && selectedRows.length === rows.length
   const gridStyle = { '--cols': template, width: contentWidth + 'px' } as CSSProperties
+  const dropLeft =
+    dropBefore === null
+      ? contentWidth - ADD_COLUMN
+      : columns.find((column) => column.prop.id === dropBefore)?.left
   const menuRow = menuCell ? rows[menuCell.row] : undefined
   const menuProp = menuCell ? columns[menuCell.col]?.prop : undefined
   const menuValue = menuRow && menuProp ? cellValue(menuRow, menuProp) : undefined
@@ -928,43 +961,74 @@ export function TableView({ scroller }: { scroller: HTMLElement | null }) {
                     (sort) => sort.property === column.prop.id,
                   )
                   const sorted = sortIndex === -1 ? undefined : config.sorts[sortIndex]!.direction
+                  const canReorder = canEdit && column.prop.type !== 'title'
+                  const dragging = dragColumn === column.prop.id
                   return (
                     <div
                       key={column.prop.id}
                       role="columnheader"
                       aria-colindex={index + 1}
                       aria-sort={sorted}
-                      draggable={canEdit && column.prop.type !== 'title'}
-                      onDragStart={(event) => {
-                        setDragColumn(column.prop.id)
-                        event.dataTransfer.effectAllowed = 'move'
-                        event.dataTransfer.setData('text/plain', column.prop.name)
-                      }}
                       onDragOver={(event) => onHeaderDragOver(event, column.prop)}
-                      onDrop={onHeaderDrop}
-                      onDragEnd={() => {
-                        setDragColumn(null)
-                        setDropBefore(undefined)
+                      onDragLeave={(event) => {
+                        if (
+                          dragColumn &&
+                          !event.currentTarget.contains(event.relatedTarget as Node | null)
+                        ) {
+                          setDropBefore(undefined)
+                        }
                       }}
+                      onDrop={(event) => onHeaderDrop(event, column.prop)}
                       className={cn(
                         'group/header relative flex min-w-0 items-center border-r border-border bg-surface',
                         index === 0 && 'sticky z-10 shadow-[1px_0_0_var(--color-border)]',
-                        dragColumn === column.prop.id && 'opacity-50',
-                        dropBefore === column.prop.id &&
-                          'before:absolute before:inset-y-1 before:-left-px before:w-0.5 before:rounded-full before:bg-secondary',
-                        dropBefore === null &&
-                          index === columns.length - 1 &&
-                          'after:absolute after:inset-y-1 after:-right-px after:w-0.5 after:rounded-full after:bg-secondary',
+                        dragging && 'opacity-50',
                       )}
                       style={index === 0 ? { left: GUTTER } : undefined}
                     >
-                      <DropdownMenu modal={false}>
+                      <DropdownMenu
+                        modal={false}
+                        open={openColumnMenu === column.prop.id}
+                        onOpenChange={(open) =>
+                          setOpenColumnMenu((current) =>
+                            open ? column.prop.id : current === column.prop.id ? null : current,
+                          )
+                        }
+                      >
                         <DropdownMenuTrigger asChild>
                           <button
                             type="button"
                             className="flex h-full min-w-0 flex-1 cursor-pointer items-center gap-1.5 px-2 text-left transition-colors duration-(--duration-fast) hover:bg-subtle hover:text-fg data-[state=open]:bg-subtle data-[state=open]:text-fg"
                           >
-                            <TypeIcon type={column.prop.type} className="text-fg-disabled" />
+                            <span className="relative grid size-3.5 shrink-0 place-items-center">
+                              <TypeIcon
+                                type={column.prop.type}
+                                className={cn(
+                                  'text-fg-disabled',
+                                  canReorder && 'group-hover/header:invisible',
+                                  dragging && 'invisible',
+                                )}
+                              />
+                              {canReorder ? (
+                                <span
+                                  aria-hidden
+                                  title={t('property.dragToMove')}
+                                  data-column-drag-handle=""
+                                  draggable
+                                  // Keep Radix's pointerdown handler from canceling native drag.
+                                  onPointerDown={(event) => event.stopPropagation()}
+                                  onClick={() => setOpenColumnMenu(column.prop.id)}
+                                  onDragStart={(event) => startColumnDrag(event, column.prop)}
+                                  onDragEnd={endColumnDrag}
+                                  className={cn(
+                                    'absolute -inset-1 grid cursor-grab place-items-center rounded-sm text-fg-subtle group-hover/header:opacity-100 hover:bg-muted hover:text-fg active:cursor-grabbing',
+                                    !dragging && 'opacity-0',
+                                  )}
+                                >
+                                  <GripVertical className="pointer-events-none size-3.5" />
+                                </span>
+                              ) : null}
+                            </span>
                             <span className="min-w-0 truncate">{column.prop.name}</span>
                             {sorted ? (
                               <span className="ml-auto text-2xs text-secondary-text" aria-hidden>
@@ -1053,6 +1117,14 @@ export function TableView({ scroller }: { scroller: HTMLElement | null }) {
                 <div role="presentation" />
               </div>
             </div>
+            {dropLeft !== undefined ? (
+              <div
+                aria-hidden
+                data-column-drop-indicator=""
+                className="pointer-events-none absolute inset-y-0 z-40 w-0.5 -translate-x-1/2 rounded-full bg-secondary"
+                style={{ left: dropLeft }}
+              />
+            ) : null}
 
             {/* Rows */}
             {loading ? (

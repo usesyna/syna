@@ -336,6 +336,7 @@
     "create": "Add property",
     "changeType": "Change type",
     "hide": "Hide in this view",
+    "dragToMove": "Drag to move",
     "moveLeft": "Move left",
     "moveRight": "Move right",
     "moveUp": "Move up",

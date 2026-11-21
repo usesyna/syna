@@ -162,6 +162,83 @@ test('create a database and give it properties of several types', async () => {
   await expect(page.getByRole('columnheader', { name: 'Shipped' })).toBeVisible()
 })
 
+test('drag a column by its header grip and save the order only in that view', async ({
+  browser,
+}) => {
+  const database = await json<{ id: string }>(
+    adaContext.request,
+    'post',
+    `/api/v1/projects/${projectId}/databases`,
+    {
+      title: 'Column order',
+      properties: [
+        { name: 'Priority', type: 'text' },
+        { name: 'Estimate', type: 'number' },
+      ],
+    },
+  )
+  const view = await json<{ id: string }>(
+    adaContext.request,
+    'post',
+    `/api/v1/databases/${database.id}/views`,
+    { name: 'Planning', layout: 'table' },
+  )
+  const url = `${projectPath}/pages/${database.id}?v=${view.id}`
+  await page.goto(url)
+  const headers = grid(page).locator('[role=columnheader][aria-colindex]')
+  await expect(headers).toHaveText(['Name', 'Priority', 'Estimate'])
+  await expect(headers.first().locator('[data-column-drag-handle]')).toHaveCount(0)
+
+  const estimate = grid(page).getByRole('columnheader', { name: 'Estimate' })
+  const grip = estimate.locator('[data-column-drag-handle]')
+  await expect(grip).toHaveCSS('opacity', '0')
+  await estimate.getByRole('button', { name: 'Estimate' }).click()
+  await expect(page.getByRole('menu')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await estimate.hover()
+  await expect(grip).toHaveCSS('opacity', '1')
+  await grip.click()
+  await expect(page.getByRole('menu')).toBeVisible()
+  await page.keyboard.press('Escape')
+
+  const priority = grid(page).getByRole('columnheader', { name: 'Priority' })
+  await grip.hover()
+  const source = (await grip.boundingBox())!
+  const target = (await priority.boundingBox())!
+  await page.mouse.down()
+  // Cross the browser's drag threshold while the pointer is still on the grip.
+  await page.mouse.move(source.x + source.width / 2 - 8, source.y + source.height / 2, { steps: 8 })
+  const x = target.x + target.width / 4
+  const y = target.y + target.height / 2
+  await page.mouse.move(x, y, { steps: 12 })
+  await page.mouse.move(x, y)
+  const indicator = grid(page).locator('[data-column-drop-indicator]')
+  await expect(indicator).toBeVisible()
+  await expect(page.getByRole('menu')).toBeHidden()
+
+  const saved = page.waitForResponse(
+    (response) =>
+      response.url().endsWith(`/database-views/${view.id}`) &&
+      response.request().method() === 'PATCH',
+  )
+  await page.mouse.up()
+  expect((await saved).ok()).toBe(true)
+  await expect(indicator).toBeHidden()
+  await expect(headers).toHaveText(['Name', 'Estimate', 'Priority'])
+  await page.reload()
+  await expect(headers).toHaveText(['Name', 'Estimate', 'Priority'])
+  await page.getByRole('tab', { name: 'Table', exact: true }).click()
+  await expect(headers).toHaveText(['Name', 'Priority', 'Estimate'])
+
+  const reader = await signedIn(browser, alan)
+  const readerPage = await reader.newPage()
+  await readerPage.goto(url)
+  const readerHeader = grid(readerPage).getByRole('columnheader', { name: 'Estimate' })
+  await readerHeader.hover()
+  await expect(readerHeader.locator('[data-column-drag-handle]')).toHaveCount(0)
+  await reader.close()
+})
+
 test('edit cells with the keyboard only', async () => {
   const newRow = page.getByRole('button', { name: 'New', exact: true }).last()
   await newRow.focus()
