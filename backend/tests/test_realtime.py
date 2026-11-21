@@ -1111,19 +1111,36 @@ async def test_access_resets_follow_savepoint_and_outer_rollback(world, db):
     space = uuid.UUID(world.acme)
     recipient = realtime.to_users([world.editor.id])
     other = realtime.to_users([world.viewer.id])
-    resets = select(RealtimeEvent.recipients).where(RealtimeEvent.type == "access.changed")
+    resets = (
+        select(RealtimeEvent.recipients, RealtimeEvent.payload)
+        .where(RealtimeEvent.type == "access.changed")
+        .order_by(RealtimeEvent.seq)
+    )
     async with db.begin_nested():
-        _stage_reset(db, space, recipient, durable=True)
+        _stage_reset(db, space, recipient, durable=True, project_scope_changed=False)
     nested = await db.begin_nested()
     _stage_reset(db, space, other, durable=True)
     await nested.rollback()
-    assert not list(await db.scalars(resets))
+    assert not (await db.execute(resets)).all()
     await db.commit()
-    assert list(await db.scalars(resets)) == [recipient.to_json()]
+    content_reset = (
+        recipient.to_json(),
+        {"workspace_id": world.acme, "project_scope_changed": False},
+    )
+    assert (await db.execute(resets)).all() == [content_reset]
     _stage_reset(db, space, other, durable=True)
     await db.rollback()
     await db.commit()
-    assert list(await db.scalars(resets)) == [recipient.to_json()]
+    assert (await db.execute(resets)).all() == [content_reset]
+
+    _stage_reset(db, space, recipient, durable=True, project_scope_changed=False)
+    async with db.begin_nested():
+        _stage_reset(db, space, recipient, durable=False)
+    await db.commit()
+    assert (await db.execute(resets)).all() == [
+        content_reset,
+        (recipient.to_json(), {"workspace_id": world.acme}),
+    ]
 
 
 @pytest.mark.parametrize("replay", [False, True])

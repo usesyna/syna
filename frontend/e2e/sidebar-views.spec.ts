@@ -20,6 +20,14 @@ async function shot(target: Page, name: string) {
 
 const sidebarOf = (target: Page) => target.getByRole('complementary', { name: 'Workspace' })
 
+async function openSolo(target: Page) {
+  await target.goto(`/w/${workspace.slug}`)
+  await sidebarOf(target)
+    .getByRole('button', { name: /Switch workspace/ })
+    .click()
+  await target.getByRole('menuitemradio', { name: 'Only Views Co' }).click()
+}
+
 /** The view rows, the first block of Conversations (channels sit inside their groups). */
 const viewRows = (target: Page) => target.locator('#sidebar-section-conversations > div > a')
 
@@ -75,7 +83,7 @@ test.afterAll(async () => {
 test('Saved dragged above Threads stays there, after a reload and on another device', async ({
   browser,
 }) => {
-  await page.goto(`/w/${workspace.slug}`)
+  await openSolo(page)
   // Nothing is scheduled: no Scheduled row.
   await expect.poll(() => viewNames(page)).toEqual(['Threads', 'Saved'])
   const save = saved(page)
@@ -89,7 +97,7 @@ test('Saved dragged above Threads stays there, after a reload and on another dev
 
   const other = await signedIn(browser, ada)
   const second = await other.newPage()
-  await second.goto(`/w/${workspace.slug}`)
+  await openSolo(second)
   await expect.poll(() => viewNames(second)).toEqual(['Saved', 'Threads'])
   await other.close()
 })

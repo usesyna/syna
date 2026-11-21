@@ -11,7 +11,6 @@ import {
   signInAdmin,
 } from './support'
 import type { Person } from './support'
-import { goTo } from './palette'
 
 // A workspace that requires two-step verification, from the admin who turns it on to the member
 // who is held at the door, enrols, and walks in at the page they wanted.
@@ -23,6 +22,7 @@ const WORKSPACE = 'gate-lab'
 const PROJECT_PAGE = `/w/${WORKSPACE}/p/general`
 
 let olgaRecovery: string[] = []
+let workspaceId: string
 let olgaContext: BrowserContext
 let bobContext: BrowserContext
 let olgaPage: Page
@@ -32,6 +32,7 @@ test.beforeAll(async ({ browser }) => {
   const admin = await browser.newContext()
   await signInAdmin(admin.request)
   const workspace = await createWorkspace(admin.request, 'Gate Lab', WORKSPACE)
+  workspaceId = workspace.id
   await addMember(admin.request, browser, workspace.id, olga, 'admin')
   await addMember(admin.request, browser, workspace.id, bob)
   olgaContext = await signedIn(browser, olga)
@@ -77,11 +78,21 @@ test('the admin turns the requirement on, knowing what it does', async () => {
 })
 
 test('a member inside is met by an explanation, not by errors', async () => {
-  // The next request of Bob is refused by the API; the shell explains instead.
-  await goTo(bobPage, 'Memories')
+  const settingsPath = `/api/v1/workspaces/${workspaceId}/settings`
+  const settings = await olgaContext.request.get(settingsPath)
+  expect(settings.ok()).toBe(true)
+  if (!(await settings.json()).require_two_step) {
+    await expect(bobPage.getByRole('heading', { name: 'General', level: 1 })).toBeVisible()
+    const enabled = await olgaContext.request.patch(settingsPath, {
+      data: { require_two_step: true },
+    })
+    expect(enabled.ok()).toBe(true)
+  }
+  // The workspace access change reaches the already open page.
   await expect(
     bobPage.getByRole('heading', { name: 'Gate Lab asks for two-step verification' }),
   ).toBeVisible()
+  await expect(bobPage).toHaveURL(new RegExp(`${PROJECT_PAGE}$`))
   await expect(bobPage.getByRole('alert')).toHaveCount(0)
 
   // Other workspaces stay usable.

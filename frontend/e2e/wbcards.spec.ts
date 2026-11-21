@@ -102,8 +102,7 @@ test.afterAll(async () => {
   await adaContext?.close()
 })
 
-test('a page is put on the board from the picker', async () => {
-  await openBoard(page)
+async function putLaunchPlanOnBoard() {
   await page.getByRole('button', { name: 'Page…' }).click()
   const picker = page.getByRole('dialog', { name: 'Put a page on the board' })
   await expect(picker).toBeVisible()
@@ -112,7 +111,11 @@ test('a page is put on the board from the picker', async () => {
   await picker.getByRole('searchbox').or(picker.getByRole('textbox')).fill('Launch')
   await picker.getByRole('button', { name: /Launch plan/ }).click()
   await expect(picker).toBeHidden()
+}
 
+test('a page is put on the board from the picker', async () => {
+  await openBoard(page)
+  await putLaunchPlanOnBoard()
   await expect(card(page, 'Launch plan')).toBeVisible()
   await expect(card(page, 'Launch plan')).toContainText('Page')
   // The scene holds the kind, the id and the app's own path: never the title.
@@ -138,12 +141,17 @@ test('an app link pasted on the board becomes a card', async () => {
 })
 
 test('a card opens its page beside the board, to write in it', async () => {
+  if (page.url() === 'about:blank') {
+    await openBoard(page)
+    await putLaunchPlanOnBoard()
+  }
   const launch = card(page, 'Launch plan')
   await select(page, launch)
   await launch.getByRole('button', { name: 'Open' }).click()
   const panel = page.getByRole('complementary', { name: 'Launch plan' })
   await expect(panel).toBeVisible()
   await expect(panel.getByRole('link', { name: 'Open as page' })).toBeVisible()
+  await expect(panel.getByRole('status').filter({ hasText: /^Saved$/ })).toBeVisible()
   const text = panel.locator('.bn-editor .bn-inline-content').first()
   await text.click()
   await page.keyboard.type('Countdown starts at T minus ten.')
@@ -168,15 +176,17 @@ test('a card opens its page beside the board, to write in it', async () => {
   await expect(launch).toContainText('Countdown starts')
 })
 
-test('someone who cannot read the page sees the card as restricted', async ({ browser }) => {
+test('someone who cannot read the page does not see its card', async ({ browser }) => {
   const context = await signedIn(browser, katherine)
   const other = await context.newPage()
   await openBoard(other)
   await expect(card(other, 'Launch plan')).toBeVisible()
-  await expect(card(other, 'Restricted')).toHaveCount(1)
+  await expect(card(other, 'Roadmap')).toBeVisible()
+  await expect(cards(other)).toHaveCount(2)
   await expect(other.locator('body')).not.toContainText('Payroll')
   const answer = await (await context.request.get(`/api/v1/whiteboards/${boardId}/cards`)).json()
   expect(JSON.stringify(answer)).not.toContain('Payroll')
+  expect(JSON.stringify(answer)).not.toContain(payrollId)
   await context.close()
 })
 
@@ -200,6 +210,7 @@ test('a trashed page shows as removed, and comes back with Restore', async () =>
 
 test('a page dragged from the sidebar tree onto the board becomes a card', async () => {
   await openBoard(page)
+  await page.getByRole('button', { name: 'Only Cards Lab', exact: true }).click()
   const before = (await storedCards()).length
   const row = page
     .getByRole('complementary', { name: 'Workspace' })

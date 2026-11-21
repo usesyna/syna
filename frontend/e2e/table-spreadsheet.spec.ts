@@ -179,7 +179,7 @@ test('clipboard works immediately after clicking and pastes one cell into a sele
     )
   })
   expect(copied[0]).toBe('1')
-  expect(copied[1]).toContain('<table>')
+  expect(copied[1]).toMatch(/<table(?:\s|>)/)
   await cell(page, 2, 1).click()
   await cell(page, 3, 1).click({ modifiers: ['Shift'] })
   await expect(grid(page)).toBeFocused()

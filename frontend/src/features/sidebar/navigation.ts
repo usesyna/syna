@@ -139,7 +139,7 @@ export function useSidebarContents(
   current?: string,
 ) {
   const client = useQueryClient()
-  function refreshAccess(workspaceId?: string) {
+  function refreshAccess(workspaceId?: string, projectScopeChanged = true) {
     for (const queryKey of [
       ['home'],
       ['inbox'],
@@ -147,16 +147,20 @@ export function useSidebarContents(
       ['memory'],
       ['project-directory'],
       ['sidebar', 'contents'],
-      workspaceId ? queryKeys.projects(workspaceId) : ['workspaces'],
       workspaceId ? conversationKeys.list(workspaceId) : ['messaging', 'list'],
       ['favourites'],
       notificationKeys.counts,
     ])
       void client.resetQueries({ queryKey })
+    if (projectScopeChanged)
+      void client.resetQueries({
+        queryKey: workspaceId ? queryKeys.projects(workspaceId) : ['workspaces'],
+      })
     void client.invalidateQueries({ queryKey: queryKeys.me })
   }
-  useRealtime<{ workspace_id: string }>('access.changed', (event) =>
-    refreshAccess(event.workspace_id),
+  useRealtime<{ workspace_id: string; project_scope_changed?: boolean }>(
+    'access.changed',
+    (event) => refreshAccess(event.workspace_id, event.project_scope_changed),
   )
   // Access changes can be ephemeral, even when the server successfully replays the stream.
   useRealtime('hello', () => refreshAccess())

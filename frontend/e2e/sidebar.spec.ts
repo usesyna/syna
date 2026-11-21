@@ -6,6 +6,7 @@ import { addMember, createWorkspace, signedIn, signInAdmin, ada, watchConsole } 
 test.describe.configure({ mode: 'serial' })
 
 const bea = { name: 'Bea Arthur', email: 'bea.sidebar@example.com', password: 'golden-girls-85' }
+const defaultTools = ['Home', 'Inbox', 'My tasks', 'Ask Syna']
 
 let workspace: { id: string; slug: string }
 let adaContext: BrowserContext
@@ -32,6 +33,14 @@ async function rightClickMenu(target: Page, row: Locator, item: string) {
 }
 
 const sidebarOf = (target: Page) => target.getByRole('complementary', { name: 'Workspace' })
+
+async function openSolo(target: Page) {
+  await target.goto(`/w/${workspace.slug}`)
+  await sidebarOf(target)
+    .getByRole('button', { name: /Switch workspace/ })
+    .click()
+  await target.getByRole('menuitemradio', { name: 'Only Sidebar Co' }).click()
+}
 
 /** The sidebar's section order, from its headers and the tools block. */
 async function sectionOrder(target: Page): Promise<string[]> {
@@ -75,18 +84,15 @@ test.afterAll(async () => {
   await adaContext?.close()
 })
 
-test('a person sees three entries at the top, All projects first, and no Favourites', async () => {
+test('a person sees their daily tools, All projects first, and no Favourites', async () => {
   await page.goto(`/w/${workspace.slug}`)
   await expect(tools(page).first()).toBeVisible()
-  expect(await toolNames(page)).toEqual(['Home', 'Ask Syna', 'Captures'])
+  expect(await toolNames(page)).toEqual(defaultTools)
   const sidebar = sidebarOf(page)
   await expect(sidebar.getByRole('heading', { name: 'Favourites' })).toHaveCount(0)
-  const projectRows = sidebar.getByRole('link').filter({ hasText: /^(All projects|Engineering)/ })
-  await expect(projectRows.first()).toHaveText('All projects')
-  await expect(sidebar.getByRole('link', { name: 'All projects' })).toHaveAttribute(
-    'href',
-    `/w/${workspace.slug}/projects`,
-  )
+  const firstProject = sidebar.locator('#sidebar-section-projects').getByRole('link').first()
+  await expect(firstProject).toHaveAccessibleName('All projects 4')
+  await expect(firstProject).toHaveAttribute('href', `/w/${workspace.slug}/projects`)
   // The pages that left the top are a name away in the palette.
   for (const name of ['Review inbox', 'Knowledge graph', 'People', 'Settings']) {
     await page.keyboard.press('ControlOrMeta+k')
@@ -98,32 +104,33 @@ test('a person sees three entries at the top, All projects first, and no Favouri
 })
 
 test('a hidden tool leaves the sidebar, waits under More and in the palette', async () => {
-  await page.goto(`/w/${workspace.slug}`)
+  await openSolo(page)
   await expect(tools(page).first()).toBeVisible()
   const before = await toolNames(page)
 
   const save = saved(page)
-  await rowMenu(page, tools(page).filter({ hasText: 'Captures' }), 'Captures', 'Hide')
-  await expect(tools(page).filter({ hasText: 'Captures' })).toHaveCount(0)
-  await expect(page.getByText('“Captures” hidden', { exact: true })).toBeVisible()
+  const inbox = tools(page).filter({ hasText: 'Inbox' })
+  await rowMenu(page, inbox, 'Inbox', 'Hide')
+  await expect(inbox).toHaveCount(0)
+  await expect(page.getByText('“Inbox” hidden', { exact: true })).toBeVisible()
   await save
 
   const more = page.getByRole('button', { name: /^More/ })
   await expect(more).toContainText('1 hidden')
   await more.click()
-  await expect(page.getByRole('button', { name: 'Show Captures again' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Show Inbox again' })).toBeVisible()
 
   // The palette still finds it, and following it does not show it again.
   await page.keyboard.press('ControlOrMeta+k')
   const palette = page.getByRole('dialog')
-  await palette.getByRole('combobox').fill('Captures')
-  await palette.getByRole('option', { name: 'Captures', exact: true }).click()
-  await expect(page).toHaveURL(/\/capture$/)
-  await expect(tools(page).filter({ hasText: 'Captures' })).toHaveCount(0)
+  await palette.getByRole('combobox').fill('Inbox')
+  await palette.getByRole('option', { name: 'Inbox', exact: true }).click()
+  await expect(page).toHaveURL(/\/inbox$/)
+  await expect(inbox).toHaveCount(0)
 
   const shown = saved(page)
-  await page.getByRole('button', { name: 'Show Captures again' }).click()
-  await expect(tools(page).filter({ hasText: 'Captures' })).toHaveCount(1)
+  await page.getByRole('button', { name: 'Show Inbox again' }).click()
+  await expect(inbox).toHaveCount(1)
   await shown
   expect(await toolNames(page)).toEqual(before)
 })
@@ -133,29 +140,30 @@ test('tools reordered with the menu stay so after a reload and on another device
 }) => {
   await page.goto(`/w/${workspace.slug}`)
   const save = saved(page)
-  await rightClickMenu(page, tools(page).filter({ hasText: 'Captures' }), 'Move up')
-  await expect.poll(() => toolNames(page)).toEqual(['Home', 'Captures', 'Ask Syna'])
+  const reordered = ['Home', 'My tasks', 'Inbox', 'Ask Syna']
+  await rightClickMenu(page, tools(page).filter({ hasText: 'Inbox' }), 'Move down')
+  await expect.poll(() => toolNames(page)).toEqual(reordered)
   await save
 
   await page.reload()
   await expect(tools(page).first()).toBeVisible()
-  expect(await toolNames(page)).toEqual(['Home', 'Captures', 'Ask Syna'])
+  expect(await toolNames(page)).toEqual(reordered)
 
   const other = await signedIn(browser, ada)
   const second = await other.newPage()
-  await second.goto(`/w/${workspace.slug}`)
+  await openSolo(second)
   await expect(tools(second).first()).toBeVisible()
-  await expect.poll(async () => await toolNames(second)).toEqual(['Home', 'Captures', 'Ask Syna'])
+  await expect.poll(() => toolNames(second)).toEqual(reordered)
   await other.close()
 })
 
 test('a tool dragged onto another takes its place', async () => {
   await page.goto(`/w/${workspace.slug}`)
   const save = saved(page)
-  const captures = tools(page).filter({ hasText: 'Captures' })
+  const inbox = tools(page).filter({ hasText: 'Inbox' })
   const home = tools(page).filter({ hasText: 'Home' })
-  await captures.dragTo(home, { targetPosition: { x: 20, y: 2 } })
-  await expect.poll(async () => (await toolNames(page))[0]).toBe('Captures')
+  await inbox.dragTo(home, { targetPosition: { x: 20, y: 2 } })
+  await expect.poll(async () => (await toolNames(page))[0]).toBe('Inbox')
   await save
 })
 
@@ -201,11 +209,11 @@ test('a hidden project and channel go only from this person’s sidebar', async 
   // Bea's sidebar is her own: everything is there, in the usual order.
   const beaContext = await signedIn(browser, bea)
   const beas = await beaContext.newPage()
-  await beas.goto(`/w/${workspace.slug}`)
+  await openSolo(beas)
   const beaSidebar = beas.getByRole('complementary', { name: 'Workspace' })
   await expect(beaSidebar.getByRole('link', { name: 'Product' })).toBeVisible()
   await expect.poll(() => sectionOrder(beas)).toEqual(['Projects', 'Conversations'])
-  expect(await toolNames(beas)).toEqual(['Home', 'Ask Syna', 'Captures'])
+  expect(await toolNames(beas)).toEqual(defaultTools)
   await expect(beas.getByRole('button', { name: /^More/ })).toHaveCount(0)
   await beaContext.close()
 })
@@ -223,7 +231,7 @@ test('the reset puts the usual sidebar back', async () => {
   const sidebar = page.getByRole('complementary', { name: 'Workspace' })
   await expect(sidebar.getByRole('link', { name: 'Product' })).toBeVisible()
   await expect.poll(() => sectionOrder(page)).toEqual(['Projects', 'Conversations'])
-  expect(await toolNames(page)).toEqual(['Home', 'Ask Syna', 'Captures'])
+  expect(await toolNames(page)).toEqual(defaultTools)
   await expect(page.getByRole('button', { name: /^More/ })).toHaveCount(0)
   await page.reload()
   await expect(sidebar.getByRole('link', { name: 'Product' })).toBeVisible()
@@ -268,12 +276,13 @@ test('the list scrolls only up and down, with long Italian labels too', async ()
     const aside = page.locator('aside').first()
     const list = aside.locator('div.overflow-y-auto').first()
     const widths = () => list.evaluate((element) => [element.scrollWidth, element.clientWidth])
-    await expect(aside.getByRole('link', { name: 'Tutti i progetti' })).toBeVisible()
+    const allProjects = aside.getByRole('link', { name: /^Tutti i progetti/ })
+    await expect(allProjects).toBeVisible()
     const long = aside.getByRole('link', { name: /^Pianificazione trimestrale/ })
     await expect(long).toBeVisible()
     let [scroll, client] = await widths()
     expect(scroll).toBe(client)
-    for (const row of [long, aside.getByRole('link', { name: 'Tutti i progetti' })]) {
+    for (const row of [long, allProjects]) {
       await row.hover()
       ;[scroll, client] = await widths()
       expect(scroll).toBe(client)
@@ -325,10 +334,10 @@ test('a folded section stays folded after a reload and still counts what waits',
   const projects = sidebar.getByRole('button', { name: 'Projects', exact: true })
   await projects.click()
   await expect(projects).toHaveAttribute('aria-expanded', 'false')
-  await expect(sidebar.getByRole('link', { name: 'All projects' })).toBeHidden()
+  await expect(sidebar.getByRole('link', { name: /^All projects/ })).toBeHidden()
   await projects.click()
   await unfold.click()
   await expect(sidebar.getByRole('link', { name: 'Threads' })).toBeVisible()
-  await expect(sidebar.getByRole('link', { name: 'All projects' })).toBeVisible()
+  await expect(sidebar.getByRole('link', { name: /^All projects/ })).toBeVisible()
   expect(problems).toEqual([])
 })

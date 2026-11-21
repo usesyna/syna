@@ -5,7 +5,13 @@ import type { Workspace } from '@/api/hooks'
 import { Avatar } from '@/components/ui/Avatar'
 import { Count } from '@/components/ui/Badge'
 import { IconButton } from '@/components/ui/Button'
+import { activeUntil } from '@/features/account/status/api'
+import { PersonName } from '@/features/account/status/PersonStatus'
+import { usePresence } from '@/features/conversations/api'
 import { conversationTitle, peerOf } from '@/features/conversations/names'
+import { PresenceDot } from '@/features/conversations/presence/PresenceDot'
+import { isGuest } from '@/features/guests/access'
+import { useContacts } from '@/features/guests/api'
 import { useState } from 'react'
 import { WorkspaceScope } from '@/features/shell/WorkspaceScope'
 import { NewMessageDialog } from '@/features/conversations/manage/NewMessageDialog'
@@ -83,7 +89,8 @@ export function SidebarMessages({
           const href = paths.conversation(w.slug, c.id)
           const current = pathname === href || pathname.startsWith(href + '/')
           if (!current && !favourite && !unread) return null
-          const peer = peerOf(c, me)
+          const peer = c.kind === 'channel' ? undefined : peerOf(c, me)
+          const ThreadIcon = c.kind === 'channel' ? (c.is_private ? Lock : Hash) : Users
           const name = conversationTitle(
             c,
             {
@@ -102,18 +109,14 @@ export function SidebarMessages({
               aria-current={current ? 'page' : undefined}
               className={cn(rowClasses, unread && 'font-semibold text-fg')}
             >
-              {c.kind === 'channel' ? (
-                c.is_private ? (
-                  <Lock aria-hidden />
-                ) : (
-                  <Hash aria-hidden />
-                )
-              ) : peer ? (
-                <Avatar name={name} userId={peer} size="xs" decorative />
+              {peer ? (
+                <DirectPeer userId={peer} name={name} workspace={w} />
               ) : (
-                <Users aria-hidden />
+                <>
+                  <ThreadIcon aria-hidden />
+                  <span className="flex-1 truncate">{name}</span>
+                </>
               )}
-              <span className="flex-1 truncate">{name}</span>
               {scope === 'all' && c.kind === 'channel' && (
                 <Avatar name={label(w)} icon={w.icon} size="xs" shape="square" decorative />
               )}
@@ -127,6 +130,39 @@ export function SidebarMessages({
           <NewMessageDialog workspace={workspace} onClose={() => setComposing(false)} />
         </WorkspaceScope>
       )}
+    </>
+  )
+}
+
+function DirectPeer({
+  userId,
+  name,
+  workspace,
+}: {
+  userId: string
+  name: string
+  workspace: Workspace
+}) {
+  const guest = isGuest(workspace)
+  const members = usePresence(guest ? undefined : workspace.id)
+  const contacts = useContacts(guest ? workspace.id : undefined)
+  const peer = (guest ? contacts.data : members.data)?.find((person) => person.user_id === userId)
+  const status = peer?.status
+  return (
+    <>
+      <span className="relative inline-flex">
+        <Avatar name={name} userId={userId} size="xs" decorative />
+        <PresenceDot
+          presence={peer?.presence ?? 'offline'}
+          paused={Boolean(activeUntil(peer?.notifications_paused_until))}
+          className="absolute -right-0.5 -bottom-0.5 size-1.75"
+        />
+      </span>
+      <PersonName
+        name={name}
+        status={status?.expires_at && !activeUntil(status.expires_at) ? null : status}
+        className="flex-1"
+      />
     </>
   )
 }

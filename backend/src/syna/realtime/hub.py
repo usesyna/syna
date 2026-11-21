@@ -757,7 +757,12 @@ _ACCESS_CHANGED = frozenset(
 
 
 def _stage_reset(
-    session: AsyncSession, workspace_id: uuid.UUID, recipients: Recipients, *, durable: bool
+    session: AsyncSession,
+    workspace_id: uuid.UUID,
+    recipients: Recipients,
+    *,
+    durable: bool,
+    project_scope_changed: bool = True,
 ) -> None:
     """Coalesce resets per transaction, including changes inside savepoints."""
     sync = session.sync_session
@@ -770,17 +775,23 @@ def _stage_reset(
             if current.in_nested_transaction():
                 return
             current.flush()
-            for (workspace, audience), replay in pending.pop(current.get_transaction(), {}).items():
+            for (workspace, audience), (replay, projects) in pending.pop(
+                current.get_transaction(), {}
+            ).items():
                 send = publish if replay else publish_ephemeral
-                await_only(send(session, "access.changed", {"workspace_id": workspace}, audience))
+                data = {"workspace_id": workspace}
+                if not projects:
+                    data["project_scope_changed"] = False
+                await_only(send(session, "access.changed", data, audience))
 
         @sqlalchemy_event.listens_for(sync, "after_commit")
         def merge_savepoint(current):
             nested = current.get_nested_transaction()
             if nested is not None:
                 parent = pending.setdefault(nested.parent, {})
-                for signal, replay in pending.pop(nested, {}).items():
-                    parent[signal] = replay or parent.get(signal, False)
+                for signal, (replay, projects) in pending.pop(nested, {}).items():
+                    previous_replay, previous_projects = parent.get(signal, (False, False))
+                    parent[signal] = replay or previous_replay, projects or previous_projects
 
         @sqlalchemy_event.listens_for(sync, "after_transaction_end")
         def discard(current, transaction):
@@ -789,7 +800,8 @@ def _stage_reset(
     transaction = sync.get_nested_transaction() or sync.get_transaction() or sync.begin()
     signals = session.info[key].setdefault(transaction, {})
     signal = (workspace_id, recipients)
-    signals[signal] = durable or signals.get(signal, False)
+    previous_replay, previous_projects = signals.get(signal, (False, False))
+    signals[signal] = durable or previous_replay, project_scope_changed or previous_projects
 
 
 async def _on_event(session: AsyncSession, event: events.Event) -> None:
@@ -821,7 +833,17 @@ async def _on_event(session: AsyncSession, event: events.Event) -> None:
     else:
         recipients = to_workspace(event.workspace_id)
     _stage_reset(
-        session, event.workspace_id, recipients, durable=event.action not in _ACCESS_CHANGED
+        session,
+        event.workspace_id,
+        recipients,
+        durable=event.action not in _ACCESS_CHANGED,
+        # Trashing content leaves project membership and visibility unchanged.
+        project_scope_changed=event.action
+        not in {
+            "page.trash",
+            "database_row.bulk_trash",
+            "memory_item.trash",
+        },
     )
 
 

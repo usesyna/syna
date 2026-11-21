@@ -175,6 +175,23 @@ it('refreshes conversations independently and drops access-dependent data before
       ['notifications', 'counts'],
       ['project-directory', 'me'],
     ]
+    const projects = ['workspaces', '0', 'projects']
+    const contents = { workspace_id: '0', project_scope_changed: false }
+    const accessChanged = subscription.mock.calls.find(([name]) => name === 'access.changed')![1]
+    client.setQueryData(projects, [{ name: 'Still visible' }])
+    for (const key of keys) client.setQueryData(key, { title: 'Previously visible' })
+    act(() =>
+      accessChanged(contents, {
+        type: 'access.changed',
+        data: contents,
+        workspace_id: '0',
+        seq: null,
+        at: null,
+      }),
+    )
+    for (const key of keys) expect(client.getQueryData(key)).toBeUndefined()
+    expect(client.getQueryData(projects)).toEqual([{ name: 'Still visible' }])
+
     for (const [type, data, workspaceId] of [
       ['access.changed', { workspace_id: '0' }, '0'],
       ['membership.added', { user_id: 'me' }, '0'],
@@ -184,6 +201,7 @@ it('refreshes conversations independently and drops access-dependent data before
       const signal = subscription.mock.calls.find(([name]) => name === type)![1]
       act(() => signal(data, { type, data, workspace_id: workspaceId, seq: null, at: null }))
       for (const key of keys) expect(client.getQueryData(key)).toBeUndefined()
+      expect(client.getQueryData(projects)).toBeUndefined()
     }
 
     const home = keys[0]!

@@ -165,7 +165,7 @@ export function ShellLayout() {
       if (target && !stay) {
         const destination =
           [paths.projects, paths.inbox, paths.tasks].find(
-            (path) => workspace && pathname === path(workspace.slug),
+            (path) => workspace && pathname.replace(/\/$/, '') === path(workspace.slug),
           ) ?? paths.workspace
         void navigate(destination(target.slug))
       }

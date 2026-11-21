@@ -13,20 +13,20 @@ export function useWhiteboardCreator(workspace: Workspace | undefined) {
   const navigate = useNavigate()
   const notify = useToast()
   const create = useCreateWhiteboard()
-  const start = (project: Project, parentPageId: string | null = null) =>
-    create.mutate(
-      { projectId: project.id, parentPageId },
-      {
-        onSuccess: (board) => {
-          if (!workspace) return
-          void navigate(whiteboardPaths.board(workspace.slug, project.slug, board.id), {
-            state: { created: true },
-          })
-        },
-        onError: (error) =>
-          notify({ tone: 'error', title: t('create.failed'), description: errorMessage(error) }),
+  const start = (project: Project, parentPageId: string | null = null) => {
+    const origin = window.location.pathname
+    // A project refresh can remount the caller while the creation is in flight.
+    void create.mutateAsync({ projectId: project.id, parentPageId }).then(
+      (board) => {
+        if (!workspace || window.location.pathname !== origin) return
+        void navigate(whiteboardPaths.board(workspace.slug, project.slug, board.id), {
+          state: { created: true },
+        })
       },
+      (error: unknown) =>
+        notify({ tone: 'error', title: t('create.failed'), description: errorMessage(error) }),
     )
+  }
   return { start, creating: create.isPending }
 }
 
@@ -50,9 +50,11 @@ export function useWhiteboardActions(workspace: Workspace, project: Project) {
   function trashWhiteboard(board: { id: string; title: string }) {
     const leaving = whiteboardIdIn(pathname) === board.id
     const title = board.title || t('untitled')
-    trash.mutate(board.id, {
-      onSuccess: () => {
-        if (leaving) void navigate(paths.project(workspace.slug, project.slug))
+    // The access refresh can remove the board's view before the request returns.
+    void trash.mutateAsync(board.id).then(
+      () => {
+        if (leaving && window.location.pathname === pathname)
+          void navigate(paths.project(workspace.slug, project.slug))
         notify({
           title: t('trash.moved', { title }),
           description: t('trash.movedHelp'),
@@ -75,9 +77,9 @@ export function useWhiteboardActions(workspace: Workspace, project: Project) {
           },
         })
       },
-      onError: (error) =>
+      (error: unknown) =>
         notify({ tone: 'error', title: t('trash.failed'), description: errorMessage(error) }),
-    })
+    )
   }
 
   return { createWhiteboard, creating: creator.creating, trashWhiteboard, openWhiteboard: open }

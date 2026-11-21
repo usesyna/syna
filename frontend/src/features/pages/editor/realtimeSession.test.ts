@@ -85,7 +85,9 @@ it('retains the canonical document and its edits across reconnects', () => {
   const initial = Socket.opened[0]!
   initial.onopen?.()
   initial.identity('shared')
+  initial.frame(Uint8Array.of(9))
   initial.onclose?.({ code: 1006 })
+  expect(first.writable()).toBe(true)
   first.doc.getArray('blocks').push(['Offline edit'])
   vi.advanceTimersByTime(200)
   const next = Socket.opened[1]!
@@ -94,6 +96,8 @@ it('retains the canonical document and its edits across reconnects', () => {
   expect(sessions.getSession('page')).toBe(first)
   expect(first.doc.getArray('blocks').toArray()).toEqual(['Offline edit'])
   expect(changed).not.toHaveBeenCalled()
+  next.frame(Uint8Array.of(8))
+  expect(first.writable()).toBe(false)
   release()
   vi.advanceTimersByTime(1000)
 })

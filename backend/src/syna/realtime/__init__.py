@@ -77,8 +77,9 @@ Server frames besides the events of the domains:
   error body (``syna.errors``).
 * ``presence.changed`` (ephemeral): ``{"user_id", "presence"}``, to the people
   who see the user in each of their workspaces (:func:`to_person`).
-* ``access.changed`` (ephemeral): ``{"workspace_id"}``: what the person reaches
-  in the workspace changed, lists should be loaded again.
+* ``access.changed``: ``{"workspace_id", "project_scope_changed"?}``: what the
+  person reaches in the workspace changed, so lists should be loaded again.
+  ``project_scope_changed: false`` limits the notification to content access.
 
 Client frames: ``{"type": "ping"}``, ``{"type": "presence", "state": "active" |
 "away"}`` and the types registered with :func:`client_message`.

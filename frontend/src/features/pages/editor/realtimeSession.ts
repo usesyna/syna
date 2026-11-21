@@ -158,9 +158,8 @@ export function realtimeSessions(endpoint: string) {
       if (identity !== undefined && identity !== next) replace()
       else identity = next
     }
-    provider.on('status', ({ status }: { status: string }) => {
-      if (status !== 'connected') setWritable(false)
-    })
+    // A transient disconnect leaves the local editor writable until the server says otherwise.
+    provider.on('closed', () => setWritable(false))
     return {
       doc,
       provider,

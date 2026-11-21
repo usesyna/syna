@@ -72,25 +72,49 @@ export function WhiteboardRoute() {
   const projects = useProjects(workspace.id)
   const project = projects.data?.find((item) => item.slug === slug)
   const [signedOut, setSignedOut] = useState(false)
+  const [revoked, setRevoked] = useState<{ id: string; at: number; unsent: boolean } | null>(null)
   const board = useWhiteboard(whiteboardId, { refetchInterval: signedOut ? undefined : REFRESH_MS })
+  const { refetch } = board
+  const onForbidden = useCallback(
+    (id: string, unsent: boolean) => {
+      setRevoked({ id, at: Date.now(), unsent })
+      void refetch()
+    },
+    [refetch],
+  )
+  // A successful read after the room closed is required before showing the board again.
+  const lostAccess = revoked && revoked.id === whiteboardId && board.dataUpdatedAt <= revoked.at
+  const visibleBoard = lostAccess || board.isError ? undefined : board.data
 
   const projectHref = project ? paths.project(workspace.slug, project.slug) : undefined
   usePageTitle(
     ...(project && projectHref ? [{ label: project.name, href: projectHref }] : []),
     // Nested under a page: the page and its ancestors, as for a sub-page.
-    ...(board.data?.breadcrumbs.map((crumb) => ({
+    ...(visibleBoard?.breadcrumbs.map((crumb) => ({
       label: [crumb.icon, crumb.title || tPages('untitled')].filter(Boolean).join(' '),
       href: project ? pagePaths.page(workspace.slug, project.slug, crumb.id) : undefined,
     })) ?? []),
-    board.data ? board.data.title || t('untitled') : '',
+    visibleBoard ? visibleBoard.title || t('untitled') : '',
   )
 
-  if (projects.isPending || board.isPending) return <BoardSkeleton />
+  if (projects.isPending) return <BoardSkeleton />
   if (projects.isError) return <LoadError error={projects.error} onRetry={projects.refetch} />
+  const denied = board.isError && (isApiError(board.error, 404) || isApiError(board.error, 403))
+  if (lostAccess || (denied && board.data)) {
+    if (!projectHref) return <BoardGone />
+    return (
+      <ToolPage className="items-center px-5 py-10 sm:px-12">
+        <NoAccessNotice
+          title={t('notice.noAccessTitle')}
+          unsent={Boolean(lostAccess && revoked?.unsent)}
+          projectHref={projectHref}
+        />
+      </ToolPage>
+    )
+  }
+  if (board.isPending) return <BoardSkeleton />
   if (board.isError) {
-    if (isApiError(board.error, 404) || isApiError(board.error, 403)) {
-      return <BoardGone projectHref={projectHref} />
-    }
+    if (denied) return <BoardGone projectHref={projectHref} />
     return <LoadError error={board.error} onRetry={board.refetch} />
   }
   // Moved to another project: follow it there.
@@ -107,6 +131,7 @@ export function WhiteboardRoute() {
       project={home}
       board={board.data}
       onSignedOut={setSignedOut}
+      onForbidden={onForbidden}
     />
   )
 }
@@ -116,11 +141,13 @@ function BoardView({
   project,
   board,
   onSignedOut,
+  onForbidden,
 }: {
   workspace: Workspace
   project: Project
   board: Whiteboard
   onSignedOut: (signedOut: boolean) => void
+  onForbidden: (id: string, unsent: boolean) => void
 }) {
   const { t, i18n } = useTranslation('whiteboards')
   const { openCommandPalette } = useShell()
@@ -163,13 +190,18 @@ function BoardView({
 
   // Every stroke reports a status: the chrome renders again only when what it says changes.
   const onStatus = useCallback(
-    (next: SyncStatus) =>
+    (next: SyncStatus) => {
+      if (next.kind === 'forbidden') {
+        onForbidden(board.id, next.unsent)
+        return
+      }
       setStatus((current) =>
         current.kind === next.kind && JSON.stringify(current) === JSON.stringify(next)
           ? current
           : next,
-      ),
-    [],
+      )
+    },
+    [board.id, onForbidden],
   )
   const onPeople = useCallback((next: BoardPerson[]) => setPeople(next), [])
   const onUploadFailed = useCallback(
@@ -220,7 +252,6 @@ function BoardView({
         i18n.language,
       )
     : ''
-  const projectHref = paths.project(workspace.slug, project.slug)
 
   let notice = null
   const floating = 'mx-auto w-full max-w-120 shadow-pop'
@@ -253,15 +284,6 @@ function BoardView({
         className={floating}
         unsent={status.unsent}
         onReconnect={() => controlsRef.current?.reconnect()}
-      />
-    )
-  } else if (status.kind === 'forbidden') {
-    notice = (
-      <NoAccessNotice
-        className={floating}
-        title={t('notice.noAccessTitle')}
-        unsent={status.unsent}
-        projectHref={projectHref}
       />
     )
   } else if (status.kind === 'tooLarge' || status.kind === 'rateLimited') {

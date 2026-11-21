@@ -26,7 +26,22 @@ test('triages personal captures inline and scopes the queue and count together',
   const link = sidebar.getByRole('link', { name: /^Inbox/ })
   await link.click()
   await expect(page).toHaveURL(/\/inbox$/)
+  // The realtime handshake refreshes the inbox on a new page load.
+  const refreshed = page
+    .waitForEvent('websocket', (socket) => new URL(socket.url()).pathname === '/api/v1/realtime')
+    .then((socket) =>
+      socket.waitForEvent(
+        'framereceived',
+        ({ payload }) => JSON.parse(String(payload)).type === 'hello',
+      ),
+    )
+    .then(() =>
+      page.waitForResponse(
+        (response) => new URL(response.url()).pathname === '/api/v1/me/inbox' && response.ok(),
+      ),
+    )
   await page.goto('/w/inbox-studio/inbox/')
+  await refreshed
   const main = page.getByRole('main')
   const selected = main.locator('button[data-entry][aria-current=true]')
   await expect(selected).toContainText('Second clipping')
@@ -38,6 +53,7 @@ test('triages personal captures inline and scopes the queue and count together',
   await page.keyboard.press('z')
   await expect(link).toContainText('2')
   await main.getByRole('button', { name: /First clipping/ }).click()
+  await expect(main.getByRole('button', { name: /^File into project/ })).toBeEnabled()
   await page.keyboard.press('f')
   const dialog = page.getByRole('dialog', { name: 'File this capture' })
   await dialog.getByLabel('Workspace').selectOption(workspace.id)

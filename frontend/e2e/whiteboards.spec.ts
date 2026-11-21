@@ -177,6 +177,7 @@ test('create a whiteboard from the project, name it, and find it in the tree', a
   await expect(title).toBeFocused()
   await page.keyboard.type('Launch plan')
   await page.keyboard.press('Enter')
+  await page.getByRole('button', { name: 'Only Boards Lab', exact: true }).click()
   const tree = page.getByRole('complementary', { name: 'Workspace' })
   await expect(tree.getByRole('link', { name: 'Launch plan' })).toHaveAttribute(
     'aria-current',
@@ -359,6 +360,8 @@ test('a viewer who loses access is told so at once', async ({ browser }) => {
 
   await expect(reader.page.getByText('You no longer have access to this whiteboard')).toBeVisible()
   await expect(reader.page.getByRole('link', { name: 'Back to the project' })).toBeVisible()
+  await expect(reader.page.getByText('Launch plan', { exact: true })).toHaveCount(0)
+  await expect(reader.page.locator('.excalidraw .interactive')).toHaveCount(0)
   await reader.context.close()
 
   await page.getByRole('button', { name: /Confidentiality level: Restricted/ }).click()

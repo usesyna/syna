@@ -147,6 +147,9 @@ test('sign in with a recovery code, which cannot be used twice', async () => {
 })
 
 test('creating a token asks for a fresh code, then goes on by itself', async () => {
+  if (!recoveryCodes.length) {
+    recoveryCodes = (await enrolThroughApi(context.request, mia.password)).recoveryCodes
+  }
   backend('age_confirmation.py', mia.email)
   await page.goto('/settings/you/tokens')
   await page.getByRole('button', { name: 'Create token' }).first().click()
@@ -167,7 +170,11 @@ test('creating a token asks for a fresh code, then goes on by itself', async () 
   await expect(created).toBeVisible()
   await expect(created.getByRole('textbox', { name: 'Access token' })).toHaveValue(/.+/)
   await created.getByRole('button', { name: "I've copied it" }).click()
-  await expect(page.getByRole('heading', { name: 'Laptop script', level: 3 })).toBeVisible()
+  await expect(
+    page
+      .getByRole('list', { name: 'Your access tokens' })
+      .getByRole('button', { name: 'Laptop script' }),
+  ).toBeVisible()
 
   // Confirmed a moment ago: a second token needs no new code.
   await page.getByRole('button', { name: 'Create token' }).first().click()
