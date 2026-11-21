@@ -184,7 +184,7 @@ test('the screen opens ready to type, says what it does and that it only uses wh
 
 test('a streamed answer cites its sources, and a citation opens the source', async () => {
   fake.delayMs = 30
-  fake.title = 'Release schedule'
+  fake.title = 'releases ship'
   const turn = await ask(page, 'When do releases ship?')
   fake.title = null
   await expect(page).toHaveURL(new RegExp(`/w/${WORKSPACE}/ask/[0-9a-f-]{36}`))
@@ -192,7 +192,7 @@ test('a streamed answer cites its sources, and a citation opens the source', asy
   await expect(turn).toContainText('Releases ship every second Tuesday')
   const chip = turn.getByRole('button', { name: /^Source \d: Release process$/ })
   await expect(chip).toBeVisible()
-  await expect(page.getByRole('heading', { name: 'Release schedule' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'releases ship', exact: true })).toBeVisible()
   const sources = turn.getByRole('region', { name: 'Sources' })
   await expect(sources.getByRole('button', { name: /^\d+ sources?$/ })).toHaveAttribute(
     'aria-expanded',
@@ -220,8 +220,8 @@ test('history opens on demand beside the answer and as a full-screen sheet on a 
   await expect(column).toHaveCount(0)
   await page.keyboard.press('Control+Shift+y')
   await expect(column.getByRole('heading', { name: 'Today' })).toBeVisible()
-  await expect(column.getByRole('link', { name: /Release schedule/ })).toBeVisible()
-  await expect(page.getByRole('heading', { name: 'Release schedule' })).toBeVisible()
+  await expect(column.getByRole('link', { name: /releases ship/ })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'releases ship', exact: true })).toBeVisible()
   await history.click()
   await expect(column).toHaveCount(0)
 
@@ -545,7 +545,7 @@ test('agent mode is off for questions of every workspace, and says why', async (
   await expect(page.getByText(/Agent mode works in one workspace or project/)).toBeVisible()
 })
 
-test('a generic starter keeps the selected project when retried', async () => {
+test('a generic starter waits for the requested project and keeps it when retried', async () => {
   const workspaces = await json<{ id: string; slug: string }[]>(
     adaContext.request.get('/api/v1/workspaces'),
   )
@@ -571,15 +571,44 @@ test('a generic starter keeps the selected project when retried', async () => {
   )
   const requested = (request: Request) =>
     request.method() === 'POST' && request.url().endsWith('/api/v1/ask/stream')
+  let releaseProjects!: () => void
+  const projectsPending = new Promise<void>((resolve) => {
+    releaseProjects = resolve
+  })
+  const projectsPath = `**/api/v1/workspaces/${workspace.id}/projects`
+  await page.route(projectsPath, async (route) => {
+    await projectsPending
+    await route.continue()
+  })
+  const sent: Request[] = []
+  const capture = (request: Request) => {
+    if (requested(request)) sent.push(request)
+  }
+  page.on('request', capture)
+  const composer = page.getByRole('textbox', { name: 'Your question' })
+  const starter = page.getByRole('button', { name: `What changed ${question}`, exact: true })
+  try {
+    await page.goto(`/w/${WORKSPACE}/ask?project=${project.slug}`)
+    await expect(
+      page.getByRole('status').filter({
+        hasText: 'Loading the requested project',
+      }),
+    ).toBeVisible()
+    await starter.click()
+    await expect(page.getByRole('button', { name: 'Ask', exact: true })).toBeDisabled()
+    await composer.press('Enter')
+    await expect(composer).toHaveValue(question)
+    expect(sent).toHaveLength(0)
+  } finally {
+    releaseProjects()
+  }
 
-  await page.goto(`/w/${WORKSPACE}/ask?project=${project.slug}`)
   await expect(page.getByRole('button', { name: 'Search in: Atlas. Change' })).toBeVisible()
+  expect(sent).toHaveLength(0)
+  await page.unroute(projectsPath)
+  page.off('request', capture)
   const toggle = page.getByRole('switch', { name: 'Agent' })
   if ((await toggle.getAttribute('aria-checked')) === 'true') await toggle.click()
-  const starter = page.getByRole('button', { name: `What changed ${question}`, exact: true })
-  await starter.click()
-  const composer = page.getByRole('textbox', { name: 'Your question' })
-  await expect(composer).toHaveValue(question)
   await expect(page.getByText(topic.title, { exact: false })).toHaveCount(0)
 
   fake.mode = 'fail'
@@ -613,4 +642,23 @@ test('a generic starter keeps the selected project when retried', async () => {
     updated.slice(0, -1),
   )
   await page.unroute('**/api/v1/ask/starter-topic*')
+})
+
+test('an unavailable project blocks the starter until the user changes scope', async () => {
+  const question = 'What changed recently?'
+  const composer = page.getByRole('textbox', { name: 'Your question' })
+  const send = page.getByRole('button', { name: 'Ask', exact: true })
+  await page.goto(`/w/${WORKSPACE}/ask?project=unavailable`)
+  await expect(page.getByRole('alert')).toContainText('The requested project is unavailable.')
+  await page.getByRole('button', { name: `What changed ${question}`, exact: true }).click()
+  await composer.press('Enter')
+  await expect(send).toBeDisabled()
+  await expect(composer).toHaveValue(question)
+  await expect(page.getByRole('article')).toHaveCount(0)
+
+  await page.getByRole('button', { name: 'Search in: One project. Change' }).click()
+  await page.getByRole('menuitemradio', { name: 'Atlas' }).click()
+  await expect(page.getByRole('alert')).toHaveCount(0)
+  await expect(send).toBeEnabled()
+  await expect(composer).toHaveValue(question)
 })

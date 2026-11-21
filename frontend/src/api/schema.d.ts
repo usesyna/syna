@@ -5323,7 +5323,7 @@ export interface paths {
     }
     /**
      * Get Ask Suggestions
-     * @description Recently updated pages of the project the caller can read, as topics to ask about.
+     * @description Generic starter questions to ask in the project.
      */
     get: operations['get_ask_suggestions']
     put?: never
@@ -8045,29 +8045,14 @@ export interface components {
     }
     /** AskSuggestionOut */
     AskSuggestionOut: {
-      /**
-       * Item Id
-       * Format: uuid
-       */
-      item_id: string
-      /** Page Id */
-      page_id: string | null
-      /**
-       * Question
-       * @description A question about the page, built from its title, that finds the page.
-       */
+      /** Question */
       question: string
       /** Title */
       title: string
-      /**
-       * Whiteboard Id
-       * @description Set when the topic is a whiteboard: `page_id` is then null.
-       */
-      whiteboard_id: string | null
     }
     /**
      * AskSuggestions
-     * @description Recently updated pages of the project, as topics to ask about. No model involved.
+     * @description Generic starter questions for a project.
      */
     AskSuggestions: {
       /** Items */
@@ -8139,7 +8124,7 @@ export interface components {
       proposals: components['schemas']['AskProposalOut'][]
       /**
        * Query
-       * @description What was searched: the question, or a follow-up made standalone. Null for turns saved before it was kept.
+       * @description What was searched, or the original question when the caller can no longer read what the rewrite depended on. Null for turns saved before the query was kept.
        */
       query: string | null
       /** Question */

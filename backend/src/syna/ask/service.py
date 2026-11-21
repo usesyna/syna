@@ -231,7 +231,7 @@ class AskResult:
     answer: str | None
     # Answered: the cited sources. Sources only, no model: the best passages.
     sources: list[AskSource]
-    # Every item the answer depends on (the sources given, the history used).
+    # Every item the query or answer depends on (the sources given, the history used).
     item_ids: tuple[uuid.UUID, ...] = ()
     # The workspace whose model answered and the highest level it was given.
     workspace_id: uuid.UUID | None = None
@@ -844,48 +844,67 @@ async def _run(
 
     passages = _relevant(await retriever(query.text, True, rewritten))
     ceiling_limited = await _above_ceiling(retriever, query.text, rewritten, _ceilings(workspaces))
-    if not passages and about is not None and asker.asks_about_self(question):
-        # Nothing to cite, but the question is about the asker: the profile may answer.
-        answerer = await _profile_answerer(session, workspaces, ceiling_limited)
-        if answerer is not None:
-            yield AskStart(query.text, [])
+    if not passages:
+        # Nothing to cite, but the question about the asker may be answered from the profile.
+        profile = (
+            await _profile_answerer(session, workspaces, ceiling_limited)
+            if about is not None and asker.asks_about_self(question)
+            else None
+        )
+        current = (await recheck(query.items) or {}) if query.items else {}
+        query = _still(query, question, current)
+        read = _read(current, (), query, history)
+        yield AskStart(query.text, [], query.items, query.level_rank, provenance=read)
+        if profile is not None:
             async for event in _generate(
-                question, query, question, answerer, ceiling_limited, user_id, about=about
+                question, query, question, profile, ceiling_limited, user_id, read, about
             ):
                 yield event
             return
-    if not passages:
-        yield AskStart(query.text, [])
         yield AskResult(
             "not_covered",
             question,
             query.text,
             NOT_COVERED_TEXT,
             [],
+            item_ids=query.items,
             ceiling_limited=ceiling_limited,
+            provenance=read,
         )
         return
     answerer = await _answerer(session, passages)
     if not answerer.configured:
         sources = _numbered(passages)
-        yield AskStart(query.text, sources)
+        current = (await recheck(query.items) or {}) if query.items else {}
+        query = _still(query, question, current)
+        read = _read(current, (), query, history)
+        yield AskStart(query.text, sources, query.items, query.level_rank, provenance=read)
         yield AskResult(
-            "no_model", question, query.text, None, sources, ceiling_limited=ceiling_limited
+            "no_model",
+            question,
+            query.text,
+            None,
+            sources,
+            item_ids=query.items,
+            ceiling_limited=ceiling_limited,
+            provenance=read,
         )
         return
     answerer, query, shown, current = await _rechecked(session, recheck, answerer, question, query)
+    read = _read(current, answerer.passages, query, history)
     if not answerer.passages:
-        yield AskStart(query.text, [])
+        yield AskStart(query.text, [], query.items, query.level_rank, provenance=read)
         yield AskResult(
             "not_covered",
             question,
             query.text,
             NOT_COVERED_TEXT,
             [],
+            item_ids=query.items,
             ceiling_limited=ceiling_limited or answerer.ceiling_limited,
+            provenance=read,
         )
         return
-    read = _read(current, answerer.passages, query, history)
     yield AskStart(
         query.text, _numbered(answerer.passages), query.items, query.level_rank, provenance=read
     )

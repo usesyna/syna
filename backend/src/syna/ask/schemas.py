@@ -228,8 +228,8 @@ class AskTurnOut(BaseModel):
     created_at: datetime
     query: str | None = Field(
         default=None,
-        description="What was searched: the question, or a follow-up made standalone. Null "
-        "for turns saved before it was kept.",
+        description="What was searched, or the original question when the caller can no longer "
+        "read what the rewrite depended on. Null for turns saved before the query was kept.",
     )
     logged_unanswered: bool = Field(
         default=False,
@@ -375,18 +375,11 @@ class AskUnansweredUpdate(BaseModel):
 
 class AskSuggestionOut(BaseModel):
     title: str
-    question: str = Field(
-        description="A question about the page, built from its title, that finds the page."
-    )
-    item_id: uuid.UUID
-    page_id: uuid.UUID | None
-    whiteboard_id: uuid.UUID | None = Field(
-        description="Set when the topic is a whiteboard: `page_id` is then null."
-    )
+    question: str
 
 
 class AskSuggestions(BaseModel):
-    """Recently updated pages of the project, as topics to ask about. No model involved."""
+    """Generic starter questions for a project."""
 
     items: list[AskSuggestionOut]
 

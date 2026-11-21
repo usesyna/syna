@@ -48,6 +48,8 @@
     "change": "Search in: {{name}}. Change",
     "workspace": "All of {{name}}",
     "projects": "One project",
+    "loading": "Loading the requested project…",
+    "unavailable": "The requested project is unavailable. Choose where to search.",
     "all": "All my workspaces",
     "locked": "A conversation keeps searching where it started. Start a new question to search elsewhere."
   },

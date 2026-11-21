@@ -9,7 +9,11 @@ import type { AskRequest, AskTurn } from './api'
 import { Composer } from './Composer'
 import type { AgentControl } from './Composer'
 
-function renderComposer(agent: Partial<AgentControl> = {}, sourcesOnly = false) {
+function renderComposer(
+  agent: Partial<AgentControl> = {},
+  sourcesOnly = false,
+  scopeState?: 'loading' | 'unavailable',
+) {
   const control: AgentControl = {
     on: true,
     onChange: vi.fn(),
@@ -17,17 +21,19 @@ function renderComposer(agent: Partial<AgentControl> = {}, sourcesOnly = false) 
     explain: true,
     ...agent,
   }
+  const onSubmit = vi.fn()
   render(
     <MemoryRouter>
       <TooltipProvider>
         <Composer
           inputRef={createRef<HTMLTextAreaElement>()}
-          value=""
+          value={scopeState ? 'What changed recently?' : ''}
           onChange={vi.fn()}
-          onSubmit={vi.fn()}
+          onSubmit={onSubmit}
           onStop={vi.fn()}
           busy={false}
           scope={null}
+          scopeState={scopeState}
           sourcesOnly={sourcesOnly}
           onSourcesOnly={vi.fn()}
           notice={null}
@@ -38,8 +44,22 @@ function renderComposer(agent: Partial<AgentControl> = {}, sourcesOnly = false) 
       </TooltipProvider>
     </MemoryRouter>,
   )
-  return control
+  return { ...control, onSubmit }
 }
+
+it.each([
+  ['loading', 'status', 'Loading the requested project'],
+  ['unavailable', 'alert', 'The requested project is unavailable'],
+] as const)('blocks form submission while the project is %s', async (state, role, message) => {
+  await i18n.changeLanguage('en')
+  const { onSubmit } = renderComposer({}, false, state)
+  const composer = screen.getByRole('textbox', { name: 'Your question' })
+  expect(composer).toHaveValue('What changed recently?')
+  expect(screen.getByRole(role)).toHaveTextContent(message)
+  expect(screen.getByRole('button', { name: 'Ask' })).toBeDisabled()
+  fireEvent.submit(composer.closest('form')!)
+  expect(onSubmit).not.toHaveBeenCalled()
+})
 
 describe('Composer agent switch', () => {
   beforeEach(async () => {

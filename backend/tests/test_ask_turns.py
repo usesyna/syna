@@ -1,5 +1,5 @@
 """What a saved turn tells: the query searched, the unanswered log, a stopped answer;
-the conversations list; suggested questions; honesty with any-word retrieval."""
+the conversations list; honesty with any-word retrieval."""
 
 import asyncio
 import uuid
@@ -9,9 +9,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.ask import router as ask_router
 from syna.ask import service
+from syna.ask.models import AskTurn
 from syna.ask.schemas import AskRequest
+from syna.memory import service as memory
+from syna.search import service as search
 
-from .ask_support import FakeChat, ask, install_models
+from .ask_support import FAST_MODEL, FakeChat, ask, install_models
 from .conftest import World
 from .search_support import note, run_jobs
 
@@ -266,27 +269,65 @@ async def test_a_complete_stream_is_not_stopped(world: World, fake: FakeChat, fa
     assert turn["stopped"] is False
 
 
-async def test_suggested_questions_find_their_page(world: World, fake: FakeChat) -> None:
-    titles = [
-        "Piano di lancio Q3",
-        "Onboarding checklist for new hires",
-        "Come richiedere le ferie",
-    ]
-    for title in titles:
-        response = await world.owner.client.post(
-            f"/projects/{world.general}/pages", json={"title": title, "level_rank": 0}
-        )
-        assert response.status_code == 201, response.text
+@pytest.mark.parametrize("outcome", ["answered", "not_covered", "legacy_not_covered"])
+async def test_saved_rewrites_follow_the_access_of_an_uncited_dependency(
+    db: AsyncSession, world: World, fake: FakeChat, monkeypatch: pytest.MonkeyPatch, outcome: str
+) -> None:
+    dependency = await note(
+        db,
+        world.owner,
+        world.general,
+        "Launch plan for Project Nightingale",
+        "The launch plan is confidential.",
+        level_rank=10,
+    )
+    reference = await note(
+        db, world.owner, world.general, "Launch date", "The launch is on Friday.", level_rank=0
+    )
     await run_jobs()
+    original = search.retrieve
 
-    suggestions = await world.viewer.client.get(f"/projects/{world.general}/ask/suggestions")
+    async def follow_up_retrieval(session, principal, query, **kwargs):
+        if outcome != "answered":
+            return []
+        passages = await original(session, principal, "launch date", **kwargs)
+        return [passage for passage in passages if passage.item_id == reference.id]
 
-    items = suggestions.json()["items"]
-    assert {item["title"] for item in items} == set(titles)
-    for item in items:
-        assert item["title"] in item["question"]
-        turn = await ask(
-            world.viewer.client, item["question"], project_id=world.general, mode="sources_only"
-        )
-        assert turn["outcome"] == "sources_only"
-        assert turn["sources"][0]["item_id"] == item["item_id"], item["question"]
+    def reply(prompt: str) -> str:
+        [citation] = [
+            number for number, title, _ in FakeChat.sources_of(prompt) if title == reference.title
+        ]
+        return f"Project Nightingale launches on Friday [{citation}]."
+
+    fake.reply = reply
+    first = await ask(world.editor.client, "launch", project_id=world.general)
+    assert [source["item_id"] for source in first["sources"]] == [str(reference.id)]
+    saved = await db.get_one(AskTurn, uuid.UUID(first["id"]))
+    assert dependency.id in saved.item_ids
+
+    monkeypatch.setattr(search, "retrieve", follow_up_retrieval)
+    fake.reply = "It is on Friday [1]."
+    fake.rewrite = "When is the Project Nightingale launch?"
+    question = "When is it?"
+    second = await ask(world.editor.client, question, conversation_id=first["conversation_id"])
+    assert second["outcome"] == ("answered" if outcome == "answered" else "not_covered")
+    [rewrite_prompt] = fake.prompts(FAST_MODEL)
+    assert "Project Nightingale launches on Friday" in rewrite_prompt
+    assert second["query"] == fake.rewrite
+    assert all(source["item_id"] != str(dependency.id) for source in second["sources"])
+
+    if outcome == "legacy_not_covered":
+        old = await db.get_one(AskTurn, uuid.UUID(second["id"]))
+        old.item_ids = []
+        old.provenance = None
+        await db.commit()
+    else:
+        await memory.raise_level(db, world.owner.principal, dependency.id, 20)
+        await db.commit()
+
+    detail = await world.editor.client.get(f"/ask/conversations/{first['conversation_id']}")
+    assert detail.status_code == 200, detail.text
+    turn = detail.json()["turns"][-1]
+    assert (turn["question"], turn["query"]) == (question, question)
+    if outcome == "answered":
+        assert (turn["withheld"], turn["answer"]) == (True, None)

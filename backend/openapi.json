@@ -1527,58 +1527,24 @@
       },
       "AskSuggestionOut": {
         "properties": {
-          "item_id": {
-            "format": "uuid",
-            "title": "Item Id",
-            "type": "string"
-          },
-          "page_id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Page Id"
-          },
           "question": {
-            "description": "A question about the page, built from its title, that finds the page.",
             "title": "Question",
             "type": "string"
           },
           "title": {
             "title": "Title",
             "type": "string"
-          },
-          "whiteboard_id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Set when the topic is a whiteboard: `page_id` is then null.",
-            "title": "Whiteboard Id"
           }
         },
         "required": [
           "title",
-          "question",
-          "item_id",
-          "page_id",
-          "whiteboard_id"
+          "question"
         ],
         "title": "AskSuggestionOut",
         "type": "object"
       },
       "AskSuggestions": {
-        "description": "Recently updated pages of the project, as topics to ask about. No model involved.",
+        "description": "Generic starter questions for a project.",
         "properties": {
           "items": {
             "items": {
@@ -1748,7 +1714,7 @@
                 "type": "null"
               }
             ],
-            "description": "What was searched: the question, or a follow-up made standalone. Null for turns saved before it was kept.",
+            "description": "What was searched, or the original question when the caller can no longer read what the rewrite depended on. Null for turns saved before the query was kept.",
             "title": "Query"
           },
           "question": {
@@ -53507,7 +53473,7 @@
     },
     "/api/v1/projects/{project_id}/ask/suggestions": {
       "get": {
-        "description": "Recently updated pages of the project the caller can read, as topics to ask about.",
+        "description": "Generic starter questions to ask in the project.",
         "operationId": "get_ask_suggestions",
         "parameters": [
           {

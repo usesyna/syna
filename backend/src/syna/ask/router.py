@@ -93,19 +93,15 @@ from syna.ask.schemas import (
     UnansweredStatus,
 )
 from syna.ask.service import AskResult, AskStart, HistoryTurn
+from syna.auth.models import User
 from syna.auth.principal import PrincipalDep, SessionPrincipalDep
 from syna.db import SessionDep, SessionLocal
 from syna.errors import ApiError
 from syna.instance import settings as instance_settings
-from syna.memory import access
-from syna.memory.models import MemoryItem, MemoryKind, mirrored
 from syna.permissions import Principal, ProjectAccess, require_project_role
 
 router = APIRouter(tags=["ask"])
 logger = logging.getLogger(__name__)
-
-SUGGESTIONS = 5
-
 
 # --- Rate limit -------------------------------------------------------------------
 
@@ -778,34 +774,29 @@ async def review_ask_unanswered(
 # --- Suggestions ----------------------------------------------------------------------
 
 
-def suggested_question(title: str) -> str:
-    """A question about a page that its own retrieval answers: the words of its title."""
-    return f"What is «{' '.join(title.split())}» about?"
+_STARTERS = {
+    "en": (
+        ("What changed", "What changed recently?"),
+        ("What’s coming up", "What deadlines or milestones should I prepare for this week?"),  # noqa: RUF001
+        ("Your activities", "What tasks are assigned to me, and what should I work on next?"),
+    ),
+    "it": (
+        ("Cosa è cambiato", "Cosa è cambiato di recente?"),
+        ("Cosa ti aspetta", "Per quali scadenze o traguardi dovrei prepararmi questa settimana?"),
+        ("Le tue attività", "Quali attività mi sono state assegnate e da quale dovrei iniziare?"),
+    ),
+}
 
 
 @router.get("/projects/{project_id}/ask/suggestions")
 async def get_ask_suggestions(
-    project_id: uuid.UUID,
     _: Annotated[ProjectAccess, Depends(require_project_role())],
     principal: PrincipalDep,
     session: SessionDep,
 ) -> AskSuggestions:
-    """Recently updated pages of the project the caller can read, as topics to ask about."""
-    items = await session.scalars(
-        access.readable_items(principal, project_id=project_id)
-        .where(MemoryItem.kind == MemoryKind.PAGE, MemoryItem.title.is_not(None))
-        .order_by(MemoryItem.updated_at.desc(), MemoryItem.id)
-        .limit(SUGGESTIONS)
-    )
+    """Generic starter questions to ask in the project."""
+    user = await session.get_one(User, principal.user_id)
+    starters = _STARTERS.get(user.language or "en", _STARTERS["en"])
     return AskSuggestions(
-        items=[
-            AskSuggestionOut(
-                title=item.title,
-                question=suggested_question(item.title),
-                item_id=item.id,
-                page_id=mirrored(item).page_id,
-                whiteboard_id=mirrored(item).whiteboard_id,
-            )
-            for item in items
-        ]
+        items=[AskSuggestionOut(title=title, question=question) for title, question in starters]
     )

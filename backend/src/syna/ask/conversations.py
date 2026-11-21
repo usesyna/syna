@@ -480,6 +480,10 @@ async def turns_out(
         sources, sources_unavailable = _sources(turn.sources, references)
         sources_unavailable = sources_unavailable or not readable
         answer = None if withheld else turn.answer
+        query = turn.query
+        if query is not None and (not readable or (not turn.item_ids and turn.provenance is None)):
+            # Older turns may have saved a rewrite without recording what it was based on.
+            query = turn.question
         if sources_unavailable:
             numbers = {
                 source.number: number
@@ -518,7 +522,7 @@ async def turns_out(
                 ),
                 feedback=turn.feedback,
                 created_at=turn.created_at,
-                query=turn.query,
+                query=query,
                 logged_unanswered=turn.logged_unanswered,
                 stopped=turn.stopped,
                 steps=_steps(turn, not readable),
@@ -542,7 +546,7 @@ async def history(
             else None,
             level_rank=turn.level_rank or 0,
             workspace_id=turn.workspace_id,
-            item_ids=tuple(turn.item_ids),
+            item_ids=tuple(_item_ids(turn)),
             provenance=None if turn.provenance is None else tuple(turn.provenance),
         )
         for turn in turns
@@ -591,6 +595,7 @@ async def forget_items(session: AsyncSession, item_ids: Sequence[uuid.UUID]) -> 
         for turn in turns:
             if any(str(item_id) in gone for item_id in turn.item_ids):
                 turn.answer = None
+                turn.query = turn.question
             turn.sources = [
                 {**source, "excerpt": ""} if source["item_id"] in gone else source
                 for source in turn.sources

@@ -35,6 +35,7 @@ interface ComposerProps {
   /** Up in an empty composer brings the last question back, to edit it. */
   onEditLast?: () => void
   scope: ReactNode
+  scopeState?: 'loading' | 'unavailable'
   sourcesOnly: boolean
   onSourcesOnly: (value: boolean) => void
   notice: AskNotice | null
@@ -71,6 +72,7 @@ export function Composer({
   busy,
   onEditLast,
   scope,
+  scopeState,
   sourcesOnly,
   onSourcesOnly,
   notice,
@@ -83,7 +85,7 @@ export function Composer({
 }: ComposerProps) {
   const { t } = useTranslation('ask')
   const waiting = useRateWait(notice, onNoticeDone)
-  const blocked = waiting !== null
+  const blocked = waiting !== null || scopeState !== undefined
   const empty = value.trim() === ''
   // Not controlled: React rewrites a controlled textarea's text at every key, and the browser's
   // undo then takes the question back one letter at a time. The text is written when it differs.
@@ -107,6 +109,18 @@ export function Composer({
       {agent?.unavailable && agent.explain && !sourcesOnly ? (
         <AgentNotice reason={agent.unavailable} settingsHref={agent.settingsHref} />
       ) : null}
+      {scopeState ? (
+        <p
+          id="ask-scope-status"
+          role={scopeState === 'loading' ? 'status' : 'alert'}
+          className={cn(
+            'glass mb-2 rounded-lg px-3 py-2 text-sm',
+            scopeState === 'loading' ? 'text-fg-muted' : 'text-warning-text',
+          )}
+        >
+          {t(`scope.${scopeState}`)}
+        </p>
+      ) : null}
       <form
         onSubmit={(event) => {
           event.preventDefault()
@@ -126,7 +140,7 @@ export function Composer({
           rows={1}
           autoFocus
           placeholder={placeholder}
-          aria-describedby="ask-composer-help"
+          aria-describedby={scopeState ? 'ask-scope-status ask-composer-help' : 'ask-composer-help'}
           maxLength={2000}
           onChange={(event) => onChange(event.target.value)}
           onKeyDown={(event) => {
@@ -345,6 +359,7 @@ interface ScopeMenuProps {
   projects: Project[]
   /** In a conversation the scope is fixed. */
   locked: boolean
+  unresolved?: boolean
   /** The menu opened by its shortcut as well as by a click. */
   open?: boolean
   onOpenChange?: (open: boolean) => void
@@ -366,28 +381,31 @@ export function ScopeMenu({
   workspaceIcon,
   projects,
   locked,
+  unresolved,
   open,
   onOpenChange,
 }: ScopeMenuProps) {
   const { t } = useTranslation('ask')
-  const name =
-    scope.kind === 'all'
+  const name = unresolved
+    ? t('scope.projects')
+    : scope.kind === 'all'
       ? t('scope.all')
       : scope.kind === 'project'
         ? scope.project.name
         : workspaceName
   const project =
     scope.kind === 'project' ? projects.find((item) => item.id === scope.project.id) : undefined
-  const icon =
-    scope.kind === 'all' ? (
-      <Layers aria-hidden className={cn(iconSm, 'shrink-0 text-fg-subtle')} />
-    ) : scope.kind === 'project' ? (
-      <Avatar name={name} icon={project?.icon} shape="square" size="xs" decorative />
-    ) : workspaceIcon ? (
-      <Avatar name={workspaceName} icon={workspaceIcon} shape="square" size="xs" decorative />
-    ) : (
-      <Building2 aria-hidden className={cn(iconSm, 'shrink-0 text-fg-subtle')} />
-    )
+  const icon = unresolved ? (
+    <FolderClosed aria-hidden className={cn(iconSm, 'shrink-0 text-fg-subtle')} />
+  ) : scope.kind === 'all' ? (
+    <Layers aria-hidden className={cn(iconSm, 'shrink-0 text-fg-subtle')} />
+  ) : scope.kind === 'project' ? (
+    <Avatar name={name} icon={project?.icon} shape="square" size="xs" decorative />
+  ) : workspaceIcon ? (
+    <Avatar name={workspaceName} icon={workspaceIcon} shape="square" size="xs" decorative />
+  ) : (
+    <Building2 aria-hidden className={cn(iconSm, 'shrink-0 text-fg-subtle')} />
+  )
 
   if (locked) {
     return (
@@ -425,7 +443,7 @@ export function ScopeMenu({
       <DropdownMenuContent align="start" className="max-h-80 overflow-y-auto">
         <DropdownMenuLabel>{t('scope.label')}</DropdownMenuLabel>
         <DropdownMenuRadioGroup
-          value={value}
+          value={unresolved ? undefined : value}
           onValueChange={(next) => {
             if (next === 'all') onChange({ kind: 'all' })
             else if (next === 'workspace') onChange({ kind: 'workspace' })

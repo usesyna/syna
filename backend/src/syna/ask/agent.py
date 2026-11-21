@@ -483,7 +483,10 @@ class AgentTurn:
             for source in rechecked.current.sources.values():
                 self.held.note(source)
             ceiling = await within_ceiling(session, self.held, self.workspace_id)
-            if ceiling.left_out:
+            if ceiling.left_out or (
+                rechecked.moved
+                and (await within_ceiling(session, rechecked.current, self.workspace_id)).left_out
+            ):
                 self.ceiling_limited = True
                 raise _Withheld
             self.sent_rank = max(self.history_rank, ceiling.level_rank)
@@ -496,32 +499,42 @@ class AgentTurn:
 
     async def _earlier(self) -> list[str]:
         """The earlier questions, and the answers this workspace's model may be given again."""
-        turns = list(self.history)[-MAX_HISTORY_TURNS:]
-        ids = {row_id for turn in turns if turn.answer for row_id in turn.item_ids}
+        turns = self.history[-MAX_HISTORY_TURNS:]
+        inputs = {}
+        for index, turn in enumerate(turns):
+            if turn.answer and turn.workspace_id == self.workspace_id:
+                read = Provenance.load(turn.provenance or ())
+                inputs[index] = (read, {*turn.item_ids, *(row_id for _, row_id in read.sources)})
+        ids = {row_id for _, dependencies in inputs.values() for row_id in dependencies}
         private = await private_projects(self.session, self.principal.user_id)
         rows = await readable_by_id(self.session, self.principal, ids, in_trash=True)
         ceiling = await self._ceiling()
         lines = []
-        for turn in turns:
+        for index, turn in enumerate(turns):
             lines.append(f"Question: {turn.question}")
-            if (
-                turn.answer is None
-                or turn.workspace_id != self.workspace_id
-                or not all(row_id in rows for row_id in turn.item_ids)
-                or (ceiling is not None and turn.level_rank > ceiling)
-            ):
+            if index not in inputs or (ceiling is not None and turn.level_rank > ceiling):
                 continue
-            # Where the earlier turn read what it was written from, when it kept it: a source
-            # keeps where it was first read.
-            read = Provenance.load(turn.provenance or ())
-            read.add(*(rows[row_id] for row_id in turn.item_ids))
+            read, dependencies = inputs[index]
+            if not dependencies <= rows.keys():
+                continue
+            current = Provenance()
+            current.add(*(rows[row_id] for row_id in dependencies))
+            if not read.sources.keys() <= current.sources.keys():
+                continue
+            # Keep where each source was first read and the highest level it was read at.
+            for source in current.sources.values():
+                read.note(source)
             sendable = await within_ceiling(self.session, read, self.workspace_id)
-            if sendable.left_out:
+            if sendable.left_out or (
+                read.sources != current.sources
+                and (await within_ceiling(self.session, current, self.workspace_id)).left_out
+            ):
                 continue
             for source in marked(read, private).sources.values():
                 self.held.note(source)
             self.history_rank = max(self.history_rank, turn.level_rank, sendable.level_rank)
             self.provenance_unknown = self.provenance_unknown or turn.provenance is None
+            assert turn.answer is not None
             lines.append(f"Answer: {_CITATIONS.sub('', turn.answer).strip()}")
         return lines
 

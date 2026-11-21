@@ -390,19 +390,15 @@ async def test_answers_are_signalled_with_ids_only(
     assert not [item for item in audit.json()["items"] if item["action"].startswith("ask.")]
 
 
-async def test_suggestions_are_recent_readable_pages(world: World, fake: FakeChat) -> None:
-    for title, level in (("Onboarding", 0), ("Salaries", 20)):
-        response = await world.owner.client.post(
-            f"/projects/{world.general}/pages", json={"title": title, "level_rank": level}
-        )
-        assert response.status_code == 201, response.text
-
+async def test_project_starters_follow_the_askers_language_and_project_access(world: World) -> None:
+    response = await world.viewer.client.patch("/auth/me", json={"language": "it"})
+    assert response.status_code == 200, response.text
     viewer = await world.viewer.client.get(f"/projects/{world.general}/ask/suggestions")
-    owner = await world.owner.client.get(f"/projects/{world.general}/ask/suggestions")
-
-    assert [item["title"] for item in viewer.json()["items"]] == ["Onboarding"]
-    assert {item["title"] for item in owner.json()["items"]} == {"Onboarding", "Salaries"}
-    assert all(item["page_id"] for item in owner.json()["items"])
+    assert viewer.status_code == 200, viewer.text
+    assert viewer.json()["items"][0] == {
+        "title": "Cosa è cambiato",
+        "question": "Cosa è cambiato di recente?",
+    }
     hidden = await world.viewer.client.get(f"/projects/{world.secret}/ask/suggestions")
     assert hidden.status_code == 404
 

@@ -531,6 +531,42 @@ async def test_content_above_the_ceiling_is_left_out(world: World, agent: Script
     assert "Merger" not in json.dumps(agent.requests)
 
 
+async def test_project_starters_send_no_page_data_to_models(
+    world: World, agent: ScriptedAgent
+) -> None:
+    title = "Nightingale acquisition"
+    page = await create_page(world.owner, world.general, title, level_rank=20)
+    await run_jobs()
+    await _ceiling(world)
+    readable = await world.owner.client.get(f"/pages/{page['id']}")
+    assert readable.status_code == 200, readable.text
+
+    response = await world.owner.client.get(f"/projects/{world.general}/ask/suggestions")
+
+    assert response.status_code == 200, response.text
+    starters = response.json()["items"]
+    assert {starter["title"] for starter in starters} == {
+        "What changed",
+        "What’s coming up",  # noqa: RUF001
+        "Your activities",
+    }
+    assert all(set(starter) == {"title", "question"} for starter in starters)
+    question = starters[0]["question"]
+    assert question == "What changed recently?"
+    assert title not in response.text
+    assert page["id"] not in response.text
+
+    agent.script = ["[NOT_COVERED]"]
+    result = _result(await ask_stream(world.owner.client, question, project_id=world.general))
+
+    assert result["mode"] == "agent"
+    [opening] = agent.requests
+    [title_call] = agent.fake.title_requests
+    assert question in opening["messages"][-1]["content"]
+    assert title_call["messages"][-1]["content"] == question
+    assert title not in json.dumps([opening, title_call])
+
+
 async def _left_out(agent: ScriptedAgent, actor: Actor, workspace_id: str, call: Call) -> dict:
     """Ask, with a model that calls ``call`` and is given nothing back."""
 
@@ -1243,6 +1279,47 @@ async def test_a_follow_up_gets_earlier_answers_but_not_tool_results(
     assert "It nests on the north tower" in sent
     assert "of the castle" not in sent
     assert all(message["role"] != "tool" for message in agent.requests[-1]["messages"])
+
+
+@pytest.mark.parametrize("change", ["none", "access", "ceiling"])
+async def test_agent_opening_rechecks_every_source_of_an_earlier_answer(
+    db: AsyncSession, world: World, agent: ScriptedAgent, change: str
+) -> None:
+    asker = world.owner if change == "ceiling" else world.editor
+    cited = await create_page(world.editor, world.general, "Launch plan", level_rank=10)
+    uncited = await create_page(world.editor, world.general, "Project Nightingale", level_rank=10)
+    await _ceiling(world)
+    agent.script = [
+        ("", [("get_page", {"id": cited["id"]}), ("get_page", {"id": uncited["id"]})]),
+        "The launch is called Project Nightingale [1].",
+    ]
+    first = _result(await ask_stream(asker.client, "What is planned?", project_id=world.general))
+    assert [source["page_id"] for source in first["sources"]] == [cited["id"]]
+
+    # The uncited page is recorded in provenance even if it is missing from the ID list.
+    saved = await db.get_one(AskTurn, uuid.UUID(first["id"]))
+    assert {source["id"] for source in saved.provenance} == {cited["id"], uncited["id"]}
+    saved.item_ids = [uuid.UUID(cited["id"])]
+    await db.commit()
+    if change != "none":
+        path = f"/pages/{uncited['id']}"
+        response = await world.owner.client.put(f"{path}/level", json={"level_rank": 20})
+        assert response.status_code == 200, response.text
+        assert (await asker.client.get(path)).status_code == (200 if change == "ceiling" else 404)
+    agent.requests.clear()
+    agent.script = ["[NOT_COVERED]"]
+
+    result = _result(
+        await ask_stream(asker.client, "And when?", conversation_id=first["conversation_id"])
+    )
+
+    assert result["outcome"] == "not_covered"
+    [opening] = agent.requests
+    prompt = opening["messages"][-1]["content"]
+    assert "What is planned?" in prompt
+    assert "And when?" in prompt
+    assert ("Project Nightingale" in prompt) == (change == "none")
+    assert "[1]" not in prompt
 
 
 async def test_a_page_read_by_a_tool_is_a_source_of_the_saved_turn(

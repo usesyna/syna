@@ -58,7 +58,8 @@ export function AskPage() {
   const workspace = useCurrentWorkspace()
   const labelWorkspace = useWorkspaceLabel()
   const workspaceName = labelWorkspace(workspace)
-  const projects = useProjects(workspace.id).data
+  const projectsQuery = useProjects(workspace.id)
+  const projects = projectsQuery.data
   const workspaces = useWorkspaces()
   const defaultProject = useDefaultProject(workspace.id)
   const [params, setParams] = useSearchParams()
@@ -71,9 +72,16 @@ export function AskPage() {
   const conversation = useConversation(conversationId)
   usePageTitle(t('title'))
 
-  const scope: Scope = conversation.data
-    ? scopeOfConversation(conversation.data, projects)
-    : scopeFromParams(params, projects)
+  const addressScope = scopeFromParams(params, projects)
+  const unresolvedProject = addressScope.kind === 'workspace' ? params.get('project') : null
+  const projectLoading = unresolvedProject !== null && projectsQuery.isFetching
+  const scopeState =
+    !conversationId && unresolvedProject !== null
+      ? projectLoading
+        ? 'loading'
+        : 'unavailable'
+      : undefined
+  const scope = conversation.data ? scopeOfConversation(conversation.data, projects) : addressScope
   const isAdmin = isAdminRole(workspace.role)
   // The instance admin may have turned agent mode off for everyone.
   const agentEnabled = useInstance().data?.ask_agent_mode !== false
@@ -99,8 +107,8 @@ export function AskPage() {
   const [privacyOpen, setPrivacyOpen] = useState(false)
   const [scopeOpen, setScopeOpen] = useState(false)
   const [announcement, setAnnouncement] = useState('')
-  // Saved turns keep the key and the searched query of their live turn: no remount, no jump.
-  const [kept, setKept] = useState<Record<string, { key: string; query: string | null }>>({})
+  // Saved turns keep the key of their live turn: no remount, no jump.
+  const [kept, setKept] = useState<Record<string, string>>({})
   const inputRef = useRef<HTMLTextAreaElement>(null)
   // The thread scrolls with the sheet; the composer stays pinned to its bottom edge.
   const { scrollElement: scroller } = useShell()
@@ -123,7 +131,7 @@ export function AskPage() {
   }, [])
 
   const onResult = (turn: AskTurn, live: LiveTurn, request: AskRequest) => {
-    setKept((current) => ({ ...current, [turn.id]: { key: live.key, query: live.query } }))
+    setKept((current) => ({ ...current, [turn.id]: live.key }))
     const tools = learnedTools(scope, request, turn)
     if (tools !== undefined) setLearned((current) => ({ ...current, [workspace.id]: tools }))
     const id = turn.conversation_id
@@ -201,6 +209,7 @@ export function AskPage() {
     const question = text.trim()
     if (!question || live.busy) return
     const fresh = options.fresh || !conversationId
+    if (fresh && !options.scope && unresolvedProject !== null) return
     const target = options.scope ?? scope
     if (fresh && conversationId) {
       ownNavigation.current = true
@@ -235,7 +244,7 @@ export function AskPage() {
   const handed = params.get('q')
   const handledHanded = useRef<string | null>(null)
   useEffect(() => {
-    if (!handed || (params.get('project') && !projects)) return
+    if (!handed || projectLoading) return
     // After mounting has settled, so that a remount does not stop the question.
     const timer = window.setTimeout(() => {
       if (handledHanded.current === handed) return
@@ -243,17 +252,18 @@ export function AskPage() {
       const next = new URLSearchParams(params)
       next.delete('q')
       setParams(next, { replace: true })
-      ask(handed, { fresh: true })
+      if (unresolvedProject !== null) setDraft(handed)
+      else ask(handed, { fresh: true })
     })
     return () => window.clearTimeout(timer)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [handed, projects])
+  }, [handed, projectLoading, projects, unresolvedProject])
 
   const turns = conversationId ? (conversation.data?.turns ?? []) : []
   const views: TurnView[] = turns.map((turn) => ({
-    key: kept[turn.id]?.key ?? turn.id,
+    key: kept[turn.id] ?? turn.id,
     question: turn.question,
-    query: kept[turn.id]?.query ?? null,
+    query: kept[turn.id] ? (turn.query ?? null) : null,
     phase: 'done',
     text: turn.answer ?? '',
     sources: turn.sources,
@@ -287,7 +297,11 @@ export function AskPage() {
     if (!keepHistory) setHistoryOpen(false)
     setDraft('')
     // Outside a transition: the composer that takes the keyboard is the new one.
-    void navigate(`${paths.ask(workspace.slug)}?${scopeParams(new URLSearchParams(), scope)}`, {
+    const next =
+      !conversationId && unresolvedProject !== null
+        ? new URLSearchParams({ project: unresolvedProject })
+        : scopeParams(new URLSearchParams(), scope)
+    void navigate(`${paths.ask(workspace.slug)}?${next}`, {
       flushSync: true,
     })
     focusComposer()
@@ -457,6 +471,7 @@ export function AskPage() {
                 onSubmit={() => ask(draft)}
                 onStop={live.stop}
                 busy={live.busy}
+                scopeState={scopeState}
                 onEditLast={lastQuestion ? () => setDraft(lastQuestion) : undefined}
                 sourcesOnly={sourcesOnly}
                 onSourcesOnly={setSourcesOnly}
@@ -467,6 +482,7 @@ export function AskPage() {
                   <ScopeMenu
                     scope={scope}
                     locked={Boolean(conversationId)}
+                    unresolved={scopeState !== undefined}
                     workspaceName={workspaceName}
                     workspaceIcon={workspace.icon}
                     projects={projects ?? []}

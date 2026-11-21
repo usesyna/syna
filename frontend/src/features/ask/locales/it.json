@@ -48,6 +48,8 @@
     "change": "Cerca in: {{name}}. Cambia",
     "workspace": "Tutto {{name}}",
     "projects": "Un progetto",
+    "loading": "Caricamento del progetto richiesto…",
+    "unavailable": "Il progetto richiesto non è disponibile. Scegli dove cercare.",
     "all": "Tutti i miei spazi",
     "locked": "Una conversazione continua a cercare dove è iniziata. Fai una nuova domanda per cercare altrove."
   },

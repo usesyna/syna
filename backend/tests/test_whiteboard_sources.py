@@ -93,10 +93,6 @@ async def test_the_sources_of_an_answer_name_the_whiteboard(
     saved = await world.viewer.client.get(f"/ask/conversations/{turn['conversation_id']}")
     [source] = saved.json()["turns"][-1]["sources"]
     assert is_the_board(source, board)
-    suggestions = await world.viewer.client.get(f"/projects/{world.general}/ask/suggestions")
-    assert suggestions.status_code == 200, suggestions.text
-    [suggestion] = [s for s in suggestions.json()["items"] if s["item_id"] == board["mirror"]]
-    assert is_the_board(suggestion, board)
 
 
 async def test_the_agent_server_names_the_whiteboard(
