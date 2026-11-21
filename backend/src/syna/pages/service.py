@@ -1451,6 +1451,7 @@ class AgentRevision:
     label: str | None
     title: str | None = None
     renamed_by_id: uuid.UUID | None = None
+    expected_title: str | None = None
 
 
 async def _add_revision(
@@ -1566,12 +1567,15 @@ async def store_content(
 
     version = page.version + 1
     content_author_id = editor_id if content_author_known else None
-    title = (
-        page.title
-        if agent_revision is None or agent_revision.title is None
-        else agent_revision.title
-    )
-    renamed_by_id = agent_revision.renamed_by_id if agent_revision is not None else None
+    title = page.title
+    renamed_by_id = None
+    if (
+        agent_revision is not None
+        and agent_revision.title is not None
+        and agent_revision.expected_title == page.title
+    ):
+        title = agent_revision.title
+        renamed_by_id = agent_revision.renamed_by_id
     await session.execute(
         update(Page)
         .where(Page.id == page_id)

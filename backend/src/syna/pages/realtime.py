@@ -833,6 +833,10 @@ class RoomManager:
                         raise VersionConflict(room.version)
                     if authorize is not None:
                         await authorize()
+                    if agent_revision is not None and agent_revision.title is not None:
+                        # Keep the first title observed under the page lock across store retries.
+                        title = await session.scalar(select(Page.title).where(Page.id == page_id))
+                        agent_revision = replace(agent_revision, expected_title=title)
                     if not room.apply_measured(change):
                         return room.version
                     room.note_editor(editor_id)

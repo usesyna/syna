@@ -1410,7 +1410,7 @@ async def test_restore_revision_block_keeps_newer_content(
 @pytest.mark.parametrize(
     ("columns_moved", "intro_deleted"), [(False, True), (False, False), (True, True)]
 )
-async def test_restore_uses_column_group_as_a_sibling_only_for_deleted_blocks(
+async def test_restore_near_a_column_group(
     world: World, db: AsyncSession, columns_moved: bool, intro_deleted: bool
 ) -> None:
     page = await create(world.editor, world.general, "Release")
@@ -1445,7 +1445,9 @@ async def test_restore_uses_column_group_as_a_sibling_only_for_deleted_blocks(
         expected = "Launch\nLeft\nRight\nIntro\nLater addition\nFollowing block\nBudget"
     if not intro_deleted:
         current.insert(1, revision_block("intro", "Intro moved and edited"))
-        expected = "Launch\nIntro\nLeft\nRight\nLater addition\nFollowing block\nBudget"
+        expected = (
+            "Launch\nIntro moved and edited\nLeft\nRight\nLater addition\nFollowing block\nBudget"
+        )
     await store_revision_blocks(db, world.editor, page, *current)
 
     restored = await editor.post(
@@ -1453,8 +1455,58 @@ async def test_restore_uses_column_group_as_a_sibling_only_for_deleted_blocks(
         json={"block_id": "intro", "base_version": 2},
     )
 
-    assert restored.status_code == 204, restored.text
+    if intro_deleted:
+        assert restored.status_code == 204, restored.text
+    else:
+        assert restored.status_code == 409, restored.text
+        assert restored.json()["code"] == "page.revision_block_position"
     assert (await editor.get(f"{url}/content")).json()["text"] == expected
+
+
+async def test_restore_rejects_a_block_moved_across_column_groups(
+    world: World, db: AsyncSession
+) -> None:
+    page = await create(world.editor, world.general, "Plan")
+    editor = world.editor.client
+    url = f"/pages/{page['id']}"
+    columns = [
+        {
+            "type": document.COLUMN_LIST,
+            "attrs": {"id": f"group-{group}"},
+            "content": [
+                {
+                    "type": document.COLUMN,
+                    "attrs": {"id": f"column-{group}-{side}", "width": 1},
+                    "content": [revision_block(f"text-{group}-{side}", f"{group} {side}")],
+                }
+                for side in ("left", "right")
+            ],
+        }
+        for group in ("first", "second")
+    ]
+    await store_revision_blocks(db, world.editor, page, *columns, revision_block("p", "Before"))
+    saved = (await editor.post(f"{url}/revisions", json={})).json()
+    await store_revision_blocks(db, world.editor, page, revision_block("p", "After"), *columns)
+    current = (await editor.get(f"{url}/content")).json()
+
+    comparison = await editor.get(
+        f"{url}/revision-comparison", params={"from_revision_id": saved["id"]}
+    )
+    assert comparison.status_code == 200, comparison.text
+    result = comparison.json()
+    row = next(row for row in result["rows"] if row["id"] == "p")
+    assert row["kind"] == "changed"
+    assert row["moved"]
+    assert not row["can_restore"]
+    assert all(row["kind"] == "same" for row in result["rows"] if row["id"] != "p")
+
+    response = await editor.post(
+        f"{url}/revisions/{saved['id']}/restore-block",
+        json={"block_id": "p", "base_version": result["current_version"]},
+    )
+    assert response.status_code == 409, response.text
+    assert response.json()["code"] == "page.revision_block_position"
+    assert (await editor.get(f"{url}/content")).json() == current
 
 
 async def test_restore_block_inserts_at_parent_start_when_it_had_no_previous_sibling(
@@ -1590,13 +1642,15 @@ async def test_restore_inserts_a_deleted_block_after_its_nearest_surviving_previ
     assert after["current_version"] == before["current_version"] + 1
 
 
-async def test_restore_rejects_moving_the_only_block_out_of_a_column(
+async def test_restore_rejects_a_block_moved_into_a_column_but_allows_its_child(
     world: World, db: AsyncSession
 ) -> None:
     page = await create(world.editor, world.general, "Plan")
     url = f"/pages/{page['id']}"
     editor = world.editor.client
     a = revision_block("a", "A")
+    child = revision_block("child", "Original child")
+    a["content"].append({"type": "blockGroup", "content": [child]})
     left = {
         "type": document.COLUMN,
         "attrs": {"id": "left", "width": 1},
@@ -1616,7 +1670,11 @@ async def test_restore_rejects_moving_the_only_block_out_of_a_column(
     }
     await store_revision_blocks(db, world.editor, page, a, columns)
     saved = (await editor.post(f"{url}/revisions", json={})).json()
-    left["content"] = [a]
+    moved = revision_block("a", "Edited A")
+    moved["content"].append(
+        {"type": "blockGroup", "content": [revision_block("child", "Edited child")]}
+    )
+    left["content"] = [moved]
     await store_revision_blocks(db, world.editor, page, columns)
     current = (await editor.get(f"{url}/content")).json()
 
@@ -1625,17 +1683,27 @@ async def test_restore_rejects_moving_the_only_block_out_of_a_column(
     )
     assert comparison.status_code == 200, comparison.text
     result = comparison.json()
-    row = next(row for row in result["rows"] if row["id"] == "a")
-    assert row["moved"]
-    assert not row["can_restore"]
+    rows = {row["id"]: row for row in result["rows"]}
+    assert rows["a"]["moved"]
+    assert not rows["a"]["can_restore"]
+    assert not rows["child"]["moved"]
+    assert rows["child"]["can_restore"]
 
+    restore_url = f"{url}/revisions/{saved['id']}/restore-block"
     response = await editor.post(
-        f"{url}/revisions/{saved['id']}/restore-block",
+        restore_url,
         json={"block_id": "a", "base_version": result["current_version"]},
     )
     assert response.status_code == 409, response.text
-    assert current["text"] == "A\nB"
+    assert response.json()["code"] == "page.revision_block_position"
+    assert current["text"] == "Edited A\nEdited child\nB"
     assert (await editor.get(f"{url}/content")).json() == current
+
+    response = await editor.post(
+        restore_url, json={"block_id": "child", "base_version": result["current_version"]}
+    )
+    assert response.status_code == 204, response.text
+    assert (await editor.get(f"{url}/content")).json()["text"] == "Edited A\nOriginal child\nB"
 
 
 @pytest.mark.parametrize("owner_present", [True, False])
@@ -1713,7 +1781,39 @@ async def test_restore_replaces_a_changed_body_in_place_after_a_new_preceding_bl
     assert content["content"]["content"][0]["content"] == [x, a, b]
 
 
-async def test_comparison_hides_noop_restore_when_a_preceding_heading_was_deleted(
+async def test_restore_replaces_a_heading_level_in_place(world: World, db: AsyncSession) -> None:
+    page = await create(world.editor, world.general, "Plan")
+    url = f"/pages/{page['id']}"
+    editor = world.editor.client
+    title = revision_block("title", "Title", kind="heading", level=1)
+    section = revision_block("section", "Section", kind="heading", level=2)
+    paragraph = revision_block("p", "Body")
+    await store_revision_blocks(db, world.editor, page, title, section, paragraph)
+    saved = (await editor.post(f"{url}/revisions", json={})).json()
+    updated_section = revision_block("section", "Section", kind="heading", level=1)
+    await store_revision_blocks(db, world.editor, page, title, updated_section, paragraph)
+
+    comparison = await editor.get(
+        f"{url}/revision-comparison", params={"from_revision_id": saved["id"]}
+    )
+    assert comparison.status_code == 200, comparison.text
+    result = comparison.json()
+    rows = {row["id"]: row for row in result["rows"]}
+    assert rows["section"]["kind"] == "changed"
+    assert not rows["section"]["moved"]
+    assert rows["section"]["can_restore"]
+    assert rows["p"]["kind"] == "same"
+
+    response = await editor.post(
+        f"{url}/revisions/{saved['id']}/restore-block",
+        json={"block_id": "section", "base_version": result["current_version"]},
+    )
+    assert response.status_code == 204, response.text
+    content = (await editor.get(f"{url}/content")).json()
+    assert content["content"]["content"][0]["content"] == [title, section, paragraph]
+
+
+async def test_comparison_keeps_a_block_stationary_when_a_preceding_heading_was_deleted(
     world: World, db: AsyncSession
 ) -> None:
     page = await create(world.editor, world.general, "Plan")
@@ -1730,7 +1830,8 @@ async def test_comparison_hides_noop_restore_when_a_preceding_heading_was_delete
     assert comparison.status_code == 200, comparison.text
     result = comparison.json()
     row = next(row for row in result["rows"] if row["id"] == "a")
-    assert row["moved"]
+    assert row["kind"] == "same"
+    assert not row["moved"]
     assert row["before"] == row["after"]
     assert not row["can_restore"]
 

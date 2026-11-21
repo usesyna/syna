@@ -12,6 +12,7 @@ from syna.pages import document
 from syna.pages.schemas import RevisionBlockChange, RevisionBlockPreview, RevisionChangeAuthor
 
 type Path = tuple[tuple[str, str | int], ...]
+type SiblingKey = tuple[str, str]
 type Checkpoint = tuple[int, bytes, RevisionChangeAuthor]
 type Parent = XmlElement | XmlFragment
 
@@ -24,63 +25,63 @@ class Block:
     body: XmlElement
     path: Path
     index: int
-    id: str
-    headings: tuple[str, ...]
 
     @property
     def living(self) -> bool:
         return self.body.tag == document.LIVING_BLOCK
-
-    @property
-    def location(self) -> tuple[Path, tuple[str, ...]]:
-        return self.path, self.headings
 
 
 @dataclass
 class Layout:
     blocks: dict[str, Block]
     parents: dict[Path, Parent]
+    siblings: dict[SiblingKey, Path]
+
+
+def _parent_identity(path: Path) -> Path:
+    # An anonymous group is identified by its nearest ancestor with an ID.
+    for index in range(len(path) - 1, -1, -1):
+        if isinstance(path[index][1], str):
+            return path[index:]
+    return path
 
 
 def _layout(doc: Doc) -> Layout:
     blocks: dict[str, Block] = {}
     parents: dict[Path, Parent] = {}
+    siblings: dict[SiblingKey, Path] = {}
 
-    def visit(parent: Parent, path: Path, inherited: tuple[str, ...]) -> None:
+    def visit(parent: Parent, path: Path) -> None:
         parents[path] = parent
+        identity = _parent_identity(path)
         positions: dict[str, int] = defaultdict(int)
-        headings: list[tuple[str, int]] = []
         for index, child in enumerate(parent.children):
             if not isinstance(child, XmlElement):
                 continue
             position = positions[child.tag]
             positions[child.tag] += 1
-            block_id = child.attributes.get("id")
-            key = block_id if isinstance(block_id, str) and block_id else position
+            sibling = _sibling_key(child)
+            if sibling is not None:
+                siblings.setdefault(sibling, identity)
+            key = sibling[1] if sibling is not None else position
             child_path = (*path, (child.tag, key))
-            section = (*inherited, *(heading for heading, _ in headings))
             if child.tag != "blockContainer":
-                visit(child, child_path, section)
+                visit(child, child_path)
                 continue
             body = _block_body(child)
             if body is None:
                 continue
             if isinstance(key, str):
-                if (level := _heading(body)) is not None:
-                    _trim_headings(headings, level)
-                    section = (*inherited, *(heading for heading, _ in headings))
-                    headings.append((key, level))
-                blocks.setdefault(key, Block(child, body, path, index, key, section))
+                blocks.setdefault(key, Block(child, body, path, index))
             if body.tag == document.LIVING_BLOCK:
                 continue
             # A block's body is independent of its nested blocks.
             for group in child.children:
                 if isinstance(group, XmlElement) and group.tag == "blockGroup":
-                    nested_section = (*inherited, *(heading for heading, _ in headings))
-                    visit(group, (*child_path, ("blockGroup", 0)), nested_section)
+                    visit(group, (*child_path, ("blockGroup", 0)))
 
-    visit(doc.get(document.FRAGMENT, type=XmlFragment), (), ())
-    return Layout(blocks, parents)
+    visit(doc.get(document.FRAGMENT, type=XmlFragment), ())
+    return Layout(blocks, parents, siblings)
 
 
 def _body(block: Block) -> document.Json:
@@ -125,21 +126,7 @@ def _preview(block: Block | None) -> RevisionBlockPreview | None:
     )
 
 
-def _heading(body: XmlElement) -> int | None:
-    if body.tag != "heading":
-        return None
-    try:
-        return int(body.attributes.get("level") or 1)
-    except (TypeError, ValueError):
-        return 1
-
-
-def _trim_headings(headings: list[tuple[str, int]], level: int) -> None:
-    while headings and headings[-1][1] >= level:
-        headings.pop()
-
-
-def _stable_siblings(old: list[str], new: list[str]) -> Iterator[str]:
+def _stable_siblings(old: list[SiblingKey], new: list[SiblingKey]) -> Iterator[SiblingKey]:
     """Find a longest increasing subsequence of the old positions in the new order."""
     positions = {key: index for index, key in enumerate(old)}
     tails: list[int] = []
@@ -159,25 +146,28 @@ def _stable_siblings(old: list[str], new: list[str]) -> Iterator[str]:
         position = previous[position]
 
 
-def _moved(before: dict[str, Block], after: dict[str, Block]) -> set[str]:
-    shared = {
-        key
-        for key in before.keys() & after.keys()
-        if not before[key].living and not after[key].living
-    }
-    moved = {key for key in shared if before[key].location != after[key].location}
-    # Compare the order of surviving siblings in each section. Insertions, removals
-    # and blocks that changed sections do not shift the surviving blocks' positions.
+def _moved(before: Layout, after: Layout) -> set[str]:
+    shared = before.siblings.keys() & after.siblings.keys()
+    moved = {key for key in shared if before.siblings[key] != after.siblings[key]}
+    # Compare all surviving siblings under each parent, including structural nodes.
     stationary = shared - moved
-    groups: dict[tuple[Path, tuple[str, ...]], tuple[list[str], list[str]]] = {}
-    for side, blocks in enumerate((before, after)):
-        for key, block in blocks.items():
+    groups: dict[Path, tuple[list[SiblingKey], list[SiblingKey]]] = {}
+    for side, layout in enumerate((before, after)):
+        for key, parent in layout.siblings.items():
             if key in stationary:
-                groups.setdefault(block.location, ([], []))[side].append(key)
+                groups.setdefault(parent, ([], []))[side].append(key)
     for old, new in groups.values():
         if old != new:
             moved.update(set(old).difference(_stable_siblings(old, new)))
-    return moved
+    return {
+        key
+        for tag, key in moved
+        if tag == "blockContainer"
+        and (left := before.blocks.get(key)) is not None
+        and (right := after.blocks.get(key)) is not None
+        and not left.living
+        and not right.living
+    }
 
 
 def _ordered_ids(before: dict[str, Block], after: dict[str, Block]) -> Iterator[str]:
@@ -209,7 +199,7 @@ def compare(
     old_layout = _layout(document.load(old_state))
     new_layout = _layout(document.load(new_state))
     old, new = old_layout.blocks, new_layout.blocks
-    moved = _moved(old, new)
+    moved = _moved(old_layout, new_layout)
     body_changes: set[str] = set()
     authors: dict[str, RevisionChangeAuthor] = {}
     for block_id in old.keys() | new.keys():
@@ -223,26 +213,26 @@ def compare(
     unknown = RevisionChangeAuthor(name=None, agent=None, at=final_author.at)
     # A skipped transition could supersede any earlier attribution.
     if changes and len(history) <= MAX_COMPARISON_CHECKPOINTS:
-        previous, previous_version = old, old_version
+        previous, previous_version = old_layout, old_version
 
-        def attribute(blocks: dict[str, Block], version: int, author: RevisionChangeAuthor) -> None:
+        def attribute(layout: Layout, version: int, author: RevisionChangeAuthor) -> None:
             nonlocal previous, previous_version
             if version != previous_version + 1:
                 # A missing version may contain edits the viewer cannot compare.
                 author = RevisionChangeAuthor(name=None, agent=None, at=author.at)
             if moved:
-                for key in moved & _moved(previous, blocks):
+                for key in moved & _moved(previous, layout):
                     authors[key] = author
             for key in body_changes:
-                if _value(previous.get(key)) != _value(blocks.get(key)):
+                if _value(previous.blocks.get(key)) != _value(layout.blocks.get(key)):
                     authors[key] = author
-            previous, previous_version = blocks, version
+            previous, previous_version = layout, version
 
         for version, state, author in history:
-            blocks = new if version == new_version else _layout(document.load(state)).blocks
-            attribute(blocks, version, author)
+            layout = new_layout if version == new_version else _layout(document.load(state))
+            attribute(layout, version, author)
         if previous_version < new_version:
-            attribute(new, new_version, final_author)
+            attribute(new_layout, new_version, final_author)
 
     before, after = (new, old) if reverse else (old, new)
     placement = RestorePlacement(old_layout, new_layout) if can_restore and not reverse else None
@@ -276,7 +266,7 @@ def _block_body(container: XmlElement) -> XmlElement | None:
     return None
 
 
-def _sibling_key(node: XmlElement | XmlText) -> tuple[str, str] | None:
+def _sibling_key(node: XmlElement | XmlText) -> SiblingKey | None:
     if isinstance(node, XmlElement) and isinstance(key := node.attributes.get("id"), str) and key:
         return node.tag, key
     return None
@@ -356,7 +346,7 @@ def restore(doc: Doc, state: bytes, block_id: str) -> bool:
         raise ApiError(409, "page.revision_block_unavailable", "This block cannot be restored.")
     body = _body(source)
     changed = target is None or _body(target) != body
-    moved = changed and target is not None and block_id in _moved(before.blocks, after.blocks)
+    moved = changed and target is not None and block_id in _moved(before, after)
     plan = RestorePlacement(before, after).plan(source, target, moved=moved, changed=changed)
     if plan is None:
         if not changed:

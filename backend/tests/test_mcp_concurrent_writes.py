@@ -18,7 +18,7 @@ from syna.db import SessionLocal
 from syna.mcp import tools as pages_tools
 from syna.messaging import messages
 from syna.messaging.models import Message
-from syna.pages import document
+from syna.pages import document, realtime
 from syna.pages import service as pages_service
 from syna.pages.models import Page
 from syna.pages.realtime import rooms
@@ -210,10 +210,17 @@ async def test_page_update_response_matches_its_own_committed_version(
     )
 
 
-@pytest.mark.parametrize("title", [None, "New plan"])
+@pytest.mark.parametrize(
+    ("title", "intervening_title"), [(None, None), ("New plan", None), ("New plan", "Newer title")]
+)
 @pytest.mark.parametrize("browser_edit", [False, True])
 async def test_retry_keeps_the_checkpoint_with_unknown_attribution(
-    api: Api, world: World, monkeypatch: pytest.MonkeyPatch, title: str | None, browser_edit: bool
+    api: Api,
+    world: World,
+    monkeypatch: pytest.MonkeyPatch,
+    title: str | None,
+    intervening_title: str | None,
+    browser_edit: bool,
 ) -> None:
     _, token = await api.token(world.editor)
     async with connect(token["token"]) as client:
@@ -223,7 +230,8 @@ async def test_retry_keeps_the_checkpoint_with_unknown_attribution(
             )
         ).data["page"]
         page_id = uuid.UUID(page["id"])
-        revisions_url = f"/pages/{page_id}/revisions"
+        url = f"/pages/{page_id}"
+        revisions_url = f"{url}/revisions"
         editor = world.editor.client
         [original] = (await editor.get(revisions_url)).json()
         store_content = pages_service.store_content
@@ -238,6 +246,7 @@ async def test_retry_keeps_the_checkpoint_with_unknown_attribution(
             return version
 
         monkeypatch.setattr(pages_service, "store_content", fail_once)
+        monkeypatch.setattr(realtime, "SAVE_DEBOUNCE_SECONDS", 120)
         async with rooms.open(page_id) as room:
             result = await call(
                 client,
@@ -248,8 +257,14 @@ async def test_retry_keeps_the_checkpoint_with_unknown_attribution(
                 title=title,
             )
             assert result.is_error
+            assert failed
+            assert room.dirty
             assert (await editor.get(revisions_url)).json() == [original]
-            assert (await editor.get(f"/pages/{page_id}")).json()["title"] == "Plan"
+            assert (await editor.get(url)).json()["title"] == "Plan"
+
+            if intervening_title is not None:
+                renamed = await world.owner.client.patch(url, json={"title": intervening_title})
+                assert renamed.status_code == 200, renamed.text
 
             if browser_edit:
                 document.append_content(room.doc, document.from_text("Browser edit"))
@@ -259,10 +274,11 @@ async def test_retry_keeps_the_checkpoint_with_unknown_attribution(
     saved, _ = (await editor.get(revisions_url)).json()
     detail = (await editor.get(f"{revisions_url}/{saved['id']}")).json()
     additions = ["Agent edit", *(["Browser edit"] if browser_edit else [])]
+    expected_title = intervening_title or title or "Plan"
     assert saved["agent"] is None
-    assert detail["title"] == (title or "Plan")
+    assert saved["title"] == detail["title"] == expected_title
     assert detail["text"].splitlines() == ["Start.", *additions]
-    assert (await editor.get(f"/pages/{page_id}")).json()["title"] == (title or "Plan")
+    assert (await editor.get(url)).json()["title"] == expected_title
     for target in [{}, {"to_revision_id": saved["id"]}]:
         comparison = await editor.get(
             f"/pages/{page_id}/revision-comparison",
