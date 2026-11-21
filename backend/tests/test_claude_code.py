@@ -26,7 +26,7 @@ from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 from syna.auth import service as auth_service
 from syna.auth.models import PersonalAccessToken
 from syna.claude_code import artifacts, hook_client, install_client
-from syna.claude_code.models import ClaudeCodeBinding, ClaudeCodeInstall
+from syna.claude_code.models import ClaudeCodeBinding, ClaudeCodeInstall, ClaudeCodeTaskReport
 from syna.config import get_settings
 from syna.databases.models import DatabaseRow
 from syna.db import engine
@@ -86,9 +86,9 @@ def credential(api, token):
     return api.client(headers={"Authorization": f"Bearer {token.strip()}"})
 
 
-async def confirm(api, token, installation_id=None):
+async def confirm(api, token, installation_id=None, *, step="confirm"):
     return await api.client().post(
-        f"{PREFIX}/install/confirm",
+        f"{PREFIX}/install/{step}",
         json={"token": token.strip(), "installation_id": str(installation_id or uuid4())},
     )
 
@@ -297,7 +297,9 @@ async def test_credential_download_uses_the_effective_origin(api: Api, world: Wo
     assert (await redeem(actor, grant, file)).status_code == 404
 
 
-async def test_confirmation_retires_only_the_same_owners_installation(api: Api, world: World):
+async def test_finalization_retires_only_older_credentials_for_the_same_checkout(
+    api: Api, world: World
+):
     actor = world.editor
     old_grant = await prepare(actor, world.general, ["save"])
     old_id = uuid4()
@@ -315,6 +317,7 @@ async def test_confirmation_retires_only_the_same_owners_installation(api: Api, 
         assert b"syna-claude.py install" in archive.read("README.txt")
         new_token = archive.read("token").decode()
     assert (await credential(api, new_token).get(hook)).status_code == 401
+    assert (await confirm(api, new_token, old_id, step="finalize")).status_code == 404
     assert (await confirm(api, new_token, old_id)).status_code == 204
     assert (await confirm(api, new_token, old_id)).status_code == 204
     reused = await confirm(api, new_token, uuid4())
@@ -323,8 +326,15 @@ async def test_confirmation_retires_only_the_same_owners_installation(api: Api, 
     assert "Download a fresh bundle" in reused.json()["detail"]
     assert (await confirm(api, interrupted.text, old_id)).status_code == 404
     assert (await credential(api, interrupted.text).get(hook)).status_code == 401
+    assert (await credential(api, old.text).get(hook)).status_code == 403
+    assert (await confirm(api, new_token, uuid4(), step="finalize")).status_code == 409
+    newer = await redeem_confirmed(
+        api, actor, await prepare(actor, world.general, ["context"]), old_id
+    )
+    for _ in range(2):
+        assert (await confirm(api, new_token, old_id, step="finalize")).status_code == 204
     assert (await credential(api, old.text).get(hook)).status_code == 401
-    for token in (new_token, other.text, foreign.text):
+    for token in (new_token, newer.text, other.text, foreign.text):
         assert (await credential(api, token).get(hook)).status_code == 200
 
 
@@ -687,7 +697,14 @@ def test_first_install_can_retry_a_lost_confirmation(tmp_path, monkeypatch):
     confirmations = []
 
     @contextmanager
-    def post(_, body):
+    def post(url, body):
+        if url.endswith("/finalize"):
+            assert config.exists()
+            assert mcp.exists()
+            assert (private / "token").read_text() == "token\n"
+            assert body == confirmations[-1]
+            yield SimpleNamespace(status=204)
+            return
         assert not config.exists()
         assert not mcp.exists()
         assert not (private / "token").exists()
@@ -765,6 +782,84 @@ async def test_expired_retry_leaves_existing_install_working(api, world, db, tmp
     assert (await credential(api, old_token).get(f"{PREFIX}/hooks/context")).status_code == 200
 
 
+async def test_replacement_retires_old_token_only_after_publication(
+    api: Api, world: World, tmp_path, monkeypatch
+):
+    home, repo = (tmp_path / name for name in ("home", "repo"))
+    home.mkdir()
+    repo.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.chdir(repo)
+    monkeypatch.setattr(get_settings(), "public_base_url", "https://syna.example")
+    config = repo / ".claude/settings.local.json"
+    mcp = repo / ".mcp.json"
+    actor = world.editor
+    hook = f"{PREFIX}/hooks/context"
+
+    async def download():
+        grant = await prepare(actor, world.general, ["context"])
+        token = await redeem(actor, grant)
+        assert token.status_code == 200, token.text
+        binding = grant.json()["binding_id"]
+        return install_entries(binding, token.text), token.text, binding
+
+    replace = os.replace
+    post = install_client.post
+
+    def fail_settings(source, destination, **kwargs):
+        if destination == config.name:
+            raise OSError("settings rename failed")
+        replace(source, destination, **kwargs)
+
+    async with serve_app(app) as server:
+        url = server.replace("ws:", "http:") + f"/api/v1{PREFIX}/install/confirm"
+        entries, old_token, old_binding = await download()
+        await asyncio.to_thread(install_client.install, entries, url, "repository")
+        old_private = home / ".claude/syna" / old_binding
+        originals = {
+            path: path.read_bytes()
+            for path in (config, mcp, old_private / "token", old_private / "syna-claude.py")
+        }
+        entries, new_token, new_binding = await download()
+        with monkeypatch.context() as patch:
+            patch.setattr(os, "replace", fail_settings)
+            with pytest.raises(OSError, match="settings rename failed"):
+                await asyncio.to_thread(install_client.install, entries, url, "repository")
+        assert all(path.read_bytes() == content for path, content in originals.items())
+        assert (await credential(api, old_token).get(hook)).status_code == 200
+        assert (await credential(api, new_token).get(hook)).status_code == 200
+
+        def fail_finalization(target, body):
+            if target.endswith("/finalize"):
+                assert new_binding in config.read_text()
+                assert new_binding in mcp.read_text()
+                raise ConnectionResetError("finalization request failed")
+            return post(target, body)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(install_client, "post", fail_finalization)
+            await asyncio.to_thread(install_client.install, entries, url, "repository")
+        assert (await credential(api, old_token).get(hook)).status_code == 200
+        assert (await credential(api, new_token).get(hook)).status_code == 200
+
+        def fail_next_confirmation(target, body):
+            if target.endswith("/confirm"):
+                raise ConnectionResetError("confirmation request failed")
+            assert body["token"] == new_token.strip()
+            return post(target, body)
+
+        entries, pending, _ = await download()
+        with monkeypatch.context() as patch:
+            patch.setattr(install_client, "post", fail_next_confirmation)
+            with pytest.raises(ConnectionResetError, match="confirmation request failed"):
+                await asyncio.to_thread(install_client.install, entries, url, "repository")
+        assert new_binding in config.read_text()
+        assert new_binding in mcp.read_text()
+        assert (await credential(api, old_token).get(hook)).status_code == 401
+        assert (await credential(api, new_token).get(hook)).status_code == 200
+        assert (await credential(api, pending).get(hook)).status_code == 401
+
+
 @pytest.mark.parametrize("kind", ["mcp", "settings"])
 def test_installer_refuses_configuration_destinations_outside_the_checkout(
     tmp_path, monkeypatch, kind
@@ -788,7 +883,7 @@ async def test_checkout_identity_and_interrupted_replacement(
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.chdir(repo)
     url = "http://localhost/confirm"
-    confirmations = []
+    requests = []
 
     class Confirmation:
         status = 204
@@ -799,8 +894,8 @@ async def test_checkout_identity_and_interrupted_replacement(
         def __exit__(self, *_):
             pass
 
-    def post(_, body):
-        confirmations.append(body)
+    def post(url, body):
+        requests.append((url.rsplit("/", 1)[-1], body))
         if stop_before_confirmation:
             raise KeyboardInterrupt
         return Confirmation()
@@ -825,26 +920,28 @@ async def test_checkout_identity_and_interrupted_replacement(
             install_client.install(entries, url, "repository")
         return token.text
 
-    async def confirm_latest():
-        response = await api.client().post(f"{PREFIX}/install/confirm", json=confirmations[-1])
-        assert response.status_code == 204, response.text
+    async def send_requests():
+        for step, body in requests:
+            response = await api.client().post(f"{PREFIX}/install/{step}", json=body)
+            assert response.status_code == 204, response.text
+        requests.clear()
 
     old = await install(["save"])
-    first_id = confirmations[-1]["installation_id"]
-    await confirm_latest()
+    first_id = requests[-1][1]["installation_id"]
+    await send_requests()
     repo.rename(moved)
     repo.mkdir()
     monkeypatch.chdir(repo)
     other = await install(["context"])
-    other_id = confirmations[-1]["installation_id"]
+    other_id = requests[-1][1]["installation_id"]
     assert other_id != first_id
-    await confirm_latest()
+    await send_requests()
 
     # Even a copied configuration must not retire the credential of the moved checkout.
     shutil.copyfile(moved / ".claude/settings.local.json", repo / ".claude/settings.local.json")
     copied = await install(["context"])
-    assert confirmations[-1]["installation_id"] not in {first_id, other_id}
-    await confirm_latest()
+    assert requests[-1][1]["installation_id"] not in {first_id, other_id}
+    await send_requests()
 
     monkeypatch.chdir(moved)
     config = moved / ".claude/settings.local.json"
@@ -859,10 +956,11 @@ async def test_checkout_identity_and_interrupted_replacement(
         )
     ).status_code == 401
     assert (await credential(api, old).get(f"{PREFIX}/hooks/context")).status_code == 403
-    assert confirmations[-1]["installation_id"] == first_id
+    assert requests[-1][1]["installation_id"] == first_id
+    requests.clear()
     replacement = await install(["context"])
-    assert confirmations[-1]["installation_id"] == first_id
-    await confirm_latest()
+    assert requests[-1][1]["installation_id"] == first_id
+    await send_requests()
     for token in (old, interrupted):
         assert (
             await credential(api, token).post(f"{PREFIX}/hooks/finish", json={"session_id": "one"})
@@ -963,7 +1061,7 @@ async def test_task_alerts_are_personal_and_recheck_tracker_access(
     assert notices.json()["unread_count"] == 1
     (notice,) = notices.json()["items"]
     assert notice["kind"] == "claude_code_tasks"
-    assert notice["source"] == {"type": "page", "id": tracker}
+    assert notice["source"]["type"] == "claude_code_task_report"
     assert notice["path"].endswith(f"/pages/{tracker}")
     assert "Update labels" not in notices.text
 
@@ -995,7 +1093,87 @@ async def test_task_alerts_are_personal_and_recheck_tracker_access(
     assert hidden.json()["unread_count"] == 0
     assert await replayed(streams, world.viewer, cursor, db) == []
     still_visible = await world.admin.client.get("/notifications")
-    assert [item["source"]["id"] for item in still_visible.json()["items"]] == [tracker]
+    assert [item["source"] for item in still_visible.json()["items"]] == [notice["source"]]
+
+
+async def test_task_alerts_follow_access_to_each_reported_batch(
+    api: Api, world: World, db, streams: Streams
+):
+    actor = world.editor
+    viewer = world.viewer.client
+    channel = await create_channel(actor, world.general, "task-alerts", level_rank=0)
+    grant = await prepare(actor, world.general, ["tasks"], level_rank=0, channel_id=channel["id"])
+    token = await redeem_confirmed(api, actor, grant)
+    cursor = await cursor_of(streams, world.viewer, db)
+    for session, tasks in (
+        ("batch", ["Update labels", "Review links"]),
+        ("unrelated", ["Check spelling"]),
+    ):
+        response = await credential(api, token.text).post(
+            f"{PREFIX}/hooks/tasks", json={"session_id": session, "tasks": tasks}
+        )
+        assert response.status_code == 204, response.text
+
+    rows = {
+        row.title: row
+        for row in await db.scalars(
+            select(Page).where(
+                Page.title.in_(
+                    (
+                        "Update labels",
+                        "Review links",
+                        "Check spelling",
+                    )
+                )
+            )
+        )
+    }
+    tracker = rows["Update labels"].parent_id
+    reports = {
+        frozenset(report.row_ids): str(report.id)
+        for report in await db.scalars(
+            select(ClaudeCodeTaskReport).where(ClaudeCodeTaskReport.tracker_id == tracker)
+        )
+    }
+    batch = reports[frozenset({rows["Update labels"].id, rows["Review links"].id})]
+    unrelated = reports[frozenset({rows["Check spelling"].id})]
+
+    async def assert_visible(*report_ids):
+        listed = await viewer.get("/notifications")
+        assert listed.status_code == 200, listed.text
+        assert {item["source"]["id"] for item in listed.json()["items"]} == set(report_ids)
+        assert listed.json()["unread_count"] == len(report_ids)
+        counts = await viewer.get("/notifications/counts")
+        assert counts.status_code == 200, counts.text
+        assert counts.json() == {
+            "total": len(report_ids),
+            "workspaces": [{"workspace_id": world.acme, "unread": len(report_ids)}],
+        }
+        delivered = await replayed(streams, world.viewer, cursor, db)
+        assert {event["data"]["source"]["id"] for event in delivered} == set(report_ids)
+
+    async def restrict(title):
+        response = await world.owner.client.put(
+            f"/pages/{rows[title].id}/level", json={"level_rank": 10}
+        )
+        assert response.status_code == 200, response.text
+
+    await assert_visible(batch, unrelated)
+    await restrict("Update labels")
+    await assert_visible(batch, unrelated)
+    visible = (await viewer.get("/notifications")).json()["items"]
+    notice_id = next(item["id"] for item in visible if item["source"]["id"] == batch)
+    await restrict("Review links")
+    assert (await viewer.get(f"/pages/{tracker}")).status_code == 200
+    assert (
+        await viewer.patch(f"/notifications/{notice_id}", json={"read": True})
+    ).status_code == 404
+    await assert_visible(unrelated)
+    marked = await viewer.post("/notifications/read", json={"page_id": str(tracker)})
+    assert marked.status_code == 200, marked.text
+    assert marked.json() == {"updated": 1}
+    counts = await viewer.get("/notifications/counts")
+    assert counts.json() == {"total": 0, "workspaces": []}
 
 
 async def test_context_filters_facts_favourites_and_open_tasks(api: Api, world: World):

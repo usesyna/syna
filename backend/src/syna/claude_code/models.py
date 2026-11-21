@@ -3,7 +3,7 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, Integer, String, UniqueConstraint, text
+from sqlalchemy import DateTime, ForeignKey, Integer, String, UniqueConstraint, Uuid, text
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -60,3 +60,14 @@ class ClaudeCodeReceipt(Base):
     level_rank: Mapped[int] = mapped_column(Integer)
     key: Mapped[str] = mapped_column(String(64))
     page_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("pages.id", ondelete="SET NULL"))
+
+
+class ClaudeCodeTaskReport(Base):
+    """The tracker and exact batch of rows referred to by a task alert."""
+
+    __tablename__ = "claude_code_task_reports"
+
+    tracker_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("databases.id", ondelete="CASCADE"), index=True
+    )
+    row_ids: Mapped[list[uuid.UUID]] = mapped_column(ARRAY(Uuid()))

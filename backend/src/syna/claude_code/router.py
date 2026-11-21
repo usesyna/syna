@@ -6,7 +6,7 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Path, Request, Response
 from fastapi.responses import JSONResponse
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, tuple_
 
 from syna import events, permissions
 from syna.auth import service as auth_service
@@ -397,17 +397,15 @@ async def exchange_claude_code_install(
     )
 
 
-@router.post("/install/confirm", status_code=204, responses=responses(403, 404, 409))
-async def confirm_claude_code_install(
+async def _lock_install_credential(
     confirmation: ConfirmInstallation, request: Request, session: SessionDep
-) -> Response:
-    """Activate an installed credential and retire the owner's previous credential."""
+) -> tuple[PersonalAccessToken, ClaudeCodeBinding]:
     _require_secure_request(request)
     await _ensure_enabled(session)
     lookup = select(PersonalAccessToken).where(
         PersonalAccessToken.token_hash == hash_token(confirmation.token)
     )
-    # Serialize confirmations for the same owner before locking either credential.
+    # Serialize confirmation and finalization for the owner before locking any tokens.
     owner = await session.scalar(
         select(User.id)
         .where(User.id == lookup.with_only_columns(PersonalAccessToken.user_id).scalar_subquery())
@@ -426,38 +424,47 @@ async def confirm_claude_code_install(
     if row is None:
         raise _gone()
     pat, binding = row
-    installation_id = confirmation.installation_id
-    if binding.installation_id is not None:
-        if binding.installation_id != installation_id:
-            raise ApiError(
-                409,
-                "claude_code.install_already_confirmed",
-                "This installation was already confirmed in another checkout. "
-                "Download a fresh bundle.",
-                headers=_NO_STORE,
-            )
-        return Response(status_code=204, headers=_NO_STORE)
-    if pat.expires_at is None or pat.expires_at <= datetime.now(UTC):
-        raise _gone()
+    if binding.installation_id not in (None, confirmation.installation_id):
+        raise ApiError(
+            409,
+            "claude_code.install_already_confirmed",
+            "This installation was already confirmed in another checkout. Download a fresh bundle.",
+            headers=_NO_STORE,
+        )
+    return pat, binding
 
-    previous = await session.scalar(
-        select(PersonalAccessToken)
+
+def _checkout_credentials(pat, binding, installation_id):
+    return (
+        select(PersonalAccessToken.id)
         .join(ClaudeCodeBinding, ClaudeCodeBinding.token_id == PersonalAccessToken.id)
         .where(
-            PersonalAccessToken.user_id == owner,
+            PersonalAccessToken.user_id == pat.user_id,
             ClaudeCodeBinding.installation_id == installation_id,
             ClaudeCodeBinding.scope == binding.scope,
         )
-        .with_for_update(of=PersonalAccessToken)
     )
-    if previous is not None and previous.created_at > pat.created_at:
+
+
+@router.post("/install/confirm", status_code=204, responses=responses(403, 404, 409))
+async def confirm_claude_code_install(
+    confirmation: ConfirmInstallation, request: Request, session: SessionDep
+) -> Response:
+    """Activate the new credential so the installer can publish its files."""
+    pat, binding = await _lock_install_credential(confirmation, request, session)
+    if binding.installation_id is not None:
+        return Response(status_code=204, headers=_NO_STORE)
+    newer = _checkout_credentials(pat, binding, confirmation.installation_id).where(
+        tuple_(PersonalAccessToken.created_at, PersonalAccessToken.id) > (pat.created_at, pat.id)
+    )
+    if (
+        pat.expires_at is None
+        or await session.scalar(newer.limit(1)) is not None
+        or pat.expires_at <= datetime.now(UTC)
+    ):
         raise _gone()
-    if pat.expires_at <= datetime.now(UTC):
-        raise _gone()
-    events.set_actor(owner, None)
-    if previous is not None:
-        await auth_service.delete_access_token(session, owner, previous.id)
-    binding.installation_id = installation_id
+    events.set_actor(pat.user_id, None)
+    binding.installation_id = confirmation.installation_id
     pat.expires_at = None
     await events.emit(
         session,
@@ -466,6 +473,27 @@ async def confirm_claude_code_install(
         target_type="token",
         target_id=pat.id,
     )
+    await session.commit()
+    return Response(status_code=204, headers=_NO_STORE)
+
+
+@router.post("/install/finalize", status_code=204, responses=responses(403, 404, 409))
+async def finalize_claude_code_install(
+    confirmation: ConfirmInstallation, request: Request, session: SessionDep
+) -> Response:
+    """After publication, retire older credentials of the same checkout."""
+    pat, binding = await _lock_install_credential(confirmation, request, session)
+    if binding.installation_id is None:
+        raise _gone()
+    older = _checkout_credentials(pat, binding, binding.installation_id).where(
+        tuple_(PersonalAccessToken.created_at, PersonalAccessToken.id) < (pat.created_at, pat.id)
+    )
+    events.set_actor(pat.user_id, None)
+    token_ids = await session.scalars(
+        older.order_by(PersonalAccessToken.id).with_for_update(of=PersonalAccessToken)
+    )
+    for token_id in token_ids:
+        await auth_service.delete_access_token(session, pat.user_id, token_id)
     await session.commit()
     return Response(status_code=204, headers=_NO_STORE)
 

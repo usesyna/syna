@@ -4120,9 +4120,29 @@ export interface paths {
     put?: never
     /**
      * Confirm Claude Code Install
-     * @description Activate an installed credential and retire the owner's previous credential.
+     * @description Activate the new credential so the installer can publish its files.
      */
     post: operations['confirm_claude_code_install']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/mcp/claude-code/install/finalize': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Finalize Claude Code Install
+     * @description After publication, retire older credentials of the same checkout.
+     */
+    post: operations['finalize_claude_code_install']
     delete?: never
     options?: never
     head?: never
@@ -33281,6 +33301,64 @@ export interface operations {
     }
   }
   confirm_claude_code_install: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ConfirmInstallation']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  finalize_claude_code_install: {
     parameters: {
       query?: never
       header?: never

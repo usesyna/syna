@@ -10,6 +10,7 @@ import subprocess
 import sys
 import time
 from contextlib import ExitStack, contextmanager, suppress
+from http.client import HTTPException
 from pathlib import Path
 from urllib.error import HTTPError
 from urllib.request import Request
@@ -84,6 +85,7 @@ def merge(existing, fragment, kind):
 
 
 INSTALLATION_ENV = "SYNA_INSTALLATION"
+PENDING_FINALIZATION = ".finalize"
 CONFIG_PATHS = {
     "repository": {"settings": ".claude/settings.local.json", "mcp": ".mcp.json"},
     "global": {"settings": ".claude/settings.json", "mcp": ".claude.json"},
@@ -169,19 +171,47 @@ def publish_configuration(files, originals, contents, staged, check_directories)
             raise
 
 
-def installation_id(settings, fingerprint):
+def installation_identity(settings, fingerprint):
     value = settings.get("env", {}).get(INSTALLATION_ENV, "")
     if isinstance(value, str):
-        checkout, _, previous = value.partition(":")
+        checkout, _, identity = value.partition(":")
         if checkout == fingerprint:
+            previous, _, binding = identity.partition(":")
             try:
-                return str(UUID(previous))
+                return str(UUID(previous)), str(UUID(binding)) if binding else None
             except ValueError:
                 pass
-    return None
+    return None, None
 
 
-def save_configuration(entries, paths, scope, root, private, private_root, confirm_url, token):
+def finalize_installation(managed, binding, confirm_url, fingerprint, checkout_id):
+    try:
+        with open_directory(binding, parent=managed) as private:
+            if read_file(private, PENDING_FINALIZATION) != f"{fingerprint}:{checkout_id}":
+                return
+            token = read_file(private, "token")
+            if token is None:
+                return
+            url = confirm_url.rsplit("/", 1)[0] + "/finalize"
+            with post(url, {"token": token.strip(), "installation_id": checkout_id}) as response:
+                if response.status != 204:
+                    raise ValueError("Install finalization failed")
+            os.unlink(PENDING_FINALIZATION, dir_fd=private)
+    except (OSError, ValueError, HTTPException):
+        print(
+            message(
+                "Syna is installed. Retirement of the previous token will be retried on the "
+                "next installation run.",
+                "Syna è installato. La revoca del token precedente verrà ritentata alla "
+                "prossima esecuzione dell'installazione.",
+            ),
+            file=sys.stderr,
+        )
+
+
+def save_configuration(
+    entries, paths, scope, root, managed, private, private_root, confirm_url, token
+):
     with (
         open_directory("." if scope == "repository" else root) as checkout,
         open_directory(".claude", parent=checkout, create=True) as claude,
@@ -196,6 +226,7 @@ def save_configuration(entries, paths, scope, root, private, private_root, confi
             "token": (private, "token"),
             "helper": (private, "syna-claude.py"),
             "mcp": (checkout, Path(paths["mcp"]).name),
+            "finalize": (private, PENDING_FINALIZATION),
             "settings": (claude, Path(paths["settings"]).name),
         }
         originals = {kind: read_file(directory, name) for kind, (directory, name) in files.items()}
@@ -203,13 +234,17 @@ def save_configuration(entries, paths, scope, root, private, private_root, confi
             kind: json.loads(originals[kind]) if originals[kind] is not None else {}
             for kind in paths
         }
-        previous = installation_id(existing["settings"], fingerprint)
+        previous, previous_binding = installation_identity(existing["settings"], fingerprint)
+        binding = private_root.name
+        # The published settings identify the last bundle that can be finalized safely.
+        if previous_binding is not None and previous_binding != binding:
+            finalize_installation(managed, previous_binding, confirm_url, fingerprint, previous)
         # The same bundle can retry a lost response even before its identity was saved.
         checkout_id = previous or str(uuid5(NAMESPACE_URL, f"{fingerprint}:{entries['token'][0]}"))
         for kind, config in existing.items():
             merge(config, json.loads(entries[kind][1]), kind)
         existing["settings"].setdefault("env", {})[INSTALLATION_ENV] = (
-            f"{fingerprint}:{checkout_id}"
+            f"{fingerprint}:{checkout_id}:{binding}"
         )
 
         def check_directories():
@@ -233,6 +268,7 @@ def save_configuration(entries, paths, scope, root, private, private_root, confi
         contents = {
             "token": token,
             "helper": entries["helper"][1],
+            "finalize": f"{fingerprint}:{checkout_id}",
             **{kind: json.dumps(config, indent=2) + "\n" for kind, config in existing.items()},
         }
         with ExitStack() as cleanup:
@@ -248,6 +284,7 @@ def save_configuration(entries, paths, scope, root, private, private_root, confi
                     raise ValueError("Install confirmation failed")
             check_destinations()
             publish_configuration(files, originals, contents, staged, check_directories)
+        finalize_installation(managed, binding, confirm_url, fingerprint, checkout_id)
         if previous is None and any(
             originals[kind]
             and ("/.claude/syna/" in originals[kind] or INSTALLATION_ENV in originals[kind])
@@ -304,6 +341,7 @@ def install(entries, confirm_url, scope):
                     paths,
                     scope,
                     root,
+                    managed,
                     private,
                     home / private_path[2:],
                     confirm_url,

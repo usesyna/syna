@@ -1,8 +1,7 @@
 """Comments in the notification centre (``syna.notifications``).
 
 Pages and memory items are sources of notifications, read through
-``syna.comments.targets`` with the access of each person. Claude Code task
-alerts use the tracker page as their source. Comment notifications come from
+``syna.comments.targets`` with the access of each person. Comment notifications come from
 the events of ``syna.comments.service``, whose ``recipient_ids`` are already
 limited to the people who can read the target:
 

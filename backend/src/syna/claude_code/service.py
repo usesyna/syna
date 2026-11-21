@@ -30,7 +30,8 @@ from syna.security import hash_token
 from syna.workspaces.models import ConfidentialityLevel
 
 from .artifacts import CLIENT_NAME
-from .models import ClaudeCodeDatabase, ClaudeCodeReceipt
+from .models import ClaudeCodeDatabase, ClaudeCodeReceipt, ClaudeCodeTaskReport
+from .notifications import TASK_REPORT
 from .schemas import HookInput, StartupContext
 
 _DIARY = {
@@ -381,14 +382,18 @@ async def record_tasks(
     )
     if channel is None:
         return
+    task_report = ClaudeCodeTaskReport(id=new_tasks[0][1].id, tracker_id=target.id, row_ids=row_ids)
+    session.add(task_report)
+    await session.flush()
+    ref = registry.Ref(TASK_REPORT, task_report.id)
     notifications = await registry.create(
         session,
         registry.Notice(
             kind="claude_code_tasks",
             workspace_id=access.workspace_id,
             user_ids=await messaging_access.readers_now(session, channel),
-            source=registry.Ref("page", target.id),
-            target=registry.Ref("claude_code_task_report", new_tasks[0][1].id),
+            source=ref,
+            target=ref,
             actor_id=principal.user_id,
         ),
     )

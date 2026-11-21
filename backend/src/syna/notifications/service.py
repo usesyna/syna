@@ -14,6 +14,8 @@ from sqlalchemy import ColumnElement, and_, func, or_, select, tuple_, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import realtime
+from syna.claude_code.models import ClaudeCodeTaskReport
+from syna.claude_code.notifications import TASK_REPORT
 from syna.errors import ApiError
 from syna.notifications import registry
 from syna.notifications.models import Notification
@@ -266,10 +268,21 @@ async def mark_read(
     filters = []
     if workspace_id is not None:
         filters.append(Notification.workspace_id == workspace_id)
-    if source_type is not None:
-        filters.append(Notification.source_type == source_type)
-    if source_id is not None:
-        filters.append(Notification.source_id == source_id)
+    if source_type == "page" and source_id is not None:
+        reports = select(ClaudeCodeTaskReport.id).where(
+            ClaudeCodeTaskReport.tracker_id == source_id
+        )
+        filters.append(
+            or_(
+                and_(Notification.source_type == "page", Notification.source_id == source_id),
+                and_(Notification.source_type == TASK_REPORT, Notification.source_id.in_(reports)),
+            )
+        )
+    else:
+        if source_type is not None:
+            filters.append(Notification.source_type == source_type)
+        if source_id is not None:
+            filters.append(Notification.source_id == source_id)
     if thread_id is not None:
         filters.append(
             or_(Notification.thread_id == thread_id, Notification.target_id == thread_id)

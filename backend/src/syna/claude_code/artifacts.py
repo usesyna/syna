@@ -103,8 +103,10 @@ The installer merges the fragments and writes these files:
 {chr(10).join(f"{file.name} -> {file.destination}" for file in files if file.kind != "readme")}
 
 Run the installer within 15 minutes of downloading the token. Syna activates
-the token after both configuration files are saved. Keep the token and ZIP
-private and remove the downloaded copies after installing.
+the new token before publishing the configuration and retires older tokens for
+this checkout after publication. If retirement fails, the installer retries
+it on the next run. Keep the token and ZIP private and remove the downloaded
+copies after installing.
 
 Open Claude Code from {location}.{mcp_check} With the startup hook selected, look for
 “Syna context” when opening the session. With a write hook selected, finish a
