@@ -1004,3 +1004,29 @@ async def test_the_sweeper_requeues_stalled_runs_and_cancels_forgotten_analyses(
     assert rows[uuid.UUID(stalled)].state is ImportState.QUEUED
     names = (await db.scalars(text("SELECT task_name FROM procrastinate_jobs"))).all()
     assert sorted(names) == ["imports.run", "storage.purge"]
+
+
+async def test_two_imports_take_the_tree_lock_before_writing(world: World, monkeypatch) -> None:
+    ids = []
+    for archive in (notion_export(), obsidian_vault()):
+        import_id = (await analyze(world.editor, world.general, archive)).json()["id"]
+        assert (await world.editor.client.post(f"/imports/{import_id}/confirm")).is_success
+        ids.append(uuid.UUID(import_id))
+    entered, release = asyncio.Event(), asyncio.Event()
+    execute = service._execute
+
+    async def hold_first(session, row, written):
+        if row.id == ids[0]:
+            entered.set()
+            await release.wait()
+        await execute(session, row, written)
+
+    monkeypatch.setattr(service, "_execute", hold_first)
+    first = asyncio.create_task(service.run_import(ids[0]))
+    await asyncio.wait_for(entered.wait(), 5)
+    second = asyncio.create_task(service.run_import(ids[1]))
+    try:
+        await wait_for_waiters(1)
+    finally:
+        release.set()
+    assert await asyncio.gather(first, second) == [ImportState.DONE, ImportState.DONE]

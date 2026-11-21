@@ -83,6 +83,10 @@ class AskTurn(Base):
     item_ids: Mapped[list[uuid.UUID]] = mapped_column(
         ARRAY(Uuid), server_default=text("'{}'::uuid[]")
     )
+    # Legacy derived roots whose original upstream inputs could not be reconstructed.
+    unknown_input_ids: Mapped[list[uuid.UUID]] = mapped_column(
+        ARRAY(Uuid), server_default=text("'{}'::uuid[]")
+    )
     # The workspace whose model wrote the answer, and the highest level it was given.
     workspace_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("workspaces.id", ondelete="SET NULL")

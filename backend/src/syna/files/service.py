@@ -183,7 +183,16 @@ async def run_extraction(session: AsyncSession, file_id: uuid.UUID) -> Extractio
     Does nothing (returns None) when the file is gone or no longer queued, so a
     job that runs twice is harmless.
     """
-    file = await session.get(MemoryFile, file_id, with_for_update=True)
+    tenancy = (
+        await session.execute(
+            select(MemoryItem.workspace_id, MemoryItem.project_id)
+            .join(MemoryFile, MemoryFile.item_id == MemoryItem.id)
+            .where(MemoryFile.id == file_id)
+        )
+    ).one_or_none()
+    if tenancy is None or not await permissions.lock_active_tenancy(session, *tenancy):
+        return None
+    file = await session.get(MemoryFile, file_id, with_for_update=True, populate_existing=True)
     if file is None or file.extraction_state is not ExtractionState.QUEUED:
         return None
     settings = get_settings()
@@ -231,12 +240,32 @@ async def run_extraction(session: AsyncSession, file_id: uuid.UUID) -> Extractio
     return result.state
 
 
+def _pending_extractions():
+    return (
+        select(MemoryFile.id)
+        .join(MemoryItem, MemoryItem.id == MemoryFile.item_id)
+        .where(
+            MemoryFile.extraction_state == ExtractionState.QUEUED,
+            permissions.active_project(MemoryItem.project_id),
+        )
+    )
+
+
+async def _resume_extractions(session: AsyncSession, event: events.Event) -> None:
+    pending = _pending_extractions().where(MemoryItem.workspace_id == event.workspace_id)
+    if event.action == "project.restore":
+        pending = pending.where(MemoryItem.project_id == event.target_id)
+    await requeue(session, list(await session.scalars(pending)))
+
+
+events.subscribe(_resume_extractions, actions=("workspace.restore", "project.restore"))
+
+
 async def stale_extractions(session: AsyncSession, *, limit: int = 500) -> list[uuid.UUID]:
     """Files queued for longer than an extraction should take."""
     rows = await session.scalars(
-        select(MemoryFile.id)
+        _pending_extractions()
         .where(
-            MemoryFile.extraction_state == ExtractionState.QUEUED,
             MemoryFile.extraction_requested_at < datetime.now(UTC) - STALE_EXTRACTION,
         )
         .limit(limit)

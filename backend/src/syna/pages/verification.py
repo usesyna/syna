@@ -8,7 +8,7 @@ from collections.abc import Collection
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING
 
-from sqlalchemy import and_, case, func, or_, select, update
+from sqlalchemy import and_, case, delete, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import undefer
 
@@ -109,14 +109,12 @@ async def _clear_expiry_notices(session: AsyncSession, page_id: uuid.UUID) -> No
     from syna.notifications.service import publish_read
 
     cleared = await session.scalars(
-        update(Notification)
+        delete(Notification)
         .where(
             Notification.source_type == "page",
             Notification.source_id == page_id,
             Notification.kind == "page_verification_expired",
-            Notification.read_at.is_(None),
         )
-        .values(read_at=func.now())
         .returning(Notification)
     )
     by_user: dict[uuid.UUID, list[Notification]] = defaultdict(list)

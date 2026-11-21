@@ -1456,7 +1456,7 @@ async def from_answer(
     conversation, turn = await conversations.get_turn(session, principal, conversation_id, turn_id)
     if turn.outcome != "answered" or not turn.answer or turn.workspace_id is None:
         raise _unavailable_answer()
-    if turn.provenance is None:
+    if turn.provenance is None or turn.unknown_input_ids:
         raise _provenance_unknown()
     narrowed = dataclasses.replace(principal, workspace_id=turn.workspace_id)
     ids = {*turn.item_ids, *(uuid.UUID(source["item_id"]) for source in turn.sources)}

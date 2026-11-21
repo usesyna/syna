@@ -19551,6 +19551,11 @@
             "description": "ProseMirror JSON of a doc page; null for the other kinds.",
             "title": "Content"
           },
+          "snapshot_only": {
+            "description": "Use the read-only snapshot while a living block is hidden.",
+            "title": "Snapshot Only",
+            "type": "boolean"
+          },
           "text": {
             "description": "Plain text derived by the server, one line per block.",
             "title": "Text",
@@ -19563,6 +19568,7 @@
         },
         "required": [
           "version",
+          "snapshot_only",
           "text",
           "content"
         ],

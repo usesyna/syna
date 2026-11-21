@@ -62,14 +62,14 @@ import contextlib
 import uuid
 from collections.abc import Iterator
 from contextvars import ContextVar
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, time, timedelta
 
 from sqlalchemy import exists, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
-from syna import events, jobs
+from syna import events, jobs, permissions
 from syna.auth.models import User
 from syna.memory import service as memory
 from syna.memory.content import Author, SourceItem
@@ -83,7 +83,6 @@ from syna.messaging.models import (
     Message,
 )
 from syna.messaging.references import mentioned_users, with_names
-from syna.workspaces import service as workspaces
 from syna.workspaces.models import Project, Workspace, WorkspaceMember
 from syna.workspaces.settings import get_settings
 
@@ -426,6 +425,22 @@ async def _upsert(
     when its project or audience differ or its level is higher.
     """
 
+    if conversation.kind is not ConversationKind.CHANNEL:
+        original = (
+            await session.execute(
+                select(Project.id, Project.default_level_rank)
+                .join(MemoryItem, MemoryItem.project_id == Project.id)
+                .where(
+                    MemoryItem.connection_id == conversation.id,
+                    MemoryItem.external_id == item.external_id,
+                )
+            )
+        ).one_or_none()
+        if original is not None:
+            placement = replace(
+                placement, project_id=original.id, level_rank=original.default_level_rank
+            )
+
     async def upsert() -> MemoryItem:
         result = await memory.upsert_source_item(
             session,
@@ -506,7 +521,7 @@ _MARKED = Message.memory_sync_requested_at.is_not(None)
 
 
 async def _rebuild(session: AsyncSession, conversation_id: uuid.UUID) -> None:
-    """Remove every item of the conversation and mark what has to be written again."""
+    """Mark the transcript for a full rewrite, retaining the homes of direct mirrors."""
     conversation = await session.scalar(
         select(Conversation)
         .where(Conversation.id == conversation_id)
@@ -515,17 +530,19 @@ async def _rebuild(session: AsyncSession, conversation_id: uuid.UUID) -> None:
     )
     if conversation is None or conversation.memory_rebuild_requested_at is None:
         return
-    await memory.purge_connection_items(session, conversation.id)
     mirrored = await _placement(session, conversation) is not None
+    keep_placement = mirrored and conversation.kind is not ConversationKind.CHANNEL
+    if not keep_placement:
+        await memory.purge_connection_items(session, conversation.id)
+    marked = update(Message).where(
+        Message.conversation_id == conversation.id, Message.author_kind != AuthorKind.SYSTEM
+    )
+    if not keep_placement:
+        marked = marked.where(Message.deleted_at.is_(None) if mirrored else _MARKED)
     await session.execute(
-        update(Message)
-        .where(
-            Message.conversation_id == conversation.id,
-            Message.author_kind != AuthorKind.SYSTEM,
-            Message.deleted_at.is_(None) if mirrored else _MARKED,
+        marked.values(memory_sync_requested_at=func.now() if mirrored else None).execution_options(
+            synchronize_session=False
         )
-        .values(memory_sync_requested_at=func.now() if mirrored else None)
-        .execution_options(synchronize_session=False)
     )
     conversation.memory_rebuild_requested_at = None
     await session.flush()
@@ -558,10 +575,25 @@ async def sync_step(session: AsyncSession, conversation_id: uuid.UUID) -> bool:
     Returns whether more is left. Safe to run twice and by two workers: the
     messages of a batch are locked, so an edit stored meanwhile waits and marks
     its message again. The workspace is locked before the conversation, in both
-    branches, as the removal of a workspace does (``lock_workspace_of``).
+    branches, as it is for trash and restore.
     """
-    of_conversation = select(Conversation.workspace_id).where(Conversation.id == conversation_id)
-    if not await workspaces.lock_workspace_of(session, of_conversation):
+    place = (
+        await session.execute(
+            select(Conversation.workspace_id, Conversation.project_id).where(
+                Conversation.id == conversation_id
+            )
+        )
+    ).one_or_none()
+    if place is None or not await permissions.lock_active_tenancy(session, *place):
+        return False
+    if place.project_id is None and await session.scalar(
+        select(
+            exists().where(
+                MemoryItem.connection_id == conversation_id,
+                ~permissions.active_project(MemoryItem.project_id),
+            )
+        )
+    ):
         return False
     rebuild = await session.scalar(
         select(Conversation.memory_rebuild_requested_at).where(Conversation.id == conversation_id)
@@ -614,3 +646,29 @@ async def sync_step(session: AsyncSession, conversation_id: uuid.UUID) -> bool:
         select(exists().where(Message.conversation_id == conversation_id, _MARKED))
     )
     return bool(more)
+
+
+async def _resume_mirrors(session: AsyncSession, event: events.Event) -> None:
+    pending = select(Conversation.id).where(
+        Conversation.workspace_id == event.workspace_id,
+        permissions.active_tenancy(Conversation.workspace_id, Conversation.project_id),
+        or_(
+            Conversation.memory_rebuild_requested_at.is_not(None),
+            exists().where(Message.conversation_id == Conversation.id, _MARKED),
+        ),
+    )
+    if event.action == "project.restore":
+        pending = pending.where(
+            or_(
+                Conversation.project_id == event.target_id,
+                exists().where(
+                    MemoryItem.connection_id == Conversation.id,
+                    MemoryItem.project_id == event.target_id,
+                ),
+            )
+        )
+    for conversation_id in await session.scalars(pending):
+        await enqueue(session, conversation_id, prompt=True)
+
+
+events.subscribe(_resume_mirrors, actions=("workspace.restore", "project.restore"))

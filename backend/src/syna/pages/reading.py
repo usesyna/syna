@@ -25,6 +25,7 @@ class Content:
     text: str
     snapshot: dict | None
     project_ids: set[uuid.UUID]
+    snapshot_only: bool
 
 
 async def contents(
@@ -56,7 +57,7 @@ async def contents(
             doc = document.load(row.masked_state)
             document.blank_living_blocks(doc, {str(rule) for rule in row.hidden})
             text, snapshot = document.derive(doc)
-        result[row.id] = Content(row.version, text, snapshot, set(row.projects))
+        result[row.id] = Content(row.version, text, snapshot, set(row.projects), bool(row.hidden))
     return result
 
 

@@ -49,3 +49,35 @@ test('an owner moves a project and workspace to the trash and restores them', as
   await page.goto(projectPath)
   await expect(page.getByRole('heading', { name: 'Release Notes', exact: true })).toBeVisible()
 })
+
+test('a redacted document opens read-only and reconnects after restore', async ({ page }) => {
+  await signInAdmin(page.request)
+  const workspace = await createWorkspace(page.request, 'Snapshot Exercise', 'snapshot-exercise')
+  const project = await (
+    await page.request.post(`/api/v1/workspaces/${workspace.id}/projects`, {
+      data: { name: 'Handbooks', default_level_rank: 10 },
+    })
+  ).json()
+  const doc = await (
+    await page.request.post(`/api/v1/projects/${project.id}/pages`, {
+      data: { title: 'Procedures' },
+    })
+  ).json()
+  await page.clock.install()
+  let hidden = true
+  await page.routeWebSocket(`**/realtime/pages/${doc.id}`, (socket) => {
+    if (hidden) socket.close({ code: 4409 })
+    else socket.connectToServer()
+  })
+  await page.route(`**/pages/${doc.id}/content`, (route) =>
+    route.fulfill({
+      json: { version: 1, text: 'Visible instructions', content: null, snapshot_only: hidden },
+    }),
+  )
+  await page.goto(`/w/${workspace.slug}/p/${project.slug}/pages/${doc.id}`)
+  await expect(page.getByText('Visible instructions', { exact: true })).toBeVisible()
+  await expect(page.locator('.syna-editor [contenteditable=true]')).toHaveCount(0)
+  hidden = false
+  await page.clock.fastForward(21_000)
+  await expect(page.locator('.syna-editor [contenteditable=true]').first()).toBeVisible()
+})

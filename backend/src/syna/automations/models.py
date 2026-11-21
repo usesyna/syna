@@ -77,6 +77,18 @@ class AutomationRule(UpdatedAtMixin, Base):
     batch_cursor_id: Mapped[uuid.UUID | None] = mapped_column()
 
 
+class AutomationBatchCursor(Base):
+    __tablename__ = "automation_batch_cursors"
+    __table_args__ = (UniqueConstraint("rule_id", "project_id"),)
+
+    rule_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("automation_rules.id", ondelete="CASCADE")
+    )
+    project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"))
+    cursor_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    cursor_id: Mapped[uuid.UUID]
+
+
 class RunStatus(enum.StrEnum):
     RUNNING = "running"
     SUCCEEDED = "succeeded"

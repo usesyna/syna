@@ -81,6 +81,7 @@ OUTBOX_LIMIT = 1024
 # Close codes a client can tell apart from a network failure, to stop reconnecting.
 CLOSE_UNAUTHENTICATED = 4401
 CLOSE_FORBIDDEN = 4403
+CLOSE_SNAPSHOT_ONLY = 4409
 # An update, or the document it would produce, is over the size limit of the room.
 CLOSE_TOO_LARGE = 4413
 # The connection sent more messages per second than allowed.
@@ -1087,12 +1088,10 @@ async def _authorize(token: str | None, page_id: uuid.UUID) -> tuple[uuid.UUID, 
         if principal is None:
             raise _Denied(CLOSE_UNAUTHENTICATED)
         found = await service.find_page(session, principal, page_id)
-        if (
-            found is None
-            or found.page.trashed_at is not None
-            or await session.scalar(derived.hidden_rules(page_id).limit(1))
-        ):
+        if found is None or found.page.trashed_at is not None:
             raise _Denied(CLOSE_FORBIDDEN)
+        if await session.scalar(derived.hidden_rules(page_id).limit(1)):
+            raise _Denied(CLOSE_SNAPSHOT_ONLY)
         return principal.user_id, found.access.role.at_least(Role.EDITOR)
 
 

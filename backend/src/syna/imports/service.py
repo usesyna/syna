@@ -703,7 +703,9 @@ async def run_import(import_id: uuid.UUID) -> ImportState | None:
         lock = func.pg_try_advisory_xact_lock(func.hashtextextended(f"imports.run:{row.id}", 0))
         if not await session.scalar(select(lock)):
             return None
-        if not await permissions.lock_active_tenancy(session, row.workspace_id, row.project_id):
+        if not await permissions.lock_active_tenancy(
+            session, row.workspace_id, row.project_id, write_project=True
+        ):
             return None
         try:
             await _execute(session, row, written)

@@ -16124,6 +16124,11 @@ export interface components {
         [key: string]: unknown
       } | null
       /**
+       * Snapshot Only
+       * @description Use the read-only snapshot while a living block is hidden.
+       */
+      snapshot_only: boolean
+      /**
        * Text
        * @description Plain text derived by the server, one line per block.
        */

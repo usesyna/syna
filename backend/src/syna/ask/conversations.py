@@ -449,11 +449,11 @@ async def _references(
     return _References(items, {row.id: row for row in rows}, verification)
 
 
-def _sources(
-    stored: list[dict[str, Any]], references: _References
-) -> tuple[list[AskSourceOut], bool]:
+def _sources(turn: AskTurn, references: _References) -> tuple[list[AskSourceOut], bool]:
     shown: list[AskSourceOut] = []
-    for source in stored:
+    for source in turn.sources:
+        if uuid.UUID(source["item_id"]) in turn.unknown_input_ids:
+            continue
         if any(not references.readable(uuid.UUID(value)) for value in source.get("input_ids", [])):
             continue
         item_id = uuid.UUID(source["item_id"])
@@ -477,11 +477,13 @@ def _sources(
                 page_verification=references.verification.get(item_id),
             )
         )
-    return shown, len(shown) < len(stored)
+    return shown, len(shown) < len(turn.sources)
 
 
 def _readable(turn: AskTurn, references: _References) -> bool:
-    return all(references.readable(item_id) for item_id in _item_ids(turn))
+    return not turn.unknown_input_ids and all(
+        references.readable(item_id) for item_id in _item_ids(turn)
+    )
 
 
 def _steps(turn: AskTurn, hidden: bool) -> list[AskStepOut]:
@@ -527,7 +529,7 @@ async def turns_out(
         withheld = turn.outcome == "answered" and not readable
         clearance = clearances.get(turn.workspace_id)
         shows_processing = readable and turn.model and clearance is not None
-        sources, sources_unavailable = _sources(turn.sources, references)
+        sources, sources_unavailable = _sources(turn, references)
         sources_unavailable = sources_unavailable or not readable
         answer = None if withheld else turn.answer
         query = turn.query
@@ -638,9 +640,11 @@ async def forget_items(session: AsyncSession, item_ids: Sequence[uuid.UUID]) -> 
                 or_(
                     AskTurn.item_ids.overlap([uuid.UUID(item_id) for item_id in batch]),
                     *(AskTurn.sources.contains([{"item_id": item_id}]) for item_id in batch),
+                    *(AskTurn.sources.contains([{"input_ids": [item_id]}]) for item_id in batch),
                 )
             )
             .with_for_update()
+            .execution_options(populate_existing=True)
         )
         for turn in turns:
             # A rewritten query may repeat what is gone: only the question stays.
@@ -648,7 +652,9 @@ async def forget_items(session: AsyncSession, item_ids: Sequence[uuid.UUID]) -> 
             if turn.outcome == "answered" or any(str(item_id) in gone for item_id in turn.item_ids):
                 turn.answer = None
             turn.sources = [
-                {**source, "excerpt": ""} if source["item_id"] in gone else source
+                {**source, "excerpt": ""}
+                if source["item_id"] in gone or gone.intersection(source.get("input_ids", []))
+                else source
                 for source in turn.sources
             ]
     await session.flush()

@@ -362,7 +362,12 @@ async def list_trashed_pages(
 
 async def _content(session: SessionDep, page_id: uuid.UUID) -> PageContent:
     body = await reading.content(session, page_id)
-    return PageContent(version=body.version, text=body.text, content=body.snapshot)
+    return PageContent(
+        version=body.version,
+        text=body.text,
+        content=body.snapshot,
+        snapshot_only=body.snapshot_only,
+    )
 
 
 @router.get("/pages/{page_id}/content")

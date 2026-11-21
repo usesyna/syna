@@ -21,12 +21,13 @@ export interface SyncSnapshot {
   unsent: boolean
 }
 
-export type ClosedReason = 'unauthenticated' | 'forbidden' | 'tooLarge' | 'rateLimited'
+export type ClosedReason = 'unauthenticated' | 'forbidden' | 'snapshot' | 'tooLarge' | 'rateLimited'
 
 /** The close codes after which reconnecting cannot help (backend pages/realtime.py). */
 export const CLOSE_CODES: Record<number, ClosedReason> = {
   4401: 'unauthenticated',
   4403: 'forbidden',
+  4409: 'snapshot',
   4413: 'tooLarge',
   4429: 'rateLimited',
 }
@@ -38,6 +39,7 @@ export type SyncStatus =
   | { kind: 'offline'; unsent: boolean }
   | { kind: 'unauthenticated'; unsent: boolean }
   | { kind: 'forbidden'; unsent: boolean }
+  | { kind: 'snapshot'; unsent: boolean }
   | { kind: 'tooLarge'; unsent: boolean; reason?: string }
   | { kind: 'rateLimited'; unsent: boolean }
 
@@ -80,6 +82,7 @@ export function isStopped(status: SyncStatus): boolean {
   return (
     status.kind === 'unauthenticated' ||
     status.kind === 'forbidden' ||
+    status.kind === 'snapshot' ||
     status.kind === 'tooLarge' ||
     status.kind === 'rateLimited'
   )

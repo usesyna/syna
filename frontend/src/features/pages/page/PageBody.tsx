@@ -9,14 +9,22 @@ type PageBodyProps = ComponentProps<typeof CollaborativeEditor> & {
   workspace: Workspace
   fallback: ReactNode
   className?: string
+  // Shown instead of the live editor, as a redacted snapshot.
+  replacement?: ReactNode
 }
 
-export function PageBody({ workspace, fallback, className, ...editor }: PageBodyProps) {
+export function PageBody({
+  workspace,
+  fallback,
+  className,
+  replacement,
+  ...editor
+}: PageBodyProps) {
   return (
     <PageReferencesProvider pageId={editor.pageId} workspace={workspace} canEdit={editor.canEdit}>
       <div className={className}>
         <Suspense fallback={fallback}>
-          <CollaborativeEditor {...editor} />
+          {replacement ?? <CollaborativeEditor {...editor} />}
         </Suspense>
       </div>
     </PageReferencesProvider>

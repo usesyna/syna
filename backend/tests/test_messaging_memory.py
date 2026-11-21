@@ -563,3 +563,44 @@ async def test_bot_scheduled_and_guest_text_follows_the_rules_of_the_mirror(
     deleted = await client.delete(f"/messages/{said['id']}")
     assert deleted.status_code == 204, deleted.text
     assert "is red" not in str([row.body for row in (await items(db, channel)).values()])
+
+
+async def test_direct_thread_waits_for_its_original_project(
+    world: World, peer: Actor, db: AsyncSession
+) -> None:
+    direct = await open_direct(world.editor, world.acme, peer)
+    root = await post(world.editor, direct, "Launch plan")
+    await post(peer, direct, "Friday", thread_root_id=root["id"])
+    await mirror_now(direct)
+    original = (await items(db, direct))["thread"]
+    original_id, original_body = original.id, original.body
+    path = f"/trash/project/{world.general}"
+    assert (await world.owner.client.post(path, json={"name": "General"})).is_success
+    reply = await post(peer, direct, "Saturday", thread_root_id=root["id"])
+    await mirror_now(direct)
+    stored = (await items(db, direct))["thread"]
+    assert (stored.id, stored.body) == (original_id, original_body)
+    assert await db.scalar(
+        select(Message.memory_sync_requested_at).where(Message.id == uuid.UUID(reply["id"]))
+    )
+    # A different conversation can start in the replacement while it is default.
+    other = await open_direct(world.owner, world.acme, peer)
+    other_root = await post(world.owner, other, "Review")
+    await post(peer, other, "Monday", thread_root_id=other_root["id"])
+    await mirror_now(other)
+    replacement_item = (await items(db, other))["thread"]
+    replacement_id, replacement_project = replacement_item.id, replacement_item.project_id
+    assert str(replacement_project) != world.general
+    assert (await world.owner.client.post(f"{path}/restore")).is_success
+    await mirror_now(direct)
+    restored = (await items(db, direct))["thread"]
+    assert restored.id == original_id
+    assert str(restored.project_id) == world.general
+    assert "Saturday" in restored.body
+    await mirror.request_rebuild(db, [uuid.UUID(other["id"])])
+    await db.commit()
+    await post(peer, other, "Tuesday", thread_root_id=other_root["id"])
+    await mirror_now(other)
+    updated = (await items(db, other))["thread"]
+    assert (updated.id, updated.project_id) == (replacement_id, replacement_project)
+    assert "Tuesday" in updated.body

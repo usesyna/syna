@@ -291,7 +291,11 @@ def active_tenancy(
 
 
 async def lock_active_tenancy(
-    session: AsyncSession, workspace_id: uuid.UUID, project_id: uuid.UUID | None
+    session: AsyncSession,
+    workspace_id: uuid.UUID,
+    project_id: uuid.UUID | None,
+    *,
+    write_project: bool = False,
 ) -> bool:
     """Keep a background state change ordered with trash and restore."""
     workspace = (
@@ -309,7 +313,7 @@ async def lock_active_tenancy(
         await session.execute(
             select(Project.trashed_at)
             .where(Project.id == project_id, Project.workspace_id == workspace_id)
-            .with_for_update(read=True)
+            .with_for_update(read=not write_project, key_share=write_project)
         )
     ).one_or_none()
     return project is not None and project.trashed_at is None

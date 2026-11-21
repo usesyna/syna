@@ -472,3 +472,29 @@ async def test_unread_badge_drops_a_reply_when_one_source_becomes_unreadable(wor
     await db.commit()
     assert await counts() == {"total": 0, "workspaces": []}
     assert (await world.editor.client.get("/me/inbox")).json()["notices"] == []
+
+
+async def test_question_stays_pending_until_channel_project_is_restored(
+    world: World, responder: FakeResponder, db: AsyncSession
+) -> None:
+    from sqlalchemy import text
+
+    from .automation_support import waiting_jobs
+
+    channel = await create_channel(world.editor, world.general, "launch")
+    question = await post(world.editor, channel, ASK)
+    path = f"/trash/project/{world.general}"
+    assert (await world.owner.client.post(path, json={"name": "General"})).is_success
+    [request] = await answer_all(db)
+    assert request.status == "pending"
+    assert request.reply_id is None
+    assert not responder.calls
+    await db.execute(
+        text("DELETE FROM procrastinate_jobs WHERE task_name='messaging.answer_mention'")
+    )
+    await db.commit()
+    assert (await world.owner.client.post(f"{path}/restore")).is_success
+    [job] = await waiting_jobs(assistant.ANSWER_TASK)
+    assert job["args"]["request_id"] == str(request.id)
+    await answer_all(db)
+    assert len(responder.calls) == len(await thread(world.editor.client, question)) == 1

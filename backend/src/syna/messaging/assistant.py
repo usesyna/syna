@@ -82,7 +82,7 @@ from typing import Any
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from syna import events, jobs, limits, realtime
+from syna import events, jobs, limits, permissions, realtime
 from syna.auth.models import User
 from syna.auth.principal import principal_of_user
 from syna.db import SessionLocal
@@ -406,6 +406,20 @@ async def _finish(
 
 
 async def answer(request_id: uuid.UUID) -> None:
+    # Keep trash ordered with the claim, provider call and reply across their commits.
+    async with SessionLocal() as tenancy:
+        place = (
+            await tenancy.execute(
+                select(Conversation.workspace_id, Conversation.project_id)
+                .join(AssistantRequest, AssistantRequest.conversation_id == Conversation.id)
+                .where(AssistantRequest.id == request_id)
+            )
+        ).one_or_none()
+        if place is not None and await permissions.lock_active_tenancy(tenancy, *place):
+            await _answer_active(request_id)
+
+
+async def _answer_active(request_id: uuid.UUID) -> None:
     """Answer a request once. Safe to run twice: only a pending request is answered."""
     if not await _start(request_id):
         return
@@ -468,13 +482,39 @@ async def answer_mention(*, request_id: str) -> None:
     await answer(uuid.UUID(request_id))
 
 
+def _active_conversations():
+    return select(Conversation.id).where(
+        permissions.active_tenancy(Conversation.workspace_id, Conversation.project_id)
+    )
+
+
+async def _resume_requests(session: AsyncSession, event: events.Event) -> None:
+    conversations = _active_conversations().where(Conversation.workspace_id == event.workspace_id)
+    if event.action == "project.restore":
+        conversations = conversations.where(Conversation.project_id == event.target_id)
+    waiting = select(AssistantRequest.id).where(
+        AssistantRequest.conversation_id.in_(conversations), AssistantRequest.status == "pending"
+    )
+    for request_id in await session.scalars(waiting):
+        await jobs.enqueue(
+            session, ANSWER_TASK, idempotency_key=f"assistant:{request_id}", request_id=request_id
+        )
+
+
+events.subscribe(_resume_requests, actions=("workspace.restore", "project.restore"))
+
+
 @jobs.sweeper("messaging.sweep_assistant_requests", cron="* * * * *")
 async def sweep_assistant_requests(session: AsyncSession) -> int:
     """Enqueue again the questions still waiting; close those stuck while being answered."""
     stale = func.now() - STALE_AFTER
     await session.execute(
         update(AssistantRequest)
-        .where(AssistantRequest.status == "answering", AssistantRequest.created_at < stale)
+        .where(
+            AssistantRequest.status == "answering",
+            AssistantRequest.created_at < stale,
+            AssistantRequest.conversation_id.in_(_active_conversations()),
+        )
         .values(status="done", outcome="provider_error", finished_at=func.now())
     )
     waiting = list(
@@ -482,6 +522,7 @@ async def sweep_assistant_requests(session: AsyncSession) -> int:
             select(AssistantRequest.id).where(
                 AssistantRequest.status == "pending",
                 AssistantRequest.created_at < func.now() - timedelta(minutes=1),
+                AssistantRequest.conversation_id.in_(_active_conversations()),
             )
         )
     )

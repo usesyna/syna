@@ -1463,3 +1463,17 @@ async def test_the_capability_follows_the_instance_switch(
     monkeypatch.setattr(get_settings(), "public_links_enabled", False)
     described = (await api.client().get("/instance")).json()
     assert "public_links" not in described["capabilities"]
+
+
+async def test_disabling_sharing_suspends_links_in_project_trash(
+    world: World, anonymous: AsyncClient
+) -> None:
+    await allow(world)
+    root = await page(world.owner, world.general, "Handbook", level_rank=0)
+    token = (await publish(world.owner, root["id"]))["link"]["token"]
+    path = f"/trash/project/{world.general}"
+    assert (await world.owner.client.post(path, json={"name": "General"})).is_success
+    await allow(world, "off")
+    await allow(world)
+    assert (await world.owner.client.post(f"{path}/restore")).is_success
+    assert (await read(anonymous, token)).status_code == 404

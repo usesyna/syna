@@ -317,6 +317,9 @@ class PageContent(BaseModel):
     """The content of a page for clients that do not join the realtime session."""
 
     version: int
+    snapshot_only: bool = Field(
+        description="Use the read-only snapshot while a living block is hidden."
+    )
     text: str = Field(description="Plain text derived by the server, one line per block.")
     content: dict[str, Any] | None = Field(
         description="ProseMirror JSON of a doc page; null for the other kinds."

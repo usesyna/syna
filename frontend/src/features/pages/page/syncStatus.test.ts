@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { hasPendingWork, initialSnapshot, isStopped, SETTLE_MS, syncStatus } from './syncStatus'
+import {
+  CLOSE_CODES,
+  hasPendingWork,
+  initialSnapshot,
+  isStopped,
+  SETTLE_MS,
+  syncStatus,
+} from './syncStatus'
 import type { SyncSnapshot } from './syncStatus'
 
 const live: SyncSnapshot = {
@@ -60,4 +67,10 @@ describe('hasPendingWork', () => {
     expect(hasPendingWork({ kind: 'offline', unsent: false })).toBe(false)
     expect(hasPendingWork({ kind: 'saved' })).toBe(false)
   })
+})
+
+it('switches to a read-only snapshot when the room holds a hidden block', () => {
+  const stopped = syncStatus({ ...initialSnapshot, closed: CLOSE_CODES[4409]! }, 0)
+  expect(stopped.kind).toBe('snapshot')
+  expect(isStopped(stopped)).toBe(true)
 })

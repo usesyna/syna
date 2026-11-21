@@ -1,8 +1,9 @@
+import { useQuery } from '@tanstack/react-query'
 import { Ellipsis, FolderInput, History, ImagePlus, SmilePlus, Trash2 } from 'lucide-react'
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import { Link, Navigate, useLocation, useParams } from 'react-router'
-import { isApiError } from '@/api/client'
+import { api, isApiError, unwrap } from '@/api/client'
 import { errorMessage } from '@/api/errors'
 import { useMe, useProjects } from '@/api/hooks'
 import type { Project, Workspace } from '@/api/hooks'
@@ -35,7 +36,7 @@ import { cn } from '@/lib/cn'
 import { paths } from '@/lib/paths'
 import { useToast } from '@/lib/toast'
 import { PHONE, useMediaQuery } from '@/lib/useMediaQuery'
-import { usePage, useRestorePage, useUpdatePage } from '../api'
+import { pageKeys, usePage, useRestorePage, useUpdatePage } from '../api'
 import type { PageOut } from '../api'
 import { EmbeddedList } from '@/features/embeds/EmbeddedList'
 import type { EditorControls, PagePerson } from '../editor/types'
@@ -62,6 +63,8 @@ import { holdTyping } from './holdTyping'
 import { TitleField } from './TitleField'
 import { VersionsPanel } from './VersionsPanel'
 
+// A redacted snapshot loads only when a page is shown without its live document.
+const RevisionDocument = lazy(() => import('../editor/RevisionDocument'))
 // A database page shows its views; a row shows its properties above its content.
 const DatabaseScreen = lazy(() => import('@/features/databases/DatabaseScreen'))
 const RowPageProperties = lazy(() =>
@@ -220,7 +223,7 @@ function PageView({
   const isPersonal = workspace.kind === 'personal'
   const trashed = page.trashed_at !== null
   const mayEdit = roleCanEdit(page.role)
-  const canEdit = mayEdit && !trashed
+  const canEdit = mayEdit && !trashed && status.kind !== 'snapshot'
   const closed = isStopped(status)
   // The header actions stay quiet until the header is pointed at or focused; a page without a
   // title yet shows them, so a person meets them when the page is new.
@@ -247,6 +250,7 @@ function PageView({
   }, [pending])
 
   const onStatus = useCallback((next: SyncStatus) => setStatus(next), [])
+  const resumeEditing = useCallback(() => setStatus({ kind: 'loading' }), [])
   const onPeople = useCallback((next: PagePerson[]) => setPeople(next), [])
   const onReady = useCallback(() => {
     const typed = focusWhenReady.current
@@ -590,6 +594,11 @@ function PageView({
           workspace={workspace}
           className="mt-6"
           fallback={<EditorSkeleton />}
+          replacement={
+            status.kind === 'snapshot' ? (
+              <RedactedDocument pageId={page.id} onRestored={resumeEditing} />
+            ) : undefined
+          }
           pageId={page.id}
           user={{ id: me.user.id, name: me.user.name }}
           canEdit={canEdit}
@@ -624,6 +633,30 @@ function PageView({
       <CommentsPanel />
     </CommentsProvider>
   )
+}
+
+function RedactedDocument({ pageId, onRestored }: { pageId: string; onRestored: () => void }) {
+  const snapshot = useQuery({
+    queryKey: [...pageKeys.page(pageId), 'redacted-content'],
+    queryFn: ({ signal }) =>
+      unwrap(
+        api.GET('/api/v1/pages/{page_id}/content', {
+          params: { path: { page_id: pageId } },
+          signal,
+        }),
+      ),
+    refetchInterval: REFRESH_MS,
+    refetchOnMount: 'always',
+    gcTime: 0,
+  })
+  const restored =
+    snapshot.isFetchedAfterMount && snapshot.isSuccess && !snapshot.data.snapshot_only
+  useEffect(() => {
+    if (restored) onRestored()
+  }, [restored, onRestored])
+  if (snapshot.isError) return <LoadError error={snapshot.error} onRetry={snapshot.refetch} />
+  if (!snapshot.isFetchedAfterMount || !snapshot.data?.snapshot_only) return <EditorSkeleton />
+  return <RevisionDocument content={snapshot.data.content ?? null} text={snapshot.data.text} />
 }
 
 function EditorSkeleton() {

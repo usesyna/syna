@@ -583,3 +583,25 @@ async def test_trash_restore_and_purge_carry_the_attachment(
     await storage_tasks.purge.func(**job.args)
     assert await db.scalar(select(Attachment.id)) is None
     assert blobs(storage_dir) == []
+
+
+async def test_extraction_waits_without_opening_the_blob_until_restore(
+    world: World, db: AsyncSession, monkeypatch
+) -> None:
+    from .automation_support import waiting_jobs
+
+    await upload_one(world.editor, world.general, "meeting.txt", b"Meeting")
+    file_id = await db.scalar(select(MemoryFile.id))
+    path = f"/trash/project/{world.general}"
+    assert (await world.owner.client.post(path, json={"name": "General"})).is_success
+    with monkeypatch.context() as patch:
+        patch.setattr(service, "_read", lambda _: pytest.fail("opened an inactive blob"))
+        assert await service.run_extraction(db, file_id) is None
+    assert (await db.get_one(MemoryFile, file_id)).extraction_state is ExtractionState.QUEUED
+    await db.execute(text("DELETE FROM procrastinate_jobs WHERE task_name='files.extract_text'"))
+    await db.commit()
+    assert (await world.owner.client.post(f"{path}/restore")).is_success
+    [job] = await waiting_jobs("files.extract_text")
+    assert job["args"]["file_id"] == str(file_id)
+    assert await service.run_extraction(db, file_id) is ExtractionState.DONE
+    await db.commit()

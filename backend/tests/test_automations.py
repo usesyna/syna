@@ -1468,3 +1468,28 @@ async def test_an_action_that_may_have_been_delivered_is_not_sent_again(
     [run] = await runs_of(rule["id"])
     assert run.status is RunStatus.FAILED
     assert "may have been delivered" in (run.error or "")
+
+
+async def test_workspace_batch_resumes_each_projects_checkpoint(
+    world: World, model: FakeModel, db: AsyncSession
+) -> None:
+    await only_defaults(world.acme)
+    rule = await create_rule(
+        world.owner,
+        world.acme,
+        name="Workspace summaries",
+        trigger={"type": "manual"},
+        conditions={},
+        action={"type": "summarise", "min_chars": 100},
+    )
+    older = await note(db, world.owner, world.general, "First", LONG)
+    newer = await note(db, world.owner, world.secret, "Second", LONG)
+    path = f"/trash/project/{world.general}"
+    assert (await world.owner.client.post(path, json={"name": "General"})).is_success
+    await engine.run_rule(rule_id=uuid.UUID(rule["id"]), trigger="manual", key="before")
+    assert (await item_of(older.id)).summary is None
+    assert (await item_of(newer.id)).summary
+    assert (await world.owner.client.post(f"{path}/restore")).is_success
+    await engine.run_rule(rule_id=uuid.UUID(rule["id"]), trigger="manual", key="after")
+    assert (await item_of(older.id)).summary
+    assert [run.written_count for run in await runs_of(rule["id"])] == [1, 1]

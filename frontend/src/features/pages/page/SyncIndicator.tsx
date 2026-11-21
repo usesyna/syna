@@ -51,6 +51,10 @@ export function SyncIndicator({
         label = status.unsent ? t('status.offlineUnsent') : t('status.offline')
         tone = 'text-warning-text'
         break
+      case 'snapshot':
+        icon = <Eye aria-hidden className={iconXs} />
+        label = t('status.readOnly')
+        break
       case 'unauthenticated':
       case 'forbidden':
       case 'tooLarge':

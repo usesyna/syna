@@ -901,18 +901,15 @@ def _subtree(root_id: uuid.UUID) -> CTE:
     return tree.union_all(select(Page.id).join(tree, Page.parent_id == tree.c.id))
 
 
-async def _active_links(session: AsyncSession, workspace_id: uuid.UUID | None) -> list[PublicLink]:
-    return list(
-        await session.scalars(
-            select(PublicLink)
-            .where(
-                PublicLink.workspace_id == workspace_id,
-                PublicLink.status == PublicLinkStatus.ACTIVE,
-                permissions.active_project(PublicLink.project_id),
-            )
-            .with_for_update()
-        )
+async def _active_links(
+    session: AsyncSession, workspace_id: uuid.UUID | None, *, include_trash: bool = False
+) -> list[PublicLink]:
+    links = select(PublicLink).where(
+        PublicLink.workspace_id == workspace_id, PublicLink.status == PublicLinkStatus.ACTIVE
     )
+    if not include_trash:
+        links = links.where(permissions.active_project(PublicLink.project_id))
+    return list(await session.scalars(links.with_for_update()))
 
 
 _REASONS = {
@@ -1025,7 +1022,7 @@ async def _on_settings_change(session: AsyncSession, event: events.Event) -> Non
     change = (event.metadata.get("changes") or {}).get("public_links")
     if change is None or change.get("to") != "off":
         return
-    for link in await _active_links(session, event.workspace_id):
+    for link in await _active_links(session, event.workspace_id, include_trash=True):
         await _suspend(session, link, SuspendReason.SETTING_OFF)
 
 

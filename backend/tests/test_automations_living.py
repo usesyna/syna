@@ -19,6 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import llm as llm_module
 from syna.ask import conversations
+from syna.ask.models import AskTurn
 from syna.ask.service import AskResult, AskSource
 from syna.audiences import service as audiences
 from syna.automations import actions, engine, living, triggers
@@ -31,7 +32,8 @@ from syna.llm import middleware
 from syna.llm.types import LlmCall
 from syna.memory import service as memory_service
 from syna.memory.models import MemoryItem
-from syna.pages import document
+from syna.pages import document, realtime
+from syna.pages import mirror as page_mirror
 from syna.pages.models import Page
 from syna.pages.realtime import RoomManager, rooms
 from syna.search import service as search_service
@@ -192,7 +194,10 @@ async def test_source_tenancy_gates_blocks_mirrors_answers_and_archives(
     monkeypatch.setattr(get_settings(), "storage_dir", tmp_path)
     await only_defaults(world.acme)
     source = await api.create_project(world.owner, world.acme, "Vendors")
-    await note(db, world.owner, source["id"], "Contract", "vendor risk: exclusive supplier")
+    vendor_item = await note(
+        db, world.owner, source["id"], "Contract", "vendor risk: exclusive supplier"
+    )
+    vendor_id = vendor_item.id
     destination = await create(world.owner, world.general, "Risks")
     await write(world.owner, destination, "Our risk register.")
     await note(db, world.owner, world.general, "Local risk", "vendor risk: local supply")
@@ -246,6 +251,27 @@ async def test_source_tenancy_gates_blocks_mirrors_answers_and_archives(
         turn.sources = [
             {key: value for key, value in turn.sources[0].items() if key != "input_ids"}
         ]
+        # Another saved answer predates the generation that still exists at upgrade.
+        unknown = await conversations.start(
+            db,
+            world.owner.principal,
+            "Earlier?",
+            workspace_id=uuid.UUID(world.acme),
+            project_id=None,
+        )
+        unknown_id = unknown.id
+        db.add(
+            AskTurn(
+                conversation_id=unknown_id,
+                question="Earlier?",
+                mode="answer",
+                outcome="answered",
+                answer="Older generated answer",
+                sources=turn.sources,
+                item_ids=[mirror_id],
+                created_at=datetime.now(UTC) - timedelta(days=1),
+            )
+        )
     detail = f"/ask/conversations/{conversation.id}"
     await db.commit()
     archive = await build(await request_export(world.owner, world.acme, project_id=world.general))
@@ -260,11 +286,14 @@ async def test_source_tenancy_gates_blocks_mirrors_answers_and_archives(
         script = ScriptDirectory.from_config(Config(BACKEND_DIR / "alembic.ini"))
         revision = script.get_revision("ee6734709538")
         latest = script.get_revision("e47cf5cdfbd7")
+        fix = script.get_revision("53845049b3b1")
+        assert fix
         assert revision
         assert latest
         await db.rollback()
         async with database_engine.begin() as connection:
             with Operations.context(MigrationContext.configure(connection.sync_connection)):
+                await connection.run_sync(lambda _: fix.module.downgrade())
                 await connection.run_sync(lambda _: latest.module.downgrade())
                 await connection.run_sync(lambda _: revision.module.downgrade())
                 await connection.execute(
@@ -279,11 +308,18 @@ async def test_source_tenancy_gates_blocks_mirrors_answers_and_archives(
             with Operations.context(offline):
                 revision.module.upgrade()
                 latest.module.upgrade()
+                fix.module.upgrade()
             await connection.exec_driver_sql(buffer.getvalue())
     else:
         moved = await world.owner.client.post(path, json={"name": "Vendors"})
         assert moved.status_code == 200, moved.text
     hidden = await content(world.editor, destination)
+    assert hidden["snapshot_only"]
+    assert "Our risk register." in hidden["text"]
+    cookie = world.editor.client.cookies.get(realtime.SESSION_COOKIE)
+    with pytest.raises(realtime.Denied) as denied:
+        await realtime._authorize(cookie, uuid.UUID(destination["id"]))
+    assert denied.value.code == realtime.CLOSE_SNAPSHOT_ONLY
     [pending] = living_blocks(hidden["content"])
     assert pending["state"] == "pending"
     assert "Everything is on track." not in hidden["text"]
@@ -312,6 +348,13 @@ async def test_source_tenancy_gates_blocks_mirrors_answers_and_archives(
 
     assert (await world.owner.client.post(f"{path}/restore")).status_code == 204
     restored = await content(world.editor, destination)
+    assert not restored["snapshot_only"]
+    assert (await realtime._authorize(cookie, uuid.UUID(destination["id"])))[1]
+    if legacy_trash:
+        [older] = (await world.owner.client.get(f"/ask/conversations/{unknown_id}")).json()["turns"]
+        assert older["withheld"]
+        assert older["answer"] is None
+        assert not older["sources"]
     assert restored["text"] == before["text"]
     [restored_block] = living_blocks(restored["content"])
     assert json.loads(restored_block.pop("body")) == json.loads(block.pop("body"))
@@ -325,7 +368,19 @@ async def test_source_tenancy_gates_blocks_mirrors_answers_and_archives(
     )
     await run_due()
     assert "Everything is on track." in (await mirror() or "")
+    # Reindex after a refresh that no longer used the vendor. The saved answer
+    # and excerpt must still check the inputs of their own generation.
+    await db.execute(
+        sa_update(AutomationPageBlock)
+        .where(AutomationPageBlock.page_id == uuid.UUID(destination["id"]))
+        .values(input_ids=[])
+    )
+    await page_mirror.sync_page(db, uuid.UUID(destination["id"]))
+    await db.commit()
     assert (await world.owner.client.post(path, json={"name": "Vendors"})).is_success
+    [again] = (await world.owner.client.get(detail)).json()["turns"]
+    assert again["withheld"]
+    assert not again["sources"]
     await db.execute(
         sa_update(Project)
         .where(Project.id == uuid.UUID(source["id"]))
@@ -334,6 +389,11 @@ async def test_source_tenancy_gates_blocks_mirrors_answers_and_archives(
     assert await trash.purge(db, "project", uuid.UUID(source["id"]))
     await db.commit()
     assert await db.get(Export, uuid.UUID(archive["id"])) is None
+    await db.refresh(turn)
+    assert turn.answer is None
+    assert turn.sources[0]["item_id"] == str(mirror_id)
+    assert str(vendor_id) in turn.sources[0]["input_ids"]
+    assert turn.sources[0]["excerpt"] == ""
 
 
 async def test_a_living_block_says_so_when_nothing_is_found(

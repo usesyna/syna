@@ -135,7 +135,7 @@ class RunContext:
     run_id: uuid.UUID | None = None
     lease: timedelta = timedelta(minutes=15)
     # A batch: the last item looked at, and whether items remain after it.
-    checkpoint: tuple[datetime, uuid.UUID] | None = None
+    checkpoints: dict[uuid.UUID, tuple[datetime, uuid.UUID]] = field(default_factory=dict)
     more: bool = False
     # Every item the run looked at, kept with the run for its history.
     inputs: set[uuid.UUID] = field(default_factory=set)

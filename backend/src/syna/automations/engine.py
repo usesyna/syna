@@ -27,7 +27,7 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import and_, delete, func, or_, select
+from sqlalchemy import and_, delete, func, or_, select, tuple_
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -37,6 +37,7 @@ from syna.automations import actions, living
 from syna.automations.actions import ActionFailed, BlockRemoved, BudgetExhausted, RunContext
 from syna.automations.living import human_hash
 from syna.automations.models import (
+    AutomationBatchCursor,
     AutomationPageBlock,
     AutomationPreviewCount,
     AutomationRule,
@@ -292,14 +293,21 @@ async def _batch(ctx: RunContext) -> list[MemoryItem]:
             )
         )
         at, after_id = last or datetime.now(UTC) - BATCH_WINDOW, uuid.UUID(int=0)
-    stmt = (
-        readable_items(ctx.principal, workspace_id=ctx.workspace.id, project_id=rule.project_id)
-        .where(
-            or_(
-                MemoryItem.updated_at > at,
-                and_(MemoryItem.updated_at == at, MemoryItem.id > after_id),
-            )
+    stmt = readable_items(ctx.principal, workspace_id=ctx.workspace.id, project_id=rule.project_id)
+    if rule.project_id is None:
+        # Keep the initial lower bound for projects first seen after a restore.
+        rule.batch_cursor_at, rule.batch_cursor_id = at, after_id
+        cursor = AutomationBatchCursor
+        stmt = stmt.outerjoin(
+            cursor, and_(cursor.rule_id == rule.id, cursor.project_id == MemoryItem.project_id)
         )
+        lower = tuple_(
+            func.coalesce(cursor.cursor_at, at), func.coalesce(cursor.cursor_id, after_id)
+        )
+    else:
+        lower = tuple_(at, after_id)
+    stmt = (
+        stmt.where(tuple_(MemoryItem.updated_at, MemoryItem.id) > lower)
         .order_by(MemoryItem.updated_at, MemoryItem.id)
         .limit(BATCH_SCAN)
     )
@@ -469,7 +477,7 @@ async def _act(ctx: RunContext, items: list[MemoryItem] | None, batch: bool) -> 
         position = (item.updated_at, item.id)
         if batch:
             if not matches(ctx.rule, ctx.definition.conditions, item):
-                ctx.checkpoint = position
+                ctx.checkpoints[item.project_id] = position
                 continue
             if matched >= BATCH_LIMIT:
                 ctx.more = True
@@ -480,14 +488,14 @@ async def _act(ctx: RunContext, items: list[MemoryItem] | None, batch: bool) -> 
             await get_readable(ctx.session, ctx.principal, item.id)
         except (ItemNotFound, ApiError):
             ctx.skip("no_access")
-            ctx.checkpoint = position
+            ctx.checkpoints[item.project_id] = position
             continue
         if batch and (reason := actions.precondition(ctx.definition, item)) is not None:
             ctx.skip(reason)
-            ctx.checkpoint = position
+            ctx.checkpoints[item.project_id] = position
             continue
         await actions.ITEM_ACTIONS[action](ctx, item)
-        ctx.checkpoint = position
+        ctx.checkpoints[item.project_id] = position
 
 
 async def _inactive_project(
@@ -686,8 +694,20 @@ async def run_rule(
         run = await session.get(AutomationRun, run_id, populate_existing=True)
         assert run is not None
         rule.consecutive_failures = 0
-        if batch and ctx.checkpoint is not None:
-            rule.batch_cursor_at, rule.batch_cursor_id = ctx.checkpoint
+        if batch and rule.project_id is not None and rule.project_id in ctx.checkpoints:
+            rule.batch_cursor_at, rule.batch_cursor_id = ctx.checkpoints[rule.project_id]
+        elif batch and ctx.checkpoints:
+            for project, (at, item_id) in sorted(ctx.checkpoints.items()):
+                cursor = AutomationBatchCursor
+                await session.execute(
+                    insert(cursor)
+                    .values(rule_id=rule.id, project_id=project, cursor_at=at, cursor_id=item_id)
+                    .on_conflict_do_update(
+                        index_elements=[cursor.rule_id, cursor.project_id],
+                        set_={"cursor_at": at, "cursor_id": item_id},
+                        where=tuple_(cursor.cursor_at, cursor.cursor_id) < tuple_(at, item_id),
+                    )
+                )
         if batch and ctx.more and not exhausted:
             # The rest of the items, in a batch of its own.
             follow = f"continue:{uuid.uuid4()}"
