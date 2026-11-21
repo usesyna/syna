@@ -81,6 +81,32 @@ describe('unsaved view changes', () => {
     expect(unsavedPatch(saved, '')).toBeNull()
   })
 
+  it('keeps conditions awaiting repair when saving another change to the filter', () => {
+    const repair = { property: 'owner', operator: 'equals', value: 'open', needs_repair: true }
+    const priority = { property: 'priority', operator: 'equals', value: 'high' }
+    const saved = { ...DEFAULT_CONFIG, filter: { or: [{ and: [repair] }, priority] } }
+    const urgent = { ...priority, value: 'urgent' }
+    const filter = { or: [{ and: [repair] }, urgent] }
+    const link = `?a=${encodeAdhoc({ filter })}`
+    const properties: Property[] = [
+      { id: 'owner', name: 'Owner', type: 'person', config: {}, deleted_at: null },
+      {
+        id: 'priority',
+        name: 'Priority',
+        type: 'select',
+        config: { options: [{ id: 'urgent', name: 'Urgent', color: 'red' }] },
+        deleted_at: null,
+      },
+    ]
+
+    const patch = unsavedPatch(saved, link)
+    expect(patch).toEqual({ filter })
+    expect(querySpec({ ...saved, ...patch }, properties, '').filter).toEqual({ or: [urgent] })
+    expect(unsavedPatch(saved, `?a=${encodeAdhoc({ filter: { or: [urgent] } })}`)).toEqual({
+      filter: { or: [urgent] },
+    })
+  })
+
   it('name the view the rows are read for, so that a trial equals a save', () => {
     const filter = { property: 'c', operator: 'is_empty' }
     const spec = querySpec({ ...DEFAULT_CONFIG, filter }, props, '', 'view-1')

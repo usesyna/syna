@@ -119,7 +119,7 @@ def clean_config(
                 raise invalid("property_widths maps properties to a width from 40 to 2000")
             value = {str(k): v for k, v in value.items()}
         elif key == "filter":
-            value = query.clean_filter(value, schema) if value else None
+            value = query.clean_filter(value, schema, previous=result["filter"]) if value else None
         elif key == "sorts":
             value = query.clean_sorts(value, schema)
         elif key == "group_by":
@@ -144,6 +144,37 @@ def clean_config(
     return result
 
 
+def _person_condition(
+    old: Property,
+    operator: str,
+    value: Any,
+    transform: Callable[[Any], tuple[Any, bool, bool]],
+) -> tuple[str, Any] | None:
+    def people(option: str) -> tuple[list[str], bool]:
+        source = [option] if old.type is T.MULTI_SELECT else option
+        target, lost, _ = transform(source)
+        return target or [], lost
+
+    if operator in ("is_empty", "is_not_empty"):
+        if all(people(option["id"])[0] for option in old.options):
+            return operator, value
+        return None
+    if operator in ("is_any_of", "is_none_of"):
+        options = list(dict.fromkeys(value))
+        if len(options) != 1:
+            return None
+        value = options[0]
+        operator = "equals" if operator == "is_any_of" else "does_not_equal"
+    targets, lost = people(value)
+    if lost or len(targets) != 1:
+        return None
+    person = targets[0]
+    # Another option could also make the new condition match the row.
+    if any(person in people(option["id"])[0] for option in old.options if option["id"] != value):
+        return None
+    return _EQUALITY.get(operator, operator), person
+
+
 def _migrate_filter(
     node: dict[str, Any],
     old: Property,
@@ -162,7 +193,12 @@ def _migrate_filter(
     except ApiError:
         return repair
     operator, value = original["operator"], original["value"]
-    if operator in ("is_empty", "is_not_empty"):
+    if old.type in OPTION_TYPES and new.type is T.PERSON:
+        condition = _person_condition(old, operator, value, transform)
+        if condition is None:
+            return repair
+        operator, value = condition
+    elif operator in ("is_empty", "is_not_empty"):
         pass
     elif old.type in OPTION_TYPES and new.type in OPTION_TYPES:
         if old.type is T.MULTI_SELECT:

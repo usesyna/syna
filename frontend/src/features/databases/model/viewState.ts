@@ -84,7 +84,7 @@ export function unsavedPatch(config: ViewConfig, search: string): Partial<ViewCo
   const adhoc = normalizeAdhoc(config, decodeAdhoc(new URLSearchParams(search).get('a')))
   if (isAdhocEmpty(adhoc)) return null
   return {
-    ...(adhoc.filter !== undefined ? { filter: toApiFilter(adhoc.filter) } : {}),
+    ...(adhoc.filter !== undefined ? { filter: toApiFilter(adhoc.filter, 'save') } : {}),
     ...(adhoc.sorts !== undefined ? { sorts: adhoc.sorts } : {}),
     ...(adhoc.group_by !== undefined ? { group_by: adhoc.group_by } : {}),
   }

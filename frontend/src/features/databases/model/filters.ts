@@ -210,14 +210,20 @@ export function isComplete(leaf: FilterLeaf): boolean {
 
 /**
  * The filter the API receives: conditions still being written are left out,
- * empty groups disappear, and a group of one becomes its only member.
+ * and empty groups disappear. Saved filters keep conditions awaiting repair.
  */
-export function toApiFilter(node: FilterNode | null): FilterNode | null {
+export function toApiFilter(
+  node: FilterNode | null,
+  mode: 'query' | 'save' = 'query',
+): FilterNode | null {
   if (!node) return null
-  if (!isGroup(node)) return !node.needs_repair && isComplete(node) ? node : null
+  if (!isGroup(node)) {
+    const keep = node.needs_repair ? mode === 'save' : isComplete(node)
+    return keep ? node : null
+  }
   const join = groupJoin(node)
   const children = groupChildren(node)
-    .map((child) => toApiFilter(child))
+    .map((child) => toApiFilter(child, mode))
     .filter((child): child is FilterNode => child !== null)
   if (children.length === 0) return null
   return makeGroup(join, children)

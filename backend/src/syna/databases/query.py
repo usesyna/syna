@@ -244,13 +244,17 @@ def _filter_value(prop: Property, operator: str, value: Any) -> Any:
     raise invalid(f"{prop.name}: expected text, a number, a date or true/false")
 
 
-def clean_filter(node: Any, schema: Schema) -> dict[str, Any]:
+def clean_filter(
+    node: Any, schema: Schema, *, previous: Mapping[str, Any] | None = None
+) -> dict[str, Any]:
     """A filter tree, checked against the schema.
 
     ``{"and": [...]}`` and ``{"or": [...]}`` nest up to three levels; a leaf is
     ``{"property": id, "operator": ..., "value": ...}``.
+    An unchanged condition awaiting repair can carry over from the previous view filter.
     """
     leaves = 0
+    repairs = [leaf for leaf in _leaves(previous) if leaf.get("needs_repair") is True]
 
     def walk(current: Any, depth: int) -> dict[str, Any]:
         nonlocal leaves
@@ -263,15 +267,19 @@ def clean_filter(node: Any, schema: Schema) -> dict[str, Any]:
             if depth >= MAX_FILTER_DEPTH:
                 raise invalid(f"Filter groups nest at most {MAX_FILTER_DEPTH} levels")
             return {groups[0]: [walk(child, depth + 1) for child in current[groups[0]]]}
+        leaves += 1
+        if leaves > MAX_FILTER_LEAVES:
+            raise invalid(f"A filter has at most {MAX_FILTER_LEAVES} conditions")
+        if current.get("needs_repair") is True:
+            if current in repairs:
+                return dict(current)
+            raise invalid("A filter condition awaiting repair must come from the saved view")
         prop = schema.get(str(current.get("property")))
         if prop is None:
             raise invalid("A filter refers to an unknown property")
         operator = current.get("operator")
         if operator not in OPERATORS[prop.type]:
             raise invalid(f"{prop.name}: operators are {', '.join(OPERATORS[prop.type])}")
-        leaves += 1
-        if leaves > MAX_FILTER_LEAVES:
-            raise invalid(f"A filter has at most {MAX_FILTER_LEAVES} conditions")
         return {
             "property": prop.id,
             "operator": operator,

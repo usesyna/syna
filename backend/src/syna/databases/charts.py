@@ -1,6 +1,7 @@
 """Aggregates and drill-down memberships for a permission-scoped database query."""
 
 import asyncio
+import json
 import math
 import uuid
 from collections.abc import Sequence
@@ -14,8 +15,8 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.databases.compute import TOO_LARGE, Computer, RowData, aggregate, row_from
-from syna.databases.formula import FormulaError
-from syna.databases.properties import Property, PropertyType, Schema, invalid
+from syna.databases.formula import FormulaError, to_json
+from syna.databases.properties import Property, PropertyType, Schema, invalid, is_empty
 
 if TYPE_CHECKING:
     from syna.databases.query import Plan
@@ -28,6 +29,7 @@ BUCKET_LIMIT = 5_000
 
 ChartType = Literal["bar", "stacked", "line", "area", "donut", "number"]
 Aggregation = Literal["count", "count_unique", "sum", "average", "median", "min", "max"]
+type Measure = float | str | None
 
 
 class ChartConfig(BaseModel):
@@ -141,9 +143,9 @@ async def _dimensions(
     return [(option["id"], option["name"], option["color"])] if option else [EMPTY]
 
 
-async def _number(
-    computer: Computer, schema: Schema, row: RowData, prop: Property | None
-) -> float | None:
+async def _measure(
+    computer: Computer, schema: Schema, row: RowData, prop: Property | None, function: Aggregation
+) -> Measure:
     if prop is None:
         return None
     try:
@@ -152,6 +154,11 @@ async def _number(
         if error.code == TOO_LARGE:
             raise
         return None
+    if function == "count_unique":
+        if is_empty(value) or (isinstance(value, float) and not math.isfinite(value)):
+            return None
+        # Keep the displayed type and value, including lists, in the distinct key.
+        return json.dumps(to_json(value))
     if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value):
         return float(value)
     return None
@@ -166,12 +173,12 @@ def _dimension_order(dimension: Dimension, prop: Property | None) -> tuple:
     return (0, order, (label or key).casefold(), key)
 
 
-def _aggregate(function: Aggregation, values: list[float | None]) -> int | float | None:
+def _aggregate(function: Aggregation, values: list[Measure]) -> int | float | None:
     if function == "count":
         return len(values)
-    present = [value for value in values if value is not None]
     if function == "count_unique":
-        return len(set(present))
+        return len({value for value in values if value is not None})
+    present = [value for value in values if isinstance(value, float)]
     if not present:
         return None
     amount = median(present) if function == "median" else aggregate(function, present)
@@ -226,7 +233,7 @@ async def calculate(
 
     computer.remember(rows)
     labels: dict[tuple[str | None, str | None], tuple[Dimension, Dimension]] = {}
-    values: dict[tuple[str | None, str | None], list[float | None]] = {}
+    values: dict[tuple[str | None, str | None], list[Measure]] = {}
     members: dict[tuple[str | None, str | None], set[uuid.UUID]] = {}
     if axis is None and split is None and drill is None:
         labels[None, None] = (EMPTY, EMPTY)
@@ -234,7 +241,7 @@ async def calculate(
     compare_on = schema.get(config.comparison_date) if config.comparison_date else None
     month = computer.now.date().replace(day=1)
     previous_month = (month - timedelta(days=1)).replace(day=1)
-    months: dict[date, list[float | None]] = {month: [], previous_month: []}
+    months: dict[date, list[Measure]] = {month: [], previous_month: []}
     try:
         dimensions = [prop for prop in (axis, split) if prop is not None]
         for batch in batched(rows, 100):
@@ -245,11 +252,15 @@ async def calculate(
                     continue
                 series = await _dimensions(computer, schema, row, split, config.date_bucket)
                 computer.charge(len(categories) * len(series))
-                number = await _number(computer, schema, row, value) if drill is None else None
+                measure = (
+                    await _measure(computer, schema, row, value, config.aggregation)
+                    if drill is None
+                    else None
+                )
                 if compare_on is not None and drill is None:
                     day = await computer.value(row, schema, compare_on)
                     if day is not None and (period := date(day.year, day.month, 1)) in months:
-                        months[period].append(number)
+                        months[period].append(measure)
                 for x, group in product(dict.fromkeys(categories), dict.fromkeys(series)):
                     key = (x[0], group[0])
                     if drill is not None:
@@ -263,7 +274,7 @@ async def calculate(
                             run.members.add(row.id)
                         continue
                     labels[key] = (x, group)
-                    values.setdefault(key, []).append(number)
+                    values.setdefault(key, []).append(measure)
                     if public:
                         members.setdefault(key, set()).add(row.id)
                     if len(labels) > BUCKET_LIMIT:

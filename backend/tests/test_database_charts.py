@@ -348,6 +348,37 @@ async def test_number_comparison_and_aggregations_use_only_readable_filtered_row
     assert refused.status_code == 422, refused.text
 
 
+async def test_number_chart_counts_distinct_readable_text_formula_results(world: World) -> None:
+    tasks = await create_database(world.owner, world.general, level_rank=0)
+    stage = await add_property(world.owner, tasks, "Stage", "text")
+    label = await add_property(
+        world.owner, tasks, "Stage label", "formula", expression='prop("Stage")'
+    )
+    for title, value, rank in (
+        ("First", "Open", 0),
+        ("Second", "Closed", 0),
+        ("Third", "Open", 0),
+        ("Fourth", None, 0),
+        ("Hidden", "Pending", 20),
+    ):
+        values = {stage["id"]: value} if value is not None else {}
+        await create_row(world.owner, tasks, title, level_rank=rank, values=values)
+
+    settings = {"type": "number", "value": label["id"], "aggregation": "count_unique"}
+    view = await chart_view(world.owner, tasks, chart=settings)
+    for actor, expected in ((world.viewer, 2), (world.owner, 3)):
+        response = await run_query(actor, tasks, view_id=view["id"], chart_only=True)
+        assert response["chart"]["buckets"][0]["value"] == expected
+
+    updated = await world.owner.client.patch(
+        f"/database-views/{view['id']}",
+        json={"config": {"chart": {**settings, "aggregation": "sum"}}},
+    )
+    assert updated.status_code == 200, updated.text
+    response = await run_query(world.viewer, tasks, view_id=view["id"], chart_only=True)
+    assert response["chart"]["buckets"][0]["value"] is None
+
+
 @pytest.mark.parametrize(("interval", "key"), [("day", "2026-11-05"), ("month", "2026-11-01")])
 async def test_date_buckets_and_invalid_measure(world: World, interval: str, key: str) -> None:
     tasks = await create_database(world.owner, world.general, level_rank=0)
