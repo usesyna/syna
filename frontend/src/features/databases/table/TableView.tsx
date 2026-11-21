@@ -2203,7 +2203,7 @@ const TableRow = memo(function TableRow({
                   event.stopPropagation()
                   api.open(row, event.metaKey || event.ctrlKey ? 'page' : 'peek')
                 }}
-                className="ml-auto hidden h-6 shrink-0 cursor-pointer items-center gap-1 rounded-xs border border-border-strong bg-raised px-1.5 text-xs font-semibold text-fg-muted shadow-control group-hover/row:inline-flex hover:text-fg pointer-coarse:inline-flex"
+                className="absolute top-1.5 right-1.5 z-10 hidden h-6 shrink-0 cursor-pointer items-center gap-1 rounded-xs border border-border-strong bg-raised px-1.5 text-xs font-semibold text-fg-muted shadow-control group-hover/row:inline-flex hover:text-fg pointer-coarse:inline-flex"
               >
                 <PanelRight aria-hidden className="size-3" />
                 {t('rows.open')}
