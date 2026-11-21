@@ -86,7 +86,7 @@ async def test_favourites_keep_the_order_they_were_added_in(world: World) -> Non
         "icon": None,
         "page_kind": "doc",
         "conversation_kind": None,
-        "is_private": None,
+        "is_private": False,
         "project": {"id": world.general, "name": "General", "slug": "general"},
         "path": [],
         "workspace_id": None,
