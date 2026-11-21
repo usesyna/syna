@@ -4,14 +4,14 @@ import uuid
 from datetime import UTC, datetime, timedelta
 
 from pydantic_core import to_json
-from sqlalchemy import func, select, text
+from sqlalchemy import event, func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import crypto
 from syna.db import SessionLocal
 from syna.mcp.tools import Call, RecentChanges, recent_changes
 from syna.memory import service as memory
-from syna.memory.models import MemoryItem
+from syna.memory.models import MemoryItem, MemoryKind
 from syna.pages.models import Page, PageKind
 from syna.whiteboards.models import Whiteboard
 from syna.workspaces.models import Project, Workspace
@@ -266,6 +266,78 @@ async def test_recent_changes_filters_before_limiting_and_respects_scope(
     assert invalid.error["code"] == "request.invalid"
 
 
+async def test_recent_changes_watermark_seeks_the_requested_scope(
+    world: World, db: AsyncSession
+) -> None:
+    workspace_id, project_id = uuid.UUID(world.acme), uuid.UUID(world.general)
+    fields = {"workspace_id": workspace_id, "project_id": project_id, "level_rank": 0}
+    db.add_all([Whiteboard(title=f"Board {index}", **fields) for index in range(1000)])
+    await db.commit()
+    last_board = await db.scalar(select(func.max(Whiteboard.change_seq)))
+    db.add_all(
+        [
+            MemoryItem(
+                kind=MemoryKind.SOURCE,
+                source_type="manual",
+                item_type="note",
+                content_hash="",
+                **fields,
+            )
+            for _ in range(1000)
+        ]
+    )
+    db.add_all(
+        [
+            Whiteboard(title="Above clearance", **(fields | {"level_rank": 30})),
+            Whiteboard(
+                title="Other workspace",
+                workspace_id=uuid.UUID(world.other),
+                project_id=uuid.UUID(world.other_general),
+                level_rank=0,
+            ),
+        ]
+    )
+    await db.commit()
+    await db.execute(text("ANALYZE memory_items, whiteboards"))
+
+    queries = []
+
+    def capture(_conn, _cursor, statement, parameters, _context, _executemany):
+        if "pg_current_snapshot()" in statement:
+            queries.append((statement, parameters))
+
+    conn = await db.connection()
+    event.listen(conn.sync_connection, "before_cursor_execute", capture)
+    try:
+        result = await recent_changes(
+            Call(db, world.editor.principal, None, "recent_changes"),
+            RecentChanges(
+                since=datetime.now(UTC),
+                workspace_id=workspace_id,
+                project_id=project_id,
+                kinds=["whiteboard"],
+            ),
+        )
+    finally:
+        event.remove(conn.sync_connection, "before_cursor_execute", capture)
+
+    assert result.data["changes"] == []
+    assert int(crypto.decrypt(result.data["checkpoint"]).rsplit(":", 1)[1]) == last_board
+    [(statement, parameters)] = queries
+    explained = await conn.exec_driver_sql(f"EXPLAIN (FORMAT JSON) {statement}", parameters)
+
+    def nodes(plan: dict) -> list[dict]:
+        return [plan, *(node for child in plan.get("Plans", []) for node in nodes(child))]
+
+    plan = nodes(explained.scalar_one()[0]["Plan"])
+    assert all(node.get("Relation Name") != "memory_items" for node in plan)
+    assert any(
+        node.get("Index Name") == "ix_whiteboards_change_seq"
+        and node.get("Scan Direction") == "Backward"
+        for node in plan
+    ), plan
+
+
 async def test_recent_changes_checkpoint_catches_late_commits_across_pages(
     api: Api, world: World, db: AsyncSession
 ) -> None:
@@ -373,6 +445,58 @@ async def test_recent_changes_checkpoints_recover_a_batch_stamped_before_since(
                 client, "recent_changes", checkpoint=resumed.data["checkpoint"], **options
             )
             assert repeated.data["changes"] == []
+
+
+async def test_recent_changes_checkpoint_recovers_own_insert_after_savepoint_rollback(
+    api: Api, world: World, db: AsyncSession
+) -> None:
+    _, credential = await api.token(world.editor)
+    project_id = uuid.UUID(world.general)
+    await db.execute(
+        text("SET CONSTRAINTS stamp_recent_change, stamp_recent_change_update IMMEDIATE")
+    )
+    since = await db.scalar(select(func.clock_timestamp()))
+    page = Page(
+        title="Original title",
+        workspace_id=uuid.UUID(world.acme),
+        project_id=project_id,
+        kind=PageKind.DOC,
+        level_rank=0,
+    )
+    db.add(page)
+    await db.flush()
+    await db.refresh(page)
+    original_position = page.change_seq
+    page_id = page.id
+
+    savepoint = await db.begin_nested()
+    page.title = "Temporary title"
+    page.updated_at = await db.scalar(select(func.clock_timestamp()))
+    await db.flush()
+    await db.refresh(page)
+    assert page.change_seq > original_position
+
+    poll = await recent_changes(
+        Call(db, world.editor.principal, None, "recent_changes"),
+        RecentChanges(since=since, project_id=project_id, kinds=["doc"]),
+    )
+    assert poll.data["changes"] == []
+    await savepoint.rollback()
+    await db.commit()
+    await db.refresh(page)
+    assert page.change_seq == original_position
+
+    async with connect(credential["token"]) as client:
+        resumed = await ok(
+            client,
+            "recent_changes",
+            checkpoint=poll.data["checkpoint"],
+            project_id=world.general,
+            kinds=["doc"],
+        )
+    assert [(row["id"], row["title"], row["change"]) for row in resumed.data["changes"]] == [
+        (str(page_id), "Original title", "created"),
+    ]
 
 
 async def test_recent_changes_rejects_legacy_cursors_and_checkpoints(

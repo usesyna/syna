@@ -24,7 +24,7 @@ from typing import Annotated, Any, Literal
 from pycrdt import Doc
 from pydantic import AfterValidator, AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints
 from pydantic_core import to_json
-from sqlalchemy import BigInteger, Select, cast, event, func, or_, select, tuple_
+from sqlalchemy import Select, and_, cast, event, func, or_, select, tuple_
 from sqlalchemy import Text as SqlText
 from sqlalchemy import text as sql_text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -1508,45 +1508,84 @@ async def recent_changes(call: Call, args: RecentChanges) -> Outcome:
         if args.checkpoint is not None
         else 0
     )
+
+    scope = permissions.access_scope_cte(
+        call.principal, workspace_id=args.workspace_id, project_id=args.project_id
+    )
+    sources: list[tuple[type[ChangeEntry], Select]] = []
+    memory_kinds = [
+        kind
+        for kind in (MemoryKind.SOURCE, MemoryKind.FACT)
+        if args.kinds is None or kind in args.kinds
+    ]
+    if memory_kinds:
+        stmt = (
+            select(MemoryItem)
+            .join(scope, memory_access.readable(call.principal, scope))
+            .where(MemoryItem.kind.in_(memory_kinds))
+        )
+        sources.append((MemoryItem, stmt))
+    page_kinds = [kind for kind in PageKind if args.kinds is None or kind in args.kinds]
+    if page_kinds:
+        stmt = (
+            select(Page)
+            .join(
+                scope,
+                permissions.content_visible(
+                    call.principal, scope, Page.project_id, Page.level_rank
+                ),
+            )
+            .where(Page.trashed_at.is_(None), Page.kind.in_(page_kinds))
+        )
+        sources.append((Page, stmt))
+    if args.kinds is None or "whiteboard" in args.kinds:
+        stmt = (
+            select(Whiteboard)
+            .join(
+                scope,
+                permissions.content_visible(
+                    call.principal, scope, Whiteboard.project_id, Whiteboard.level_rank
+                ),
+            )
+            .where(Whiteboard.trashed_at.is_(None))
+        )
+        sources.append((Whiteboard, stmt))
+
     position = _changes_position(args.cursor) if args.cursor is not None else None
     if position is not None:
         checkpoint = position[2]
         through = _decode_changes_checkpoint(checkpoint, generation)
     else:
-        # The publication lock keeps invisible publishers beyond the visible positions.
-        # Check writer IDs at or above xmin against the full snapshot. Own writes
-        # can be visible to this query even though they are still in flight.
+        # The publication lock orders positions by commit. Seek backward in each
+        # change_seq index and ignore own writes, which a savepoint can rewind.
         snapshot = func.pg_current_snapshot()
-        xmin = cast(cast(func.pg_snapshot_xmin(snapshot), SqlText), BigInteger)
         current_xid = func.pg_current_xact_id_if_assigned()
-        models = (MemoryItem, Page, Whiteboard)
-        newest = func.greatest(
-            *(select(func.max(model.change_seq)).scalar_subquery() for model in models)
-        )
-        unsettled = []
-        for model in models:
+        newest = []
+        for model, stmt in sources:
             writer_xid = func.xid8(cast(model.change_xid, SqlText))
-            unsettled.append(
-                select(func.min(model.change_seq))
+            newest.append(
+                stmt.with_only_columns(model.change_seq)
                 .where(
                     model.change_seq > after,
-                    model.change_xid >= xmin,
                     or_(
-                        writer_xid == current_xid,
-                        ~func.pg_visible_in_snapshot(writer_xid, snapshot),
+                        model.change_xid.is_(None),
+                        and_(
+                            writer_xid.is_distinct_from(current_xid),
+                            func.pg_visible_in_snapshot(writer_xid, snapshot),
+                        ),
                     ),
                 )
+                .order_by(model.change_seq.desc())
+                .limit(1)
                 .scalar_subquery()
             )
         through = (
-            await call.session.execute(
-                select(func.greatest(after, func.least(newest, *(seq - 1 for seq in unsettled))))
-            )
-        ).scalar_one()
+            await call.session.scalar(select(func.greatest(after, *newest))) if newest else after
+        )
         checkpoint = _encode_changes_checkpoint(generation, through)
     entries: list[ChangeEntry] = []
 
-    async def append_changes(stmt: Select, model: type[ChangeEntry]) -> None:
+    for model, stmt in sources:
         at = func.coalesce(model.change_at, model.updated_at)
         if args.since is not None:
             stmt = stmt.where(
@@ -1562,32 +1601,6 @@ async def recent_changes(call: Call, args: RecentChanges) -> Outcome:
                 stmt.order_by(at.desc(), model.id.desc()).limit(args.limit + 1)
             )
         )
-
-    memory_kinds = [
-        kind
-        for kind in (MemoryKind.SOURCE, MemoryKind.FACT)
-        if args.kinds is None or kind in args.kinds
-    ]
-    page_kinds = [kind for kind in PageKind if args.kinds is None or kind in args.kinds]
-    if memory_kinds:
-        stmt = memory_access.readable_items(
-            call.principal, workspace_id=args.workspace_id, project_id=args.project_id
-        ).where(MemoryItem.kind.in_(memory_kinds))
-        await append_changes(stmt, MemoryItem)
-    if page_kinds:
-        stmt = pages.visible_pages(call.principal, project_id=args.project_id).where(
-            Page.trashed_at.is_(None), Page.kind.in_(page_kinds)
-        )
-        if args.workspace_id is not None:
-            stmt = stmt.where(Page.workspace_id == args.workspace_id)
-        await append_changes(stmt, Page)
-    if args.kinds is None or "whiteboard" in args.kinds:
-        stmt = whiteboards.visible_whiteboards(call.principal, project_id=args.project_id).where(
-            Whiteboard.trashed_at.is_(None)
-        )
-        if args.workspace_id is not None:
-            stmt = stmt.where(Whiteboard.workspace_id == args.workspace_id)
-        await append_changes(stmt, Whiteboard)
     entries.sort(key=lambda entry: (_change_time(entry), entry.id), reverse=True)
     more = len(entries) > args.limit
     entries = entries[: args.limit]
