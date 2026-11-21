@@ -8,7 +8,6 @@ What is stored, and the awareness state the server stamps for every client
 (``user.id``, ``user.name`` and ``user.color``), are as for pages.
 """
 
-import contextlib
 import uuid
 from typing import Any
 
@@ -23,6 +22,7 @@ from syna.db import SessionLocal
 from syna.pages import realtime
 from syna.pages.models import PageKind
 from syna.pages.realtime import CLOSE_FORBIDDEN, CLOSE_UNAUTHENTICATED, Denied, PageGone, Room
+from syna.pages.service import AgentRevision
 from syna.whiteboards import document, service
 from syna.whiteboards.models import Whiteboard
 from syna.workspaces.models import Role
@@ -48,31 +48,22 @@ class WhiteboardRoom(Room):
 
     async def persist(
         self,
-        session: AsyncSession | None = None,
+        session: AsyncSession,
         *,
-        record: realtime.Record | None = None,
+        editors: set[uuid.UUID | None],
+        agent_revision: AgentRevision | None,
     ) -> int | None:
-        async with contextlib.AsyncExitStack() as stack:
-            if session is None:
-                session = await stack.enter_async_context(SessionLocal())
-            # What another process stored since this room last did is kept, as for pages.
-            await self.merge_stored(session)
-            state = self.doc.get_update()
-            self.within_limit(state)
-            text, snapshot = document.derive(self.doc)
-            self.dirty = False
-            version = await service.store_content(
-                session,
-                self.page_id,
-                state=state,
-                text=text,
-                snapshot=snapshot,
-                editor_id=self.last_editor_id,
-            )
-            if version is not None and record is not None:
-                await record(session, version)
-            await session.commit()
-        return version
+        state = self.doc.get_update()
+        self.within_limit(state)
+        text, snapshot = document.derive(self.doc)
+        return await service.store_content(
+            session,
+            self.page_id,
+            state=state,
+            text=text,
+            snapshot=snapshot,
+            editor_id=self.last_editor_id,
+        )
 
 
 class WhiteboardRoomManager(realtime.RoomManager):

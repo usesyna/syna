@@ -49,6 +49,8 @@ from syna.pages.realtime import rooms
 from .conftest import PASSWORD, Actor, Api, World
 from .mcp_support import connect as connect_mcp
 from .mcp_support import ok
+from .test_comments import threads
+from .test_comments_anchor import anchor, anchored_thread
 from .test_pages import create, revision_block, store_revision_blocks, write
 
 QUERY_AWARENESS = 3
@@ -1069,6 +1071,82 @@ async def test_restoring_a_revision_is_seen_by_connected_clients(
     await eventually(lambda: bob.text == "Approved text\nAnd beyond")
     await alice.leave()
     await bob.leave()
+
+
+async def test_block_restore_keeps_live_children_with_anchors_and_offline_edits(
+    world: World, server: Server, db: AsyncSession
+) -> None:
+    page = await create(world.owner, world.general, "Plan")
+    url = f"/pages/{page['id']}"
+    owner = world.owner.client
+    launch = revision_block("launch", "Launch", kind="heading", level=1)
+    budget = revision_block("budget", "Budget", kind="heading", level=1)
+    parent = revision_block("parent", "Saved heading", kind="heading")
+    await store_revision_blocks(db, world.owner, page, launch, parent, budget)
+    saved = (await owner.post(f"{url}/revisions", json={})).json()
+
+    changed = revision_block("parent", "Converted paragraph")
+    changed["content"].append(
+        {"type": "blockGroup", "content": [revision_block("child", "Keep this child")]}
+    )
+    await store_revision_blocks(db, world.owner, page, launch, budget, changed)
+    offline = await Collaborator.join(server, world.editor, page)
+    try:
+        await eventually(
+            lambda: offline.text == "Launch\nBudget\nConverted paragraph\nKeep this child"
+        )
+        thread_id = await anchored_thread(world.editor, page["id"], "Keep")
+        await anchor(world.editor, thread_id, block="child", start=0, end=4)
+        await offline.delivered()
+    finally:
+        await offline.leave()
+
+    before = offline.doc.get_state()
+    child = next(
+        block
+        for _, _, block in document.block_containers(offline.fragment)
+        if block.attributes.get("id") == "child"
+    )
+    child_text = child.children[0].children[0]
+    assert isinstance(child_text, XmlText)
+    child_text.insert(len(child_text), " with offline edits")
+    pending_update = offline.doc.get_update(before)
+
+    comparison = await owner.get(
+        f"{url}/revision-comparison", params={"from_revision_id": saved["id"]}
+    )
+    result = comparison.json()
+    target = next(row for row in result["rows"] if row["id"] == "parent")
+    assert target["moved"]
+    assert target["can_restore"]
+    restored = await owner.post(
+        f"{url}/revisions/{saved['id']}/restore-block",
+        json={"block_id": "parent", "base_version": result["current_version"]},
+    )
+    assert restored.status_code == 204, restored.text
+
+    reconnected = await Collaborator.join(server, world.editor, page)
+    try:
+        await eventually(
+            lambda: reconnected.text == "Launch\nBudget\nSaved heading\nKeep this child"
+        )
+        await reconnected.edit(lambda doc: doc.apply_update(pending_update))
+        await rooms.flush(uuid.UUID(page["id"]))
+        content = (await owner.get(f"{url}/content")).json()
+        assert (
+            content["text"] == "Launch\nBudget\nSaved heading\nKeep this child with offline edits"
+        )
+        [thread] = (await threads(world.editor, page["id"]))["items"]
+        assert thread["id"] == thread_id
+        assert not thread["detached"]
+        comparison = await owner.get(
+            f"{url}/revision-comparison", params={"from_revision_id": saved["id"]}
+        )
+        target = next(row for row in comparison.json()["rows"] if row["id"] == "parent")
+        assert target["moved"]
+        assert not target["can_restore"]
+    finally:
+        await reconnected.leave()
 
 
 @pytest.mark.parametrize("selective", [False, True])

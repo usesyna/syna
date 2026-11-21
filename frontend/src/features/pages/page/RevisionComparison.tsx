@@ -248,9 +248,9 @@ function ComparisonRow({
       {matchingPreviews && !row.moved && (
         <p className="mt-1 text-xs text-fg-muted">{t('versions.settingsChanged')}</p>
       )}
-      {(row.kind !== 'same' || (restore && row.can_restore_section)) && (
+      {row.kind !== 'same' && (
         <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-fg-muted">
-          {row.kind !== 'same' && <Badge tone={tones[row.kind]}>{t(`versions.${row.kind}`)}</Badge>}
+          <Badge tone={tones[row.kind]}>{t(`versions.${row.kind}`)}</Badge>
           {row.moved && <span>{t('versions.blockMoved')}</span>}
           {row.author && (
             <span>
@@ -259,12 +259,9 @@ function ComparisonRow({
                 : t('versions.unknownAuthor')}
             </span>
           )}
-          {restore && (row.can_restore || row.can_restore_section) && (
-            <div className="ml-auto flex flex-wrap gap-1">
-              {row.can_restore && <RestoreAction context={restore} blockId={row.id} />}
-              {row.can_restore_section && (
-                <RestoreAction context={restore} blockId={row.id} section />
-              )}
+          {restore && row.can_restore && (
+            <div className="ml-auto">
+              <RestoreAction context={restore} blockId={row.id} />
             </div>
           )}
         </div>
@@ -358,20 +355,12 @@ function InlineText({ before, after }: { before: string; after: string }) {
   )
 }
 
-function RestoreAction({
-  context,
-  blockId,
-  section = false,
-}: {
-  context: RestoreContext
-  blockId: string
-  section?: boolean
-}) {
+function RestoreAction({ context, blockId }: { context: RestoreContext; blockId: string }) {
   const { t } = useTranslation('pages')
   const [open, setOpen] = useState(false)
   const restore = useRestoreRevisionBlock(context.pageId, context.revisionId)
   const notify = useToast()
-  const label = t(section ? 'versions.restoreSection' : 'versions.restoreBlock')
+  const label = t('versions.restoreBlock')
   const stale = restore.error instanceof ApiError && restore.error.code === 'page.revision_stale'
   const error = restore.error instanceof ApiError ? restore.error.code : undefined
   const message =
@@ -397,12 +386,8 @@ function RestoreAction({
         </Button>
       </PopoverTrigger>
       <PopoverContent aria-label={label} align="end" className="z-(--z-menu)">
-        <p className="font-semibold text-fg">
-          {t(section ? 'versions.confirmSection' : 'versions.confirmBlock')}
-        </p>
-        <p className="my-2 text-fg-muted">
-          {t(section ? 'versions.restoreSectionHelp' : 'versions.restoreBlockHelp')}
-        </p>
+        <p className="font-semibold text-fg">{t('versions.confirmBlock')}</p>
+        <p className="my-2 text-fg-muted">{t('versions.restoreBlockHelp')}</p>
         {restore.isError && <FormAlert>{message}</FormAlert>}
         <div className="mt-3 flex flex-wrap justify-end gap-1">
           <PopoverClose asChild>
@@ -427,13 +412,11 @@ function RestoreAction({
               loading={restore.isPending}
               onClick={() =>
                 restore.mutate(
-                  { block_id: blockId, base_version: context.baseVersion, section },
+                  { block_id: blockId, base_version: context.baseVersion },
                   {
                     onSuccess: () => {
                       setOpen(false)
-                      notify({
-                        title: t(section ? 'versions.sectionRestored' : 'versions.blockRestored'),
-                      })
+                      notify({ title: t('versions.blockRestored') })
                     },
                   },
                 )

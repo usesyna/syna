@@ -152,15 +152,19 @@ Denied = _Denied
 type Record = Callable[[AsyncSession, int], Awaitable[None]]
 
 
-@dataclass(eq=False)
+@dataclass
 class _Unrecorded:
-    """What must be written with a change applied to a room but not stored yet: with the
-    context of the caller that made it, and the transaction of the last store that wrote it
-    and reported a failure (it may have committed all the same)."""
+    """What must be written with a room change, in the context of its original caller."""
 
     record: Record
     context: contextvars.Context
-    xid: int | None = None
+
+
+@dataclass
+class _UnconfirmedStore:
+    xid: int
+    editors: set[uuid.UUID | None]
+    agent_revision: service.AgentRevision | None
 
 
 class Connection:
@@ -247,7 +251,8 @@ class Room:
         self.connections: set[Connection] = set()
         # Connections plus callers working on the document through the manager.
         self.users = 0
-        self.dirty = False
+        self._dirty = False
+        self._unconfirmed_store: _UnconfirmedStore | None = None
         # What must be stored with the pending changes (see `store`).
         self.unrecorded: list[_Unrecorded] = []
         self.last_editor_id: uuid.UUID | None = None
@@ -446,8 +451,19 @@ class Room:
 
     # --- Persistence --------------------------------------------------------
 
+    @property
+    def dirty(self) -> bool:
+        return self._dirty or self._unconfirmed_store is not None
+
+    @dirty.setter
+    def dirty(self, value: bool) -> None:
+        self._dirty = value
+
     def _changed(self) -> None:
-        self.dirty = True
+        self._dirty = True
+        self._schedule_save()
+
+    def _schedule_save(self) -> None:
         self._changed_at = time.monotonic()
         if self._autosave is None:
             self._dirty_since = self._changed_at
@@ -475,7 +491,7 @@ class Room:
             pass
         except (SQLAlchemyError, OSError):
             log.exception("Could not store page %s; trying again", self.page_id)
-            self._changed()
+            self._schedule_save()
 
     async def store(
         self,
@@ -492,47 +508,65 @@ class Room:
             return self.version
         if record is not None:
             self.unrecorded.append(_Unrecorded(record, contextvars.copy_context()))
-        pending = list(self.unrecorded)
-        attempt: list[int] = []
 
-        async def record_pending(session: AsyncSession, version: int) -> None:
-            for entry in pending:
-                if entry.xid is not None and (
-                    await session.scalar(select(func.txid_status(entry.xid))) == "committed"
-                ):
-                    # The transaction that failed did commit, with this record.
-                    self.unrecorded.remove(entry)
-                    continue
-                if entry.record is record:
-                    await entry.record(session, version)
+        async with contextlib.AsyncExitStack() as stack:
+            if session is None:
+                session = await stack.enter_async_context(SessionLocal())
+            # The page row lock also waits for an earlier store whose commit is in flight.
+            await self.merge_stored(session)
+            if previous := self._unconfirmed_store:
+                committed = await session.scalar(select(func.txid_status(previous.xid)))
+                self._unconfirmed_store = None
+                if committed == "committed":
+                    self.unrecorded.clear()
                 else:
-                    # Kept from an earlier store: as the caller that made the change.
-                    await asyncio.create_task(entry.record(session, version), context=entry.context)
-            attempt.append(await session.scalar(select(func.txid_current())))
+                    self._retry_edits(previous.editors, previous.agent_revision)
+            if not self._dirty:
+                return self.version
 
-        self.dirty = False
-        try:
-            version = await self.persist(
-                session,
-                record=record_pending if pending else None,
-            )
-        except DocumentTooLarge:
-            # What could not be stored is dropped with the room (see `_overflow`).
-            raise
-        except BaseException:
-            # The changes stay in the room, and so does what must be written with them:
-            # the next store writes it, unless this transaction did commit after all.
-            self.dirty = True
-            self._mark_agent_revision_unknown()
-            for entry in self.unrecorded:
-                entry.xid = attempt[0] if attempt else entry.xid
-            raise
-        self.unrecorded = []
-        if version is None:
-            self.disconnect(CLOSE_FORBIDDEN)
-            raise PageGone(self.page_id)
-        self.version = version
-        return version
+            for guard in document_guards if self.kind in DOCUMENT_KINDS else ():
+                await guard(session, self.page_id, self.doc)
+            editors, self.content_editors = self.content_editors, set()
+            agent_revision, self.agent_revision = self.agent_revision, None
+            self._dirty = False
+            xid = None
+            try:
+                version = await self.persist(
+                    session, editors=editors, agent_revision=agent_revision
+                )
+                if version is not None:
+                    for entry in self.unrecorded:
+                        if entry.record is record:
+                            await entry.record(session, version)
+                        else:
+                            await asyncio.create_task(
+                                entry.record(session, version), context=entry.context
+                            )
+                    if self.unrecorded or agent_revision is not None:
+                        xid = await session.scalar(select(func.txid_current()))
+                await session.commit()
+            except DocumentTooLarge:
+                raise
+            except BaseException:
+                if xid is None:
+                    self._retry_edits(editors, agent_revision)
+                else:
+                    self._unconfirmed_store = _UnconfirmedStore(xid, editors, agent_revision)
+                raise
+            self.unrecorded.clear()
+            if version is None:
+                self.disconnect(CLOSE_FORBIDDEN)
+                raise PageGone(self.page_id)
+            self.version = version
+            return version
+
+    def _retry_edits(
+        self, editors: set[uuid.UUID | None], agent_revision: service.AgentRevision | None
+    ) -> None:
+        self._dirty = True
+        self.content_editors.update(editors)
+        self.agent_revision = agent_revision
+        self._mark_agent_revision_unknown()
 
     async def _stored(self, session: AsyncSession) -> Any:
         """The stored ``state`` and ``version``, the row locked until the transaction ends."""
@@ -609,7 +643,8 @@ class Room:
         log.warning(
             "Page %s would exceed %s bytes: its unsaved edits are dropped", self.page_id, limit
         )
-        self.dirty = False
+        self._dirty = False
+        self._unconfirmed_store = None
         self.disconnect(CLOSE_TOO_LARGE)
         if self.manager._rooms.get(self.page_id) is self:
             del self.manager._rooms[self.page_id]
@@ -617,46 +652,26 @@ class Room:
 
     async def persist(
         self,
-        session: AsyncSession | None = None,
+        session: AsyncSession,
         *,
-        record: Record | None = None,
+        editors: set[uuid.UUID | None],
+        agent_revision: service.AgentRevision | None,
     ) -> int | None:
-        """Write the document to the database; returns its new version, None when it is gone.
-        ``record`` runs in the same transaction once the document is stored."""
-        async with contextlib.AsyncExitStack() as stack:
-            if session is None:
-                session = await stack.enter_async_context(SessionLocal())
-            await self.merge_stored(session)
-            for guard in document_guards if self.kind in DOCUMENT_KINDS else ():
-                await guard(session, self.page_id, self.doc)
-            state = self.doc.get_update()
-            self.within_limit(state)
-            # Other kinds of page lay out their document on their own: nothing to derive yet.
-            text, snapshot = (
-                document.derive(self.doc) if self.kind in DOCUMENT_KINDS else ("", None)
-            )
-            editors, self.content_editors = self.content_editors, set()
-            agent_revision, self.agent_revision = self.agent_revision, None
-            self.dirty = False
-            try:
-                version = await service.store_content(
-                    session,
-                    self.page_id,
-                    state=state,
-                    text=text,
-                    snapshot=snapshot,
-                    editor_id=self.last_editor_id,
-                    content_author_known=len(editors) == 1 and None not in editors,
-                    agent_revision=agent_revision,
-                )
-                if version is not None and record is not None:
-                    await record(session, version)
-                await session.commit()
-            except BaseException:
-                self.content_editors.update(editors)
-                self.agent_revision = agent_revision
-                raise
-        return version
+        """Write the document, returning its new version or None when the page is gone."""
+        state = self.doc.get_update()
+        self.within_limit(state)
+        # Other kinds of page lay out their document on their own: nothing to derive yet.
+        text, snapshot = document.derive(self.doc) if self.kind in DOCUMENT_KINDS else ("", None)
+        return await service.store_content(
+            session,
+            self.page_id,
+            state=state,
+            text=text,
+            snapshot=snapshot,
+            editor_id=self.last_editor_id,
+            content_author_known=len(editors) == 1 and None not in editors,
+            agent_revision=agent_revision,
+        )
 
     @contextlib.contextmanager
     def pause_client_updates(self) -> Iterator[None]:

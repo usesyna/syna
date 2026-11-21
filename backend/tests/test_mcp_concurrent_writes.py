@@ -276,6 +276,72 @@ async def test_retry_keeps_the_checkpoint_with_unknown_attribution(
         )
 
 
+@pytest.mark.parametrize("browser_edit", [False, True])
+async def test_retry_only_stores_pending_edits_after_commit_ack_is_lost(
+    api: Api, world: World, monkeypatch: pytest.MonkeyPatch, browser_edit: bool
+) -> None:
+    _, token = await api.token(world.editor)
+    async with connect(token["token"]) as client:
+        page = (
+            await ok(
+                client, "create_page", project_id=world.general, title="Plan", markdown="Start."
+            )
+        ).data["page"]
+        page_id = uuid.UUID(page["id"])
+        url = f"/pages/{page_id}"
+        editor = world.editor.client
+        commit = AsyncSession.commit
+        store_content = pages_service.store_content
+        failed_commit = False
+
+        async def mark_commit(session, *args, **kwargs):
+            version = await store_content(session, *args, **kwargs)
+            if kwargs.get("agent_revision") is not None and not failed_commit:
+                session.info["lose_commit_ack"] = True
+            return version
+
+        async def lose_commit_ack(session):
+            nonlocal failed_commit
+            await commit(session)
+            if session.info.pop("lose_commit_ack", False):
+                failed_commit = True
+                raise OSError("The room lost the commit acknowledgment")
+
+        monkeypatch.setattr(pages_service, "store_content", mark_commit)
+        monkeypatch.setattr(AsyncSession, "commit", lose_commit_ack)
+        async with rooms.open(page_id) as room:
+            await call(
+                client,
+                "update_page",
+                id=page["id"],
+                markdown="Agent edit",
+                mode="append",
+                title="Agent title",
+            )
+            assert failed_commit
+            assert room.dirty
+            before = (await editor.get(f"{url}/revisions")).json()
+            assert [revision["title"] for revision in before] == ["Agent title", "Plan"]
+            renamed = await editor.patch(url, json={"title": "Newer title"})
+            assert renamed.status_code == 200, renamed.text
+            if browser_edit:
+                document.append_content(room.doc, document.from_text("Browser edit"))
+                room.note_editor(world.owner.id)
+            await rooms.flush(page_id)
+            assert not room.dirty
+            assert room.version == 2 + browser_edit
+
+        assert (await editor.get(url)).json()["title"] == "Newer title"
+        assert (await editor.get(f"{url}/revisions")).json() == before
+        content = (await editor.get(f"{url}/content")).json()
+        assert content["version"] == 2 + browser_edit
+        assert content["text"].splitlines() == [
+            "Start.",
+            "Agent edit",
+            *(["Browser edit"] if browser_edit else []),
+        ]
+
+
 async def _posts(world: World, *channels: dict) -> int:
     async with SessionLocal() as session:
         return await session.scalar(

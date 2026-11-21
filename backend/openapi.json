@@ -19363,6 +19363,7 @@
         "type": "string"
       },
       "PageRevisionBlockRestore": {
+        "additionalProperties": false,
         "properties": {
           "base_version": {
             "minimum": 0.0,
@@ -19373,10 +19374,6 @@
             "minLength": 1,
             "title": "Block Id",
             "type": "string"
-          },
-          "section": {
-            "title": "Section",
-            "type": "boolean"
           }
         },
         "required": [
@@ -22704,11 +22701,6 @@
             "title": "Can Restore",
             "type": "boolean"
           },
-          "can_restore_section": {
-            "default": false,
-            "title": "Can Restore Section",
-            "type": "boolean"
-          },
           "id": {
             "title": "Id",
             "type": "string"
@@ -22736,8 +22728,7 @@
           "before",
           "after",
           "author",
-          "can_restore",
-          "can_restore_section"
+          "can_restore"
         ],
         "title": "RevisionBlockChange",
         "type": "object"
@@ -54072,7 +54063,7 @@
     },
     "/api/v1/pages/{page_id}/revisions/{revision_id}/restore-block": {
       "post": {
-        "description": "Restore a block or heading section as a new version of the current document.",
+        "description": "Restore a block as a new version of the current document.",
         "operationId": "restore_page_revision_block",
         "parameters": [
           {

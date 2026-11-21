@@ -1823,6 +1823,7 @@ async def create_page(call: Call, args: CreatePage) -> Outcome:
         editor_id=access.user_id,
         agent_revision=pages.AgentRevision(revision_agent(call), _agent_label(call)),
     )
+    page = (await pages.get_page(call.session, call.principal, page.id, in_trash=False)).page
     await _audit_write(call, workspace_id=page.workspace_id, target_type="page", target_id=page.id)
     names = await Names.load(call.session, [page.workspace_id], [page.project_id])
     return Outcome(

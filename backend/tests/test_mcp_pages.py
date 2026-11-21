@@ -86,6 +86,20 @@ async def test_an_icon_is_set_listed_and_removed(api: Api, world: World) -> None
     assert all(e["metadata"]["token_id"] for e in events)
 
 
+async def test_create_page_returns_the_timestamp_of_the_stored_content(
+    api: Api, world: World
+) -> None:
+    async with connect(await token(api, world.editor)) as client:
+        created = await ok(
+            client, "create_page", project_id=world.general, title="Runbook", markdown="Start here."
+        )
+        new_page = created.data["page"]
+        reread = await ok(client, "get_page", id=new_page["id"])
+
+    assert new_page["version"] == reread.data["page"]["version"] == 1
+    assert new_page["updated_at"] == reread.data["page"]["updated_at"]
+
+
 @pytest.mark.parametrize("icon", ["star", ":party-parrot:", "A🙂", "1", "📄 📄", "é", "x" * 65])
 async def test_only_a_standard_emoji_is_an_icon(api: Api, world: World, icon: str) -> None:
     handbook = await page(world.editor, world.general, "Handbook", level_rank=0)

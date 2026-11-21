@@ -484,12 +484,12 @@ async def compare_page_revisions(
 async def restore_page_revision_block(
     revision_id: uuid.UUID, payload: PageRevisionBlockRestore, found: Editable
 ) -> None:
-    """Restore a block or heading section as a new version of the current document."""
+    """Restore a block as a new version of the current document."""
     _require_doc(found)
 
     def restore(doc: Doc, source: PageRevision) -> None:
         if payload.base_version > source.page_version and revisions.restore(
-            doc, source.state, payload.block_id, section=payload.section
+            doc, source.state, payload.block_id
         ):
             return
         raise errors.ApiError(

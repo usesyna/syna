@@ -31,7 +31,6 @@ const comparison: PageRevisionComparison = {
       after: { type: 'paragraph', text: 'Launch in May', checked: null },
       author: { name: 'Giulia', agent: 'assistant', at: '2026-11-17T10:00:00Z' },
       can_restore: true,
-      can_restore_section: false,
     },
     {
       id: 'second',
@@ -41,7 +40,6 @@ const comparison: PageRevisionComparison = {
       after: { type: 'paragraph', text: 'Book the venue', checked: null },
       author: { name: 'Giulia', agent: 'mcp', at: '2026-11-18T10:00:00Z' },
       can_restore: false,
-      can_restore_section: false,
     },
     {
       id: 'third',
@@ -51,7 +49,6 @@ const comparison: PageRevisionComparison = {
       after: { type: 'paragraph', text: 'Order supplies', checked: null },
       author: { name: null, agent: null, at: '2026-11-18T10:00:00Z' },
       can_restore: false,
-      can_restore_section: false,
     },
   ],
 }
@@ -117,7 +114,6 @@ it('highlights and attributes changes inline and confirms a versioned restore', 
     expect(post).toHaveBeenCalledWith('/api/v1/pages/page/revisions/older/restore-block', {
       block_id: 'first',
       base_version: 3,
-      section: false,
     }),
   )
 })

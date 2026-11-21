@@ -5331,7 +5331,7 @@ export interface paths {
     put?: never
     /**
      * Restore Page Revision Block
-     * @description Restore a block or heading section as a new version of the current document.
+     * @description Restore a block as a new version of the current document.
      */
     post: operations['restore_page_revision_block']
     delete?: never
@@ -15516,8 +15516,6 @@ export interface components {
       base_version: number
       /** Block Id */
       block_id: string
-      /** Section */
-      section?: boolean
     }
     /** PageRevisionComparison */
     PageRevisionComparison: {
@@ -16869,11 +16867,6 @@ export interface components {
        * @default false
        */
       can_restore: boolean
-      /**
-       * Can Restore Section
-       * @default false
-       */
-      can_restore_section: boolean
       /** Id */
       id: string
       /**

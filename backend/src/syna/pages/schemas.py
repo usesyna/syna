@@ -2,7 +2,7 @@ import uuid
 from datetime import datetime
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, Field, StringConstraints, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
 from syna.memory.access import ReferenceState
 from syna.memory.models import MemoryKind
@@ -342,7 +342,6 @@ class RevisionBlockChange(BaseModel):
     after: RevisionBlockPreview | None = None
     author: RevisionChangeAuthor | None = None
     can_restore: bool = False
-    can_restore_section: bool = False
 
 
 class PageRevisionComparison(BaseModel):
@@ -352,9 +351,10 @@ class PageRevisionComparison(BaseModel):
 
 
 class PageRevisionBlockRestore(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     block_id: Annotated[str, Field(min_length=1)]
     base_version: Annotated[int, Field(ge=0)]
-    section: bool = False
 
 
 # --- References -------------------------------------------------------------
