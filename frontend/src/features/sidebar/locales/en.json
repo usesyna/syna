@@ -85,6 +85,7 @@
   "inboxCount": "{{count}} in your inbox, including {{captures}} to file",
   "inbox": "Inbox",
   "messages": "Messages",
+  "conversationsError": "Could not load conversations.",
   "allMessages": "All messages",
   "inCommon": "Shared workspaces: {{names}}",
   "filter": "Filter projects",

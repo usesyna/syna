@@ -37,6 +37,15 @@ export function InboxPage() {
   const inbox = useContext(InboxContext)!
   const shell = useContext(ShellPageContext)!
   const { t } = useTranslation(['inbox', 'memories'])
+  const [drafts, setDrafts] = useState<ReadonlyMap<string, string>>(() => new Map())
+  function writeDraft(id: string, body: string) {
+    setDrafts((previous) => {
+      const next = new Map(previous)
+      if (body) next.set(id, body)
+      else next.delete(id)
+      return next
+    })
+  }
   usePageTitle(t('title'))
   const scope = shell.allWorkspaces ? undefined : shell.workspace.id
   if (inbox.error) return <LoadError error={inbox.error} onRetry={inbox.retry} />
@@ -46,6 +55,8 @@ export function InboxPage() {
         key={scope ?? 'all'}
         items={inbox.items.filter((i) => !scope || i.workspace.id === scope)}
         hide={inbox.hide}
+        drafts={drafts}
+        writeDraft={writeDraft}
       />
       {inbox.loadMore && (
         <Button className="mx-6" onClick={inbox.loadMore}>
@@ -56,7 +67,17 @@ export function InboxPage() {
   )
 }
 
-function Queue({ items, hide }: { items: Entry[]; hide: (id: string, until?: string) => void }) {
+function Queue({
+  items,
+  hide,
+  drafts,
+  writeDraft,
+}: {
+  items: Entry[]
+  hide: (id: string, until?: string) => void
+  drafts: ReadonlyMap<string, string>
+  writeDraft: (id: string, body: string) => void
+}) {
   const { t, i18n } = useTranslation(['inbox', 'tasks'])
   const { t: noticeText } = useTranslation('notifications')
   const label = useWorkspaceLabel()
@@ -136,7 +157,13 @@ function Queue({ items, hide }: { items: Entry[]; hide: (id: string, until?: str
     return [notice.actor ?? noticeText('someone'), sentence].join(' ')
   }
   const detail = current && (
-    <Detail key={current.id} entry={current} title={title(current)}>
+    <Detail
+      key={current.id}
+      entry={current}
+      title={title(current)}
+      replyBody={drafts.get(current.id) ?? ''}
+      setReplyBody={(body) => writeDraft(current.id, body)}
+    >
       {allowed.map((action) => (
         <Button
           key={action}

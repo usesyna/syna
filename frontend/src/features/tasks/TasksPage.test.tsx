@@ -66,17 +66,20 @@ it('filters readable rows by source and status, opens their editor, and complete
   const writes: unknown[] = []
   vi.stubGlobal('fetch', async (req: Request) => {
     const url = new URL(req.url)
-    if (url.pathname.endsWith('/counts'))
+    if (url.pathname === '/api/v1/me/tasks/counts')
       return Response.json(tasks.map((task) => ({ ...task, bucket: 'undated', count: 1 })))
     if (req.method === 'GET') {
-      expect(url.searchParams.get('order')).toBe('due')
-      return Response.json(
-        tasks.filter((task) =>
+      expect(url.pathname).toBe('/api/v1/me/tasks/feed')
+      expect(url.searchParams.get('limit')).toBe('50')
+      return Response.json({
+        tasks: tasks.filter((task) =>
           (['workspace_id', 'project_id', 'database_id', 'status_name'] as const).every(
             (key) => !url.searchParams.has(key) || url.searchParams.get(key) === task[key],
           ),
         ),
-      )
+        revision: String(tasks.length),
+        next_cursor: null,
+      })
     }
     writes.push(await req.json())
     tasks = tasks.filter((row) => !req.url.endsWith('/' + row.id))

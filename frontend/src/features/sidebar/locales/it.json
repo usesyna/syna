@@ -85,6 +85,7 @@
   "inboxCount": "{{count}} in Inbox, di cui {{captures}} da archiviare",
   "inbox": "Inbox",
   "messages": "Messaggi",
+  "conversationsError": "Impossibile caricare le conversazioni.",
   "allMessages": "Tutti i messaggi",
   "inCommon": "Spazi in comune: {{names}}",
   "filter": "Filtra i progetti",

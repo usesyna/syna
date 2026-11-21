@@ -10,6 +10,8 @@ from pydantic import BaseModel
 from sqlalchemy import (
     DateTime,
     Integer,
+    Text,
+    Uuid,
     and_,
     cast,
     func,
@@ -27,6 +29,7 @@ from syna.auth.models import User
 from syna.auth.principal import Principal, PrincipalDep
 from syna.capture.models import Capture
 from syna.capture.router import CaptureOut
+from syna.comments.models import Comment
 from syna.databases.assigned import HomeAssignedRow, assigned_query, assigned_rows
 from syna.databases.models import Database, DatabaseRow
 from syna.db import SessionDep
@@ -34,6 +37,7 @@ from syna.errors import ApiError
 from syna.feed_pagination import FeedCursor, feed_page
 from syna.memory import access
 from syna.memory.models import MemoryItem, ReviewStatus
+from syna.messaging.models import Conversation, Message
 from syna.notifications import service as notifications
 from syna.notifications.models import Notification
 from syna.pages.models import Page
@@ -176,6 +180,82 @@ def _entries(principal: Principal, workspace_id: uuid.UUID | None, zone: ZoneInf
     return union_all(*branches).subquery()
 
 
+def _notice_revision(entries):
+    """Track what can change in rendered notices without rendering every page."""
+    mention = func.jsonb_array_elements(Message.mentions).table_valued("value")
+    mentioned_names = (
+        select(func.jsonb_object_agg(User.id, User.name))
+        .select_from(mention)
+        .join(User, User.id == cast(mention.c.value.op("->>")("id"), Uuid))
+        .where(mention.c.value.op("->>")("type") == "user")
+        .correlate(Message)
+        .scalar_subquery()
+    )
+    return (
+        select(
+            func.hashtextextended(
+                cast(
+                    func.row(
+                        Message.edited_at,
+                        mentioned_names,
+                        Comment.id,
+                        Comment.edited_at,
+                        Conversation.name,
+                        Page.title,
+                        MemoryItem.title,
+                        Project.slug,
+                        Workspace.slug,
+                        User.name,
+                    ),
+                    Text,
+                ),
+                0,
+            )
+        )
+        .select_from(Notification)
+        .join(Workspace, Workspace.id == Notification.workspace_id)
+        .outerjoin(User, User.id == Notification.actor_id)
+        .outerjoin(
+            Conversation,
+            and_(
+                Notification.source_type == "conversation",
+                Conversation.id == Notification.source_id,
+            ),
+        )
+        .outerjoin(
+            Message,
+            and_(
+                Message.conversation_id == Conversation.id,
+                Notification.target_type == "message",
+                Message.id == Notification.target_id,
+            ),
+        )
+        .outerjoin(
+            Page, and_(Notification.source_type == "page", Page.id == Notification.source_id)
+        )
+        .outerjoin(Project, Project.id == Page.project_id)
+        .outerjoin(
+            MemoryItem,
+            and_(
+                Notification.source_type == "memory_item", MemoryItem.id == Notification.source_id
+            ),
+        )
+        .outerjoin(
+            Comment,
+            and_(
+                Notification.source_type.in_(("page", "memory_item")),
+                Notification.target_type == "comment",
+                Comment.id == Notification.target_id,
+                Comment.thread_id == Notification.thread_id,
+                Comment.deleted_at.is_(None),
+            ),
+        )
+        .where(entries.c.kind == "notice", Notification.id == entries.c.id)
+        .correlate(entries)
+        .scalar_subquery()
+    )
+
+
 @router.get("/me/inbox/counts")
 async def inbox_counts(
     principal: PrincipalDep,
@@ -223,6 +303,7 @@ async def get_inbox(
             == {"people": "notice", "review": "fact", "task": "task", "file": "capture"}[kind]
         )
     entries = stmt.cte()
+    entries = select(entries, _notice_revision(entries).label("notice_revision")).cte()
     after = None
     if cursor is not None:
         position = InboxCursor.decode(cursor)

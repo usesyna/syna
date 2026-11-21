@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import * as realtime from '@/api/RealtimeProvider'
+import { useSidebarContents } from '@/features/sidebar/navigation'
 import { MemoryRouter, useNavigate } from 'react-router'
 import type { Workspace } from '@/api/hooks'
 import { ShellPageContext } from '@/features/shell/WorkspaceContext'
@@ -13,60 +14,57 @@ import { InboxPage } from './InboxPage'
 
 const workspace = { id: 'studio', slug: 'studio', name: 'Studio', kind: 'company' } as Workspace
 const at = '2026-11-21T12:00:00Z'
-const items = entries(
-  {
-    revision: 'fixture',
-    next_cursor: null,
-    captures: [],
-    has_more: false,
-    facts: [
-      {
-        id: 'fact',
-        workspace_id: 'studio',
-        title: 'Agreed date',
-        level: 'Internal',
-        project: 'Launch',
-        created_at: at,
-      },
-    ],
-    tasks: [
-      {
-        id: 'task',
-        workspace_id: 'studio',
-        title: 'Confirm date',
-        project_name: 'Launch',
-        project_slug: 'launch',
-        database_title: 'Deadlines',
-        due: '2026-11-21',
-        version: 3,
-        schema_version: 5,
-        status_property: 'stage',
-        previous_status: 'open',
-        complete_status: 'closed',
-        updated_at: at,
-      },
-    ],
-    notices: [
-      {
-        id: 'notice',
-        workspace_id: 'studio',
-        kind: 'comment_reply',
-        actor: 'Ada',
-        actor_id: 'ada',
-        source: { type: 'page', id: 'page' },
-        target: { type: 'comment', id: 'comment' },
-        thread_id: 'thread',
-        place: 'Plan',
-        excerpt: 'Which date?',
-        path: '/w/studio',
-        read_at: null,
-        created_at: at,
-      },
-    ],
-  },
-  [],
-  [workspace],
-)
+const feed: Parameters<typeof entries>[0] = {
+  revision: 'fixture',
+  next_cursor: null,
+  captures: [],
+  has_more: false,
+  facts: [
+    {
+      id: 'fact',
+      workspace_id: 'studio',
+      title: 'Agreed date',
+      level: 'Internal',
+      project: 'Launch',
+      created_at: at,
+    },
+  ],
+  tasks: [
+    {
+      id: 'task',
+      workspace_id: 'studio',
+      title: 'Confirm date',
+      project_name: 'Launch',
+      project_slug: 'launch',
+      database_title: 'Deadlines',
+      due: '2026-11-21',
+      version: 3,
+      schema_version: 5,
+      status_property: 'stage',
+      previous_status: 'open',
+      complete_status: 'closed',
+      updated_at: at,
+    },
+  ],
+  notices: [
+    {
+      id: 'notice',
+      workspace_id: 'studio',
+      kind: 'comment_reply',
+      actor: 'Ada',
+      actor_id: 'ada',
+      source: { type: 'page', id: 'page' },
+      target: { type: 'comment', id: 'comment' },
+      thread_id: 'thread',
+      place: 'Plan',
+      excerpt: 'Which date?',
+      path: '/w/studio',
+      read_at: null,
+      created_at: at,
+    },
+  ],
+}
+const items = entries(feed, [], [workspace])
 
 async function show(queue: Entry[]) {
   await i18n.changeLanguage('en')
@@ -160,6 +158,79 @@ it('posts a reply to its original thread and ignores shortcuts while typing', as
     }),
   )
   expect(screen.getByText('Which date?')).toBeVisible()
+  await waitFor(() => expect(field).toHaveValue(''))
+})
+
+it('restores each reply draft after the reconnect clears the Inbox feed', async () => {
+  await i18n.changeLanguage('en')
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const notice = feed.notices[0]!
+  const notices = [notice, { ...notice, id: 'other', actor: 'Grace', excerpt: 'Which place?' }]
+  const subscription = vi.spyOn(realtime, 'useRealtime').mockImplementation(() => {})
+  const me = { user: { id: 'ada' }, workspaces: [workspace] }
+  client.setQueryData(['me'], me)
+  let deferred: Promise<Response> | undefined
+  const response = () => Response.json({ ...feed, facts: [], tasks: [], notices })
+  vi.stubGlobal('fetch', async (request: Request) => {
+    const pathname = new URL(request.url).pathname
+    if (pathname.endsWith('/me/inbox')) return deferred ?? response()
+    if (pathname.endsWith('/me/inbox/counts')) return Response.json([])
+    if (pathname.endsWith('/auth/me')) return Response.json(me)
+    return Response.json({ projects: [], favourites: [], conversations: [], participants: [] })
+  })
+
+  function Inbox() {
+    useSidebarContents([workspace], 'ada')
+    const inbox = useInbox(undefined)
+    return (
+      <ShellPageContext.Provider
+        value={{
+          workspace,
+          allWorkspaces: true,
+          setTitle: () => {},
+          topBarSlots: { actions: null, level: null, presence: null },
+        }}
+      >
+        <InboxContext.Provider value={inbox}>
+          <InboxPage />
+        </InboxContext.Provider>
+      </ShellPageContext.Provider>
+    )
+  }
+
+  const { unmount } = render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter initialEntries={['/w/studio/inbox']}>
+        <Inbox />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  )
+  try {
+    const field = () => screen.getByRole('textbox', { name: 'Reply' })
+    await screen.findByText('Which date?')
+    fireEvent.change(field(), { target: { value: 'Draft for Ada' } })
+    fireEvent.click(screen.getByRole('button', { name: /Grace/ }))
+    expect(field()).toHaveValue('')
+    fireEvent.change(field(), { target: { value: 'Draft for Grace' } })
+
+    let release!: (value: Response) => void
+    deferred = new Promise((resolve) => {
+      release = resolve
+    })
+    const hello = subscription.mock.calls.find(([name]) => name === 'hello')![1]
+    act(() => hello({}, { type: 'hello', data: {}, workspace_id: null, seq: null, at: null }))
+    await waitFor(() => expect(screen.queryByRole('textbox', { name: 'Reply' })).toBeNull())
+    await act(async () => release(response()))
+    await screen.findByRole('button', { name: /Grace/ })
+    fireEvent.click(screen.getByRole('button', { name: /Ada/ }))
+    expect(field()).toHaveValue('Draft for Ada')
+    fireEvent.click(screen.getByRole('button', { name: /Grace/ }))
+    expect(field()).toHaveValue('Draft for Grace')
+  } finally {
+    unmount()
+    subscription.mockRestore()
+    client.clear()
+  }
 })
 
 it('writes the completion status with the row version and undoes against the new version', async () => {
@@ -275,6 +346,54 @@ it('uses server filters and refreshes only counts and page one on notification e
     act(() => result.current.hide('hidden'))
     unmount()
     subscription.mockRestore()
+    client.clear()
+  }
+})
+
+it('drops a cached older excerpt when the first page reports a new revision', async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  client.setQueryData(['me'], { user: { id: 'ada' }, workspaces: [workspace] })
+  const notice = feed.notices[0]!
+  let revised = false
+  vi.stubGlobal('fetch', async (request: Request) => {
+    const url = new URL(request.url)
+    if (url.pathname.endsWith('/counts')) return Response.json([])
+    const older = url.searchParams.has('cursor')
+    return Response.json({
+      ...feed,
+      facts: [],
+      tasks: [],
+      notices: [
+        older
+          ? { ...notice, excerpt: revised ? 'The new excerpt' : 'The old excerpt' }
+          : { ...notice, id: 'newer', excerpt: 'The first page' },
+      ],
+      next_cursor: older ? null : 'older',
+      revision: revised ? 'changed' : 'initial',
+    })
+  })
+  const { result, unmount } = renderHook(() => useInbox(undefined), {
+    wrapper: ({ children }) => (
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={['/w/studio/inbox']}>{children}</MemoryRouter>
+      </QueryClientProvider>
+    ),
+  })
+  const excerpts = () =>
+    result.current.items.flatMap((item) => (item.kind === 'people' ? [item.notice.excerpt] : []))
+  try {
+    await waitFor(() => expect(result.current.loadMore).toBeDefined())
+    act(() => result.current.loadMore!())
+    await waitFor(() => expect(excerpts()).toContain('The old excerpt'))
+    revised = true
+    await act(async () => {
+      await client.refetchQueries({ queryKey: ['inbox', 'ada', 'feed'], type: 'active' })
+    })
+    await waitFor(() => expect(excerpts()).toEqual(['The first page']))
+    act(() => result.current.loadMore!())
+    await waitFor(() => expect(excerpts()).toContain('The new excerpt'))
+  } finally {
+    unmount()
     client.clear()
   }
 })

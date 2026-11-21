@@ -14,6 +14,7 @@ import { useWorkspaceLabel } from '@/features/shell/workspaceLabel'
 import { cn } from '@/lib/cn'
 import { paths } from '@/lib/paths'
 import { useSectionCollapsed } from './collapsed'
+import { ConversationsLoadError } from './ConversationsLoadError'
 import { SectionToggle } from './SectionToggle'
 import { useArrangeSlot } from './slot'
 import type { useSidebarContents } from './navigation'
@@ -60,6 +61,14 @@ export function SidebarMessages({
         )}
       </div>
       <nav hidden={collapsed} id="sidebar-messages" aria-label={t('messages')}>
+        {contents.conversationsError && (
+          <div className="px-2">
+            <ConversationsLoadError
+              retry={contents.retryConversations}
+              busy={contents.conversationsFetching}
+            />
+          </div>
+        )}
         <Link className={rowClasses} to={paths.conversations(workspace.slug) + '?list=1'}>
           <MessagesSquare aria-hidden />
           <span className="flex-1">{t('allMessages')}</span>

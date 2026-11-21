@@ -1,6 +1,6 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useIsMutating, useMutation, useQueryClient } from '@tanstack/react-query'
 import { ArrowUpRight, Send } from 'lucide-react'
-import { useRef, useState } from 'react'
+import { useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import { errorMessage } from '@/api/errors'
@@ -72,17 +72,27 @@ function Fact({ entry }: { entry: Entry & { kind: 'review' } }) {
   )
 }
 
-function Reply({ entry }: { entry: Entry & { kind: 'people' } }) {
+function Reply({
+  entry,
+  body,
+  setBody,
+}: {
+  entry: Entry & { kind: 'people' }
+  body: string
+  setBody: (body: string) => void
+}) {
   const { t } = useTranslation('inbox')
   const notify = useToast()
   const client = useQueryClient()
-  const [body, setBody] = useState('')
   const field = useRef<HTMLTextAreaElement>(null)
   useShortcuts({ r: () => field.current?.focus() })
   const label = useWorkspaceLabel()
   const n = entry.notice
   const reply = useReply(n.source.id)
+  const mutationKey = ['inbox', 'reply', entry.id]
+  const pending = useIsMutating({ mutationKey, exact: true }) > 0
   const send = useMutation({
+    mutationKey,
     mutationFn: async () => {
       if (n.source.type === 'conversation') {
         await postMessage(n.source.id, {
@@ -117,7 +127,7 @@ function Reply({ entry }: { entry: Entry & { kind: 'people' } }) {
       <form
         onSubmit={(e) => {
           e.preventDefault()
-          if (body.trim() && !send.isPending) send.mutate()
+          if (body.trim() && !pending) send.mutate()
         }}
         className="space-y-2 rounded-md border border-border p-2 shadow-sm"
       >
@@ -128,7 +138,7 @@ function Reply({ entry }: { entry: Entry & { kind: 'people' } }) {
           className="border-transparent shadow-none"
           rows={2}
           value={body}
-          disabled={send.isPending}
+          disabled={pending}
           onChange={(e) => setBody(e.target.value)}
         />
         <div className="flex items-center justify-between gap-2">
@@ -136,12 +146,7 @@ function Reply({ entry }: { entry: Entry & { kind: 'people' } }) {
             <WorkspaceMark workspace={entry.workspace} />
             {t('replyIn', { workspace: label(entry.workspace) })}
           </span>
-          <Button
-            size="sm"
-            variant="primary"
-            type="submit"
-            disabled={!body.trim() || send.isPending}
-          >
+          <Button size="sm" variant="primary" type="submit" disabled={!body.trim() || pending}>
             <Send aria-hidden />
             {t('reply')}
           </Button>
@@ -154,10 +159,14 @@ function Reply({ entry }: { entry: Entry & { kind: 'people' } }) {
 export function Detail({
   entry,
   title,
+  replyBody,
+  setReplyBody,
   children,
 }: {
   entry: Entry
   title: string
+  replyBody: string
+  setReplyBody: (body: string) => void
   children: React.ReactNode
 }) {
   const { t, i18n } = useTranslation('inbox')
@@ -175,7 +184,7 @@ export function Detail({
         {entry.kind === 'review' ? t('tabs.review') : title}
       </h2>
       {entry.kind === 'review' && <Fact entry={entry} />}
-      {entry.kind === 'people' && <Reply entry={entry} />}
+      {entry.kind === 'people' && <Reply entry={entry} body={replyBody} setBody={setReplyBody} />}
       {entry.kind === 'task' && (
         <dl className="mt-5 grid grid-cols-[auto_1fr] gap-x-5 gap-y-2 text-sm">
           <dt className="text-fg-muted">{t('database')}</dt>

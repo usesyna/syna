@@ -23,6 +23,12 @@ interface DirectoryEntry {
   name: string
 }
 
+function unreadMessages(membership: Conversation['membership'], now: number) {
+  if (!membership || membership.muted) return 0
+  if (membership.muted_until && Date.parse(membership.muted_until) > now) return 0
+  return membership.unread_count
+}
+
 /** Only the home workspace's permission-checked list supplies a conversation and its unread count. */
 export function sidebarThreads(
   workspaces: Workspace[],
@@ -30,6 +36,7 @@ export function sidebarThreads(
   favourites: Set<string>,
   directories: Map<string, DirectoryEntry[]>,
   me: string,
+  now: number,
   solo?: string,
 ) {
   const threads = new Map<string, SidebarThread>()
@@ -52,7 +59,7 @@ export function sidebarThreads(
         : [workspace]
     if (solo && !common.some((w) => w.id === solo)) continue
     const key = peer ?? c.id
-    const unread = c.membership.unread_count
+    const unread = unreadMessages(c.membership, now)
     const favourite = favourites.has(c.id)
     const existing = threads.get(key)
     if (existing) {
@@ -192,6 +199,7 @@ export function useSidebarContents(
     new Set(stars.filter((s) => s.item.kind === 'conversation').map((s) => s.item.target_id)),
     directories,
     me,
+    live.dataUpdatedAt,
     solo,
   )
   return {
@@ -202,12 +210,15 @@ export function useSidebarContents(
     pending: navigation.isPending,
     failed: navigation.isError,
     retry: () => void navigation.refetch(),
+    conversationsError: live.isError,
+    conversationsFetching: live.isFetching,
+    retryConversations: () => void live.refetch(),
     favourites: stars,
     threads,
     directories,
     waiting: new Set(
       conversations
-        .filter((c) => !c.archived_at && !c.membership?.muted && c.membership?.unread_count)
+        .filter((c) => !c.archived_at && unreadMessages(c.membership, live.dataUpdatedAt))
         .map((c) => c.workspace_id),
     ),
   }

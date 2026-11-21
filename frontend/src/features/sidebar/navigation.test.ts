@@ -11,14 +11,21 @@ import { sidebarThreads, useSidebarContents } from './navigation'
 
 const space = (id: string, role: Workspace['role'] = 'editor') =>
   ({ id, role, clearance_rank: 10, kind: 'company' }) as Workspace
-const direct = (id: string, workspace_id: string, unread_count: number) =>
+const now = Date.parse('2026-11-21T12:00:00Z')
+const direct = (
+  id: string,
+  workspace_id: string,
+  unread_count: number,
+  muted = false,
+  muted_until: string | null = null,
+) =>
   ({
     id,
     workspace_id,
     kind: 'direct',
     participant_ids: ['me', 'peer'],
     created_at: id,
-    membership: { unread_count },
+    membership: { unread_count, muted, muted_until },
   }) as Conversation
 
 describe('sidebar scope', () => {
@@ -27,7 +34,7 @@ describe('sidebar scope', () => {
     guest = space('g', 'guest')
   it('combines readable direct conversations by person and excludes an inaccessible origin', () => {
     const sources = [direct('1', 'a', 2), direct('2', 'b', 3), direct('3', 'unknown', 100)]
-    const entries = sidebarThreads([a, b, guest], sources, new Set(['1']), new Map(), 'me')
+    const entries = sidebarThreads([a, b, guest], sources, new Set(['1']), new Map(), 'me', now)
     expect(entries).toHaveLength(1)
     expect(entries[0]).toMatchObject({
       conversation: { id: '2' },
@@ -35,7 +42,7 @@ describe('sidebar scope', () => {
       unread: 5,
       common: [a, b],
     })
-    expect(sidebarThreads([a, b, guest], sources, new Set(), new Map(), 'me', 'g')).toEqual([])
+    expect(sidebarThreads([a, b, guest], sources, new Set(), new Map(), 'me', now, 'g')).toEqual([])
   })
   it('lists a direct conversation in another shared workspace and keeps channels in their own', () => {
     const dm = direct('1', 'a', 1)
@@ -46,10 +53,30 @@ describe('sidebar scope', () => {
       new Set(),
       new Map([['b', [{ user_id: 'peer', name: 'Peer' }]]]),
       'me',
+      now,
       'b',
     )
     expect(entries.map((e) => e.conversation.id)).toEqual(['1'])
     expect(entries[0]?.common).toEqual([a, b])
+  })
+  it('merges only unmuted unread messages and links to the DM with waiting messages', () => {
+    const older = direct('1', 'a', 2, false, '2000-01-01T00:00:00Z')
+    const muted = direct('2', 'b', 3, true)
+    const snoozed = direct('3', 'b', 5, false, '2099-01-01T00:00:00Z')
+    const [thread] = sidebarThreads(
+      [a, b],
+      [older, muted, snoozed],
+      new Set(['2']),
+      new Map(),
+      'me',
+      now,
+    )
+    expect(thread).toMatchObject({
+      conversation: { id: '1' },
+      favourite: true,
+      ids: ['3', '2', '1'],
+      unread: 2,
+    })
   })
   it('only offers writable destinations appropriate to the kind', () => {
     const personal = { ...a, id: 'p', kind: 'personal' as const }

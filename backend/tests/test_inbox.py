@@ -97,6 +97,63 @@ async def test_notifications_include_mentions_replies_and_comments_on_my_page(wo
     assert not (await inbox(world.editor))["notices"]
 
 
+async def test_editing_an_older_mention_changes_the_inbox_revision(world: World) -> None:
+    channel = await create_channel(world.owner, world.general, "mentions", level_rank=0)
+    await join(world.editor, channel)
+    tag = mention(world.editor)
+    older = await post(world.owner, channel, f"{tag} Friday works")
+    await post(world.owner, channel, f"{tag} Please check")
+
+    async def read_page(**params) -> dict:
+        response = await world.editor.client.get("/me/inbox", params={"limit": 1, **params})
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    first = await read_page()
+    second = await read_page(cursor=first["next_cursor"])
+    [notice] = second["notices"]
+    assert notice["target"]["id"] == older["id"]
+    assert notice["excerpt"].endswith("Friday works")
+    assert second["revision"] == first["revision"]
+
+    edited = await world.owner.client.patch(
+        f"/messages/{older['id']}", json={"body": f"{tag} Monday works"}
+    )
+    assert edited.status_code == 200, edited.text
+    refreshed = await read_page()
+    assert refreshed["notices"] == first["notices"]
+    assert refreshed["revision"] != first["revision"]
+
+    refreshed_second = await read_page(cursor=refreshed["next_cursor"])
+    assert refreshed_second["revision"] == refreshed["revision"]
+    assert refreshed_second["notices"] == [
+        {**notice, "excerpt": notice["excerpt"].replace("Friday works", "Monday works")}
+    ]
+
+
+async def test_comment_edits_and_page_titles_change_the_inbox_revision(world: World) -> None:
+    target = await page(world.owner, world.general, "Draft plan")
+    tag = comment_mention(world.editor)
+    await open_thread(world.owner, target["id"], [tag, *text(" Check Friday")])
+    first = await inbox(world.editor)
+    [notice] = first["notices"]
+    assert notice["excerpt"] == "@ Check Friday"
+
+    edited = await world.owner.client.patch(
+        f"/comments/{notice['target']['id']}", json={"body": [tag, *text(" Check Monday")]}
+    )
+    assert edited.status_code == 200, edited.text
+    after_edit = await inbox(world.editor)
+    assert after_edit["revision"] != first["revision"]
+    assert after_edit["notices"] == [{**notice, "excerpt": "@ Check Monday"}]
+
+    renamed = await world.owner.client.patch(f"/pages/{target['id']}", json={"title": "Plan"})
+    assert renamed.status_code == 200, renamed.text
+    after_rename = await inbox(world.editor)
+    assert after_rename["revision"] != after_edit["revision"]
+    assert after_rename["notices"] == [{**after_edit["notices"][0], "place": "Plan"}]
+
+
 async def test_mixed_channel_evidence_is_hidden_from_all_projections(api, world, db):
     from .test_messaging_memory import items, mirror_now
 
