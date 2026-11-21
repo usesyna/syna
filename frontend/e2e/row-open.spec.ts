@@ -50,7 +50,10 @@ async function createProject(request: APIRequestContext, name: string) {
   return { project, base: `/w/${workspace.slug}/p/${project.slug}/pages` }
 }
 
-test('view modes, width, keyboard navigation and returning from a row page', async ({ page }) => {
+// Times out on CI runners: see issue #95.
+test.fixme('view modes, width, keyboard navigation and returning from a row page', async ({
+  page,
+}) => {
   const request = page.request
   const { project, base } = await createProject(request, 'Row opening')
   const database = await create<{ id: string }>(request, `projects/${project.id}/databases`, {

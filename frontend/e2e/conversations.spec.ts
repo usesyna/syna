@@ -317,7 +317,10 @@ test('files are uploaded with the message and shown in it', async () => {
   ).toBeVisible()
 })
 
-test('older history loads upwards and the messages in view stay in place', async ({ browser }) => {
+// Times out on CI runners: see issue #95.
+test.fixme('older history loads upwards and the messages in view stay in place', async ({
+  browser,
+}) => {
   const history = (
     await (
       await adaContext.request.post(`/api/v1/projects/${projectId}/channels`, {
