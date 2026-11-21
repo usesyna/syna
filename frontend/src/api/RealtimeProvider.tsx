@@ -49,6 +49,11 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
       }),
   )
 
+  useEffect(
+    () => client.on('tenancy.changed', () => void queryClient.invalidateQueries()),
+    [client, queryClient],
+  )
+
   useEffect(() => {
     if (!userId) return
     // Next tick: a mount that is undone at once (development, a quick navigation)

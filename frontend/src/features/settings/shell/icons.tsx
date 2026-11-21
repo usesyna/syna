@@ -7,6 +7,7 @@ import {
   FileText,
   FolderArchive,
   Globe,
+  Grid2X2,
   History,
   Inbox,
   KeyRound,
@@ -58,6 +59,7 @@ const SERVER: Record<string, LucideIcon> = {
   ask: MessageCircle,
   status: Activity,
   usage: BarChart3,
+  workspaces: Grid2X2,
   activity: History,
   feedback: MessageSquareText,
 }

@@ -51,7 +51,7 @@ from syna import events, permissions, realtime
 from syna.auth.models import PersonalAccessToken, User, UserKind
 from syna.errors import ApiError, raise_on_unique
 from syna.messaging import throttle
-from syna.messaging.access import ConversationAccess, recipients
+from syna.messaging.access import ConversationAccess, active_conversation, recipients
 from syna.messaging.integration_models import Bot, ConversationBot
 from syna.messaging.integration_schemas import (
     BotCreate,
@@ -324,7 +324,11 @@ async def revoke_token(session: AsyncSession, bot: Bot, token_id: uuid.UUID) -> 
 async def bot_of(session: AsyncSession, principal: Principal) -> Bot:
     """The active bot of a bot token."""
     bot = await session.scalar(
-        select(Bot).where(Bot.user_id == principal.user_id, Bot.deactivated_at.is_(None))
+        select(Bot).where(
+            Bot.user_id == principal.user_id,
+            Bot.deactivated_at.is_(None),
+            permissions.active_workspace(Bot.workspace_id),
+        )
     )
     if bot is None:
         raise _not_found()
@@ -342,6 +346,7 @@ async def bot_access(
         .join(Bot, Bot.id == ConversationBot.bot_id)
         .where(
             Conversation.id == conversation_id,
+            active_conversation(Conversation.id),
             Bot.user_id == principal.user_id,
             Bot.deactivated_at.is_(None),
         )
@@ -364,6 +369,7 @@ async def bot_readers(
         .join(ConversationBot, ConversationBot.bot_id == Bot.id)
         .where(
             ConversationBot.conversation_id == conversation_id,
+            active_conversation(ConversationBot.conversation_id),
             Bot.deactivated_at.is_(None),
             Bot.user_id.in_(user_ids),
         )
@@ -381,7 +387,11 @@ async def member_name(session: AsyncSession, bot: Bot, user_id: uuid.UUID) -> st
         .join(
             ConversationBot, ConversationBot.conversation_id == ConversationMember.conversation_id
         )
-        .where(ConversationBot.bot_id == bot.id, User.id == user_id)
+        .where(
+            ConversationBot.bot_id == bot.id,
+            User.id == user_id,
+            active_conversation(ConversationBot.conversation_id),
+        )
         .limit(1)
     )
     if name is None:
@@ -393,7 +403,7 @@ async def conversations_of(session: AsyncSession, bot: Bot) -> list[Conversation
     rows = await session.scalars(
         select(Conversation)
         .join(ConversationBot, ConversationBot.conversation_id == Conversation.id)
-        .where(ConversationBot.bot_id == bot.id)
+        .where(ConversationBot.bot_id == bot.id, active_conversation(Conversation.id))
         .order_by(Conversation.last_message_at.desc().nulls_last(), Conversation.id)
     )
     return list(rows)

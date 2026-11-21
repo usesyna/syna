@@ -16,6 +16,7 @@ import { useToast } from '@/lib/toast'
 import { IconField } from './IconField'
 import { SettingsPage } from './SettingsPage'
 import { TwoStepRequirement } from './TwoStepRequirement'
+import { WorkspaceTrashLink } from './trash/DeleteTenancy'
 
 export function GeneralPage() {
   const { t } = useTranslation('settings')
@@ -39,6 +40,7 @@ export function GeneralPage() {
       )}
       {isPersonal ? null : <DirectMessagesSetting />}
       {isPersonal ? null : <OutsideSetting />}
+      <WorkspaceTrashLink />
     </SettingsPage>
   )
 }

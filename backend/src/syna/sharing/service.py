@@ -359,7 +359,9 @@ async def _publication(session: AsyncSession, link: PublicLink) -> Publication |
     """What the link serves now, or None when it serves nothing."""
     row = (
         await session.execute(
-            select(Page.project_id, Page.level_rank, Page.trashed_at).where(Page.id == link.page_id)
+            select(Page.project_id, Page.level_rank, Page.trashed_at).where(
+                Page.id == link.page_id, permissions.active_project(Page.project_id)
+            )
         )
     ).one_or_none()
     workspace = await session.get(Workspace, link.workspace_id)
@@ -906,6 +908,7 @@ async def _active_links(session: AsyncSession, workspace_id: uuid.UUID | None) -
             .where(
                 PublicLink.workspace_id == workspace_id,
                 PublicLink.status == PublicLinkStatus.ACTIVE,
+                permissions.active_project(PublicLink.project_id),
             )
             .with_for_update()
         )

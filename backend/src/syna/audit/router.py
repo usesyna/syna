@@ -19,7 +19,19 @@ from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, Query, status
 from pydantic import AwareDatetime, BaseModel, Field
-from sqlalchemy import ColumnElement, Text, and_, cast, false, func, literal, or_, select, tuple_
+from sqlalchemy import (
+    ColumnElement,
+    String,
+    Text,
+    and_,
+    cast,
+    false,
+    func,
+    literal,
+    or_,
+    select,
+    tuple_,
+)
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.audit.models import AuditEvent
@@ -169,6 +181,14 @@ async def _event_page(
         )
     ).all()
     page = rows[: filters.limit]
+    visible_projects = set()
+    if (
+        reader is not None
+        and workspace_id is not None
+        and any(event.target_type == "project" for event, _, _ in page)
+    ):
+        scope = access_scope(reader, workspace_id=workspace_id).subquery()
+        visible_projects = set(await session.scalars(select(cast(scope.c.project_id, String))))
     items = [
         AuditEventOut(
             id=event.id,
@@ -183,7 +203,11 @@ async def _event_page(
             else None,
             target_type=event.target_type,
             target_id=event.target_id,
-            metadata=event.details,
+            metadata=(
+                {}
+                if event.target_type == "project" and event.target_id not in visible_projects
+                else event.details
+            ),
             ip=event.ip,
         )
         for event, name, email in page

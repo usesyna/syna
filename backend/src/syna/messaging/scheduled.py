@@ -34,6 +34,7 @@ from syna.limits import MAX_SCHEDULED_MESSAGES_PER_PERSON
 from syna.messaging import messages
 from syna.messaging.access import (
     ConversationAccess,
+    active_conversation,
     get_access,
     lock_person,
     may_wake_assistant,
@@ -121,7 +122,10 @@ def out(row: ScheduledMessage) -> ScheduledOut:
 def _mine(principal: Principal) -> list[ColumnElement[bool]]:
     """The caller's scheduled messages. A token reaches those of the conversations it reads:
     never a direct conversation when it is limited to projects or a level."""
-    conditions = [ScheduledMessage.author_id == principal.user_id]
+    conditions = [
+        ScheduledMessage.author_id == principal.user_id,
+        active_conversation(ScheduledMessage.conversation_id),
+    ]
     if principal.token_id is not None:
         readable = readable_conversations(principal).with_only_columns(Conversation.id)
         conditions.append(ScheduledMessage.conversation_id.in_(readable.scalar_subquery()))
@@ -400,7 +404,10 @@ async def send_due(scheduled_id: uuid.UUID) -> None:
     async with SessionLocal() as session:
         row = await session.scalar(
             select(ScheduledMessage)
-            .where(ScheduledMessage.id == scheduled_id)
+            .where(
+                ScheduledMessage.id == scheduled_id,
+                active_conversation(ScheduledMessage.conversation_id),
+            )
             .with_for_update(skip_locked=True)
         )
         if (
@@ -430,6 +437,7 @@ async def sweep(session: AsyncSession) -> int:
             .where(
                 ScheduledMessage.state == ScheduledState.PENDING,
                 ScheduledMessage.send_at < func.now() - timedelta(minutes=1),
+                active_conversation(ScheduledMessage.conversation_id),
             )
             .limit(500)
         )

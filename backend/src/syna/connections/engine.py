@@ -24,7 +24,7 @@ from typing import Any
 
 import httpx
 from pydantic import ValidationError
-from sqlalchemy import exists, func, or_, select, update
+from sqlalchemy import exists, func, literal, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from syna_connector_sdk import (
@@ -484,6 +484,12 @@ async def owner_problem(session: AsyncSession, connection: Connection) -> Senten
     return None
 
 
+async def target_is_active(session: AsyncSession, connection: Connection) -> bool:
+    return bool(
+        await session.scalar(select(permissions.active_project(literal(connection.project_id))))
+    )
+
+
 async def pause_if_owner_lost(session: AsyncSession, connection: Connection) -> bool:
     """Pause a personal connection whose owner can no longer feed it; True when paused.
 
@@ -507,6 +513,7 @@ async def pause_unfit_owners(
     async with SessionLocal() as session:
         stmt = select(Connection).where(
             Connection.workspace_id == workspace_id,
+            permissions.active_project(Connection.project_id),
             Connection.owner_id.is_not(None),
             Connection.state.in_((ConnectionState.ACTIVE, ConnectionState.ERROR)),
         )
@@ -515,7 +522,8 @@ async def pause_unfit_owners(
         if project_id is not None:
             stmt = stmt.where(Connection.project_id == project_id)
         for connection in await session.scalars(stmt.with_for_update()):
-            await pause_if_owner_lost(session, connection)
+            if await target_is_active(session, connection):
+                await pause_if_owner_lost(session, connection)
         await session.commit()
 
 
@@ -527,6 +535,7 @@ async def _start(connection_id: uuid.UUID, trigger: RunTrigger, force: bool) -> 
         conditions = [
             Connection.id == connection_id,
             Connection.state == ConnectionState.ACTIVE,
+            permissions.active_project(Connection.project_id),
             or_(Connection.lease_until.is_(None), Connection.lease_until < func.now()),
         ]
         if not force:
@@ -538,7 +547,7 @@ async def _start(connection_id: uuid.UUID, trigger: RunTrigger, force: bool) -> 
             .returning(Connection)
             .execution_options(synchronize_session=False)
         )
-        if connection is None:
+        if connection is None or not await target_is_active(session, connection):
             return None
         if not has_capability(connection, Capability.PULL):
             connection.lease_token = connection.lease_until = connection.next_sync_at = None
@@ -722,6 +731,8 @@ async def _finish(run: _Run, counts: Counts, outcome: Problem | _Stop | None) ->
         if connection is None or record is None:
             return  # Removed meanwhile, with its runs.
         owns = connection.lease_token == run.token
+        if not await target_is_active(session, connection):
+            outcome = _lost(None)
         values = _run_counts(counts)
         if outcome is None:
             if owns and connection.full_sync_started_at is not None and counts.failed == 0:
@@ -898,6 +909,7 @@ async def due_connections(session: AsyncSession, *, limit: int = 500) -> list[uu
         select(Connection.id, Connection.connector_key)
         .where(
             Connection.state == ConnectionState.ACTIVE,
+            permissions.active_project(Connection.project_id),
             Connection.next_sync_at <= func.now(),
             or_(Connection.lease_until.is_(None), Connection.lease_until < func.now()),
         )
@@ -1027,6 +1039,8 @@ async def apply_delivery(delivery_id: uuid.UUID) -> None:
             .where(Connection.id == delivery.connection_id)
             .with_for_update(read=True, key_share=True)
         )
+        if connection is not None and not await target_is_active(session, connection):
+            return  # Pending deliveries are retried after restore.
         if (
             connection is None
             or connection.state not in (ConnectionState.ACTIVE, ConnectionState.ERROR)
@@ -1076,7 +1090,9 @@ async def apply_delivery(delivery_id: uuid.UUID) -> None:
 async def pending_deliveries(session: AsyncSession, older_than: timedelta) -> list[uuid.UUID]:
     rows = await session.scalars(
         select(WebhookDelivery.id)
+        .join(Connection, Connection.id == WebhookDelivery.connection_id)
         .where(
+            permissions.active_project(Connection.project_id),
             WebhookDelivery.status == DeliveryStatus.PENDING,
             WebhookDelivery.created_at < func.now() - older_than,
         )
@@ -1094,7 +1110,11 @@ async def remove_connection(connection_id: uuid.UUID) -> bool:
         connection = await session.scalar(
             select(Connection).where(Connection.id == connection_id).with_for_update()
         )
-        if connection is None or connection.remove_requested_at is None:
+        if (
+            connection is None
+            or connection.remove_requested_at is None
+            or not await target_is_active(session, connection)
+        ):
             return False
         purged = await memory.purge_connection_items(session, connection.id)
         audience_id, workspace_id = connection.audience_id, connection.workspace_id
@@ -1116,6 +1136,9 @@ async def remove_connection(connection_id: uuid.UUID) -> bool:
 
 async def removals_due(session: AsyncSession, older_than: timedelta) -> list[uuid.UUID]:
     rows = await session.scalars(
-        select(Connection.id).where(Connection.remove_requested_at < func.now() - older_than)
+        select(Connection.id).where(
+            Connection.remove_requested_at < func.now() - older_than,
+            permissions.active_project(Connection.project_id),
+        )
     )
     return list(rows)

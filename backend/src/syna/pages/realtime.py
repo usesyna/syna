@@ -1027,6 +1027,8 @@ ACCESS_EVENTS = frozenset(
         "project_member.change_role",
         "project_member.remove",
         "project.change_visibility",
+        "project.trash",
+        "workspace.trash",
         "user.deactivate",
         "user.reset_password",
         "user.change_password",

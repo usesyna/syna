@@ -69,7 +69,15 @@ export type SettingsSection =
 export type ProjectTab =
   'review' | 'memories' | 'automations' | 'sources' | 'health' | 'graph' | 'settings'
 export type AdminSection =
-  'users' | 'sign-in' | 'appearance' | 'ask' | 'status' | 'usage' | 'activity' | 'feedback'
+  | 'users'
+  | 'sign-in'
+  | 'appearance'
+  | 'ask'
+  | 'status'
+  | 'usage'
+  | 'activity'
+  | 'feedback'
+  | 'workspaces'
 
 /** The sections of Settings that apply only to the person, in every workspace. */
 export type YouSection =
@@ -90,6 +98,8 @@ export const settingsPaths = {
     `/settings/you/tokens/connect${workspace ? `?workspace=${encodeURIComponent(workspace)}` : ''}`,
   /** Every workspace of the person, to pick one (a phone's full-screen list). */
   spaces: '/settings/w',
+  trash: '/settings/trash',
+  deleteWorkspace: (workspace: string) => `/settings/w/${workspace}/general/delete`,
   workspace: (workspace: string, section: WorkspaceSection = 'general') =>
     `/settings/w/${workspace}/${section}`,
   /** Every project of a workspace whose settings the person may open. */

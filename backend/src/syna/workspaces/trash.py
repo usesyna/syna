@@ -1,0 +1,601 @@
+"""Reversible deletion of workspaces and projects."""
+
+import uuid
+from datetime import UTC, datetime, timedelta
+from typing import Literal
+
+from pydantic import BaseModel
+from sqlalchemy import delete, func, or_, select, update
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from syna import events, jobs, mail, permissions, realtime
+from syna.ask import conversations as ask_conversations
+from syna.auth.models import User, UserKind
+from syna.config import get_settings
+from syna.connections.models import Connection
+from syna.connections.service import list_connections
+from syna.errors import ApiError
+from syna.exports import service as exports
+from syna.exports.models import Export
+from syna.memory.models import MemoryItem
+from syna.messaging.access import readable_conversations
+from syna.messaging.integration_models import Bot, BotDelivery
+from syna.messaging.models import Conversation, MessageAttachment
+from syna.pages.models import Page, PageKind
+from syna.pages.service import visible_pages
+from syna.storage.backend import get_storage
+from syna.storage.models import Attachment
+from syna.whiteboards.models import Whiteboard
+from syna.whiteboards.service import visible_whiteboards
+from syna.workspaces import service
+from syna.workspaces.models import (
+    FactReviewMode,
+    MembershipStatus,
+    Project,
+    ProjectVisibility,
+    Role,
+    Workspace,
+    WorkspaceKind,
+    WorkspaceMember,
+)
+
+RETENTION = timedelta(days=30)
+TrashKind = Literal["workspace", "project"]
+Target = Workspace | Project
+
+
+class TrashSummary(BaseModel):
+    name: str
+    projects: int | None
+    pages: int
+    databases: int
+    whiteboards: int
+    sources: int
+    conversations: int
+    files: int
+    file_bytes: int
+    members: int
+    last_company_workspace: bool = False
+
+
+class TrashConfirmation(BaseModel):
+    name: str
+    confirm_last_company_workspace: bool = False
+
+
+class TrashEntry(BaseModel):
+    id: uuid.UUID
+    workspace_id: uuid.UUID
+    kind: TrashKind
+    name: str
+    icon: str | None
+    trashed_at: datetime
+    purge_at: datetime
+
+
+class ServerTrashEntry(TrashEntry):
+    owners: list[str]
+    size_bytes: int
+
+
+def _model(kind: TrashKind) -> type[Workspace] | type[Project]:
+    return Workspace if kind == "workspace" else Project
+
+
+def _workspace_id(target: Target) -> uuid.UUID:
+    return target.workspace_id if isinstance(target, Project) else target.id
+
+
+def _entry(target: Target) -> TrashEntry:
+    assert target.trashed_at is not None
+    return TrashEntry(
+        id=target.id,
+        workspace_id=_workspace_id(target),
+        kind="project" if isinstance(target, Project) else "workspace",
+        name=target.name,
+        icon=target.icon,
+        trashed_at=target.trashed_at,
+        purge_at=target.trashed_at + RETENTION,
+    )
+
+
+def _not_found() -> ApiError:
+    return ApiError(404, "trash.not_found", "Trash entry not found")
+
+
+async def _authorize(
+    session: AsyncSession, principal: permissions.Principal, kind: TrashKind, target_id: uuid.UUID
+) -> None:
+    permissions.ensure_browser_session(principal)
+    if kind == "workspace":
+        await permissions.require_workspace_access(session, principal, target_id, Role.OWNER)
+    else:
+        await permissions.require_project_access(session, principal, target_id, Role.ADMIN)
+
+
+async def _active_target(
+    session: AsyncSession,
+    principal: permissions.Principal,
+    kind: TrashKind,
+    target_id: uuid.UUID,
+    *,
+    lock: bool = False,
+) -> Target:
+    await _authorize(session, principal, kind, target_id)
+    model = _model(kind)
+    stmt = select(model).where(model.id == target_id, model.trashed_at.is_(None))
+    if lock:
+        # Workspace first, including when two projects are changed concurrently.
+        workspace_id = (
+            select(Project.workspace_id).where(Project.id == target_id).scalar_subquery()
+            if kind == "project"
+            else target_id
+        )
+        await session.execute(
+            select(Workspace.id).where(Workspace.id == workspace_id).with_for_update(key_share=True)
+        )
+        await _authorize(session, principal, kind, target_id)
+        stmt = stmt.with_for_update(key_share=True)
+    target = await session.scalar(stmt)
+    if target is None:
+        raise _not_found()
+    if isinstance(target, Workspace) and target.kind == WorkspaceKind.PERSONAL:
+        raise ApiError(409, "trash.personal_workspace", "A personal workspace cannot be deleted")
+    return target
+
+
+async def _last_company(
+    session: AsyncSession, principal: permissions.Principal, workspace_id: uuid.UUID
+) -> bool:
+    # Ownership for the warning is independent of a session's two-step verification.
+    other = await session.scalar(
+        select(Workspace.id)
+        .join(WorkspaceMember, WorkspaceMember.workspace_id == Workspace.id)
+        .where(
+            WorkspaceMember.user_id == principal.user_id,
+            WorkspaceMember.role == Role.OWNER,
+            WorkspaceMember.status == MembershipStatus.ACTIVE,
+            Workspace.trashed_at.is_(None),
+            Workspace.kind == WorkspaceKind.COMPANY,
+            Workspace.id != workspace_id,
+        )
+        .limit(1)
+    )
+    return other is None
+
+
+async def summary(
+    session: AsyncSession, principal: permissions.Principal, kind: TrashKind, target_id: uuid.UUID
+) -> TrashSummary:
+    target = await _active_target(session, principal, kind, target_id)
+    workspace_id = _workspace_id(target)
+    project_id = target.id if isinstance(target, Project) else None
+    page_rows = (
+        visible_pages(principal, project_id=project_id)
+        .where(Page.workspace_id == workspace_id, Page.trashed_at.is_(None))
+        .with_only_columns(Page.kind)
+    ).subquery()
+    page_counts = dict(
+        (
+            await session.execute(select(page_rows.c.kind, func.count()).group_by(page_rows.c.kind))
+        ).all()
+    )
+    boards = visible_whiteboards(principal, project_id=project_id).where(
+        Whiteboard.workspace_id == workspace_id, Whiteboard.trashed_at.is_(None)
+    )
+    conversations = readable_conversations(principal, workspace_id=workspace_id)
+    if project_id is not None:
+        conversations = conversations.where(Conversation.project_id == project_id)
+    conversation_ids = conversations.with_only_columns(Conversation.id).subquery()
+    scope = permissions.access_scope(
+        principal, workspace_id=workspace_id, project_id=project_id
+    ).cte("trash_attachment_scope")
+    project_files = select(Attachment.id).join(
+        scope,
+        permissions.content_visible(principal, scope, Attachment.project_id, Attachment.level_rank),
+    )
+    message_files = select(MessageAttachment.attachment_id).where(
+        MessageAttachment.conversation_id.in_(select(conversation_ids.c.id))
+    )
+    files, file_bytes = (
+        await session.execute(
+            select(func.count(), func.coalesce(func.sum(Attachment.size_bytes), 0))
+            .select_from(Attachment)
+            .where(
+                Attachment.trashed_at.is_(None),
+                or_(Attachment.id.in_(project_files), Attachment.id.in_(message_files)),
+            )
+        )
+    ).one()
+    sources = await list_connections(session, principal, workspace_id=workspace_id)
+    if project_id is None:
+        members = (
+            select(WorkspaceMember.user_id)
+            .join(User, User.id == WorkspaceMember.user_id)
+            .where(
+                WorkspaceMember.workspace_id == workspace_id,
+                WorkspaceMember.status == MembershipStatus.ACTIVE,
+                User.is_active,
+            )
+        )
+    else:
+        overview = permissions.workspace_access_overview(workspace_id).subquery()
+        members = select(overview.c.user_id).where(overview.c.project_id == project_id)
+    return TrashSummary(
+        name=target.name,
+        projects=(
+            await session.scalar(select(func.count()).select_from(scope))
+            if project_id is None
+            else None
+        ),
+        pages=page_counts.get(PageKind.DOC, 0),
+        databases=page_counts.get(PageKind.DATABASE, 0),
+        whiteboards=await session.scalar(select(func.count()).select_from(boards.subquery())),
+        sources=sum(project_id is None or source.project_id == project_id for source in sources),
+        conversations=await session.scalar(select(func.count()).select_from(conversation_ids)),
+        files=files,
+        file_bytes=file_bytes,
+        members=await session.scalar(select(func.count()).select_from(members.subquery())),
+        last_company_workspace=project_id is None
+        and await _last_company(session, principal, workspace_id),
+    )
+
+
+async def _record(
+    session: AsyncSession, target: Target, kind: TrashKind, verb: str, *, server: bool = False
+) -> None:
+    await events.emit(
+        session,
+        f"{kind}.{verb}",
+        workspace_id=_workspace_id(target),
+        target_type=kind,
+        target_id=target.id,
+    )
+    if server:
+        await events.emit(
+            session, f"server_workspace.{verb}", target_type=kind, target_id=target.id
+        )
+
+
+async def _notice(
+    session: AsyncSession,
+    workspace: Workspace,
+    *,
+    restored: bool,
+    except_user: uuid.UUID | None = None,
+) -> None:
+    if not mail.configured():
+        return
+    owners = await session.scalars(
+        select(User)
+        .join(WorkspaceMember, WorkspaceMember.user_id == User.id)
+        .where(
+            WorkspaceMember.workspace_id == workspace.id,
+            WorkspaceMember.role == Role.OWNER,
+            WorkspaceMember.status == MembershipStatus.ACTIVE,
+            User.is_active,
+        )
+    )
+    base = get_settings().public_base_url.rstrip("/")
+    for owner in owners:
+        if owner.id == except_user:
+            continue
+        language = mail.language_of(owner.language)
+        if language == "it":
+            title = "Spazio ripristinato" if restored else "Uno spazio è nel cestino"
+            body = (
+                "Lo spazio è di nuovo disponibile."
+                if restored
+                else "Puoi ripristinarlo dal cestino entro 30 giorni."
+            )
+            action = "Apri Syna"
+        else:
+            title = "Workspace restored" if restored else "A workspace is in the trash"
+            body = (
+                "The workspace is available again."
+                if restored
+                else "You can restore it from the trash within 30 days."
+            )
+            action = "Open Syna"
+        await mail.enqueue(
+            session,
+            mail.compose(
+                owner.email,
+                title,
+                title=title,
+                language=language,
+                paragraphs=(body,),
+                action=(action, f"{base}/settings/trash"),
+            ),
+        )
+
+
+async def move_to_trash(
+    session: AsyncSession,
+    principal: permissions.Principal,
+    kind: TrashKind,
+    target_id: uuid.UUID,
+    confirmation: TrashConfirmation,
+) -> TrashEntry:
+    if kind == "workspace":
+        # Concurrent requests by the same owner must agree on which is their last workspace.
+        await _authorize(session, principal, kind, target_id)
+        await session.execute(
+            select(User.id).where(User.id == principal.user_id).with_for_update(key_share=True)
+        )
+    target = await _active_target(session, principal, kind, target_id, lock=True)
+    if confirmation.name != target.name:
+        raise ApiError(409, "trash.name_mismatch", "Type the exact name to confirm")
+    workspace_id = _workspace_id(target)
+    recipients: set[uuid.UUID] = set()
+    if isinstance(target, Workspace):
+        if not confirmation.confirm_last_company_workspace and await _last_company(
+            session, principal, workspace_id
+        ):
+            raise ApiError(
+                409,
+                "trash.last_company_workspace",
+                "Confirm deletion of your last company workspace",
+            )
+        members = list(
+            await session.scalars(
+                select(WorkspaceMember.user_id).where(WorkspaceMember.workspace_id == workspace_id)
+            )
+        )
+        recipients = await permissions.members_with_access(
+            session, workspace_id, members, guests=True
+        )
+    target.trashed_at = datetime.now(UTC)
+    if isinstance(target, Project):
+        target.was_default_when_trashed = target.is_default
+        target.is_default = False
+    await session.flush()
+    connections = update(Connection).where(Connection.workspace_id == workspace_id)
+    if isinstance(target, Project):
+        connections = connections.where(Connection.project_id == target.id)
+        if target.was_default_when_trashed:
+            # Keep an implicit destination without moving anything out of the deleted project.
+            replacement = await service.create_project(
+                session,
+                permissions.WorkspaceAccess(
+                    principal.user_id, workspace_id, Role.ADMIN, permissions.UNLIMITED_CLEARANCE
+                ),
+                name=service.DEFAULT_PROJECT_NAME,
+                slug=None,
+                visibility=ProjectVisibility.WORKSPACE,
+                default_level_rank=target.default_level_rank,
+                fact_review_mode=FactReviewMode.AUTO,
+            )
+            replacement.is_default = True
+    # Clear just the running lease. States, schedules and delivery payloads survive restore.
+    await session.execute(connections.values(lease_token=None, lease_until=None))
+    await _record(session, target, kind, "trash")
+    await enqueue_purge(session, kind, target_id, delay=RETENTION)
+    if isinstance(target, Workspace):
+        await _notice(session, target, restored=False, except_user=principal.user_id)
+    audience = (
+        realtime.to_workspace(workspace_id) if kind == "project" else realtime.to_users(recipients)
+    )
+    await realtime.publish(session, "tenancy.changed", {}, audience)
+    return _entry(target)
+
+
+async def list_trash(session: AsyncSession, principal: permissions.Principal) -> list[TrashEntry]:
+    cutoff = datetime.now(UTC) - RETENTION
+    workspaces = await session.scalars(
+        select(Workspace).where(
+            Workspace.id.in_(permissions.owned_workspaces(principal)), Workspace.trashed_at > cutoff
+        )
+    )
+    projects = await session.scalars(
+        select(Project).where(
+            Project.id.in_(permissions.managed_trashed_projects(principal)),
+            Project.trashed_at > cutoff,
+        )
+    )
+    return sorted(
+        (_entry(item) for item in [*workspaces, *projects]),
+        key=lambda item: item.trashed_at,
+        reverse=True,
+    )
+
+
+async def list_server_trash(session: AsyncSession) -> list[ServerTrashEntry]:
+    size = (
+        select(func.coalesce(func.sum(Attachment.size_bytes), 0))
+        .where(Attachment.workspace_id == Workspace.id)
+        .scalar_subquery()
+    )
+    rows = (
+        await session.execute(
+            select(Workspace, size)
+            .where(Workspace.trashed_at.is_not(None))
+            .order_by(Workspace.trashed_at.desc())
+        )
+    ).all()
+    owners: dict[uuid.UUID, list[str]] = {}
+    for workspace_id, name in await session.execute(
+        select(WorkspaceMember.workspace_id, User.name)
+        .join(User, User.id == WorkspaceMember.user_id)
+        .where(
+            WorkspaceMember.workspace_id.in_([workspace.id for workspace, _ in rows]),
+            WorkspaceMember.role == Role.OWNER,
+        )
+        .order_by(User.name, User.id)
+    ):
+        owners.setdefault(workspace_id, []).append(name)
+    return [
+        ServerTrashEntry(
+            **_entry(workspace).model_dump(),
+            owners=owners.get(workspace.id, []),
+            size_bytes=size_bytes,
+        )
+        for workspace, size_bytes in rows
+    ]
+
+
+async def restore(
+    session: AsyncSession,
+    principal: permissions.Principal,
+    kind: TrashKind,
+    target_id: uuid.UUID,
+    *,
+    server: bool = False,
+) -> None:
+    model = _model(kind)
+    stmt = select(model).where(model.id == target_id, model.trashed_at.is_not(None))
+    project_workspace = select(Project.workspace_id).where(Project.id == target_id)
+    if not server:
+        managed = (
+            permissions.owned_workspaces(principal)
+            if kind == "workspace"
+            else permissions.managed_trashed_projects(principal)
+        )
+        stmt = stmt.where(model.id.in_(managed))
+        if kind == "project":
+            project_workspace = project_workspace.where(Project.id.in_(managed))
+    if kind == "project":
+        locked = await session.scalar(
+            select(Workspace.id)
+            .where(Workspace.id == project_workspace.scalar_subquery())
+            .with_for_update(key_share=True)
+        )
+        if locked is None:
+            raise _not_found()
+    target = await session.scalar(stmt.with_for_update(key_share=True))
+    if target is None:
+        raise _not_found()
+    if target.trashed_at <= (datetime.now(UTC) - RETENTION):
+        raise ApiError(409, "trash.expired", "The restore period has ended")
+    if isinstance(target, Project) and target.was_default_when_trashed:
+        await session.execute(
+            update(Project)
+            .where(
+                Project.workspace_id == target.workspace_id,
+                Project.trashed_at.is_(None),
+                Project.is_default,
+            )
+            .values(is_default=False)
+        )
+        target.is_default = True
+        target.was_default_when_trashed = False
+    target.trashed_at = None
+    await session.flush()
+    await _record(session, target, kind, "restore", server=server)
+    if server and isinstance(target, Workspace):
+        await _notice(session, target, restored=True)
+    await realtime.publish(
+        session, "tenancy.changed", {}, realtime.to_workspace(_workspace_id(target))
+    )
+
+
+async def enqueue_purge(
+    session: AsyncSession,
+    kind: TrashKind,
+    target_id: uuid.UUID,
+    *,
+    delay: timedelta | None = None,
+) -> None:
+    await jobs.enqueue(
+        session,
+        "workspaces.purge_trash",
+        kind=kind,
+        target_id=target_id,
+        delay=delay,
+        idempotency_key=f"trash:{kind}:{target_id}" if delay is None else None,
+    )
+
+
+async def sweep(session: AsyncSession) -> int:
+    cutoff = datetime.now(UTC) - RETENTION
+    count = 0
+    for kind in ("workspace", "project"):
+        model = _model(kind)
+        expired = select(model.id).where(model.trashed_at <= cutoff)
+        if kind == "project":
+            expired = expired.where(permissions.active_workspace(Project.workspace_id))
+        for target_id in await session.scalars(expired.order_by(model.trashed_at).limit(100)):
+            await enqueue_purge(session, kind, target_id)
+            count += 1
+    return count
+
+
+async def purge(session: AsyncSession, kind: TrashKind, target_id: uuid.UUID) -> bool:
+    model = _model(kind)
+    if kind == "project":
+        active_parent = await session.scalar(
+            select(Workspace.id)
+            .where(
+                Workspace.trashed_at.is_(None),
+                Workspace.id
+                == select(Project.workspace_id).where(Project.id == target_id).scalar_subquery(),
+            )
+            .with_for_update()
+        )
+        if active_parent is None:
+            return False
+    target = await session.scalar(
+        select(model)
+        .where(model.id == target_id, model.trashed_at <= (datetime.now(UTC) - RETENTION))
+        .with_for_update()
+    )
+    if target is None:
+        return False
+    workspace_id = _workspace_id(target)
+    project_id = target.id if isinstance(target, Project) else None
+    conversation_ids = select(Conversation.id).where(Conversation.workspace_id == workspace_id)
+    files = select(Attachment.id).where(Attachment.workspace_id == workspace_id)
+    export_ids = select(Export.id).where(Export.workspace_id == workspace_id)
+    if project_id is not None:
+        conversation_ids = conversation_ids.where(Conversation.project_id == project_id)
+        files = files.where(
+            or_(
+                Attachment.project_id == project_id,
+                Attachment.id.in_(
+                    select(MessageAttachment.attachment_id).where(
+                        MessageAttachment.conversation_id.in_(conversation_ids)
+                    )
+                ),
+            )
+        )
+        export_ids = export_ids.where(
+            or_(
+                Export.project_id == project_id,
+                Export.contents["project_ids"].contains([str(project_id)]),
+            )
+        )
+    # Blob deletion is idempotent. Keep the expired root and its keys until all deletes succeed.
+    storage = get_storage()
+    file_rows = await session.execute(
+        select(Attachment.id, Attachment.storage_key).where(Attachment.id.in_(files))
+    )
+    references = []
+    for attachment_id, key in file_rows:
+        references.append(attachment_id)
+        await storage.delete(key)
+    ids = list(await session.scalars(export_ids))
+    for export_id in ids:
+        await storage.delete(exports.storage_key(export_id))
+    await session.execute(delete(Export).where(Export.id.in_(ids)))
+    await session.execute(delete(Attachment).where(Attachment.id.in_(files)))
+    await session.execute(
+        delete(BotDelivery).where(BotDelivery.conversation_id.in_(conversation_ids))
+    )
+    for content in (MemoryItem, Page, Whiteboard, Conversation):
+        stmt = select(content.id).where(content.workspace_id == workspace_id)
+        if project_id is not None:
+            stmt = stmt.where(content.project_id == project_id)
+        references.extend(await session.scalars(stmt))
+    await ask_conversations.forget_items(session, references)
+    await _record(session, target, kind, "purge", server=kind == "workspace")
+    if project_id is None:
+        await session.execute(
+            delete(User).where(
+                User.kind == UserKind.BOT,
+                User.id.in_(select(Bot.user_id).where(Bot.workspace_id == workspace_id)),
+            )
+        )
+        # Children refer to levels and audiences as well as to their workspace.
+        await session.execute(delete(Project).where(Project.workspace_id == workspace_id))
+    await session.execute(delete(model).where(model.id == target_id))
+    return True

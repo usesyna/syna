@@ -1,4 +1,4 @@
-import { ChevronLeft, ChevronRight, Lock, Search, ServerCog, Users } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Lock, Search, ServerCog, Trash2, Users } from 'lucide-react'
 import { useState } from 'react'
 import type { KeyboardEvent, ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -372,6 +372,13 @@ function WorkspacesGroup({
             ) : null}
           </>
         ) : null}
+        <Row
+          to={settingsPaths.trash}
+          current={place?.scope === 'trash'}
+          icon={<Trash2 aria-hidden className={iconSm} />}
+        >
+          {t('trash.title')}
+        </Row>
       </div>
     </div>
   )
@@ -725,6 +732,9 @@ export function SettingsHome({ appWorkspace }: { appWorkspace: Workspace }) {
             {t('shell.allWorkspaces')}
           </ListRow>
         ) : null}
+        <ListRow to={settingsPaths.trash} icon={<Trash2 aria-hidden />}>
+          {t('trash.title')}
+        </ListRow>
       </ListGroup>
       {me.is_instance_admin ? (
         <ListGroup name={t('shell.groups.server')} scope={t('shell.groupScope.server')}>

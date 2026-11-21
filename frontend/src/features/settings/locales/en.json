@@ -423,7 +423,8 @@
       "status": "Status",
       "usage": "Usage per workspace",
       "activity": "Activity",
-      "feedback": "Agent feedback"
+      "feedback": "Agent feedback",
+      "workspaces": "Workspaces"
     },
     "rows": {
       "meetingLink": "Your meeting link",
@@ -603,5 +604,89 @@
       "reviewAuto": "Used right away, labelled until checked",
       "reviewQueue": "Reviewed first"
     }
+  },
+  "trash": {
+    "title": "In the trash",
+    "lead": "Restore a workspace or project within 30 days. After that, Syna permanently deletes it and its files.",
+    "empty": "The trash is empty.",
+    "visibility": "Workspace owners and project managers can restore what they manage. Server admins can restore workspaces from a list of workspace details.",
+    "workspaceSection": "Delete this workspace",
+    "workspaceExplanation": "You can restore it from the trash for 30 days. After that, Syna deletes it with all its content.",
+    "deleteWorkspace": "Delete workspace…",
+    "deleteProject": "Delete project…",
+    "projectMenu": "Project actions",
+    "projectSettings": "Project settings",
+    "workspaceTitle": "Delete {{name}}",
+    "projectTitle": "Delete {{name}}?",
+    "projectLead": "The project disappears for everyone as soon as you move it to the trash. You can restore it as it was for 30 days.",
+    "reassurance": "You can undo this until {{date}}.",
+    "workspaceLead": "You or another owner can restore the workspace as it was, with its content, members, sources and links.",
+    "what": "What goes to the trash",
+    "summaryScope": "Counts include what you can access.",
+    "counts": {
+      "pages_one": "page",
+      "pages_other": "pages",
+      "databases_one": "database",
+      "databases_other": "databases",
+      "whiteboards_one": "whiteboard",
+      "whiteboards_other": "whiteboards",
+      "conversations_one": "conversation",
+      "conversations_other": "conversations",
+      "files_one": "file",
+      "files_other": "files",
+      "sources_one": "source",
+      "sources_other": "sources",
+      "members_one": "person affected",
+      "members_other": "people affected",
+      "projects_one": "project",
+      "projects_other": "projects"
+    },
+    "effects": {
+      "hidden": "It disappears from navigation, search, Ask Syna, agents, the graph, favourites and notifications.",
+      "paused": "Sources pause and public links stop working.",
+      "purged": "After 30 days, Syna deletes the content and files. Audit entries remain."
+    },
+    "keepCopy": "Keep a copy",
+    "export": {
+      "title": "Want to keep a copy?",
+      "lead": "Download an archive of the content you can access before moving it to the trash.",
+      "open": "Export first",
+      "close": "Hide export"
+    },
+    "confirm": "Confirm",
+    "ownerNotice": "Other owners are notified by email when email is configured.",
+    "typeName": "Type {{name}} to confirm",
+    "nameMismatch": "The name changed or did not match. Type the current name exactly.",
+    "lastCompany": "This is the last company workspace you own.",
+    "confirmLast": "I understand and want to move it to the trash.",
+    "recoverable": "Restorable for 30 days",
+    "cancel": "Cancel",
+    "move": "Move to trash",
+    "moved": "{{name}} is in the trash. You can restore it until {{date}}.",
+    "kind": {
+      "workspace": "Workspace",
+      "project": "Project"
+    },
+    "days_one": "{{count}} day left",
+    "days_other": "{{count}} days left",
+    "movedOn": "Moved to trash {{date}}",
+    "purgeOn": "Permanent deletion {{date}}",
+    "expired": "Restore period ended",
+    "restore": "Restore",
+    "restoreNamed": "Restore {{name}}",
+    "restored": "{{name}} was restored.",
+    "server": {
+      "lead": "Trashed workspaces on this server, with their owners, dates and file sizes.",
+      "restoreHelp": "Restoring a workspace returns it to its owners and is recorded in the server audit log. Owners receive an email when email is configured.",
+      "empty": "There are no workspaces in the trash.",
+      "columns": {
+        "workspace": "Workspace",
+        "owners": "Owners",
+        "deleted": "Moved to trash",
+        "purge": "Permanent deletion",
+        "size": "File size"
+      }
+    },
+    "projectOf": "Project in {{workspace}}"
   }
 }

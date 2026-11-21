@@ -226,7 +226,7 @@ async def get_instance_usage(
         session,
         _totals([LlmUsage.workspace_id, Workspace.name.label("workspace_name")])
         .outerjoin(Workspace, Workspace.id == LlmUsage.workspace_id)
-        .where(LlmUsage.created_at >= since)
+        .where(LlmUsage.created_at >= since, Workspace.trashed_at.is_(None))
         .group_by(LlmUsage.workspace_id, Workspace.name)
         .order_by(Workspace.name),
     )

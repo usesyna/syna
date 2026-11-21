@@ -114,7 +114,17 @@ def _own(principal: Principal) -> list[ColumnElement[bool]]:
 
 
 async def _visible(session: AsyncSession, principal: Principal) -> list[ColumnElement[bool]]:
-    conditions = _own(principal)
+    conditions = [
+        *_own(principal),
+        or_(
+            AskConversation.workspace_id.is_(None),
+            permissions.active_workspace(AskConversation.workspace_id),
+        ),
+        or_(
+            AskConversation.project_id.is_(None),
+            permissions.active_project(AskConversation.project_id),
+        ),
+    ]
     held = await permissions.workspaces_requiring_two_step(session, principal)
     if held:
         conditions.append(

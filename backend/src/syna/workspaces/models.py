@@ -61,6 +61,7 @@ class FactReviewMode(enum.StrEnum):
 
 class Workspace(UpdatedAtMixin, Base):
     __tablename__ = "workspaces"
+    __table_args__ = (Index(None, "trashed_at", postgresql_where=text("trashed_at IS NOT NULL")),)
 
     name: Mapped[str] = mapped_column(String(120))
     slug: Mapped[str] = mapped_column(String(63), unique=True)
@@ -73,6 +74,7 @@ class Workspace(UpdatedAtMixin, Base):
     settings: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
     # Filled with sample content (syna.sample) and removable as a whole.
     is_sample: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    trashed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class ConfidentialityLevel(Base):
@@ -131,6 +133,7 @@ class Project(UpdatedAtMixin, Base):
             unique=True,
             postgresql_where=text("is_default"),
         ),
+        Index(None, "trashed_at", postgresql_where=text("trashed_at IS NOT NULL")),
     )
 
     workspace_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("workspaces.id", ondelete="CASCADE"))
@@ -149,6 +152,8 @@ class Project(UpdatedAtMixin, Base):
         string_enum(FactReviewMode, "fact_review_mode"), server_default=FactReviewMode.AUTO.value
     )
     is_default: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    trashed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    was_default_when_trashed: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
 
 
 class ProjectMember(Base):

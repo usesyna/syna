@@ -52,6 +52,7 @@ export const SERVER_SECTIONS: AdminSection[] = [
   'sign-in',
   'appearance',
   'ask',
+  'workspaces',
   'status',
   'usage',
   'activity',
@@ -98,13 +99,14 @@ export function serverAccess(instanceAdmin: boolean): Access {
 
 export type SettingsPlace =
   | { scope: 'you'; section: YouSection; connect?: boolean }
-  | { scope: 'workspace'; workspace: string; section: WorkspaceSection }
+  | { scope: 'workspace'; workspace: string; section: WorkspaceSection; deleting?: boolean }
   | { scope: 'project'; workspace: string; project: string }
   | { scope: 'server'; section: AdminSection }
   /** The index: the grouped list on a phone. */
   | { scope: 'root' }
   /** Every workspace, to pick one. */
   | { scope: 'spaces' }
+  | { scope: 'trash' }
   /** Every project of a workspace. */
   | { scope: 'projects'; workspace: string }
 
@@ -114,6 +116,7 @@ export function settingsPlace(pathname: string): SettingsPlace | null {
   if (parts[0] !== 'settings') return null
   const [, area, a, b, c] = parts
   if (area === undefined) return { scope: 'root' }
+  if (area === 'trash' && a === undefined) return { scope: 'trash' }
   if (area === 'you') {
     const section = (a ?? 'profile') as YouSection
     if (!YOU_SECTIONS.includes(section)) return null
@@ -131,6 +134,9 @@ export function settingsPlace(pathname: string): SettingsPlace | null {
   if (area === 'w') {
     if (a === undefined) return { scope: 'spaces' }
     if (b === undefined) return { scope: 'workspace', workspace: a, section: 'general' }
+    if (b === 'general' && c === 'delete' && parts.length === 5) {
+      return { scope: 'workspace', workspace: a, section: 'general', deleting: true }
+    }
     if (b === 'projects' && c === undefined) return { scope: 'projects', workspace: a }
     if (b === 'p' && c !== undefined && parts.length === 5) {
       return { scope: 'project', workspace: a, project: c }
@@ -279,6 +285,7 @@ const SERVER_PAGES: Record<AdminSection, PageDef> = {
   },
   status: { keywords: 'status health worker queue backup storage stato salute coda' },
   usage: { keywords: 'usage cost tokens workspaces consumi costi' },
+  workspaces: { keywords: 'workspaces trash restore spazi cestino ripristina' },
   activity: { keywords: 'activity audit log server registro attività' },
   feedback: { keywords: 'feedback agents mcp agenti' },
 }

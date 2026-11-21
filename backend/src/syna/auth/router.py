@@ -745,6 +745,7 @@ async def inspect_invite(token: str, session: SessionDep) -> InviteInfo:
                 select(Project.id, Project.name).where(
                     Project.workspace_id == invite.workspace_id,
                     Project.id.in_([entry.project_id for entry in granted]),
+                    permissions.active_project(Project.id),
                 )
             )
         ).all()

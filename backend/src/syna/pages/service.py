@@ -1465,7 +1465,11 @@ async def purge_expired_trash(session: AsyncSession, *, now: datetime | None = N
     number of pages deleted.
     """
     cutoff = (now or datetime.now(UTC)) - TRASH_RETENTION
-    expired = select(Page.id).where(Page.trashed_at < cutoff).cte("expired", recursive=True)
+    expired = (
+        select(Page.id)
+        .where(Page.trashed_at < cutoff, permissions.active_project(Page.project_id))
+        .cte("expired", recursive=True)
+    )
     expired = expired.union_all(select(Page.id).join(expired, Page.parent_id == expired.c.id))
     boards = list(
         await session.scalars(
@@ -1475,7 +1479,9 @@ async def purge_expired_trash(session: AsyncSession, *, now: datetime | None = N
     covers = list(await session.scalars(_cover_images(select(expired.c.id))))
     rows = (
         await session.execute(
-            delete(Page).where(Page.trashed_at < cutoff).returning(Page.id, Page.workspace_id)
+            delete(Page)
+            .where(Page.trashed_at < cutoff, permissions.active_project(Page.project_id))
+            .returning(Page.id, Page.workspace_id)
         )
     ).all()
     await storage.purge_attachments(session, covers)

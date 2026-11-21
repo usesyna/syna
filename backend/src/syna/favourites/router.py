@@ -9,7 +9,7 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Response, status
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import ColumnElement, and_, delete, func, select, update
+from sqlalchemy import ColumnElement, and_, delete, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -19,7 +19,7 @@ from syna.db import SessionDep
 from syna.errors import ApiError, responses
 from syna.favourites.models import Favourite
 from syna.limits import FAVOURITES_MAX
-from syna.messaging.access import readable_conversations, shown_in
+from syna.messaging.access import active_conversation, readable_conversations, shown_in
 from syna.messaging.models import Conversation
 from syna.pages.models import Page
 from syna.pages.service import paths_to
@@ -303,6 +303,28 @@ async def list_favourites(
     return await _list(session, principal, access)
 
 
+def _target_is_live() -> ColumnElement[bool]:
+    return and_(
+        or_(Favourite.project_id.is_(None), permissions.active_project(Favourite.project_id)),
+        or_(
+            Favourite.page_id.is_(None),
+            Favourite.page_id.in_(
+                select(Page.id).where(permissions.active_project(Page.project_id))
+            ),
+        ),
+        or_(
+            Favourite.whiteboard_id.is_(None),
+            Favourite.whiteboard_id.in_(
+                select(Whiteboard.id).where(permissions.active_project(Whiteboard.project_id))
+            ),
+        ),
+        or_(
+            Favourite.conversation_id.is_(None),
+            active_conversation(Favourite.conversation_id),
+        ),
+    )
+
+
 async def _let_go_of_stale(
     session: AsyncSession, principal: Principal, access: WorkspaceAccess
 ) -> None:
@@ -316,13 +338,21 @@ async def _let_go_of_stale(
     }
     stale = [row.id for row, key in zip(rows, wanted, strict=True) if key not in shown]
     if stale:
-        await session.execute(delete(Favourite).where(Favourite.id.in_(stale)))
+        # Keep shortcuts to a temporarily hidden workspace or project in their original order.
+        await session.execute(
+            delete(Favourite).where(
+                Favourite.id.in_(stale),
+                _target_is_live(),
+            )
+        )
 
 
 async def _count_and_last(session: AsyncSession, access: WorkspaceAccess) -> tuple[int, int | None]:
     count, last = (
         await session.execute(
-            select(func.count(), func.max(Favourite.position)).where(*_mine(access))
+            select(func.count().filter(_target_is_live()), func.max(Favourite.position)).where(
+                *_mine(access)
+            )
         )
     ).one()
     return count, last

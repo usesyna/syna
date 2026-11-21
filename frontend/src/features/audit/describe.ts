@@ -160,6 +160,20 @@ export function describeEvent(
         return t('events.workspaceRename', { actor, from: text(name.from), to: text(name.to) })
       return t('events.workspaceAddress', { actor })
     }
+    case 'workspace.trash':
+      return t('events.workspaceTrash', { actor })
+    case 'workspace.restore':
+    case 'server_workspace.restore':
+      return t('events.workspaceRestore', { actor })
+    case 'workspace.purge':
+    case 'server_workspace.purge':
+      return t('events.workspacePurge')
+    case 'project.trash':
+      return t('events.projectTrash', { actor })
+    case 'project.restore':
+      return t('events.projectRestore', { actor })
+    case 'project.purge':
+      return t('events.projectPurge')
     case 'workspace.change_settings': {
       const ceiling = change(meta, 'external_processing_max_rank')
       if (ceiling) {
@@ -322,6 +336,9 @@ export const WORKSPACE_ACTIONS = [
   'invite.revoke',
   'project.create',
   'project.rename',
+  'project.trash',
+  'project.restore',
+  'project.purge',
   'project.change_visibility',
   'project.change_default_level',
   'project.change_page_display',
@@ -332,6 +349,8 @@ export const WORKSPACE_ACTIONS = [
   'level.create',
   'level.update',
   'workspace.update',
+  'workspace.trash',
+  'workspace.restore',
   'workspace.change_settings',
   'workspace.change_page_display',
   'workspace.change_models',
@@ -363,6 +382,8 @@ export const INSTANCE_ACTIONS = [
   'token.revoke',
   'mcp.feedback',
   'job.retry',
+  'server_workspace.restore',
+  'server_workspace.purge',
 ] as const
 
 export type FilterAction = (typeof WORKSPACE_ACTIONS)[number] | (typeof INSTANCE_ACTIONS)[number]

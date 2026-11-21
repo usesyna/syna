@@ -681,6 +681,9 @@ _ACCESS_CHANGED = frozenset(
         "project_member.remove",
         "project.change_visibility",
         "workspace.change_settings",
+        "project.trash",
+        "project.restore",
+        "workspace.restore",
     }
 )
 
@@ -786,6 +789,7 @@ _REVOKING = _ACCESS_CHANGED | {
     "audience.delete",
     "connection.purge",
     "sample_workspace.remove",
+    "workspace.trash",
 }
 
 

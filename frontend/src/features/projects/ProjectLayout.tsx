@@ -12,6 +12,7 @@ import { Skeleton } from '@/components/ui/Skeleton'
 import { ProjectIcon } from './ProjectIcon'
 import { ProjectRename } from './ProjectRename'
 import { rememberRecentProject } from '@/features/settings/shell/memory'
+import { ProjectTrashMenu } from '@/features/settings/trash/DeleteTenancy'
 import { NotFoundPage } from '@/features/shell/NotFoundPage'
 import { TopBarSlot, useCurrentWorkspace } from '@/features/shell/WorkspaceContext'
 import { useSourcesTab } from '@/features/sources/scope'
@@ -85,7 +86,10 @@ export function ProjectLayout() {
         title={project.name}
         titleAction={
           isAdminRole(project.role) ? (
-            <ProjectRename key={project.id} project={project} />
+            <div key={project.id} className="flex items-center gap-1">
+              <ProjectRename project={project} />
+              <ProjectTrashMenu project={project} />
+            </div>
           ) : undefined
         }
         meta={meta}

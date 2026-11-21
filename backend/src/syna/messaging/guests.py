@@ -470,7 +470,9 @@ async def conversion_preview(
     await _guest(session, actor.workspace_id, user_id)
     permissions.ensure_can_grant(actor, role=role, clearance_rank=clearance_rank)
     await workspaces.ensure_level_exists(session, actor.workspace_id, clearance_rank)
-    stmt = select(Project.id, Project.name).where(Project.workspace_id == actor.workspace_id)
+    stmt = select(Project.id, Project.name).where(
+        Project.workspace_id == actor.workspace_id, permissions.active_project(Project.id)
+    )
     if not role.at_least(Role.ADMIN):
         stmt = stmt.where(Project.visibility == ProjectVisibility.WORKSPACE)
     projects = (await session.execute(stmt.order_by(Project.name, Project.id))).all()

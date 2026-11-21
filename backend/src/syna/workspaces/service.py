@@ -666,7 +666,7 @@ async def access_overview(session: AsyncSession, workspace_id: uuid.UUID) -> Acc
     """Every member with the projects they reach, as computed by ``syna.permissions``."""
     projects = await session.scalars(
         select(Project)
-        .where(Project.workspace_id == workspace_id)
+        .where(Project.workspace_id == workspace_id, Project.trashed_at.is_(None))
         .order_by(Project.is_default.desc(), Project.name, Project.id)
     )
     members = await session.execute(

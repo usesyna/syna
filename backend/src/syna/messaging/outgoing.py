@@ -52,7 +52,7 @@ from typing import Any
 
 import httpx
 from fastapi import status
-from sqlalchemy import func, select, update
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from syna_connector_sdk import hmac_sha256
 
@@ -62,9 +62,10 @@ from syna.auth.principal import Principal
 from syna.config import get_settings
 from syna.db import SessionLocal
 from syna.errors import ApiError
+from syna.messaging.access import active_conversation
 from syna.messaging.integration_models import Bot, BotDelivery, BotDeliveryStatus, ConversationBot
 from syna.messaging.integration_schemas import BotDeliveryOut, BotEventsOut
-from syna.messaging.models import Message
+from syna.messaging.models import Conversation, Message
 from syna.realtime import Recipients
 from syna.realtime.publishing import on_forget, on_publish
 
@@ -264,10 +265,15 @@ def _not_configured() -> ApiError:
     )
 
 
+def _conversation_not_trashed():
+    hidden = select(Conversation.id).where(~active_conversation(Conversation.id))
+    return or_(BotDelivery.conversation_id.is_(None), BotDelivery.conversation_id.not_in(hidden))
+
+
 async def list_deliveries(session: AsyncSession, bot: Bot, *, limit: int) -> list[BotDelivery]:
     rows = await session.scalars(
         select(BotDelivery)
-        .where(BotDelivery.bot_id == bot.id)
+        .where(BotDelivery.bot_id == bot.id, _conversation_not_trashed())
         .order_by(BotDelivery.created_at.desc(), BotDelivery.id)
         .limit(limit)
     )
@@ -559,8 +565,14 @@ async def attempt(delivery_id: uuid.UUID) -> None:
     async with SessionLocal() as session:
         delivery = await session.scalar(
             select(BotDelivery)
-            .where(BotDelivery.id == delivery_id, BotDelivery.status == BotDeliveryStatus.PENDING)
-            .with_for_update(skip_locked=True)
+            .join(Bot, Bot.id == BotDelivery.bot_id)
+            .where(
+                BotDelivery.id == delivery_id,
+                BotDelivery.status == BotDeliveryStatus.PENDING,
+                permissions.active_workspace(Bot.workspace_id),
+                _conversation_not_trashed(),
+            )
+            .with_for_update(of=BotDelivery, skip_locked=True)
         )
         if delivery is None:
             return
@@ -627,9 +639,12 @@ async def sweep_bot_deliveries(session: AsyncSession) -> int:
     overdue = list(
         await session.scalars(
             select(BotDelivery)
+            .join(Bot, Bot.id == BotDelivery.bot_id)
             .where(
                 BotDelivery.status == BotDeliveryStatus.PENDING,
                 BotDelivery.next_attempt_at < func.now() - timedelta(minutes=2),
+                permissions.active_workspace(Bot.workspace_id),
+                _conversation_not_trashed(),
             )
             .limit(500)
         )

@@ -1,0 +1,51 @@
+import { expect, test } from '@playwright/test'
+import { createWorkspace, signInAdmin } from './support'
+
+test('an owner moves a project and workspace to the trash and restores them', async ({ page }) => {
+  await signInAdmin(page.request)
+  const workspace = await createWorkspace(page.request, 'Trash Exercise', 'trash-exercise')
+  const created = await page.request.post(`/api/v1/workspaces/${workspace.id}/projects`, {
+    data: { name: 'Release Notes', default_level_rank: 10 },
+  })
+  expect(created.ok()).toBe(true)
+  const project = await created.json()
+  const projectPath = `/w/trash-exercise/p/${project.slug}`
+
+  await page.goto(projectPath)
+  await page.getByRole('button', { name: 'Project actions' }).click()
+  await page.getByRole('menuitem', { name: 'Delete project…' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Delete Release Notes?' })
+  const moveProject = dialog.getByRole('button', { name: 'Move to trash' })
+  const name = dialog.getByRole('textbox', { name: 'Type Release Notes to confirm' })
+  await expect(dialog.getByRole('button', { name: 'Export first' })).toBeVisible()
+  await name.fill('release notes')
+  await expect(moveProject).toBeDisabled()
+  await name.fill('Release Notes')
+  await moveProject.click()
+  await expect(page).toHaveURL(/\/settings\/trash$/)
+  await expect(page.getByText('30 days left', { exact: true })).toBeVisible()
+  await page.getByRole('button', { name: 'Restore Release Notes' }).click()
+  await expect(page.getByRole('heading', { name: 'Release Notes' })).toHaveCount(0)
+  await page.goto(projectPath)
+  await expect(page.getByRole('heading', { name: 'Release Notes', exact: true })).toBeVisible()
+
+  await page.goto('/settings/w/trash-exercise/general')
+  await page.getByRole('link', { name: 'Delete workspace…' }).click()
+  for (const step of ['What goes to the trash', 'Keep a copy', 'Confirm']) {
+    await expect(page.getByRole('heading', { name: step, exact: true })).toBeVisible()
+  }
+  await page.getByRole('textbox', { name: 'Type Trash Exercise to confirm' }).fill('Trash Exercise')
+  const last = page.getByRole('checkbox', {
+    name: 'I understand and want to move it to the trash.',
+  })
+  if (await last.isVisible()) await last.check()
+  await page.getByRole('button', { name: 'Move to trash' }).click()
+  await expect(page).toHaveURL(/\/settings\/trash$/)
+  await page.goto('/settings/server/workspaces')
+  const row = page.getByRole('row', { name: /Trash Exercise/ })
+  await expect(row).toBeVisible()
+  await row.getByRole('button', { name: 'Restore Trash Exercise' }).click()
+  await expect(row).toHaveCount(0)
+  await page.goto(projectPath)
+  await expect(page.getByRole('heading', { name: 'Release Notes', exact: true })).toBeVisible()
+})

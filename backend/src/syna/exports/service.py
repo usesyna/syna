@@ -222,12 +222,22 @@ async def list_exports(
         .where(Export.workspace_id == workspace_id, Export.requested_by_id == principal.user_id)
         .order_by(Export.created_at.desc(), Export.id)
     )
+    trashed = {
+        str(project_id)
+        for project_id in await session.scalars(
+            select(Project.id).where(
+                Project.workspace_id == workspace_id, Project.trashed_at.is_not(None)
+            )
+        )
+    }
     return [
         (
             export,
             export.status is ExportStatus.READY and await still_covered(session, principal, export),
         )
         for export in rows
+        if str(export.project_id) not in trashed
+        and not trashed.intersection((export.contents or {}).get("project_ids", ()))
     ]
 
 

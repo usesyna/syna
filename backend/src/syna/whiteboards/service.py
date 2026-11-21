@@ -765,7 +765,8 @@ async def purge_expired_trash(session: AsyncSession, *, now: datetime | None = N
     For a scheduler; the caller commits. Returns the number of whiteboards deleted.
     """
     cutoff = (now or datetime.now(UTC)) - TRASH_RETENTION
-    expired = select(Whiteboard.id).where(Whiteboard.trashed_at < cutoff)
+    eligible = (Whiteboard.trashed_at < cutoff, permissions.active_project(Whiteboard.project_id))
+    expired = select(Whiteboard.id).where(*eligible)
     images = list(
         await session.scalars(
             select(WhiteboardImage.attachment_id).where(WhiteboardImage.whiteboard_id.in_(expired))
@@ -773,9 +774,7 @@ async def purge_expired_trash(session: AsyncSession, *, now: datetime | None = N
     )
     rows = (
         await session.execute(
-            delete(Whiteboard)
-            .where(Whiteboard.trashed_at < cutoff)
-            .returning(Whiteboard.id, Whiteboard.workspace_id)
+            delete(Whiteboard).where(*eligible).returning(Whiteboard.id, Whiteboard.workspace_id)
         )
     ).all()
     for row in rows:

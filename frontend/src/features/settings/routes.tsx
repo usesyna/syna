@@ -79,12 +79,22 @@ export default {
           lazy: async () => ({ Component: (await import('./shell/pages')).SpacesPage }),
         },
         {
+          path: 'trash',
+          lazy: async () => ({ Component: (await import('./trash/TrashPages')).TenancyTrashPage }),
+        },
+        {
           path: 'w/:ws',
           lazy: async () => ({ Component: (await import('./GeneralPage')).GeneralPage }),
         },
         {
           path: 'w/:ws/general',
           lazy: async () => ({ Component: (await import('./GeneralPage')).GeneralPage }),
+        },
+        {
+          path: 'w/:ws/general/delete',
+          lazy: async () => ({
+            Component: (await import('./trash/DeleteTenancy')).DeleteWorkspacePage,
+          }),
         },
         {
           path: 'w/:ws/people',
@@ -150,6 +160,12 @@ export default {
           lazy: async () => ({ Component: (await import('./shell/pages')).ProjectSettingsFrame }),
         },
         { path: 'server', element: <Navigate to={settingsPaths.server('users')} replace /> },
+        {
+          path: 'server/workspaces',
+          lazy: async () => ({
+            Component: (await import('./trash/TrashPages')).ServerWorkspaceTrashPage,
+          }),
+        },
         {
           path: 'server/users',
           lazy: async () => ({ Component: (await import('@/features/admin/UsersPage')).UsersPage }),

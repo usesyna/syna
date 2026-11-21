@@ -483,12 +483,19 @@ async def receive_webhook(hook_id: str, request: Request, session: SessionDep) -
             status.HTTP_413_CONTENT_TOO_LARGE, "webhook.too_large", "The request is too large"
         )
     connection = await session.scalar(
-        select(Connection).where(
+        select(Connection)
+        .where(
             Connection.hook_id == hook_id,
             Connection.state.in_((ConnectionState.ACTIVE, ConnectionState.ERROR)),
+            permissions.active_project(Connection.project_id),
         )
+        .with_for_update()
     )
-    if connection is None or not engine.has_capability(connection, Capability.WEBHOOK):
+    if (
+        connection is None
+        or not engine.has_capability(connection, Capability.WEBHOOK)
+        or not await engine.target_is_active(session, connection)
+    ):
         raise ApiError(status.HTTP_404_NOT_FOUND, "webhook.not_found", "Not found")
     if await engine.pause_if_owner_lost(session, connection):
         await session.commit()

@@ -127,6 +127,19 @@ def reaches_direct(principal: Principal) -> bool:
     )
 
 
+def active_conversation(conversation_id: ColumnElement[uuid.UUID]) -> ColumnElement[bool]:
+    """Whether the conversation's owning workspace and project are live."""
+    return conversation_id.in_(
+        select(Conversation.id).where(
+            permissions.active_workspace(Conversation.workspace_id),
+            or_(
+                Conversation.project_id.is_(None),
+                permissions.active_project(Conversation.project_id),
+            ),
+        )
+    )
+
+
 def readable_conversations(
     principal: Principal, *, workspace_id: uuid.UUID | None = None
 ) -> Select[tuple[Conversation, ConversationMember | None, Role | None, int | None]]:
@@ -144,6 +157,7 @@ def readable_conversations(
     guest_channel = and_(
         Conversation.kind == ConversationKind.CHANNEL,
         is_member,
+        permissions.active_project(Conversation.project_id),
         select(guests.c.workspace_id)
         .where(
             guests.c.workspace_id == Conversation.workspace_id,
@@ -297,6 +311,13 @@ async def readers(
     if not user_ids:
         return set()
     if conversation.kind is ConversationKind.CHANNEL:
+        if not await session.scalar(
+            select(Conversation.id).where(
+                Conversation.id == conversation.id,
+                permissions.active_project(Conversation.project_id),
+            )
+        ):
+            return set()
         allowed = await permissions.readers_of(
             session,
             conversation.workspace_id,

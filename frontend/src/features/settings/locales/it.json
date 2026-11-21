@@ -423,7 +423,8 @@
       "status": "Stato",
       "usage": "Consumi per spazio",
       "activity": "Attività",
-      "feedback": "Feedback degli agenti"
+      "feedback": "Feedback degli agenti",
+      "workspaces": "Spazi di lavoro"
     },
     "rows": {
       "meetingLink": "Il tuo link per le riunioni",
@@ -603,5 +604,89 @@
       "reviewAuto": "Usati subito, segnalati finché qualcuno non li controlla",
       "reviewQueue": "Prima in revisione"
     }
+  },
+  "trash": {
+    "title": "Nel cestino",
+    "lead": "Puoi ripristinare uno spazio o un progetto entro 30 giorni. Poi Syna lo elimina definitivamente con i suoi file.",
+    "empty": "Il cestino è vuoto.",
+    "visibility": "I proprietari degli spazi e gli amministratori dei progetti possono ripristinare ciò che gestiscono. Gli amministratori del server possono ripristinare gli spazi dal loro elenco.",
+    "workspaceSection": "Eliminare lo spazio",
+    "workspaceExplanation": "Puoi ripristinarlo dal cestino per 30 giorni. Poi Syna lo elimina con tutto il contenuto.",
+    "deleteWorkspace": "Elimina lo spazio…",
+    "deleteProject": "Elimina progetto…",
+    "projectMenu": "Azioni del progetto",
+    "projectSettings": "Impostazioni del progetto",
+    "workspaceTitle": "Elimina {{name}}",
+    "projectTitle": "Eliminare {{name}}?",
+    "projectLead": "Il progetto sparisce subito per tutti quando lo sposti nel cestino. Per 30 giorni puoi ripristinarlo com’era.",
+    "reassurance": "Si può annullare fino al {{date}}.",
+    "workspaceLead": "Tu o un altro proprietario potete ripristinare lo spazio com’era, con contenuti, persone, fonti e link.",
+    "what": "Cosa va nel cestino",
+    "summaryScope": "I numeri riguardano ciò a cui hai accesso.",
+    "counts": {
+      "pages_one": "pagina",
+      "pages_other": "pagine",
+      "databases_one": "database",
+      "databases_other": "database",
+      "whiteboards_one": "lavagna",
+      "whiteboards_other": "lavagne",
+      "conversations_one": "conversazione",
+      "conversations_other": "conversazioni",
+      "files_one": "file",
+      "files_other": "file",
+      "sources_one": "fonte",
+      "sources_other": "fonti",
+      "members_one": "persona coinvolta",
+      "members_other": "persone coinvolte",
+      "projects_one": "progetto",
+      "projects_other": "progetti"
+    },
+    "effects": {
+      "hidden": "Sparisce dal menu, dalla ricerca, da Chiedi a Syna, dagli agenti, dal grafo, dai preferiti e dalle notifiche.",
+      "paused": "Le fonti vanno in pausa e i link pubblici smettono di funzionare.",
+      "purged": "Dopo 30 giorni, Syna elimina contenuti e file. Le voci del registro restano."
+    },
+    "keepCopy": "Tieni una copia",
+    "export": {
+      "title": "Vuoi tenerne una copia?",
+      "lead": "Scarica un archivio dei contenuti a cui hai accesso prima di spostarli nel cestino.",
+      "open": "Esporta prima",
+      "close": "Nascondi esportazione"
+    },
+    "confirm": "Conferma",
+    "ownerNotice": "Gli altri proprietari ricevono una notifica via email se la posta è configurata.",
+    "typeName": "Per confermare, scrivi {{name}}",
+    "nameMismatch": "Il nome è cambiato o non corrisponde. Scrivi il nome attuale esattamente com’è.",
+    "lastCompany": "Questo è l’ultimo spazio di lavoro aziendale di cui sei proprietario.",
+    "confirmLast": "Ho capito e voglio spostarlo nel cestino.",
+    "recoverable": "Ripristinabile per 30 giorni",
+    "cancel": "Annulla",
+    "move": "Sposta nel cestino",
+    "moved": "{{name}} è nel cestino. Puoi ripristinarlo fino al {{date}}.",
+    "kind": {
+      "workspace": "Spazio",
+      "project": "Progetto"
+    },
+    "days_one": "{{count}} giorno rimasto",
+    "days_other": "{{count}} giorni rimasti",
+    "movedOn": "Nel cestino dal {{date}}",
+    "purgeOn": "Eliminazione definitiva il {{date}}",
+    "expired": "Periodo di ripristino scaduto",
+    "restore": "Ripristina",
+    "restoreNamed": "Ripristina {{name}}",
+    "restored": "{{name}} è stato ripristinato.",
+    "server": {
+      "lead": "Gli spazi di questo server nel cestino, con proprietari, date e dimensioni dei file.",
+      "restoreHelp": "Il ripristino restituisce lo spazio ai proprietari e finisce nel registro del server. I proprietari ricevono un’email se la posta è configurata.",
+      "empty": "Non ci sono spazi nel cestino.",
+      "columns": {
+        "workspace": "Spazio",
+        "owners": "Proprietari",
+        "deleted": "Nel cestino dal",
+        "purge": "Eliminazione definitiva",
+        "size": "Dimensione dei file"
+      }
+    },
+    "projectOf": "Progetto di {{workspace}}"
   }
 }

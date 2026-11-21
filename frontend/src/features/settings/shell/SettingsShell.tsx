@@ -110,6 +110,12 @@ function useCrumbs(
     ]
   }
   if (place.scope === 'spaces') return [settings, { label: t('shell.spaces.title') }]
+  if (place.scope === 'trash')
+    return [
+      settings,
+      { label: t('shell.groups.workspaces'), href: settingsPaths.spaces },
+      { label: t('trash.title') },
+    ]
   if (!workspace) return [settings]
   const space: Crumb = { label: label(workspace), href: settingsPaths.workspace(workspace.slug) }
   if (place.scope === 'projects') return [settings, space, { label: t('shell.groups.projects') }]
@@ -121,7 +127,11 @@ function useCrumbs(
       { label: project?.name ?? '' },
     ]
   }
-  return [settings, space, { label: t(`shell.workspace.${place.section}`) }]
+  return [
+    settings,
+    space,
+    { label: t(place.deleting ? 'trash.deleteWorkspace' : `shell.workspace.${place.section}`) },
+  ]
 }
 
 /**
@@ -256,6 +266,7 @@ function FrameEyebrow({
   project?: Project
 }) {
   const { t } = useTranslation('settings')
+  if (place.scope === 'trash') return null
   if (place.scope === 'you') return <Eyebrow scope="you">{t('shell.eyebrow.you')}</Eyebrow>
   if (place.scope === 'server') {
     return (

@@ -10,16 +10,17 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import permissions
 from syna.auth import two_step
-from syna.auth.principal import PrincipalDep
+from syna.auth.principal import PrincipalDep, SessionPrincipalDep
 from syna.db import SessionDep
 from syna.errors import ApiError, responses
 from syna.permissions import (
     UNLIMITED_CLEARANCE,
     Principal,
     WorkspaceAccess,
+    require_instance_admin,
     require_workspace_role,
 )
-from syna.workspaces import invites, projects, service, settings
+from syna.workspaces import invites, projects, service, settings, trash
 from syna.workspaces.models import Role, WorkspaceKind
 from syna.workspaces.schemas import (
     AccessOverview,
@@ -294,3 +295,67 @@ router = APIRouter()
 router.include_router(workspaces_router)
 router.include_router(invites.router)
 router.include_router(projects.router)
+
+trash_router = APIRouter(tags=["trash"])
+InstanceAdmin = Annotated[Principal, Depends(require_instance_admin)]
+
+
+@trash_router.get("/trash")
+async def list_tenancy_trash(
+    principal: SessionPrincipalDep, session: SessionDep
+) -> list[trash.TrashEntry]:
+    return await trash.list_trash(session, principal)
+
+
+@trash_router.get("/trash/{kind}/{target_id}/summary", responses=responses(404, 409))
+async def tenancy_trash_summary(
+    kind: trash.TrashKind, target_id: uuid.UUID, principal: SessionPrincipalDep, session: SessionDep
+) -> trash.TrashSummary:
+    return await trash.summary(session, principal, kind, target_id)
+
+
+@trash_router.post("/trash/{kind}/{target_id}", responses=responses(404, 409))
+async def trash_tenancy(
+    kind: trash.TrashKind,
+    target_id: uuid.UUID,
+    payload: trash.TrashConfirmation,
+    principal: SessionPrincipalDep,
+    session: SessionDep,
+) -> trash.TrashEntry:
+    entry = await trash.move_to_trash(session, principal, kind, target_id, payload)
+    await session.commit()
+    return entry
+
+
+@trash_router.post(
+    "/trash/{kind}/{target_id}/restore",
+    status_code=status.HTTP_204_NO_CONTENT,
+    responses=responses(404, 409),
+)
+async def restore_tenancy(
+    kind: trash.TrashKind, target_id: uuid.UUID, principal: SessionPrincipalDep, session: SessionDep
+) -> None:
+    await trash.restore(session, principal, kind, target_id)
+    await session.commit()
+
+
+@trash_router.get("/instance/workspaces/trash")
+async def list_server_workspace_trash(
+    _: InstanceAdmin, session: SessionDep
+) -> list[trash.ServerTrashEntry]:
+    return await trash.list_server_trash(session)
+
+
+@trash_router.post(
+    "/instance/workspaces/trash/{workspace_id}/restore",
+    status_code=status.HTTP_204_NO_CONTENT,
+    responses=responses(404, 409),
+)
+async def restore_server_workspace(
+    workspace_id: uuid.UUID, principal: InstanceAdmin, session: SessionDep
+) -> None:
+    await trash.restore(session, principal, "workspace", workspace_id, server=True)
+    await session.commit()
+
+
+router.include_router(trash_router)

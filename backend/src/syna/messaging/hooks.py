@@ -60,7 +60,7 @@ from syna import crypto, events, permissions
 from syna.config import get_settings
 from syna.errors import ApiError
 from syna.messaging import messages
-from syna.messaging.access import ConversationAccess, require_access
+from syna.messaging.access import ConversationAccess, active_conversation, require_access
 from syna.messaging.conversations import ROW_LOCK
 from syna.messaging.integration_models import (
     IncomingWebhook,
@@ -456,7 +456,10 @@ async def receive(
     """Authenticate a request and post what it carries. Raises :class:`Refused` once the
     outcome is logged (the caller commits, then answers), ``ApiError`` 404 otherwise."""
     webhook = await session.scalar(
-        select(IncomingWebhook).where(IncomingWebhook.hook_id == hook_id)
+        select(IncomingWebhook).where(
+            IncomingWebhook.hook_id == hook_id,
+            active_conversation(IncomingWebhook.conversation_id),
+        )
     )
     if webhook is None:
         raise _not_found()

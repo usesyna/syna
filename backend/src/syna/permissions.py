@@ -272,7 +272,19 @@ _HAS_ACCESS = and_(
 _NOT_GUEST = WorkspaceMember.role != Role.GUEST
 
 
-def _reachable_projects(stmt: Select) -> Select:
+def active_workspace(workspace_id: ColumnElement[uuid.UUID]) -> ColumnElement[bool]:
+    return workspace_id.in_(select(Workspace.id).where(Workspace.trashed_at.is_(None)))
+
+
+def active_project(project_id: ColumnElement[uuid.UUID]) -> ColumnElement[bool]:
+    return project_id.in_(
+        select(Project.id).where(
+            Project.trashed_at.is_(None), active_workspace(Project.workspace_id)
+        )
+    )
+
+
+def _reachable_projects(stmt: Select, *, trash: bool = False) -> Select:
     """Join every membership that gives access to the projects it reaches."""
     return (
         stmt.select_from(WorkspaceMember)
@@ -286,6 +298,8 @@ def _reachable_projects(stmt: Select) -> Select:
         )
         .where(
             _HAS_ACCESS,
+            Project.trashed_at.is_not(None) if trash else Project.trashed_at.is_(None),
+            active_workspace(Project.workspace_id),
             # A guest reaches no project, whatever the project memberships say.
             _NOT_GUEST,
             or_(
@@ -348,7 +362,11 @@ def workspace_scope(
             "role"
         ),
         _clearance(principal).label("clearance_rank"),
-    ).where(_HAS_ACCESS, *_memberships(principal, workspace_id))
+    ).where(
+        _HAS_ACCESS,
+        active_workspace(WorkspaceMember.workspace_id),
+        *_memberships(principal, workspace_id),
+    )
     if not guests:
         stmt = stmt.where(_NOT_GUEST)
     if limited_to_projects:
@@ -363,7 +381,12 @@ def guest_scope(principal: Principal, *, workspace_id: uuid.UUID | None = None) 
     guest. A token limited to projects reaches none of them."""
     stmt = select(
         WorkspaceMember.workspace_id, _clearance(principal).label("clearance_rank")
-    ).where(_HAS_ACCESS, WorkspaceMember.role == Role.GUEST, *_memberships(principal, workspace_id))
+    ).where(
+        _HAS_ACCESS,
+        active_workspace(WorkspaceMember.workspace_id),
+        WorkspaceMember.role == Role.GUEST,
+        *_memberships(principal, workspace_id),
+    )
     if principal.project_ids is not None:
         stmt = stmt.where(literal(False))
     return stmt
@@ -399,6 +422,22 @@ def access_scope_cte(
 ) -> CTE:
     """An independent scope that can be composed with other domains in one query."""
     return access_scope(principal, workspace_id=workspace_id, project_id=project_id).cte()
+
+
+def owned_workspaces(principal: Principal) -> Select:
+    """Owner memberships usable by the browser session, including trashed workspaces."""
+    ensure_browser_session(principal)
+    return select(WorkspaceMember.workspace_id).where(
+        _HAS_ACCESS, WorkspaceMember.role == Role.OWNER, *_memberships(principal, None)
+    )
+
+
+def managed_trashed_projects(principal: Principal) -> Select:
+    """Projects this browser session can restore while their workspace is active."""
+    ensure_browser_session(principal)
+    return _reachable_projects(select(Project.id), trash=True).where(
+        *_memberships(principal, None), _PROJECT_ROLE.in_((Role.OWNER, Role.ADMIN))
+    )
 
 
 def reaches_conversations(principal: Principal) -> bool:
@@ -603,6 +642,7 @@ async def members_with_access(
     if not user_ids:
         return set()
     stmt = workspace_members_with_access(workspace_id, guests=guests).where(
+        active_workspace(WorkspaceMember.workspace_id),
         WorkspaceMember.user_id.in_(user_ids),
     )
     return set(await session.scalars(stmt))
@@ -621,6 +661,7 @@ async def guests_with_access(
     rows = await session.scalars(
         select(WorkspaceMember.user_id).where(
             _HAS_ACCESS,
+            active_workspace(WorkspaceMember.workspace_id),
             WorkspaceMember.role == Role.GUEST,
             WorkspaceMember.workspace_id == workspace_id,
             WorkspaceMember.clearance_rank >= level_rank,

@@ -443,7 +443,11 @@ async def regenerate_invite(
 async def get_pending_invite(session: AsyncSession, token: str, *, lock: bool = False) -> Invite:
     """The invite for this token if it can still be accepted, otherwise 404: also when what
     it was for has gone since (:func:`still_grants`), before any account is created."""
-    stmt = select(Invite).where(Invite.token_hash == hash_token(token), *_PENDING)
+    stmt = select(Invite).where(
+        Invite.token_hash == hash_token(token),
+        permissions.active_workspace(Invite.workspace_id),
+        *_PENDING,
+    )
     if lock:
         stmt = stmt.with_for_update()
     invite = await session.scalar(stmt)
@@ -468,11 +472,15 @@ async def accept_invite(session: AsyncSession, invite: Invite, user: User) -> No
         )
     # Someone joining waits for a write of the assistant that holds who reads the workspace's
     # content (``syna.ask.proposals``), or it waits for them.
-    await session.execute(
+    locked = await session.scalar(
         select(Workspace.id)
-        .where(Workspace.id == invite.workspace_id)
+        .where(Workspace.id == invite.workspace_id, Workspace.trashed_at.is_(None))
         .with_for_update(key_share=True)
     )
+    if locked is None:
+        raise ApiError(
+            status.HTTP_404_NOT_FOUND, "invite.not_found", "This invitation is no longer valid"
+        )
     already_member = await session.scalar(
         select(WorkspaceMember.id).where(
             WorkspaceMember.workspace_id == invite.workspace_id, WorkspaceMember.user_id == user.id
@@ -498,7 +506,9 @@ async def accept_invite(session: AsyncSession, invite: Invite, user: User) -> No
     }
     existing = await session.scalars(
         select(Project.id).where(
-            Project.workspace_id == invite.workspace_id, Project.id.in_(granted)
+            Project.workspace_id == invite.workspace_id,
+            Project.id.in_(granted),
+            permissions.active_project(Project.id),
         )
     )
     session.add_all(

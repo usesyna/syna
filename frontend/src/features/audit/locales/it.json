@@ -102,7 +102,13 @@
     "unknown": "{{actor}} ha fatto una modifica",
     "workspacePageDisplay": "{{actor}} ha cambiato i valori predefiniti delle pagine dello spazio",
     "projectPageDisplay": "{{actor}} ha cambiato i valori predefiniti delle pagine del progetto",
-    "pageDisplay": "{{actor}} ha cambiato le impostazioni di visualizzazione della pagina"
+    "pageDisplay": "{{actor}} ha cambiato le impostazioni di visualizzazione della pagina",
+    "workspaceTrash": "{{actor}} ha spostato uno spazio nel cestino.",
+    "workspaceRestore": "{{actor}} ha ripristinato uno spazio.",
+    "workspacePurge": "Uno spazio è stato eliminato definitivamente dopo 30 giorni.",
+    "projectTrash": "{{actor}} ha spostato un progetto nel cestino.",
+    "projectRestore": "{{actor}} ha ripristinato un progetto.",
+    "projectPurge": "Un progetto è stato eliminato definitivamente dopo 30 giorni."
   },
   "actions": {
     "member_change_role": "Ruolo cambiato",
@@ -149,7 +155,15 @@
     "project_change_page_display": "Valori predefiniti delle pagine del progetto cambiati",
     "page_change_display": "Impostazioni di visualizzazione della pagina cambiate",
     "mcp_write": "Scrittura di un agente",
-    "mcp_feedback": "Segnalazione di un agente"
+    "mcp_feedback": "Segnalazione di un agente",
+    "workspace_trash": "Spazio spostato nel cestino",
+    "workspace_restore": "Spazio ripristinato",
+    "workspace_purge": "Spazio eliminato definitivamente",
+    "project_trash": "Progetto spostato nel cestino",
+    "project_restore": "Progetto ripristinato",
+    "project_purge": "Progetto eliminato definitivamente",
+    "server_workspace_restore": "Spazio ripristinato",
+    "server_workspace_purge": "Spazio eliminato definitivamente"
   },
   "log": {
     "filters": "Filtri",

@@ -1,4 +1,4 @@
-import { ChevronRight } from 'lucide-react'
+import { ChevronRight, Trash2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -8,6 +8,7 @@ import { ListLoading } from '@/components/ListLoading'
 import { LoadError } from '@/components/LoadError'
 import { Page } from '@/components/Page'
 import { Avatar } from '@/components/ui/Avatar'
+import { Button } from '@/components/ui/Button'
 import { Switch } from '@/components/ui/Checkbox'
 import { iconSm } from '@/components/ui/icon'
 import { SearchField } from '@/components/ui/Input'
@@ -103,7 +104,18 @@ export function SpacesPage() {
     (workspace) => !words || normalise(label(workspace)).includes(words),
   )
   return (
-    <Page title={t('shell.spaces.title')} lead={t('shell.spaces.lead')}>
+    <Page
+      title={t('shell.spaces.title')}
+      lead={t('shell.spaces.lead')}
+      actions={
+        <Button asChild size="sm">
+          <Link to={settingsPaths.trash}>
+            <Trash2 aria-hidden />
+            {t('trash.title')}
+          </Link>
+        </Button>
+      }
+    >
       <SearchField
         label={t('shell.filterWorkspaces', { count: workspaces.length })}
         placeholder={t('shell.filterWorkspaces', { count: workspaces.length })}

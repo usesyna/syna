@@ -102,7 +102,13 @@
     "unknown": "{{actor}} made a change",
     "workspacePageDisplay": "{{actor}} changed the workspace page defaults",
     "projectPageDisplay": "{{actor}} changed the project page defaults",
-    "pageDisplay": "{{actor}} changed the page display settings"
+    "pageDisplay": "{{actor}} changed the page display settings",
+    "workspaceTrash": "{{actor}} moved a workspace to the trash.",
+    "workspaceRestore": "{{actor}} restored a workspace.",
+    "workspacePurge": "A workspace was permanently deleted after 30 days.",
+    "projectTrash": "{{actor}} moved a project to the trash.",
+    "projectRestore": "{{actor}} restored a project.",
+    "projectPurge": "A project was permanently deleted after 30 days."
   },
   "actions": {
     "member_change_role": "Role changed",
@@ -149,7 +155,15 @@
     "project_change_page_display": "Project page defaults changed",
     "page_change_display": "Page display settings changed",
     "mcp_write": "Agent write",
-    "mcp_feedback": "Agent feedback"
+    "mcp_feedback": "Agent feedback",
+    "workspace_trash": "Workspace moved to trash",
+    "workspace_restore": "Workspace restored",
+    "workspace_purge": "Workspace permanently deleted",
+    "project_trash": "Project moved to trash",
+    "project_restore": "Project restored",
+    "project_purge": "Project permanently deleted",
+    "server_workspace_restore": "Workspace restored",
+    "server_workspace_purge": "Workspace permanently deleted"
   },
   "log": {
     "filters": "Filters",

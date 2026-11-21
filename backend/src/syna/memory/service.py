@@ -453,7 +453,7 @@ async def purge_expired(
     cutoff = (now or datetime.now(UTC)) - timedelta(days=get_settings().trash_retention_days)
     expired = await session.scalars(
         select(MemoryItem.id)
-        .where(MemoryItem.trashed_at < cutoff)
+        .where(MemoryItem.trashed_at < cutoff, permissions.active_project(MemoryItem.project_id))
         .order_by(MemoryItem.trashed_at)
         .limit(limit)
     )
