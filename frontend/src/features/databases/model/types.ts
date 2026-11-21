@@ -104,6 +104,7 @@ export interface FilterLeaf {
   property: string
   operator: string
   value?: unknown
+  needs_repair?: boolean
 }
 
 export type FilterGroup = { and: FilterNode[] } | { or: FilterNode[] }

@@ -170,7 +170,8 @@
     "count_other": "{{count}} filtri",
     "quickOnly": "Mostra solo questo valore di {{name}}",
     "quickExclude": "Nascondi questo valore di {{name}}",
-    "misfit": "Questa condizione non è più adatta alla sua proprietà e viene ignorata. Cambiala o toglila."
+    "misfit": "Questa condizione non è più adatta alla sua proprietà e viene ignorata. Cambiala o toglila.",
+    "chooseOperator": "Scegli un operatore"
   },
   "operators": {
     "equals": "è",
@@ -366,10 +367,15 @@
     "lost_other": "{{count}} valori non si possono leggere nel nuovo tipo e andranno persi.",
     "mappedLost_one": "La conversione rimuove valori da {{count}} riga.",
     "mappedLost_other": "La conversione rimuove valori da {{count}} righe.",
+    "templateLoss_one": "{{count}} modello perderà il valore predefinito per questa proprietà.",
+    "templateLoss_other": "{{count}} modelli perderanno il valore predefinito per questa proprietà.",
+    "rollupImpact": "Questi rollup usano la relazione e smetteranno di funzionare. {{names}}",
+    "previewChanged": "Gli effetti della conversione sono cambiati. Controlla l’anteprima aggiornata prima di procedere.",
     "access": "Conteggio fatto su tutte le righe, cestino compreso.",
     "blocked": "Alcune righe sono più riservate di questo database, quindi i loro valori richiedono opzioni che indichi tu.",
     "confirm_one": "Ho capito che {{count}} valore andrà perso",
     "confirm_other": "Ho capito che {{count}} valori andranno persi",
+    "confirmLosses": "Ho capito che i valori indicati sopra andranno persi",
     "submit": "Cambia tipo",
     "needsOptions": "Alcune righe a un livello più alto hanno valori che diventerebbero opzioni. Aggiungi tu le opzioni per continuare.",
     "mapping": "Mappa i valori delle opzioni",

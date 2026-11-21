@@ -851,7 +851,13 @@ async def test_properties_change_with_the_documented_effects(
             dry_run=True,
         )
         converted = await ok(
-            client, "update_property", database_id=database_id, property="Notes", type="number"
+            client,
+            "update_property",
+            database_id=database_id,
+            property="Notes",
+            type="number",
+            preview_token=preview.data["conversion"]["preview_token"],
+            confirm_loss=True,
         )
 
     assert tags.data["property"]["type"] == "multi_select"
@@ -880,13 +886,17 @@ async def test_properties_change_with_the_documented_effects(
         "Links",
         "Linked effort",
     ]
-    assert preview.data["conversion"] == {
+    preview_data = dict(preview.data["conversion"])
+    assert len(preview_data.pop("preview_token")) == 64
+    assert preview_data == {
         "applied": False,
         "from_type": "text",
         "to_type": "number",
         "converted": 0,
         "lost": 1,
+        "templates_lost": 0,
         "blocked": False,
+        "affected_rollups": [],
     }
     assert "lose that of 1" in preview.text
     assert converted.data["property"]["type"] == "number"
@@ -911,7 +921,13 @@ async def test_update_property_maps_values_through_preview_apply_and_undo(
         assert preview.data["conversion"]["applied"] is False
         assert (await get_row(world.editor, row))["values"][prop["id"]] == option_id(prop, "Pair")
 
-        applied = await ok(client, "update_property", **target, **conversion)
+        applied = await ok(
+            client,
+            "update_property",
+            **target,
+            **conversion,
+            preview_token=preview.data["conversion"]["preview_token"],
+        )
         assert applied.data["property"]["type"] == "person"
         assert (await get_row(world.editor, row))["values"][prop["id"]] == people
         restored = await ok(

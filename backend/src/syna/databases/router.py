@@ -294,6 +294,8 @@ async def convert_database_property(
         config=payload.config,
         mapping=payload.mapping,
         dry_run=payload.dry_run,
+        preview_token=payload.preview_token,
+        confirm_loss=payload.confirm_loss,
     )
     await session.commit()
     return DatabasePropertyConversion(
@@ -304,9 +306,12 @@ async def convert_database_property(
         lost=outcome.lost,
         changed=outcome.changed,
         emptied=outcome.emptied,
+        templates_lost=outcome.templates_lost,
         blocked=outcome.blocked,
         property=_property(outcome.property),
         undo_id=outcome.undo_id,
+        preview_token=outcome.preview_token,
+        affected_rollups=outcome.affected_rollups,
     )
 
 

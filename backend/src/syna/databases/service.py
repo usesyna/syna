@@ -15,6 +15,8 @@ refused when a more confidential row would need one, even for a caller who
 reads that row (who can then name the options).
 """
 
+import hmac
+import json
 import uuid
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -26,6 +28,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, permissions
 from syna.auth.models import User
+from syna.config import get_settings
 from syna.databases import formula, views
 from syna.databases.access import (
     DatabaseAccess,
@@ -68,7 +71,7 @@ from syna.errors import ApiError
 from syna.pages import service as pages
 from syna.pages.models import Page, PageKind
 from syna.permissions import Principal, ProjectAccess
-from syna.workspaces.models import Project, Role, WorkspaceMember
+from syna.workspaces.models import Role, WorkspaceMember
 
 T = PropertyType
 # How long a deleted property can be restored; after that its values are removed.
@@ -613,10 +616,13 @@ class Conversion:
     lost: int
     changed: int
     emptied: int
+    templates_lost: int
     # Rows more confidential than the database need options: the change is refused.
     blocked: bool
     property: Property
     undo_id: uuid.UUID | None
+    preview_token: str | None
+    affected_rollups: list[str]
 
 
 async def member_lookup(
@@ -668,11 +674,30 @@ async def _ensure_reads_every_row(
         )
 
 
-async def _lock_conversion_project(session: AsyncSession, found: DatabaseAccess) -> None:
-    # Level changes and moves of the rows wait until the conversion or its undo ends.
-    await session.execute(
-        select(Project.id).where(Project.id == found.page.project_id).with_for_update(read=True)
+async def _lock_conversion_project(session: AsyncSession, found: DatabaseAccess) -> DatabaseAccess:
+    fresh = await pages.lock_for_content(session, found.page_access)
+    database = await load_database(session, fresh.page.id)
+    return DatabaseAccess(fresh.page, fresh.access, database, fresh.principal)
+
+
+def _preview_required() -> ApiError:
+    return ApiError(
+        409,
+        "database_property.conversion_preview_required",
+        "Preview the conversion again before applying it",
     )
+
+
+def _conversion_digest(*impact: Any) -> hmac.HMAC:
+    secret = get_settings().secret_key.get_secret_value().encode()
+    digest = hmac.new(secret, b"syna property conversion preview", "sha256")
+    _sign_impact(digest, *impact)
+    return digest
+
+
+def _sign_impact(digest: hmac.HMAC, *impact: Any) -> None:
+    digest.update(json.dumps(impact, sort_keys=True, default=str).encode())
+    digest.update(b"\n")
 
 
 async def convert_property(
@@ -685,19 +710,21 @@ async def convert_property(
     config: Mapping[str, Any] | None = None,
     mapping: Mapping[str, list[str]] | None = None,
     dry_run: bool = False,
+    preview_token: str | None = None,
+    confirm_loss: bool = False,
 ) -> Conversion:
     """Change the type of a property and convert the stored values.
 
     Lossless where the types allow it (see ``properties.convert``); converting
     plain values to options creates the options from the rows every reader of
     the database can read (its project, at its level). ``dry_run`` reports how
-    many rows keep or lose their value without changing anything. Only a
+    many rows keep or lose their value and which template defaults are lost.
+    Loss requires the matching preview and explicit confirmation. Only a
     caller who reads every row may convert or preview (403
     ``database.conversion_needs_full_access``); the change is refused
     (``blocked``) when a more confidential row needs an option made from its text.
     """
-    permissions.ensure_role(found.access, Role.EDITOR)
-    await _lock_conversion_project(session, found)
+    found = await _lock_conversion_project(session, found)
     partners = _related_of(found, property_id)
     if type is T.RELATION and config:
         partners |= _target(config.get("database_id"))
@@ -706,7 +733,11 @@ async def convert_property(
     if old.type is T.TITLE or type is T.TITLE:
         raise invalid("The title property keeps its type")
     if type is old.type:
+        if preview_token is not None:
+            raise _preview_required()
         raise invalid("The property already has this type")
+    if old.type is T.RELATION and not _target(old.config.get("database_id")) <= partners:
+        raise _preview_required()
     await _ensure_reads_every_row(session, principal, found)
     config = dict(config or {})
     config.pop("related_property_name", None)
@@ -725,13 +756,14 @@ async def convert_property(
             )
             .join(Page, Page.id == DatabaseRow.id)
             .where(DatabaseRow.id.in_(_row_ids(found.id)), DatabaseRow.values.has_key(old.id))
+            .order_by(Page.created_at, DatabaseRow.id)
             .with_for_update(of=DatabaseRow)
         )
     ).all()
     names, lookup = await member_lookup(
         session,
         found.page.workspace_id,
-        active_only=old.type in OPTION_TYPES and type is T.PERSON,
+        active_only=type is T.PERSON,
     )
     names_for_render = names if old.type is T.PERSON else {}
 
@@ -768,26 +800,79 @@ async def convert_property(
     resolved = clean_conversion_mapping(old, new, mapping, names) if mapping else {}
 
     def transformed(stored: Any) -> tuple[Any, bool, bool]:
-        value = stored if fits(old, stored) else None
         if resolved:
-            return mapped_conversion(old, new, value, resolved, lookup)
-        result, was_lost = convert(old, new, value, names_for_render, lookup)
+            return mapped_conversion(old, new, stored, resolved, lookup)
+        result, was_lost = convert(old, new, stored, names_for_render, lookup)
         return result, was_lost, False
+
+    def convert_stored(stored: Any) -> tuple[Any, bool, bool]:
+        if not fits(old, stored):
+            return None, not is_empty(stored), False
+        return transformed(stored)
 
     converted = lost = changed = emptied = 0
     blocked = bool(hidden_texts - {o["name"].casefold() for o in new.options})
     applied = not dry_run
     if applied and blocked:
+        if preview_token is not None:
+            raise _preview_required()
         raise conflict(
             "Rows more confidential than this database hold values that are not options "
             "yet: name the options yourself, knowing that every reader of the database "
             "sees them"
         )
+    affected_rollups = [
+        prop.name
+        for prop in schema.active
+        if old.type is T.RELATION
+        and prop.type is T.ROLLUP
+        and prop.config.get("relation_property_id") == old.id
+    ]
+    # New options receive fresh IDs on each request. Use their positions to compare previews.
+    old_ids = {option["id"] for option in old.options}
+    new_ids: dict[str | None, int] = {
+        option["id"]: index
+        for index, option in enumerate(new.options)
+        if option["id"] not in old_ids
+    }
+
+    def option_key(value: str | None) -> str | int | None:
+        return new_ids.get(value, value)
+
+    preview_config = dict(new.config)
+    if type in OPTION_TYPES:
+        preview_config["options"] = [
+            {**option, "id": option_key(option["id"])} for option in new.options
+        ]
+        if type is T.STATUS:
+            preview_config["default_option_id"] = option_key(new.config["default_option_id"])
+    digest = _conversion_digest(
+        principal.user_id,
+        found.id,
+        found.page.project_id,
+        found.page.level_rank,
+        database.schema_version,
+        old.id,
+        type,
+        preview_config,
+        mapping,
+        blocked,
+        affected_rollups,
+    )
+
+    def sign_value(item_id: uuid.UUID, stored: Any, value: Any, was_lost: bool) -> None:
+        if type is T.MULTI_SELECT and isinstance(value, list):
+            value = [option_key(item) for item in value]
+        elif type in (T.SELECT, T.STATUS):
+            value = option_key(value)
+        _sign_impact(digest, item_id, stored, value, was_lost)
+
     updates = []
     row_undo = {}
     for row in rows:
         stored = row.values[old.id]
-        value, was_lost, was_mapped = transformed(stored)
+        value, was_lost, was_mapped = convert_stored(stored)
+        sign_value(row.id, stored, value, was_lost)
         lost += was_lost
         converted += not was_lost
         changed += was_mapped and not is_empty(value)
@@ -798,21 +883,41 @@ async def convert_property(
                 row_undo[str(row.id)] = [stored, values.get(old.id)]
             updates.append({"id": row.id, "values": values})
 
-    templates = (
-        await _conversion_templates(session, found.id, old.id) if applied or resolved else []
-    )
+    _sign_impact(digest, "templates")
+    templates = await _conversion_templates(session, found.id, old.id)
+    templates_lost = 0
+    template_updates = []
     template_undo = {}
     for template in templates:
         stored = template.values[old.id]
-        value, _, _ = transformed(stored)
+        value, was_lost, _ = convert_stored(stored)
+        sign_value(template.id, stored, value, was_lost)
+        templates_lost += was_lost
         if applied:
-            template.values = _replace_value(template.values, old.id, value)
+            values = _replace_value(template.values, old.id, value)
+            template_updates.append((template, values))
             if resolved:
-                template_undo[str(template.id)] = [stored, template.values.get(old.id)]
+                template_undo[str(template.id)] = [stored, values.get(old.id)]
 
+    token = digest.hexdigest()
     undo_id = None
     if applied:
+        losing = bool(lost or templates_lost)
+        if preview_token is None:
+            if losing or affected_rollups:
+                raise _preview_required()
+        elif not hmac.compare_digest(token, preview_token):
+            raise _preview_required()
+        if losing and not confirm_loss:
+            raise ApiError(
+                409,
+                "database_property.conversion_confirmation_required",
+                "Confirm the loss shown in the conversion preview",
+            )
         await _write_values(session, updates)
+        for template, values in template_updates:
+            template.values = values
+        filter_undo = await views.migrate_property_filters(session, found.id, old, new, transformed)
         if old.type is T.RELATION and old.config.get("two_way"):
             await _unpair(session, found, schema, old)
         if type is T.RELATION and new.config["two_way"]:
@@ -826,6 +931,7 @@ async def convert_property(
                 "after": new.dump(),
                 "rows": row_undo,
                 "templates": template_undo,
+                "filters": filter_undo,
             }
         else:
             database.conversion_undo = None
@@ -838,7 +944,19 @@ async def convert_property(
             {"from": old.type, "to": type},
         )
     return Conversion(
-        applied, old.type, type, converted, lost, changed, emptied, blocked, new, undo_id
+        applied=applied,
+        from_type=old.type,
+        to_type=type,
+        converted=converted,
+        lost=lost,
+        changed=changed,
+        emptied=emptied,
+        templates_lost=templates_lost,
+        blocked=blocked,
+        property=new,
+        undo_id=undo_id,
+        preview_token=token if dry_run and not blocked else None,
+        affected_rollups=affected_rollups,
     )
 
 
@@ -860,7 +978,11 @@ async def _conversion_templates(
     if property_id is not None:
         statement = statement.where(DatabaseTemplate.values.has_key(property_id))
     return list(
-        await session.scalars(statement.with_for_update().execution_options(populate_existing=True))
+        await session.scalars(
+            statement.order_by(DatabaseTemplate.id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
     )
 
 
@@ -872,8 +994,7 @@ async def undo_conversion(
     undo_id: uuid.UUID,
 ) -> Property:
     """Restore the property and its exact values while they still match the conversion."""
-    permissions.ensure_role(found.access, Role.EDITOR)
-    await _lock_conversion_project(session, found)
+    found = await _lock_conversion_project(session, found)
     database, schema = await _locked(session, found)
     current = schema.require(property_id)
     await _ensure_reads_every_row(session, principal, found)
@@ -917,6 +1038,14 @@ async def undo_conversion(
             template.values = template_updates[template.id]
     restored = Property.load(backup["before"])
     restored.name = current.name
+    await views.migrate_property_filters(
+        session,
+        found.id,
+        current,
+        restored,
+        lambda value: (*convert(current, restored, value), False),
+        restore=backup.get("filters"),
+    )
     schema.all[schema.all.index(current)] = restored
     database.conversion_undo = None
     await _save(session, database, schema)

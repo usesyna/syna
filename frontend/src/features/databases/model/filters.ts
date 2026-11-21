@@ -159,6 +159,9 @@ export function defaultLeaf(prop: Property): FilterLeaf {
 
 /** A condition with the operator changed, keeping the value when it still fits. */
 export function withOperator(prop: Property, leaf: FilterLeaf, operator: string): FilterLeaf {
+  if (leaf.needs_repair) {
+    return { property: leaf.property, operator }
+  }
   const before = valueKind(prop.type, leaf.operator)
   const after = valueKind(prop.type, operator)
   if (before === after) return { ...leaf, operator }
@@ -211,7 +214,7 @@ export function isComplete(leaf: FilterLeaf): boolean {
  */
 export function toApiFilter(node: FilterNode | null): FilterNode | null {
   if (!node) return null
-  if (!isGroup(node)) return isComplete(node) ? node : null
+  if (!isGroup(node)) return !node.needs_repair && isComplete(node) ? node : null
   const join = groupJoin(node)
   const children = groupChildren(node)
     .map((child) => toApiFilter(child))
@@ -382,7 +385,7 @@ function isDay(value: unknown): boolean {
  * so the builder shows it as needing attention instead of pretending.
  */
 export function leafFits(prop: Property | undefined, leaf: FilterLeaf): boolean {
-  if (!prop) return false
+  if (!prop || leaf.needs_repair) return false
   if (!OPERATORS[prop.type].includes(leaf.operator)) return false
   if (!isComplete(leaf)) return true
   const value = leaf.value

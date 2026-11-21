@@ -11153,11 +11153,16 @@ export interface components {
     }
     /** DatabasePropertyConversion */
     DatabasePropertyConversion: {
+      /**
+       * Affected Rollups
+       * @description Rollup names that depend on the source relation.
+       */
+      affected_rollups: string[]
       /** Applied */
       applied: boolean
       /**
        * Blocked
-       * @description Rows the caller cannot read would lose their value: the change is refused.
+       * @description Confidential row values would become options visible to all database readers.
        */
       blocked: boolean
       /**
@@ -11181,7 +11186,17 @@ export interface components {
        * @description Readable rows whose value is lost.
        */
       lost: number
+      /**
+       * Preview Token
+       * @description Token for applying this preview if still current.
+       */
+      preview_token: string | null
       property: components['schemas']['DatabasePropertyOut']
+      /**
+       * Templates Lost
+       * @description Templates whose default value is lost.
+       */
+      templates_lost: number
       to_type: components['schemas']['PropertyType']
       /** Undo Id */
       undo_id: string | null
@@ -11192,12 +11207,22 @@ export interface components {
       config?: {
         [key: string]: unknown
       }
+      /**
+       * Confirm Loss
+       * @description Confirm the losses shown in the preview.
+       */
+      confirm_loss?: boolean
       /** Dry Run */
       dry_run?: boolean
       /** Mapping */
       mapping?: {
         [key: string]: string[]
       } | null
+      /**
+       * Preview Token
+       * @description Token from the dry run. Required for losses or affected rollups.
+       */
+      preview_token?: string | null
       type: components['schemas']['PropertyType']
     }
     /** DatabasePropertyCreate */

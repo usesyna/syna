@@ -1281,9 +1281,13 @@ class UpdateProperty(Arguments):
     )
     dry_run: bool = Field(
         default=False,
-        description="With type: only tell how many rows keep or lose their value.",
+        description="With type: preview changes to row values, template defaults and rollups.",
     )
     mapping: ConversionMapping | None = None
+    preview_token: str | None = Field(
+        default=None, pattern=r"^[0-9a-f]{64}$", description="Token from a fresh dry run."
+    )
+    confirm_loss: bool = Field(default=False, description="Confirm losses shown in the dry run.")
     undo_id: Id | None = Field(
         default=None,
         description="Undo a mapped conversion using its returned undo_id. Give no other changes.",
@@ -1304,6 +1308,8 @@ class UpdateProperty(Arguments):
         "its configuration such as the options of a select, move it, or change its type. A "
         "change of type rewrites every row and loses the values that do not fit: preview it "
         "with dry_run; only someone who can read every row of the database may make it. "
+        "Pass the preview_token when values would be lost or rollups would break, and "
+        "set confirm_loss to apply a preview that shows losses. "
         "Set mapping to assign option values to people or other options, and use the returned "
         "undo_id to take back the conversion."
     ),
@@ -1319,7 +1325,14 @@ async def update_property(call: Call, args: UpdateProperty) -> Outcome:
     moving = args.move_before is not None or args.move_to_end
     editing = moving or args.name is not None or args.config is not None
     if args.undo_id is not None:
-        if editing or args.type is not None or args.dry_run or args.mapping is not None:
+        if (
+            editing
+            or args.type is not None
+            or args.dry_run
+            or args.mapping is not None
+            or args.preview_token is not None
+            or args.confirm_loss
+        ):
             raise ToolError("request.invalid", "Give undo_id without other changes")
         await service.undo_conversion(
             call.session, call.principal, found, property_id, args.undo_id
@@ -1328,6 +1341,8 @@ async def update_property(call: Call, args: UpdateProperty) -> Outcome:
         raise ToolError("request.invalid", "dry_run previews a change of type: give a new type")
     elif args.mapping is not None and not converting:
         raise ToolError("request.invalid", "mapping requires a change of type")
+    elif (args.preview_token is not None or args.confirm_loss) and not converting:
+        raise ToolError("request.invalid", "A conversion preview requires a change of type")
     elif not (converting or editing):
         raise ToolError("request.invalid", "Give something to change")
     extra: Json = {}
@@ -1342,6 +1357,8 @@ async def update_property(call: Call, args: UpdateProperty) -> Outcome:
             config=await _config(call, schema, args.type, args.config or {}),
             mapping=args.mapping,
             dry_run=args.dry_run,
+            preview_token=args.preview_token,
+            confirm_loss=args.confirm_loss,
         )
         extra["conversion"] = {
             "applied": conversion.applied,
@@ -1349,18 +1366,27 @@ async def update_property(call: Call, args: UpdateProperty) -> Outcome:
             "to_type": conversion.to_type,
             "converted": conversion.converted,
             "lost": conversion.lost,
+            "templates_lost": conversion.templates_lost,
             "blocked": conversion.blocked,
+            "affected_rollups": conversion.affected_rollups,
         }
         if args.mapping:
             extra["conversion"].update(changed=conversion.changed, emptied=conversion.emptied)
         if conversion.undo_id is not None:
             extra["conversion"]["undo_id"] = conversion.undo_id
         if args.dry_run:
+            extra["conversion"]["preview_token"] = conversion.preview_token
             text = (
                 f"Changing {current.name} from {conversion.from_type} to {conversion.to_type} "
                 f"would keep the value of {conversion.converted} rows you can read and lose "
                 f"that of {conversion.lost}. Nothing was changed."
             )
+            if conversion.templates_lost:
+                text += f" Default values in {conversion.templates_lost} templates would be lost."
+            if conversion.affected_rollups:
+                text += (
+                    f" These rollups would stop working: {', '.join(conversion.affected_rollups)}."
+                )
             if conversion.blocked:
                 text += (
                     " It would be refused: more confidential rows hold values that are not "

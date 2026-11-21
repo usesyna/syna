@@ -6,6 +6,7 @@ an update replaces only the keys it names:
 * ``visible_properties``: property ids in display order, or null for all.
 * ``property_widths``: ``{property id: width in pixels}`` (40 to 2000).
 * ``filter``: a filter tree (see ``syna.databases.query.clean_filter``) or null.
+  Conditions marked ``needs_repair`` after a conversion are kept for editing.
 * ``sorts``: ``[{"property": id, "direction": "ascending" | "descending"}]``.
 * ``group_by``: a select, multi-select, status or person property, or null;
   boards are grouped by it.
@@ -25,7 +26,7 @@ ignores it, and it works again if the property is restored.
 """
 
 import uuid
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from typing import Any
 
 from sqlalchemy import func, select
@@ -33,10 +34,18 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, permissions
 from syna.databases import calculations, query
-from syna.databases.access import DatabaseAccess, conflict, not_found
+from syna.databases.access import DatabaseAccess, conflict, load_database, not_found
 from syna.databases.charts import clean_chart
 from syna.databases.models import DatabaseView, DatabaseViewLayout
-from syna.databases.properties import PropertyType, Schema, invalid
+from syna.databases.properties import (
+    OPTION_TYPES,
+    Property,
+    PropertyType,
+    Schema,
+    invalid,
+    is_empty,
+)
+from syna.errors import ApiError
 from syna.workspaces.models import Role
 
 T = PropertyType
@@ -57,6 +66,8 @@ _DEFAULTS: dict[str, Any] = {
     "chart": None,
 }
 _DATE_TYPES = frozenset({T.DATE, T.CREATED_TIME, T.LAST_EDITED_TIME})
+_TEXT_TYPES = frozenset({T.TEXT, T.URL, T.EMAIL, T.PHONE})
+_EQUALITY = {"equals": "contains", "does_not_equal": "does_not_contain"}
 
 
 def default_config() -> dict[str, Any]:
@@ -133,6 +144,100 @@ def clean_config(
     return result
 
 
+def _migrate_filter(
+    node: dict[str, Any],
+    old: Property,
+    new: Property,
+    transform: Callable[[Any], tuple[Any, bool, bool]],
+) -> dict[str, Any]:
+    for join in ("and", "or"):
+        if join in node:
+            return {join: [_migrate_filter(child, old, new, transform) for child in node[join]]}
+    if node["property"] != old.id or node.get("needs_repair"):
+        return node
+
+    repair = {**node, "needs_repair": True}
+    try:
+        original = query.clean_filter(node, Schema([old.dump()]))
+    except ApiError:
+        return repair
+    operator, value = original["operator"], original["value"]
+    if operator in ("is_empty", "is_not_empty"):
+        pass
+    elif old.type in OPTION_TYPES and new.type in OPTION_TYPES:
+        if old.type is T.MULTI_SELECT:
+            operator = {contains: equals for equals, contains in _EQUALITY.items()}.get(
+                operator, operator
+            )
+        elif new.type is T.MULTI_SELECT:
+            operator = _EQUALITY.get(operator, operator)
+        many = operator in ("is_any_of", "is_none_of")
+        converted = []
+        for option in value if many else [value]:
+            source = [option] if old.type is T.MULTI_SELECT else option
+            target, lost, _ = transform(source)
+            if lost or is_empty(target) or (isinstance(target, list) and len(target) != 1):
+                return repair
+            converted.append(target[0] if isinstance(target, list) else target)
+        value = list(dict.fromkeys(converted)) if many else converted[0]
+    elif (
+        {old.type, new.type} <= _TEXT_TYPES
+        or {old.type, new.type} <= _DATE_TYPES
+        or {old.type, new.type} <= {T.NUMBER, T.UNIQUE_ID}
+    ):
+        pass
+    elif operator in _EQUALITY and (
+        (old.type in _TEXT_TYPES and new.type in (T.NUMBER, T.SELECT, T.STATUS))
+        or (old.type in (T.NUMBER, T.SELECT, T.STATUS) and new.type in _TEXT_TYPES)
+    ):
+        value, lost, _ = transform(value)
+        if lost or is_empty(value):
+            return repair
+    else:
+        return repair
+    try:
+        return query.clean_filter(
+            {**node, "operator": operator, "value": value}, Schema([new.dump()])
+        )
+    except ApiError:
+        return repair
+
+
+async def migrate_property_filters(
+    session: AsyncSession,
+    database_id: uuid.UUID,
+    old: Property,
+    new: Property,
+    transform: Callable[[Any], tuple[Any, bool, bool]],
+    *,
+    restore: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Migrate saved conditions under the schema lock, keeping obsolete ones for repair."""
+    changes = {}
+    statement = (
+        select(DatabaseView)
+        .where(
+            DatabaseView.database_id == database_id,
+            DatabaseView.config["filter"].astext.is_not(None),
+        )
+        .order_by(DatabaseView.id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    for view in await session.scalars(statement):
+        before = view.config["filter"]
+        previous = (restore or {}).get(str(view.id))
+        after = (
+            previous[0]
+            if previous is not None and before == previous[1]
+            else _migrate_filter(before, old, new, transform)
+        )
+        if before != after:
+            view.config = {**view.config, "filter": after}
+            changes[str(view.id)] = [before, after]
+    return changes
+
+
 async def list_views(session: AsyncSession, database_id: uuid.UUID) -> list[DatabaseView]:
     views = await session.scalars(
         select(DatabaseView)
@@ -182,7 +287,8 @@ async def create_view(
     config: Mapping[str, Any] | None = None,
 ) -> DatabaseView:
     permissions.ensure_role(found.access, Role.EDITOR)
-    schema = Schema(found.database.properties)
+    database = await load_database(session, found.id, for_share=True)
+    schema = Schema(database.properties)
     position = await session.scalar(
         select(func.coalesce(func.max(DatabaseView.position), -1) + 1).where(
             DatabaseView.database_id == found.id
@@ -210,14 +316,15 @@ async def update_view(
 ) -> DatabaseView:
     """Rename, change the layout, or replace some keys of the configuration."""
     permissions.ensure_role(found.access, Role.EDITOR)
+    config = changes.get("config")
+    if config is not None:
+        database = await load_database(session, found.id, for_share=True)
+        view = await get_view(session, found, view.id)
+        view.config = clean_config(config, Schema(database.properties), view.config)
     if changes.get("name") is not None:
         view.name = _name(changes["name"])
     if changes.get("layout") is not None:
         view.layout = DatabaseViewLayout(changes["layout"])
-    if changes.get("config") is not None:
-        view.config = clean_config(
-            changes["config"], Schema(found.database.properties), view.config
-        )
     await session.flush()
     await _record(session, found, "database_view.update", view, audit=False)
     return view

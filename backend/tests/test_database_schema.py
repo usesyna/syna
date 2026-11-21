@@ -11,6 +11,7 @@ from syna.databases import access, rows, service
 from syna.databases.models import DatabaseRow
 from syna.databases.properties import PropertyType
 from syna.db import SessionLocal
+from syna.pages import service as pages
 from syna.pages.models import Page
 
 from .conftest import Actor, World, wait_for_waiters, wait_until_blocked
@@ -313,10 +314,13 @@ async def test_unique_ids_count_up_with_a_prefix(world: World) -> None:
 
 
 async def convert(world: World, database: dict, prop: dict, type_: str, **body) -> dict:
-    response = await world.editor.client.post(
-        f"/databases/{database['id']}/properties/{prop['id']}/convert",
-        json={"type": type_, **body},
-    )
+    url = f"/databases/{database['id']}/properties/{prop['id']}/convert"
+    payload = {"type": type_, **body}
+    if not body.get("dry_run") and "preview_token" not in body:
+        preview = await world.editor.client.post(url, json={**payload, "dry_run": True})
+        assert preview.status_code == 200, preview.text
+        payload.update(preview_token=preview.json()["preview_token"], confirm_loss=True)
+    response = await world.editor.client.post(url, json=payload)
     assert response.status_code == 200, response.text
     return response.json()
 
@@ -339,7 +343,9 @@ async def test_text_to_number_reports_losses_in_a_dry_run(world: World) -> None:
     )
     assert (await get_row(world.editor, rows[0]))["values"][prop["id"]] == "12"
 
-    done = await convert(world, database, prop, "number")
+    done = await convert(
+        world, database, prop, "number", preview_token=preview["preview_token"], confirm_loss=True
+    )
     assert (done["applied"], done["property"]["type"]) == (True, "number")
     values = [(await get_row(world.editor, row))["values"][prop["id"]] for row in rows]
     assert values == [12, 1500.5, 3, None]
@@ -418,6 +424,98 @@ async def test_person_to_text_and_back(world: World) -> None:
     assert (await get_row(world.editor, row))["values"][prop["id"]] == [str(world.admin.id)]
 
 
+async def test_automatic_person_conversion_does_not_assign_suspended_members(world: World) -> None:
+    database = await create_database(world.editor, world.general)
+    prop = await add_property(world.editor, database, "Assignee", "text")
+    row = await create_row(
+        world.editor,
+        database,
+        values={prop["id"]: f"{world.admin.email}, {world.editor.email}"},
+    )
+    suspended = await world.owner.client.patch(
+        f"/workspaces/{world.acme}/members/{world.admin.id}", json={"status": "suspended"}
+    )
+    assert suspended.status_code == 200, suspended.text
+
+    preview = await convert(world, database, prop, "person", dry_run=True)
+    assert (preview["converted"], preview["lost"]) == (0, 1)
+    await convert(
+        world, database, prop, "person", preview_token=preview["preview_token"], confirm_loss=True
+    )
+    assert (await get_row(world.editor, row))["values"][prop["id"]] == [str(world.editor.id)]
+
+
+async def test_template_only_loss_requires_a_preview_and_confirmation(world: World) -> None:
+    database = await create_database(world.editor, world.general)
+    prop = await add_property(world.editor, database, "Amount", "text")
+    await create_row(world.editor, database)
+    templates = f"/databases/{database['id']}/templates"
+    response = await world.editor.client.post(
+        templates, json={"name": "Example", "values": {prop["id"]: "soon"}}
+    )
+    assert response.status_code == 201, response.text
+
+    preview = await convert(world, database, prop, "number", dry_run=True)
+    assert (preview["lost"], preview["templates_lost"]) == (0, 1)
+    url = f"/databases/{database['id']}/properties/{prop['id']}/convert"
+    no_preview = await world.editor.client.post(url, json={"type": "number", "confirm_loss": True})
+    assert no_preview.status_code == 409
+    assert no_preview.json()["code"] == "database_property.conversion_preview_required"
+    no_confirmation = await world.editor.client.post(
+        url, json={"type": "number", "preview_token": preview["preview_token"]}
+    )
+    assert no_confirmation.status_code == 409
+    assert no_confirmation.json()["code"] == "database_property.conversion_confirmation_required"
+    assert (await world.editor.client.get(templates)).json()[0]["values"] == {prop["id"]: "soon"}
+    await convert(
+        world, database, prop, "number", preview_token=preview["preview_token"], confirm_loss=True
+    )
+    assert (await world.editor.client.get(templates)).json()[0]["values"] == {}
+
+
+@pytest.mark.parametrize("target", ["status", "multi_select"])
+async def test_missing_destination_options_count_as_loss(world: World, target: str) -> None:
+    database = await create_database(world.editor, world.general)
+    prop = await add_property(
+        world.editor, database, "Stage", "select", options=[{"name": "Open"}, {"name": "Closed"}]
+    )
+    row = await create_row(world.editor, database, values={prop["id"]: "Open"})
+    config = {"options": [{"id": option_id(prop, "Closed"), "name": "Closed"}]}
+    preview = await convert(world, database, prop, target, config=config, dry_run=True)
+    assert (preview["converted"], preview["lost"], preview["emptied"]) == (0, 1, 1)
+    assert (await get_row(world.editor, row))["values"][prop["id"]] == option_id(prop, "Open")
+    apply = await world.editor.client.post(
+        f"/databases/{database['id']}/properties/{prop['id']}/convert",
+        json={"type": target, "config": config, "preview_token": preview["preview_token"]},
+    )
+    assert apply.status_code == 409
+    assert apply.json()["code"] == "database_property.conversion_confirmation_required"
+
+
+async def test_apply_rejects_a_preview_when_another_editor_changes_the_impact(world: World) -> None:
+    database = await create_database(world.editor, world.general)
+    prop = await add_property(world.editor, database, "Estimate", "text")
+    row = await create_row(world.editor, database, values={prop["id"]: "3"})
+    preview = await convert(world, database, prop, "number", dry_run=True)
+    assert preview["lost"] == 0
+    await update_row(world.owner, row, {prop["id"]: "soon"})
+
+    stale = await world.editor.client.post(
+        f"/databases/{database['id']}/properties/{prop['id']}/convert",
+        json={"type": "number", "preview_token": preview["preview_token"], "confirm_loss": True},
+    )
+    assert stale.status_code == 409
+    assert stale.json()["code"] == "database_property.conversion_preview_required"
+    assert (await get_row(world.editor, row))["values"][prop["id"]] == "soon"
+
+    fresh = await convert(world, database, prop, "number", dry_run=True)
+    assert fresh["lost"] == 1
+    await convert(
+        world, database, prop, "number", preview_token=fresh["preview_token"], confirm_loss=True
+    )
+    assert (await get_row(world.editor, row))["values"][prop["id"]] is None
+
+
 async def test_mapped_conversion_previews_and_restores_exact_row_and_template_values(
     world: World, api, db: AsyncSession
 ) -> None:
@@ -445,6 +543,19 @@ async def test_mapped_conversion_previews_and_restores_exact_row_and_template_va
         templates, json={"name": "Pair template", "values": {pid: original[0]}}
     )
     assert response.status_code == 201, response.text
+    view_url = f"/databases/{database['id']}/views"
+    condition = {"property": pid, "operator": "equals", "value": original[0]}
+    view = await world.editor.client.post(
+        view_url, json={"name": "Pairs", "config": {"filter": condition}}
+    )
+    assert view.status_code == 201, view.text
+    view_id = view.json()["id"]
+
+    async def saved_filter() -> dict:
+        response = await world.editor.client.get(view_url)
+        assert response.status_code == 200, response.text
+        return next(item["config"]["filter"] for item in response.json() if item["id"] == view_id)
+
     people = [str(world.editor.id), str(world.admin.id)]
     mapping = {"pair": people}
     preview = await convert(world, database, prop, "person", mapping=mapping, dry_run=True)
@@ -460,6 +571,7 @@ async def test_mapped_conversion_previews_and_restores_exact_row_and_template_va
     assert (await get_row(world.editor, editor))["values"][pid] == [str(world.editor.id)]
     assert (await get_row(world.editor, unmatched))["values"][pid] == []
     assert (await world.editor.client.get(templates)).json()[0]["values"][pid] == people
+    assert await saved_filter() == {**condition, "needs_repair": True}
     await update_row(world.editor, pair, {note["id"]: "Keep this edit"})
     pair_id = uuid.UUID(pair["id"])
     await db.execute(update(Page).where(Page.id == pair_id).values(memory_sync_requested_at=None))
@@ -474,6 +586,7 @@ async def test_mapped_conversion_previews_and_restores_exact_row_and_template_va
     ] == original
     assert (await get_row(world.editor, pair))["values"][note["id"]] == "Keep this edit"
     assert (await world.editor.client.get(templates)).json()[0]["values"][pid] == original[0]
+    assert await saved_filter() == condition
     assert await db.scalar(select(Page.memory_sync_requested_at).where(Page.id == pair_id))
     archived_restore = await world.editor.client.post(f"/database-rows/{archived['id']}/restore")
     assert archived_restore.status_code == 200, archived_restore.text
@@ -688,6 +801,64 @@ async def test_options_made_by_a_conversion_only_come_from_rows_at_the_database_
 # --- Type changes and concurrent writes -------------------------------------
 
 
+@pytest.mark.parametrize("dry_run", [True, False])
+async def test_option_generation_rechecks_database_level_after_waiting_for_the_project_lock(
+    world: World, db: AsyncSession, dry_run: bool
+) -> None:
+    database = await create_database(world.owner, world.general, level_rank=30)
+    prop = await add_property(world.owner, database, "Plan", "text")
+    secret = await create_row(world.owner, database, values={prop["id"]: "Acquire Globex"})
+    found = await pages.get_page(db, world.owner.principal, uuid.UUID(database["id"]))
+    await pages.change_level(
+        db, world.owner.principal, found, 0, confirm_lowering=True, dry_run=False
+    )
+
+    pending = asyncio.create_task(
+        world.owner.client.post(
+            f"/databases/{database['id']}/properties/{prop['id']}/convert",
+            json={"type": "select", "dry_run": dry_run},
+        )
+    )
+    await wait_for_waiters(1)
+    await db.commit()
+
+    result = await pending
+    assert result.status_code == (200 if dry_run else 409), result.text
+    if dry_run:
+        assert result.json()["blocked"]
+    assert "Acquire Globex" not in result.text
+    assert (await get_row(world.owner, secret))["values"][prop["id"]] == "Acquire Globex"
+    visible = await world.viewer.client.get(f"/databases/{database['id']}")
+    assert visible.status_code == 200
+    assert "Acquire Globex" not in visible.text
+
+
+async def test_undo_reauthorizes_database_after_waiting_for_the_project_lock(
+    world: World, db: AsyncSession
+) -> None:
+    database = await create_database(world.editor, world.general)
+    prop = await add_property(world.editor, database, "Team", "select", options=[{"name": "Core"}])
+    changed = await convert(
+        world, database, prop, "person", mapping={"Core": [str(world.admin.id)]}
+    )
+    found = await pages.get_page(db, world.owner.principal, uuid.UUID(database["id"]))
+    await pages.change_level(
+        db, world.owner.principal, found, 30, confirm_lowering=False, dry_run=False
+    )
+    url = f"/databases/{database['id']}/properties/{prop['id']}/undo-conversion"
+    pending = asyncio.create_task(
+        world.editor.client.post(url, json={"undo_id": changed["undo_id"]})
+    )
+    await wait_for_waiters(1)
+    await db.commit()
+
+    refused = await pending
+    assert refused.status_code == 404, refused.text
+    restored = await world.owner.client.post(url, json={"undo_id": changed["undo_id"]})
+    assert restored.status_code == 200, restored.text
+    assert restored.json() == prop
+
+
 async def convert_without_committing(
     db: AsyncSession, owner: Actor, database: dict, prop: dict, type_: str
 ) -> None:
@@ -764,8 +935,22 @@ async def test_a_row_update_and_a_type_change_of_the_other_side_never_deadlock(
         async with SessionLocal() as session:
             database_id = uuid.UUID(databases[converting]["id"])
             found = await access.get_database(session, world.owner.principal, database_id)
+            preview = await service.convert_property(
+                session,
+                world.owner.principal,
+                found,
+                property_id,
+                type=PropertyType.TEXT,
+                dry_run=True,
+            )
             await service.convert_property(
-                session, world.owner.principal, found, property_id, type=PropertyType.TEXT
+                session,
+                world.owner.principal,
+                found,
+                property_id,
+                type=PropertyType.TEXT,
+                preview_token=preview.preview_token,
+                confirm_loss=True,
             )
             await session.commit()
 

@@ -236,11 +236,20 @@ export function useDatabaseActions(database: Database) {
       config: Record<string, unknown>,
       dryRun: boolean,
       mapping?: Record<string, string[]>,
+      previewToken?: string,
+      confirmLoss?: boolean,
     ) {
       const outcome = await unwrap(
         api.POST('/api/v1/databases/{database_id}/properties/{property_id}/convert', {
           params: { path: { database_id: id, property_id: prop.id } },
-          body: { type, config, dry_run: dryRun, mapping },
+          body: {
+            type,
+            config,
+            dry_run: dryRun,
+            mapping,
+            preview_token: previewToken,
+            confirm_loss: confirmLoss,
+          },
         }),
       )
       if (outcome.applied) {

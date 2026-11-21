@@ -516,10 +516,27 @@ async def test_a_retyped_relation_does_not_expose_the_links_of_a_template(
     )
     assert created.status_code == 201, created.text
 
+    conversion_url = f"/databases/{tasks['id']}/properties/{relation_id}/convert"
+    preview = await world.owner.client.post(conversion_url, json={"type": "text", "dry_run": True})
+    assert preview.status_code == 200, preview.text
+    assert set(preview.json()["affected_rollups"]) == set(linked["rollups"])
+    refused = await world.owner.client.post(conversion_url, json={"type": "text"})
+    assert refused.status_code == 409
     converted = await world.owner.client.post(
-        f"/databases/{tasks['id']}/properties/{relation_id}/convert", json={"type": "text"}
+        conversion_url,
+        json={
+            "type": "text",
+            "preview_token": preview.json()["preview_token"],
+            "confirm_loss": True,
+        },
     )
     assert converted.status_code == 200, converted.text
+    task = await get_row(world.editor, linked["task"])
+    queried = await run_query(world.editor, tasks, search="Plan")
+    for rollup in linked["rollups"].values():
+        error = {"error": "The relation of this rollup no longer exists"}
+        assert task["values"][rollup["id"]] == error
+        assert queried["rows"][0]["values"][rollup["id"]] == error
     # The template's cell is converted with the rows': a relation does not survive as text.
     assert falcon not in str(await _template_values(world.editor, tasks))
     assert await _template_values(world.owner, tasks) == {}

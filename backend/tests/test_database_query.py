@@ -484,6 +484,28 @@ async def test_a_deleted_property_no_longer_filters(world: World, catalog: dict)
     assert await titles(world.editor, database, view_id=view["id"]) == ["Alien"]
 
 
+async def test_obsolete_saved_or_branch_does_not_match_every_row(
+    world: World, catalog: dict
+) -> None:
+    database, price = catalog["database"], catalog["props"]["Price"]
+    condition = leaf(catalog, "Price", "less_than", 6)
+    remaining = leaf(catalog, "Kind", "equals", "Book")
+    view = (
+        await world.editor.client.post(
+            f"/databases/{database['id']}/views",
+            json={
+                "name": "Cheap or books",
+                "config": {"filter": {"or": [{"and": [condition]}, remaining]}},
+            },
+        )
+    ).json()
+    assert "Alien" in await titles(world.editor, database, view_id=view["id"])
+    await world.editor.client.delete(f"/databases/{database['id']}/properties/{price['id']}")
+    assert await titles(world.editor, database, view_id=view["id"]) == await titles(
+        world.editor, database, filter=remaining
+    )
+
+
 async def test_a_condition_saved_before_a_type_change_no_longer_filters(
     world: World, catalog: dict
 ) -> None:
@@ -502,6 +524,68 @@ async def test_a_condition_saved_before_a_type_change_no_longer_filters(
     assert converted.status_code == 200, converted.text
 
     assert len(await titles(world.editor, database, view_id=view["id"])) == 4
+
+
+async def test_conversion_migrates_compatible_filters_and_flags_an_incompatible_or_branch(
+    world: World,
+) -> None:
+    actor = world.editor
+    database = await create_database(actor, world.general)
+    stage = await add_property(actor, database, "Stage", "select", options=[{"name": "Open"}])
+    priority = await add_property(actor, database, "Priority", "select", options=[{"name": "High"}])
+    estimate = await add_property(actor, database, "Estimate", "text")
+    await create_row(actor, database, "Scheduled", values={stage["id"]: "Open"})
+    await create_row(
+        actor, database, "Urgent", values={priority["id"]: "High", estimate["id"]: "5"}
+    )
+    await create_row(actor, database, "Later")
+    base = f"/databases/{database['id']}"
+    stage_leaf = {"property": stage["id"], "operator": "equals", "value": option_id(stage, "Open")}
+    priority_leaf = {
+        "property": priority["id"],
+        "operator": "equals",
+        "value": option_id(priority, "High"),
+    }
+    estimate_leaf = {"property": estimate["id"], "operator": "equals", "value": "5"}
+    view = await actor.client.post(
+        f"{base}/views",
+        json={
+            "name": "Work",
+            "config": {"filter": {"or": [stage_leaf, priority_leaf, estimate_leaf]}},
+        },
+    )
+    assert view.status_code == 201, view.text
+    view_id = view.json()["id"]
+    assert set(await titles(actor, database, view_id=view_id)) == {"Scheduled", "Urgent"}
+
+    url = f"{base}/properties/{stage['id']}/convert"
+    preview = await actor.client.post(url, json={"type": "person", "dry_run": True})
+    assert preview.status_code == 200, preview.text
+    applied = await actor.client.post(
+        url,
+        json={
+            "type": "person",
+            "preview_token": preview.json()["preview_token"],
+            "confirm_loss": True,
+        },
+    )
+    assert applied.status_code == 200, applied.text
+    migrated = await actor.client.post(
+        f"{base}/properties/{estimate['id']}/convert", json={"type": "number"}
+    )
+    assert migrated.status_code == 200, migrated.text
+
+    assert await titles(actor, database, view_id=view_id) == ["Urgent"]
+    saved = await actor.client.get(f"{base}/views")
+    assert saved.status_code == 200, saved.text
+    config = next(item["config"] for item in saved.json() if item["id"] == view_id)
+    assert config["filter"] == {
+        "or": [
+            {**stage_leaf, "needs_repair": True},
+            priority_leaf,
+            {**estimate_leaf, "value": 5},
+        ]
+    }
 
 
 async def test_search_matches_titles(world: World, catalog: dict) -> None:

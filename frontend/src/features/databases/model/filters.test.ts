@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   countLeaves,
   defaultLeaf,
+  leafFits,
   quickFilter,
   toApiFilter,
   valueKind,
@@ -67,6 +68,18 @@ describe('the filter model', () => {
     })
     expect(toApiFilter({ and: [{ property: 's', operator: 'equals' }] })).toBeNull()
     expect(countLeaves(tree)).toBe(3)
+  })
+
+  it('omits conditions marked for repair even when their old value still fits', () => {
+    const obsolete = { property: 'o', operator: 'contains', value: 'me', needs_repair: true }
+    const valid = { property: 's', operator: 'equals', value: 'done' }
+    expect(leafFits(owner, obsolete)).toBe(false)
+    expect(toApiFilter({ or: [{ and: [obsolete] }, valid] })).toEqual({ or: [valid] })
+    expect(valuesForFilter(obsolete, [owner], 'u1')).toEqual({})
+    expect(withOperator(owner, obsolete, 'is_empty')).toEqual({
+      property: 'o',
+      operator: 'is_empty',
+    })
   })
 
   it('gives new rows the values a filter asks for', () => {

@@ -170,7 +170,8 @@
     "count_other": "{{count}} filters",
     "quickOnly": "Show only this {{name}}",
     "quickExclude": "Hide this {{name}}",
-    "misfit": "This condition no longer fits its property and is ignored. Change it or remove it."
+    "misfit": "This condition no longer fits its property and is ignored. Change it or remove it.",
+    "chooseOperator": "Choose an operator"
   },
   "operators": {
     "equals": "is",
@@ -366,10 +367,15 @@
     "lost_other": "{{count}} values can't be read as the new type and will be lost.",
     "mappedLost_one": "Conversion removes values from {{count}} row.",
     "mappedLost_other": "Conversion removes values from {{count}} rows.",
+    "templateLoss_one": "{{count}} template will lose its default value for this property.",
+    "templateLoss_other": "{{count}} templates will lose their default value for this property.",
+    "rollupImpact": "These rollups use this relation and will stop working. {{names}}",
+    "previewChanged": "The conversion impact changed. Review the updated preview before applying.",
     "access": "Counted on every row, the trash included.",
     "blocked": "Some rows are more confidential than this database, so their values need options you name yourself.",
     "confirm_one": "I understand that {{count}} value will be lost",
     "confirm_other": "I understand that {{count}} values will be lost",
+    "confirmLosses": "I understand that the values listed above will be lost",
     "submit": "Change type",
     "needsOptions": "Some rows at a higher level have values that would become options. Add the options yourself to continue.",
     "mapping": "Map option values",

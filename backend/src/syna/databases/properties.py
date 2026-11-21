@@ -744,11 +744,11 @@ def convert(
     if new.type in COMPUTED or new.type in AUTOMATIC:
         return None, True
     if old.type in OPTION_TYPES and new.type in OPTION_TYPES:
-        ids = value if isinstance(value, list) else [value]
-        ids = [item for item in ids if new.option(item) is not None]
+        source = value if isinstance(value, list) else [value]
+        ids = [item for item in source if new.option(item) is not None]
         if new.type is T.MULTI_SELECT:
-            return ids, False
-        return (ids[0] if ids else None), len(ids) > 1
+            return ids, len(ids) != len(source)
+        return (ids[0] if ids else None), len(source) > 1 or not ids
     if old.type is T.NUMBER and new.type is T.CHECKBOX:
         return value != 0, False
     if old.type is T.CHECKBOX and new.type is T.NUMBER:

@@ -149,6 +149,14 @@ class DatabasePropertyConvert(BaseModel):
     config: dict[str, Any] = {}
     dry_run: bool = False
     mapping: ConversionMapping | None = None
+    preview_token: str | None = Field(
+        default=None,
+        pattern=r"^[0-9a-f]{64}$",
+        description="Token from the dry run. Required for losses or affected rollups.",
+    )
+    confirm_loss: bool = Field(
+        default=False, description="Confirm the losses shown in the preview."
+    )
 
 
 class DatabasePropertyUndoConversion(BaseModel):
@@ -163,11 +171,18 @@ class DatabasePropertyConversion(BaseModel):
     lost: int = Field(description="Readable rows whose value is lost.")
     changed: int = Field(description="Rows with an explicitly mapped, nonempty result.")
     emptied: int = Field(description="Rows whose nonempty source value becomes empty.")
+    templates_lost: int = Field(description="Templates whose default value is lost.")
     blocked: bool = Field(
-        description="Rows the caller cannot read would lose their value: the change is refused."
+        description="Confidential row values would become options visible to all database readers."
     )
     property: DatabasePropertyOut
     undo_id: uuid.UUID | None = None
+    preview_token: str | None = Field(
+        description="Token for applying this preview if still current."
+    )
+    affected_rollups: list[str] = Field(
+        description="Rollup names that depend on the source relation."
+    )
 
 
 class DatabaseFormulaCheck(BaseModel):

@@ -281,6 +281,24 @@ def clean_filter(node: Any, schema: Schema) -> dict[str, Any]:
     return walk(node, 0)
 
 
+def usable_filter(node: Mapping[str, Any] | None, schema: Schema) -> dict[str, Any] | None:
+    """Drop obsolete conditions and groups left empty by them before evaluating a view."""
+    if not node:
+        return None
+    for join in ("and", "or"):
+        if join in node:
+            children = [
+                child for item in node[join] if (child := usable_filter(item, schema)) is not None
+            ]
+            return {join: children} if children else None
+    if node.get("needs_repair"):
+        return None
+    try:
+        return clean_filter(node, schema)
+    except ApiError:
+        return None
+
+
 def clean_sorts(sorts: Any, schema: Schema) -> list[dict[str, str]]:
     if not isinstance(sorts, list) or len(sorts) > MAX_SORTS:
         raise invalid(f"Sorts are a list of at most {MAX_SORTS}")
@@ -415,21 +433,13 @@ def _date_leaf(prop: Property, operator: str, value: Any, ctx: _Context) -> Colu
 
 
 def _leaf(leaf: Mapping[str, Any], ctx: _Context) -> ColumnElement[bool]:
-    prop = ctx.schema.get(leaf["property"])
+    prop = ctx.schema.require(leaf["property"])
     operator, value = leaf["operator"], leaf.get("value")
-    # A condition on a property deleted or retyped since the view was saved is ignored.
-    if prop is None or operator not in OPERATORS[prop.type]:
-        return true()
     kind = prop.type
     stored = DatabaseRow.values[prop.id]
     if kind in COMPUTED:
         ids = ctx.computed.get(_leaf_key(leaf), set())
         return Page.id.in_(ids) if ids else false()
-    try:
-        value = _filter_value(prop, operator, value)
-    except ApiError:
-        # A value saved in a view before the type of the property changed.
-        return true()
     if kind in (T.TITLE, T.TEXT, T.URL, T.EMAIL, T.PHONE):
         column = Page.title if kind is T.TITLE else stored.astext
         empty = or_(column.is_(None), column == "")
@@ -972,7 +982,12 @@ async def plan_for_reader(
             raise not_found("View")
         layout = view.layout
         config = dict(view.config)
-    filters = [config["filter"]] if config.get("filter") and spec.filter_mode != "replace" else []
+    filters = []
+    if (
+        spec.filter_mode != "replace"
+        and (saved := usable_filter(config.get("filter"), schema)) is not None
+    ):
+        filters.append(saved)
     if spec.filter:
         filters.append(clean_filter(spec.filter, schema))
     tree = {"and": filters} if filters else None

@@ -256,6 +256,11 @@ function Condition({
           onChange={(event) => onChange(withOperator(prop, leaf, event.target.value))}
           className={cn(fieldClasses, 'w-40 shrink-0')}
         >
+          {!OPERATORS[prop.type].includes(leaf.operator) ? (
+            <option value={leaf.operator} disabled>
+              {t('filter.chooseOperator')}
+            </option>
+          ) : null}
           {OPERATORS[prop.type].map((operator) => (
             <option key={operator} value={operator}>
               {t(`operators.${operator}` as 'operators.equals')}
@@ -263,7 +268,15 @@ function Condition({
           ))}
         </Select>
         <div className="min-w-32 flex-1">
-          <ValueField prop={prop} leaf={leaf} onChange={(value) => onChange({ ...leaf, value })} />
+          {OPERATORS[prop.type].includes(leaf.operator) ? (
+            <ValueField
+              prop={prop}
+              leaf={leaf}
+              onChange={(value) =>
+                onChange({ property: leaf.property, operator: leaf.operator, value })
+              }
+            />
+          ) : null}
         </div>
         <IconButton
           size="sm"

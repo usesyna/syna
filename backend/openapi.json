@@ -9162,12 +9162,20 @@
       },
       "DatabasePropertyConversion": {
         "properties": {
+          "affected_rollups": {
+            "description": "Rollup names that depend on the source relation.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Affected Rollups",
+            "type": "array"
+          },
           "applied": {
             "title": "Applied",
             "type": "boolean"
           },
           "blocked": {
-            "description": "Rows the caller cannot read would lose their value: the change is refused.",
+            "description": "Confidential row values would become options visible to all database readers.",
             "title": "Blocked",
             "type": "boolean"
           },
@@ -9194,8 +9202,25 @@
             "title": "Lost",
             "type": "integer"
           },
+          "preview_token": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Token for applying this preview if still current.",
+            "title": "Preview Token"
+          },
           "property": {
             "$ref": "#/components/schemas/DatabasePropertyOut"
+          },
+          "templates_lost": {
+            "description": "Templates whose default value is lost.",
+            "title": "Templates Lost",
+            "type": "integer"
           },
           "to_type": {
             "$ref": "#/components/schemas/PropertyType"
@@ -9221,9 +9246,12 @@
           "lost",
           "changed",
           "emptied",
+          "templates_lost",
           "blocked",
           "property",
-          "undo_id"
+          "undo_id",
+          "preview_token",
+          "affected_rollups"
         ],
         "title": "DatabasePropertyConversion",
         "type": "object"
@@ -9234,6 +9262,11 @@
             "additionalProperties": true,
             "title": "Config",
             "type": "object"
+          },
+          "confirm_loss": {
+            "description": "Confirm the losses shown in the preview.",
+            "title": "Confirm Loss",
+            "type": "boolean"
           },
           "dry_run": {
             "title": "Dry Run",
@@ -9264,6 +9297,19 @@
               }
             ],
             "title": "Mapping"
+          },
+          "preview_token": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Token from the dry run. Required for losses or affected rollups.",
+            "title": "Preview Token"
           },
           "type": {
             "$ref": "#/components/schemas/PropertyType"

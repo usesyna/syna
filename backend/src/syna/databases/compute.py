@@ -617,7 +617,11 @@ class Computer:
         relation = schema.get(prop.config.get("relation_property_id") or "")
         if relation is None or relation.type is not T.RELATION:
             raise FormulaError("The relation of this rollup no longer exists")
-        target_schema = await self.schema(uuid.UUID(str(relation.config["database_id"])))
+        try:
+            target_id = uuid.UUID(str(relation.config.get("database_id")))
+        except ValueError as error:
+            raise FormulaError("The relation of this rollup no longer exists") from error
+        target_schema = await self.schema(target_id)
         target = target_schema.get(prop.config.get("target_property_id") or "")
         if target is None:
             raise FormulaError("The property this rollup reads no longer exists")
