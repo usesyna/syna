@@ -816,7 +816,8 @@ function ProjectSlot({
               id={project.id}
               name={project.name}
               hideAs="project"
-              placement={project.workspaceId ? 'overlay' : 'inline'}
+              // An overlay would cover a marker at the row's end.
+              placement={project.workspaceId && !project.marker ? 'overlay' : 'inline'}
             >
               {project.workspaceId && onSolo && (
                 <DropdownMenuItem onSelect={() => onSolo(project.workspaceId!)}>
