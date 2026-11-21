@@ -93,6 +93,7 @@
       "get_backlinks": "Found backlinks",
       "get_memory_item": "Read an item",
       "get_page": "Read a page",
+      "get_previous_answer": "Read a previous answer",
       "get_page_revision": "Read a page version",
       "get_database": "Read a database",
       "get_row": "Read a row",

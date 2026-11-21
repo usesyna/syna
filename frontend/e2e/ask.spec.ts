@@ -134,11 +134,25 @@ async function seed(request: APIRequestContext, browser: Browser) {
 async function ask(target: Page, question: string) {
   const composer = target.getByRole('textbox', { name: 'Your question' })
   await composer.fill(question)
+  await expect(target.getByRole('button', { name: 'Ask', exact: true })).toBeEnabled()
   await composer.press('Enter')
   const turn = target.getByRole('article', { name: question }).last()
   await expect(turn).toBeVisible()
   await expect(turn).not.toHaveAttribute('aria-busy', 'true', { timeout: 60_000 })
   return turn
+}
+
+async function holdProjects(target: Page, workspaceId: string) {
+  let release!: () => void
+  const pending = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  const path = `**/api/v1/workspaces/${workspaceId}/projects`
+  await target.route(path, async (route) => {
+    await pending
+    await route.continue()
+  })
+  return { release, unroute: () => target.unroute(path) }
 }
 
 test.beforeAll(async ({ browser }) => {
@@ -481,10 +495,30 @@ test('agent mode reads with tools and proposes a page, written only once confirm
     ],
     answer: 'I proposed a page with the release process: it waits for your confirmation.',
   }
-  await page.goto(`/w/${AGENT}/ask?project=atlas`)
-  await expect(page.getByRole('switch', { name: 'Agent' })).toHaveAttribute('aria-checked', 'true')
-  const turn = await ask(page, 'Make a page about the release process')
-  fake.agent = null
+  const projects = await holdProjects(page, workspace.id)
+  const question = 'Make a page about the release process'
+  const checkComposerAndRelease = async () => {
+    try {
+      await expect(page.getByRole('textbox', { name: 'Your question' })).toHaveValue(question)
+      await expect(page.getByRole('button', { name: 'Ask', exact: true })).toBeDisabled()
+    } finally {
+      projects.release()
+    }
+  }
+  let turn
+  try {
+    await page.goto(`/w/${AGENT}/ask?project=atlas`)
+    await expect(page.getByRole('switch', { name: 'Agent' })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    )
+    const [answer] = await Promise.all([ask(page, question), checkComposerAndRelease()])
+    turn = answer
+  } finally {
+    fake.agent = null
+    projects.release()
+    await projects.unroute()
+  }
 
   // The steps fold into one line; opened, they name the tools and nothing they read.
   const steps = turn.getByRole('button', { name: /Searched, proposed 1 change/ })
@@ -543,6 +577,62 @@ test('agent mode is off for questions of every workspace, and says why', async (
   await expect(toggle).toHaveAttribute('aria-checked', 'false')
   await expect(toggle).toHaveAttribute('aria-disabled', 'true')
   await expect(page.getByText(/Agent mode works in one workspace or project/)).toBeVisible()
+})
+
+test('a new question from saved project history waits for that project to load', async () => {
+  const request = adaContext.request
+  const workspaces = await json<{ id: string; slug: string }[]>(request.get('/api/v1/workspaces'))
+  const workspace = workspaces.find(({ slug }) => slug === WORKSPACE)!
+  const projects = await json<{ id: string; slug: string }[]>(
+    request.get(`/api/v1/workspaces/${workspace.id}/projects`),
+  )
+  const project = projects.find(({ slug }) => slug === 'atlas')!
+  const original = 'When do releases ship?'
+  const saved = await json<{ conversation_id: string }>(
+    request.post('/api/v1/ask', { data: { question: original, project_id: project.id } }),
+  )
+
+  const projectsPending = await holdProjects(page, workspace.id)
+  const sent: Request[] = []
+  const capture = (request: Request) => {
+    if (request.method() === 'POST' && request.url().endsWith('/api/v1/ask/stream'))
+      sent.push(request)
+  }
+  page.on('request', capture)
+  const composer = page.getByRole('textbox', { name: 'Your question' })
+  const question = 'What changed?'
+  try {
+    try {
+      await page.goto(`/w/${WORKSPACE}/ask/${saved.conversation_id}`)
+      await expect(page.getByRole('article', { name: original })).toBeVisible()
+      await page.getByRole('button', { name: 'New question', exact: true }).click()
+      const newQuestion = `/w/${WORKSPACE}/ask?project_id=${project.id}`
+      await expect(page).toHaveURL(newQuestion)
+      await page.goBack()
+      await expect(page.getByRole('article', { name: original })).toBeVisible()
+      await page.keyboard.press('Control+j')
+      await expect(page).toHaveURL(newQuestion)
+      await composer.fill(question)
+      await expect(page.getByRole('button', { name: 'Ask', exact: true })).toBeDisabled()
+      await composer.press('Enter')
+      await expect(composer).toHaveValue(question)
+      expect(sent).toHaveLength(0)
+    } finally {
+      projectsPending.release()
+    }
+    await expect(page.getByRole('button', { name: 'Search in: Atlas. Change' })).toBeVisible()
+    expect(sent).toHaveLength(0)
+    await ask(page, question)
+    expect(sent).toHaveLength(1)
+    expect(sent[0]!.postDataJSON()).toMatchObject({
+      question,
+      workspace_id: workspace.id,
+      project_id: project.id,
+    })
+  } finally {
+    page.off('request', capture)
+    await projectsPending.unroute()
+  }
 })
 
 test('a generic starter waits for the requested project and keeps it when retried', async () => {

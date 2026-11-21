@@ -45,7 +45,7 @@ import {
   scopeRequest,
 } from './scope'
 import type { Scope } from './scope'
-import { isHistoryShortcut, isScopeShortcut } from './shortcut'
+import { isHistoryShortcut, isScopeShortcut, NEW_QUESTION_ID } from './shortcut'
 import { useSourceTargets } from './sourceLinks'
 import { focusAnswer, Thread, useFollowAnswer } from './Thread'
 import type { TurnContext, TurnView } from './Turn'
@@ -73,14 +73,11 @@ export function AskPage() {
   usePageTitle(t('title'))
 
   const addressScope = scopeFromParams(params, projects)
-  const unresolvedProject = addressScope.kind === 'workspace' ? params.get('project') : null
-  const projectLoading = unresolvedProject !== null && projectsQuery.isFetching
+  const unresolvedProject =
+    addressScope.kind === 'workspace' && (params.has('project_id') || params.has('project'))
+  const projectLoading = unresolvedProject && projectsQuery.isFetching
   const scopeState =
-    !conversationId && unresolvedProject !== null
-      ? projectLoading
-        ? 'loading'
-        : 'unavailable'
-      : undefined
+    !conversationId && unresolvedProject ? (projectLoading ? 'loading' : 'unavailable') : undefined
   const scope = conversation.data ? scopeOfConversation(conversation.data, projects) : addressScope
   const isAdmin = isAdminRole(workspace.role)
   // The instance admin may have turned agent mode off for everyone.
@@ -209,7 +206,7 @@ export function AskPage() {
     const question = text.trim()
     if (!question || live.busy) return
     const fresh = options.fresh || !conversationId
-    if (fresh && !options.scope && unresolvedProject !== null) return
+    if (fresh && !options.scope && unresolvedProject) return
     const target = options.scope ?? scope
     if (fresh && conversationId) {
       ownNavigation.current = true
@@ -252,7 +249,7 @@ export function AskPage() {
       const next = new URLSearchParams(params)
       next.delete('q')
       setParams(next, { replace: true })
-      if (unresolvedProject !== null) setDraft(handed)
+      if (unresolvedProject) setDraft(handed)
       else ask(handed, { fresh: true })
     })
     return () => window.clearTimeout(timer)
@@ -296,11 +293,15 @@ export function AskPage() {
   const startNew = (keepHistory = false) => {
     if (!keepHistory) setHistoryOpen(false)
     setDraft('')
+    const savedProjectId = conversation.data?.project_id
+    const next = savedProjectId
+      ? new URLSearchParams({ project_id: savedProjectId })
+      : scopeParams(new URLSearchParams(), scope)
+    if (!conversationId && unresolvedProject) {
+      const key = params.has('project_id') ? 'project_id' : 'project'
+      next.set(key, params.get(key) ?? '')
+    }
     // Outside a transition: the composer that takes the keyboard is the new one.
-    const next =
-      !conversationId && unresolvedProject !== null
-        ? new URLSearchParams({ project: unresolvedProject })
-        : scopeParams(new URLSearchParams(), scope)
     void navigate(`${paths.ask(workspace.slug)}?${next}`, {
       flushSync: true,
     })
@@ -394,7 +395,13 @@ export function AskPage() {
           </Button>
         </Tooltip>
         <Tooltip content={t('list.new')} shortcut={`${modKeyLabel()}J`}>
-          <Button variant="ghost" size="sm" onClick={() => startNew()}>
+          <Button
+            id={NEW_QUESTION_ID}
+            variant="ghost"
+            size="sm"
+            disabled={Boolean(conversationId && conversation.isPending)}
+            onClick={() => startNew()}
+          >
             <SquarePen aria-hidden />
             <span className="max-sm:sr-only">{t('list.new')}</span>
           </Button>

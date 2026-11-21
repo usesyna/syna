@@ -17,6 +17,7 @@ const KINDS: Record<string, StepKind> = {
   get_backlinks: 'search',
   get_memory_item: 'read',
   get_page: 'read',
+  get_previous_answer: 'read',
   get_page_revision: 'read',
   get_database: 'read',
   get_row: 'read',

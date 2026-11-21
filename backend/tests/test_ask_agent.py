@@ -1262,28 +1262,13 @@ async def test_step_summaries_of_any_outcome_follow_what_the_turn_read(
     assert "Nightingale" not in detail.text
 
 
-async def test_a_follow_up_gets_earlier_answers_but_not_tool_results(
-    world: World, agent: ScriptedAgent, falcon: MemoryItem
-) -> None:
-    first = _result(await _answered(world, agent))
-    agent.script = ["[NOT_COVERED]"]
-
-    await ask_stream(
-        world.editor.client,
-        "And what does it eat?",
-        conversation_id=first["conversation_id"],
-    )
-
-    sent = json.dumps(agent.requests[-1]["messages"])
-    assert QUESTION in sent
-    assert "It nests on the north tower" in sent
-    assert "of the castle" not in sent
-    assert all(message["role"] != "tool" for message in agent.requests[-1]["messages"])
-
-
 @pytest.mark.parametrize("change", ["none", "access", "ceiling"])
-async def test_agent_opening_rechecks_every_source_of_an_earlier_answer(
-    db: AsyncSession, world: World, agent: ScriptedAgent, change: str
+async def test_an_earlier_answer_only_reaches_the_model_through_a_checked_tool(
+    db: AsyncSession,
+    world: World,
+    agent: ScriptedAgent,
+    change: str,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     asker = world.owner if change == "ceiling" else world.editor
     cited = await create_page(world.editor, world.general, "Launch plan", level_rank=10)
@@ -1301,25 +1286,50 @@ async def test_agent_opening_rechecks_every_source_of_an_earlier_answer(
     assert {source["id"] for source in saved.provenance} == {cited["id"], uncited["id"]}
     saved.item_ids = [uuid.UUID(cited["id"])]
     await db.commit()
-    if change != "none":
-        path = f"/pages/{uncited['id']}"
-        response = await world.owner.client.put(f"{path}/level", json={"level_rank": 20})
-        assert response.status_code == 200, response.text
-        assert (await asker.client.get(path)).status_code == (200 if change == "ceiling" else 404)
     agent.requests.clear()
-    agent.script = ["[NOT_COVERED]"]
+
+    original = ask_agent.llm.record_tool_call
+
+    async def record_after_change(name: str, **kwargs) -> None:
+        assert name == "get_previous_answer"
+        assert len(agent.requests) == 1
+        if change != "none":
+            path = f"/pages/{uncited['id']}"
+            response = await world.owner.client.put(f"{path}/level", json={"level_rank": 20})
+            assert response.status_code == 200, response.text
+            assert (await asker.client.get(path)).status_code == (
+                200 if change == "ceiling" else 404
+            )
+        await original(name, **kwargs)
+
+    monkeypatch.setattr(ask_agent.llm, "record_tool_call", record_after_change)
+    agent.script = [
+        ("", [("get_previous_answer", {"question_number": 1})]),
+        "[NOT_COVERED]",
+    ]
 
     result = _result(
         await ask_stream(asker.client, "And when?", conversation_id=first["conversation_id"])
     )
 
     assert result["outcome"] == "not_covered"
-    [opening] = agent.requests
-    prompt = opening["messages"][-1]["content"]
-    assert "What is planned?" in prompt
-    assert "And when?" in prompt
-    assert ("Project Nightingale" in prompt) == (change == "none")
-    assert "[1]" not in prompt
+    opening, follow_up = agent.requests
+    assert "get_previous_answer" in {tool["function"]["name"] for tool in opening["tools"]}
+    system, user = opening["messages"]
+    assert (system["role"], user["role"]) == ("system", "user")
+    assert "What is planned?" in user["content"]
+    assert "And when?" in user["content"]
+    assert "Project Nightingale" not in json.dumps(opening["messages"])
+
+    [previous] = tool_results(follow_up)
+    assert content.UNTRUSTED_PREFACE in previous
+    assert ("The launch is called Project Nightingale." in previous) == (change == "none")
+    assert "Launch plan" not in previous
+    assert "[1]" not in previous
+    assert result["steps"][0]["outcome"] == ("ok" if change == "none" else "answer.unavailable")
+    saved_follow_up = await db.get_one(AskTurn, uuid.UUID(result["id"]))
+    expected = {cited["id"], uncited["id"]} if change == "none" else set()
+    assert {source["id"] for source in saved_follow_up.provenance} == expected
 
 
 async def test_a_page_read_by_a_tool_is_a_source_of_the_saved_turn(
@@ -1561,6 +1571,8 @@ async def test_a_follow_up_of_an_answer_without_provenance_takes_no_action(
     await _saved_before_provenance(db, first)
 
     agent.script = [("", [("search", {"query": "falcon nest"})]), _search_then_cite]
+    if mode == "agent":
+        agent.script.insert(0, ("", [("get_previous_answer", {"question_number": 1})]))
     # Answer mode searches the follow-up made standalone from the earlier answer.
     agent.fake.rewrite = QUESTION
     follow_up = _result(

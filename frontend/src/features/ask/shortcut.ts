@@ -2,6 +2,8 @@ import { useEffect } from 'react'
 import { useLocation, useNavigate } from 'react-router'
 import { paths } from '@/lib/paths'
 
+export const NEW_QUESTION_ID = 'ask-new-question'
+
 /** ⌘J or Ctrl+J, anywhere in a workspace: a new question, the composer ready. */
 export function isAskShortcut(event: KeyboardEvent): boolean {
   return (
@@ -37,6 +39,7 @@ export function useAskShortcut(workspaceSlug: string | undefined) {
       if (!isAskShortcut(event)) return
       event.preventDefault()
       if (pathname === home) document.getElementById('ask-question')?.focus()
+      else if (pathname.startsWith(`${home}/`)) document.getElementById(NEW_QUESTION_ID)?.click()
       else void navigate(home)
     }
     document.addEventListener('keydown', onKeyDown)

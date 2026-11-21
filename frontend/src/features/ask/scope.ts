@@ -7,11 +7,12 @@ export type Scope =
   | { kind: 'workspace' }
   | { kind: 'all' }
 
-/** The scope chosen in the address: ?project=<slug>, ?scope=all, or the workspace. */
+/** The scope in the address. Saved conversations can carry a project ID before its slug loads. */
 export function scopeFromParams(params: URLSearchParams, projects: Project[] | undefined): Scope {
   if (params.get('scope') === 'all') return { kind: 'all' }
+  const id = params.get('project_id')
   const slug = params.get('project')
-  const project = slug ? projects?.find((item) => item.slug === slug) : undefined
+  const project = projects?.find((item) => (id !== null ? item.id === id : item.slug === slug))
   return project ? { kind: 'project', project } : { kind: 'workspace' }
 }
 
@@ -19,6 +20,7 @@ export function scopeParams(params: URLSearchParams, scope: Scope): URLSearchPar
   const next = new URLSearchParams(params)
   next.delete('scope')
   next.delete('project')
+  next.delete('project_id')
   if (scope.kind === 'all') next.set('scope', 'all')
   if (scope.kind === 'project') next.set('project', scope.project.slug)
   return next
