@@ -24021,7 +24021,7 @@
                 "type": "null"
               }
             ],
-            "description": "Correct the title before deciding.",
+            "description": "Correct the title before deciding. Use null to clear it.",
             "title": "Title"
           }
         },
@@ -24219,7 +24219,7 @@
                 "type": "null"
               }
             ],
-            "description": "Correct the title before deciding.",
+            "description": "Correct the title before deciding. Use null to clear it.",
             "title": "Title"
           }
         },

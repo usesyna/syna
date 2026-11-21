@@ -7,6 +7,7 @@ from pydantic_core import to_json
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from syna import crypto
 from syna.db import SessionLocal
 from syna.memory import service as memory
 from syna.pages.models import Page, PageKind
@@ -16,6 +17,7 @@ from syna.workspaces.models import Project, Workspace
 from .conftest import Api, World
 from .database_support import create_database, create_row
 from .mcp_support import Result, call, connect, ok
+from .migration_support import run_migration
 from .search_support import note
 
 
@@ -309,3 +311,89 @@ async def test_recent_changes_checkpoint_catches_late_commits_across_pages(
         assert empty.data["changes"] == []
         invalid = await call(client, "recent_changes", checkpoint="invalid", **options)
         assert invalid.error["code"] == "request.invalid"
+
+
+async def test_recent_changes_rejects_legacy_cursors_and_checkpoints(
+    api: Api, world: World, db: AsyncSession
+) -> None:
+    since = datetime.now(UTC)
+    fields = {
+        "workspace_id": uuid.UUID(world.acme),
+        "project_id": uuid.UUID(world.general),
+        "kind": PageKind.DOC,
+        "level_rank": 0,
+    }
+    older = Page(title="Older", updated_at=since + timedelta(seconds=1), **fields)
+    boundary = Page(title="Boundary", updated_at=since + timedelta(seconds=2), **fields)
+    db.add_all([older, boundary])
+    await db.commit()
+    await db.refresh(boundary)
+    cursor = f"{boundary.updated_at.isoformat()}|{boundary.id}"
+    old_checkpoint = crypto.encrypt(f"recent-changes:{boundary.change_seq:020d}")
+
+    late = Page(title="Late write", updated_at=since + timedelta(seconds=3), **fields)
+    db.add(late)
+    await db.commit()
+    _, credential = await api.token(world.editor)
+    async with connect(credential["token"]) as client:
+        options = {"since": since.isoformat(), "project_id": world.general, "kinds": ["doc"]}
+        for legacy_cursor in (cursor, f"{cursor}|{old_checkpoint}"):
+            result = await call(client, "recent_changes", **options, cursor=legacy_cursor)
+            assert result.error["code"] == "request.invalid"
+            assert "Restart with since" in result.text
+        result = await call(client, "recent_changes", checkpoint=old_checkpoint)
+        assert result.error["code"] == "request.invalid"
+        assert "Restart with since" in result.text
+
+        restarted = await ok(client, "recent_changes", **options)
+        assert [entry["id"] for entry in restarted.data["changes"]] == [
+            str(item.id) for item in (late, boundary, older)
+        ]
+
+
+async def test_recent_changes_rejects_previous_generation_after_sequence_recreation(
+    api: Api, world: World, db: AsyncSession
+) -> None:
+    since = datetime.now(UTC).isoformat()
+    fields = {
+        "workspace_id": uuid.UUID(world.acme),
+        "project_id": uuid.UUID(world.general),
+        "kind": PageKind.DOC,
+        "level_rank": 0,
+    }
+    db.add_all([Page(title=f"Before {index}", **fields) for index in range(3)])
+    await db.commit()
+    _, credential = await api.token(world.editor)
+    async with connect(credential["token"]) as client:
+        options = {"project_id": world.general, "kinds": ["doc"]}
+        first = await ok(client, "recent_changes", since=since, limit=1, **options)
+        complete = await ok(client, "recent_changes", since=since, **options)
+        old_position = await db.scalar(select(func.max(Page.change_seq)))
+        await db.commit()
+
+        revisions = ["be6e6f13dae8", "9767ee78e747", "3f71d526a58c"]
+        for revision in revisions:
+            await run_migration(revision, downgrade=True)
+        for revision in reversed(revisions):
+            await run_migration(revision)
+
+        after = Page(title="After recreation", **fields)
+        db.add(after)
+        await db.commit()
+        await db.refresh(after)
+        assert 0 < after.change_seq <= old_position
+
+        for old_start in (
+            {"checkpoint": complete.data["checkpoint"]},
+            {"since": since, "cursor": first.data["next_cursor"]},
+        ):
+            result = await call(client, "recent_changes", **old_start, **options)
+            assert result.error["code"] == "request.invalid"
+            assert "Restart with since" in result.text
+
+        restarted = await ok(client, "recent_changes", since=since, **options)
+        assert restarted.data["changes"][0]["id"] == str(after.id)
+        resumed = await ok(
+            client, "recent_changes", checkpoint=restarted.data["checkpoint"], **options
+        )
+        assert resumed.data["changes"] == []

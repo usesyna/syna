@@ -1200,6 +1200,9 @@ class ReviewDecision(enum.StrEnum):
     REJECT = "reject"
 
 
+_UNSET_TITLE: Any = object()
+
+
 async def review_fact(
     session: AsyncSession,
     principal: Principal,
@@ -1207,7 +1210,7 @@ async def review_fact(
     decision: ReviewDecision,
     *,
     review_revision: str | None = None,
-    title: str | None = None,
+    title: str | None = _UNSET_TITLE,
     body: str | None = None,
     expected_updated_at: datetime | None = None,
 ) -> MemoryItem:
@@ -1225,7 +1228,11 @@ async def review_fact(
         raise ApiError(
             409, "memory.fact_changed", "The fact changed. Read it again before deciding."
         )
-    edits = {key: value for key, value in (("title", title), ("body", body)) if value is not None}
+    edits = {}
+    if title is not _UNSET_TITLE:
+        edits["title"] = title
+    if body is not None:
+        edits["body"] = body
     if decision is ReviewDecision.APPROVE and principal.token_id is not None:
         own_fact = fact.created_by_user_id == principal.user_id and (
             fact.created_by_token_id is not None

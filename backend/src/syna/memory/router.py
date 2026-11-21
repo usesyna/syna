@@ -489,8 +489,7 @@ async def review_memory_fact(
         item_id,
         payload.decision,
         review_revision=payload.review_revision,
-        title=payload.title,
-        body=payload.body,
+        **payload.model_dump(include={"title", "body"}, exclude_unset=True),
     )
     await session.commit()
     return MemoryItemOut.of(fact)
@@ -511,8 +510,7 @@ async def review_memory_facts(
                     decision.item_id,
                     decision.decision,
                     review_revision=decision.review_revision,
-                    title=decision.title,
-                    body=decision.body,
+                    **decision.model_dump(include={"title", "body"}, exclude_unset=True),
                 )
         except HTTPException as exc:
             results.append(

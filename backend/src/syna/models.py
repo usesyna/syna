@@ -12,12 +12,13 @@ domains.import_models()
 
 # Tables created by migrations from another library's schema (the job queue).
 EXTERNAL_TABLE_PREFIXES = ("procrastinate_",)
+MIGRATION_TABLES = {"fact_review_backfill", "fact_review_followup_backfill", "recent_changes_feed"}
 
 
 def include_name(name: str | None, type_: str, parent_names: dict) -> bool:
-    """Exclude the job queue and the rollback data owned by the fact repair migration."""
+    """Exclude the job queue and tables managed directly by migrations."""
     return not (
         type_ == "table"
         and name is not None
-        and (name == "fact_review_backfill" or name.startswith(EXTERNAL_TABLE_PREFIXES))
+        and (name in MIGRATION_TABLES or name.startswith(EXTERNAL_TABLE_PREFIXES))
     )

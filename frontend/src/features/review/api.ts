@@ -80,7 +80,7 @@ export async function sendDecision(entry: ReviewEntry, decision: Decision, edit?
           ...(decision === 'approve'
             ? { review_revision: edit ? edit.reviewRevision : entry.item.review_revision }
             : {}),
-          ...(edit ? { title: edit.title || undefined, body: edit.body } : {}),
+          ...(edit ? { title: edit.title, body: edit.body } : {}),
         },
       }),
     )

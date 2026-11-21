@@ -25,6 +25,28 @@ describe('isSafeToBulkApprove', () => {
 describe('approval requests', () => {
   afterEach(() => vi.unstubAllGlobals())
 
+  it('sends null when the reviewer clears a title', async () => {
+    const fact = entry([{}])
+    const fetch = vi.fn(async (request: Request) => {
+      expect(await request.json()).toEqual({
+        decision: 'approve',
+        review_revision: 'current',
+        title: null,
+        body: 'Statement',
+      })
+      return Response.json({})
+    })
+    vi.stubGlobal('fetch', fetch)
+
+    await sendDecision(fact, 'approve', {
+      title: null,
+      body: 'Statement',
+      reviewRevision: 'current',
+    })
+
+    expect(fetch).toHaveBeenCalledOnce()
+  })
+
   it('sends the revision the edit was based on and each bulk entry’s revision', async () => {
     const sent: unknown[] = []
     vi.stubGlobal('fetch', async (request: Request) => {

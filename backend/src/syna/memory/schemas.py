@@ -480,7 +480,9 @@ class ReviewRequest(BaseModel):
     review_revision: str | None = Field(
         default=None, description="Required for approval. Use the revision you reviewed."
     )
-    title: Title | None = Field(default=None, description="Correct the title before deciding.")
+    title: Title | None = Field(
+        default=None, description="Correct the title before deciding. Use null to clear it."
+    )
     body: Body | None = Field(default=None, description="Correct the text before deciding.")
 
 

@@ -17852,7 +17852,7 @@ export interface components {
       review_revision?: string | null
       /**
        * Title
-       * @description Correct the title before deciding.
+       * @description Correct the title before deciding. Use null to clear it.
        */
       title?: string | null
     }
@@ -17931,7 +17931,7 @@ export interface components {
       review_revision?: string | null
       /**
        * Title
-       * @description Correct the title before deciding.
+       * @description Correct the title before deciding. Use null to clear it.
        */
       title?: string | null
     }

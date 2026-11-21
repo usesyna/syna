@@ -1325,6 +1325,46 @@ async def test_batch_decisions_succeed_or_fail_one_by_one(db: AsyncSession, worl
     assert too_many.status_code == 422
 
 
+@pytest.mark.parametrize("batch", [False, True], ids=["single", "batch"])
+async def test_approval_distinguishes_a_cleared_title_from_an_omitted_title(
+    api: Api, db: AsyncSession, world: World, batch: bool
+) -> None:
+    await queue_reviews(world, world.general)
+    token_client, _ = await api.token(world.editor)
+
+    async def approve(client: AsyncClient, item: MemoryItem, **edit):
+        decision = {"decision": "approve", "review_revision": item.review_revision, **edit}
+        if batch:
+            return await client.post(
+                "/memory/review/decisions",
+                json={"decisions": [{"item_id": str(item.id), **decision}]},
+            )
+        return await client.post(f"/memory/items/{item.id}/review", json=decision)
+
+    clear, keep = [
+        await extracted(
+            db, "Reviewed text", project_id=uuid.UUID(world.general), level_rank=0, title="Title"
+        )
+        for _ in range(2)
+    ]
+    denied = await approve(token_client, clear, title=None)
+    if batch:
+        [result] = denied.json()["results"]
+        assert not result["ok"]
+    else:
+        assert denied.status_code == 403
+        assert denied.json()["code"] == "fact.self_review"
+
+    for item, edit, expected_title in [(clear, {"title": None}, None), (keep, {}, "Title")]:
+        response = await approve(world.admin.client, item, **edit)
+        assert response.status_code == 200, response.text
+        if batch:
+            [result] = response.json()["results"]
+            assert result["ok"], result["error"]
+        published = await get(world.viewer, item.id)
+        assert (published["review_status"], published["title"]) == ("approved", expected_title)
+
+
 @pytest.mark.parametrize(("batch", "field"), [(False, "body"), (True, "title")])
 async def test_approval_checks_the_reviewed_text_after_locking(
     db: AsyncSession, world: World, batch: bool, field: str

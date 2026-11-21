@@ -25,6 +25,7 @@ from pycrdt import Doc
 from pydantic import AfterValidator, AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints
 from pydantic_core import to_json
 from sqlalchemy import Select, event, func, or_, select, tuple_
+from sqlalchemy import text as sql_text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import crypto, events, permissions
@@ -1338,30 +1339,44 @@ class RecentChanges(Arguments):
     )
 
 
-def _encode_changes_checkpoint(position: int) -> str:
-    return crypto.encrypt(f"recent-changes:{position:020d}")
+def _encode_changes_checkpoint(generation: str, position: int) -> str:
+    return crypto.encrypt(f"recent-changes:{generation}:{position:020d}")
 
 
-def _decode_changes_checkpoint(checkpoint: str) -> int:
+def _restart_changes() -> ToolError:
+    return ToolError(
+        "request.invalid",
+        "The recent changes cursor or checkpoint is invalid for this feed. Restart with since "
+        "and omit the cursor and checkpoint.",
+    )
+
+
+def _decode_changes_checkpoint(checkpoint: str, generation: str) -> int:
     try:
-        kind, _, position = crypto.decrypt(checkpoint).partition(":")
-        if kind == "recent-changes" and position.isascii() and position.isdecimal():
+        kind, _, payload = crypto.decrypt(checkpoint).partition(":")
+        saved_generation, _, position = payload.partition(":")
+        if (
+            kind == "recent-changes"
+            and saved_generation == generation
+            and position.isascii()
+            and position.isdecimal()
+        ):
             return int(position)
     except crypto.DecryptionError:
         pass
-    raise ToolError("request.invalid", "The recent changes checkpoint is invalid.")
+    raise _restart_changes()
 
 
-def _changes_position(cursor: str) -> tuple[datetime, uuid.UUID, str | None]:
+def _changes_position(cursor: str) -> tuple[datetime, uuid.UUID, str]:
     try:
         timestamp, _, rest = cursor.partition("|")
         entry_id, _, checkpoint = rest.partition("|")
         updated_at = datetime.fromisoformat(timestamp)
-        if updated_at.tzinfo is None:
+        if updated_at.tzinfo is None or not checkpoint:
             raise ValueError
-        return updated_at, uuid.UUID(entry_id), checkpoint or None
+        return updated_at, uuid.UUID(entry_id), checkpoint
     except ValueError:
-        raise ToolError("request.invalid", "The recent changes cursor is invalid.") from None
+        raise _restart_changes() from None
 
 
 def _changes_page_info(
@@ -1477,11 +1492,18 @@ async def recent_changes(call: Call, args: RecentChanges) -> Outcome:
         await permissions.require_project_access(call.session, call.principal, args.project_id)
     if args.workspace_id is not None:
         await permissions.require_workspace_access(call.session, call.principal, args.workspace_id)
-    after = _decode_changes_checkpoint(args.checkpoint) if args.checkpoint is not None else 0
+    generation = (
+        await call.session.execute(sql_text("SELECT generation FROM recent_changes_feed"))
+    ).scalar_one()
+    after = (
+        _decode_changes_checkpoint(args.checkpoint, generation)
+        if args.checkpoint is not None
+        else 0
+    )
     position = _changes_position(args.cursor) if args.cursor is not None else None
-    if position is not None and position[2] is not None:
+    if position is not None:
         checkpoint = position[2]
-        through = _decode_changes_checkpoint(checkpoint)
+        through = _decode_changes_checkpoint(checkpoint, generation)
     else:
         # Read the watermark in one snapshot. The sequence itself can be ahead
         # of this snapshot when a writer is still committing.
@@ -1498,7 +1520,7 @@ async def recent_changes(call: Call, args: RecentChanges) -> Outcome:
                 )
             )
         ).scalar_one()
-        checkpoint = _encode_changes_checkpoint(through)
+        checkpoint = _encode_changes_checkpoint(generation, through)
     entries: list[ChangeEntry] = []
 
     async def append_changes(stmt: Select, model: type[ChangeEntry]) -> None:
