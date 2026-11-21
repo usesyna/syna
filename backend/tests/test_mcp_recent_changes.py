@@ -6,6 +6,7 @@ from pydantic_core import to_json
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.pages.models import Page, PageKind
+from syna.workspaces.models import Project, Workspace
 
 from .conftest import Api, World
 from .database_support import create_database, create_row
@@ -91,6 +92,54 @@ async def test_recent_changes_compact_response_fits_client_budget(
     assert len(last.data["changes"]) == 1
     assert last.data["changes"][0]["title"] == "Release planning item 000"
     assert last.data["more"] is False
+
+
+async def test_recent_changes_budgets_escaped_names_titles_and_cursor(
+    api: Api, world: World, db: AsyncSession
+) -> None:
+    since = datetime.now(UTC).replace(microsecond=1) + timedelta(seconds=1)
+    workspace_id, project_id = uuid.UUID(world.acme), uuid.UUID(world.general)
+    workspace = await db.get(Workspace, workspace_id)
+    project = await db.get(Project, project_id)
+    assert workspace is not None
+    assert project is not None
+    workspace.name = project.name = '"' * 120
+    pages = [
+        Page(
+            id=uuid.uuid4(),
+            workspace_id=workspace_id,
+            project_id=project_id,
+            kind=PageKind.DOC,
+            level_rank=10,
+            title='"' * length,
+            created_at=since,
+            updated_at=since + timedelta(microseconds=8 - index),
+        )
+        for index, length in enumerate([255] * 6 + [121, 255])
+    ]
+    db.add_all(pages)
+    await db.commit()
+
+    _, credential = await api.token(world.editor)
+    options = {"since": since.isoformat(), "project_id": world.general, "limit": 7, "compact": True}
+    async with connect(credential["token"]) as client:
+        first = await ok(client, "recent_changes", **options)
+        assert _compact_size(first) <= 14_000
+        payload = _compact_text(first)
+        assert payload["changes"] == first.data["changes"]
+        assert len(payload["changes"]) == 6
+        assert payload["more"] is True
+        cursor = payload["next_cursor"]
+        assert cursor == first.data["next_cursor"]
+        assert cursor.split("|")[1] == payload["changes"][-1][0]
+        last = await ok(client, "recent_changes", **options, cursor=cursor)
+
+    assert _compact_size(last) <= 14_000
+    assert _compact_text(last)["more"] is False
+    assert "next_cursor" not in last.data
+    assert [row[0] for row in payload["changes"] + last.data["changes"]] == [
+        str(page.id) for page in pages
+    ]
 
 
 async def test_recent_changes_drains_truncated_pages_with_tied_timestamps(

@@ -157,11 +157,7 @@ async def list_tools(
 
 
 def _result(outcome: tools.Outcome) -> CallToolResult:
-    """A tool's result, labelled untrusted: what is stored in Syna is data, whoever wrote it."""
-    return CallToolResult(
-        content=[TextContent(type="text", text=f"{content.UNTRUSTED_PREFACE}\n\n{outcome.text}")],
-        structured_content={**outcome.data, "untrusted_content": True},
-    )
+    return content.tool_result(outcome.data, outcome.text)
 
 
 def _error(code: str, message: str, params: dict[str, Any] | None = None) -> CallToolResult:

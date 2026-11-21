@@ -1287,7 +1287,7 @@ async def find_related(call: Call, args: FindRelated) -> Outcome:
 
 
 _COMPACT_CHANGES_LIMIT = 100
-_COMPACT_CHANGES_BUDGET = 13_000
+_COMPACT_CHANGES_BUDGET = 14_000
 _CHANGES_CONTINUATION = (
     "More changes match. Pass 'next_cursor' as 'cursor' with the same 'since' and filters. "
     "Drain all pages before advancing 'since'."
@@ -1346,9 +1346,26 @@ def _compact_changes(
     project_indices: dict[uuid.UUID, int] = {}
     changes: list[list[Any]] = []
     places: dict[str, list[tuple[uuid.UUID, str]]] = {"workspaces": [], "projects": []}
-    # Count both representations of the rows and places, including escaping the text as JSON.
-    # The remaining space is for fixed metadata, the cursor and the MCP envelope.
-    size = 0
+
+    def page_outcome(has_more: bool) -> Outcome:
+        data = {
+            "columns": ["id", "kind", "title", "updated_at", "change", "workspace", "project"],
+            "places": places,
+            "changes": changes,
+            **_changes_page_info(entries, len(changes), has_more),
+        }
+        text = "Nothing changed that you can read."
+        if changes:
+            text = (
+                f"{len(changes)} changes since {since.isoformat()}. "
+                "The workspace and project columns are zero-based indices into the corresponding "
+                "lists of [id, name] pairs in places."
+            )
+            if has_more:
+                text += f" {_CHANGES_CONTINUATION}"
+            text += f"\n\n```json\n{to_json(data).decode()}\n```"
+        return Outcome(data, text)
+
     for entry in entries:
         workspace_id, project_id = entry.workspace_id, entry.project_id
         workspace_index = workspace_indices.get(workspace_id, len(workspace_indices))
@@ -1368,42 +1385,27 @@ def _compact_changes(
         ]
         new_workspace = workspace_id not in workspace_indices
         new_project = project_id not in project_indices
-        workspace = (workspace_id, names.workspaces[workspace_id])
-        project = (project_id, names.projects[project_id])
-        values = [row]
         if new_workspace:
-            values.append(list(workspace))
+            places["workspaces"].append((workspace_id, names.workspaces[workspace_id]))
         if new_project:
-            values.append(list(project))
-        serialized = to_json(values)
-        size += len(serialized) + len(to_json(serialized.decode()))
+            places["projects"].append((project_id, names.projects[project_id]))
+        changes.append(row)
+        candidate = page_outcome(more or len(changes) < len(entries))
+        result = content.tool_result(candidate.data, candidate.text)
+        # Match the SDK's HTTP serialization of the tool result.
+        size = len(result.model_dump_json(by_alias=True, exclude_unset=True).encode())
         if size > _COMPACT_CHANGES_BUDGET:
-            more = True
-            break
+            changes.pop()
+            if new_workspace:
+                places["workspaces"].pop()
+            if new_project:
+                places["projects"].pop()
+            return page_outcome(True)
         if new_workspace:
             workspace_indices[workspace_id] = workspace_index
-            places["workspaces"].append(workspace)
         if new_project:
             project_indices[project_id] = project_index
-            places["projects"].append(project)
-        changes.append(row)
-    data = {
-        "columns": ["id", "kind", "title", "updated_at", "change", "workspace", "project"],
-        "places": places,
-        "changes": changes,
-        **_changes_page_info(entries, len(changes), more),
-    }
-    text = "Nothing changed that you can read."
-    if changes:
-        text = (
-            f"{len(changes)} changes since {since.isoformat()}. "
-            "The workspace and project columns are zero-based indices into the corresponding "
-            "lists of [id, name] pairs in places."
-        )
-        if more:
-            text += f" {_CHANGES_CONTINUATION}"
-        text += f"\n\n```json\n{to_json(data).decode()}\n```"
-    return Outcome(data, text)
+    return page_outcome(more)
 
 
 @tool(

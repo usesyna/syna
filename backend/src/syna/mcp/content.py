@@ -16,6 +16,8 @@ import re
 import uuid
 from typing import Any
 
+from mcp.types import CallToolResult, TextContent
+
 from syna.config import get_settings
 from syna.pages import document
 from syna.pages.markdown import markdown_to_page_content, page_content_to_markdown, safe_link
@@ -37,6 +39,13 @@ _REFERENCE_NODES = {
 # Not resources of the server: these addresses only stand for the blocks of a page.
 _WHITEBOARD_ADDRESS = re.compile(r"syna://whiteboard/([0-9a-fA-F-]{36})")
 _DATABASE_ADDRESS = re.compile(r"syna://database/([0-9a-fA-F-]{36})(?:/views/([0-9a-fA-F-]{36}))?")
+
+
+def tool_result(data: Json, text: str) -> CallToolResult:
+    return CallToolResult(
+        content=[TextContent(type="text", text=f"{UNTRUSTED_PREFACE}\n\n{text}")],
+        structured_content={**data, "untrusted_content": True},
+    )
 
 
 def memory_uri(item_id: uuid.UUID) -> str:
