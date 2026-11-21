@@ -1,13 +1,49 @@
 """Durable inputs of a content write. The writer holds the input grants until commit."""
 
+import itertools
 import uuid
 from collections.abc import Collection
 
-from sqlalchemy import Select, select
+from sqlalchemy import Select, delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.errors import ApiError
 from syna.pages.models import ContentDependency, Page
+
+
+async def inherited_inputs(session, target_ids, placement):
+    from syna.ask.provenance import LOOKUP_BATCH, Provenance
+    from syna.automations.models import AutomationPageBlock
+
+    inherited = set()
+    for batch in itertools.batched(target_ids, LOOKUP_BATCH):
+        bindings = select(AutomationPageBlock.id).where(AutomationPageBlock.page_id.in_(batch))
+        records = await session.scalars(
+            select(ContentDependency).where(
+                ContentDependency.target_id.in_(batch)
+                | (
+                    (ContentDependency.target_kind == "living_block")
+                    & ContentDependency.target_id.in_(bindings)
+                )
+            )
+        )
+        for dep in records:
+            inherited.update(dep.source_ids)
+            for source in Provenance.load(dep.provenance).sources.values():
+                placement.note(source)
+    return inherited
+
+
+async def replace_block(session, binding, inputs):
+    if session.info.get("legacy_page_sources"):
+        return
+    await session.execute(
+        delete(ContentDependency).where(
+            ContentDependency.target_kind == "living_block",
+            ContentDependency.target_id == binding.id,
+        )
+    )
+    await record(session, binding.workspace_id, "living_block", binding.id, inputs)
 
 
 async def record(
@@ -19,13 +55,7 @@ async def record(
     if not inputs:
         return
     placement = Provenance.load(provenance)
-    inherited = await session.scalars(
-        select(ContentDependency).where(ContentDependency.target_id.in_(inputs))
-    )
-    for dep in inherited:
-        inputs.update(dep.source_ids)
-        for source in Provenance.load(dep.provenance).sources.values():
-            placement.note(source)
+    inputs.update(await inherited_inputs(session, inputs, placement))
     inputs.discard(target_id)
     dep = ContentDependency(
         workspace_id=workspace_id,

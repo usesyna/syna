@@ -1130,24 +1130,33 @@ async def list_living_blocks(
     found = await pages.get_page(session, principal, page_id)
     rows = (
         await session.execute(
-            select(AutomationPageBlock, AutomationRule)
+            pages.visible_pages(principal)
+            .with_only_columns(AutomationPageBlock, AutomationRule, Page.state)
+            .join(AutomationPageBlock, AutomationPageBlock.page_id == Page.id)
             .join(AutomationRule, AutomationRule.id == AutomationPageBlock.rule_id)
-            .where(AutomationPageBlock.page_id == found.page.id)
+            .where(Page.id == page_id)
             .order_by(AutomationPageBlock.created_at)
         )
     ).all()
     ready = await model_configured(session, found.page.workspace_id)
-    states = await living.block_states(session, found.page.id)
+    states = (
+        living.block_states(
+            rows[0].state,
+            {row.AutomationPageBlock.rule_id: row.AutomationPageBlock.state for row in rows},
+        )
+        if rows
+        else {}
+    )
     hidden = set(await session.scalars(derived.hidden_rules(page_id)))
     cited = {
         source
-        for binding, _ in rows
+        for binding, _, _ in rows
         if binding.suspended_content is None and binding.rule_id not in hidden
         for source in binding.source_ids
     }
     references = await resolve_references(session, principal, cited)
     blocks = []
-    for binding, rule in rows:
+    for binding, rule, _ in rows:
         sources = []
         for source in (
             binding.source_ids
@@ -1217,6 +1226,7 @@ async def _keep_detached_inputs(session, principal, binding):
         inputs,
         provenance=marked(placement, await private_projects(session, principal.user_id)).dump(),
     )
+    await dependencies.replace_block(session, binding, ())
     await session.flush()
 
 

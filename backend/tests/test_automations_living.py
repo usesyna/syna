@@ -1749,3 +1749,35 @@ async def test_generated_block_export_and_detachment_keep_source_restrictions(
     )
     assert raised.status_code == 200, raised.text
     assert (await world.editor.client.get(f"/pages/{page['id']}/content")).status_code == 404
+
+
+async def test_project_privatization_withdraws_block_and_verified_mirror_fact(
+    api, world, model, db
+):
+    from syna.pages.models import ContentDependency
+
+    await only_defaults(world.acme)
+    project = await api.create_project(world.owner, world.acme, "Suppliers")
+    source = await note(db, world.owner, project["id"], "Supplier", f"{INSTRUCTION}: supplier")
+    page = await create(world.owner, world.general, "Risks")
+    await add_block(world.owner, page)
+    await run_due()
+    mirror = await db.scalar(select(MemoryItem).where(MemoryItem.external_id == page["id"]))
+    assert "on track" in mirror.body
+    assert await db.scalar(
+        select(ContentDependency.id).where(
+            ContentDependency.target_kind == "living_block",
+            ContentDependency.source_ids.contains([source.id]),
+        )
+    )
+    fact = await memory_service.create_fact(
+        db, world.owner.principal, body="Everything is on track.", evidence_ids=[mirror.id]
+    )
+    await memory_service.set_verified(db, world.owner.principal, fact.id, True)
+    await db.commit()
+    narrowed = await world.owner.client.patch(
+        f"/projects/{project['id']}", json={"visibility": "private"}
+    )
+    assert narrowed.status_code == 200, narrowed.text
+    assert "on track" not in json.dumps(await content(world.editor, page))
+    assert (await world.editor.client.get(f"/memory/items/{fact.id}")).status_code == 404

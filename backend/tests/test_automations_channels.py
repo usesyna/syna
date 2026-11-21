@@ -105,7 +105,8 @@ async def test_a_digest_in_a_channel_carries_only_what_its_readers_can_read(
         trigger={"type": "manual"},
         action={"type": "digest", "target": "channel", "conversation_id": channel["id"]},
     )
-    visible = await note(db, world.editor, world.general, "Roadmap", "Q3.", level_rank=0)
+    project = await api.create_project(world.owner, world.acme, "Plans")
+    visible = await note(db, world.editor, project["id"], "Roadmap", "Q3.", level_rank=0)
     await note(db, world.owner, world.general, "Layoffs", "Plan.", level_rank=30)
     await note(db, world.owner, world.secret, "Acquisition", "Target.", level_rank=0)
     assert (await world.admin.client.post(f"/automation-rules/{rule['id']}/run")).is_success
@@ -116,6 +117,32 @@ async def test_a_digest_in_a_channel_carries_only_what_its_readers_can_read(
     assert f"[[memory:{visible.id}]]" in message.body
     assert "Layoffs" not in message.body
     assert "Acquisition" not in message.body
+
+    from alembic.config import Config
+    from alembic.script import ScriptDirectory
+    from sqlalchemy import delete
+
+    from syna.pages.models import ContentDependency
+
+    dep = await db.scalar(
+        select(ContentDependency).where(ContentDependency.target_id == message.id)
+    )
+    assert visible.id in dep.source_ids
+    await db.execute(delete(ContentDependency).where(ContentDependency.id == dep.id))
+    migration = ScriptDirectory.from_config(Config("alembic.ini")).get_revision("547263946591")
+    await migration.module._recover(await db.connection())
+    await db.commit()
+    dep = await db.scalar(
+        select(ContentDependency).where(ContentDependency.target_id == message.id)
+    )
+    assert visible.id in dep.source_ids
+    narrowed = await world.owner.client.patch(
+        f"/projects/{project['id']}", json={"visibility": "private"}
+    )
+    assert narrowed.status_code == 200
+    await db.refresh(message)
+    assert message.body == ""
+    assert message.deleted_at is not None
 
     # A guest reads the channel and nothing of the memory: the next digest is not posted.
     await invite_guest(api, world.owner, world.acme, "gina@partner.example.com", channel)

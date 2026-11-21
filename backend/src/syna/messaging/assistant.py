@@ -442,12 +442,32 @@ async def _answer_active(request_id: uuid.UUID) -> None:
         # What the responder wrote (the usage ledger) is kept; its locks are released.
         await session.commit()
         conversation = await session.get_one(Conversation, conversation_id)
+        if outcome == "answered":
+            from syna.memory.models import MemoryItem
+            from syna.workspaces.models import Project
+
+            projects = select(MemoryItem.project_id).where(MemoryItem.id.in_(item_ids))
+            await session.execute(
+                select(Project.id)
+                .where(Project.id.in_(projects))
+                .order_by(Project.id)
+                .with_for_update(read=True)
+            )
+            await session.execute(
+                select(MemoryItem.id)
+                .where(MemoryItem.id.in_(item_ids))
+                .order_by(MemoryItem.id)
+                .with_for_update(read=True)
+            )
+            await session.refresh(message, with_for_update=True)
         # Right before posting, under a lock that adding a member waits for: the readers
         # of now must all read every item the answer was written from.
         await session.refresh(conversation, with_for_update=True)
         reader_ids = await readers_now(session, conversation)
-        if outcome == "answered" and not set(item_ids) <= await messages.readable_by_everyone(
-            session, conversation, item_ids, reader_ids
+        if outcome == "answered" and (
+            message.deleted_at is not None
+            or not set(item_ids)
+            <= await messages.readable_by_everyone(session, conversation, item_ids, reader_ids)
         ):
             outcome, body, answer_rank, item_ids = (
                 "sources_changed",
@@ -473,6 +493,12 @@ async def _answer_active(request_id: uuid.UUID) -> None:
             author_kind=AuthorKind.ASSISTANT,
             readers=reader_ids,
         )
+        if outcome == "answered":
+            from syna.pages import dependencies
+
+            await dependencies.record(
+                session, conversation.workspace_id, "message", reply.id, [message.id, *item_ids]
+            )
         await _finish(session, request, conversation, outcome, reply)
         await session.commit()
 

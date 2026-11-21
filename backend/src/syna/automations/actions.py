@@ -66,6 +66,7 @@ from syna.messaging import hooks as conversation_hooks
 from syna.messaging.models import RULE_SOURCE_PREFIX, Conversation, ConversationKind
 from syna.messaging.references import literal
 from syna.notifications import registry
+from syna.pages import dependencies
 from syna.pages import service as pages
 from syna.pages.models import Page, PageKind
 from syna.permissions import Principal, Role
@@ -704,7 +705,7 @@ async def notify(
                     audit=False,
                 )
             if channel is not None:
-                await _post(ctx, channel, f"[[memory:{item.id}]]")
+                await _post(ctx, channel, f"[[memory:{item.id}]]", input_ids=[item.id])
     ctx.written += 1
     return recipients
 
@@ -800,13 +801,16 @@ async def _post(
 ) -> None:
     """Post as the rule: an integration message, which the memory leaves out."""
     try:
-        await conversation_hooks.post_integration_message(
+        message = await conversation_hooks.post_integration_message(
             ctx.session,
             channel,
             name=ctx.rule.name,
             body=body,
             source=f"{RULE_SOURCE_PREFIX}{ctx.rule.id}",
             input_ids=input_ids,
+        )
+        await dependencies.record(
+            ctx.session, channel.workspace_id, "message", message.id, input_ids or ()
         )
     except ApiError as refused:
         raise ActionFailed(f"The message could not be posted: {refused.detail}") from None
@@ -1197,14 +1201,25 @@ async def _record_write(
     )
     sources = list(dict.fromkeys(source for _, cited in statements for source in cited))
     digest = living.content_hash(statements, status)
+
+    async def record(session, version):
+        stored = await session.get_one(AutomationPageBlock, binding.id, with_for_update=True)
+        stored.source_ids = sources
+        stored.input_ids = await derived.all_inputs(session, [*inputs, *sources])
+        stored.content_hash = digest
+        stored.generated_at = datetime.now(UTC)
+        await dependencies.replace_block(session, stored, stored.input_ids)
+
     outcome = await living.write_block(
-        binding.page_id, ctx.rule.id, blocks=blocks, sources=sources, status=status, digest=digest
+        binding.page_id,
+        ctx.rule.id,
+        blocks=blocks,
+        sources=sources,
+        status=status,
+        digest=digest,
+        record=record,
     )
     if outcome == "written":
-        binding.source_ids = sources
-        binding.input_ids = await derived.all_inputs(ctx.session, [*inputs, *sources])
-        binding.content_hash = digest
-        binding.generated_at = datetime.now(UTC)
         ctx.written += 1
     # Ends the lock on the page's project.
     await ctx.session.commit()
@@ -1231,6 +1246,7 @@ async def _record_pending(
     pending = await derived.all_inputs(ctx.session, [*binding.input_ids, *inputs])
     if pending != list(binding.input_ids):
         binding.input_ids = pending
+        await dependencies.replace_block(ctx.session, binding, pending)
     await ctx.session.commit()
 
 

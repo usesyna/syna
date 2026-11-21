@@ -490,8 +490,7 @@ async def test_an_answer_is_withheld_from_a_reader_who_cannot_read_every_source(
 
     # Once the source is in the trash, the asker no longer reads the answer either.
     assert (await world.admin.client.delete(f"/memory/items/{secret_id}")).status_code == 204
-    [replied] = await thread(world.admin.client, question)
-    assert is_withheld(replied)
+    assert await thread(world.admin.client, question) == []
     notified = (await world.admin.client.get("/notifications")).json()["items"]
     assert "Tuesday" not in str(notified)
 

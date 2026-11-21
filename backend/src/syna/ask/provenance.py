@@ -62,7 +62,7 @@ from syna.memory.models import MemoryItem
 from syna.messaging import access as conversation_access
 from syna.messaging.assistant import reader_principals
 from syna.messaging.mirror import _placement as memory_placement
-from syna.messaging.models import Conversation, ConversationKind
+from syna.messaging.models import Conversation, ConversationKind, Message
 from syna.pages import service as pages
 from syna.pages.models import Page
 from syna.permissions import Principal
@@ -107,12 +107,13 @@ class SourceKind(enum.StrEnum):
     PAGE = "page"
     WHITEBOARD = "whiteboard"
     CONVERSATION = "conversation"
+    MESSAGE = "message"
     # A file of a project, named by a database: its name, type and size are given.
     ATTACHMENT = "attachment"
 
 
 type SourceKey = tuple[SourceKind, uuid.UUID]
-type ContentRow = MemoryItem | Page | Whiteboard | Conversation | Attachment
+type ContentRow = MemoryItem | Page | Whiteboard | Conversation | Attachment | Source
 
 
 @dataclass(frozen=True, slots=True)
@@ -131,6 +132,8 @@ class Source:
     # content of a private project may, even once the project is opened to the workspace.
     project_private: bool = field(default=False, compare=False)
 
+    conversation_id: uuid.UUID | None = None
+
     @property
     def key(self) -> SourceKey:
         return self.kind, self.id
@@ -139,6 +142,8 @@ class Source:
 def source_of(row: ContentRow) -> Source:
     """The source a loaded row stands for, as the row is."""
     match row:
+        case Source():
+            return row
         case MemoryItem():
             return Source(
                 SourceKind.ITEM,
@@ -230,6 +235,11 @@ class Provenance:
                 "level_rank": source.level_rank,
                 "audience_id": _text(source.audience_id),
                 "project_private": source.project_private,
+                **(
+                    {"conversation_id": str(source.conversation_id)}
+                    if source.conversation_id
+                    else {}
+                ),
             }
             for source in self.sources.values()
         ]
@@ -247,6 +257,7 @@ class Provenance:
                     entry["level_rank"],
                     _uuid(entry["audience_id"]),
                     entry.get("project_private", False),
+                    _uuid(entry.get("conversation_id")),
                 )
             )
         return provenance
@@ -480,7 +491,12 @@ async def _check_channel(
     if wider:
         return Refusal("project", _keys(wider))
     # Guests read the channel and nothing else.
-    others = [source for source in sources if source.key != (SourceKind.CONVERSATION, channel.id)]
+    others = [
+        source
+        for source in sources
+        if source.key != (SourceKind.CONVERSATION, channel.id)
+        and source.conversation_id != channel.id
+    ]
     if others and await channel_has_guests(session, channel):
         return Refusal("readers", _keys(others))
     items = [source for source in sources if source.kind is SourceKind.ITEM]
@@ -516,8 +532,10 @@ async def _check_direct(
     for source in shared:
         if source.kind is SourceKind.ITEM:
             continue
-        if source.kind is SourceKind.CONVERSATION:
-            channel = await session.get(Conversation, source.id, populate_existing=True)
+        if source.kind in (SourceKind.CONVERSATION, SourceKind.MESSAGE):
+            channel = await session.get(
+                Conversation, source.conversation_id or source.id, populate_existing=True
+            )
             reads = (
                 set()
                 if channel is None
@@ -610,6 +628,23 @@ async def _readable_batch(
             .execution_options(populate_existing=True)
         )
         rows += [row.Whiteboard for row in found]
+    if ids.get(SourceKind.MESSAGE):
+        messages = await session.execute(
+            conversation_access.readable_conversations(principal)
+            .join(Message, Message.conversation_id == Conversation.id)
+            .with_only_columns(Message.id, Conversation)
+            .where(Message.id.in_(ids[SourceKind.MESSAGE]), Message.deleted_at.is_(None))
+            .execution_options(populate_existing=True)
+        )
+        for message_id, conversation in messages:
+            rows.append(
+                dataclasses.replace(
+                    source_of(conversation),
+                    kind=SourceKind.MESSAGE,
+                    id=message_id,
+                    conversation_id=conversation.id,
+                )
+            )
     if ids.get(SourceKind.CONVERSATION):
         found = await session.execute(
             conversation_access.readable_conversations(principal)
@@ -712,7 +747,7 @@ async def within_ceiling(
             continue
         level = source.level_rank
         if source.project_id is None:
-            level = await _direct_level(session, source.id)
+            level = await _direct_level(session, source.conversation_id or source.id)
         if level is None:
             continue
         own, answering = ceilings[source.workspace_id], ceilings[workspace_id]

@@ -23,8 +23,7 @@ from syna.automations.models import AutomationPageBlock
 from syna.automations.origin import rule_writes
 from syna.db import SessionLocal
 from syna.pages import document
-from syna.pages.models import Page
-from syna.pages.realtime import DocumentTooLarge, PageGone, document_guards, rooms
+from syna.pages.realtime import DocumentTooLarge, PageGone, Record, document_guards, rooms
 
 type Json = dict[str, Any]
 
@@ -187,14 +186,13 @@ async def _record_state(page_id: uuid.UUID, rule_id: uuid.UUID, state: str) -> N
         await session.commit()
 
 
-async def block_states(session: AsyncSession, page_id: uuid.UUID) -> dict[uuid.UUID, str]:
+def block_states(state: bytes | None, recorded: dict[uuid.UUID, str]) -> dict[uuid.UUID, str]:
     """The state of each living block in the stored document of a page, by rule.
 
     The server's record of it (``AutomationPageBlock.state``), never what the
     document says: people who edit the page can write in the document.
     """
-    doc = document.load(await session.scalar(select(Page.state).where(Page.id == page_id)))
-    recorded = await _recorded_states(session, page_id)
+    doc = document.load(state)
     states = {}
     for block in document.living_block_elements(doc):
         rule_id = _rule_of(block)
@@ -333,7 +331,7 @@ def _detach(doc: Doc, rule_id: uuid.UUID) -> bool:
 # --- Writing through the room -----------------------------------------------
 
 
-async def _write(page_id: uuid.UUID, change: Any) -> Any:
+async def _write(page_id: uuid.UUID, change: Any, *, record: Record | None = None) -> Any:
     """Apply ``change(doc)`` to the page through its room and store it; returns its result.
 
     Through ``rooms.write``: edits waiting in the room are stored first, as their
@@ -348,7 +346,7 @@ async def _write(page_id: uuid.UUID, change: Any) -> Any:
         return outcome not in (False, None, "missing", "unchanged")
 
     try:
-        await rooms.write(page_id, apply, store_context=rule_writes)
+        await rooms.write(page_id, apply, store_context=rule_writes, record=record)
     except PageGone:
         return "gone"
     except DocumentTooLarge:
@@ -396,6 +394,7 @@ async def write_block(
     sources: list[uuid.UUID],
     status: str,
     digest: str,
+    record: Record | None = None,
 ) -> WriteOutcome:
     """Replace the content of the rule's block; nothing is written when it is unchanged."""
 
@@ -414,7 +413,7 @@ async def write_block(
         return "written"
 
     await _record_state(page_id, rule_id, status)
-    outcome = await _write(page_id, change)
+    outcome = await _write(page_id, change, record=record)
     if outcome == "too_large":
         # What it shows is from before.
         await _record_state(page_id, rule_id, "failed")

@@ -386,7 +386,11 @@ async def _detach_derived_facts(
     for fact in await _derived_facts(session, source_ids):
         if fact.id in source_ids:
             continue
-        if fact.id in restricted or (fact.origin is FactOrigin.AUTO and not fact.verified):
+        if (
+            reason == "source_withdrawn"
+            or fact.id in restricted
+            or (fact.origin is FactOrigin.AUTO and not fact.verified)
+        ):
             doomed.append(fact.id)
         else:
             fact.evidence_lost = True
@@ -408,7 +412,9 @@ async def _purge(session: AsyncSession, item_ids: Collection[uuid.UUID], reason:
     item_ids = set(item_ids)
     if not item_ids:
         return 0
-    facts = await _detach_derived_facts(session, item_ids, "evidence_purged")
+    facts = await _detach_derived_facts(
+        session, item_ids, reason if reason == "source_withdrawn" else "evidence_purged"
+    )
     return facts + await _delete(session, item_ids, reason)
 
 
@@ -727,6 +733,7 @@ async def delete_source_item(
     external_id: str,
     purge: bool = False,
     prefix: bool = False,
+    reason: str = "source_deleted",
 ) -> int:
     """The source deleted an item: remove it with its descendants (by parent).
 
@@ -758,7 +765,7 @@ async def delete_source_item(
         return 0
     item_ids = [*roots, *await _descendant_ids(session, roots)]
     if purge:
-        return await _purge(session, item_ids, "source_deleted")
+        return await _purge(session, item_ids, reason)
     return await _trash(session, item_ids, TrashReason.SOURCE)
 
 
@@ -1720,7 +1727,7 @@ async def mirror_page(
 
 
 async def remove_page_mirror(
-    session: AsyncSession, page_id: uuid.UUID, *, purge: bool = False
+    session: AsyncSession, page_id: uuid.UUID, *, purge: bool = False, reason: str = "page_removed"
 ) -> bool:
     """Take the mirror of a page out of the memory. False when the page has none.
 
@@ -1732,7 +1739,7 @@ async def remove_page_mirror(
     if mirror is None:
         return False
     if purge:
-        await _purge(session, [mirror.id], "page_removed")
+        await _purge(session, [mirror.id], reason)
     else:
         await _trash(session, [mirror.id], TrashReason.SOURCE)
     return True

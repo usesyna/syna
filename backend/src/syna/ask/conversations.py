@@ -403,6 +403,7 @@ _ROW_KINDS = (
     SourceKind.WHITEBOARD,
     SourceKind.CONVERSATION,
     SourceKind.ATTACHMENT,
+    SourceKind.MESSAGE,
 )
 
 
@@ -676,4 +677,4 @@ async def _on_memory_item_purge(session: AsyncSession, event: events.Event) -> N
     await forget_item(session, uuid.UUID(str(event.target_id)))
 
 
-events.subscribe(_on_memory_item_purge, actions=["memory_item.purge"])
+events.subscribe(_on_memory_item_purge, actions=["memory_item.purge", "message.delete"])

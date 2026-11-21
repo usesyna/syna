@@ -67,7 +67,6 @@ from sqlalchemy.sql.selectable import Exists
 
 from syna import crypto, events, permissions
 from syna.auth.models import User
-from syna.auth.principal import principal_of_user
 from syna.config import get_settings
 from syna.errors import ApiError, raise_on_unique
 from syna.files.models import MemoryFile
@@ -168,9 +167,7 @@ async def can_manage(session: AsyncSession, found: PageAccess) -> bool:
     return _refusal(found, workspace) is None
 
 
-async def _could_publish(
-    session: AsyncSession, link: PublicLink | None, workspace: Workspace | None
-) -> bool:
+async def _could_publish(session: AsyncSession, link: PublicLink | None) -> bool:
     """Whether who confirmed the link could create it now: their project access evaluated
     as a request of theirs would be now (account, membership, the workspace's two-step
     requirement), with the role the workspace requires today and a clearance covering
@@ -178,20 +175,7 @@ async def _could_publish(
 
     Run for unknown tokens too, so that every refusal costs about the same.
     """
-    nobody = uuid.UUID(int=0)
-    required = publish_role(workspace) if workspace is not None else None
-    confirmer = await principal_of_user(session, (link.confirmed_by_id if link else None) or nobody)
-    access = await permissions.get_project_access(
-        session, confirmer, link.project_id if link else nobody
-    )
-    return (
-        link is not None
-        and access is not None
-        and required is not None
-        and access.workspace_id == link.workspace_id
-        and access.role.at_least(required)
-        and access.clearance_rank >= link.level_rank
-    )
+    return bool(await session.scalar(select(content.publisher_eligible(link))))
 
 
 @dataclass(frozen=True, slots=True)
@@ -251,7 +235,7 @@ async def link_status(
     if page is None:
         return "unavailable", None
     workspace = await session.get_one(Workspace, link.workspace_id)
-    could_publish = await _could_publish(session, link, workspace)
+    could_publish = await _could_publish(session, link)
     return _status(link, page, workspace, could_publish)
 
 
@@ -405,7 +389,7 @@ async def _publication(session: AsyncSession, link: PublicLink) -> Publication |
     """What the link serves now, or None when it serves nothing."""
     page = await _page_state(session, link, active=True)
     workspace = await session.get(Workspace, link.workspace_id)
-    could_publish = await _could_publish(session, link, workspace)
+    could_publish = await _could_publish(session, link)
     if page is None or workspace is None:
         return None
     if _status(link, page, workspace, could_publish)[0] != "active":
@@ -443,7 +427,7 @@ async def open_link(session: AsyncSession, token: str) -> Opened | None:
     if link is None or link.status is PublicLinkStatus.REVOKED:
         await session.execute(select(Page.level_rank).where(Page.id == uuid.UUID(int=0)))
         await session.get(Workspace, uuid.UUID(int=0))
-        await _could_publish(session, None, None)
+        await _could_publish(session, None)
         return None
     served = await _publication(session, link)
     if served is None:

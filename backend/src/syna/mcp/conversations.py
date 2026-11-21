@@ -168,6 +168,17 @@ def _message_line(message: Json) -> str:
 
 
 async def _messages(call: Call, found: list[MessageOut]) -> list[Json]:
+    ids = {message.id for message in found if message.deleted_at is None and not message.withheld}
+    for message_id in ids:
+        call.authorization.depend(Message, message_id)
+    if ids:
+        query = (
+            readable_conversations(call.principal)
+            .join(Message, Message.conversation_id == Conversation.id)
+            .with_only_columns(Message.id)
+            .where(Message.id.in_(ids), Message.deleted_at.is_(None))
+        )
+        call.authorization.recheck(query, [(message_id,) for message_id in ids])
     people = await _people(call, {message.author_id for message in found if message.author_id})
     return [_message(message, people, call.principal.user_id) for message in found]
 

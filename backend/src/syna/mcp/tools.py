@@ -1279,7 +1279,14 @@ async def find_related(call: Call, args: FindRelated) -> Outcome:
             call.session, call.principal, found.page
         )
         await rooms.flush(found.page.id)
-        snapshot = (await reading.content(call.session, found.page.id)).snapshot
+        visible = await call.session.scalar(
+            pages.visible_pages(call.principal)
+            .with_only_columns(Page.id)
+            .where(Page.id == found.page.id)
+        )
+        snapshot = (
+            (await reading.content(call.session, found.page.id)).snapshot if visible else None
+        )
         item_ids, page_ids = content.references(snapshot)
         related_items["cites"] = list(
             (await _readable_items(call.session, call.principal, item_ids)).values()

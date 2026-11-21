@@ -332,7 +332,16 @@ async def withdraw_derived(session: AsyncSession, event: events.Event) -> None:
 async def withdraw_records(session, records, derived):
     """Withdraw the content of consumed records, including during legacy reconciliation."""
     for dep in records:
-        if dep.target_kind == "memory_item":
+        if dep.target_kind == "living_block":
+            from syna.automations.models import AutomationPageBlock
+            from syna.automations.provenance import blank
+
+            binding = await session.get(
+                AutomationPageBlock, dep.target_id, with_for_update=True, populate_existing=True
+            )
+            if binding is not None and binding.input_ids:
+                await blank(session, binding)
+        elif dep.target_kind == "memory_item":
             await memory.purge_item(session, dep.target_id, reason="source_withdrawn")
         elif dep.target_kind == "message":
             from syna.messaging import messages
@@ -377,7 +386,7 @@ async def _withdraw_board_write(session, dep):
     await boards.store_content(
         session, board.id, state=doc.get_update(), text=text, snapshot=snapshot, editor_id=None
     )
-    await memory.remove_page_mirror(session, board.id, purge=True)
+    await memory.remove_page_mirror(session, board.id, purge=True, reason="source_withdrawn")
     await session.execute(select(func.pg_notify(STORED_CHANNEL, str(board.id))))
 
 
@@ -455,6 +464,7 @@ events.subscribe(
         "whiteboard.purge",
         "conversation.change_visibility",
         "conversation.change_level",
+        "message.delete",
         "attachment.purge",
         "memory_item.purge",
         "memory_item.trash",

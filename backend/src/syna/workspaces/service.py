@@ -951,20 +951,21 @@ async def update_project(
         await record("project.change_icon", project.icon, icon)
         project.icon = icon
     if change is not None:
+        previous = project.visibility
+        project.visibility = visibility
+        await session.flush()
         await record(
             "project.change_visibility",
-            project.visibility,
+            previous,
             visibility,
             gained_access=change.gained_total,
             gained_by_role_and_clearance=[
                 group.model_dump(mode="json") for group in change.gained_access
             ],
         )
-        project.visibility = visibility
         if widening:
             from syna.pages import dependencies
 
-            await session.flush()
             await dependencies.check_project(
                 session, principal or Principal(user_id=actor.user_id), project
             )

@@ -48,11 +48,13 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from pydantic import BaseModel
-from sqlalchemy import func, select
+from sqlalchemy import case, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
+from syna import permissions
 from syna.auth.models import User
+from syna.config import get_settings
 from syna.databases import charts, query
 from syna.databases.access import Reader
 from syna.databases.models import Database, DatabaseView, DatabaseViewLayout
@@ -62,7 +64,7 @@ from syna.pages.markdown import CALLOUT, CALLOUT_TONES
 from syna.pages.models import Page, PageKind
 from syna.sharing.models import PublicLink, PublicLinkStatus
 from syna.storage.models import Attachment
-from syna.workspaces.models import Project, Workspace
+from syna.workspaces.models import Project, Role, Workspace, WorkspaceKind
 
 # A link never serves more pages than this.
 MAX_PAGES = 500
@@ -142,6 +144,7 @@ class SharedPage:
     cover_offset: int
     has_inserted_answer: bool
     snapshot: Json | None
+    level_rank: int
 
 
 class PublicChart(BaseModel):
@@ -510,6 +513,38 @@ def placeholders(content: Json | None) -> dict[str, int]:
 # --- Pages and attachments --------------------------------------------------
 
 
+def publisher_eligible(link: PublicLink | None):
+    """The confirmer's live project access and publishing policy, including two-step."""
+    nobody = uuid.UUID(int=0)
+    workspace_id = link.workspace_id if link else nobody
+    scope = permissions.workspace_access_overview(workspace_id).subquery()
+    mode = func.coalesce(
+        Workspace.settings["public_links"].as_string(),
+        case((Workspace.kind == WorkspaceKind.PERSONAL, "editors"), else_="off"),
+    )
+    return (
+        select(scope.c.user_id)
+        .join(User, User.id == scope.c.user_id)
+        .join(Workspace, Workspace.id == workspace_id)
+        .where(
+            get_settings().public_links_enabled,
+            scope.c.project_id == (link.project_id if link else nobody),
+            scope.c.user_id == (link.confirmed_by_id if link else nobody),
+            scope.c.clearance_rank >= (link.level_rank if link else 0),
+            or_(
+                Workspace.settings["require_two_step"].as_boolean().is_not(True),
+                User.two_step_enabled_at.is_not(None),
+                User.password_hash.is_(None),
+            ),
+            or_(
+                (mode.in_(("admins", "editors"))) & scope.c.role.in_((Role.OWNER, Role.ADMIN)),
+                (mode == "editors") & (scope.c.role == Role.EDITOR),
+            ),
+        )
+        .exists()
+    )
+
+
 async def publication(
     session: AsyncSession,
     *,
@@ -542,12 +577,16 @@ async def publication(
         Page.cover_offset,
         Page.has_inserted_answer,
         Page.content_json,
+        Page.level_rank,
     )
     grant = []
     if link is not None:
         grant.append(
             select(PublicLink.id)
             .where(
+                publisher_eligible(link),
+                PublicLink.confirmed_by_id == link.confirmed_by_id,
+                PublicLink.level_rank == link.level_rank,
                 PublicLink.id == link.id,
                 PublicLink.status == PublicLinkStatus.ACTIVE,
                 (
@@ -587,6 +626,7 @@ async def publication(
         child = aliased(Page)
         qualifies = [
             publishable(child),
+            child.project_id == project_id,
             child.audience_id.is_(None),
             child.trashed_at.is_(None),
             child.level_rank <= ceiling,

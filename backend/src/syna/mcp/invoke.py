@@ -17,7 +17,7 @@ from fastapi import HTTPException, status
 from pydantic import ValidationError
 from sqlalchemy import update
 
-from syna.ask.provenance import private_projects_of
+from syna.ask.provenance import Provenance, private_projects_of, readable_by_id
 from syna.auth.models import PersonalAccessToken
 from syna.auth.principal import Principal
 from syna.db import SessionLocal
@@ -33,6 +33,8 @@ from syna.mcp import review as _review  # noqa: F401
 from syna.mcp import sources as _sources  # noqa: F401
 from syna.mcp import tools
 from syna.mcp import whiteboards as _whiteboards  # noqa: F401
+from syna.messaging.models import Message
+from syna.pages import dependencies
 
 logger = logging.getLogger(__name__)
 
@@ -62,6 +64,8 @@ class Invocation:
     # The rows the outcome was computed from without showing them (the rows of a total, a
     # calculation, a relation or a rollup), with where they were when it was computed.
     computed: Loaded = field(default_factory=dict)
+
+    inherited: Provenance = field(default_factory=Provenance)
 
     @property
     def code(self) -> str | None:
@@ -163,7 +167,11 @@ async def invoke(
     outcome: tools.Outcome | None = None
     error: tools.ToolError | None = None
     private: frozenset[Any] = frozenset()
+    snapshot = isinstance(actor, tools.AssistantActor) and not spec.writes
+    inherited = Provenance()
     async with SessionLocal() as session:
+        if snapshot:
+            await session.connection(execution_options={"isolation_level": "REPEATABLE READ"})
         call = tools.Call(session, principal, client_name, spec.name, actor)
         try:
             await tools.start(call)
@@ -178,6 +186,26 @@ async def invoke(
             outcome = await spec.handler(call, args)
             if after is not None:
                 await after(call, outcome)
+            if snapshot:
+                # Read the lineage in the same snapshot as the tool's text. Withdrawing
+                # a region can leave its host readable and consume its dependency.
+                keys = (
+                    call.authorization.loaded.keys()
+                    | _shown(call)
+                    | call.authorization.seen.keys()
+                    | call.authorization.depends.keys()
+                )
+                ids = {key[0] for _, key in keys}
+                inputs = await dependencies.inherited_inputs(session, ids, inherited)
+                inputs.update(key[0] for cls, key in call.authorization.depends if cls is Message)
+                current = await readable_by_id(session, principal, inputs | ids, in_trash=True)
+                if not inputs <= current.keys():
+                    raise tools.ToolError(
+                        "content.source_unavailable", "A source is no longer available"
+                    )
+                inherited.add(*current.values())
+                # Recheck authorization in a fresh transaction before releasing the text.
+                await session.commit()
             # Whatever the tool is (a read, a write, a dry run of one), what it returns
             # leaves only if the call is still allowed it now; a write under its locks.
             await tools.still_authorized(call, writes=spec.writes)
@@ -230,4 +258,12 @@ async def invoke(
                 )
             )
             await session.commit()
-    return Invocation(outcome, error, loaded, shown, computed=computed, private_projects=private)
+    return Invocation(
+        outcome,
+        error,
+        loaded,
+        shown,
+        computed=computed,
+        private_projects=private,
+        inherited=inherited,
+    )

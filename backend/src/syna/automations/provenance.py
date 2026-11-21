@@ -30,7 +30,7 @@ from syna.automations.models import AutomationPageBlock, AutomationRule
 from syna.automations.origin import rule_writes
 from syna.memory import service as memory
 from syna.memory.models import MemoryItem, MemoryKind
-from syna.pages import document
+from syna.pages import dependencies, document
 from syna.pages import service as pages
 from syna.pages.models import Page
 from syna.pages.realtime import STORED_CHANNEL
@@ -71,9 +71,10 @@ async def _document(session: AsyncSession, page_id: uuid.UUID) -> document.Doc:
     )
 
 
-async def _blank(
+async def blank(
     session: AsyncSession, binding: AutomationPageBlock, *, refresh: bool = True
 ) -> None:
+    await dependencies.replace_block(session, binding, ())
     binding.input_ids = []
     binding.source_ids = []
     binding.content_hash = None
@@ -83,7 +84,9 @@ async def _blank(
     doc = await _document(session, binding.page_id)
     if document.blank_living_blocks(doc, {str(binding.rule_id)}):
         await _store(session, binding.page_id, doc)
-        await memory.remove_page_mirror(session, binding.page_id, purge=True)
+        await memory.remove_page_mirror(
+            session, binding.page_id, purge=True, reason="source_withdrawn"
+        )
     rule = await session.get(AutomationRule, binding.rule_id) if refresh else None
     if rule is not None:
         await jobs.enqueue(
@@ -111,12 +114,12 @@ async def recheck(
         if page is None:
             continue
         if source_purged:
-            await _blank(session, binding)
+            await blank(session, binding)
             continue
         place = (page.workspace_id, page.project_id, page.level_rank, page.id)
         retained = await page_scope(session, *place, include_trashed_projects=True)
         if not await inputs_in_scope(session, binding.input_ids, retained):
-            await _blank(session, binding)
+            await blank(session, binding)
         elif binding.suspended_content is not None:
             # Only installations upgraded from physical suspension have saved blocks.
             scope = await page_scope(session, *place)
@@ -160,7 +163,7 @@ async def purge_project_inputs(session: AsyncSession, project_id: uuid.UUID) -> 
     )
     for binding, rule_purged in bindings:
         if rule_purged or binding.input_ids:
-            await _blank(session, binding, refresh=not rule_purged)
+            await blank(session, binding, refresh=not rule_purged)
     for item_id, kind in derived_items:
         if kind in (MemoryKind.FACT, MemoryKind.PAGE):
             await memory.purge_item(session, item_id, reason="source_project_purged")

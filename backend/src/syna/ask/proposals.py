@@ -85,7 +85,7 @@ from syna.memory.access import readable_items
 from syna.memory.models import MemoryItem, MemoryKind
 from syna.messaging import access as conversation_access
 from syna.messaging import messages
-from syna.messaging.models import Conversation
+from syna.messaging.models import Conversation, Message
 from syna.pages import service as pages
 from syna.pages.models import DOCUMENT_KINDS, Page, PageKind
 from syna.permissions import Principal, Role
@@ -1001,7 +1001,7 @@ def _hold(
             if tool == "update_page":
                 room_target = model.id
             ids = {s.id for s in stored.sources.values()} - {room_target}
-            for model_type in (Page, Whiteboard, MemoryItem, Conversation, Attachment):
+            for model_type in (Page, Whiteboard, MemoryItem, Conversation, Message, Attachment):
                 await call.session.execute(
                     select(model_type.id)
                     .where(model_type.id.in_(ids))

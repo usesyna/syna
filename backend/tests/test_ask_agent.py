@@ -1085,8 +1085,8 @@ async def test_a_message_read_in_a_private_channel_stays_restricted_once_it_is_o
 
     events = await ask_stream(world.editor.client, "Write it up", workspace_id=world.acme)
 
-    outcomes = [step["outcome"] for step in _result(events)["steps"]]
-    assert outcomes == ["ok", "ask.target_refused"]
+    assert _result(events)["answer"] is None
+    assert len(agent.requests) == 1
     assert _events(events, "proposal") == []
     assert list(await db.scalars(select(AskProposal))) == []
 
@@ -1668,3 +1668,61 @@ async def test_agent_mode_still_needs_a_citation_without_the_profile_mark(
     events = await ask_stream(world.editor.client, "Chi sono?", workspace_id=world.acme)
 
     assert _result(events)["outcome"] == "not_covered"
+
+
+@pytest.mark.parametrize("legacy", [False, True])
+async def test_answer_and_saved_artifact_follow_the_exact_message_read(db, world, agent, legacy):
+    from syna.pages import dependencies
+
+    actor = world.editor
+    channel = await create_channel(actor, world.general, "planning")
+    message = await post(actor, channel, "Northwind in March.")
+    input_item = await note(db, actor, world.general, "Source")
+    message_id = uuid.UUID(message["id"])
+    await dependencies.record(db, uuid.UUID(world.acme), "message", message_id, [input_item.id])
+    await db.commit()
+    agent.script = [
+        ("", [("get_message", {"message_id": message["id"]})]),
+        "Northwind in March [1].",
+    ]
+    result = _result(await ask_stream(actor.client, "When is Northwind?", workspace_id=world.acme))
+    assert result["answer"]
+    turn = await db.get_one(AskTurn, uuid.UUID(result["id"]))
+    assert {message_id, input_item.id} <= set(turn.item_ids)
+    proposal = await _act(actor, result, action="save_page", project_id=world.general)
+    assert proposal.status_code == 200, proposal.text
+    conversation = f"/ask/conversations/{result['conversation_id']}"
+    applied = await actor.client.post(f"{conversation}/proposals/{proposal.json()['id']}/apply")
+    assert applied.status_code == 200, applied.text
+    saved_id = await db.scalar(select(Page.id).where(Page.title == "When is Northwind?"))
+    assert saved_id
+    if legacy:
+        from alembic.config import Config
+        from alembic.migration import MigrationContext
+        from alembic.operations import Operations
+        from alembic.script import ScriptDirectory
+
+        from syna.pages.models import ContentDependency
+
+        dep = await db.scalar(
+            select(ContentDependency).where(ContentDependency.target_id == saved_id)
+        )
+        for row in (dep, turn):
+            row.provenance = [s for s in row.provenance if s["kind"] == "conversation"]
+        dep.source_ids = turn.item_ids = [uuid.UUID(channel["id"])]
+        await db.flush()
+        migration = ScriptDirectory.from_config(Config("alembic.ini")).get_revision("547263946591")
+
+        def migrate(connection):
+            with Operations.context(MigrationContext.configure(connection)):
+                migration.module.downgrade()
+                migration.module.upgrade()
+
+        await (await db.connection()).run_sync(migrate)
+        await db.commit()
+        await db.refresh(turn)
+        assert {message_id, input_item.id} <= set(turn.item_ids)
+    assert (await actor.client.delete(f"/messages/{message_id}")).status_code == 204
+    assert (await actor.client.get(f"/pages/{saved_id}")).status_code == 404
+    detail = await actor.client.get(conversation)
+    assert detail.json()["turns"][0]["answer"] is None

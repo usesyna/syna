@@ -63,7 +63,6 @@ from collections.abc import AsyncIterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import derived, llm
@@ -105,6 +104,7 @@ from syna.mcp import content
 from syna.memory.models import MemoryItem, MemoryKind
 from syna.messaging.models import Conversation
 from syna.pages import reading
+from syna.pages import service as pages
 from syna.pages.models import Page, VerificationState
 from syna.permissions import Principal
 from syna.search.service import page_verifications
@@ -598,21 +598,12 @@ class AgentTurn:
 
     async def _rows(self, keys: set[tuple[type, Any]]) -> list[ContentRow] | None:
         """The content rows a result carries, as they are; None when one is gone."""
-        wanted: dict[type, set[Any]] = {}
+        wanted: dict[SourceKind, set[uuid.UUID]] = {}
         for cls, identity in keys:
             if cls in _ROW_CLASSES:
-                wanted.setdefault(cls, set()).add(identity[0])
-        rows: list[ContentRow] = []
-        for cls, ids in wanted.items():
-            found = list(
-                await self.session.scalars(
-                    select(cls).where(cls.id.in_(ids)).execution_options(populate_existing=True)
-                )
-            )
-            if len(found) != len(ids):
-                return None
-            rows += found
-        return rows
+                wanted.setdefault(_ROW_CLASSES[cls], set()).add(identity[0])
+        rows = await readable_rows(self.session, self.principal, wanted, in_trash=True)
+        return rows if len(rows) == sum(map(len, wanted.values())) else None
 
     def _behind(self, computed: dict[tuple[type, Any], dict[str, Any]]) -> list[Source]:
         """The rows of a database a result was made from without showing them (counted,
@@ -636,7 +627,12 @@ class AgentTurn:
             case MemoryItem():
                 text = row.summary or row.body
             case Page():
-                text = (await reading.content(self.session, row.id)).text
+                visible = await self.session.scalar(
+                    pages.visible_pages(self.principal)
+                    .with_only_columns(Page.id)
+                    .where(Page.id == row.id)
+                )
+                text = (await reading.content(self.session, row.id)).text if visible else ""
             case _:
                 text = ""
         return " ".join(text.split())[:EXCERPT_LENGTH]
@@ -668,7 +664,19 @@ class AgentTurn:
             result.add(*upstream_rows)
         for source in behind:
             result.note(source)
-        if rows is None or (await within_ceiling(self.session, result, self.workspace_id)).left_out:
+        for source in invocation.inherited.sources.values():
+            result.note(source)
+        if (
+            rows is None
+            or (
+                await recheck(self.session, self.principal, invocation.inherited, in_trash=True)
+            ).unreadable
+        ):
+            for source in result.sources.values():
+                self.held.note(source)
+            self.steps.append({"tool": name, "outcome": "changed"})
+            raise _Withheld()
+        if (await within_ceiling(self.session, result, self.workspace_id)).left_out:
             self.ceiling_limited = True
             return "left_out", LEFT_OUT, error is not None, [], []
         result = marked(result, invocation.private_projects)
@@ -951,7 +959,12 @@ class AgentTurn:
             messages.append(llm.Message("assistant", [*blocks, *calls]))
             results: list[llm.ToolResult] = []
             for call in calls:
-                async for event in self._tool(call, deadline, results):
-                    yield event
+                try:
+                    async for event in self._tool(call, deadline, results):
+                        yield event
+                except _Withheld:
+                    await session.rollback()
+                    yield self._withheld()
+                    return
             messages.append(llm.Message("user", list(results)))
         raise AssertionError("the last round always answers")

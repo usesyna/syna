@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import derived, permissions
 from syna.audiences.models import AudienceMember
+from syna.errors import ApiError
 from syna.memory import access
 from syna.memory.access import ReferenceState
 from syna.memory.models import MemoryItem, MemoryKind, mirrored
@@ -92,19 +93,24 @@ async def replace(
         )
 
 
-async def references_of(session: AsyncSession, page: Page) -> list[PageReference]:
+async def references_of(
+    session: AsyncSession, page: Page, *, principal: Principal | None = None
+) -> list[PageReference]:
     """The references stored for a page, as of its last debounced pass.
 
     Raw rows, for features that build on the graph of pages (the knowledge
     graph, living pages): nothing here is checked against a reader. Resolve
     them with :func:`resolve` or ``syna.memory.access.resolve_references``.
     """
-    rows = await session.scalars(
-        select(PageReference)
-        .where(
-            PageReference.page_id == page.id, ~derived.hidden_rules(PageReference.page_id).exists()
+    query = select(PageReference).where(PageReference.page_id == page.id)
+    if principal is not None:
+        query = query.where(
+            PageReference.page_id.in_(visible_pages(principal).with_only_columns(Page.id))
         )
-        .order_by(PageReference.target_type, PageReference.created_at, PageReference.id)
+    rows = await session.scalars(
+        query.where(~derived.hidden_rules(PageReference.page_id).exists()).order_by(
+            PageReference.target_type, PageReference.created_at, PageReference.id
+        )
     )
     return list(rows)
 
@@ -342,7 +348,7 @@ async def resolve(session: AsyncSession, principal: Principal, found: PageAccess
     page also get, for each readable item, how many people who can read the
     page can read it too: a citation few readers can follow is worth a warning.
     """
-    stored = await references_of(session, found.page)
+    stored = await references_of(session, found.page, principal=principal)
     items = [row.target_id for row in stored if row.target_type is ReferenceTarget.MEMORY_ITEM]
     pages = [row.target_id for row in stored if row.target_type is ReferenceTarget.PAGE]
     page = found.page
@@ -350,7 +356,9 @@ async def resolve(session: AsyncSession, principal: Principal, found: PageAccess
     readable = await session.scalar(
         visible_pages(principal).with_only_columns(Page.id).where(Page.id == page.id)
     )
-    snapshot = (await reading.content(session, page.id)).snapshot if readable else None
+    if readable is None:
+        raise ApiError(404, "page.not_found", "Page not found")
+    snapshot = (await reading.content(session, page.id)).snapshot
     cited, _ = document.references(snapshot)
     items = list(dict.fromkeys([*items, *sorted(cited)]))
     stored_boards = {

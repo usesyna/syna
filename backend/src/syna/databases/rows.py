@@ -1018,6 +1018,14 @@ async def duplicate_row(
     copy.has_inserted_answer = bool(
         await session.scalar(select(Page.has_inserted_answer).where(Page.id == found.id))
     )
+    await events.emit(
+        session,
+        "database_row.duplicate",
+        workspace_id=found.page.workspace_id,
+        target_type="database_row",
+        target_id=row_id,
+        metadata={"source_row_id": found.id, "database_id": database.id},
+    )
     return row_id
 
 

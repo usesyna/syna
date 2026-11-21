@@ -485,7 +485,10 @@ async def _check_message_sources(session, conversation, principal=None, *, user_
     from syna.pages import dependencies
 
     ids = select(Message.id).where(
-        Message.conversation_id == conversation.id, Message.deleted_at.is_(None)
+        Message.conversation_id == conversation.id,
+        Message.deleted_at.is_(None),
+        # These replies resolve every input per reader in messages.withheld.
+        Message.author_kind != AuthorKind.ASSISTANT,
     )
     if principal is None:
         if not await session.scalar(ids.where(dependencies.has_inputs(Message.id)).limit(1)):
@@ -907,6 +910,7 @@ async def update(
                     is_manager=True,
                     via="visibility",
                 )
+        await session.flush()
         await _emit(
             session,
             conversation,

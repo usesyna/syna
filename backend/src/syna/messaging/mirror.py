@@ -133,7 +133,10 @@ async def _on_message(session: AsyncSession, event: events.Event) -> None:
     )
     if event.action != "message.create":
         await _forget_items_of(
-            session, uuid.UUID(event.metadata["conversation_id"]), uuid.UUID(str(event.target_id))
+            session,
+            uuid.UUID(event.metadata["conversation_id"]),
+            uuid.UUID(str(event.target_id)),
+            withdrawn=event.action == "message.delete",
         )
     # Text that was changed or deleted must not stay findable: no waiting for more.
     await enqueue(
@@ -144,7 +147,7 @@ async def _on_message(session: AsyncSession, event: events.Event) -> None:
 
 
 async def _forget_items_of(
-    session: AsyncSession, conversation_id: uuid.UUID, message_id: uuid.UUID
+    session: AsyncSession, conversation_id: uuid.UUID, message_id: uuid.UUID, *, withdrawn: bool
 ) -> None:
     """Take the items that may hold the text of a message out of the memory at once,
     with the facts derived from them: the job writes again what remains."""
@@ -160,7 +163,11 @@ async def _forget_items_of(
     # The thread of its first message, or the day of that message before it had replies.
     for external_id in (f"thread:{root_id}", f"day:{started.astimezone(UTC).date()}"):
         await memory.delete_source_item(
-            session, connection_id=conversation_id, external_id=external_id, purge=True
+            session,
+            connection_id=conversation_id,
+            external_id=external_id,
+            purge=True,
+            reason="source_withdrawn" if withdrawn else "source_deleted",
         )
 
 

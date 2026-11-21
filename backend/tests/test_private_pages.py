@@ -409,7 +409,7 @@ async def test_cursors_require_a_still_visible_source(world):
     assert (await world.owner.client.get("/comment-threads/mine")).json()["next_cursor"] is None
 
 
-async def test_duplicate_saved_row_and_independent_child_follow_withdrawal(world, db):
+async def test_duplicate_saved_row_and_independent_child_follow_withdrawal(world, db, monkeypatch):
     from .database_support import create_database
     from .test_ask_proposals import _apply, _conversation, _propose
 
@@ -427,8 +427,32 @@ async def test_duplicate_saved_row_and_independent_child_follow_withdrawal(world
     applied = await _apply(actor, conversation, proposal.proposal.id)
     assert applied.status_code == 200, applied.text
     row = applied.json()["result"]["rows"][0]
-    copied = await actor.client.post(f"/database-rows/{row['id']}/duplicate")
+    from alembic.config import Config
+    from alembic.script import ScriptDirectory
+    from sqlalchemy import delete
+
+    from syna import events
+    from syna.pages.models import ContentDependency
+
+    # Reproduce the old route that emitted page.create but no source-to-copy event.
+    emit = events.emit
+
+    async def legacy_emit(session, action, **kwargs):
+        if action != "database_row.duplicate":
+            return await emit(session, action, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(events, "emit", legacy_emit)
+        copied = await actor.client.post(f"/database-rows/{row['id']}/duplicate")
     assert copied.status_code == 201, copied.text
+    await db.execute(
+        delete(ContentDependency).where(
+            ContentDependency.target_id == uuid.UUID(copied.json()["id"])
+        )
+    )
+    migration = ScriptDirectory.from_config(Config("alembic.ini")).get_revision("547263946591")
+    await migration.module._recover(await db.connection())
+    await db.commit()
     child = await create(actor, world.general, "Independent", parent_id=row["id"])
     await change(actor, source, "author")
     for row_id in (row["id"], copied.json()["id"]):
@@ -672,7 +696,19 @@ async def test_sourced_note_board_and_message_follow_withdrawal(world, db):
     )
     group = await open_direct(actor, world.acme, world.owner)
     await apply("post_message", {"conversation_id": group["id"], "text": text})
+    from .test_whiteboards import PNG, preview_params
+
+    scene = (await actor.client.get(f"/whiteboards/{board}/scene")).json()
+    preview = f"/whiteboards/{board}/preview"
+    upload = {
+        "params": preview_params(scene),
+        "content": PNG,
+        "headers": {"Content-Type": "image/png"},
+    }
+    assert (await actor.client.put(preview, **upload)).status_code == 204
     await change(actor, source, "author")
+    assert (await actor.client.put(preview, **upload)).status_code == 409
+    assert (await world.owner.client.get(preview)).status_code == 404
     assert (await world.owner.client.get(f"/memory/items/{note}")).status_code == 404
     for url in (
         f"/whiteboards/{board}",
@@ -716,3 +752,58 @@ async def test_migration_withdraws_existing_updates_from_a_revoked_source(world,
     await migration.module._recover_writes(await db.connection())
     await db.commit()
     assert (await world.owner.client.get(f"/pages/{page['id']}")).status_code == 404
+
+
+async def test_reads_of_rules_and_links_recheck_the_host(world, db, monkeypatch):
+    from syna.automations import service as automations
+    from syna.mcp import tools
+    from syna.pages import references, service
+
+    from .test_automations_living import add_block
+
+    page = await create(world.editor, world.general, "Host")
+    other = await create(world.editor, world.general, "Linked")
+    await add_block(world.editor, page)
+    reader = world.owner.principal
+    page_id = uuid.UUID(page["id"])
+    found = await service.get_page(db, reader, page_id)
+    assert await automations.list_living_blocks(db, reader, page_id)
+    await change(world.editor, page, "author")
+    await settle(page_id, [("mention", other["id"])])
+    from syna.errors import ApiError
+
+    with pytest.raises(ApiError) as missing:
+        await references.resolve(db, reader, found)
+    assert missing.value.status_code == 404
+
+    async def stale(*args, **kwargs):
+        return found
+
+    monkeypatch.setattr(service, "get_page", stale)
+    monkeypatch.setattr(service, "find_page", stale)
+    assert not await automations.list_living_blocks(db, reader, page_id)
+    result = await tools.find_related(
+        tools.Call(db, reader, None, "find_related"), tools.FindRelated(id=page_id)
+    )
+    assert other["id"] not in str(result)
+
+
+async def test_public_body_rechecks_the_confirmer_in_its_query(world, db, monkeypatch):
+    from syna.sharing import service
+
+    page = await create(world.editor, world.general, "Published")
+    await sharing.allow(world)
+    token = (await sharing.publish(world.editor, page["id"]))["link"]["token"]
+    opened = await service.open_link(db, token)
+    publication = service.content.publication
+
+    async def after_demotion(*args, **kwargs):
+        demoted = await world.owner.client.patch(
+            f"/workspaces/{world.acme}/members/{world.editor.id}", json={"role": "viewer"}
+        )
+        assert demoted.status_code == 200
+        await write(world.owner, page, "After demotion")
+        return await publication(*args, **kwargs)
+
+    monkeypatch.setattr(service.content, "publication", after_demotion)
+    assert await service._publication(db, opened.link) is None
